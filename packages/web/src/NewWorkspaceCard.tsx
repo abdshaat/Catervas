@@ -9,8 +9,8 @@ import { WorkspaceMark } from "./Rail";
 import { store, useCatervas } from "./store";
 import { Button, Cato, FIELD } from "./ui";
 import { COLOUR_NAMES } from "./WorkspaceSettings";
-import { programFor, useWorkspaceProgram } from "./WorkspaceProgram";
-import { NO_AGENT, workspacePrograms } from "./workspaceProgram";
+import { PROGRAM_WORDS, programFor, useWorkspaceProgram } from "./WorkspaceProgram";
+import { NO_AGENT, catoProgram, workspacePrograms } from "./workspaceProgram";
 
 /**
  * The card that makes a new workspace (owner, 8 December 2026). It opens from "New workspace" in the workspace
@@ -37,6 +37,11 @@ export function NewWorkspaceCard({ onClose }: { onClose: () => void }) {
   // Only where Catervas makes a new workspace's agent itself.
   const offersAgent = offers.workspaceStarter && offers.agents;
   const programs = workspacePrograms(harnesses);
+  const cato = catoProgram(harnesses);
+  const others = programs.filter((harness) => harness !== cato);
+  const [othersOpen, setOthersOpen] = useState(false);
+  // A choice other than Cato keeps the other programs in sight.
+  const showOthers = othersOpen || cato === null || program !== cato.id;
   // A name already in use is left to Catervas to refuse: a person's own computer refuses it, and the cloud allows it.
   const ready = name.trim() !== "" && !busy;
 
@@ -190,16 +195,42 @@ export function NewWorkspaceCard({ onClose }: { onClose: () => void }) {
             {offersAgent && (
               <Part label="Its agent" hint="The agent program cannot change later. You can add more agents afterwards.">
                 <div className="grid grid-cols-2 gap-2 max-[420px]:grid-cols-1">
-                  {programs.map((harness) => (
-                    <Tile key={harness.id} group="new-workspace-agent" chosen={program === harness.id} onChoose={() => setProgram(harness.id)}>
-                      <Cato program={programOf(harness.id)} workspaceColour={colour} size={28} />
-                      <span className="min-w-0 truncate text-[13px] font-semibold">{harness.name}</span>
-                    </Tile>
-                  ))}
-                  <Tile group="new-workspace-agent" chosen={program === NO_AGENT} onChoose={() => setProgram(NO_AGENT)}>
-                    <Cato program="other" workspaceColour={colour} size={28} />
-                    <span className="min-w-0 truncate text-[13px] font-semibold text-ink-2">No agent for now</span>
-                  </Tile>
+                  {/* Cato, Catervas's own agent, comes first and alone; the other programs wait under a button (Cato build 3). */}
+                  {cato && (
+                    <div className="col-span-2 max-[420px]:col-span-1">
+                      <Tile group="new-workspace-agent" chosen={program === cato.id} onChoose={() => setProgram(cato.id)}>
+                        <Cato program={programOf(cato.id)} workspaceColour={colour} size={32} />
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-semibold">{cato.name}</span>
+                          {cato.description && <span className="block text-[12px] leading-snug text-pretty text-ink-3">{cato.description}</span>}
+                          {!cato.installed && <span className="block text-[12px] leading-snug text-pretty text-ink-3">{PROGRAM_WORDS.install}</span>}
+                        </span>
+                      </Tile>
+                    </div>
+                  )}
+                  {cato && !showOthers ? (
+                    <button
+                      type="button"
+                      className="col-span-2 justify-self-start text-[12px] text-ink-2 underline underline-offset-2 hover:text-ink max-[420px]:col-span-1"
+                      onClick={() => setOthersOpen(true)}
+                    >
+                      {PROGRAM_WORDS.others}
+                    </button>
+                  ) : (
+                    <>
+                      {cato && <p className="col-span-2 text-[12px] font-medium text-ink-3 max-[420px]:col-span-1">{PROGRAM_WORDS.others}</p>}
+                      {others.map((harness) => (
+                        <Tile key={harness.id} group="new-workspace-agent" chosen={program === harness.id} onChoose={() => setProgram(harness.id)}>
+                          <Cato program={programOf(harness.id)} workspaceColour={colour} size={28} />
+                          <span className="min-w-0 truncate text-[13px] font-semibold">{harness.name}</span>
+                        </Tile>
+                      ))}
+                      <Tile group="new-workspace-agent" chosen={program === NO_AGENT} onChoose={() => setProgram(NO_AGENT)}>
+                        <Cato program="other" workspaceColour={colour} size={28} />
+                        <span className="min-w-0 truncate text-[13px] font-semibold text-ink-2">No agent for now</span>
+                      </Tile>
+                    </>
+                  )}
                 </div>
               </Part>
             )}

@@ -783,6 +783,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           id: adapter.id,
           name: adapter.displayName,
           ...(adapter.description !== undefined && { description: adapter.description }),
+          ...(adapter.cato && { cato: true as const }),
           installed: found !== null,
           version: found?.version ?? null,
           supported: adapter.unsupported === undefined,
@@ -4902,10 +4903,37 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
       return { adapter, detected: { path: adapter.docker.bin, version: detected?.version ?? null } };
     }
+    if (detected === null && adapter.cato && adapter.install) {
+      // Cato is Catervas's own agent, so Catervas installs it itself when an agent first needs it (Cato build 3, 12
+      // December 2026): a person with an empty computer gets a working Cato with no terminal. The command is the
+      // adapter's own fixed one, a checked download of about 11 MB.
+      return { adapter, detected: await this.installCato(adapter) };
+    }
     if (detected === null) {
       throw new CatervasError(400, `${adapter.displayName} is not installed on this machine.`);
     }
     return { adapter, detected };
+  }
+
+  /** Cato installs under way, by harness, so that two agents made at once share one download. */
+  private catoInstalls = new Map<string, Promise<DetectedHarness>>();
+
+  /** Install Cato's program with its adapter's fixed command, then find it. Refused with the installer's words when it fails. */
+  private installCato(adapter: HarnessAdapter): Promise<DetectedHarness> {
+    const under = this.catoInstalls.get(adapter.id);
+    if (under) return under;
+    const install = (async () => {
+      const result = await runInstall(adapter.install!.command);
+      const found = await this.detect(adapter, true);
+      if (found !== null) return found;
+      const tail = result.output.split("\n").slice(-6).join("\n").trim();
+      throw new CatervasError(
+        502,
+        `Catervas could not install ${adapter.displayName}, so the agent could not be made.${tail ? ` The installer said: ${tail}` : ""}`,
+      );
+    })().finally(() => this.catoInstalls.delete(adapter.id));
+    this.catoInstalls.set(adapter.id, install);
+    return install;
   }
 
   private runtime(spec: AgentSpec): RuntimeDriver {

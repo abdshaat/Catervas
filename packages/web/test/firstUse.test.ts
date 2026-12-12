@@ -101,12 +101,15 @@ describe("the checklist", () => {
     expect(doneIds(steps)).toEqual(["workspace"]);
   });
 
-  it("counts an agent as signed in with a saved account, its own key, or once it has replied", () => {
+  it("counts an agent as signed in with a saved account, its own key, a ChatGPT sign-in, or once it has replied", () => {
     const g = group("g", ["a"]);
     const saved = agent("a", "g", { account: { saved: { id: "acc" }, hasKey: false } });
     expect(doneIds(stepsFor("other", seen({ agents: [saved], groups: [g] })))).toContain("sign-in");
     const keyed = agent("a", "g", { account: { saved: null, hasKey: true } });
     expect(doneIds(stepsFor("other", seen({ agents: [keyed], groups: [g] })))).toContain("sign-in");
+    // A Cato agent signed in to a ChatGPT plan keeps that sign-in itself (Cato build 3).
+    const chatgpt = agent("a", "g", { account: { saved: null, hasKey: false, signedIn: { id: "chatgpt", name: "ChatGPT" } } });
+    expect(doneIds(stepsFor("other", seen({ agents: [chatgpt], groups: [g] })))).toContain("sign-in");
     const plain = agent("a", "g");
     expect(doneIds(stepsFor("other", seen({ agents: [plain], groups: [g] })))).not.toContain("sign-in");
     const replied = seen({ agents: [plain], groups: [g], firstUse: firstUse({ replies: { a: 5 } }) });

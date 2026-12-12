@@ -10,7 +10,7 @@ While you have no workspace, the dashboard opens on **Set up your first project*
 
 For **Something else**, you can describe the project in a few words. Catervas keeps those words to remember what the project is for.
 
-The small agent figure beside **Make the workspace** is a list that chooses the agent program of the workspace's agent. **Make the workspace** makes the workspace and its agent. Then sign the workspace in to GitHub in the third part:
+Above **Make the workspace**, a yellow figure shows the workspace's agent: **Cato**, Catervas's own agent, built on Goose. If Cato is not on your computer yet, Catervas installs it for you when it makes the workspace, a download of about 11 MB. To choose another agent program, press **Other agent programs**. **Make the workspace** makes the workspace and its agent. Then sign the workspace in to GitHub in the third part:
 
 - On your own computer, choose one of the GitHub accounts that this computer is signed in to.
 - In Catervas Cloud, press **Sign in**, with GitHub's logo. GitHub shows a short code. Press the copy symbol to copy the code, then press **Open**. Type the code on GitHub and confirm. The page sees by itself when you are done.
@@ -25,7 +25,7 @@ The **×** at the top right of the checklist hides it from Home. The **First ste
 
 ## Making an agent by hand
 
-The first time you open the dashboard, it lists the agent programs that Catervas found on your computer, each with its logo. The small **i** beside a name shows its version, and the round arrow looks for the programs again. Catervas lists the programs that it did not find under **Not installed on this machine**. To install one of these programs, do these steps:
+The first time you open the dashboard, it lists Cato first, then the other agent programs that Catervas found on your computer under **Other agent programs**, each with its logo. Catervas installs Cato itself when you start a Cato agent. The small **i** beside a name shows its version, and the round arrow looks for the programs again. Catervas lists the programs that it did not find under **Not installed on this machine**. To install one of these programs, do these steps:
 
 1. Press **Install**.
 2. Check the command that Catervas shows you.
@@ -37,7 +37,7 @@ The first time you open the dashboard, it lists the agent programs that Catervas
 
 Press **Start an agent** next to the program that you want, such as Cato. Your first agent always goes into a workspace. This workspace is the one that you made on **Set up your first project**.
 
-An agent made with a new workspace takes its name from the workspace, such as "My first workspace-agent". The new workspace starts with a page called **Welcome** that introduces the main places. When an agent program is installed, a workspace made on **Set up your first project** gets an agent on this computer at once. Catervas chooses Goose when it is installed. The checklist's step **Add an agent to it** then ticks itself.
+An agent made with a new workspace takes its name from the workspace, such as "My first workspace-agent". The new workspace starts with a page called **Welcome** that introduces the main places. A workspace made on **Set up your first project** gets a Cato agent on this computer at once, unless you chose another program. The checklist's step **Add an agent to it** then ticks itself.
 
 You cannot move an agent into a workspace later, and only agents in a workspace can use pages, the board and jobs. A workspace can hold several agents. Later, you can make another agent with one of these controls:
 
@@ -68,7 +68,7 @@ Catervas makes the copy one time only. What the agent learns or changes after th
 
 ## 4. Sign it in
 
-The agent program needs an account of its own, for example a Claude or ChatGPT account. Open the agent's **Settings** and use its account section. [Signing an agent in](/guide/signing-in) tells each way to do this. One of these ways uses one sign-in for many agents.
+The agent program needs an account of its own, for example a Claude or ChatGPT account. A new Cato agent asks for it in its chat, in the box **Connect Cato to a model**. [Signing an agent in](/guide/signing-in#connect-cato-to-a-model) tells the four ways. For another program, open the agent's **Settings** and use its account section. One of the ways uses one sign-in for many agents.
 
 ## 5. Talk to it
 

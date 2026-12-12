@@ -265,6 +265,8 @@ export interface HarnessView {
   name: string;
   /** One sentence on what the harness is, such as Cato's "built on Goose". Absent when it has none. */
   description?: string;
+  /** True for Cato, Catervas's own agent, which Catervas installs itself when an agent first needs it. */
+  cato?: true;
   installed: boolean;
   version: string | null;
   /** False when agents cannot be created on it yet; `reason` says why. */
