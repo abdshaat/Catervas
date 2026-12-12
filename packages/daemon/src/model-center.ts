@@ -99,7 +99,8 @@ export class ModelCenter {
     const info = MODEL_SOURCE_INFO[input.kind];
     let label = (input.label ?? "").trim().slice(0, LABEL_MAX);
     if (label === "") {
-      const base = input.end ? `${info.name} ${input.end}` : info.name;
+      // The end of the key shows on a line of its own, so the name does not repeat it.
+      const base = info.subscription ? info.name : `${info.name} key`;
       label = base;
       // Two keys can end alike, and plans have no end at all, so the next is numbered rather than refused.
       for (let n = 2; saved.sources.some((each) => each.label === label); n++) label = `${base} (${n})`;

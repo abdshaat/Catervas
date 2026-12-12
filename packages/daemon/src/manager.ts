@@ -2145,8 +2145,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         let sourceId: string | null = null;
         let why: string | null = null;
         if (own) why = "Uses a key or sign-in of its own.";
-        else if (running && inUse) sourceId = inUse.sourceId;
-        else if (running) why = "Started before a key was added. Restart it to use one.";
+        else if (running && inUse) {
+          sourceId = inUse.sourceId;
+          const first = this.modelCenterSource(record.spec, adapter);
+          if (first && first.source.id !== inUse.sourceId) why = "Started on this key. A restart moves it to the first ready key in the order.";
+        }
+        else if (running) why = "Started without a key from here. Restart it to use one.";
         else {
           const next = this.modelCenterSource(record.spec, adapter);
           sourceId = next?.source.id ?? null;

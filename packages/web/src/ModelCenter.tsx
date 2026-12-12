@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpToLine,
   Check,
   CircleAlert,
   CornerDownRight,
@@ -16,6 +17,7 @@ import {
   Square,
   Trash2,
   UserRound,
+  X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
@@ -27,7 +29,7 @@ import {
 } from "@catervas/core";
 import type { GroupView } from "@catervas/daemon";
 import { store, useCatervas } from "./store";
-import { Button, ConfirmButton, FIELD } from "./ui";
+import { Button, FIELD } from "./ui";
 
 /*
  * The Model center of a workspace (owner, 12 December 2026), in the workspace's Settings. It keeps any number of keys
@@ -261,6 +263,15 @@ export function ModelCenterSection({ group }: { group: GroupView }) {
 
 /** The order of use: number 1 is the main one, and every number after it is a fallback. Any length. */
 function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterView; now: number }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  /** Where keyboard focus goes once the list is drawn again, so that a keyboard user keeps their place. */
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusNext.current === null) return;
+    const target = listRef.current?.querySelector<HTMLElement>(focusNext.current);
+    focusNext.current = null;
+    target?.focus();
+  });
   const byId = new Map(view.sources.map((source) => [source.id, source]));
   const order = view.order.filter((id) => byId.has(id));
   const unused = view.sources.filter((source) => !order.includes(source.id));
@@ -268,12 +279,14 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
     const next = [...order];
     const [id] = next.splice(from, 1);
     next.splice(to, 0, id!);
+    // Focus follows the key it moved, on the same button where that is still there.
+    focusNext.current = `[data-source="${id}"] [data-act="${to < from ? (to === 0 ? "down" : "up") : to === next.length - 1 ? "up" : "down"}"]`;
     void store.setModelOrder(group.id, next);
   };
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" ref={listRef}>
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="font-mono text-[11.5px] font-medium tracking-[0.08em] text-ink-3 uppercase">Order</h4>
+        <h4 className="text-[13px] font-semibold">Order</h4>
         <span className="text-[12px] text-ink-3">{order.length === 0 ? "empty" : order.length === 1 ? "main only" : `main + ${order.length - 1} fallback${order.length === 2 ? "" : "s"}`}</span>
         <Tip
           label="Order"
@@ -292,29 +305,39 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
           {view.sources.length === 0 ? "Add a key or subscription below. The first one becomes the main one." : "Add a saved key to the order below."}
         </div>
       ) : (
+        <>
+        {view.atLimit === "stop" && order.length > 1 && (
+          <p className="flex items-center gap-1.5 text-[12px] text-fail-ink">
+            <Square size={11} aria-hidden />
+            Stops after number 1. The fallbacks wait.
+          </p>
+        )}
         <ol className="overflow-hidden rounded-xl border border-line" aria-label="Order of use">
           {order.map((id, at) => {
             const source = byId.get(id)!;
             const stopsHere = view.atLimit === "stop" && at > 0;
             return (
-              <li
-                key={id}
-                className={`flex items-center gap-3 border-b border-line px-3 py-2.5 last:border-b-0 ${at === 0 ? "bg-canvas" : "bg-canvas"} ${stopsHere ? "opacity-50" : ""}`}
-              >
+              <li key={id} data-source={id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-canvas px-3 py-2.5 last:border-b-0 ${stopsHere ? "opacity-50" : ""}`}>
                 <PlaceBadge at={at} />
                 <KindMark kind={source.kind} size={26} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium">{source.label}</span>
-                  <span className="block text-[12px] text-ink-3">
-                    {at === 0 ? "Main" : stopsHere ? "Fallback, off while the order stops at a limit" : `Fallback ${at}`}
+                <span className="min-w-0 flex-1 basis-32">
+                  <span className="block text-[13px] font-medium break-words">{source.label}</span>
+                  <span className="flex flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3">
+                    {at === 0 ? "Main" : `Fallback ${at}`}
+                    {source.end && <span className="font-mono">•••• {source.end}</span>}
                   </span>
                 </span>
                 <SourceState source={source} now={now} groupId={group.id} />
-                <span className="flex items-center">
-                  <Button variant="quiet" iconOnly dense aria-label={`Move ${source.label} up`} title="Move up" disabled={at === 0} onClick={() => move(at, at - 1)}>
+                <span className="ml-auto flex items-center">
+                  {at > 1 && (
+                    <Button variant="quiet" iconOnly dense data-act="main" aria-label={`Make ${source.label} the main one`} title="Make main" onClick={() => move(at, 0)}>
+                      <ArrowUpToLine size={14} aria-hidden />
+                    </Button>
+                  )}
+                  <Button variant="quiet" iconOnly dense data-act="up" aria-label={`Move ${source.label} up`} title="Move up" disabled={at === 0} onClick={() => move(at, at - 1)}>
                     <ArrowUp size={14} aria-hidden />
                   </Button>
-                  <Button variant="quiet" iconOnly dense aria-label={`Move ${source.label} down`} title="Move down" disabled={at === order.length - 1} onClick={() => move(at, at + 1)}>
+                  <Button variant="quiet" iconOnly dense data-act="down" aria-label={`Move ${source.label} down`} title="Move down" disabled={at === order.length - 1} onClick={() => move(at, at + 1)}>
                     <ArrowDown size={14} aria-hidden />
                   </Button>
                   <Button
@@ -323,7 +346,14 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
                     dense
                     aria-label={`Take ${source.label} out of the order`}
                     title="Take out of the order"
-                    onClick={() => void store.setModelOrder(group.id, order.filter((each) => each !== id))}
+                    data-act="out"
+                    onClick={() => {
+                      const rest = order.filter((each) => each !== id);
+                      // Focus goes to the same button of the row that takes this one's place, or to the chip of this key below.
+                      const after = rest[at] ?? rest[at - 1];
+                      focusNext.current = after ? `[data-source="${after}"] [data-act="out"]` : `[data-chip="${id}"]`;
+                      void store.setModelOrder(group.id, rest);
+                    }}
                   >
                     <Minus size={14} aria-hidden />
                   </Button>
@@ -332,6 +362,7 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
             );
           })}
         </ol>
+        </>
       )}
       {unused.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
@@ -340,7 +371,11 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
             <button
               key={source.id}
               type="button"
-              onClick={() => void store.setModelOrder(group.id, [...order, source.id])}
+              data-chip={source.id}
+              onClick={() => {
+                focusNext.current = `[data-source="${source.id}"] [data-act="out"]`;
+                void store.setModelOrder(group.id, [...order, source.id]);
+              }}
               className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-mid bg-canvas py-0 pr-2.5 pl-1 text-[12px] font-medium hover:border-ink"
               aria-label={`Add ${source.label} to the end of the order`}
             >
@@ -416,7 +451,7 @@ function SourcesPart({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="font-mono text-[11.5px] font-medium tracking-[0.08em] text-ink-3 uppercase">Keys and subscriptions</h4>
+        <h4 className="text-[13px] font-semibold">Keys and subscriptions</h4>
         <span className="text-[12px] text-ink-3">{view.sources.length} saved</span>
         <Tip
           label="Keys and subscriptions"
@@ -614,7 +649,11 @@ function kindSteps(kind: ModelSourceKind): string[] {
 function SourceRow({ source, group, view, now }: { source: ModelSource; group: GroupView; view: ModelCenterView; now: number }) {
   const at = view.order.indexOf(source.id);
   const [renaming, setRenaming] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [name, setName] = useState(source.label);
+  const pencil = useRef<HTMLButtonElement>(null);
+  const bin = useRef<HTMLButtonElement>(null);
+  const back = (to: React.RefObject<HTMLButtonElement | null>) => setTimeout(() => to.current?.focus(), 0);
   return (
     <li className="flex flex-wrap items-center gap-2 py-2 text-[13px]">
       {at === -1 ? (
@@ -631,7 +670,11 @@ function SourceRow({ source, group, view, now }: { source: ModelSource; group: G
           className="flex min-w-0 flex-1 gap-1.5"
           onSubmit={(event) => {
             event.preventDefault();
-            if (name.trim()) void store.renameModelSource(group.id, source.id, name.trim()).then(() => setRenaming(false));
+            if (name.trim())
+              void store.renameModelSource(group.id, source.id, name.trim()).then(() => {
+                setRenaming(false);
+                back(pencil);
+              });
           }}
         >
           <input
@@ -641,7 +684,11 @@ function SourceRow({ source, group, view, now }: { source: ModelSource; group: G
             aria-label="Name"
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape") setRenaming(false);
+              if (event.key === "Escape") {
+                setRenaming(false);
+                setName(source.label);
+                back(pencil);
+              }
             }}
             className={`${FIELD} h-7 min-w-0 flex-1`}
           />
@@ -650,30 +697,53 @@ function SourceRow({ source, group, view, now }: { source: ModelSource; group: G
           </Button>
         </form>
       ) : (
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{source.label}</span>
+        <span className="min-w-0 flex-1 basis-28">
+          <span className="block font-medium break-words">{source.label}</span>
           <span className="flex items-center gap-1 text-[12px] text-ink-3">
             {source.kind === "chatgpt" ? <UserRound size={12} aria-hidden /> : <Lock size={12} aria-hidden />}
             {source.end ? <span className="font-mono">•••• {source.end}</span> : source.kind === "chatgpt" ? "Signed in" : "Saved"}
           </span>
         </span>
       )}
-      {!renaming && <SourceState source={source} now={now} groupId={group.id} />}
-      {!renaming && (
+      {!renaming && !removing && <SourceState source={source} now={now} groupId={group.id} />}
+      {!renaming && !removing && (
         <span className="flex items-center">
-          <Button variant="quiet" iconOnly dense aria-label={`Rename ${source.label}`} title="Rename" onClick={() => setRenaming(true)}>
+          <Button ref={pencil} variant="quiet" iconOnly dense aria-label={`Rename ${source.label}`} title="Rename" onClick={() => setRenaming(true)}>
             <Pencil size={13} aria-hidden />
           </Button>
-          <ConfirmButton
-            dense
-            aria-label={`Remove ${source.label}`}
-            title="Remove"
-            confirmLabel="Remove"
-            question={`Remove ${source.label}? Catervas forgets it. Agents that use it move to the next one in the order.`}
-            onConfirm={() => void store.removeModelSource(group.id, source.id)}
-          >
+          <Button ref={bin} variant="quiet" iconOnly dense aria-label={`Remove ${source.label}`} title="Remove" onClick={() => setRemoving(true)}>
             <Trash2 size={13} aria-hidden />
-          </ConfirmButton>
+          </Button>
+        </span>
+      )}
+      {removing && (
+        <span
+          className="flex basis-full items-center justify-end gap-1.5 text-[12px] text-ink-2"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setRemoving(false);
+              back(bin);
+            }
+          }}
+        >
+          <Trash2 size={13} aria-hidden className="text-fail-ink" />
+          Remove? Catervas forgets it.
+          <Button dense variant="danger" autoFocus onClick={() => void store.removeModelSource(group.id, source.id)}>
+            Remove
+          </Button>
+          <Button
+            dense
+            variant="quiet"
+            iconOnly
+            aria-label="Keep it"
+            title="Keep it"
+            onClick={() => {
+              setRemoving(false);
+              back(bin);
+            }}
+          >
+            <X size={13} aria-hidden />
+          </Button>
         </span>
       )}
     </li>
@@ -687,20 +757,21 @@ function AgentsPart({ view }: { view: ModelCenterView }) {
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
-        <h4 className="font-mono text-[11.5px] font-medium tracking-[0.08em] text-ink-3 uppercase">Agents</h4>
+        <h4 className="text-[13px] font-semibold">Agents</h4>
         <Tip label="Agents" text="Which key each agent of this workspace thinks with now. A change to the order reaches a running agent at its next start, or at its next limit." />
       </div>
       <ul className="flex flex-wrap gap-2">
         {view.agents.map((agent) => {
           const source = agent.sourceId ? byId.get(agent.sourceId) : undefined;
           return (
-            <li key={agent.id} className="inline-flex h-8 items-center gap-2 rounded-full border border-line px-2.5 text-[12px]" title={agent.why ?? undefined}>
+            <li key={agent.id} className={`inline-flex min-h-8 items-center gap-2 rounded-full border px-2.5 text-[12px] ${agent.why && source ? "border-wait" : "border-line"}`}>
               <span className="font-medium">{agent.name}</span>
               <CornerDownRight size={12} aria-hidden className="text-ink-3" />
               {source ? (
                 <>
                   <KindMark kind={source.kind} size={18} />
                   {source.label}
+                  {agent.why && <Tip label={agent.name} text={agent.why} side="end" />}
                 </>
               ) : (
                 <span className="text-ink-3">{agent.why ?? "None"}</span>
