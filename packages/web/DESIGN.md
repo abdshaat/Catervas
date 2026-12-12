@@ -288,7 +288,7 @@ A neutral family of white, light greys and Ink carries the page on light, and In
 
 ### Primary
 - **Main action** (`primary`): the fill of the one main button in a view ("New agent", the one-time yes to an agent's question), switches that are on, and checkboxes and radios. It is Ink with Paper text on light (16.5 to 1) and Paper with Ink text on dark, so the action a person most likely came for is always the strongest contrast on the page. Hover lightens it on light and brightens it on dark.
-- **Catervas yellow** (`brand`, also kept as `sage` for older rules): Catervas's own colour, `#FFC23D`. The small square of the logo, and Cato where no agent is involved. It never carries text and is never used for a state.
+- **Catervas yellow** (`brand`, also kept as `sage` for older rules): Catervas's own colour, `#FFC23D`. The small square of the logo, Cato where no agent is involved, and the body of Cato, Catervas's own agent (the program Goose). It never carries text and is never used for a state.
 - **Focus blue** (`focus`): the 2px focus outline and, mixed at 35%, text selection. `#2450C8` on light (6.3 to 1 on Paper) and `#7FA6FF` on dark.
 
 ### Neutral

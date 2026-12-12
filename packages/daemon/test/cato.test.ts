@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fakeAgentPath } from "@catervas/adapters";
+import { fakeAgentPath, getAdapter } from "@catervas/adapters";
 import { agentPaths } from "@catervas/core";
 import { startDaemon } from "../src/index.js";
 import { CATO_GUIDE_SKILL } from "../src/manager.js";
@@ -57,6 +57,17 @@ async function catoAgent() {
   const agent = await client.createAgent({ harness: { id: "cato-standin" } });
   return client.waitForAgent(agent.id, (each) => each.state === "running");
 }
+
+describe("the built-in Cato", () => {
+  it("is the program goose, marked as Cato, with an instructions file for the name line", () => {
+    const goose = getAdapter("goose");
+    expect(goose?.cato).toBe(true);
+    expect(goose?.briefing).not.toBe("session");
+    const paths = agentPaths("agt_example", home);
+    expect(goose?.files?.(paths).some((file) => file.id === "instructions")).toBe(true);
+    expect(goose?.skillsDir?.(paths)).toBeTruthy();
+  });
+});
 
 describe("Cato's name", () => {
   it("is Cato when an agent on Cato is asked what it is", async () => {

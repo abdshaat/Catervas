@@ -41,7 +41,7 @@ Never call Catervas a "secure sandbox", never promise a perfect wall (where a wa
 | Umber | `#7A7262` | Cato's edge, around the body and tuft of every Cato on light pages: 4.3 to 1 on Paper and 4.8 on White. Not drawn on dark |
 | Link blue | `#2450C8` on light, `#7FA6FF` on dark | Focus ring and small coloured text |
 
-**Program colours: Cato's body.** Goose blue `#4C7BD9` (owner, 8 December 2026: the only cool colour, so it stands apart by hue), Claude Code `#D97757`, Codex `#FFFFFF`, Hermes stone `#D0C3A8`, OpenClaw deep red `#C8322A`. On light pages every Cato has the Umber edge. A program without a colour of its own gets a quiet grey, `#C9C3B8`.
+**Program colours: Cato's body.** Cato (the program Goose) Catervas yellow `#FFC23D`, because Cato is Catervas's own agent (owner, 11 December 2026, in place of the blue of 8 December), Claude Code `#D97757`, Codex `#FFFFFF`, Hermes stone `#D0C3A8`, OpenClaw deep red `#C8322A`. On light pages every Cato has the Umber edge. A program without a colour of its own gets a quiet grey, `#C9C3B8`.
 
 **Cato's tuft wears the workspace's colour** (see Workspace colours below). Until workspace colours were chosen, the tuft showed one of five agent colours: Mint `#2ECF9A`, Sky `#3FB6FF`, Lilac `#9C7BFF`, Moss `#5E8C1F` and Plum `#8E3B8F` (lightened to `#B76BB8` on dark pages).
 
