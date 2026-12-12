@@ -35,7 +35,7 @@ A new workspace comes with two things, so that you can begin at once:
 
 - **A page called Welcome**, which says what the workspace holds and how to begin. It is an ordinary page. You can change it or delete it as you like.
 
-In the cloud Catervas, a new workspace comes with the same two things. Its agent runs Goose unless you choose another program that the cloud offers. The agent runs in a computer of its own in the cloud.
+In the cloud Catervas, a new workspace comes with the same two things. Its agent runs Cato, Catervas's own agent, built on Goose, unless you choose another program that the cloud offers. Cato gets the Catervas guide skill, as on your own computer. The agent runs in a computer of its own in the cloud.
 
 ### Ready-made spaces
 

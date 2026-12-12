@@ -1,4 +1,4 @@
-import { WORKSPACE_KNOWLEDGE_GUIDE, workspaceToolGuide } from "../../daemon/src/briefing.js";
+import { catoNameLines, WORKSPACE_KNOWLEDGE_GUIDE, workspaceToolGuide } from "../../daemon/src/briefing.js";
 import type { CardConversationFacts } from "./card-work-cloud.js";
 import type { AgentMirror } from "./agents-door.js";
 import { ActivityNotes, type ActivityDraft } from "../../daemon/src/activity-notes.js";
@@ -110,6 +110,28 @@ const GOOSE_MODELS: Record<string, string> = { haiku: "claude-haiku-5-5", sonnet
  * A model a person chose is still given to each conversation as it opens.
  */
 export const GOOSE_DEFAULT_MODELS = { chatgpt_codex: "gpt-5.6-sol", openrouter: "anthropic/claude-sonnet-5.5", anthropic: "claude-sonnet-5-5" } as const;
+
+/**
+ * Cato on a Claude token (Cato build 4): Goose's service `claude-acp` runs the helper `claude-agent-acp`, which the
+ * image puts on the PATH, and the helper runs the image's Claude Code. Claude Code keeps its files in the agent's
+ * home, as Claude Code on its own does. The helper takes Claude Code's short model names, and "default" for the
+ * subscription's own choice.
+ */
+export const CATO_ON_CLAUDE_TOKEN = {
+  GOOSE_PROVIDER: "claude-acp",
+  CLAUDE_CONFIG_DIR: `${IN_BOX.home}/.claude`,
+  CLAUDE_CODE_EXECUTABLE: "/usr/local/bin/claude",
+  // As for Claude Code on its own: its half minute is too short for a connector's program fetched the first time.
+  MCP_TIMEOUT: "120000",
+} as const;
+const CLAUDE_ACP_MODELS = new Set(["haiku", "sonnet", "opus"]);
+
+/**
+ * The skill every Cato agent gets (Cato build 2): which of Catervas's own tools fits which request. The image holds
+ * it beside the ready-made skills. A mark among the agent's values says it was given, so that a person who switches
+ * it off does not get it back, as on a person's own computer.
+ */
+export const CATO_GUIDE_SKILL = "catervas-guide";
 
 /** Where an agent's OpenRouter key is kept in its vault, and the address the proxy puts it in for. */
 const OPENROUTER_SECRET = "openrouter-key";
@@ -518,6 +540,8 @@ const K = {
   /** Whether the harness said at its start that it can read a message in the middle of a turn. */
   canSteer: "agent.can-steer",
   stats: "agent.stats",
+  /** Set once the Catervas guide skill was given to this Cato agent, so that switching it off holds. */
+  catoGuide: "agent.cato-guide",
   /** Since when the container has not said how it stands, while it runs. */
   unanswered: "agent.unanswered",
   /** Since when the container's programs have held nearly all its memory. */
@@ -921,8 +945,22 @@ export class AgentObject extends DurableObject<CloudEnv> {
     this.kv(K.groupId, group?.id ?? null);
     // A new agent starts at the starting size (standard-1 since 9 December 2026, "small" before).
     this.kv<BoxSize>(K.size, START_SIZE);
+    this.giveCatoGuide();
     await this.tellWorkspace();
     return this.view();
+  }
+
+  /**
+   * Give a Cato agent (an agent on Goose) the Catervas guide skill, once: when it is made, or at its first start after
+   * Catervas gave it, for an agent made before. The image copies it into the agent's skills folder at each start, with
+   * Catervas's current words. Agents on other programs never get it.
+   */
+  private giveCatoGuide(): void {
+    const record = this.record();
+    if (record.spec.harness.id !== GOOSE_IN_BOX.id || this.get<boolean>(K.catoGuide) === true) return;
+    const had = record.spec.skills ?? [];
+    if (!had.includes(CATO_GUIDE_SKILL)) this.store.updateSpec({ ...record.spec, skills: [...had, CATO_GUIDE_SKILL] });
+    this.kv(K.catoGuide, true);
   }
 
   async view(): Promise<CloudAgentView> {
@@ -2067,6 +2105,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
    * new in each container; `ingestChat` gives them the agent's own numbers. Each start takes a new epoch.
    */
   private async launchChat(sessionId: string, chat: Chat): Promise<void> {
+    this.giveCatoGuide();
     const record = this.record();
     const token = randomToken();
     const { harness, servers, files } = await this.launchSettings(true);
@@ -3756,6 +3795,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
 
   /** Start the runner inside the container, numbering its events on from the last one kept. */
   private async launch(): Promise<void> {
+    this.giveCatoGuide();
     const record = this.record();
     const agentId = record.spec.id;
     const token = randomToken();
@@ -4176,14 +4216,22 @@ export class AgentObject extends DurableObject<CloudEnv> {
     if (spec.harness.id === GOOSE_IN_BOX.id && this.chatgpt()) {
       // Goose on a person's ChatGPT plan, signed in inside the container: no model key at all.
       delete env.ANTHROPIC_API_KEY;
+      delete env.CLAUDE_CODE_OAUTH_TOKEN;
       env.GOOSE_PROVIDER = "chatgpt_codex";
       env.GOOSE_MODEL = GOOSE_DEFAULT_MODELS.chatgpt_codex;
     } else if (spec.harness.id === GOOSE_IN_BOX.id && this.openRouter()) {
       // Goose on a person's OpenRouter account: a stand-in key, which the proxy swaps for the one in the vault.
       delete env.ANTHROPIC_API_KEY;
+      delete env.CLAUDE_CODE_OAUTH_TOKEN;
       env.GOOSE_PROVIDER = "openrouter";
       env.OPENROUTER_API_KEY = standInFor(OPENROUTER_SECRET);
       env.GOOSE_MODEL = GOOSE_DEFAULT_MODELS.openrouter;
+    } else if (spec.harness.id === GOOSE_IN_BOX.id && "CLAUDE_CODE_OAUTH_TOKEN" in env) {
+      // Cato on the workspace's Claude token: Goose hands the work to Claude Code, which sends the stand-in token the
+      // proxy swaps for the real one, as Claude Code on its own does. The deployment's short model name, or the
+      // subscription's own default.
+      Object.assign(env, CATO_ON_CLAUDE_TOKEN);
+      env.GOOSE_MODEL = chosen.AGENT_MODEL && CLAUDE_ACP_MODELS.has(chosen.AGENT_MODEL) ? chosen.AGENT_MODEL : "default";
     } else if (spec.harness.id === GOOSE_IN_BOX.id && "ANTHROPIC_API_KEY" in env) {
       // Goose on the workspace's model key: Anthropic, whose calls the proxy takes and puts the key in, with the
       // deployment's model, or Goose's default where the deployment names none. Goose needs a model's full name, not
@@ -4762,6 +4810,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
     });
     return [
       `You are ${spec.name}, an agent run by Catervas in the cloud, in a container of your own.`,
+      // An agent on Goose is Cato, and says so when asked what it is, as on a person's own computer (Cato build 2).
+      ...(spec.harness.id === GOOSE_IN_BOX.id ? [catoNameLines(spec.name).join(" ")] : []),
       // How every agent carries itself, and the writing rules it obeys, under the same heading as on a person's own computer.
       ["## How you carry yourself", "", SOUL].join("\n"),
       `Your project folder is ${IN_BOX.project} and your home folder is ${IN_BOX.home}. Both are kept for you between conversations.`,

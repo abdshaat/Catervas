@@ -40,7 +40,7 @@ describe("Goose in the cloud", () => {
     const group = (await call("POST", "/api/groups", { name: "No Codex" })).body.id as string;
     const made = await call("POST", "/api/agents", { name: "Cody", harness: { id: "codex" }, groupId: group });
     expect(made.status).toBe(400);
-    expect(made.body.error).toBe("Agents in the cloud run Goose or Claude Code for now.");
+    expect(made.body.error).toBe("Agents in the cloud run Cato or Claude Code for now.");
   });
 
   it("gives a new workspace a Goose agent when no program is asked for", async () => {

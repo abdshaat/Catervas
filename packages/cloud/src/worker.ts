@@ -177,7 +177,10 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
 const ALL_CLOUD_HARNESSES: HarnessView[] = [
   {
     id: "goose",
-    name: "Goose",
+    // Cato, Catervas's own agent, built on Goose, with the same name and words as on a person's own computer.
+    name: "Cato",
+    description: "Catervas's own agent, built on Goose.",
+    cato: true,
     installed: true,
     version: null,
     supported: true,
