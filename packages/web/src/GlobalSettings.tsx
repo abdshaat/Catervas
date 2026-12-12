@@ -677,7 +677,7 @@ function Kbd({ children }: { children: React.ReactNode }) {
 }
 
 /** A small button that copies a command, and says so for a moment. */
-function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);

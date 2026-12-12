@@ -102,6 +102,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "DELETE /api/skills/:name": machine,
   "POST /api/skills/from-catalog": machine,
   "GET /api/doctor": machine,
+  "GET /api/update": machine,
   "GET /api/backups": machine,
   "GET /api/loop-settings": machine,
   "PUT /api/loop-settings": machine,
@@ -196,6 +197,14 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   // Which repositories the workspace's agents work on is a setting of the workspace, like its GitHub account.
   "GET /api/groups/:id/repositories": at("group", "converse"),
   "PUT /api/groups/:id/repositories": at("group", "settings"),
+  // The workspace's Model center: its keys, subscriptions and their order (owner, 12 December 2026).
+  "GET /api/groups/:id/model-center": at("group", "settings"),
+  "POST /api/groups/:id/model-center/keys": at("group", "settings"),
+  "POST /api/groups/:id/model-center/chatgpt": at("group", "settings"),
+  "PATCH /api/groups/:id/model-center/sources/:source": at("group", "settings"),
+  "DELETE /api/groups/:id/model-center/sources/:source": at("group", "settings"),
+  "PUT /api/groups/:id/model-center/order": at("group", "settings"),
+  "PUT /api/groups/:id/model-center/at-limit": at("group", "settings"),
   "GET /api/groups/:id/members": at("group", "converse"),
   "GET /api/groups/:id/connection-changes": at("group", "converse"),
   "POST /api/groups/:id/invitations": at("group", "manage-people"),

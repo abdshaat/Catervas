@@ -347,6 +347,26 @@ describe("what the agent made or changed during its reply", () => {
   const says = (text: string): AgentEvent => ({ type: "message.delta", role: "assistant", text });
   const changed = (itemId: string, name: string, made: boolean): AgentEvent => ({ type: "item.changed", groupId: "grp_a", itemId, name, kind: "page", made });
 
+  it("shows an item the agent showed with show_in_chat as a card, which a change in the same reply turns into a change", () => {
+    const shown = (itemId: string, name: string): AgentEvent => ({ type: "item.shown", groupId: "grp_a", itemId, name, kind: "page" });
+    const { items } = buildTranscript(
+      history("s1", [
+        { type: "turn.start" },
+        shown("page_1", "Plan"),
+        shown("page_2", "Notes"),
+        changed("page_2", "Notes", false),
+        shown("page_1", "Plan"),
+        says("Here it is."),
+        { type: "turn.end", reason: "done" },
+      ]),
+      "s1",
+    );
+    expect(items.filter((item) => item.kind === "item")).toEqual([
+      expect.objectContaining({ itemId: "page_1", name: "Plan", made: false, shown: true }),
+      expect.objectContaining({ itemId: "page_2", made: false, shown: false }),
+    ]);
+  });
+
   it("shows each workspace item once under the reply, made if it was made in that reply, with its latest name", () => {
     const { items } = buildTranscript(
       history("s1", [

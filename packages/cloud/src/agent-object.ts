@@ -1,11 +1,14 @@
-import { WORKSPACE_KNOWLEDGE_GUIDE, workspaceToolGuide } from "../../daemon/src/briefing.js";
+import { catoNameLines, WORKSPACE_KNOWLEDGE_GUIDE, workspaceToolGuide } from "../../daemon/src/briefing.js";
+import type { CardConversationFacts } from "./card-work-cloud.js";
+import type { AgentMirror } from "./agents-door.js";
+import { ActivityNotes, type ActivityDraft } from "../../daemon/src/activity-notes.js";
 import { DurableObject } from "cloudflare:workers";
 import type { AgentEvent, AgentSpec, GroupSpec, HarnessOption, McpServerSpec, PermissionOption, SlashCommand, StoredEvent, ToolKind } from "@catervas/core";
 import { attachmentBytesProblem, attachmentKind, CONVERSATION_PLACEHOLDER, DEFAULT_PR_TEMPLATE, MAX_ATTACHMENTS, PR_SIGNATURE, MAX_ATTACHMENT_BYTES, SOUL, safeAttachmentName, tooManySentence, UpdateAgentInput } from "@catervas/core";
 import { ATTACHMENTS_FOLDER, attachmentNote, UPLOAD_LIFETIME_MS, type SavedAttachment, type UploadView } from "../../daemon/src/attachments.js";
 import type { HarnessFileView, OpenChatQuestion } from "../../daemon/src/manager-shared.js";
 import { answersMessage, conversationOverview, readChatAnswers, signInQuestion, takesWorkspaceNote, withWorkspaceNote, writesNotion, type ChatQuestion } from "@catervas/core";
-import type { ItemChange } from "../../daemon/src/workspace-mcp.js";
+import type { ItemChange, ShownItem } from "../../daemon/src/workspace-mcp.js";
 import { CatervasError, WAITS_TO_WAKE, waitsToWake } from "../../daemon/src/errors.js";
 import { tooLarge } from "../../daemon/src/files.js";
 import { newId } from "../../daemon/src/names.js";
@@ -34,8 +37,10 @@ import { answeredFrom, withFirstReaders, type AnsweredApproval } from "./inbox.j
 import { newTurnId, trace, TURN_HEADER, turnIdFrom } from "./trace.js";
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading } from "../../daemon/src/ecosystems.js";
 import { withDeploymentEffort } from "./deployment-choices.js";
-import { CATALOG } from "../../daemon/src/catalog.js";
+import { CATALOG, addableBySignIn } from "../../daemon/src/catalog.js";
 import { CLOUD_SKILL_CATALOG, cloudConnectorOf, cloudPartsOf } from "./ecosystems.js";
+import { ConnectorGate, refusalAnswer, rpcMessages, toolCallOf, withTools, withToolsInStream, type GateAnswer, type GateQuestion, type ListedTool } from "../../daemon/src/connector-gate.js";
+import { AccessChange, applyAccessChange, categoriesOf, ConnectorAccess, connectorAccessView, decide, EMPTY_ACCESS, levelFor, type AccessView } from "@catervas/core";
 
 /** How a harness is started inside the shared image. */
 export interface CloudHarness {
@@ -105,6 +110,28 @@ const GOOSE_MODELS: Record<string, string> = { haiku: "claude-haiku-5-5", sonnet
  * A model a person chose is still given to each conversation as it opens.
  */
 export const GOOSE_DEFAULT_MODELS = { chatgpt_codex: "gpt-5.6-sol", openrouter: "anthropic/claude-sonnet-5.5", anthropic: "claude-sonnet-5-5" } as const;
+
+/**
+ * Cato on a Claude token (Cato build 4): Goose's service `claude-acp` runs the helper `claude-agent-acp`, which the
+ * image puts on the PATH, and the helper runs the image's Claude Code. Claude Code keeps its files in the agent's
+ * home, as Claude Code on its own does. The helper takes Claude Code's short model names, and "default" for the
+ * subscription's own choice.
+ */
+export const CATO_ON_CLAUDE_TOKEN = {
+  GOOSE_PROVIDER: "claude-acp",
+  CLAUDE_CONFIG_DIR: `${IN_BOX.home}/.claude`,
+  CLAUDE_CODE_EXECUTABLE: "/usr/local/bin/claude",
+  // As for Claude Code on its own: its half minute is too short for a connector's program fetched the first time.
+  MCP_TIMEOUT: "120000",
+} as const;
+const CLAUDE_ACP_MODELS = new Set(["haiku", "sonnet", "opus"]);
+
+/**
+ * The skill every Cato agent gets (Cato build 2): which of Catervas's own tools fits which request. The image holds
+ * it beside the ready-made skills. A mark among the agent's values says it was given, so that a person who switches
+ * it off does not get it back, as on a person's own computer.
+ */
+export const CATO_GUIDE_SKILL = "catervas-guide";
 
 /** Where an agent's OpenRouter key is kept in its vault, and the address the proxy puts it in for. */
 const OPENROUTER_SECRET = "openrouter-key";
@@ -491,6 +518,16 @@ export function chatGptFailureWords(error: string): string {
   return `The ChatGPT sign-in did not finish: ${error.slice(0, 300)} Start it again.`;
 }
 
+/** The header in which the agent program gives the conversation a connector call comes from. */
+const CONVERSATION_HEADER = "x-catervas-conversation";
+/** How the id of a question about one connector tool call begins. */
+const GATE_QUESTION = "catervas-gate-";
+
+/** A connector's title for the person, from Catervas's list, or its own name. */
+function connectorTitle(name: string): string {
+  return CATALOG.find((entry) => entry.name === name)?.title ?? name;
+}
+
 const K = {
   inbox: "agent.inbox",
   /** What a job lent each of its run's conversations: the job's model and connectors, by Catervas's id for it. */
@@ -503,6 +540,8 @@ const K = {
   /** Whether the harness said at its start that it can read a message in the middle of a turn. */
   canSteer: "agent.can-steer",
   stats: "agent.stats",
+  /** Set once the Catervas guide skill was given to this Cato agent, so that switching it off holds. */
+  catoGuide: "agent.cato-guide",
   /** Since when the container has not said how it stands, while it runs. */
   unanswered: "agent.unanswered",
   /** Since when the container's programs have held nearly all its memory. */
@@ -807,6 +846,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
     const left = this.agentIdOrNull() ? this.store.getAgent(this.agentId())?.state : undefined;
     if (this.box && !this.box.running && (left === "starting" || left === "stopping")) this.store.setState(this.agentId(), "stopped");
     if (this.box && !this.box.running && left !== undefined && left !== "stopped") ctx.waitUntil(this.giveBackPlace());
+    // Questions about tool calls left by an object that is gone wait for nobody: their calls ended with it.
+    if (left !== undefined) ctx.waitUntil(Promise.resolve().then(() => this.withdrawGateQuestions(undefined)).catch(() => undefined));
     // A reply left going by a container that stopped while no object watched it is ended, or the conversation shows
     // as working for good and takes no message (production, 9 December 2026).
     if (this.box && !this.box.running && this.agentIdOrNull()) {
@@ -904,8 +945,22 @@ export class AgentObject extends DurableObject<CloudEnv> {
     this.kv(K.groupId, group?.id ?? null);
     // A new agent starts at the starting size (standard-1 since 9 December 2026, "small" before).
     this.kv<BoxSize>(K.size, START_SIZE);
+    this.giveCatoGuide();
     await this.tellWorkspace();
     return this.view();
+  }
+
+  /**
+   * Give a Cato agent (an agent on Goose) the Catervas guide skill, once: when it is made, or at its first start after
+   * Catervas gave it, for an agent made before. The image copies it into the agent's skills folder at each start, with
+   * Catervas's current words. Agents on other programs never get it.
+   */
+  private giveCatoGuide(): void {
+    const record = this.record();
+    if (record.spec.harness.id !== GOOSE_IN_BOX.id || this.get<boolean>(K.catoGuide) === true) return;
+    const had = record.spec.skills ?? [];
+    if (!had.includes(CATO_GUIDE_SKILL)) this.store.updateSpec({ ...record.spec, skills: [...had, CATO_GUIDE_SKILL] });
+    this.kv(K.catoGuide, true);
   }
 
   async view(): Promise<CloudAgentView> {
@@ -1273,11 +1328,25 @@ export class AgentObject extends DurableObject<CloudEnv> {
       const views = await this.connections.views();
       const held = views.find((each) => each.name === name);
       if (!held) {
-        const names = views.map((each) => each.name);
-        throw new CatervasError(
-          404,
-          `You hold no connector named "${name}"${names.length > 0 ? `; yours are ${names.join(", ")}` : ""}. To use a new service, ask the person to add it in your Connectors tab.`,
-        );
+        // A library service that signs in through the browser, needs no key and can run in the cloud: the card adds
+        // it, then signs in (card kcard_8d973d82e8). Anything else still goes through the Connectors tab.
+        const entry = addableBySignIn(name);
+        if (!entry || "why" in cloudConnectorOf(entry, {})) {
+          const names = views.map((each) => each.name);
+          throw new CatervasError(
+            404,
+            `You hold no connector named "${name}"${names.length > 0 ? `; yours are ${names.join(", ")}` : ""}, and the library has no service of that name that signs in through the browser without a key. To use it, ask the person to add it in your Connectors tab.`,
+          );
+        }
+        let question: ChatQuestion;
+        try {
+          question = signInQuestion({ name, title: entry.title, workspace: false, add: true }, reason);
+        } catch (error) {
+          throw new CatervasError(400, (error as Error).message);
+        }
+        this.append(sessionId, { type: "question.asked", id, questions: [question] });
+        await this.tellWorkspace();
+        return { title: entry.title };
       }
       const title = CATALOG.find((entry) => entry.name === name)?.title ?? name;
       if (held.kind !== "web" || held.open || held.keyed) {
@@ -1299,10 +1368,22 @@ export class AgentObject extends DurableObject<CloudEnv> {
    * Show in a conversation a card for a page, spreadsheet, slides or creative the agent made or changed there with
    * the workspace's tools, called by the workspace's object, which checked the conversation, as on a person's computer.
    */
-  async itemChanged(sessionId: string, change: ItemChange): Promise<Answer<{ ok: true }>> {
+  async itemChanged(sessionId: string | null, change: ItemChange): Promise<Answer<{ ok: true }>> {
+    return guarded(async () => {
+      // A change that names no conversation, such as one from the agent's own script, goes to the one it replies in now.
+      const session = sessionId === null ? this.questionSession(undefined) : sessionId;
+      if (session === null) return { ok: true as const };
+      if (!this.store.getSession(this.agentId(), session)) throw new CatervasError(404, "There is no conversation with that id.");
+      this.append(session, { type: "item.changed", ...change });
+      return { ok: true as const };
+    });
+  }
+
+  /** Show in a conversation a page, spreadsheet, slides or creative the agent showed the person with show_in_chat. */
+  async itemShown(sessionId: string, item: ShownItem): Promise<Answer<{ ok: true }>> {
     return guarded(async () => {
       if (!this.store.getSession(this.agentId(), sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
-      this.append(sessionId, { type: "item.changed", ...change });
+      this.append(sessionId, { type: "item.shown", ...item });
       return { ok: true as const };
     });
   }
@@ -1450,7 +1531,9 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   async removeConnector(name: string): Promise<Answer<ConnectorView[]>> {
-    return guarded(() => this.connections.remove(name));
+    const done = await guarded(() => this.connections.remove(name));
+    if (!("refused" in done)) this.tellIfAtAskChanged();
+    return done;
   }
 
   async beginConnectorSignIn(name: string, origin: string): Promise<Answer<{ url: string }>> {
@@ -1463,10 +1546,194 @@ export class AgentObject extends DurableObject<CloudEnv> {
 
   /** A call from the container to a web connector, passed on by the proxy. */
   async connectorCall(name: string, method: string, headers: Record<string, string>, body: string | null): Promise<Response> {
+    const conversation = headers[CONVERSATION_HEADER];
+    // The conversation's id is Catervas's own and never reaches the service.
+    const outgoing = Object.fromEntries(Object.entries(headers).filter(([each]) => each.toLowerCase() !== CONVERSATION_HEADER));
     // A service that needs no sign-in, lent by a job to one of its run's conversations, is called as it is.
-    const lent = this.connections.list().some((each) => each.name === name) ? null : this.lentWeb(name);
-    if (lent?.open) return this.sendOut(lent.url, { method, headers: { "user-agent": "Catervas", ...headers }, body });
-    return this.connections.call(name, method, headers, body);
+    const own = this.connections.list().some((each) => each.name === name);
+    const lent = own ? null : this.lentWeb(name);
+    if (lent?.open) return this.sendOut(lent.url, { method, headers: { "user-agent": "Catervas", ...outgoing }, body });
+    if (!own) return this.connections.call(name, method, outgoing, body);
+    // Every tool call is checked against the person's levels of access before it is passed on, as on a person's own computer.
+    const messages = method === "POST" ? rpcMessages(body ?? undefined) : null;
+    const calls = (messages ?? []).map(toolCallOf).filter((call) => call !== null);
+    if (calls.length > 0) {
+      if (messages!.length > 1) return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Catervas passes on one tool call at a time." } }, { status: 400 });
+      const call = calls[0]!;
+      const checked = await this.gate.call(this.agentId(), name, call.name, call.args, { conversation });
+      if (!checked.allowed) return Response.json(refusalAnswer(call.id, checked.message));
+    }
+    const answer = await this.connections.call(name, method, outgoing, body);
+    // A list of tools is read whole, so that Catervas keeps it and leaves out the tools of a Denied category.
+    if (!(messages?.length === 1 && messages[0]!.method === "tools/list") || !answer.ok || !answer.body) return answer;
+    const text = await answer.text();
+    const change = (tools: ListedTool[]) => this.gate.list(this.agentId(), name, tools);
+    const kept = new Headers(answer.headers);
+    kept.delete("content-length");
+    kept.delete("content-encoding");
+    let changed = text;
+    if ((answer.headers.get("content-type") ?? "").includes("text/event-stream")) changed = withToolsInStream(text, change);
+    else {
+      try {
+        changed = JSON.stringify(withTools(JSON.parse(text), change));
+      } catch {
+        // Not JSON: passed on as it came.
+      }
+    }
+    return new Response(changed, { status: answer.status, headers: kept });
+  }
+
+  /**
+   * A connector's program inside the container asks, through connector-gate.mjs, whether one tool call may go on, or
+   * tells Catervas the tools it lists and is given those to show. Answered as the daemon's gate route answers.
+   */
+  async connectorGateAsk(name: string, body: string): Promise<Response> {
+    if (!this.connections.list().some((each) => each.name === name)) return Response.json({ error: `This agent has no connector named "${name}".` }, { status: 404 });
+    const [message] = rpcMessages(body) ?? [];
+    const asked = message as { call?: { name?: unknown; arguments?: unknown }; list?: { tools?: unknown } } | undefined;
+    if (asked?.call && typeof asked.call.name === "string") {
+      const checked = await this.gate.call(this.agentId(), name, asked.call.name, asked.call.arguments);
+      return Response.json(checked.allowed ? { allow: true } : { allow: false, message: checked.message });
+    }
+    if (asked?.list && Array.isArray(asked.list.tools)) return Response.json({ tools: this.gate.list(this.agentId(), name, asked.list.tools as ListedTool[]) });
+    return Response.json({ error: "Catervas expected a tool call or a list of tools." }, { status: 400 });
+  }
+
+  // ---- Levels of access to connectors -----------------------------------
+
+  /** Catervas's own check of every connector tool call, the same as on a person's own computer. */
+  private gateMade: ConnectorGate | null = null;
+  /** Questions about one tool call waiting for a person's answer, by request id. Lost when the object starts again. */
+  private readonly gateWaits = new Map<string, (choice: string | null) => void>();
+
+  private get gate(): ConnectorGate {
+    this.gateMade ??= new ConnectorGate({
+      subject: (_agentId, connector) => {
+        if (!this.connections.list().some((each) => each.name === connector)) return null;
+        const spec = this.record().spec;
+        const own = spec.access[connector];
+        // In the cloud each connector is the agent's own: there are no workspace connectors to inherit.
+        return { spec, connector, title: connectorTitle(connector), own, workspace: undefined, held: own ?? EMPTY_ACCESS };
+      },
+      saveTools: (_agentId, connector, tools) => this.saveAccess(connector, (access) => ({ ...access, tools })),
+      setOwnLevel: (_agentId, connector, category, level) => this.saveAccess(connector, (access) => ({ ...access, levels: { ...access.levels, [category]: level } })),
+      ask: (question) => this.askAboutTool(question),
+      refused: (_agentId, conversation, line) => this.append(this.questionSession(conversation), { type: "access.refused", ...line }),
+    });
+    return this.gateMade;
+  }
+
+  private saveAccess(connector: string, change: (access: ConnectorAccess) => ConnectorAccess): void {
+    const spec = this.record().spec;
+    this.store.updateSpec({ ...spec, access: { ...spec.access, [connector]: ConnectorAccess.parse(change(spec.access[connector] ?? EMPTY_ACCESS)) } });
+    this.tellIfAtAskChanged();
+  }
+
+  /** The categories of its connectors the agent would ask a person about now, for the line on a job's screen. */
+  private categoriesAtAsk(): NonNullable<AgentMirror["atAsk"]> {
+    const spec = this.record().spec;
+    return this.connections.list().flatMap(({ name }) => {
+      const own = spec.access[name];
+      return categoriesOf(name, own ?? EMPTY_ACCESS).flatMap((category) =>
+        decide(levelFor(category, own, undefined).level, spec.approvals) === "ask" ? [{ connector: name, title: connectorTitle(name), category: category.name }] : [],
+      );
+    });
+  }
+
+  /** The categories at Ask the workspace's object was last told of, so that it is told again only when they change. */
+  private atAskTold: string | null = null;
+
+  /** Tell the workspace's object how the agent stands when its categories at Ask changed. */
+  private tellIfAtAskChanged(): void {
+    if (JSON.stringify(this.categoriesAtAsk()) === this.atAskTold) return;
+    this.ctx.waitUntil(this.tellWorkspace().catch(() => undefined));
+  }
+
+  /** The conversation a question goes in: the one the call named, or else the one the agent is replying in now. */
+  private questionSession(conversation: string | undefined): string | null {
+    if (conversation && this.store.getSession(this.agentId(), conversation)) return conversation;
+    return this.busy().at(-1) ?? null;
+  }
+
+  /** Ask the person about one tool call at Ask, in the chat and the Inbox, and wait for the answer. */
+  private async askAboutTool(question: GateQuestion): Promise<GateAnswer> {
+    const name = this.record().spec.name;
+    const id = `${GATE_QUESTION}${newId("gate")}`;
+    const answered = new Promise<string | null>((resolve) => this.gateWaits.set(id, resolve));
+    const sessionId = this.questionSession(question.conversation);
+    // A question from a run of a job is kept with the job, for the line on its screen. It never stops the question.
+    if (sessionId !== null) await this.workspace()?.jobAccessAsk(this.agentId(), sessionId, question.connector, question.category).catch(() => undefined);
+    await this.askPerson({
+      id,
+      sessionId,
+      question: [`${name} wants to use "${question.tool}" (${question.category}) in ${question.title}.`, ...(question.details ? [question.details] : [])].join("\n"),
+      kind: question.kind,
+      options: [
+        { id: "allow", label: "Allow once", kind: "allow_once" },
+        { id: "reject", label: "Refuse", kind: "reject_once" },
+        { id: "always", label: `Always allow ${question.category} for ${name}`, kind: "allow_always" },
+      ],
+    });
+    const choice = await answered;
+    if (choice === null) return "withdrawn";
+    return choice === "always" ? "always" : choice === "allow" ? "once" : "refuse";
+  }
+
+  /**
+   * Whether a service that needs no sign-in is reached directly, unchecked, by an agent whose internet is open: only
+   * while Catervas knows none of its tools. Some such services, Exa among them, turn away calls that come through
+   * Cloudflare's Workers, so their tools are never seen through the proxy. With no tool known, the Access screen
+   * shows no level for them, and none is promised. Once a tool is known, every call goes through Catervas's check.
+   */
+  private async goesDirect(name: string): Promise<boolean> {
+    const connector = this.connections.list().find((each) => each.name === name);
+    if (connector?.kind !== "web" || !connector.open) return false;
+    if (categoriesOf(name, this.record().spec.access[name] ?? EMPTY_ACCESS).length > 0) return false;
+    return !(await this.internet()).locked;
+  }
+
+  /** Give up the questions about tool calls of one conversation, or of all, so that no call goes on after the person answers. */
+  private withdrawGateQuestions(sessionId: string | null | undefined): void {
+    const left = this.requests().filter((each) => each.id.startsWith(GATE_QUESTION) && (sessionId === undefined || each.sessionId === sessionId));
+    if (left.length === 0) return;
+    this.kv(K.requests, this.requests().filter((each) => !left.includes(each)));
+    for (const open of left) {
+      this.gateWaits.get(open.id)?.(null);
+      this.gateWaits.delete(open.id);
+      this.append(open.sessionId, { type: "permission.resolved", id: open.id, choice: null });
+    }
+  }
+
+  /** The Access screen of the agent: each of its connectors with its categories and their levels. */
+  async accessView(): Promise<Answer<AccessView>> {
+    return guarded(async () => {
+      const spec = this.record().spec;
+      return {
+        allowsEverything: spec.approvals === "auto-all",
+        connectors: this.connections.list().map((connector) =>
+          connectorAccessView({
+            connector: connector.name,
+            title: connectorTitle(connector.name),
+            inherited: false,
+            held: spec.access[connector.name] ?? EMPTY_ACCESS,
+            own: spec.access[connector.name],
+            workspace: undefined,
+          }),
+        ),
+      };
+    });
+  }
+
+  /** Change the levels, moved tools or looked-at tools of one connector. A change counts on the next tool call. */
+  async setAccess(connector: string, body: unknown): Promise<Answer<AccessView>> {
+    const done = await guarded(async () => {
+      if (!this.connections.list().some((each) => each.name === connector)) throw new CatervasError(404, `${this.record().spec.name} has no connector named "${connector}".`);
+      const parsed = AccessChange.safeParse(body);
+      if (!parsed.success) throw new CatervasError(400, "Catervas did not understand that change of the levels of access.");
+      this.saveAccess(connector, (access) => applyAccessChange(access, parsed.data));
+      return true;
+    });
+    return "refused" in done ? done : this.accessView();
   }
 
   async beginGitHub(): Promise<Answer<unknown>> {
@@ -1838,6 +2105,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
    * new in each container; `ingestChat` gives them the agent's own numbers. Each start takes a new epoch.
    */
   private async launchChat(sessionId: string, chat: Chat): Promise<void> {
+    this.giveCatoGuide();
     const record = this.record();
     const token = randomToken();
     const { harness, servers, files } = await this.launchSettings(true);
@@ -3138,6 +3406,15 @@ export class AgentObject extends DurableObject<CloudEnv> {
       // Catervas's own question: the workspace's object acts on the answer, whether or not the agent is awake.
       this.kv(K.requests, this.requests().filter((each) => each.id !== open.id));
       this.append(open.sessionId, { type: "permission.resolved", id: open.id, choice: optionId });
+      // A question about a connector tool call is waited for here, by the call itself.
+      if (open.id.startsWith(GATE_QUESTION)) {
+        const waiting = this.gateWaits.get(open.id);
+        this.gateWaits.delete(open.id);
+        if (waiting) waiting(optionId);
+        else this.note("error", { message: "That question was no longer waiting, so the answer changed nothing. Ask the agent again if it is still needed." }, open.sessionId);
+        await this.tellWorkspace();
+        return;
+      }
       const told = await this.workspace()?.questionAnswered(this.agentId(), open.id, optionId).catch(() => ({ known: false }));
       if (!told?.known) this.note("error", { message: "That question was no longer waiting, so the answer changed nothing. Ask the agent again if it is still needed." }, open.sessionId);
       await this.tellWorkspace();
@@ -3193,6 +3470,15 @@ export class AgentObject extends DurableObject<CloudEnv> {
     // The runner that asked: the conversation's own, with a container for each conversation.
     const link = stored.sessionId === null ? this.link : this.linkFor(stored.sessionId);
     if (ownTool && harmless && once && link && this.get<string | null>(K.groupId)) {
+      await link.request("permission.resolve", { id: asked, optionId: once.id }).catch(() => undefined);
+      return;
+    }
+    // A harness set to ask does so before it uses a connector's tool. Catervas checks that same call against the
+    // person's levels of access, and asks there when the level says Ask, so the harness's own question is answered
+    // yes here, once, and the person is asked at most once. Only the tool's own name counts, and only for a
+    // connector this agent has: each of them reaches the agent program through Catervas's check.
+    const connectorTool = typeof event.toolName === "string" ? /^mcp__([a-z0-9-]+)__([A-Za-z0-9_.-]+)$/.exec(event.toolName) : null;
+    if (connectorTool && once && link && this.connections.list().some((each) => each.name === connectorTool[1]) && !(await this.goesDirect(connectorTool[1]!))) {
       await link.request("permission.resolve", { id: asked, optionId: once.id }).catch(() => undefined);
       return;
     }
@@ -3307,6 +3593,15 @@ export class AgentObject extends DurableObject<CloudEnv> {
     // A job's run also reads a reply's error line, to tell a refused model call from a reply that was cut short.
     if (event.type === "error" && groupId) this.ctx.waitUntil(this.workspace()!.jobNews(this.agentId(), stored).catch(() => undefined));
     if (news && groupId) this.ctx.waitUntil(this.workspace()!.agentTurnNews(this.agentId(), news).catch(() => undefined));
+    // What the agent did goes in its workspace's record of its agents' actions (card kcard_d62c7a2659).
+    const did = groupId ? this.activityNotes.read(stored) : null;
+    if (did) this.ctx.waitUntil(this.tellActivity(did, stored.sessionId).catch(() => undefined));
+    // New steps in a conversation: if it is a card's, an open card shows them (card kcard_0ca36d0a96).
+    if (event.type === "plan.update" && stored.sessionId !== null && groupId) {
+      this.ctx.waitUntil(this.workspace()!.agentStepsChanged(this.agentId(), stored.sessionId).catch(() => undefined));
+    }
+    // A tool call still waiting for the person when its reply ends was given up: it is never passed on.
+    if (event.type === "turn.end") this.withdrawGateQuestions(stored.sessionId);
     if (event.type === "turn.start" || event.type === "turn.end") {
       const turns = this.get<Record<string, string>>(K.turns) ?? {};
       const turn = stored.sessionId ? turns[stored.sessionId] : undefined;
@@ -3500,6 +3795,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
 
   /** Start the runner inside the container, numbering its events on from the last one kept. */
   private async launch(): Promise<void> {
+    this.giveCatoGuide();
     const record = this.record();
     const agentId = record.spec.id;
     const token = randomToken();
@@ -3566,7 +3862,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
           headers: [{ name: "X-Catervas-Conversation", value: CONVERSATION_PLACEHOLDER }],
         }))
       : [];
-    return [...(await this.connections.servers(!(await this.internet()).locked)), ...catervas];
+    // A service that needs no sign-in is reached directly only by an agent whose internet is open, and only while
+    // Catervas knows none of its tools.
+    const direct = new Set<string>();
+    for (const connector of this.connections.list()) if (await this.goesDirect(connector.name)) direct.add(connector.name);
+    return [...(await this.connections.servers((name) => direct.has(name))), ...catervas];
   }
 
   /** Connect to the runner and ask for every event after the last one kept, as after the object started again. */
@@ -3916,14 +4216,22 @@ export class AgentObject extends DurableObject<CloudEnv> {
     if (spec.harness.id === GOOSE_IN_BOX.id && this.chatgpt()) {
       // Goose on a person's ChatGPT plan, signed in inside the container: no model key at all.
       delete env.ANTHROPIC_API_KEY;
+      delete env.CLAUDE_CODE_OAUTH_TOKEN;
       env.GOOSE_PROVIDER = "chatgpt_codex";
       env.GOOSE_MODEL = GOOSE_DEFAULT_MODELS.chatgpt_codex;
     } else if (spec.harness.id === GOOSE_IN_BOX.id && this.openRouter()) {
       // Goose on a person's OpenRouter account: a stand-in key, which the proxy swaps for the one in the vault.
       delete env.ANTHROPIC_API_KEY;
+      delete env.CLAUDE_CODE_OAUTH_TOKEN;
       env.GOOSE_PROVIDER = "openrouter";
       env.OPENROUTER_API_KEY = standInFor(OPENROUTER_SECRET);
       env.GOOSE_MODEL = GOOSE_DEFAULT_MODELS.openrouter;
+    } else if (spec.harness.id === GOOSE_IN_BOX.id && "CLAUDE_CODE_OAUTH_TOKEN" in env) {
+      // Cato on the workspace's Claude token: Goose hands the work to Claude Code, which sends the stand-in token the
+      // proxy swaps for the real one, as Claude Code on its own does. The deployment's short model name, or the
+      // subscription's own default.
+      Object.assign(env, CATO_ON_CLAUDE_TOKEN);
+      env.GOOSE_MODEL = chosen.AGENT_MODEL && CLAUDE_ACP_MODELS.has(chosen.AGENT_MODEL) ? chosen.AGENT_MODEL : "default";
     } else if (spec.harness.id === GOOSE_IN_BOX.id && "ANTHROPIC_API_KEY" in env) {
       // Goose on the workspace's model key: Anthropic, whose calls the proxy takes and puts the key in, with the
       // deployment's model, or Goose's default where the deployment names none. Goose needs a model's full name, not
@@ -4502,6 +4810,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
     });
     return [
       `You are ${spec.name}, an agent run by Catervas in the cloud, in a container of your own.`,
+      // An agent on Goose is Cato, and says so when asked what it is, as on a person's own computer (Cato build 2).
+      ...(spec.harness.id === GOOSE_IN_BOX.id ? [catoNameLines(spec.name).join(" ")] : []),
       // How every agent carries itself, and the writing rules it obeys, under the same heading as on a person's own computer.
       ["## How you carry yourself", "", SOUL].join("\n"),
       `Your project folder is ${IN_BOX.project} and your home folder is ${IN_BOX.home}. Both are kept for you between conversations.`,
@@ -4605,11 +4915,64 @@ export class AgentObject extends DurableObject<CloudEnv> {
     this.ctx.waitUntil(sending);
   }
 
+  /**
+   * What one conversation says about the work on a card, for the opened card (card kcard_0ca36d0a96): its newest steps,
+   * how its newest reply ended, when it last changed, and the texts that name a pull request. Read from the chat record
+   * alone, so the agent's container is never woken for it. Null for a conversation the agent does not have.
+   */
+  async cardConversationFacts(sessionId: string): Promise<CardConversationFacts | null> {
+    const agentId = this.agentIdOrNull();
+    if (agentId === null || !this.store.getSession(agentId, sessionId)) return null;
+    const events = this.store.cardWorkEvents(agentId, sessionId);
+    const end = events.lastEnd?.event.type === "turn.end" ? { reason: events.lastEnd.event.reason, at: events.lastEnd.ts } : null;
+    return {
+      steps: events.steps?.event.type === "plan.update" ? events.steps.event.steps : [],
+      lastEnd: end,
+      lastTs: events.lastTs,
+      pullTexts: events.pullTexts,
+    };
+  }
+
+  /** What the agent's events add to its workspace's record, with its tool calls under way between their start and end. */
+  private readonly activityNotes = new ActivityNotes((callId) => {
+    // The object may have been put away while the call ran, so its start is read from the newest calls kept.
+    const found = this.store.recentEventsOfType(this.agentId(), "tool.call", 100).find((each) => each.event.type === "tool.call" && each.event.id === callId);
+    return found?.event.type === "tool.call" ? { name: found.event.name, kind: found.event.kind, input: found.event.input } : null;
+  }, { gitHub: true });
+
+  /**
+   * Send one entry of the record to the workspace's object, with the account of the outside service where the person's
+   * sign-in named one. The record must never stop the agent's work, so a failure is only written in the log.
+   */
+  private async tellActivity(draft: ActivityDraft, sessionId: string | null): Promise<void> {
+    const { connector, ...entry } = draft;
+    const account = connector
+      ? await this.connections.accountOf(connector).catch(() => null)
+      : entry.kind === "github"
+        ? await this.gitHubLogin().catch(() => null)
+        : undefined;
+    try {
+      await this.workspace()!.agentActivity(this.agentId(), { ...entry, ...(account !== undefined && { account }), sessionId });
+    } catch (error) {
+      console.error(`The workspace's record could not be written: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * The GitHub account the agent acts as, by its login: its own sign-in when it has one, otherwise its workspace's, as
+   * `gitHubToken` chooses. Null when GitHub did not say who signed in.
+   */
+  private async gitHubLogin(): Promise<string | null> {
+    if (this.vault.entry("github-token")) return this.connections.gitHubAccount()?.login ?? null;
+    return (await this.workspace()?.gitHubStatus())?.login ?? null;
+  }
+
   /** Tell the workspace's object how the agent stands, for its list of agents and its notices. */
   private async tellWorkspace(): Promise<void> {
     const stub = this.workspace();
     if (!stub) return;
     const view = await this.view();
+    const atAsk = this.categoriesAtAsk();
     // The requests people answered lately go with the view, so that the Inbox reads them from the workspace.
     const answered = answeredFrom(
       { id: view.id, name: view.name },
@@ -4634,7 +4997,9 @@ export class AgentObject extends DurableObject<CloudEnv> {
         questions: this.requests().filter((each) => each.own).map((each) => each.id),
         sessions: this.store.listSessions(view.id).map((session) => session.id).slice(-200),
         jobsOnly: view.jobsOnly,
+        atAsk,
       }, view, answered)
+      .then(() => (this.atAskTold = JSON.stringify(atAsk)))
       .catch(() => undefined);
   }
 }

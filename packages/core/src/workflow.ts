@@ -14,20 +14,33 @@ const Id = z.string().min(1).max(64);
 const Coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
 const Size = z.number().finite().min(8).max(8000);
 
-export const StepKind = z.enum(["wake", "task", "check", "ask", "end", "note"]);
+/**
+ * The kinds of step. "code" (Run code) is a piece of code that Catervas runs by itself in the agent's own
+ * environment, with no conversation and no model, so that it runs even when the person has no model credit left.
+ */
+export const StepKind = z.enum(["wake", "task", "check", "ask", "end", "note", "code"]);
 export type StepKind = z.infer<typeof StepKind>;
 
 /** The ways out of a step. Which ones a step has depends on its kind. */
 export const LinkExit = z.enum(["next", "yes", "no", "approve", "reject", "changes"]);
 export type LinkExit = z.infer<typeof LinkExit>;
 
-/** When a workflow wakes up: on these days of the week (0 is Sunday), at this time on the clock. */
+/** The fewest and most minutes between the wake-ups of a job that wakes every few minutes. */
+export const EVERY_MINUTES = { min: 1, max: 720 } as const;
+
+/**
+ * When a workflow wakes up: on these days of the week (0 is Sunday), at this time on the clock. With
+ * `everyMinutes`, it wakes every that many minutes on those days instead, counted from midnight, so that every 5
+ * minutes wakes at 10:00, 10:05 and so on, and `time` is not used. Only a job made of Run code steps may wake every
+ * few minutes (owner, 11 December 2026), because it calls no model.
+ */
 export const Schedule = z.object({
   days: z.array(z.number().int().min(0).max(6)).max(7).default([0, 1, 2, 3, 4, 5, 6]),
   time: z
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "A time is written as hours and minutes, such as 07:00.")
     .default("07:00"),
+  everyMinutes: z.number().int().min(EVERY_MINUTES.min).max(EVERY_MINUTES.max).optional(),
 });
 export type Schedule = z.infer<typeof Schedule>;
 
@@ -94,6 +107,11 @@ export const WorkflowStep = z.object({
   instructions: z.string().max(WORKFLOW_LIMITS.text).default(""),
   /** Only for Ask a person: whether "Ask for changes" is one of its ways out. */
   allowChanges: z.boolean().default(false),
+  /**
+   * Only for Run code: how many minutes the code may run before Catervas stops it. Left out, CODE_LIMITS.minutes.
+   * The code itself is the step's `instructions`, run by a shell in the agent's project folder.
+   */
+  timeoutMinutes: z.number().int().min(1).max(240).optional(),
   /** Only for Wake up: the days and time it wakes up on. */
   schedule: Schedule.optional(),
   /** Only for Wake up, instead of a schedule: it wakes up each time a card lands in a column of the board. */
@@ -151,7 +169,23 @@ export const STEP_EXITS: Record<StepKind, LinkExit[]> = {
   ask: ["approve", "reject", "changes"],
   end: [],
   note: [],
+  code: ["next"],
 };
+
+/**
+ * How a Run code step runs: for `minutes` at most unless the step says otherwise, and with the last `output`
+ * characters of what it printed kept in the run's history.
+ */
+export const CODE_LIMITS = { minutes: 10, output: 4000 } as const;
+
+/**
+ * Whether a workflow is made only of Run code steps, besides its Wake up, Ends and notes. Such a job never opens a
+ * conversation: its runs need no model and do not wait for its agent to be free.
+ */
+export function isCodeOnly(workflow: Pick<Workflow, "steps">): boolean {
+  const flow = workflow.steps.filter((step) => step.kind !== "wake" && step.kind !== "end" && step.kind !== "note");
+  return flow.length > 0 && flow.every((step) => step.kind === "code");
+}
 
 /** The words an arrow carries for each way out. */
 export const EXIT_LABELS: Record<LinkExit, string> = {
@@ -170,6 +204,7 @@ export const STEP_NAMES: Record<StepKind, string> = {
   ask: "Ask a person",
   end: "End",
   note: "Note",
+  code: "Run code",
 };
 
 /** The ways out a particular step has: an Ask a person has "Ask for changes" only when it is switched on. */
@@ -243,6 +278,9 @@ export function checkWorkflow(workflow: Workflow, context: CheckContext): Workfl
     if (wake.card || wake.pullRequestComment || wake.email) continue;
     if (!wake.schedule) say(wake.id, "Choose when the job wakes up.");
     else if (wake.schedule.days.length === 0) say(wake.id, "Choose at least one day to wake up on.");
+    else if (wake.schedule.everyMinutes !== undefined && !isCodeOnly(workflow)) {
+      say(wake.id, "Only a job made of Run code steps can wake every few minutes. Choose a time of day instead.");
+    }
   }
 
   // Rule 5: Tasks, Checks and Ask a person have words.
@@ -251,6 +289,7 @@ export function checkWorkflow(workflow: Workflow, context: CheckContext): Workfl
     if (step.kind === "task") say(step.id, `Write what the agent should do in "${stepLabel(step)}".`);
     if (step.kind === "check") say(step.id, `Write the yes-or-no question for "${stepLabel(step)}".`);
     if (step.kind === "ask") say(step.id, `Write what the person is asked in "${stepLabel(step)}".`);
+    if (step.kind === "code") say(step.id, `Write the code that "${stepLabel(step)}" runs.`);
   }
 
   // Arrows the drawing should not hold. The canvas does not draw them, but a
@@ -433,13 +472,38 @@ export function wakeTimeOn(time: string, year: number, month: number, day: numbe
   return new Date(at.getFullYear(), at.getMonth(), at.getDate(), at.getHours(), 0, 0, 0);
 }
 
+/** What the wake-up helpers read of a schedule. */
+export type WakeSchedule = Pick<Schedule, "days" | "time"> & { everyMinutes?: number | undefined };
+
+/**
+ * For a schedule that wakes every `every` minutes on some days: the next wake-up at or after `now` (`way` 1), or
+ * the last at or before it (`way` -1), in the computer's own time. The wake-ups of a day are at midnight and every
+ * `every` minutes after it, by the clock on the wall.
+ */
+function everyWake(every: number, days: Set<number>, now: Date, way: 1 | -1): Date | null {
+  for (let shift = 0; shift <= 8; shift += 1) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + way * shift, 12);
+    if (!days.has(day.getDay())) continue;
+    const slot = (minutes: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, minutes, 0, 0);
+    const last = Math.floor((24 * 60 - 1) / every) * every;
+    if (shift > 0) return way === 1 ? slot(0) : slot(last);
+    const minute = now.getHours() * 60 + now.getMinutes();
+    if (way === -1) return slot(Math.floor(minute / every) * every);
+    let next = Math.floor(minute / every) * every;
+    if (slot(next).getTime() < now.getTime()) next += every;
+    if (next <= last) return slot(next);
+  }
+  return null;
+}
+
 /**
  * The next moment a schedule wakes up, at or after `now`, in the computer's
  * own time. Null when no day is chosen.
  */
-export function nextWake(schedule: Pick<Schedule, "days" | "time">, now: Date): Date | null {
+export function nextWake(schedule: WakeSchedule, now: Date): Date | null {
   const days = new Set(schedule.days);
   if (days.size === 0) return null;
+  if (schedule.everyMinutes) return everyWake(schedule.everyMinutes, days, now, 1);
   for (let ahead = 0; ahead <= 8; ahead += 1) {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ahead, 12);
     if (!days.has(day.getDay())) continue;
@@ -454,9 +518,10 @@ export function nextWake(schedule: Pick<Schedule, "days" | "time">, now: Date): 
  * chosen. This is what tells Catervas that a wake-up has come, or was missed
  * while the computer was off.
  */
-export function previousWake(schedule: Pick<Schedule, "days" | "time">, now: Date): Date | null {
+export function previousWake(schedule: WakeSchedule, now: Date): Date | null {
   const days = new Set(schedule.days);
   if (days.size === 0) return null;
+  if (schedule.everyMinutes) return everyWake(schedule.everyMinutes, days, now, -1);
   for (let back = 0; back <= 8; back += 1) {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, 12);
     if (!days.has(day.getDay())) continue;

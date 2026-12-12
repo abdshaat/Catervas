@@ -15,7 +15,8 @@
  * - The main action is the strongest contrast on the page: an Ink button on
  *   light, a Paper button on dark. Focus is a clear blue.
  * - Bright colours each do one job. Catervas yellow (#FFC23D) is Catervas's
- *   own: the small square of the logo and Cato where no agent is involved.
+ *   own: the small square of the logo, Cato where no agent is involved, and
+ *   the body of Cato, Catervas's own agent (the program Goose).
  *   Cato's body takes the colour of an agent's program, and its tuft the
  *   agent's own colour (mint, sky, lilac, lime or pink).
  * - State colours are bright and plain: ready is mint, working sky blue,
@@ -117,11 +118,11 @@
    * in brightness, not 1.25 and 1.02. Moss and Plum replaced Lime and Pink,
    * which were too close to Mint and to Alert pink. The owner's decision on
    * these colours is recorded in the workspace folder "Brand kit". Goose is
-   * a mid blue (owner, 8 December 2026), the only cool colour among the
-   * programs, so it stands apart from the warm ones by hue; its eyes stand
-   * out 4.4 to 1.
+   * Cato, Catervas's own agent, so its body is Catervas yellow (owner, 11
+   * December 2026, in place of the blue of 8 December). Its eyes stand out
+   * 11 to 1 from it, and the Umber edge keeps it apart from a light page.
    */
-  --color-cato-goose: #4c7bd9;
+  --color-cato-goose: var(--color-brand);
   --color-cato-claude: #d97757;
   --color-cato-codex: #ffffff;
   --color-cato-hermes: #d0c3a8;

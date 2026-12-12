@@ -19,12 +19,26 @@ const CLAUDE_EFFORT = [
 /** The Goose release Catervas installs and was tried with (default-agent trial, 5 December 2026). */
 const GOOSE_RELEASE = "https://github.com/aaif-goose/goose/releases/download/v1.62.0";
 
+/**
+ * Claude Code and its ACP helper, at the versions Catervas checked, for Cato on a Claude token: Goose's `claude-acp`
+ * service runs the helper `claude-agent-acp`, which runs Claude Code. The cloud image installs the same versions.
+ * Claude Code 2.x keeps its program in an optional package for each kind of computer and puts it in place with
+ * `install.cjs`. The helper is installed without the copy of Claude Code it would bring, and is pointed at this one.
+ */
+const CLAUDE_CODE_FOR_CATO = { package: "@anthropic-ai/claude-code", version: "2.1.329", optional: true, setup: "install.cjs", env: "CLAUDE_CODE_EXECUTABLE" };
+const CLAUDE_ACP_FOR_CATO = { package: "@agentclientprotocol/claude-agent-acp", version: "0.102.0" };
+
 const MANIFESTS: HarnessManifestInput[] = [
   // Goose is the default agent program (owner, 5 December 2026), so it comes first: the first program in this list
   // is the one a new person is offered. Catervas installs its ACP-only build, one program of about 11 MB.
   {
     id: "goose",
-    displayName: "Goose",
+    // Cato is Catervas's agent, built on the original Goose (Cato build, 12 December 2026). The id stays "goose", so
+    // that every Goose agent of before becomes a Cato agent with no move of data.
+    displayName: "Cato",
+    description: "Catervas's own agent, built on Goose.",
+    // Its agents call themselves Cato and get the skill catervas-guide.
+    cato: true,
     binaries: ["goose-acp"],
     install: {
       docs: "https://goose-docs.ai/docs/getting-started/installation",
@@ -58,11 +72,45 @@ const MANIFESTS: HarnessManifestInput[] = [
     // The service follows the sign-in, so Goose's own choice of service (91 of them) is not shown.
     hideOptions: ["provider"],
     keyEnv: "OPENROUTER_API_KEY",
+    // An Anthropic key and a Claude token go to Goose's own services for them (Cato build, 12 December 2026). The
+    // token goes through `claude-acp`, which runs Claude Code under Goose, so Catervas installs Claude Code and its
+    // helper for that agent at its start. Claude Code keeps its own files in the agent's folder.
+    // The first kind whose prefix fits wins. Any other key that starts with "sk-ant-", such as "sk-ant-api…" or the
+    // "sk-ant-usr…" key that a person pasted on 12 December 2026, is an Anthropic key: it never goes to OpenRouter.
+    keyEnvFor: [
+      {
+        prefix: "sk-ant-oat",
+        env: "CLAUDE_CODE_OAUTH_TOKEN",
+        extraEnv: { GOOSE_PROVIDER: "claude-acp", GOOSE_MODEL: "default", CLAUDE_CONFIG_DIR: "{{profile}}/.claude" },
+        helpers: [CLAUDE_CODE_FOR_CATO, CLAUDE_ACP_FOR_CATO],
+      },
+      {
+        prefix: "sk-ant-",
+        env: "ANTHROPIC_API_KEY",
+        extraEnv: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" },
+      },
+    ],
+    // The workspace's Model center (owner, 12 December 2026): each kind goes to Goose's own service for it, with a
+    // model that Goose 1.62.0 knows. A model chosen in the chat is still given to each conversation as it opens. The
+    // variable names are Goose's own (openai.rs, google.rs, xai.rs); the ChatGPT plan is Goose's sign-in file below.
+    modelKinds: {
+      anthropic: { env: "ANTHROPIC_API_KEY", extraEnv: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" } },
+      openai: { env: "OPENAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "openai", GOOSE_MODEL: "gpt-5.2" } },
+      google: { env: "GOOGLE_API_KEY", extraEnv: { GOOSE_PROVIDER: "google", GOOSE_MODEL: "gemini-2.5-flash" } },
+      xai: { env: "XAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "xai", GOOSE_MODEL: "grok-4-fast" } },
+      claude: {
+        env: "CLAUDE_CODE_OAUTH_TOKEN",
+        extraEnv: { GOOSE_PROVIDER: "claude-acp", GOOSE_MODEL: "default", CLAUDE_CONFIG_DIR: "{{profile}}/.claude" },
+        helpers: [CLAUDE_CODE_FOR_CATO, CLAUDE_ACP_FOR_CATO],
+      },
+      chatgpt: { signIn: "chatgpt" },
+    },
     // Goose 1.62.0 refuses to open a conversation without GOOSE_MODEL when the service comes from GOOSE_PROVIDER, and
     // its sign-ins save none, so each sign-in names Goose's own default model for its service. A model chosen in
     // the chat is still given to each conversation as it opens.
     keyExtraEnv: { GOOSE_PROVIDER: "openrouter", GOOSE_MODEL: "anthropic/claude-sonnet-5.5" },
-    keyHelp: "Or paste a key from openrouter.ai/keys.",
+    keyHelp:
+      "Or paste a key: an Anthropic API key from platform.claude.com, a Claude subscription token that the command claude setup-token prints, or an OpenRouter key from openrouter.ai/keys.",
     signIns: [
       {
         id: "chatgpt",
@@ -206,6 +254,8 @@ const MANIFESTS: HarnessManifestInput[] = [
     keyEnv: "ANTHROPIC_API_KEY",
     // What "claude setup-token" prints is a long-lived sign-in, which goes in a variable of its own.
     keyEnvFor: [{ prefix: "sk-ant-oat", env: "CLAUDE_CODE_OAUTH_TOKEN" }],
+    // From a workspace's Model center, Claude Code takes an Anthropic key or a Claude subscription token.
+    modelKinds: { anthropic: { env: "ANTHROPIC_API_KEY" }, claude: { env: "CLAUDE_CODE_OAUTH_TOKEN" } },
     keyHelp:
       "To use your Claude subscription: open this agent’s Terminal tab, type claude setup-token and press Enter, sign in on the page it opens, then copy the long code it prints and paste it here. To pay as you go instead, paste an API key from the Anthropic Console.",
     // Claude Code can decide by itself what is safe to do. In its "default" mode it asks.

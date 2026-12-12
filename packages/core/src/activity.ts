@@ -68,6 +68,8 @@ export function catervasToolSentence(tool: string, input: Record<string, unknown
       return { kind: "question", what: "Asked you a question in the chat" };
     case "ask_to_sign_in":
       return { kind: "question", what: `Asked you to sign in to ${say("connector") ?? "a connector"}` };
+    case "show_in_chat":
+      return { kind: "item", what: `Showed you ${say("item") ?? "an item"}` };
     case "give_file":
       return { kind: "file", what: `Gave you the file ${say("path") ?? say("name") ?? ""}`.trim() };
     case "add_knowledge":

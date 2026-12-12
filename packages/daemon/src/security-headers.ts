@@ -45,6 +45,17 @@ export function securityHeaders(indexHtml: string | null): Record<string, string
   };
 }
 
+/**
+ * The same headers as a `_headers` file, which Cloudflare reads beside the dashboard's files in
+ * Catervas Cloud and adds to every file it sends from them. Answers that the cloud's Worker makes
+ * itself, under /api, do not get them. Without it, the cloud sent the dashboard with no protective policy,
+ * so a Design System mockup's script could take its frame to another site (card kcard_4285dfcd33).
+ */
+export function cloudHeadersFile(indexHtml: string): string {
+  const lines = Object.entries(securityHeaders(indexHtml)).map(([name, value]) => `  ${name}: ${value}`);
+  return ["/*", ...lines, ""].join("\n");
+}
+
 /** The fingerprint of each script written inside the page, as the browser computes it. */
 export function inlineScriptHashes(html: string): string[] {
   const hashes: string[] = [];

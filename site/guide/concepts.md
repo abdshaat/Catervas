@@ -22,13 +22,13 @@ A workspace can have several agents that you talk to, and agents that only run i
 
 ### Agent program
 
-An **agent program** is the program that gives an AI model its tools, such as Goose, Claude Code, Codex or Hermes. Goose is the default. Catervas does not include an agent program. It runs the programs that are on your computer, and it offers to install a missing program with the command that its makers publish.
+An **agent program** is the program that gives an AI model its tools, such as Cato, Claude Code, Codex or Hermes. Cato is the default. Cato is Catervas's own agent program, built on the open-source program Goose. Catervas does not include an agent program. It runs the programs that are on your computer, and it offers to install a missing program with the command that its makers publish.
 
-An agent program needs an AI account or key of your own, from the company that makes the model. Catervas provides no AI model, and you pay that company directly. Read more in [Signing an agent in](/guide/signing-in).
+An agent program needs an AI account or key of your own, from the company that makes the model. Catervas provides no AI model, and you pay that company directly. Cato connects to a model in four ways: an Anthropic API key, a Claude subscription token, a ChatGPT plan or an OpenRouter account. Read more in [Signing an agent in](/guide/signing-in).
 
 ### Cato
 
-**Cato** is the small square with two eyes that shows each agent. The colour of its body tells the agent program: blue for Goose, orange for Claude Code, white for Codex, pale stone for Hermes and red for OpenClaw. The small tuft on its head has the colour of the agent's workspace. The agent's name always shows beside its Cato.
+**Cato** is the small square with two eyes that shows each agent. The colour of its body tells the agent program: yellow for Cato, orange for Claude Code, white for Codex, pale stone for Hermes and red for OpenClaw. The small tuft on its head has the colour of the agent's workspace. The agent's name always shows beside its Cato.
 
 ## Talking to an agent
 
@@ -52,7 +52,7 @@ A **page** is a written page in the workspace, such as notes, a plan or a report
 
 ### Job
 
-A **job** is work that starts by itself on a schedule, such as a check of a website every weekday at 09:00. A job goes through its steps in order, and it asks you on Waiting on you where a step needs your answer. You find jobs under **Schedule**. Read more in [Workspaces](/guide/workspaces).
+A **job** is work that starts by itself on a schedule, such as a check of a website every weekday at 09:00. A job goes through its steps in order, and it asks you on Waiting on you where a step needs your answer. A job can also run a piece of code by itself, with no AI model, as a cron job does. You find jobs under **Schedule**. Read more in [Workspaces](/guide/workspaces).
 
 ### Loop
 

@@ -263,6 +263,10 @@ export interface HarnessFileView {
 export interface HarnessView {
   id: string;
   name: string;
+  /** One sentence on what the harness is, such as Cato's "built on Goose". Absent when it has none. */
+  description?: string;
+  /** True for Cato, Catervas's own agent, which Catervas installs itself when an agent first needs it. */
+  cato?: true;
   installed: boolean;
   version: string | null;
   /** False when agents cannot be created on it yet; `reason` says why. */
@@ -338,6 +342,8 @@ export interface Live {
   changedByHarness: Map<string, string>;
   /** Commands that push or open a pull request, still running, by the harness's id for the call. */
   remoteCommands: Map<string, RemoteCommand>;
+  /** The number of the latest tool call each conversation began in this run, by conversation. */
+  lastToolCall: Map<string, number>;
 }
 
 /** Everything an agent can use: its own connections, and what it has from its workspace. */

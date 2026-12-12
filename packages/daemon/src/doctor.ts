@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import type { DiscordLink } from "./discord-bridge.js";
 import type { GitHub } from "./github.js";
 import type { AgentManager } from "./manager.js";
+import { updateLine, type UpdateNews } from "./update-check.js";
 
 /** One finding of the setup check, in words fit to show a person. */
 export interface Finding {
@@ -25,6 +26,7 @@ export async function runChecks(
   github: GitHub,
   discord: DiscordLink,
   dashboardPresent: boolean,
+  update?: UpdateNews,
 ): Promise<Finding[]> {
   const findings: Finding[] = [];
   const add = (level: Finding["level"], text: string) => findings.push({ level, text });
@@ -32,6 +34,11 @@ export async function runChecks(
   const major = Number(process.versions.node.split(".")[0]);
   if (major >= 22) add("ok", `Node.js ${process.versions.node} is new enough.`);
   else add("problem", `Node.js ${process.versions.node} is too old. Catervas needs version 22 or newer.`);
+
+  const newer = update && updateLine(update);
+  if (newer) add("note", newer);
+  else if (update?.current && update.checkedAt !== null) add("ok", `Catervas ${update.current} is the newest release.`);
+  else if (update?.current) add("ok", `This is Catervas ${update.current}.`);
 
   const needs: [string, string][] = [
     ["git", "Without it, repositories cannot be copied and agents cannot use GitHub."],

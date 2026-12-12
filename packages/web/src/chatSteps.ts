@@ -42,6 +42,7 @@ const OWN_TOOL_WORDS: Record<string, string> = {
   delete_pieces: "Took something off a slide",
   add_picture: "Added a picture",
   give_file: "Gave you a file",
+  show_in_chat: "Showed you something in the workspace",
   ask_the_person: "Asked you a question",
   ask_in_chat: "Asked you a question",
   ask_to_sign_in: "Asked you to sign in",

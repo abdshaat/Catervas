@@ -45,6 +45,28 @@ export interface TerminalOptions {
   run?: { command: string; args: string[] };
 }
 
+/** How a command is run in an agent's environment. */
+export interface RunOptions {
+  cwd: string;
+  env?: Record<string, string>;
+  timeoutMs?: number;
+  outputLimit?: number;
+  /** Stops the command and everything it started, as the time limit does. */
+  signal?: AbortSignal;
+}
+
+/** How a command run in an agent's environment ended: its exit code, or null when it was stopped, and what it printed. */
+export interface RunResult {
+  code: number | null;
+  output: string;
+  timedOut?: boolean;
+}
+
+/** Keep the last `limit` characters of a command's output, or all of it without a limit. */
+export function keepTail(text: string, limit: number | undefined): string {
+  return limit !== undefined && text.length > limit ? text.slice(text.length - limit) : text;
+}
+
 export interface RuntimeDriver {
   /** Create whatever the agent needs before it can start. Safe to call again. */
   prepare(agent: AgentSpec): Promise<void>;
@@ -73,11 +95,15 @@ export interface RuntimeDriver {
   reservedPorts?(): Promise<Set<number>>;
   /** What the agent is using right now, where the runtime can tell. Otherwise null. */
   usage(agent: AgentSpec): Promise<AgentUsage | null>;
-  /** Run one command in the agent's own environment and wait for it to finish. */
+  /**
+   * Run one command in the agent's own environment and wait for it to finish. With `timeoutMs`, the command and
+   * everything it started are stopped once it has run that long, and `timedOut` says so. With `outputLimit`, only
+   * the last that many characters of what it printed are kept. `signal` stops it early.
+   */
   run(
     agent: AgentSpec,
     command: string,
     args: string[],
-    options: { cwd: string; env?: Record<string, string> },
-  ): Promise<{ code: number | null; output: string }>;
+    options: RunOptions,
+  ): Promise<RunResult>;
 }

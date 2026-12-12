@@ -106,6 +106,8 @@ export const AgentFixInput = z.object({
   page: z.string().trim().min(1).max(500),
   fix: z.string().trim().min(3).max(120),
   why: z.string().trim().min(3).max(400),
+  /** True when a person rejected a fix for the same page in the last weeks and this one is a different idea. */
+  newIdea: z.boolean().optional(),
 });
 
 /** The agent's own fixes as Visibility lists them; they come after an equal fix that the numbers found. */

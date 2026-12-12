@@ -272,6 +272,13 @@ export class AgentProxy extends WorkerEntrypoint<CloudEnv, ProxyProps> {
       if (!agent) return Response.json({ error: "This deployment has no agents." }, { status: 404 });
       return agent.connectorCall(connector[1]!, request.method, headers, body);
     }
+    // A connector's program inside the container, through connector-gate.mjs, asks before each tool call.
+    const gate = /^gate\/([a-z0-9-]+)$/.exec(tool);
+    if (gate) {
+      const agent = this.agent(agentId);
+      if (!agent || request.method !== "POST") return Response.json({ error: "Catervas expected a tool call or a list of tools." }, { status: 400 });
+      return agent.connectorGateAsk(gate[1]!, body ?? "");
+    }
     return workspace.agentTool(agentId, tool, request.method, headers, body);
   }
 

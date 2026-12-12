@@ -145,7 +145,12 @@ A job can also stop at a category at **Ask**. Then its run waits on **Waiting on
 
 An agent with the Safety setting **Allow everything** never asks about connector tools. A category at **Ask** runs as if it were at **Always allow**. A category at **Denied** still refuses.
 
-The levels are not yet available for agents in the cloud.
+### Levels of access in the cloud
+
+The levels work the same way for an agent in the cloud, with these differences:
+
+- Each connector in the cloud belongs to one agent, so you set its levels on that agent's **Settings**. The workspace has no levels of its own.
+- Some services that need no sign-in, such as Exa, refuse calls that come through Catervas. So when the agent's internet is open, it reaches such a service directly, unless Catervas knows the service's tools in advance. Catervas does not check those direct calls, and it shows no levels for that service.
 
 ## Adding your own connector
 
@@ -266,6 +271,12 @@ These skills use small Python programs, which the agent installs the first time 
 - change a Word or PowerPoint file into a PDF.
 
 Catervas does not install LibreOffice for you. When a task needs LibreOffice and it is not there, the agent says so and tells you what to install.
+
+### The Catervas guide, for Cato
+
+An agent on Cato also gets the skill **Catervas guide** (`catervas-guide`). It tells Cato which Catervas tool fits each request. For example, a report becomes a page, a list becomes a spreadsheet, and a task becomes a card on the board. It also tells Cato how to use the workspace's knowledge pages. Agents on other programs do not get it.
+
+Cato gets the guide when it is made, and an older Cato gets it at its next start. Each start brings the guide up to date with Catervas. If you switch it off, Catervas does not add it again.
 
 ## Writing your own skill
 

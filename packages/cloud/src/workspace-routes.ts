@@ -9,10 +9,12 @@ import {
   UpdateGroupInput,
   newDesign,
   sizeFrom,
+  type CardWork,
+  type CardWorkState,
   type DesignChange,
 } from "@catervas/core";
 import { CatervasError } from "../../daemon/src/errors.js";
-import { kanbanPageQuery } from "../../daemon/src/kanban.js";
+import { kanbanPageQuery, type KanbanCardDetail } from "../../daemon/src/kanban.js";
 import { pageTextAnswer } from "../../daemon/src/page-search.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES } from "../../daemon/src/files.js";
 import { parseJobSave } from "../../daemon/src/job-book.js";
@@ -125,8 +127,17 @@ function personOf(request: RouteRequest): { id: string } {
   return request.person;
 }
 
+/** What the workspace's object answers about the agents' work on cards, which needs its agents (card kcard_0ca36d0a96). */
+export interface CloudCardWorkRoutes {
+  marks(groupId: string): Record<string, CardWorkState>;
+  work(groupId: string, card: KanbanCardDetail): Promise<CardWork | null>;
+}
+
+/** How many entries of a workspace's record of its agents' actions one read gives, as on a person's own computer. */
+const ACTIVITY_PAGE = 100;
+
 /** The workspace's routes, answered over its object's own parts. */
-export function workspaceRoutes(workspace: Workspace): RouteTable {
+export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoutes): RouteTable {
   const routes = new RouteTable();
   const { items, kanban, files, notices } = workspace;
   const mine = (id: string) => workspace.mustBe(id);
@@ -337,6 +348,13 @@ export function workspaceRoutes(workspace: Workspace): RouteTable {
 
   // The board of cards. What a person does here is done by them, so the agent is null and the person is named.
   // The dashboard reads one page of each column at a time, newest first.
+  // What the workspace's agents did, and as which account, newest first; "before" pages back through older entries.
+  // The agents' objects send each entry to the workspace's object (card kcard_d62c7a2659).
+  routes.get<{ Params: Params; Querystring: { before?: string } }>("/api/groups/:id/activity", async (request) => {
+    const groupId = mine(request.params.id);
+    const before = Number(request.query?.before);
+    return workspace.store.activity(groupId, Number.isInteger(before) && before > 0 ? before : null, ACTIVITY_PAGE);
+  });
   // The pages whose name or text holds the words, for the command bar's search (card kcard_c288074ce2).
   routes.get<{ Params: Params; Querystring: { words?: string } }>("/api/groups/:id/pages/search", async (request) =>
     pageTextAnswer(items.searchPages(mine(request.params.id), String(request.query?.words ?? "").slice(0, 200))),
@@ -358,7 +376,15 @@ export function workspaceRoutes(workspace: Workspace): RouteTable {
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards", async (request, reply) =>
     reply.code(201).send(kanban.addCard(mine(request.params.id), KanbanNewCardBody.parse(request.body), null, null, personOf(request).id)),
   );
-  routes.get<{ Params: Params }>("/api/groups/:id/kanban/cards/:card", async (request) => kanban.card(mine(request.params.id), request.params.card!));
+  // What the agent does with each card it has a conversation for, for the mark on the card's tile, and with an opened
+  // card (card kcard_0ca36d0a96). Where the deployment has no agents' objects, a card shows no work.
+  routes.get<{ Params: Params }>("/api/groups/:id/kanban/work", async (request) => ({ cards: cards ? cards.marks(mine(request.params.id)) : {} }));
+  routes.get<{ Params: Params }>("/api/groups/:id/kanban/cards/:card", async (request) => {
+    const groupId = mine(request.params.id);
+    const detail = kanban.card(groupId, request.params.card!);
+    const work = cards ? await cards.work(groupId, detail) : null;
+    return work ? { ...detail, work } : detail;
+  });
   routes.patch<{ Params: Params }>("/api/groups/:id/kanban/cards/:card", async (request) => {
     const { revision, ...change } = KanbanCardChangeBody.parse(request.body);
     return kanban.changeCard(mine(request.params.id), request.params.card!, change, null, revision, null, personOf(request).id);

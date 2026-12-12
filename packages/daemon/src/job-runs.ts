@@ -3,6 +3,8 @@ import { EventEmitter } from "node:events";
 import {
   checkWorkflow,
   previousWake,
+  isCodeOnly,
+  CODE_LIMITS,
   stepLabel,
   type BoardScope,
   type LinkExit,
@@ -179,6 +181,19 @@ export interface JobHost {
   resolvePermission(agentId: string, id: string, optionId: string): Promise<void>;
   /** The name of a tool call, by the harness's id for it. */
   toolName(agentId: string, toolCallId: string): string | null;
+  /**
+   * Run a Run code step's code in the agent's own environment, in its project folder, with no conversation and no
+   * model. The agent need not be running. `signal` stops the code when the run is stopped. A host that cannot run
+   * code yet, such as the cloud for now, leaves this out, and a run that reaches such a step fails.
+   */
+  runCode?(agentId: string, code: string, options: { timeoutMs: number; outputLimit: number; signal: AbortSignal }): Promise<CodeResult>;
+}
+
+/** How a Run code step's code ended: its exit code, or null when it was stopped, and the end of what it printed. */
+export interface CodeResult {
+  code: number | null;
+  output: string;
+  timedOut?: boolean;
 }
 
 /** What a conversation is opened with, on top of the agent's own choices. */
@@ -302,6 +317,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private readonly runs = new Map<string, JobRunRecord>();
   private readonly going = new Map<string, Going>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  /** For each run whose Run code step is going, what stops its code. */
+  private readonly codeGoing = new Map<string, AbortController>();
   private readonly limits: JobLimits;
   private readonly now: () => number;
   /**
@@ -348,7 +365,14 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       this.runs.set(run.id, run);
       const agentId = run.agentId;
       if (agentId === null) continue;
-      if (run.state === "running") {
+      const stepKind = run.workflow.steps.find((step) => step.id === run.progress.stepId)?.kind;
+      if (run.state === "running" && stepKind === "code") {
+        // The code was stopped with Catervas, so how it would have ended is not known, and running it again could do
+        // its work twice.
+        void this.enqueue(agentId, () => this.end(run, "failed", "Catervas stopped while the code was running, so it is not known how the code ended."));
+      } else if (run.state === "waiting" && isCodeOnly(run.workflow) && !(run.dueAt !== null && this.now() - run.dueAt > this.limits.catchUpMs)) {
+        void this.enqueue(agentId, () => this.beginCode(run));
+      } else if (run.state === "running") {
         const open = run.progress.sessionId !== null && this.host.busy(agentId).includes(run.progress.sessionId);
         // A run waiting for a person's answer while its agent sleeps goes on waiting: the answer wakes the agent.
         const waiting = run.progress.waitingForPerson === true;
@@ -392,6 +416,10 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   close(): void {
     this.closed = true;
     this.wakeups.close();
+    // Code that a run started stops with Catervas, so that it does not run on unwatched, without its time limit. The
+    // run is noted as failed when Catervas is back (see boot), and its code is not run again.
+    for (const stop of this.codeGoing.values()) stop.abort();
+    this.codeGoing.clear();
   }
 
   /** A wake-up the runner asked for has come. */
@@ -597,7 +625,9 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     this.store.trimRuns(job.id, this.limits.history);
     this.runs.set(run.id, run);
     this.changed();
-    this.pump(agentId);
+    // A job made only of Run code steps needs nothing of the agent, so it does not wait for the agent to be free.
+    if (isCodeOnly(run.workflow)) void this.enqueue(agentId, () => this.beginCode(run));
+    else this.pump(agentId);
     return run;
   }
 
@@ -1106,11 +1136,13 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
 
   /** The run of this agent that has begun and not ended. An agent does one run at a time. */
   private current(agentId: string): JobRunRecord | undefined {
-    return [...this.runs.values()].find((run) => run.agentId === agentId && (run.state === "running" || run.state === "asking"));
+    return [...this.runs.values()].find((run) => run.agentId === agentId && (run.state === "running" || run.state === "asking") && !isCodeOnly(run.workflow));
   }
 
   private waiting(agentId: string): JobRunRecord[] {
-    return [...this.runs.values()].filter((run) => run.agentId === agentId && run.state === "waiting").sort((a, b) => a.createdAt - b.createdAt);
+    return [...this.runs.values()]
+      .filter((run) => run.agentId === agentId && run.state === "waiting" && !isCodeOnly(run.workflow))
+      .sort((a, b) => a.createdAt - b.createdAt);
   }
 
   /** Let the oldest waiting run of this agent begin, if the agent is not already on a run. */
@@ -1193,6 +1225,66 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     await this.toStep(run, first.to);
   }
 
+  /**
+   * Begin a run of a job made only of Run code steps. It does not start the agent, wait for it to be free or open a
+   * conversation, so it needs no model: it goes straight to the first step.
+   */
+  private async beginCode(run: JobRunRecord): Promise<void> {
+    if (!this.runs.has(run.id) || run.state !== "waiting") return;
+    if (!this.host.agent(run.agentId!)) return this.end(run, "failed", "The agent that runs this job has been deleted.");
+    run.state = "running";
+    run.reason = null;
+    run.startedAt = this.now();
+    this.store.saveRun(run);
+    this.changed();
+    const wake = run.workflow.steps.find((step) => step.kind === "wake");
+    const first = wake && run.workflow.links.find((link) => link.from === wake.id && link.exit === "next");
+    if (!first) return this.end(run, "failed", "The job has no step after Wake up.");
+    await this.toStep(run, first.to);
+  }
+
+  /**
+   * Run a Run code step: Catervas runs its code by itself in the agent's environment. The code runs outside the
+   * agent's queue, so that a long piece of code holds up nothing else of the agent; the run follows its arrow when
+   * the code ends, unless the run was stopped meanwhile.
+   */
+  private runCode(run: JobRunRecord, step: WorkflowStep): void {
+    const agentId = run.agentId!;
+    const runCode = this.host.runCode;
+    if (!runCode) {
+      void this.enqueue(agentId, () => this.end(run, "failed", `"${stepLabel(step)}" is a Run code step, and code steps cannot run here yet.`));
+      return;
+    }
+    const minutes = step.timeoutMinutes ?? CODE_LIMITS.minutes;
+    const stop = new AbortController();
+    this.codeGoing.set(run.id, stop);
+    const work = runCode
+      .call(this.host, agentId, step.instructions, { timeoutMs: minutes * 60_000, outputLimit: CODE_LIMITS.output, signal: stop.signal })
+      .catch((error: unknown): CodeResult => ({ code: null, output: `The code could not be started: ${(error as Error).message}` }))
+      .then((result) => this.enqueue(agentId, () => this.afterCode(run, step, stop, result, minutes)));
+    this.keepAlive(work);
+  }
+
+  /** A Run code step's code has ended: note how, and go on along its arrow, or end the run when the code failed. */
+  private async afterCode(run: JobRunRecord, step: WorkflowStep, stop: AbortController, result: CodeResult, minutes: number): Promise<void> {
+    if (this.codeGoing.get(run.id) !== stop) return;
+    this.codeGoing.delete(run.id);
+    if (!this.runs.has(run.id) || run.progress.stepId !== step.id) return;
+    const output = result.output.trim();
+    const how = result.timedOut
+      ? `The code ran longer than ${minutes === 1 ? "1 minute" : `${minutes} minutes`} and was stopped.`
+      : result.code === 0
+        ? "The code finished without an error (exit code 0)."
+        : result.code === null
+          ? "The code was stopped before it finished."
+          : `The code ended with an error (exit code ${result.code}).`;
+    const ok = result.code === 0 && !result.timedOut;
+    this.report(run, step, ok ? "done" : "failed", output ? `${how} The end of what it printed:\n${output}` : how);
+    this.store.saveRun(run);
+    if (!ok) return this.end(run, "failed", `"${stepLabel(step)}": ${how}`);
+    await this.follow(run, step, "next");
+  }
+
   /** The run's agent waits for a place to wake: the run waits for it, as for a busy agent, for up to an hour. */
   private waitForPlace(run: JobRunRecord, name: string): void {
     run.progress.waitingSince ??= this.now();
@@ -1222,6 +1314,15 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       progress.message = null;
       run.state = "asking";
       this.putQuestion(run, step);
+      return;
+    }
+    if (step.kind === "code") {
+      progress.code = null;
+      progress.message = null;
+      run.state = "running";
+      this.store.saveRun(run);
+      this.changed();
+      this.runCode(run, step);
       return;
     }
     run.state = "running";
@@ -1326,6 +1427,11 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     if (run.progress.pass > 1 || earlier.length > 0) {
       lines.push("", `This is pass ${run.progress.pass} of the run. Earlier in this run:`);
       for (const report of earlier.slice(-40)) {
+        if (run.workflow.steps.find((step) => step.id === report.stepId)?.kind === "code") {
+          // Code that Catervas ran: what it printed is information for the agent, not a report of its own.
+          lines.push(`- Pass ${report.pass}, "${report.label}": code that Catervas ran ${report.result === "done" ? "succeeded" : "failed"}. ${clip(report.summary, 1200)}`);
+          continue;
+        }
         const who = report.result === "approved" || report.result === "rejected" || report.result === "changes" ? "the person" : "you";
         const what = report.result === "changes" ? "asked for changes" : report.result;
         lines.push(`- Pass ${report.pass}, "${report.label}": ${who} ${who === "you" ? "reported" : "answered"} ${what}${report.summary ? `. ${clip(report.summary, 600)}` : ""}`);
@@ -1820,6 +1926,11 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     this.clearTimers(run.id);
     this.going.delete(run.id);
     this.runs.delete(run.id);
+    const code = this.codeGoing.get(run.id);
+    if (code) {
+      this.codeGoing.delete(run.id);
+      code.abort();
+    }
     const began = run.state !== "waiting";
     if (progress.questionId !== null && agentId !== null && this.host.agent(agentId)) {
       this.host.closeQuestion(agentId, progress.sessionId, progress.questionId, null);
@@ -1834,12 +1945,15 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     this.store.trimRuns(run.jobId, this.limits.history);
     if (agentId !== null && (progress.skills?.length ?? 0) > 0) this.host.takeBackSkills?.(agentId, run.id);
     if (agentId !== null && this.host.agent(agentId)) {
-      if (began && (state === "failed" || state === "stopped") && reason) {
+      // A job made only of code has no conversation to write in: its history says how each run ended.
+      if (began && (state === "failed" || state === "stopped") && reason && !isCodeOnly(run.workflow)) {
         const what = progress.loop ? `The loop "${run.name}"` : `The run of the job "${run.name}"`;
         this.host.say(agentId, progress.sessionId, `${what} ${state === "failed" ? "failed" : "was stopped"}. ${reason}`);
       }
       const jobsOnly = this.host.agent(agentId)?.spec.jobsOnly === true;
-      if (jobsOnly) {
+      if (isCodeOnly(run.workflow)) {
+        // It never started the agent, so it leaves the agent as it is.
+      } else if (jobsOnly) {
         // An agent that only runs jobs is stopped when its last run ends, whoever started it and whatever was said
         // in the run's conversation, since it has no chat of its own to keep open.
         if (this.waiting(agentId).length === 0 && this.host.agent(agentId)?.state === "running") await this.host.stop(agentId).catch(() => undefined);

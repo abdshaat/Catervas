@@ -98,6 +98,58 @@ describe("Catervas's own tools for a cloud agent", () => {
     expect(viewers.body).toMatchObject({ itemId: page.id, people: [], agents: expect.any(Array) });
   });
 
+  it("keeps what the agent did in the workspace's record, which the Activity tab reads", async () => {
+    // Card kcard_d62c7a2659: the agent's object reads its own events and sends each entry to the workspace's object.
+    const { groupId, agentId } = await workspace();
+    expect((await call("ada", "GET", "/api/host")).body.activity).toBe(true);
+    const session = (await call("ada", "POST", `/api/agents/${agentId}/sessions`)).body.id as string;
+    expect((await call("ada", "POST", `/api/agents/${agentId}/sessions/${session}/prompt`, { text: "page Diary First entry." })).status).toBe(202);
+    await allow(agentId, "create_page");
+    const page = await pageNamed(groupId, "Diary");
+    const record = async () => (await call("ada", "GET", `/api/groups/${groupId}/activity`)).body as { entries: Record<string, unknown>[]; more: boolean };
+    const madePage = await until(async () => (await record()).entries.find((entry) => entry.kind === "item"));
+    expect(madePage).toMatchObject({ what: 'Made the page "Diary"', itemId: page.id, agent: { id: agentId, name: "Ann" }, sessionId: session, service: null, account: null });
+    // A tool that changes something is noted once it succeeded.
+    expect((await call("ada", "POST", `/api/agents/${agentId}/sessions/${session}/prompt`, { text: "askperson Ship it?" })).status).toBe(202);
+    await allow(agentId, "ask_the_person");
+    const asked = await until(async () => (await record()).entries.find((entry) => entry.kind === "question"));
+    expect(asked).toMatchObject({ what: 'Asked you on Waiting on you: "Ship it?"', sessionId: session });
+    // Newest first, and the older entries are paged back with "before".
+    const { entries, more } = await record();
+    expect(entries[0]!.kind).toBe("question");
+    expect(more).toBe(false);
+    const older = (await call("ada", "GET", `/api/groups/${groupId}/activity?before=${entries[0]!.id}`)).body.entries as Record<string, unknown>[];
+    expect(older.some((entry) => entry.kind === "question")).toBe(false);
+    expect(older.some((entry) => entry.kind === "item")).toBe(true);
+    // Someone outside the workspace reads nothing of it.
+    expect((await call("bo", "GET", `/api/groups/${groupId}/activity`)).status).toBe(403);
+  });
+
+  it("notes in the record each push to GitHub and each pull request the agent opened, with the workspace's GitHub account", async () => {
+    // Card kcard_35795d81b2: the agent's object reads the end of each "git push" and "gh pr create" it ran.
+    const { groupId, agentId } = await workspace();
+    const record = async () => (await call("ada", "GET", `/api/groups/${groupId}/activity`)).body as { entries: Record<string, unknown>[] };
+    const session = (await call("ada", "POST", `/api/agents/${agentId}/sessions`)).body.id as string;
+    expect((await call("ada", "POST", `/api/agents/${agentId}/sessions/${session}/prompt`, { text: "shell git push origin main => done" })).status).toBe(202);
+    const pushed = await until(async () => (await record()).entries.find((entry) => entry.kind === "github"));
+    expect(pushed).toMatchObject({ what: "Pushed commits to GitHub", service: "GitHub", account: null, link: null, sessionId: session });
+
+    // Signed in on the workspace, the entry names the account the agent acted as.
+    const begun = await call("ada", "POST", `/api/groups/${groupId}/github/sign-in`);
+    services.tokenAsks = 0;
+    await call("ada", "GET", `/api/groups/${groupId}/github/sign-in/${begun.body.id}`);
+    expect((await call("ada", "GET", `/api/groups/${groupId}/github/sign-in/${begun.body.id}`)).body).toMatchObject({ status: "done", login: "ada-on-github" });
+    await until(async () => (await call("ada", "GET", `/api/agents/${agentId}`)).body.activity !== "busy" || undefined);
+    const text = "shell gh pr create --fill => https://github.com/acme/site/pull/7";
+    expect((await call("ada", "POST", `/api/agents/${agentId}/sessions/${session}/prompt`, { text })).status).toBe(202);
+    const opened = await until(async () => (await record()).entries.find((entry) => entry.what === "Opened a pull request on GitHub"));
+    expect(opened).toMatchObject({ kind: "github", account: "ada-on-github", link: "https://github.com/acme/site/pull/7" });
+    // A command that failed is not noted.
+    expect((await call("ada", "POST", `/api/agents/${agentId}/sessions/${session}/prompt`, { text: "shell-fails git push => rejected" })).status).toBe(202);
+    await until(async () => (await call("ada", "GET", `/api/agents/${agentId}`)).body.activity !== "busy" || undefined);
+    expect((await record()).entries.filter((entry) => entry.kind === "github")).toHaveLength(2);
+  });
+
   // Since 2026-11-27 the cloud's chat shows a card for each page the agent made, and its side panel reads the whole record.
   it("shows a page the agent made as a card in the same conversation, and lists it in the conversation's overview", async () => {
     const { groupId, agentId } = await workspace();
@@ -174,6 +226,17 @@ describe("Catervas's own tools for a cloud agent", () => {
     expect((await list("workspace")).result.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["create_page", "create_board_card", "create_job"]));
     const stranger = await proxyFor({ agentId: "ag_stranger", groupId, to: "tools" }).fetch("http://catervas.internal/workspace", { method: "POST", body: "{}" });
     expect(stranger.status).toBe(403);
+  });
+
+  it("refuses a job with Run code steps, which the cloud cannot run yet", async () => {
+    const { agentId } = await workspace();
+    const answer = await StandInRunner.callTool!(agentId, "workspace", "create_job", {
+      name: "Price check",
+      schedule: { days: "every day", everyMinutes: 5 },
+      steps: [{ key: "run", kind: "code", instructions: "date" }],
+    });
+    expect(answer).toContain("Run code steps work only in Catervas on a person's own computer for now");
+    expect((await call("ada", "GET", "/api/host")).body).toMatchObject({ codeJobs: false });
   });
 });
 
@@ -275,6 +338,25 @@ describe("a new workspace on the cloud host", () => {
     expect(pages).toEqual(["Welcome", "Knowledge base", "Marketing brief", "Brand voice"]);
     const board = (await call("ada", "GET", `/api/groups/${made.body.id}/kanban`)).body as { columns: { name: string }[] };
     expect(board.columns.map((column) => column.name)).toEqual(["To do", "Doing", "Waiting for approval", "Done"]);
+    // Card kcard_6da2991e81: the first agent gets the core part of the space's ecosystem, and the space's job is
+    // saved switched off, run by that agent, as on a person's computer.
+    const groupId = made.body.id as string;
+    const agent = ((await call("ada", "GET", "/api/agents")).body as { id: string; group: { id: string } | null; ecosystems?: string[]; skills: string[] }[]).find(
+      (each) => each.group?.id === groupId,
+    )!;
+    expect(agent.ecosystems).toEqual(["marketing"]);
+    const connectors = ((await call("ada", "GET", `/api/agents/${agent.id}/connectors`)).body as { name: string }[]).map((each) => each.name);
+    expect(connectors).toEqual(expect.arrayContaining(["exa", "fetch"]));
+    const jobs = (await call("ada", "GET", `/api/groups/${groupId}/jobs`)).body as { name: string; on: boolean; agent: { id: string } | null }[];
+    expect(jobs.map((each) => [each.name, each.on, each.agent?.id])).toEqual([["Weekly content plan", false, agent.id]]);
+  });
+
+  it("gives a ready-made space's columns and pages but no job when the workspace has no first agent", async () => {
+    const made = await call("ada", "POST", "/api/groups", { name: `Agentless ${++made_}`, welcomePage: true, space: "software" });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const board = (await call("ada", "GET", `/api/groups/${made.body.id}/kanban`)).body as { columns: { name: string }[] };
+    expect(board.columns.map((column) => column.name)).toEqual(["To do", "Doing", "In review", "Done"]);
+    expect((await call("ada", "GET", `/api/groups/${made.body.id}/jobs`)).body).toEqual([]);
   });
 
   it("comes with a knowledge base its agents write in, and a Decisions page Catervas fills from answers", async () => {
@@ -970,9 +1052,16 @@ describe("files into and out of an agent's container", () => {
       const all = (await call("ada", "GET", `/api/agents/${agentId}/events?session=${asked.sessionId}&limit=2000`)).body as { event: { type: string; role?: string; text?: string } }[];
       return all.some((each) => each.event.type === "message.delta" && each.event.role === "user" && each.event.text === "Sign in to Notion (connector notion): I signed in") ? all : null;
     });
-    const refused = await say(agentId, "asksignin linear Sign in.", "ask_to_sign_in");
-    expect(refused.words).toContain('no connector named "linear"; yours are notion');
+    const refused = await say(agentId, "asksignin nosuch Sign in.", "ask_to_sign_in");
+    expect(refused.words).toContain('no connector named "nosuch"; yours are notion');
     expect(refused.events.some((each) => each.sessionId === refused.sessionId && each.event.type === "question.asked")).toBe(false);
+    // Card kcard_8d973d82e8: a library service with a browser sign-in and no key gets a card that adds it first.
+    const adding = await say(agentId, "asksignin linear Add Linear so that I can read your issues.", "ask_to_sign_in");
+    expect(adding.words).toContain("button to sign in to Linear");
+    const addCard = adding.events.find((each) => each.sessionId === adding.sessionId && each.event.type === "question.asked");
+    expect(addCard?.event).toMatchObject({ questions: [{ kind: "sign-in", connector: { name: "linear", title: "Linear", workspace: false, add: true } }] });
+    const held = (await call("ada", "GET", `/api/agents/${agentId}/connectors`)).body as { name: string }[];
+    expect(held.map((each) => each.name)).toEqual(["notion"]);
   });
 
   it("shows a question put on Waiting on you as its card in the chat it was asked from", async () => {

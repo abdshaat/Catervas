@@ -256,6 +256,72 @@ describe("a workspace's object", () => {
     expect(await read()).toEqual({ tick: null, alarm: null });
   });
 
+  it("tells what an agent does with its card, on the board's marks and on the opened card, and tells open dashboards when it changes", async () => {
+    // Card kcard_0ca36d0a96: the same states as on a person's own computer, from what the agents' objects tell.
+    const { id, stub, call } = await setUp();
+    await stub.agentChanged("ag_cw", mirror("ag_cw", "Cy", { sessions: ["ses_a", "ses_b", "ses_c"] }));
+    // No agent's object answers here, so the notices of the cards given to Cy are held, and the conversations stay the cards'.
+    await runInDurableObject(stub, (instance) => void (instance as unknown as { workspace: Workspace }).workspace.notices.hold(id, "test"));
+    const opened = await stub.fetch(`https://workspace/api/groups/${id}/stream`, { headers: { upgrade: "websocket", [PERSON_HEADER]: JSON.stringify(ada) } });
+    const socket = opened.webSocket!;
+    socket.accept();
+    const heard: { type: string; cardId?: string; groupId?: string }[] = [];
+    socket.addEventListener("message", (event) => {
+      if (event.data !== "pong") heard.push(JSON.parse(event.data as string));
+    });
+    const card = async (title: string, sessionId: string | null) => {
+      const made = (await call("POST", `/api/groups/${id}/kanban/cards`, { title, assignee: "ag_cw" })).body!.id as string;
+      if (sessionId !== null)
+        await runInDurableObject(stub, (instance) => void (instance as unknown as { workspace: Workspace }).workspace.store.setTeamConversation("ag_cw", `card:${made}`, sessionId));
+      return made;
+    };
+    const busy = await card("Busy", "ses_a");
+    const asking = await card("Asking", "ses_b");
+    const failed = await card("Failed", "ses_c");
+    const fresh = await card("Fresh", null);
+    const marks = async () => (await call("GET", `/api/groups/${id}/kanban/work`)).body!.cards as Record<string, string>;
+
+    // Nothing is going on yet, and no reply has ended: each card with a conversation is idle, and the fresh one has no mark.
+    expect(await marks()).toEqual({ [busy]: "idle", [asking]: "idle", [failed]: "idle" });
+
+    // A reply goes on in the first, an approval waits in the second, and the third's reply ended in an error.
+    heard.length = 0;
+    await stub.agentChanged("ag_cw", mirror("ag_cw", "Cy", { sessions: ["ses_a", "ses_b", "ses_c"], busy: ["ses_a"], askingIn: ["ses_b"], asking: true }));
+    await stub.agentTurnNews("ag_cw", { kind: "ended", sessionId: "ses_c", reason: "error" });
+    expect(await marks()).toEqual({ [busy]: "working", [asking]: "waiting", [failed]: "stuck" });
+    // Each of the three cards is told to open dashboards; the fresh card is not.
+    await until(() => [busy, asking, failed].every((cardId) => heard.some((news) => news.type === "cardWork" && news.cardId === cardId && news.groupId === id)));
+    expect(heard.some((news) => news.type === "cardWork" && news.cardId === fresh)).toBe(false);
+
+    // The opened card says the same, with the agent and its conversation; a card with no conversation is not started.
+    const detail = (cardId: string) => call("GET", `/api/groups/${id}/kanban/cards/${cardId}`);
+    expect((await detail(busy)).body!.work).toMatchObject({ state: "working", agent: { id: "ag_cw", name: "Cy" }, sessionId: "ses_a", steps: [], pullRequest: null });
+    expect((await detail(failed)).body!.work).toMatchObject({ state: "stuck", sessionId: "ses_c" });
+    expect((await detail(fresh)).body!.work).toMatchObject({ state: "not-started", sessionId: null });
+    // The pull request the agent named in a comment on its card is shown.
+    await runInDurableObject(stub, (instance) => {
+      const { kanban } = (instance as unknown as { workspace: Workspace }).workspace;
+      kanban.comment(id, busy, "Opened https://github.com/acme/site/pull/12", { id: "ag_cw", name: "Cy" } as never);
+    });
+    expect((await detail(busy)).body!.work.pullRequest).toBe("https://github.com/acme/site/pull/12");
+
+    // A question asked with ask_in_chat waits in the third: it waits for the person rather than being stuck.
+    await stub.agentChanged("ag_cw", mirror("ag_cw", "Cy", { sessions: ["ses_a", "ses_b", "ses_c"] }), {
+      id: "ag_cw",
+      pendingPermissions: [],
+      chatQuestions: [{ id: "q1", sessionId: "ses_c", questions: [], askedAt: 1 }],
+    } as never);
+    expect(await marks()).toEqual({ [busy]: "idle", [asking]: "idle", [failed]: "waiting" });
+
+    // A card in the finished column has no mark, and the opened card says it is finished.
+    const board = (await call("GET", `/api/groups/${id}/kanban`)).body!;
+    const done = board.columns.find((column: { name: string }) => column.name === "Done").id as string;
+    expect((await call("POST", `/api/groups/${id}/kanban/cards/${busy}/move`, { columnId: done, index: 0 })).status).toBe(200);
+    expect(Object.keys(await marks())).not.toContain(busy);
+    expect((await detail(busy)).body!.work.state).toBe("finished");
+    socket.close(1000);
+  });
+
   it("keeps several agents the person talks to, and sends the goal to the oldest one left", async () => {
     // A workspace may hold several agents that the person talks to (owner, 7 December 2026). Their objects telling the
     // workspace how they stand is never refused, and the oldest is the one the goal goes to.

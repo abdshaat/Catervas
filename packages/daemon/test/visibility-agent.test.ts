@@ -238,6 +238,19 @@ describe("the workspace agent's Visibility tools", () => {
     // Rejected, the agent's fix stays rejected at the next read.
     await mcp.call("choose_visibility_fix", { fix: page.fix, state: "rejected" });
     expect(manager.visibility.fixes(group.id).find((fix) => fix.id === page.fix)?.state).toBe("rejected");
+    // The agent sees what a person rejected, so that it does not add the same idea again in other words.
+    const later = await mcp.call("read_visibility");
+    expect(later.rejectedFixes).toEqual([expect.objectContaining({ id: page.fix, kind: "agent-change", page: "https://harbour.example/faq", fix: "Answer 'Does it run on my computer?' near the top" })]);
+    expect(later.rejectedNote).toContain("Do not add the same ideas again");
+    // Another wording for the same page is refused, also with www and a closing slash, until the agent says it is a new idea.
+    const reworded = { kind: "page", page: "https://www.harbour.example/faq/", fix: "Say near the top of the FAQ that it runs on your own computer", why: "Same idea." };
+    const refused = await mcp.call("add_visibility_fix", reworded);
+    expect(refused.error).toContain("rejected a fix for https://www.harbour.example/faq");
+    expect(refused.error).toContain("newIdea");
+    expect(manager.visibility.fixes(group.id).filter((fix) => fix.kind === "agent-change")).toHaveLength(1);
+    // Another page is not held back, and a different idea for the same page goes in with newIdea.
+    expect((await mcp.call("add_visibility_fix", { kind: "page", page: "/pricing", fix: "Say that people bring their own model", why: "Buyers ask who pays." })).state).toBe("new");
+    expect((await mcp.call("add_visibility_fix", { ...reworded, fix: "Add the opening hours to the FAQ", newIdea: true })).state).toBe("new");
   });
 
   it("refuses an agent's own secret on the switch: only a person allows publishing", async () => {

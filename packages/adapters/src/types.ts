@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, SignInMethod, SteerOutcome } from "@catervas/core";
+import type { AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, SignInMethod, SteerOutcome } from "@catervas/core";
 import type { ContextSummary, ImportedConnector } from "./context.js";
 
 /**
@@ -20,6 +20,8 @@ export interface LaunchSpec {
    * is given each of them, read-only, at the same path.
    */
   mounts?: string[];
+  /** Folders to put first on the harness's PATH, before the folders the runtime gives it, such as a helper's programs. */
+  pathFirst?: string[];
 }
 
 /** The real user's environment and home folder, where installed harnesses are looked for. */
@@ -85,9 +87,43 @@ export interface FormField {
   choices?: { value: string; label: string }[];
 }
 
+/**
+ * One kind of key a harness takes, told apart by how the key begins, such as Claude's long-lived sign-in
+ * ("sk-ant-oat…") beside its pay-as-you-go key.
+ */
+export interface HarnessKeyKind {
+  prefix: string;
+  /** The variable the key goes in. */
+  env: string;
+  /**
+   * Variables set beside this kind of key, in place of the harness's `keyExtraEnv`. Goose takes an Anthropic key with
+   * GOOSE_PROVIDER=anthropic and a Claude token with GOOSE_PROVIDER=claude-acp, where an OpenRouter key has its own.
+   */
+  extraEnv?: Record<string, string>;
+  /**
+   * Programs this kind of key needs beside the harness, which Catervas installs in its own folder with
+   * `ensureBridge` at the agent's start. The folder of each one's programs goes first on PATH, and `env`, when
+   * given, names a variable that is set to the path of its program. Goose's `claude-acp` service needs Claude Code
+   * and claude-agent-acp.
+   */
+  helpers?: { package: string; version: string; optional?: boolean; setup?: string; env?: string }[];
+}
+
+/**
+ * How one kind of key or subscription of a workspace's Model center reaches this harness at an agent's start. A key
+ * goes in `env`, with `extraEnv` beside it and `helpers` installed as for `HarnessKeyKind`. A sign-in that the
+ * harness keeps in a file of its own, such as Goose's ChatGPT plan, names that sign-in in `signIn`: Catervas writes
+ * the saved file into the agent's profile and sets the sign-in's own variables.
+ */
+export type ModelKindLaunch =
+  | { env: string; extraEnv?: Record<string, string>; helpers?: HarnessKeyKind["helpers"] }
+  | { signIn: string };
+
 export interface HarnessAdapter {
   id: string;
   displayName: string;
+  /** One sentence on what the harness is, shown beside its name. */
+  description?: string;
   /** The wire protocol the harness speaks once it is running. */
   protocol: "acp";
   /** Not offered to users. Used for the test harness. */
@@ -124,10 +160,18 @@ export interface HarnessAdapter {
    * Other variables for other kinds of key, told apart by how the key begins.
    * A long-lived sign-in and a pay-as-you-go key often go in different variables.
    */
-  keyEnvFor?: { prefix: string; env: string }[];
+  keyEnvFor?: HarnessKeyKind[];
+  /**
+   * The kinds of the workspace's Model center that this harness can think with, and how each reaches it. An agent
+   * whose harness has none of these, or that has a key or sign-in of its own, does not use the Model center.
+   */
+  modelKinds?: Partial<Record<ModelSourceKind, ModelKindLaunch>>;
   /** A sentence telling a person where to get a key for this harness. */
   keyHelp?: string;
-  /** Variables set beside a key, such as Goose's GOOSE_PROVIDER, which says which service the key is for. */
+  /**
+   * Variables set beside a key, such as Goose's GOOSE_PROVIDER, which says which service the key is for. A kind of key
+   * in `keyEnvFor` with its own `extraEnv` gets those in place of these.
+   */
   keyExtraEnv?: Record<string, string>;
   /**
    * The ways to sign in that Catervas offers for this harness, in place of the ones the harness lists itself. Goose
@@ -156,6 +200,11 @@ export interface HarnessAdapter {
    * subscription's sign-in; any other key pays as it goes, and the route is then not offered.
    */
   answersAsClaude?: boolean;
+  /**
+   * The program is Cato, Catervas's own agent (the built-in Goose). Its agents are told that their name is Cato, and
+   * each one is given the skill catervas-guide, which maps requests to Catervas's own tools.
+   */
+  cato?: boolean;
   /**
    * What a plain conversation adds to the harness's own request to open it, as ACP's `_meta`: for Claude Code, only
    * its web tools and no setting sources, so that a page it reads cannot make it run a shell command or read a file,

@@ -451,6 +451,7 @@ export class StandInBox implements AgentBox {
  * - "slow <ms>": it answers after that long; "slow manual" answers when the test calls `release`. A message steered
  *   into the reply meanwhile is read at the end of the wait, and answered with "steered: <message>" before it.
  * - "oom": a program inside runs out of memory during the reply.
+ * - A job's step whose instructions hold the line "hang" goes on until the reply is cancelled.
  * - anything else is echoed.
  */
 export class StandInRunner {
@@ -749,6 +750,13 @@ export class StandInRunner {
       // "goal <state> <summary>": report on the workspace's goal, asking first in the asking mode as for any tool.
       const done = await this.useTool(sessionId, "workspace", "report_goal", { state: words[1], summary: words.slice(2).join(" ") });
       say(done ?? "was not allowed");
+    } else if (words[0] === "shell" || words[0] === "shell-fails") {
+      // "shell <command> => <what it prints>": a command run in a terminal without asking, as Claude Code reports one.
+      const [line, printed = ""] = text.trim().slice(words[0].length).trim().split(" => ");
+      const callId = `call-${++this.asks}`;
+      this.emit(sessionId, { type: "tool.call", id: callId, name: "Terminal", kind: "execute", input: { command: line } });
+      this.emit(sessionId, { type: "tool.update", id: callId, status: words[0] === "shell" ? "ok" : "failed", output: printed });
+      say("ran it");
     } else if (words[0] === "oom") {
       this.box.oomKills++;
       say("a program was killed for lack of memory");
@@ -806,6 +814,9 @@ export class StandInRunner {
       this.emit(sessionId, { type: "error", message: `Internal error: API Error: ${refused[1]} ${refused[2]}` });
       return "error";
     }
+    // "hang": the step goes on until the reply is cancelled, as a step whose work takes a long time.
+    if (/^hang$/m.test(text)) await new Promise<void>((resolve) => this.waiting.set(`hang-${sessionId}`, () => resolve()));
+    this.waiting.delete(`hang-${sessionId}`);
     const code = /with code "([0-9a-f]+)"/.exec(text)?.[1] ?? "";
     const page = /^page (\S+) (.*)$/m.exec(text);
     if (page) await this.useTool(sessionId, "workspace", "create_page", { name: page[1], markdown: page[2] });

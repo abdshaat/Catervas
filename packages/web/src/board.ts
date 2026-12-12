@@ -540,7 +540,7 @@ export function emailWakeWords(wake: EmailWakeWords): string {
 
 /** How a workflow's schedule reads, such as "Weekdays at 07:00". */
 export function scheduleWords(
-  schedule: { days: number[]; time: string } | undefined,
+  schedule: { days: number[]; time: string; everyMinutes?: number | undefined } | undefined,
   card?: { column: string },
   pullRequestComment?: { repository?: string | null },
   email?: EmailWakeWords,
@@ -562,6 +562,10 @@ export function scheduleWords(
           : days.join() === "0,6"
             ? "Weekends"
             : days.map((day) => names[day]).join(", ");
+  if (days.length > 0 && schedule.everyMinutes) {
+    const every = schedule.everyMinutes === 1 ? "Every minute" : `Every ${schedule.everyMinutes} minutes`;
+    return days.length === 7 ? every : `${every}, ${which.toLowerCase()}`;
+  }
   return days.length === 0 ? which : `${which} at ${schedule.time}`;
 }
 

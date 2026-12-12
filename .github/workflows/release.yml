@@ -1,0 +1,76 @@
+# Makes a GitHub Release each time a new version reaches main, so that people who run Catervas are told about it
+# and can install it with `catervas update`, without typing a git command.
+#
+# It reads the version in package.json. When no tag v<version> exists yet, it builds the package, makes the tag on
+# the merged commit, and publishes a release with the release note in docs/release-notes/<version>.md and the
+# package attached. A push to main with a version that already has its tag, such as a hotfix that kept the
+# version, makes nothing. Each Catervas on a person's own computer asks GitHub for the newest release once a day
+# (packages/daemon/src/update-check.ts).
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'ashaat-catervas/Catervas'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version, and whether it has a release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release v$version exists already, so nothing is made."
+            echo "made=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "made=no" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@v4
+        if: steps.version.outputs.made == 'no'
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.made == 'no'
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Build the package
+        if: steps.version.outputs.made == 'no'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          node scripts/pack.mjs
+      - name: Publish the release
+        if: steps.version.outputs.made == 'no'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          notes="docs/release-notes/$VERSION.md"
+          if [ -f "$notes" ]; then
+            set -- --notes-file "$notes"
+          else
+            # Without a written note, GitHub lists the merged pull requests, and the run says so.
+            echo "::warning::$notes is missing, so the release lists the merged pull requests instead of a written note."
+            set -- --generate-notes
+          fi
+          gh release create "v$VERSION" "./release/catervas-$VERSION.tgz" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Catervas $VERSION" \
+            --latest \
+            "$@"

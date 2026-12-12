@@ -15,7 +15,7 @@ import {
 } from "@catervas/core";
 import { runnerEntryPath } from "@catervas/runner";
 import { detectToolchains, type Toolchain } from "./toolchains.js";
-import type { AgentTerminal, RuntimeDriver, StartOptions, TerminalOptions } from "./types.js";
+import { keepTail, type AgentTerminal, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
 
 const SSH_MARKER = "# Written by Catervas. It is replaced whenever the agent starts.";
 
@@ -268,7 +268,7 @@ export class LocalRuntime implements RuntimeDriver {
       protocol: options.protocol,
       command: launch.command === NODE_COMMAND ? process.execPath : launch.command,
       args: launch.args,
-      env: { ...this.buildEnv(agent), ...launch.env },
+      env: pathFirst({ ...this.buildEnv(agent), ...launch.env }, launch.pathFirst),
       cwd: launch.cwd,
       listen: { kind: "unix", path: paths.socket },
       journal: paths.journal,
@@ -511,29 +511,64 @@ export class LocalRuntime implements RuntimeDriver {
     return [...new Set(ports)].sort((a, b) => a - b);
   }
 
-  run(
-    agent: AgentSpec,
-    command: string,
-    args: string[],
-    options: { cwd: string; env?: Record<string, string> },
-  ): Promise<{ code: number | null; output: string }> {
+  run(agent: AgentSpec, command: string, args: string[], options: RunOptions): Promise<RunResult> {
     return new Promise((resolve) => {
+      // In a group of its own, so that a time limit stops whatever the command started too.
       const child = spawn(command, args, {
         cwd: options.cwd,
         env: { ...this.buildEnv(agent), ...options.env },
         stdio: ["ignore", "pipe", "pipe"],
+        detached: options.timeoutMs !== undefined || options.signal !== undefined,
       });
       let output = "";
-      child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-      child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-      child.on("error", (error) => resolve({ code: null, output: error.message }));
-      child.on("exit", (code) => resolve({ code, output }));
+      let timedOut = false;
+      // Twice the limit is held before it is cut, so that a command that prints a lot is not cut on every chunk.
+      const hold = (chunk: Buffer) => {
+        output += chunk.toString();
+        if (options.outputLimit !== undefined && output.length > 2 * options.outputLimit) output = keepTail(output, options.outputLimit);
+      };
+      child.stdout.on("data", hold);
+      child.stderr.on("data", hold);
+      const kill = () => {
+        try {
+          if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+      };
+      const timer =
+        options.timeoutMs === undefined
+          ? null
+          : setTimeout(() => {
+              timedOut = true;
+              kill();
+            }, options.timeoutMs);
+      // A command run with a limit or a stop is a job's code: when it ends, whatever it left running in the background
+      // is stopped too, a moment later, so that nothing outlives it and the step does not wait for its output.
+      if (options.timeoutMs !== undefined || options.signal !== undefined) child.on("exit", () => setTimeout(kill, 1000).unref());
+      options.signal?.addEventListener("abort", kill, { once: true });
+      if (options.signal?.aborted) kill();
+      const finish = (result: RunResult) => {
+        if (timer) clearTimeout(timer);
+        options.signal?.removeEventListener("abort", kill);
+        resolve({ ...result, output: keepTail(result.output, options.outputLimit), ...(timedOut && { timedOut }) });
+      };
+      child.on("error", (error) => finish({ code: null, output: error.message }));
+      child.on("close", (code) => finish({ code: timedOut || options.signal?.aborted ? null : code, output }));
     });
   }
+
 
   /** Remove the agent's whole folder: its home, its skills, its logs and the files it worked on. */
   async destroy(agent: AgentSpec): Promise<void> {
     await this.stop(agent);
     fs.rmSync(this.paths(agent).root, { recursive: true, force: true });
   }
+}
+
+/** The environment with these folders first on PATH, each only once. */
+function pathFirst(env: Record<string, string>, dirs: string[] | undefined): Record<string, string> {
+  if (!dirs || dirs.length === 0) return env;
+  const rest = (env.PATH ?? "").split(":").filter((dir) => dir !== "" && !dirs.includes(dir));
+  return { ...env, PATH: [...dirs, ...rest].join(":") };
 }

@@ -203,6 +203,19 @@ export const AgentEvent = z.discriminatedUnion("type", [
      */
     versionBefore: z.number().int().positive().optional(),
   }),
+  /**
+   * Catervas's own: the agent showed the person a page, spreadsheet, slides or creative of its workspace in this
+   * conversation with show_in_chat, without changing it, such as when the person asked to see it. The chat shows it
+   * under the reply as a card that opens it. It is not something the conversation made or changed, so the panel beside
+   * the chat leaves it out.
+   */
+  z.object({
+    type: z.literal("item.shown"),
+    groupId: z.string(),
+    itemId: z.string(),
+    name: z.string(),
+    kind: z.enum(["page", "spreadsheet", "slides", "creative"]),
+  }),
   /** Catervas's own: the person answered the card, and who it was. The answers went to the agent as a message. */
   z.object({
     type: z.literal("question.answered"),

@@ -40,7 +40,9 @@ async function toolsIn(agent: AgentView, withConversation = true) {
     });
     const result = (await response.json()).result;
     const text = result.content[0].text as string;
-    return result.isError ? { error: text } : JSON.parse(text);
+    if (result.isError) return { error: text };
+    // Some tools answer in a sentence, such as show_in_chat.
+    return text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : { text };
   };
   return { call, session: session.id };
 }
@@ -92,12 +94,91 @@ describe("a page, spreadsheet or design an agent makes or changes", () => {
     expect((await changes(ada.id)).map((each) => each.event)).toEqual([expect.objectContaining({ itemId: page.id, made: true })]);
   });
 
-  it("is not noted where Catervas cannot tell which conversation the call came from, and the tool still works", async () => {
+  it("is not noted when the call names no conversation and the agent replies in none, and the tool still works", async () => {
     const { ada } = await workspace();
     const { call } = await toolsIn(ada, false);
     const page = await call("create_page", { name: "Quiet" });
     expect(page.id).toMatch(/^page_/);
     expect(await changes(ada.id)).toEqual([]);
+  });
+});
+
+/** Open a conversation and keep its reply going with a command that runs until it is stopped, as an agent's script does. */
+async function busyWithScript(agent: AgentView): Promise<string> {
+  const session = await client.newSession(agent.id);
+  await client.prompt(agent.id, session.id, "tool-until-stopped");
+  await client.waitForEvents(agent.id, (all) => all.some((stored) => stored.sessionId === session.id && stored.event.type === "tool.call"));
+  return session.id;
+}
+
+async function stop(agent: AgentView, sessionId: string): Promise<void> {
+  await client.call("POST", `/api/agents/${agent.id}/sessions/${sessionId}/cancel`);
+  await client.waitForEvents(agent.id, (all) => all.some((stored) => stored.sessionId === sessionId && stored.event.type === "turn.end"));
+}
+
+describe("a change whose call names no conversation (owner, 11 December 2026)", () => {
+  it("is noted in the conversation the agent is replying in, as when its own script changes a page over HTTP", async () => {
+    const { group, ada } = await workspace();
+    const { call } = await toolsIn(ada, false);
+    const working = await busyWithScript(ada);
+    const page = await call("create_page", { name: "Made by a script" });
+    await call("append_to_page", { page: page.id, markdown: "More." });
+    expect(await changes(ada.id)).toEqual([
+      { sessionId: working, event: { type: "item.changed", groupId: group.id, itemId: page.id, name: "Made by a script", kind: "page", made: true } },
+      { sessionId: working, event: { type: "item.changed", groupId: group.id, itemId: page.id, name: "Made by a script", kind: "page", made: false, versionBefore: 1 } },
+    ]);
+    await stop(ada, working);
+  });
+
+  it("goes to the conversation whose latest tool call began last, when several are replying", async () => {
+    const { ada } = await workspace();
+    const { call } = await toolsIn(ada, false);
+    const first = await busyWithScript(ada);
+    const second = await busyWithScript(ada);
+    await call("create_page", { name: "From the second script" });
+    expect((await changes(ada.id)).map((each) => each.sessionId)).toEqual([second]);
+    await stop(ada, first);
+    await stop(ada, second);
+  });
+
+  it("still goes to the conversation the call names, when it names one", async () => {
+    const { ada } = await workspace();
+    const { call, session } = await toolsIn(ada);
+    const working = await busyWithScript(ada);
+    await call("create_page", { name: "Named" });
+    expect((await changes(ada.id)).map((each) => each.sessionId)).toEqual([session]);
+    await stop(ada, working);
+  });
+});
+
+describe("show_in_chat", () => {
+  async function shown(agentId: string) {
+    return (await client.events(agentId))
+      .filter((stored) => stored.event.type === "item.shown")
+      .map((stored) => ({ sessionId: stored.sessionId, event: stored.event }));
+  }
+
+  it("shows an item in the conversation the call came from, as a card, without changing it", async () => {
+    const { group, ada } = await workspace();
+    const { call, session } = await toolsIn(ada);
+    const sheet = await call("create_spreadsheet", { name: "Prices", fields: [{ name: "Plan", type: "text" }] });
+    const answer = await call("show_in_chat", { item: "Prices" });
+    expect(answer).not.toHaveProperty("error");
+    expect(await shown(ada.id)).toEqual([
+      { sessionId: session, event: { type: "item.shown", groupId: group.id, itemId: sheet.id, name: "Prices", kind: "spreadsheet" } },
+    ]);
+    // Only the making is a change: showing it is not.
+    expect(await changes(ada.id)).toHaveLength(1);
+  });
+
+  it("is refused where Catervas cannot tell the conversation, and for an item that is not there", async () => {
+    const { ada } = await workspace();
+    const quiet = await toolsIn(ada, false);
+    await quiet.call("create_page", { name: "Hidden" });
+    expect((await quiet.call("show_in_chat", { item: "Hidden" })).error).toMatch(/cannot tell which conversation/);
+    const { call } = await toolsIn(ada);
+    expect((await call("show_in_chat", { item: "Not a page" })).error).toBeDefined();
+    expect(await shown(ada.id)).toEqual([]);
   });
 });
 

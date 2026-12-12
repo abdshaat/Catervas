@@ -17,6 +17,7 @@ import {
   Plus,
 } from "lucide-react";
 import { JoiningNotice } from "./JoiningNotice";
+import { UpdateNotice } from "./UpdateNotice";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { playOut, useFadeOnChange, useSlidingPill } from "./motion";
 import type { AgentView, DeletedPage, GroupView } from "@catervas/daemon";
@@ -299,6 +300,7 @@ export function App() {
       </div>
       <div ref={pageArea} id="main-content" tabIndex={-1} className={`min-w-0 flex-1 flex-col outline-none ${showList ? "hidden md:flex" : "flex"}`}>
         <ConnectionLine state={state} />
+        {state.offers.updates && <UpdateNotice />}
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
         {!(panelAgent && state.settingsPanel) && <ProblemNotice state={state} className="mx-4 mt-4 md:mx-6" />}
         {/* While a person has no workspace, and may make one, the start page asks for their first project. */}

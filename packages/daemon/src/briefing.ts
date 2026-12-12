@@ -47,6 +47,20 @@ export interface BriefingFacts {
    * only written when it starts; the agent reads it with the read_goal tool.
    */
   notices?: boolean;
+  /** True for an agent on Cato, Catervas's own agent (the built-in Goose), which is told that its name is Cato. */
+  cato?: boolean;
+}
+
+/**
+ * What tells an agent on Cato its name. The Cato test (scenario name-cato, 12 December 2026, Goose 1.62.0 on Claude
+ * Haiku) found that a line of this kind in Goose's instructions file makes Goose answer "Cato" when it is asked what it
+ * is; without it, Goose says that it is goose. Shared with the cloud's briefing.
+ */
+export function catoNameLines(agentName: string): string[] {
+  return [
+    "Your name is Cato. When someone asks what you are, say that you are Cato, Catervas's own agent, built on",
+    `Goose. "${agentName}" is only the name of this agent in Catervas.`,
+  ];
 }
 
 export const BRIEFING_START = "<!-- catervas:briefing -->";
@@ -71,6 +85,8 @@ export function workspaceToolGuide(offers: { mail?: boolean; designSystem?: bool
     "  one idea a slide.",
     "- A file the person asked for, or sent and asked you to change: save it in your project folder, a",
     "  changed file under a new name beside the original, and hand it over with give_file.",
+    "- A page, spreadsheet or design that the person asks to see: show it in the chat with show_in_chat.",
+    "  Catervas shows each item you make or change in the chat and its panel by itself, so do not call it then.",
     "- Work to track, a task or something to do: a card on the board, with create_board_card. Move each",
     "  card given to you to Doing when you start and to Done when you finish, with move_board_card, and",
     "  write what you did or need on it with comment_on_board_card.",
@@ -95,7 +111,8 @@ export function workspaceToolGuide(offers: { mail?: boolean; designSystem?: bool
     "  question while they are talking with you in a chat: ask_in_chat. End your reply after asking; the",
     "  answer comes back in the same conversation.",
     "- A connector you hold that needs a sign-in, or whose sign-in ended: ask_to_sign_in, which puts a",
-    "  Sign in button for the person in the chat. End your reply after asking.",
+    "  Sign in button for the person in the chat. End your reply after asking. It also adds a library",
+    "  service that you lack, if that service signs in through the browser and needs no key.",
   ];
 }
 
@@ -126,6 +143,7 @@ export function briefing(facts: BriefingFacts): string {
     "its own home folder, project folder, accounts and history, and nothing from one project reaches",
     "another. The person talks to you through Catervas, not through a terminal. Catervas writes this",
     "note each time you start, from your setup as it is at that moment.",
+    ...(facts.cato ? ["", ...catoNameLines(facts.name)] : []),
     "",
     "## How you carry yourself",
     "",

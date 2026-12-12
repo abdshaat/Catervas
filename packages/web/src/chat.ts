@@ -73,7 +73,7 @@ export type ChatItem =
    * A page, spreadsheet, slides or creative of the workspace the agent made or changed during its reply, shown under
    * the reply as a card that opens it. One card for each item in a reply, however often it was changed.
    */
-  | { kind: "item"; key: number; groupId: string; itemId: string; name: string; itemKind: "page" | "spreadsheet" | "slides" | "creative"; made: boolean }
+  | { kind: "item"; key: number; groupId: string; itemId: string; name: string; itemKind: "page" | "spreadsheet" | "slides" | "creative"; made: boolean; shown?: boolean }
   /** A page in another service, such as Notion, that the agent made or changed with a connector during its reply. */
   | { kind: "outside"; key: number; link: OutsideLink }
   /**
@@ -271,8 +271,18 @@ export function buildTranscript(events: StoredEvent[], sessionId: string): Trans
         if (shown && shown.kind === "item") {
           shown.name = event.name;
           shown.made ||= event.made;
+          // An item shown and then changed in the same reply was changed.
+          shown.shown = false;
         } else {
           given.push({ kind: "item", key: seq, groupId: event.groupId, itemId: event.itemId, name: event.name, itemKind: event.kind, made: event.made });
+        }
+        break;
+      }
+      case "item.shown": {
+        // Under the reply, as for a change: a card that opens an item the agent showed the person with show_in_chat.
+        // An item already shown or changed in the same reply keeps its one card.
+        if (!given.some((each) => each.kind === "item" && each.itemId === event.itemId)) {
+          given.push({ kind: "item", key: seq, groupId: event.groupId, itemId: event.itemId, name: event.name, itemKind: event.kind, made: false, shown: true });
         }
         break;
       }

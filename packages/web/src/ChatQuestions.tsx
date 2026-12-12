@@ -211,6 +211,13 @@ function SignInQuestion({
   const signedIn = cloud
     ? state.cloudConnections[agent.id]?.connectors.find((each) => each.name === connector.name)?.signedIn === true
     : full?.connectors.find((each) => each.name === connector.name && each.inherited === connector.workspace)?.signedIn === true;
+  // A card for a library service the agent did not hold when it asked adds it first (card kcard_8d973d82e8). What the
+  // agent holds now decides, so that a second press after an add that worked only signs in.
+  const held = cloud
+    ? state.cloudConnections[agent.id]?.connectors.some((each) => each.name === connector.name)
+    : full?.connectors.some((each) => each.name === connector.name);
+  const adds = connector.add === true && held === false;
+  const [nextWaking, setNextWaking] = useState(false);
   const [opening, setOpening] = useState(false);
   const [watching, setWatching] = useState(false);
   const [sending, setSending] = useState(false);
@@ -274,10 +281,31 @@ function SignInQuestion({
 
   async function signIn() {
     setProblem(null);
+    if (adds && !cloud) {
+      // On a person's own computer the library's entry is put on the shelf, given to the agent, and signed in to, with
+      // the tab opened at once as on the Connectors tab.
+      const entry = state.catalog.find((each) => each.name === connector.name);
+      if (!entry) return setProblem(`${connector.title} is not in the library of this Catervas. Add it on the agent's Connectors tab.`);
+      setOpening(true);
+      const added = await store.connectFromCatalog(agent.id, entry, {});
+      setOpening(false);
+      if (!added) return;
+      wasSignedIn.current = false;
+      setWatching(true);
+      return;
+    }
     if (cloud) {
       // The window is opened at once, while the click still counts, and sent to the service once its address is known.
       const opened = window.open("", "_blank");
       setOpening(true);
+      if (adds) {
+        const added = await store.addCloudConnector(agent.id, connector.name, {});
+        if (!added) {
+          setOpening(false);
+          return void opened?.close();
+        }
+        setNextWaking(added.nextWaking);
+      }
       const url = await store.connectorSignIn(agent.id, connector.name);
       setOpening(false);
       if (url && opened) opened.location.href = url;
@@ -325,7 +353,7 @@ function SignInQuestion({
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {maySignIn ? (
           <Button variant="primary" onClick={() => void signIn()} disabled={opening || sending} aria-busy={opening}>
-            {signedIn ? `Sign in to ${connector.title} again` : `Sign in to ${connector.title}`}
+            {adds ? `Add and sign in to ${connector.title}` : signedIn ? `Sign in to ${connector.title} again` : `Sign in to ${connector.title}`}
           </Button>
         ) : (
           <span className="text-ink-2">An Owner of this workspace signs in.</span>
@@ -337,6 +365,12 @@ function SignInQuestion({
           {notNow}
         </Button>
       </div>
+      {(adds || nextWaking) && (
+        <p className="mt-2 text-[12px] text-ink-3">
+          {adds ? `This gives ${agent.name} ${connector.title} first. ` : ""}
+          {agent.name} can use {connector.title} {nextWaking ? "from its next waking" : "after its next start"}.
+        </p>
+      )}
       {watching && !signedIn && (
         <p role="status" className="mt-2 text-[12px] text-ink-3">
           Finish the sign-in in the new tab. {agent.name} hears of it by itself.

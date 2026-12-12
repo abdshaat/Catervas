@@ -75,6 +75,11 @@ export interface JobBookHost {
    * runs it. A host without levels of access, such as the cloud for now, leaves this out.
    */
   accessNeeds?(jobId: string, runnerId: string): JobAccessNeed[];
+  /**
+   * True where Catervas can run a job's Run code steps (card kcard_00634ff13a). A host that cannot yet, such as the
+   * cloud, leaves this out, and a job with such a step is refused.
+   */
+  runsCode?: boolean;
 }
 
 /** A category of a connector that a job's runs ask about, as the job's screen names it. */
@@ -141,7 +146,7 @@ export interface JobSummary {
   on: boolean;
   /** The agent that runs it, or null when none is chosen. */
   agent: { id: string; name: string } | null;
-  schedule: { days: number[]; time: string } | null;
+  schedule: { days: number[]; time: string; everyMinutes?: number } | null;
   /** For a job that wakes each time a card lands in a column, that column and its limit of runs in an hour (card kcard_716c18fa97). */
   card: { column: string; perHour: number } | null;
   /** For a job that wakes each time someone comments on a pull request, the repository (null for every connected one) and its limit of runs in an hour. */
@@ -229,7 +234,7 @@ export function emailWakeWords(wake: EmailWake): string {
 }
 
 /** A schedule in words, such as "on weekdays at 09:00". */
-export function scheduleWords(schedule: Pick<Schedule, "days" | "time"> | undefined | null): string {
+export function scheduleWords(schedule: (Pick<Schedule, "days" | "time"> & { everyMinutes?: number | undefined }) | undefined | null): string {
   if (!schedule) return "no schedule";
   const days = [...new Set(schedule.days)].sort();
   const which =
@@ -242,6 +247,10 @@ export function scheduleWords(schedule: Pick<Schedule, "days" | "time"> | undefi
           : days.length === 0
             ? "on no day"
             : `on ${days.map((day) => DAY_NAMES[day]).join(", ")}`;
+  if (schedule.everyMinutes) {
+    const every = schedule.everyMinutes === 1 ? "every minute" : `every ${schedule.everyMinutes} minutes`;
+    return days.length === 7 ? every : `${every}, ${which}`;
+  }
   return `${which} at ${schedule.time}`;
 }
 
@@ -362,7 +371,9 @@ export class JobBook {
       name: job.workflow.name,
       on: job.enabled,
       agent: runnerId !== null && runnerName !== null ? { id: runnerId, name: runnerName } : null,
-      schedule: wake?.schedule ? { days: wake.schedule.days, time: wake.schedule.time } : null,
+      schedule: wake?.schedule
+        ? { days: wake.schedule.days, time: wake.schedule.time, ...(wake.schedule.everyMinutes !== undefined && { everyMinutes: wake.schedule.everyMinutes }) }
+        : null,
       card: wake?.card ? { column: wake.card.column, perHour: wake.card.perHour } : null,
       pullRequestComment: wake?.pullRequestComment ? { repository: wake.pullRequestComment.repository ?? null, perHour: wake.pullRequestComment.perHour } : null,
       email: wake?.email ?? null,
@@ -605,6 +616,20 @@ export class JobBook {
     );
   }
 
+  /**
+   * Refuse when an agent gives a job with Run code steps to another agent, even one that only runs jobs. Code runs
+   * with the runner's own sign-ins and outside its approval setting, so an agent may set code to run only as itself.
+   */
+  refuseCodeHandOver(groupId: string, wanted: string, callerId: string): void {
+    const members = this.host.members(groupId);
+    const member = members.find((each) => each.id === wanted) ?? members.find((each) => each.name === wanted);
+    if (!member || member.id === callerId) return;
+    throw new CatervasError(
+      403,
+      `A job with Run code steps runs its code with the sign-ins of the agent that runs it, so you can only set it to run as yourself. Ask the person to choose ${member.name} as the runner in Catervas.`,
+    );
+  }
+
   /** The agent chosen to run a job. A workspace's job is run by one of its agents; an agent's own job by that agent. */
   private chooseRunner(owner: JobOwner, wanted: string | null): string | null {
     if ("agentId" in owner) return null;
@@ -702,6 +727,9 @@ export class JobBook {
       if (named && !chosen.some((each) => each.toLowerCase() === named.toLowerCase())) {
         throw new CatervasError(400, `${named} is not one of the workspace's repositories. Name one of these, or none for all of them: ${chosen.join(", ")}.`);
       }
+    }
+    if (input.steps.some((step) => step.kind === "code") && this.host.runsCode !== true) {
+      throw new CatervasError(400, "Run code steps work only in Catervas on a person's own computer for now. Make the job with agent steps instead.");
     }
     if (input.email) {
       if (!this.host.emailWakeProblem) {

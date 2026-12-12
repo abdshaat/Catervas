@@ -14,8 +14,8 @@ This page takes you from nothing to Catervas on your computer, with the dashboar
 | Node.js | Version 22 or newer. |
 | pnpm | Needed to build Catervas from its repository. |
 | Build tools | Python 3, `make` and a C++ compiler, which two of Catervas's parts need while they are installed. On Debian or Ubuntu, `sudo apt install python3 make g++`. On macOS, `xcode-select --install`. |
-| An agent program | At least one of Goose, Claude Code, Codex or Hermes. Goose is the default. Catervas finds the programs already on your computer, and offers to install a program that is not there. For Goose, Catervas downloads its makers' release and checks it. |
-| An AI account of your own | Catervas does not include an AI model. Have a Claude, ChatGPT or other model account, or a key from its maker, ready before you sign the agent in. You pay the maker directly. |
+| An agent program | At least one of Cato, Claude Code, Codex or Hermes. Cato, which is built on Goose, is the default. You need not install Cato: Catervas downloads Goose's release from its makers, checks it, and installs it when it makes your first agent. Catervas finds the other programs already on your computer, and offers to install a program that is not there. |
+| An AI account of your own | Catervas provides no AI model. Have one of the four ways to connect Cato to a model ready: an Anthropic API key, a Claude subscription token, a ChatGPT plan or an OpenRouter account. You pay the model's maker directly. Other agent programs take their own accounts. |
 | Docker | Optional. Needed only for agents that run in containers. |
 | A web browser | To open the dashboard. |
 
@@ -81,7 +81,7 @@ scripts/start.sh
 
 When Catervas starts, it prints a link to the dashboard and opens the dashboard in your browser.
 
-`scripts/start.sh` installs and rebuilds everything each time, so it is safe to run again after you pull new changes.
+`scripts/start.sh` installs and rebuilds everything each time, so it is safe to run again.
 
 To stop Catervas and everything it started:
 
@@ -105,6 +105,31 @@ catervas start
 The `./` before `release/` matters. Without it, npm reads the path as the name of a repository and fails.
 
 Catervas is not published to npm yet, so for now the package is built from the repository first.
+
+## Updating Catervas
+
+Catervas tells you when a new release is available. You do not need Git to install it.
+
+Once a day, Catervas asks GitHub for the newest release. When a newer one exists, the dashboard shows a line at the top: "Catervas 0.1.3 is available". **What is new** opens the release note and the command that installs the release. `catervas start`, `catervas status` and `catervas doctor` print the same command. Catervas never installs a release by itself.
+
+To install the release:
+
+1. Copy the command from the dashboard.
+2. Paste it in a terminal and press Enter.
+
+If you run Catervas from the repository, the command is `scripts/update.sh` in the `Catervas` folder. If you installed the `catervas` command, it is `catervas update`.
+
+The command shows what is new, then stops Catervas, installs the release and starts Catervas again. Agents that run at that time continue to run. When it finishes, reload the dashboard in your browser.
+
+The command does not change a copy of the repository that you changed yourself, or that follows a branch other than `main`. In that case it says so and changes nothing. Update such a copy with Git, as before.
+
+The daily question to GitHub carries nothing about you or your work. To stop it, set the environment variable `CATERVAS_UPDATE_CHECK=off` and restart Catervas.
+
+If your `Catervas` folder has no `scripts/update.sh`, your copy is older than this command. Update it one last time with Git:
+
+1. Open a terminal in the `Catervas` folder.
+2. Run `git pull`.
+3. Run `scripts/start.sh`.
 
 ## Keep the dashboard link private
 

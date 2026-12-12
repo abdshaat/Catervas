@@ -180,7 +180,10 @@ describe("ecosystems in the cloud", () => {
     // The program is started with its key at the agent's waking.
     expect((await call("ada", "POST", `/api/agents/${id}/sessions`)).status).toBe(201);
     const servers = boxOf(id).launches.at(-1)!.launch.mcpServers;
-    expect(servers.find((each) => each.name === "brave-search")).toMatchObject({ command: "npx", env: [{ name: secret, value: "typed-key-123" }] });
+    // It starts through the gate, which asks Catervas before each tool call (levels of access, card kcard_e7977c8fa2).
+    const brave = servers.find((each) => each.name === "brave-search") as { command: string; args: string[]; env: { name: string; value: string }[] };
+    expect(brave).toMatchObject({ command: "node", args: ["/opt/catervas/connector-gate.mjs", "npx", ...(entry("brave-search").connector as { args: string[] }).args] });
+    expect(brave.env[0]).toEqual({ name: secret, value: "typed-key-123" });
     // Notion waits for its sign-in before the agent is given it.
     expect(servers.map((each) => each.name)).not.toContain("notion");
 

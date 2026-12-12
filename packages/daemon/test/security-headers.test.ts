@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { inlineScriptHashes, securityHeaders } from "../src/security-headers.js";
+import { cloudHeadersFile, inlineScriptHashes, securityHeaders } from "../src/security-headers.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 describe("the protective headers", () => {
@@ -29,6 +29,29 @@ describe("the protective headers", () => {
   it("match the script in the dashboard's real page", () => {
     const page = fs.readFileSync(path.join(import.meta.dirname, "../../web/index.html"), "utf8");
     expect(inlineScriptHashes(page)).toHaveLength(1);
+  });
+});
+
+describe("the cloud's headers file", () => {
+  it("lists the same headers for every address, in Cloudflare's _headers form", () => {
+    const page = fs.readFileSync(path.join(import.meta.dirname, "../../web/index.html"), "utf8");
+    const lines = cloudHeadersFile(page).trimEnd().split("\n");
+    expect(lines[0]).toBe("/*");
+    const listed = Object.fromEntries(lines.slice(1).map((line) => {
+      expect(line).toMatch(/^ {2}[a-z-]+: \S/);
+      const at = line.indexOf(":");
+      return [line.slice(0, at).trim(), line.slice(at + 1).trim()];
+    }));
+    expect(listed).toEqual(securityHeaders(page));
+    // A frame may load only Catervas's own addresses, so a mockup cannot take its frame elsewhere.
+    expect(listed["content-security-policy"]).toContain("default-src 'self'");
+    expect(listed["content-security-policy"]).not.toContain("frame-src");
+  });
+
+  it("is written by the dashboard's build beside index.html", () => {
+    const config = fs.readFileSync(path.join(import.meta.dirname, "../../web/vite.config.ts"), "utf8");
+    expect(config).toContain("cloudHeadersFile(indexHtml)");
+    expect(config).toMatch(/plugins: \[[^\]]*cloudHeaders\(\)/);
   });
 });
 

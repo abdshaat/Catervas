@@ -40,7 +40,7 @@ import type { GitHub } from "./github.js";
 import { WorkspaceItems } from "./items.js";
 import { LoopBook } from "./loop-book.js";
 import { JobBook, type JobAccessNeed, type JobOwner, type JobShelf } from "./job-book.js";
-import { JobRunner, type SessionChoices } from "./job-runs.js";
+import { JobRunner, type CodeResult, type SessionChoices } from "./job-runs.js";
 import { Kanban } from "./kanban.js";
 import type { ManagerOptions } from "./manager.js";
 import type { BoardView, GroupView, Holder, RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
@@ -83,6 +83,8 @@ export interface WorkspaceAgents {
   jobAccessNeeds?(jobId: string, runnerId: string): JobAccessNeed[];
   lendJobSkills?(agentId: string, runId: string, names: string[]): { name: string; path: string; description: string }[];
   takeBackJobSkills?(agentId: string, runId: string): void;
+  /** Run a job's Run code step in the agent's own environment, with no conversation; left out where code cannot run yet. */
+  runJobCode?(agentId: string, code: string, options: { timeoutMs: number; outputLimit: number; signal: AbortSignal }): Promise<CodeResult>;
   /** Forget every key a deleted job held for its connectors. */
   forgetJobKeys?(jobId: string): void;
   /** Why a workspace's job cannot wake for this mailbox with this agent; left out where there is no Email place. */
@@ -285,6 +287,9 @@ export class WorkspaceManager {
         newSession: (agentId, choices) => agents.newSession(agentId, choices),
         ...(agents.lendJobSkills && { lendSkills: (agentId: string, runId: string, names: string[]) => agents.lendJobSkills!(agentId, runId, names) }),
         ...(agents.takeBackJobSkills && { takeBackSkills: (agentId: string, runId: string) => agents.takeBackJobSkills!(agentId, runId) }),
+        ...(agents.runJobCode && {
+          runCode: (agentId: string, code: string, options: { timeoutMs: number; outputLimit: number; signal: AbortSignal }) => agents.runJobCode!(agentId, code, options),
+        }),
         titleSession: (agentId, sessionId, title) => {
           this.store.setSessionTitle(agentId, sessionId, title);
           agents.changed(agentId);
@@ -340,6 +345,7 @@ export class WorkspaceManager {
         ...(agents.emailWakeProblem && {
           emailWakeProblem: (groupId: string, wake: EmailWake, runnerId: string | null) => agents.emailWakeProblem!(groupId, wake, runnerId),
         }),
+        runsCode: agents.runJobCode !== undefined,
         pullRequestRepositories: (groupId: string) => {
           const spec = this.store.listGroups().find((group) => group.spec.id === groupId)?.spec;
           return spec?.github ? (spec.repositories ?? null) : null;

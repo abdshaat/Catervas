@@ -22,7 +22,16 @@ export const MAX_OWN_ANSWER_LENGTH = 2000;
  * The connector a sign-in question asks the person to sign in to (owner, 8 December 2026): its name, its title for
  * the person, such as "Notion", and whether the agent has it from its workspace, which then signs in instead.
  */
-export const SignInConnector = z.object({ name: z.string(), title: z.string(), workspace: z.boolean() });
+export const SignInConnector = z.object({
+  name: z.string(),
+  title: z.string(),
+  workspace: z.boolean(),
+  /**
+   * True when the agent did not hold the connector when it asked (11 December 2026): the card adds it from the
+   * library first, then opens its sign-in page. The card still looks at what the agent holds when the button is pressed.
+   */
+  add: z.boolean().optional(),
+});
 export type SignInConnector = z.infer<typeof SignInConnector>;
 
 /**
@@ -63,6 +72,14 @@ export function signInQuestion(connector: SignInConnector, reason: unknown): Cha
   const words = typeof reason === "string" ? reason.trim() : "";
   if (words.length > MAX_SIGN_IN_REASON_LENGTH) throw new Error(`"reason" is too long: keep it to ${MAX_SIGN_IN_REASON_LENGTH} characters.`);
   return { question: words || `Sign in to ${connector.title}.`, kind: "sign-in", choices: SIGN_IN_CHOICES, multiple: false, connector };
+}
+
+/**
+ * What the agent is told after the person added a connector from a sign-in card: its tools reach the agent only
+ * after a restart, which Catervas does by itself on a person's computer and at the next waking in the cloud.
+ */
+export function addedNote(title: string): string {
+  return `\n${title} is a new connector for you. Its tools reach you after your next start. If you cannot see them yet, tell the person and go on with other work.`;
 }
 
 /**
@@ -120,7 +137,9 @@ export function answerWords(answer: ChatAnswer): string {
 export function answersMessage(questions: readonly ChatQuestion[], answers: readonly ChatAnswer[]): string {
   const one = (question: ChatQuestion, answer: ChatAnswer) =>
     question.kind === "sign-in" && question.connector
-      ? `Sign in to ${question.connector.title} (connector ${question.connector.name}): ${answerWords(answer)}`
+      ? `Sign in to ${question.connector.title} (connector ${question.connector.name}): ${answerWords(answer)}${
+          question.connector.add && answer.picked[0] === SIGN_IN_CHOICES[0] ? addedNote(question.connector.title) : ""
+        }`
       : `${question.question}\n${answerWords(answer)}`;
   if (questions.length === 1) return one(questions[0]!, answers[0]!);
   return questions.map((question, index) => one(question, answers[index]!)).join("\n\n");

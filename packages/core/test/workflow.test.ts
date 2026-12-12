@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   BoardDoc,
+  JobInput,
   Workflow,
+  buildWorkflow,
   canLink,
   checkWorkflow,
+  describeWorkflow,
+  isCodeOnly,
   type LinkExit,
   type StepKind,
   type WorkflowProblem,
@@ -347,5 +351,43 @@ describe("which arrows can be drawn", () => {
     expect(BoardDoc.safeParse({ workflows: [leaving, other] }).success).toBe(false);
     // Two workflows copied on one board must not share ids.
     expect(BoardDoc.safeParse({ workflows: [tickets(), { ...tickets(), id: "w2" }] }).success).toBe(false);
+  });
+});
+
+describe("Run code steps", () => {
+  const job = (steps: unknown[], schedule: Record<string, unknown> = { days: "every day", time: "09:00" }) => {
+    let n = 0;
+    return buildWorkflow(JobInput.parse({ name: "Code", schedule, steps }), { id: "w", x: 0, y: 0, runnerId: null }, (prefix) => `${prefix}${++n}`);
+  };
+
+  it("needs code, and keeps the code's own spacing", () => {
+    const empty = job([{ key: "run", kind: "code" }]);
+    expect(checkWorkflow(empty, { members: null }).map((problem) => problem.message)).toEqual(['Write the code that "Run code" runs.']);
+    const made = job([{ key: "run", kind: "code", instructions: "\nfor f in *; do\n  echo $f\ndone\n\n", timeoutMinutes: 3 }]);
+    const step = made.steps.find((each) => each.kind === "code")!;
+    expect(step.instructions).toBe("for f in *; do\n  echo $f\ndone");
+    expect(step.timeoutMinutes).toBe(3);
+    expect(checkWorkflow(made, { members: null })).toEqual([]);
+    expect(isCodeOnly(made)).toBe(true);
+    expect(describeWorkflow(made).steps[0]).toMatchObject({ kind: "code", timeoutMinutes: 3 });
+  });
+
+  it("lets only a job made of Run code steps wake every few minutes", () => {
+    const code = job([{ key: "run", kind: "code", instructions: "date" }], { days: "weekdays", everyMinutes: 5 });
+    expect(checkWorkflow(code, { members: null })).toEqual([]);
+    expect(code.steps[0]!.schedule).toMatchObject({ days: [1, 2, 3, 4, 5], everyMinutes: 5 });
+    expect(describeWorkflow(code).schedule).toEqual({ days: [1, 2, 3, 4, 5], everyMinutes: 5 });
+    const mixed = job(
+      [
+        { key: "run", kind: "code", instructions: "date" },
+        { key: "think", kind: "task", instructions: "Think." },
+      ],
+      { days: "weekdays", everyMinutes: 5 },
+    );
+    expect(isCodeOnly(mixed)).toBe(false);
+    expect(checkWorkflow(mixed, { members: null }).map((problem) => problem.message)).toContain(
+      "Only a job made of Run code steps can wake every few minutes. Choose a time of day instead.",
+    );
+    expect(() => JobInput.parse({ name: "x", schedule: { days: "weekdays" }, steps: [{ key: "a", kind: "code", instructions: "date" }] })).toThrow(/everyMinutes/);
   });
 });

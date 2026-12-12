@@ -22,6 +22,8 @@ import {
 import { ROUTE_ACCESS, type Access } from "../../daemon/src/access.js";
 import type { HarnessView } from "../../daemon/src/manager-shared.js";
 import { CatervasError } from "../../daemon/src/errors.js";
+import { ECOSYSTEMS } from "../../daemon/src/ecosystems.js";
+import { readyMadeSpace } from "../../daemon/src/ready-made-spaces.js";
 import { tooLarge } from "../../daemon/src/files.js";
 import { newId } from "../../daemon/src/names.js";
 import { answerFetch } from "../../daemon/src/routes-fetch.js";
@@ -115,15 +117,19 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     discord: false,
     voice: false,
     jobs: true,
+    // Run code steps need a way to run code in an agent's container with no model; the cloud has none yet.
+    codeJobs: false,
     // Loops are kept and run by each workspace's object, beside its jobs. The limits every loop has unless it has its
     // own are not offered, as the rest of Settings is not: a loop has 20 rounds or 2 hours unless given its own.
     loops: Boolean(env.AGENTS),
     // The cloud counts spending itself, through its proxy, on "Model and spending".
     monthSpending: false,
-    // The record of a workspace's agents' actions is kept by the installed Catervas only, for now.
-    activity: false,
-    // What an agent does with each card, as a mark on the board, needs each agent object to tell the workspace object (card kcard_669f08a4a7).
-    cardWorkMarks: false,
+    // The record of a workspace's agents' actions: each agent's object reads its own events and sends each entry to
+    // the workspace's object, which keeps the record (card kcard_d62c7a2659). Without agents' objects, it stays empty.
+    activity: Boolean(env.AGENTS),
+    // What an agent does with each card, as a mark on the board: the workspace's object answers it from what each agent's
+    // object tells it (card kcard_0ca36d0a96). Without agents' objects, no card has an agent's work.
+    cardWorkMarks: Boolean(env.AGENTS),
     // The Email place with the workspace's own domains, in the person's own Cloudflare account, whose receiving program
     // sends each new email's notice to the Worker (owner, 6 December 2026). No Outlook mailbox is offered here.
     email: true,
@@ -132,8 +138,8 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     // The handover is offered: its zip file is sent as it is made, one file at a time, so it needs no storage of its
     // own, and the close deletes each agent and then the workspace, as their own deletions do.
     handover: true,
-    // Levels of access to connectors are checked by the installed Catervas only; the cloud's check is not built yet.
-    connectorAccess: false,
+    // Levels of access to connectors: the agent's object checks each connector tool call, as the daemon does.
+    connectorAccess: true,
     // Visibility runs in each workspace's object (visibility-cloud.ts). Google's Search Console is signed in through
     // Catervas's sign-in relay, and the route to Claude through the workspace's agent is not offered.
     visibility: true,
@@ -147,6 +153,8 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     // Each workspace's object keeps the live connections of its own open dashboards (`workspace-object.ts`).
     workspaceLive: true,
     workspaceKeys: true,
+    // The cloud keeps one model key for each workspace on its Model and spending tab; the Model center comes later.
+    modelCenter: false,
     hostedAgents: true,
     // A deployment puts a sign-in in front of the host; its sign-out address is the dashboard's `SIGN_OUT_ADDRESS`.
     signOut: true,
@@ -155,6 +163,8 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     workspaceStarter: Boolean(env.AGENTS),
     // The cloud keeps Catervas's own apps with each service, as settings of the deployment.
     ownApps: false,
+    // Whoever runs the cloud updates it, so the people in it are told nothing about releases.
+    updates: false,
   };
 }
 
@@ -167,7 +177,10 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
 const ALL_CLOUD_HARNESSES: HarnessView[] = [
   {
     id: "goose",
-    name: "Goose",
+    // Cato, Catervas's own agent, built on Goose, with the same name and words as on a person's own computer.
+    name: "Cato",
+    description: "Catervas's own agent, built on Goose.",
+    cato: true,
     installed: true,
     version: null,
     supported: true,
@@ -599,17 +612,34 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     // asked for, or else the first the deployment offers (Goose). An agent that cannot be made is only logged, and the
     // workspace is made all the same.
     let agentName: string | null = null;
+    let agentId: string | null = null;
     if (input.firstAgent && makeAgent) {
       try {
         const program = input.agentHarness ?? cloudHarnesses(env)[0]?.id ?? "goose";
-        agentName = (await makeAgent(spec.id, { name: workspaceAgentName(spec.name), harness: { id: program } })).name;
+        const made = await makeAgent(spec.id, { name: workspaceAgentName(spec.name), harness: { id: program } });
+        agentName = made.name;
+        agentId = made.id;
       } catch (error) {
         console.error(JSON.stringify({ workspace: "first-agent-not-made", message: String(error) }));
       }
     }
+    // A ready-made space gives the first agent the core part of its ecosystem, as on a person's computer (card
+    // kcard_6da2991e81): the connectors and skills that need no key or sign-in. One that is refused is only logged, and
+    // the person can give it from the agent's Ecosystems tab.
+    if (input.space && agentId && env.AGENTS) {
+      const ecosystem = ECOSYSTEMS.find((each) => each.id === readyMadeSpace(input.space!).ecosystem);
+      if (ecosystem) {
+        const given = await env.AGENTS.get(env.AGENTS.idFromName(agentId)).addEcosystem(
+          { id: ecosystem.id, connectors: ecosystem.connectors.core, skills: ecosystem.skills.core },
+          person.id,
+        );
+        if ("refused" in given) console.error(JSON.stringify({ workspace: "space-ecosystem-not-given", message: given.refused.message }));
+      }
+    }
     if (input.welcomePage) view = await stubOf(spec.id).addWelcomePage(agentName);
-    // A ready-made space's columns and pages, after the Welcome page so that it stays first.
-    if (input.space) view = await stubOf(spec.id).layOutSpace(input.space);
+    // A ready-made space's columns, pages and job, after the Welcome page so that it stays first. The job needs the
+    // first agent to run it, so a workspace without one goes without it.
+    if (input.space) view = await stubOf(spec.id).layOutSpace(input.space, agentId);
     return reply.code(201).send(agentName ? await stubOf(spec.id).view() : view);
   });
   table.delete<{ Params: { id: string } }>("/api/groups/:id", async (call, reply) => {
@@ -828,6 +858,12 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     table.delete<{ Params: { id: string; name: string } }>("/api/agents/:id/skills/:name", async (call) =>
       unwrap(await (await agentIn(call.params.id, "manage-agents")).removeSkill(call.params.name)),
     );
+    // The levels of access to the agent's connectors: anyone in the workspace reads them, and only someone who may
+    // change the agent's connectors changes them. A change counts on the agent's next tool call.
+    table.get<{ Params: { id: string } }>("/api/agents/:id/access", async (call) => unwrap(await (await agentIn(call.params.id, "converse")).accessView()));
+    table.put<{ Params: { id: string; name: string } }>("/api/agents/:id/access/:name", async (call) =>
+      unwrap(await (await agentIn(call.params.id, "manage-connections")).setAccess(call.params.name, call.body)),
+    );
     table.delete<{ Params: { id: string; name: string } }>("/api/agents/:id/connectors/:name", async (call) =>
       unwrap(await (await agentIn(call.params.id, "manage-connections")).removeConnector(call.params.name)),
     );
@@ -890,6 +926,11 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     });
   }
   // The workspace's model key: an Owner saves or removes it; anyone in the workspace sees only whether one is kept.
+  // In the cloud each connector is an agent's own, so a workspace's own Access screen has no connectors to list.
+  table.get<{ Params: { id: string } }>("/api/groups/:id/access", async (call) => {
+    await role(call.params.id, "converse");
+    return { allowsEverything: false, connectors: [] };
+  });
   table.get<{ Params: { id: string } }>("/api/groups/:id/model-key", async (call) => {
     await role(call.params.id, "converse");
     return stubOf(call.params.id).modelKeyStatus();

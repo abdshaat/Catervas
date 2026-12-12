@@ -61,7 +61,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     "- Slides, a deck, a presentation, a creative, an advert or a social post: a design, with create_design and add_slide.",
     "- A file the person asked for, or sent and asked you to change: save it in your project folder and hand it over with give_file.",
     KANBAN_INSTRUCTIONS,
-    "- Anything that should happen on a schedule: a job, with create_job. Change one with read_job and update_job.",
+    "- Anything that should happen on a schedule, cron jobs too: a job, with create_job. Change one with update_job.",
     ...(offers.mail ? [EMAIL_INSTRUCTIONS] : []),
     ...(offers.domainMail ? [DOMAIN_MAIL_INSTRUCTIONS] : []),
     ...(offers.goal ? ["- The goal the person set for the workspace: read_goal, and report_goal to say how it stands."] : []),
@@ -241,6 +241,18 @@ const BASE_TOOLS = [
     },
   },
   {
+    name: "show_in_chat",
+    description:
+      'Show the person a page, spreadsheet, slides or creative of the workspace in this chat, as a card under your reply with a button that opens it. Use it when the person asks to see or open one, or asks where it is. It changes nothing. A page, spreadsheet or design you make or change already shows in the chat and in the panel beside it by itself, so do not call this after a change. Example: {"item": "Launch plan"}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        item: { type: "string", description: "The page, spreadsheet, slides or creative: its id, its name when only one item has it, or a page's path, such as \"Board/Design\"." },
+      },
+      required: ["item"],
+    },
+  },
+  {
     name: "ask_in_chat",
     description:
       'Ask the person one to four short questions inside this chat, as a card they answer with a click: "choice" to pick one of a few choices (or several, with "multiple"), or "yes-no". Waiting on you lists the card too until it is answered, and an answer in either place closes both. The person can also write their own answer on the card. Their answers come back as their next message in this conversation, so end your reply after asking and do not ask the same thing again in words. Use it while the person is talking with you in this chat and you need a quick answer before you go on. In a run of a job, for a decision that can wait until the person comes back, or for a question in their own words, use ask_the_person instead.',
@@ -270,11 +282,11 @@ const BASE_TOOLS = [
   {
     name: "ask_to_sign_in",
     description:
-      'Ask the person to sign in to one of your connectors, as a card in this chat with a Sign in button that opens the service\'s own sign-in page. Use it when a connector you hold needs a sign-in, or its tools refuse because nobody signed in or the sign-in ended. Name the connector as your Connectors list names it, such as "notion", and say in "reason" in one plain sentence what you will do with it. Waiting on you lists the card too until it is answered. When the person finishes, "I signed in" or "Not now" comes back as their next message in this conversation, so end your reply after asking. The connector works at once after the sign-in. A connector you do not hold yet cannot be signed in to from the chat: ask the person to add it in your Connectors tab instead. In a run of a job, use ask_the_person.',
+      'Ask the person to sign in to one of your connectors, as a card in this chat with a Sign in button that opens the service\'s own sign-in page. Use it when a connector you hold needs a sign-in, or its tools refuse because nobody signed in or the sign-in ended. Name the connector as your Connectors list names it, such as "notion", and say in "reason" in one plain sentence what you will do with it. Waiting on you lists the card too until it is answered. When the person finishes, "I signed in" or "Not now" comes back as their next message in this conversation, so end your reply after asking. The connector works at once after the sign-in. You may also name a service from the Connectors library that you do not hold yet, if it signs in through the browser and needs no key: the card then adds it and signs in, and its tools reach you after your next start. For any other new service, ask the person to add it in your Connectors tab. In a run of a job, use ask_the_person.',
     inputSchema: {
       type: "object",
       properties: {
-        connector: { type: "string", description: 'The connector\'s name, as your Connectors list names it, such as "notion".' },
+        connector: { type: "string", description: 'The connector\'s name, as your Connectors list or the library names it, such as "notion".' },
         reason: { type: "string", description: 'One plain sentence on why, shown on the card, such as "Sign in to Notion so that I can read your meeting notes." Left out, the card only asks to sign in.' },
       },
       required: ["connector"],
@@ -749,7 +761,7 @@ const VISIBILITY_TOOLS = [
   {
     name: "add_visibility_fix",
     description:
-      "Add a fix you found yourself to Visibility, so that its draft or outreach note is written in Visibility and never in a page. page: a change to a page or file of the workspace's site, such as /faq or /llms.txt; it shows on the Fixes tab. link: a page of another site that could mention or link to the site, such as a list of tools or a page with a broken link; it shows on the Links tab. Then start the draft with start_visibility_draft and the fix id this answers with: kind change for a page, note for a link. Adding the same fix again changes nothing.",
+      "Add a fix you found yourself to Visibility, so that its draft or outreach note is written in Visibility and never in a page. page: a change to a page or file of the workspace's site, such as /faq or /llms.txt; it shows on the Fixes tab. link: a page of another site that could mention or link to the site, such as a list of tools or a page with a broken link; it shows on the Links tab. Then start the draft with start_visibility_draft and the fix id this answers with: kind change for a page, note for a link. Adding the same fix again changes nothing. Never add again, in other words, a fix that read_visibility lists under \"rejectedFixes\": where a person rejected a fix for the same page in the last weeks, Visibility refuses until you give newIdea true for a different idea.",
     inputSchema: {
       type: "object",
       properties: {
@@ -757,6 +769,7 @@ const VISIBILITY_TOOLS = [
         page: { type: "string", description: "For page: the page's address or path, such as /faq. For link: the other site's page, its whole address starting with https://." },
         fix: { type: "string", description: "What to do, in a few words, such as \"Answer 'Does it run on my computer?' near the top of /faq\"; at most 120 characters." },
         why: { type: "string", description: "Why, in one or two sentences with the evidence; at most 400 characters." },
+        newIdea: { type: "boolean", description: "Only where a person rejected a fix for the same page in the last weeks: true when this fix is a different idea, not the rejected one in other words." },
       },
       required: ["kind", "page", "fix", "why"],
     },
@@ -1031,6 +1044,11 @@ export interface WorkspaceCaller {
    * as a card that opens it. Left out where Catervas cannot tell that conversation; the tool works either way.
    */
   showItemChanged?: (change: ItemChange) => void;
+  /**
+   * Show a page, spreadsheet, slides or creative in the conversation this call came from, with show_in_chat, as a card
+   * that opens it. A sentence instead, telling the agent why that cannot be done. Left out where the host cannot.
+   */
+  showItem?: ((item: ShownItem) => void) | string;
   /** The jobs of Catervas, reached by the job tools only for this workspace. */
   book: JobBook;
   /** True when the owner lets this agent do everything without asking. */
@@ -1053,6 +1071,9 @@ export interface ItemChange {
   /** For a page that was there, its version just before the change, when the change made a new version. */
   versionBefore?: number;
 }
+
+/** A page, spreadsheet, slides or creative an agent showed the person with show_in_chat. */
+export type ShownItem = Omit<ItemChange, "made" | "versionBefore">;
 
 /**
  * The tools that make or change one page, spreadsheet or design, and so show it in the chat once they succeed.
@@ -1337,6 +1358,14 @@ async function callTool(
       const file = await files.giveFromPath(groupId, asked, caller.folder, agentName);
       handOver(file, note);
       return `The person can now download ${file.name} (${attachmentSize(file.bytes)}) from the chat, under your reply. Say in your reply what it is.`;
+    }
+    case "show_in_chat": {
+      const showItem = caller.showItem ?? "A card cannot be shown in the chat here. Name the item in your reply instead.";
+      if (typeof showItem === "string") throw new CatervasError(409, showItem);
+      const record = items.resolve(groupId, text(args, "item")!);
+      const kind = kindName(record) as ShownItem["kind"];
+      showItem({ groupId, itemId: record.id, name: record.name, kind });
+      return `The person sees a card for the ${kind} "${record.name}" in the chat, under your reply, with a button that opens it.`;
     }
     case "ask_in_chat": {
       const askInChat = caller.askInChat ?? "Questions in the chat cannot be shown here. Ask with ask_the_person instead.";

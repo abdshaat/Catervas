@@ -1,0 +1,28 @@
+# Release notes
+
+Each release of Catervas has a release note here, in a file named after its version, such as `0.1.3.md`. The note
+goes into the version's pull request into `development`, beside the new version in `package.json`.
+
+When the release reaches `main`, the workflow `.github/workflows/release.yml` makes the GitHub Release `v<version>`
+with this note as its text. Every Catervas on a person's own computer then shows the note in the dashboard, and
+`catervas update` shows it before it installs the release. Without a note, the release lists the merged pull
+requests instead.
+
+Write the note for the people who use Catervas, not for its developers:
+
+- Start with a heading for each kind of change: "New", "Changed" and "Fixed". Leave out a heading with nothing under it.
+- Give one line for each change that a person can see or use, in plain words, and say where in Catervas it is.
+- Leave out changes that only touch tests, the build or the cloud.
+- Keep it short: a person reads it in the dashboard, in a small window.
+
+An example:
+
+```markdown
+## New
+
+- The board can show cards in a list as well as in columns. Choose **List** at the top of the board.
+
+## Fixed
+
+- A long page no longer jumps to its top when you save it.
+```

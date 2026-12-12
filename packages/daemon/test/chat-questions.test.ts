@@ -189,11 +189,29 @@ describe("ask_to_sign_in", () => {
     expect(ofType(events, session.id, "question.answered").at(-1)?.id).toBe(card.id);
   });
 
-  it("refuses a connector the agent does not hold, naming those it has", async () => {
+  it("refuses a connector the agent does not hold and the library cannot add from the chat, naming those it has", async () => {
+    // Unknown, a program on this computer with a key, a service with no sign-in, and Slack, which needs Catervas's own app.
+    for (const name of ["nosuch", "mongodb", "excalidraw", "slack"]) {
+      const session = await client.newSession(agent.id);
+      const reply = await client.ask(agent.id, session.id, `workspace-tool ask_to_sign_in ${JSON.stringify({ connector: name })}`);
+      expect(reply).toMatch(new RegExp(`no connector named "${name}"; yours are notes.*Connectors tab`));
+      expect(ofType(await client.events(agent.id), session.id, "question.asked")).toEqual([]);
+    }
+  });
+
+  // Card kcard_8d973d82e8: a library service that signs in through the browser and needs no key can be added from the card.
+  it("shows an Add and sign in card for a library service the agent does not hold yet, and tells the agent when its tools come", async () => {
     const session = await client.newSession(agent.id);
-    const reply = await client.ask(agent.id, session.id, `workspace-tool ask_to_sign_in ${JSON.stringify({ connector: "notion" })}`);
-    expect(reply).toMatch(/no connector named "notion"; yours are notes/);
-    expect(ofType(await client.events(agent.id), session.id, "question.asked")).toEqual([]);
+    const reply = await client.ask(agent.id, session.id, `workspace-tool ask_to_sign_in ${JSON.stringify({ connector: "notion", reason: "Add Notion so that I can read your notes." })}`);
+    expect(reply).toMatch(/button to sign in to Notion/);
+    const card = ofType(await client.events(agent.id), session.id, "question.asked").at(-1)!;
+    expect(card.questions[0]).toMatchObject({ kind: "sign-in", connector: { name: "notion", title: "Notion", workspace: false, add: true } });
+    // Nothing is given to the agent until the person presses the button.
+    const view = await client.call<{ connectors: { name: string }[] }>("GET", `/api/agents/${agent.id}`);
+    expect(view.connectors.some((each) => each.name === "notion")).toBe(false);
+    expect(await answer(session.id, card.id, [{ picked: ["I signed in"] }])).toEqual({ status: 200, error: undefined });
+    const words = userWords(await client.events(agent.id), session.id).at(-1)!;
+    expect(words).toMatch(/^Sign in to Notion \(connector notion\): I signed in\nNotion is a new connector for you\. Its tools reach you after your next start\./);
   });
 
   it("refuses a connector with no sign-in page", async () => {

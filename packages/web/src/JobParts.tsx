@@ -1,4 +1,4 @@
-import { Bot, CircleHelp, StickyNote, UserRound, ArrowLeft } from "lucide-react";
+import { Bot, CircleHelp, StickyNote, UserRound, ArrowLeft, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { DAY_CHOICES, dayChoice, KIND_WORDS, SHORT_DAYS, type EditKind } from "./jobEdit";
 import { emailWakeWords, pullRequestCommentWords, type EmailWakeWords } from "./board";
@@ -12,10 +12,11 @@ export const KIND_TONE: Record<EditKind, string> = {
   check: "bg-idle-soft text-kind-folder",
   ask: "bg-wait-soft text-wait-ink",
   note: "bg-sunken text-ink-2",
+  code: "bg-run-soft text-run-ink",
 };
 
 /** The picture beside each kind of step's label. */
-export const KIND_ICON: Record<EditKind, typeof Bot> = { task: Bot, check: CircleHelp, ask: UserRound, note: StickyNote };
+export const KIND_ICON: Record<EditKind, typeof Bot> = { task: Bot, check: CircleHelp, ask: UserRound, note: StickyNote, code: SquareTerminal };
 
 /** What each effort level means, in the words the person reads under the drop-down. */
 export const EFFORT_HELP: Record<string, string> = {
@@ -42,7 +43,7 @@ export function KindLabel({ kind }: { kind: EditKind }) {
 
 /** A schedule in words with a capital, such as "Weekdays at 10:00". */
 export function wakesWords(
-  schedule: { days: number[]; time: string } | null,
+  schedule: { days: number[]; time: string; everyMinutes?: number | null } | null,
   card?: { column: string } | null,
   pullRequestComment?: { repository: string | null } | null,
   email?: EmailWakeWords | null,
@@ -54,7 +55,16 @@ export function wakesWords(
   if (!schedule) return "No schedule";
   const choice = DAY_CHOICES.find((each) => each.value === dayChoice(schedule.days));
   const days = choice ? choice.label : [...schedule.days].sort().map((day) => SHORT_DAYS[day]).join(", ");
+  if (schedule.everyMinutes) return `${everyWords(schedule.everyMinutes)}, ${days.toLowerCase()}`;
   return `${days} at ${schedule.time}`;
+}
+
+/** How often a job that wakes every few minutes wakes, such as "Every 5 minutes" or "Every hour". */
+export function everyWords(minutes: number): string {
+  if (minutes === 1) return "Every minute";
+  if (minutes === 60) return "Every hour";
+  if (minutes % 60 === 0) return `Every ${minutes / 60} hours`;
+  return `Every ${minutes} minutes`;
 }
 
 /**

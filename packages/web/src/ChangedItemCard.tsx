@@ -28,12 +28,15 @@ export function ChangedItemCard({
   name,
   kind,
   made,
+  shown = false,
 }: {
   groupId: string;
   itemId: string;
   name: string;
   kind: Makeable;
   made: boolean;
+  /** True for an item the agent only showed with show_in_chat, which it did not make or change. */
+  shown?: boolean;
 }) {
   const now = useItemNow(groupId, itemId, name);
   const Icon = MAKE_ICON[kind];
@@ -48,7 +51,7 @@ export function ChangedItemCard({
           {now.name}
         </p>
         <p className="text-[11.5px] leading-tight text-ink-3">
-          {now.gone ? `${what}, deleted since` : `${what} ${made ? "made" : "changed"} in Catervas`}
+          {now.gone ? `${what}, deleted since` : shown ? `${what} in Catervas` : `${what} ${made ? "made" : "changed"} in Catervas`}
         </p>
       </div>
       {!now.gone && (

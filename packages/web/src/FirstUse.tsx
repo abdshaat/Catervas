@@ -23,6 +23,7 @@ import { store, useCatervas } from "./store";
 import { Button, FIELD, LogoLockup } from "./ui";
 import { openDirectory } from "./Directory";
 import { suggestedWhere } from "./where";
+import { workspacePrograms } from "./workspaceProgram";
 
 /**
  * The start page, shown while a person has no workspace (owner, 6 December 2026): the name of their first project, its
@@ -176,7 +177,8 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
 
         {made === null && (
           <div className={`mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 ${first ? "sm:pl-8" : ""}`}>
-            {first && <WorkspaceProgram value={workspaceProgram} onChange={setWorkspaceProgram} />}
+            {/* The agent of the new workspace, Cato, on its own line above the button (Cato build 3). */}
+            {first && <WorkspaceProgram className="w-full pb-1" value={workspaceProgram} onChange={setWorkspaceProgram} />}
             <Button type="submit" variant="primary" disabled={busy} aria-disabled={!ready} aria-busy={busy} className={ready ? "" : "opacity-60"}>
               {first ? (busy ? "Making the workspace…" : "Make the workspace") : "Use this checklist"}
             </Button>
@@ -347,9 +349,9 @@ export function useFirstUseTicks(): void {
   }, [key]);
 }
 
-/** Which agent programs a new agent can run on here. */
+/** Which agent programs a new agent can run on here: Cato first, which Catervas installs itself, then the others. */
 function usable(harnesses: HarnessView[]): HarnessView[] {
-  return harnesses.filter((harness) => harness.installed && harness.supported);
+  return workspacePrograms(harnesses);
 }
 
 /**
@@ -515,7 +517,7 @@ function StepButton({ action, label }: { action: StepAction; label: string }) {
             The workspace's name
           </label>
           <input id={nameId} className={`${FIELD} w-56 max-w-full`} value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
-          <WorkspaceProgram value={workspaceProgram} onChange={setWorkspaceProgram} />
+          <WorkspaceProgram className="w-full" value={workspaceProgram} onChange={setWorkspaceProgram} />
           <Button type="submit" variant="primary" disabled={busy || name.trim() === ""} aria-busy={busy}>
             Make the workspace
           </Button>
@@ -597,9 +599,13 @@ function tickGitHub(): void {
 /** Take the person to where a step is done. */
 function go(action: StepAction): void {
   switch (action.kind) {
-    case "sign-in":
-      store.openSettings(action.agentId, "harness");
+    case "sign-in": {
+      // A Cato agent on this computer is signed in from its chat, where "Connect Cato to a model" waits (Cato build 3).
+      const agent = store.snapshot().agents.find((each) => each.id === action.agentId);
+      if (agent?.harness.id === "goose" && agent.modelAccount === undefined) void store.selectAgent(action.agentId);
+      else store.openSettings(action.agentId, "harness");
       return;
+    }
     case "chat":
       if (action.suggestion) offerSuggestion(action.agentId, action.suggestion);
       void store.selectAgent(action.agentId);

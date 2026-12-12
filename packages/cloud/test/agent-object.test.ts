@@ -90,6 +90,26 @@ describe("an agent's object", () => {
     expect((await call("bo", "GET", `/api/agents/${id}`)).status).toBe(403);
   });
 
+  it("shows on a card given to it what it does with the card, from the conversation Catervas opened for it", async () => {
+    // Card kcard_0ca36d0a96: the workspace's object answers the marks and the opened card from what this object tells it.
+    const { id, groupId } = await agent();
+    agentSettings.idleMs = 60_000;
+    const made = await call("ada", "POST", `/api/groups/${groupId}/kanban/cards`, { title: "Write the guide", assignee: id });
+    expect(made.status).toBe(201);
+    const cardId = made.body.id as string;
+    // The card opens a conversation of its own, the agent answers in it, and the reply ends.
+    const work = await until(async () => {
+      const found = (await call("ada", "GET", `/api/groups/${groupId}/kanban/cards/${cardId}`)).body.work;
+      return found?.sessionId && found.state === "idle" ? found : null;
+    });
+    expect(work).toMatchObject({ agent: { id, name: "Ann" }, steps: [], pullRequest: null });
+    expect(work.lastActive).toBeGreaterThan(0);
+    expect((await said(id, work.sessionId)).length).toBeGreaterThan(0);
+    expect((await call("ada", "GET", `/api/groups/${groupId}/kanban/work`)).body.cards).toEqual({ [cardId]: "idle" });
+    // The dashboard is told the cloud offers the marks.
+    expect((await call("ada", "GET", "/api/host")).body.cardWorkMarks).toBe(true);
+  });
+
   it("keeps a message sent while the agent is still answering, and gives it once that reply has ended", async () => {
     const { id, sessionId } = await agent();
     agentSettings.idleMs = 60_000;

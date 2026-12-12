@@ -9,6 +9,7 @@ You set almost everything in the dashboard. A few settings are outside the dashb
 | `CATERVAS_SIGN_IN_RELAY` | Environment variable | The address of the sign-in service that signs you in with Catervas's apps. The address is `https://auth.catervas.com` unless you change it. `off` switches the sign-in service off. |
 | `CATERVAS_CALL_LIMITS` | Environment variable | `off` switches off Catervas's limits on how often it calls Microsoft, Google and Slack. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps). |
 | `CATERVAS_HOME` | Environment variable | Moves Catervas's data folder away from `~/.catervas`. |
+| `CATERVAS_UPDATE_CHECK` | Environment variable | `off` stops Catervas from asking GitHub once a day for a newer release. See [Updating Catervas](/guide/getting-started#updating-catervas). |
 
 An example `~/.catervas/config.json`:
 

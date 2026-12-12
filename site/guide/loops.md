@@ -77,6 +77,8 @@ A loop that you made before this choice existed keeps one conversation for all r
 
 **Stop after this round** ends the loop when the current round is finished, so no work is left half done. After you press it, **Stop now** ends the loop at once and cuts the round short.
 
+**Delete** on a loop's row removes the loop from the Loops tab for good. Press it, then press **Delete the loop** to confirm. A loop that is going is stopped first. The conversations of its rounds stay in the agent's chat. The loop's **Change** screen has the same **Delete** button.
+
 If the agent cannot do a round, the loop does not try again by itself. It waits for you in **Waiting on you**, with what went wrong. Then you choose **Try again** or **Stop**.
 
 An agent runs one loop at a time, and does one thing of this kind at a time. While a loop runs, a job of the same agent that wakes up waits until the loop ends, and then runs. A loop that waits for your answer still holds its agent. So answer the loop or stop it when you want the agent's jobs to go ahead.

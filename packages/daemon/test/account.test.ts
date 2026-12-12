@@ -6,6 +6,12 @@ import { Client, boot, tempHome } from "./helpers.js";
 
 let home: string;
 let client: Client;
+/** The helper programs the daemon asked to have installed, as package@version. No test runs npm. */
+const helpersInstalled: string[] = [];
+const ensureHelper = async (catervasHome: string, spec: { package: string; version: string }) => {
+  helpersInstalled.push(`${spec.package}@${spec.version}`);
+  return path.join(catervasHome, "bridges", "stand-in", "program");
+};
 
 const ask = async (agentId: string, text: string) =>
   client.ask(agentId, (await client.newSession(agentId)).id, text);
@@ -13,7 +19,7 @@ const restart = (agentId: string) => client.call<AgentView>("POST", `/api/agents
 
 beforeAll(async () => {
   home = tempHome();
-  client = await boot(home);
+  client = await boot(home, undefined, { ensureHelper });
 });
 
 afterAll(async () => {
@@ -58,7 +64,7 @@ describe("signing a harness in", () => {
   it("still knows the ways to sign in after the daemon restarts", async () => {
     const agent = await client.createAgent();
     await client.daemon.close();
-    client = await boot(home);
+    client = await boot(home, undefined, { ensureHelper });
     expect((await client.agent(agent.id)).account.methods.map((method) => method.id)).toEqual([
       "account",
     ]);
@@ -163,6 +169,31 @@ describe("an account saved once and used by several agents", () => {
     const agent = await client.createAgent({ harnessAccountId: account.id });
     expect(await ask(agent.id, "env FAKE_LONG_SIGN_IN")).toBe("long-lived-sign-in");
     expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("(unset)");
+  });
+
+  it("sends another kind of key to its own service, with its helper, in place of the plain one", async () => {
+    // As Cato on a Claude token: its own variable, GOOSE_PROVIDER=claude-acp instead of openrouter, and Claude Code.
+    const account = await saveAccount("routed-token");
+    const agent = await client.createAgent({ harnessAccountId: account.id });
+    expect(await ask(agent.id, "env FAKE_ROUTED_KEY")).toBe("routed-token");
+    expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("(unset)");
+    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("routed");
+    expect(await ask(agent.id, "env FAKE_SERVICE_HOME")).toBe(path.join(home, "agents", agent.id, "home", ".routed"));
+    expect(helpersInstalled).toContain("@catervas/fake-helper@1.0.0");
+    expect(await ask(agent.id, "env FAKE_HELPER")).toBe(path.join(home, "bridges", "stand-in", "program"));
+    const first = (await ask(agent.id, "env PATH")).split(":")[0];
+    expect(first).toBe(path.join(home, "bridges", "catervas-fake-helper-1.0.0", "node_modules", ".bin"));
+  });
+
+  it("keeps a plain key on the plain service, with no helper", async () => {
+    // As an OpenRouter key on Cato: OPENROUTER_API_KEY and GOOSE_PROVIDER=openrouter, as before.
+    const before = helpersInstalled.length;
+    const account = await saveAccount("sk-plain-key");
+    const agent = await client.createAgent({ harnessAccountId: account.id });
+    expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("sk-plain-key");
+    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("plain");
+    expect(await ask(agent.id, "env FAKE_HELPER")).toBe("(unset)");
+    expect(helpersInstalled.length).toBe(before);
   });
 
   it("gives way to a key the agent was given for itself", async () => {

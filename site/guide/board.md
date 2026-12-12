@@ -82,7 +82,7 @@ You can also see the state without opening the card. On the board and on the **L
 
 In the other states, the card shows the agent's own state, as before. A card in the finished column has no mark.
 
-The card shows this to the people who can read that agent's conversations. Catervas Cloud does not show it yet: there, the card shows the agent's own state.
+The card shows this to the people who can read that agent's conversations. Catervas Cloud shows it too. In the cloud, a card whose reply ended but still waits for a command that the agent started shows how that reply ended, not **Working**.
 
 To delete a card, use the bin at the top of the opened card, or **Delete card** in its **⋯** menu. Its comments go with it, and so do its sub-cards. Catervas first says how many sub-cards will go.
 

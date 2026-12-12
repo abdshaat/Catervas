@@ -21,6 +21,11 @@ export interface HostOffers {
   voice: boolean;
   /** Jobs that wake up on a schedule. */
   jobs: boolean;
+  /**
+   * Run code steps in jobs: code that Catervas runs by itself in an agent's environment, with no model (card
+   * kcard_00634ff13a). Only a person's own computer has them for now; the cloud follows on a card of its own.
+   */
+  codeJobs: boolean;
   /** Loops on an agent's Loops tab, which repeat a piece of work round after round, and their limits in Settings. */
   loops: boolean;
   /**
@@ -29,14 +34,14 @@ export interface HostOffers {
    */
   monthSpending: boolean;
   /**
-   * The record of what a workspace's agents did, and as which account, on the workspace's Activity tab. The cloud keeps
-   * each agent's events in the agent's own object, so it does not offer the record yet.
+   * The record of what a workspace's agents did, and as which account, on the workspace's Activity tab. The cloud offers
+   * it where it has agents' objects, which send each entry to the workspace's object (card kcard_d62c7a2659).
    */
   activity: boolean;
   /**
    * A small mark on each card of the board that says what the card's agent does with it: works on it, waits for the
-   * person's answer, or is stuck (card kcard_669f08a4a7). The cloud keeps each agent's conversations in the agent's
-   * own object, so it does not offer the marks yet.
+   * person's answer, or is stuck (card kcard_669f08a4a7). The cloud offers them where it has agents' objects, which
+   * tell the workspace's object how each card conversation stands (card kcard_0ca36d0a96).
    */
   cardWorkMarks: boolean;
   /**
@@ -77,6 +82,11 @@ export interface HostOffers {
   /** The workspace's own model key and monthly spending limit, which only the cloud host keeps. */
   workspaceKeys: boolean;
   /**
+   * The Model center in a workspace's Settings: any number of keys and subscriptions, and the order its agents use
+   * them in (owner, 12 December 2026). Only a person's own computer has it for now; the cloud keeps one workspace key.
+   */
+  modelCenter: boolean;
+  /**
    * Agents that the host runs on its own machines, as the cloud does: each is made in a workspace, there is no
    * choice of where it runs, and none is made from a saved file.
    */
@@ -94,6 +104,11 @@ export interface HostOffers {
    * its own with those services; the cloud keeps Catervas's own instead, and offers none of this.
    */
   ownApps: boolean;
+  /**
+   * A notice when a newer release of Catervas exists, with its release note and the command that installs it. Only a
+   * Catervas on a person's own computer is updated by the person; the cloud is updated by whoever runs it.
+   */
+  updates: boolean;
 }
 
 /** What a Catervas on a person's own machine offers: everything. */
@@ -105,6 +120,7 @@ export const EVERYTHING_OFFERED: HostOffers = {
   discord: true,
   voice: true,
   jobs: true,
+  codeJobs: true,
   loops: true,
   monthSpending: true,
   activity: true,
@@ -122,9 +138,11 @@ export const EVERYTHING_OFFERED: HostOffers = {
   workspaceLive: false,
   // A Catervas on a person's own machine uses the person's own model account, so it has no workspace key or limit.
   workspaceKeys: false,
+  modelCenter: true,
   // A person's own machine runs agents on that machine, where the person chooses how.
   hostedAgents: false,
   signOut: false,
   workspaceStarter: true,
   ownApps: true,
+  updates: true,
 };

@@ -68,6 +68,20 @@ export function catalogOffered(googleReady: boolean, microsoftReady = false, sla
   });
 }
 
+/**
+ * The library connector an agent may ask the person to add and sign in to from the chat, with ask_to_sign_in (card
+ * kcard_8d973d82e8, 11 December 2026), or undefined. Only a service that signs in through the browser and needs no
+ * key qualifies. Google's, Microsoft's and Slack's are left out, because they work only once Catervas's own app
+ * there is registered; the person adds those on the Connectors tab.
+ */
+export function addableBySignIn(name: string): CatalogEntry | undefined {
+  const found = CATALOG.find((entry) => entry.name === name);
+  const config = found?.connector;
+  if (!found || config?.kind !== "http" || !config.signIn || config.secrets.length > 0) return undefined;
+  if (config.google || config.microsoft || config.slack) return undefined;
+  return found;
+}
+
 export interface CatalogEntry {
   name: string;
   title: string;

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { MODEL_SOURCE_KINDS } from "@catervas/core";
 import { ensureBridge } from "./bridges.js";
 import { ContextRules, importContext, inspectContext } from "./context.js";
 import { detectBinary } from "./detect.js";
@@ -19,6 +20,8 @@ import { NODE_COMMAND, type HarnessAdapter, type MaterializeContext } from "./ty
 export const HarnessManifest = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   displayName: z.string(),
+  /** One sentence on what the harness is, shown beside its name, such as "Cato is built on Goose". */
+  description: z.string().optional(),
   /** Program names to look for. */
   binaries: z.array(z.string()).min(1),
   versionArgs: z.array(z.string()).default(["--version"]),
@@ -74,7 +77,48 @@ export const HarnessManifest = z.object({
   /** The variable through which the harness accepts a key, for those who use one. */
   keyEnv: z.string().optional(),
   /** Other variables for other kinds of key, told apart by how the key begins. */
-  keyEnvFor: z.array(z.object({ prefix: z.string(), env: z.string() })).default([]),
+  keyEnvFor: z
+    .array(
+      z.object({
+        prefix: z.string(),
+        env: z.string(),
+        /** Variables set beside this kind of key, in place of keyExtraEnv. See HarnessKeyKind.extraEnv. */
+        extraEnv: z.record(z.string(), z.string()).optional(),
+        /** Programs this kind of key needs beside the harness. See HarnessKeyKind.helpers. */
+        helpers: z
+          .array(
+            z.object({
+              package: z.string(),
+              version: z.string(),
+              optional: z.boolean().optional(),
+              setup: z.string().optional(),
+              env: z.string().optional(),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .default([]),
+  /** The kinds of a workspace's Model center that the harness can use. See HarnessAdapter.modelKinds. */
+  modelKinds: z
+    .partialRecord(
+      z.enum(MODEL_SOURCE_KINDS),
+      z.union([
+        z.object({ env: z.string(), extraEnv: z.record(z.string(), z.string()).optional(), helpers: z
+          .array(
+            z.object({
+              package: z.string(),
+              version: z.string(),
+              optional: z.boolean().optional(),
+              setup: z.string().optional(),
+              env: z.string().optional(),
+            }),
+          )
+          .optional() }),
+        z.object({ signIn: z.string() }),
+      ]),
+    )
+    .optional(),
   /** A sentence telling a person where to get a key for this harness. */
   keyHelp: z.string().optional(),
   /** Variables set beside a key. See HarnessAdapter.keyExtraEnv. */
@@ -111,6 +155,8 @@ export const HarnessManifest = z.object({
     .optional(),
   /** Whether its answers are Claude's, for Visibility's route to Claude. See HarnessAdapter.answersAsClaude. */
   answersAsClaude: z.boolean().optional(),
+  /** Whether the program is Cato, Catervas's own agent. See HarnessAdapter.cato. */
+  cato: z.boolean().optional(),
   /** What a plain conversation adds to the harness's request to open it. See HarnessAdapter.plainMeta. */
   plainMeta: z.record(z.string(), z.unknown()).optional(),
   /** The effort levels a job's run can be given. See HarnessAdapter.effort. */
@@ -226,17 +272,20 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
   return {
     id: manifest.id,
     displayName: manifest.displayName,
+    ...(manifest.description !== undefined && { description: manifest.description }),
     protocol: manifest.protocol,
     unsupported: manifest.unsupported,
     install: installFor(manifest.install, `${process.platform}-${process.arch}`),
     keyEnv: manifest.keyEnv,
     keyEnvFor: manifest.keyEnvFor,
     keyHelp: manifest.keyHelp,
+    ...(manifest.modelKinds && { modelKinds: manifest.modelKinds }),
     ...(manifest.keyExtraEnv && { keyExtraEnv: manifest.keyExtraEnv }),
     ...(manifest.signIns && { signIns: manifest.signIns }),
     ...(manifest.hideOptions && { hideOptions: manifest.hideOptions }),
     askMode: manifest.askMode,
     ...(manifest.answersAsClaude && { answersAsClaude: true }),
+    ...(manifest.cato && { cato: true }),
     ...(manifest.plainMeta && { plainMeta: manifest.plainMeta }),
     effort: manifest.effort,
     briefing: manifest.briefing,

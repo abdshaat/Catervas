@@ -585,6 +585,15 @@ function LoopRow({ agent, loop, others, onOpen, reload }: { agent: AgentView; lo
               Stop now
             </ConfirmButton>
           )}
+          {/* Removes the loop from the list for good, as Delete on its Change screen does. */}
+          <ConfirmButton
+            confirmLabel="Delete the loop"
+            question={loop.state === "stopped" ? undefined : "It is stopped first."}
+            aria-label={`Delete the loop “${loop.name}”`}
+            onConfirm={() => void act(() => store.deleteLoop(agent.id, loop.id))}
+          >
+            Delete
+          </ConfirmButton>
         </div>
       </div>
     </li>

@@ -66,6 +66,21 @@ const SITEMAP_PAGES = 2000;
 const MAX_SITES = 10;
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
+/** For this many days the agent sees a rejected fix, and cannot add another fix for its page without saying it is a new idea. */
+export const REJECTED_FIX_DAYS = 56;
+
+/** True when two addresses name the same page: the same host without www, path without a closing slash, and query. */
+function samePage(a: string, b: string): boolean {
+  const key = (address: string) => {
+    try {
+      const url = new URL(address);
+      return `${url.hostname.toLowerCase().replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "").toLowerCase()}${url.search}`;
+    } catch {
+      return address.trim().toLowerCase();
+    }
+  };
+  return key(a) === key(b);
+}
 const TIMEOUT_MS = 30_000;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 /** The page that holds the weekly reports, made once at the top level of the workspace. */
@@ -504,6 +519,15 @@ export class Visibility {
     const kind = input.kind === "page" ? "agent-change" : "link-chance";
     const id = kind === "agent-change" ? fixId(kind, siteUrl, `${page}\n${input.fix}`) : fixId(kind, null, page);
     const already = this.fixes(groupId).find((fix) => fix.id === id);
+    // A person rejected a fix of the same kind for the same page in the last weeks: the agent can write the same idea
+    // in other words, which gives a new id, so it says first that this one is a different idea (card kcard_52435f84a3).
+    const rejected = already ? [] : this.rejectedFixes(groupId).filter((fix) => fix.kind === kind && samePage(fix.subject, page));
+    if (rejected.length > 0 && input.newIdea !== true) {
+      throw new CatervasError(
+        400,
+        `A person rejected ${rejected.length === 1 ? "a fix" : `${rejected.length} fixes`} for ${page} in the last ${REJECTED_FIX_DAYS / 7} weeks: ${rejected.map((fix) => `"${fix.title}"`).join(", ")}. Do not add the same idea again in other words. If this fix is a different idea, add it again with newIdea true.`,
+      );
+    }
     if (!already) this.store.addVisibilityAgentFix(groupId, { id, kind, siteUrl, subject: page, title: input.fix, why: input.why, addedBy: caller.agentName, addedAt: this.now() });
     const fix = already ?? this.fixes(groupId).find((each) => each.id === id)!;
     return {
@@ -678,12 +702,18 @@ export class Visibility {
     const ai = this.aiForAgent(groupId);
     const fixes = this.fixesForAgent(groupId);
     const linkChances = this.linkChancesForAgent(groupId);
+    const rejected = this.rejectedForAgent(groupId);
+    const rejectedFixes = rejected.length > 0 && {
+      rejectedFixes: rejected,
+      rejectedNote: `A person rejected these fixes in the last ${REJECTED_FIX_DAYS / 7} weeks. Do not add the same ideas again in other words.`,
+    };
     if (sites.length === 0) {
       const connected = this.signIn.isSignedIn(groupId, VISIBILITY_SIGN_IN);
       return {
         ...(ai && { ai }),
         ...(fixes.length > 0 && { fixes }),
         ...(linkChances.length > 0 && { linkChances }),
+        ...rejectedFixes,
         settings: this.settingsForAgent(groupId),
         note: "Visibility is not set up in this workspace: no Google Search Console site is chosen yet. Give the person the link in \"open\", and say which step comes next.",
         open,
@@ -713,6 +743,7 @@ export class Visibility {
       ...(ai && { ai }),
       ...(fixes.length > 0 && { fixes }),
       ...(linkChances.length > 0 && { linkChances }),
+      ...rejectedFixes,
       settings: this.settingsForAgent(groupId),
     };
   }
@@ -890,6 +921,22 @@ export class Visibility {
       .filter((fix) => fix.kind === "link-chance" && (fix.state === "new" || fix.state === "drafted"))
       .slice(0, 10)
       .map((fix) => ({ id: fix.id, state: fix.state, page: fix.subject, fix: fix.title, why: fix.why, ...(fix.evidence.addedBy && { addedBy: fix.evidence.addedBy }), ...this.draftForAgent(groupId, fix.id) }));
+  }
+
+  /** The fixes a person rejected in the last REJECTED_FIX_DAYS days, newest first. */
+  private rejectedFixes(groupId: string): VisibilityFix[] {
+    const since = this.now() - REJECTED_FIX_DAYS * DAY_MS;
+    return this.fixes(groupId).filter((fix) => fix.state === "rejected" && (fix.changedAt ?? 0) >= since);
+  }
+
+  /**
+   * The fixes a person rejected in the last weeks, for the agent, so that it does not add the same idea again in
+   * other words: a new wording gives a new id, which would show as a new fix (card kcard_52435f84a3).
+   */
+  private rejectedForAgent(groupId: string): Record<string, unknown>[] {
+    return this.rejectedFixes(groupId)
+      .slice(0, 20)
+      .map((fix) => ({ id: fix.id, kind: fix.kind, page: fix.subject, fix: fix.title, rejectedAt: new Date(fix.changedAt!).toISOString(), ...(fix.changedBy && { rejectedBy: fix.changedBy }) }));
   }
 
   /** The open fixes, best first, for the agent: what to do and why, without the answers' own words. */

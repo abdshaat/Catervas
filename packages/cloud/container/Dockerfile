@@ -53,11 +53,15 @@ RUN case "$(dpkg --print-architecture)" in \
  && curl -fsSL -o /tmp/goose.tar.gz "https://github.com/aaif-goose/goose/releases/download/v${GOOSE_VERSION}/goose-acp-${t}.tar.gz" \
  && echo "${s}  /tmp/goose.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/goose.tar.gz -C /usr/local/bin goose-acp && chmod +x /usr/local/bin/goose-acp && rm /tmp/goose.tar.gz
-# The helper through which Catervas speaks to Claude Code, where the agent object's launch looks for it.
+# The helper through which Catervas speaks to Claude Code, where the agent object's launch looks for it. It is also on
+# the PATH as claude-agent-acp, where Goose's service claude-acp looks for it: Cato on a Claude token (Cato build 4).
 RUN mkdir -p /opt/catervas/bridges/claude-agent-acp && cd /opt/catervas/bridges/claude-agent-acp \
- && npm init -y >/dev/null && npm install --no-audit --no-fund "@agentclientprotocol/claude-agent-acp@${CLAUDE_ACP_VERSION}" && npm cache clean --force
-COPY runner.cjs box.mjs /opt/catervas/
-# The box program copies the skills an agent has from here into its own skills folder at each start.
+ && npm init -y >/dev/null && npm install --no-audit --no-fund "@agentclientprotocol/claude-agent-acp@${CLAUDE_ACP_VERSION}" && npm cache clean --force \
+ && ln -s /opt/catervas/bridges/claude-agent-acp/node_modules/.bin/claude-agent-acp /usr/local/bin/claude-agent-acp
+# connector-gate.mjs asks Catervas before each tool call of a connector that runs as a program here.
+COPY runner.cjs box.mjs connector-gate.mjs /opt/catervas/
+# The box program copies the skills an agent has from here into its own skills folder at each start. Beside the
+# ready-made skills is catervas-guide, which every Cato agent gets.
 COPY skills /opt/catervas/skills
 ARG IMAGE_VERSION=dev
 ENV HOME=/home/agent CATERVAS_PROJECT=/workspace CATERVAS_IMAGE=${IMAGE_VERSION} \

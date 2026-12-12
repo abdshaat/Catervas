@@ -1,4 +1,4 @@
-import type { McpServerSpec } from "@catervas/core";
+import { CONVERSATION_PLACEHOLDER, type McpServerSpec } from "@catervas/core";
 import { CatervasError } from "../../daemon/src/errors.js";
 import { newId } from "../../daemon/src/names.js";
 import { ConnectorSignIn, DESCRIBED_RETURN_PATH, type PendingSignIn, type PendingSignIns } from "../../daemon/src/oauth.js";
@@ -38,6 +38,19 @@ export interface ConnectorView {
   keyed?: boolean;
   url?: string;
   service?: string;
+}
+
+/** Where the image keeps the program that stands between the agent program and a connector's program. */
+export const GATE_PROGRAM = "/opt/catervas/connector-gate.mjs";
+
+/** A program connector as the harness is given it: started through the gate, which asks Catervas before each tool call. */
+function gated(connector: { name: string; command: string; args: string[] }, env: { name: string; value: string }[]): McpServerSpec {
+  return {
+    name: connector.name,
+    command: "node",
+    args: [GATE_PROGRAM, connector.command, ...connector.args],
+    env: [...env, { name: "CATERVAS_GATE_URL", value: `http://${TOOLS_HOST}/gate/${connector.name}` }, { name: "CATERVAS_GATE_SECRET", value: "catervas-proxy" }],
+  };
 }
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -208,6 +221,15 @@ export class AgentConnections {
     return this.views();
   }
 
+  /**
+   * The account a connector acts as, as the service named it when the person signed in, for the workspace's record
+   * of the agent's actions. Null for a connector with a key or no sign-in, and for a service that did not say.
+   */
+  async accountOf(name: string): Promise<string | null> {
+    if (!this.list().some((each) => each.name === name)) return null;
+    return (await this.signInsOrNull())?.accountOf(this.agentId(), name) ?? null;
+  }
+
   async remove(name: string): Promise<ConnectorView[]> {
     this.kv.put(LIST, this.list().filter((each) => each.name !== name));
     for (const kept of this.vault.names(`connector/${name}/`)) this.vault.remove(kept);
@@ -221,9 +243,15 @@ export class AgentConnections {
    *
    * A service that needs no sign-in has nothing to add, so an agent whose internet is open (`direct`) is given its
    * real address and calls it itself. Some services, Exa among them, turn away calls that come through Cloudflare's
-   * Workers, as the proxy's do. An agent whose internet is locked still reaches it through the proxy.
+   * Workers, as the proxy's do. An agent whose internet is locked still reaches it through the proxy. `direct` says
+   * for each such connector whether it may go direct: only when Catervas's check of the levels of access would allow
+   * every call to it anyway, because a direct call is never checked.
+   *
+   * A program connector runs inside the container through `connector-gate.mjs`, which asks Catervas, at
+   * `http://catervas.internal/gate/<name>`, before each tool call, as on a person's own computer. The proxy knows the
+   * agent from its container, so the secret it is given is only a word.
    */
-  async servers(direct = false): Promise<McpServerSpec[]> {
+  async servers(direct: (name: string) => boolean = () => false): Promise<McpServerSpec[]> {
     const servers: McpServerSpec[] = [];
     const signIns = await this.signInsOrNull();
     for (const connector of this.list()) {
@@ -231,15 +259,16 @@ export class AgentConnections {
       // every conversation that the connector failed to start. It is given from the first waking after the sign-in.
       if (connector.kind === "web" && !connector.open && !connector.keyHeader && !(signIns?.isSignedIn(this.agentId(), connector.name) ?? false)) continue;
       if (connector.kind === "web") {
-        const url = connector.open && direct ? connector.url : `http://${TOOLS_HOST}/mcp/${connector.name}`;
-        servers.push({ type: "http", name: connector.name, url, headers: [] });
+        const url = connector.open && direct(connector.name) ? connector.url : `http://${TOOLS_HOST}/mcp/${connector.name}`;
+        // The conversation's own id goes with each call, so that a question about a tool shows in the conversation that asked.
+        servers.push({ type: "http", name: connector.name, url, headers: url === connector.url ? [] : [{ name: "X-Catervas-Conversation", value: CONVERSATION_PLACEHOLDER }] });
       }
       if (connector.kind === "program") {
-        servers.push({ name: connector.name, command: connector.command, args: connector.args, env: [{ name: connector.keyEnv, value: standInFor(`connector/${connector.name}/key`) }] });
+        servers.push(gated(connector, [{ name: connector.keyEnv, value: standInFor(`connector/${connector.name}/key`) }]));
       }
       if (connector.kind === "inside") {
         const env = connector.envNames.length === 0 ? {} : (JSON.parse((await this.vault.get(`connector/${connector.name}/env`)) ?? "{}") as Record<string, string>);
-        servers.push({ name: connector.name, command: connector.command, args: connector.args, env: Object.entries(env).map(([name, value]) => ({ name, value })) });
+        servers.push(gated(connector, Object.entries(env).map(([name, value]) => ({ name, value }))));
       }
     }
     return servers;

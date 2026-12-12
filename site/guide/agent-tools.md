@@ -19,7 +19,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | A task or work to track | A card, with `create_board_card` |
 | Work on a schedule | A job, with `create_job` |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
-| A sign-in to a connector that the agent holds | `ask_to_sign_in`, a **Sign in** button in the open chat |
+| A sign-in to a connector that the agent holds, or a new library service that needs no key | `ask_to_sign_in`, a **Sign in** button in the open chat |
 | A drawing of a plan | `draw_diagram` on a whiteboard |
 
 ## catervas-workspace
@@ -33,7 +33,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `report_goal` | Reports how the goal stands: done, blocked or still in work. |
 | `ask_the_person` | Puts one question for the person on Waiting on you. |
 | `ask_in_chat` | Asks the person one to four short questions as a card in the open chat. |
-| `ask_to_sign_in` | Asks the person to sign in to one of the agent's connectors, as a card with a **Sign in** button in the open chat. |
+| `ask_to_sign_in` | Asks the person to sign in to one of the agent's connectors, as a card with a **Sign in** button in the open chat. For a library service that the agent does not have yet, and that needs no key, the button is **Add and sign in**: it gives the agent the service, then opens the sign-in page. The agent can use the new service after its next start. |
 | `give_file` | Gives the person a file from the project folder, with a download button in the chat. |
 
 ### Pages
@@ -113,7 +113,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | --- | --- |
 | `list_jobs` | Lists the workspace's jobs and their schedules. |
 | `read_job` | Reads one job and its steps. |
-| `create_job` | Makes a job from steps and a schedule. |
+| `create_job` | Makes a job from steps and a schedule. A step can be code that Catervas runs by itself, with no AI model. |
 | `update_job` | Changes a job. |
 | `delete_job` | Deletes a job. |
 

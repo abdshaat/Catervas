@@ -13,7 +13,7 @@ import { registerWhiteboardMcp, type WhiteboardHost } from "../../daemon/src/whi
 import { registerJobsMcp } from "../../daemon/src/jobs-mcp.js";
 import { JOB_QUESTION, type JobStatus } from "../../daemon/src/job-runs.js";
 import { UnreachableProjectFolder, type ProjectFolder } from "../../daemon/src/project-folder.js";
-import type { HarnessOption, StoredEvent, ToolKind } from "@catervas/core";
+import type { HarnessOption, StoredEvent, ToolKind, WorkspaceActivity } from "@catervas/core";
 import { BoardDoc, EMPTY_BOARD, MAX_ATTACHMENT_BYTES } from "@catervas/core";
 import { CatervasError } from "../../daemon/src/errors.js";
 import type { Usage, Verdict } from "../../daemon/src/sockets.js";
@@ -36,6 +36,7 @@ import { ObjectVault, type VaultEntry } from "./vault.js";
 import { AgentConnections, gitHubConfigOf, type Send } from "./agent-connections.js";
 import { Workspace, type WorkspaceNews } from "./workspace.js";
 import { workspaceRoutes } from "./workspace-routes.js";
+import { cardsTouched, cloudCardWork, cloudCardWorkMarks, type CardWorkSource, type KeptEnd } from "./card-work-cloud.js";
 import { ConnectorSignIn, type PendingSignIn, type PendingSignIns } from "../../daemon/src/oauth.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "../../daemon/src/sign-in-relay.js";
 import { GoogleApp } from "../../daemon/src/google.js";
@@ -52,7 +53,8 @@ import { cloudVisibility, usesVisibility, VISIBILITY_TICK_MS } from "./visibilit
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "../../daemon/src/welcome-page.js";
 import { createKnowledgeBase } from "../../daemon/src/knowledge-base.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpaceId } from "../../daemon/src/ready-made-spaces.js";
-import type { ItemChange } from "../../daemon/src/workspace-mcp.js";
+import { parseJobSave } from "../../daemon/src/job-book.js";
+import type { ItemChange, ShownItem } from "../../daemon/src/workspace-mcp.js";
 
 /** What the cloud host's Worker and objects are given by Cloudflare, under these names. */
 export interface CloudEnv {
@@ -259,6 +261,8 @@ const ANSWERED_KEY = "catervas.answered.";
  * in one value would pass what one stored value may hold.
  */
 const VIEW_KEY = "catervas.agent-view:";
+/** How the newest reply ended in each card conversation of an agent, one key per agent, for the cards' work (card kcard_0ca36d0a96). */
+const CARD_ENDS_KEY = "catervas.card-ends:";
 const PLACE_KEY = (id: string) => `catervas.place.${id}`;
 /** Why a workspace's notices are held when its spending limit is reached, so that raising the limit lets only that hold go. Kept as it was worded before, so that a hold made then is still known. */
 const LIMIT_HOLD = "The workspace has used its spending limit for the month. An Owner can raise it.";
@@ -388,11 +392,28 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         },
       },
       people: () => ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? [],
+      // The categories runs of the job asked about, as far as its agent's object last said they are still at Ask.
+      accessNeeds: (jobId, runnerId) => {
+        const atAsk = this.mirrors()[runnerId]?.atAsk ?? [];
+        return this.workspace.store
+          .jobAccessAsks(jobId)
+          .flatMap(({ connector, category }) => atAsk.filter((each) => each.connector === connector && each.category === category));
+      },
       tell: (news) => this.tell(news),
       made: (places) => this.note(places),
       keepAlive: (work) => ctx.waitUntil(work),
     });
-    this.routes = workspaceRoutes(this.workspace);
+    this.routes = workspaceRoutes(this.workspace, {
+      marks: (groupId) => cloudCardWorkMarks(this.cardSource(), groupId, this.workspace.kanban.finishedColumnId(groupId)),
+      work: (groupId, card) =>
+        cloudCardWork(
+          this.cardSource(),
+          card,
+          this.workspace.kanban.isFinishedColumn(groupId, card.columnId),
+          async (agentId, sessionId) => (env.AGENTS ? env.AGENTS.get(env.AGENTS.idFromName(agentId)).cardConversationFacts(sessionId) : null),
+          (agentId, sessionId, end) => this.keepCardEnd(agentId, sessionId, end),
+        ),
+    });
     // The Design System app (design-system.ts), in the workspace's own database. A suggestion goes to the workspace's
     // agent you talk to, as a card given to it.
     this.designSystem = new DesignSystem(this.workspace.store, this.workspace.kanban, (groupId) => {
@@ -594,11 +615,22 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
 
   /**
    * Give the new workspace a ready-made space's board columns and starter pages, as Catervas on a person's computer
-   * does (card kcard_f85a081cd1). The ecosystem and the job of a space are not given in the cloud yet.
+   * does (card kcard_f85a081cd1), and its jobs, saved switched off and run by the workspace's first agent (card
+   * kcard_6da2991e81). Without a first agent the jobs are left out. A job that is refused is only logged.
    */
-  async layOutSpace(spaceId: ReadyMadeSpaceId): Promise<GroupView> {
+  async layOutSpace(spaceId: ReadyMadeSpaceId, runnerId: string | null = null): Promise<GroupView> {
     const spec = this.workspace.spec();
-    layOutSpace(this.workspace.items, this.workspace.kanban, spec.id, readyMadeSpace(spaceId));
+    const space = readyMadeSpace(spaceId);
+    layOutSpace(this.workspace.items, this.workspace.kanban, spec.id, space);
+    if (runnerId !== null) {
+      for (const job of space.jobs) {
+        try {
+          this.workspace.jobBook.create({ groupId: spec.id }, parseJobSave({ ...job, runner: runnerId }), { on: false });
+        } catch (error) {
+          console.error(JSON.stringify({ workspace: "space-job-not-saved", job: job.name, message: String(error) }));
+        }
+      }
+    }
     this.workspace.changed();
     await this.settle();
     return this.workspace.view();
@@ -743,12 +775,17 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
    */
   async agentChanged(agentId: string, mirror: AgentMirror | null, view?: CloudAgentView, answered?: AnsweredApproval[]): Promise<void> {
     const all = { ...(this.ctx.storage.kv.get<Record<string, AgentMirror>>(AGENTS_KEY) ?? {}) };
+    const before = all[agentId] ?? null;
+    const chatBefore = this.chatAsking(agentId);
     if (mirror === null) delete all[agentId];
     else all[agentId] = mirror;
     this.ctx.storage.kv.put(AGENTS_KEY, all);
+    // The cards whose work looks different now, worked out before the agent's row may go.
+    const touched = this.workspace.specOrNull() ? cardsTouched(this.cardSource(), agentId, before, mirror, chatBefore, mirror && view ? chatSessions(view) : chatBefore) : [];
     if (mirror === null) {
       this.ctx.storage.kv.delete(VIEW_KEY + agentId);
       this.ctx.storage.kv.delete(ANSWERED_KEY + agentId);
+      this.ctx.storage.kv.delete(CARD_ENDS_KEY + agentId);
     } else if (view) this.ctx.storage.kv.put(VIEW_KEY + agentId, view);
     if (mirror !== null && answered) this.ctx.storage.kv.put(ANSWERED_KEY + agentId, answered);
     // The notices' own rows name the agent, so the workspace's database keeps a row for each agent too:
@@ -765,6 +802,51 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     if (this.workspace.specOrNull()) this.workspace.changed();
     // Open dashboards see the agent change at once: awake or asleep, and what it waits on, for the Inbox.
     if (view) this.tell({ type: "agent", agent: withFirstReaders(view, this.ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? []) });
+    for (const cardId of touched) this.tellCardWork(cardId);
+  }
+
+  /** What the workspace knows of its agents, for what each does with its card (card kcard_0ca36d0a96). */
+  private cardSource(): CardWorkSource {
+    return {
+      store: this.workspace.store,
+      mirror: (agentId) => this.mirrors()[agentId] ?? null,
+      chatAsking: (agentId) => this.chatAsking(agentId),
+      ends: (agentId) => this.ctx.storage.kv.get<Record<string, KeptEnd>>(CARD_ENDS_KEY + agentId) ?? {},
+    };
+  }
+
+  /** The conversations of an agent in which a question asked with ask_in_chat still waits, from its last view. */
+  private chatAsking(agentId: string): string[] {
+    const view = this.ctx.storage.kv.get<CloudAgentView>(VIEW_KEY + agentId);
+    return view ? chatSessions(view) : [];
+  }
+
+  /** Keep how the newest reply in a card conversation ended. Only the agent's newest 200 card conversations are kept. */
+  private keepCardEnd(agentId: string, sessionId: string, end: KeptEnd): void {
+    const ends = { ...(this.ctx.storage.kv.get<Record<string, KeptEnd>>(CARD_ENDS_KEY + agentId) ?? {}), [sessionId]: end };
+    const newest = Object.entries(ends)
+      .sort(([, a], [, b]) => b.at - a.at)
+      .slice(0, 200);
+    this.ctx.storage.kv.put(CARD_ENDS_KEY + agentId, Object.fromEntries(newest));
+  }
+
+  /** The card a conversation of an agent belongs to, or null. */
+  private cardOf(agentId: string, sessionId: string | null): string | null {
+    if (sessionId === null || !this.workspace.specOrNull()) return null;
+    const peer = this.workspace.store.teamPeerOf(agentId, sessionId);
+    return peer !== null && peer.startsWith("card:") ? peer.slice("card:".length) : null;
+  }
+
+  /** Tell open dashboards that what an agent does with a card changed, so that an open card and the marks read it again. */
+  private tellCardWork(cardId: string): void {
+    const groupId = this.workspace.specOrNull()?.id;
+    if (groupId) this.tell({ type: "cardWork", groupId, cardId });
+  }
+
+  /** Called by an agent's object when the agent listed its steps in a conversation anew, which an open card shows. */
+  async agentStepsChanged(agentId: string, sessionId: string): Promise<void> {
+    const cardId = this.cardOf(agentId, sessionId);
+    if (cardId !== null) this.tellCardWork(cardId);
   }
 
   /**
@@ -841,9 +923,43 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     }
   }
 
+  /**
+   * Called by an agent's object: the agent did something the workspace's record of its agents' actions keeps (card
+   * kcard_d62c7a2659), as `ActivityNotes` read it from the agent's events. The agent's name is the one the workspace
+   * knows now, and open dashboards read the record again.
+   */
+  async agentActivity(agentId: string, entry: Partial<Omit<WorkspaceActivity, "id" | "agent" | "at">> & Pick<WorkspaceActivity, "kind" | "what">): Promise<void> {
+    const groupId = this.workspace.specOrNull()?.id;
+    const agent = this.mirrors()[agentId];
+    if (!groupId || !agent) return;
+    this.workspace.store.addActivity(
+      { at: Date.now(), agent: { id: agentId, name: agent.name }, service: null, account: null, itemId: null, versionBefore: null, link: null, sessionId: null, ...entry },
+      groupId,
+    );
+    this.tell({ type: "activity", groupId });
+  }
+
+  /**
+   * Called by an agent's object: it asks a person about a connector tool at Ask in this conversation. When the
+   * conversation belongs to a run of a job, the connector and category are kept with the job, so that the job's
+   * screen can say that a run waits for the person there. A loop is kept as a job too, but has no job screen.
+   */
+  async jobAccessAsk(agentId: string, sessionId: string, connector: string, category: string): Promise<void> {
+    if (!this.workspace.specOrNull()) return;
+    const jobId = this.workspace.jobs.jobOfSession(agentId, sessionId);
+    if (jobId === null || this.workspace.store.getJob(jobId)?.loop !== null) return;
+    this.workspace.store.noteJobAccessAsk(jobId, connector, category, Date.now());
+  }
+
   /** Called by an agent's object: a reply began or ended, or the agent waits for a person. */
   async agentTurnNews(agentId: string, news: TurnNews): Promise<void> {
     this.workspace.notices.onEvent(agentId, news);
+    // A card's conversation: its newest end is kept, and open cards and the marks read its work again.
+    const cardId = this.cardOf(agentId, news.sessionId);
+    if (cardId !== null) {
+      if (news.kind === "ended") this.keepCardEnd(agentId, news.sessionId, { reason: news.reason, at: Date.now() });
+      this.tellCardWork(cardId);
+    }
     // The onboarding's checklist ticks a step when an agent finished a reply, as a person's own computer records it.
     if (news.kind === "ended" && news.reason === "done") this.ctx.storage.kv.put(`${REPLIED}${agentId}`, Date.now());
   }
@@ -1569,17 +1685,28 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
                 if ("refused" in answer) throw new CatervasError(answer.refused.status, answer.refused.message);
                 return answer.value.title;
               },
-        // A question put on Waiting on you with ask_the_person shows as its card in the chat it was asked from too, and
-        // a page, spreadsheet, slides or creative the agent made or changed shows as a card that opens it.
+        // A question put on Waiting on you with ask_the_person shows as its card in the chat it was asked from too.
         ...(known &&
           agents && {
             showAskedCard: (groupId: string, cardId: string) => {
               this.ctx.waitUntil(agents.get(agents.idFromName(agentId)).cardAsked(conversation, groupId, cardId).catch(() => undefined));
             },
-            showItemChanged: (change: ItemChange) => {
-              this.ctx.waitUntil(agents.get(agents.idFromName(agentId)).itemChanged(conversation, change).catch(() => undefined));
-            },
           }),
+        // A page, spreadsheet, slides or creative the agent made or changed shows as a card that opens it, and in the
+        // panel beside the chat, whatever way the agent made the change (owner, 11 December 2026): a call that names no
+        // conversation, such as one from the agent's own script, goes to the conversation it is replying in now.
+        ...(agents && {
+          showItemChanged: (change: ItemChange) => {
+            this.ctx.waitUntil(agents.get(agents.idFromName(agentId)).itemChanged(known ? conversation : null, change).catch(() => undefined));
+          },
+        }),
+        // show_in_chat: a card that opens an item, in the chat the person asked from, never guessed.
+        showItem:
+          known && agents
+            ? (item: ShownItem) => {
+                this.ctx.waitUntil(agents.get(agents.idFromName(agentId)).itemShown(conversation, item).catch(() => undefined));
+              }
+            : "Catervas cannot tell which conversation this call came from, so it cannot show a card in the chat. Name the item in your reply instead.",
       };
       // read_visibility and save_visibility_draft, where the deployment can open the vault that Visibility needs.
       // The Design System's tools need no vault, so every workspace has them.
@@ -1828,4 +1955,9 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   private async settle(): Promise<void> {
     while (this.notes.length > 0) await Promise.all(this.notes.splice(0));
   }
+}
+
+/** The conversations of an agent's view in which a question asked with ask_in_chat still waits. */
+function chatSessions(view: CloudAgentView): string[] {
+  return [...new Set((view.chatQuestions ?? []).map((question) => question.sessionId))];
 }

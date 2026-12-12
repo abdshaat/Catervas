@@ -163,7 +163,7 @@ The daily reading, the weekly questions to AI assistants and the weekly report a
 
 Your agent can run jobs for Visibility, such as a daily check of your site or a weekly review of the AI answers. A job belongs to Visibility when the agent sets it up from Visibility, or when you ask the agent to give an older job to Visibility. On the **Schedule**, each such job carries the mark **Visibility**. Visibility's **Settings** lists them under **Schedule**, and **Open** opens one on the Schedule, where you change it, switch it off or run it now.
 
-A job of Visibility writes every draft and every note for a link in Visibility, never in a page. When the agent finds something that is not yet in the **Fixes** or **Links** tab, it adds it there first, marked **Found by the agent**, and then writes its draft. You approve or reject each draft in Visibility.
+A job of Visibility writes every draft and every note for a link in Visibility, never in a page. When the agent finds something that is not yet in the **Fixes** or **Links** tab, it adds it there first, marked **Found by the agent**, and then writes its draft. You approve or reject each draft in Visibility. The agent sees the fixes that you rejected in the last eight weeks. It does not add the same idea again in other words for the same page, unless it is a different idea.
 
 ## Asking the agent from the dashboard
 

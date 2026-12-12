@@ -40,6 +40,8 @@ export const services = {
   seen: [] as { url: string; authorization: string | null; userAgent: string | null }[],
   /** The key each call to the keyed service carried, in whichever header it came. */
   keyed: [] as (string | null)[],
+  /** The tools the stand-in Memory connector was called with, in order. */
+  levelsCalls: [] as string[],
   tokenAsks: 0,
   /** The models the stand-in model provider lists for a key, by the key; a key not here is refused. */
   models: {} as Record<string, string[]>,
@@ -253,6 +255,19 @@ async function standInServices(input: string | URL | Request, init?: RequestInit
       }
       return json({ access_token: "described-token", expires_in: 3600 });
     }
+  }
+  // A stand-in Memory connector that needs no sign-in, for the levels of access: it lists its tools and does each call.
+  if (url.host === "levels.test" && url.pathname === "/mcp") {
+    const message = (await request.json().catch(() => ({}))) as { id?: number; method?: string; params?: { name?: string } };
+    if (message.method === "tools/list") {
+      const tools = ["read_graph", "create_entities", "delete_entities", "mystery_tool"].map((name) => ({ name, description: `The ${name} tool.` }));
+      return json({ jsonrpc: "2.0", id: message.id ?? 1, result: { tools } });
+    }
+    if (message.method === "tools/call") {
+      services.levelsCalls.push(message.params?.name ?? "");
+      return json({ jsonrpc: "2.0", id: message.id ?? 1, result: { content: [{ type: "text", text: `did ${message.params?.name}` }] } });
+    }
+    return json({ jsonrpc: "2.0", id: message.id ?? 1, result: {} });
   }
   if (url.host === "mcp.test") {
     if (url.pathname === "/mcp") {

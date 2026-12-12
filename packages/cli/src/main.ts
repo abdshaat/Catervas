@@ -13,11 +13,16 @@ import {
   listBackups,
   restoreBackup,
   unlockExport,
+  fetchLatestRelease,
+  ownInstall,
+  updateLine,
   type BackupInfo,
   type ExportManifest,
   type DaemonInfo,
   type Finding,
+  type UpdateNews,
 } from "@catervas/daemon";
+import { update } from "./update.js";
 
 const paths = daemonPaths(catervasHome());
 const daemonEntry = fileURLToPath(import.meta.resolve("@catervas/daemon/main"));
@@ -68,12 +73,25 @@ function announce(port: number, open: boolean): void {
   if (open) openInBrowser(link);
 }
 
+/** Say that a newer release exists, when the running Catervas learned of one. It asks nobody but Catervas itself. */
+async function sayUpdate(port: number): Promise<void> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/update`, { headers: { authorization: `Bearer ${token()}` } });
+    if (!response.ok) return;
+    const line = updateLine((await response.json()) as UpdateNews);
+    if (line) console.log(`\n${line}`);
+  } catch {
+    // Nothing is known about updates. That is no reason to trouble the person.
+  }
+}
+
 async function start(foreground: boolean, open: boolean): Promise<void> {
   const running = readInfo();
   if (running) {
     if (await healthy(running.port)) {
       console.log("Catervas is already running.");
       announce(running.port, open);
+      await sayUpdate(running.port);
       return;
     }
     // The process is there but does not answer, for example because it was told to stop
@@ -101,6 +119,7 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
     if (info && (await healthy(info.port))) {
       console.log("Catervas is running.");
       announce(info.port, open);
+      await sayUpdate(info.port);
       return;
     }
     await sleep(100);
@@ -109,20 +128,22 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
   process.exitCode = 1;
 }
 
-async function stop(): Promise<void> {
+/** Stop Catervas, and say whether it is stopped at the end. */
+async function stop(): Promise<boolean> {
   const info = readInfo();
   if (!info) {
     console.log("Catervas is not running.");
-    return;
+    return true;
   }
   process.kill(info.pid, "SIGTERM");
   for (let attempt = 0; attempt < 100 && readInfo(); attempt++) await sleep(100);
   if (readInfo()) {
     console.error(`Catervas did not stop within 10 seconds. It is still running as process ${info.pid}.`);
     process.exitCode = 1;
-    return;
+    return false;
   }
   console.log("Catervas has stopped. Agents that were running keep running.");
+  return true;
 }
 
 async function status(): Promise<void> {
@@ -141,6 +162,7 @@ async function status(): Promise<void> {
     const detail = agent.state === "running" ? `running, ${agent.activity}` : agent.state;
     console.log(`  ${agent.name}: ${detail}`);
   }
+  await sayUpdate(info.port);
 }
 
 /** Look over the setup and say, in plain words, what is fine and what is not. */
@@ -311,6 +333,18 @@ switch (command) {
   case "unlock-export":
     unlock(flags[0]);
     break;
+  case "update": {
+    const fine = await update({
+      install: ownInstall(),
+      latest: () => fetchLatestRelease(),
+      running: () => readInfo() !== null,
+      stop,
+      say: (line) => console.log(line),
+      self: process.argv[1]!,
+    });
+    if (!fine) process.exitCode = 1;
+    break;
+  }
   default:
     console.log(
       [
@@ -319,6 +353,7 @@ switch (command) {
         "catervas status     Say whether Catervas is running, and list the agents",
         "catervas stop       Stop Catervas. Agents that are running keep running",
         "catervas doctor     Check the setup and say what needs fixing",
+        "catervas update     Install the newest release, and show what is new in it",
         "catervas backup     Make a backup",
         "catervas backups    List the backups",
         "catervas restore    Put a backup back (Catervas must be stopped)",

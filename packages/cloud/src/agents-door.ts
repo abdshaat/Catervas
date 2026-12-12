@@ -53,6 +53,11 @@ export interface AgentMirror {
   sessions?: string[];
   /** Whether it only runs jobs: asleep between runs, with no chat of its own but a run's conversation. */
   jobsOnly?: boolean;
+  /**
+   * The categories of its connectors that it would ask a person about now: at Ask, for an agent not set to Allow
+   * everything. A job's screen reads them to say that a run waits for the person there.
+   */
+  atAsk?: { connector: string; title: string; category: string }[];
 }
 
 /** How the workspace's object reaches its agents' own objects, to hand them notices. */

@@ -201,3 +201,44 @@ describe("an out-of-date record of which processes belong to an agent", () => {
     expect(fs.existsSync(paths.pid)).toBe(false);
   });
 });
+
+describe("running one command for a job's Run code step", () => {
+  const runtime = new LocalRuntime({ catervasHome, hostEnv, realHome });
+  const spec = agent({ id: "ag_code" });
+  const cwd = () => {
+    const folder = agentPaths(spec.id, catervasHome).workspace;
+    fs.mkdirSync(folder, { recursive: true });
+    return folder;
+  };
+
+  it("stops the command and what it started once it runs too long", async () => {
+    const started = Date.now();
+    const result = await runtime.run(spec, "sh", ["-c", "sleep 5 & sleep 5; echo never"], { cwd: cwd(), timeoutMs: 300 });
+    expect(result).toMatchObject({ code: null, timedOut: true });
+    expect(result.output).not.toContain("never");
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it("stops the command when it is told to", async () => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 200);
+    const result = await runtime.run(spec, "sh", ["-c", "sleep 5"], { cwd: cwd(), signal: stop.signal });
+    expect(result.code).toBeNull();
+    expect(result.timedOut).toBeUndefined();
+  });
+
+  it("stops what the command left running in the background once it ends", async () => {
+    const started = Date.now();
+    const result = await runtime.run(spec, "sh", ["-c", "sleep 30 & echo left"], { cwd: cwd(), timeoutMs: 60_000 });
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.output).toContain("left");
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("keeps only the end of a long output", async () => {
+    const result = await runtime.run(spec, "sh", ["-c", "seq 1 20000"], { cwd: cwd(), outputLimit: 100 });
+    expect(result.code).toBe(0);
+    expect(result.output.length).toBe(100);
+    expect(result.output.trim().endsWith("20000")).toBe(true);
+  });
+});

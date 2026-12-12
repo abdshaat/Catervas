@@ -86,3 +86,22 @@ describe("the days the clocks change", () => {
     }
   });
 });
+
+describe("a job that wakes every few minutes", () => {
+  const every = (minutes: number, days = [0, 1, 2, 3, 4, 5, 6]) => ({ days, time: "07:00", everyMinutes: minutes });
+
+  it("wakes on the marks counted from midnight, whatever its time says", () => {
+    expect(nextWake(every(5), new Date(2026, 10, 16, 10, 2, 30))).toEqual(new Date(2026, 10, 16, 10, 5));
+    expect(nextWake(every(5), new Date(2026, 10, 16, 10, 5))).toEqual(new Date(2026, 10, 16, 10, 5));
+    expect(previousWake(every(5), new Date(2026, 10, 16, 10, 7))).toEqual(new Date(2026, 10, 16, 10, 5));
+    expect(previousWake(every(15), new Date(2026, 10, 16, 0, 14))).toEqual(new Date(2026, 10, 16, 0, 0));
+  });
+
+  it("goes on to the next chosen day after the day's last mark", () => {
+    // 16 November 2026 is a Monday. Every 7 minutes: the day's last mark is 23:55.
+    expect(nextWake(every(7), new Date(2026, 10, 16, 23, 56))).toEqual(new Date(2026, 10, 17, 0, 0));
+    // Weekdays only, asked on a Saturday: the last mark on Friday, and midnight on Monday.
+    expect(previousWake(every(30, [1, 2, 3, 4, 5]), new Date(2026, 10, 21, 12, 0))).toEqual(new Date(2026, 10, 20, 23, 30));
+    expect(nextWake(every(30, [1, 2, 3, 4, 5]), new Date(2026, 10, 21, 12, 0))).toEqual(new Date(2026, 10, 23, 0, 0));
+  });
+});

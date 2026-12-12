@@ -3,6 +3,7 @@ import type { BoardDoc, BoardSide } from "./board.js";
 import {
   CardWake,
   EmailWake,
+  EVERY_MINUTES,
   PullRequestCommentWake,
   exitsOf,
   STEP_NAMES,
@@ -29,6 +30,7 @@ export const STEP_SIZE: Record<StepKind, { width: number; height: number }> = {
   ask: { width: 220, height: 72 },
   end: { width: 160, height: 48 },
   note: { width: 200, height: 90 },
+  code: { width: 220, height: 72 },
 };
 
 /** The space between a workflow's frame and its steps, and below its title bar. */
@@ -89,9 +91,12 @@ const JobKey = z.string().trim().min(1, "Every step needs a key.").max(40);
 
 export const JobStepInput = z.object({
   key: JobKey,
-  kind: z.enum(["task", "check", "ask", "end", "note"]),
+  kind: z.enum(["task", "check", "ask", "end", "note", "code"]),
   title: z.string().max(200).optional(),
+  /** What the agent is told or asked; for Run code, the code itself, which a shell runs in the project folder. */
   instructions: z.string().max(WORKFLOW_LIMITS.text).optional(),
+  /** Only for Run code: the most minutes the code may run. */
+  timeoutMinutes: z.number().int().min(1).max(240).optional(),
   allowChanges: z.boolean().optional(),
   next: JobKey.optional(),
   yes: JobKey.optional(),
@@ -117,7 +122,11 @@ export const JobInput = z.object({
       context.addIssue({ code: "custom", message: `"${value}" is not a day, "every day", "weekdays" or "weekends".` });
       return z.NEVER;
     }),
-    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "A time is written as hours and minutes on a 24-hour clock, such as 07:00."),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "A time is written as hours and minutes on a 24-hour clock, such as 07:00.").optional(),
+    /** Instead of a time: wake every this many minutes on those days. Only for a job made of Run code steps. */
+    everyMinutes: z.number().int().min(EVERY_MINUTES.min).max(EVERY_MINUTES.max).optional(),
+  }).refine((schedule) => schedule.time !== undefined || schedule.everyMinutes !== undefined, {
+    message: 'Give the schedule a "time", such as 07:00, or "everyMinutes", such as 5.',
   }).optional(),
   /** Instead of a schedule: wake up each time a card lands in this column of the workspace's board. */
   card: CardWake.optional(),
@@ -135,13 +144,16 @@ export const WAKE_CHOICES = 'Give one of "schedule" (days and a time), "card" (t
 /** When a job's words say it wakes up. */
 export function wakeOf(
   input: JobInput,
-): { schedule: { days: number[]; time: string } } | { card: CardWake } | { pullRequestComment: PullRequestCommentWake } | { email: EmailWake } {
+): { schedule: { days: number[]; time: string; everyMinutes?: number } } | { card: CardWake } | { pullRequestComment: PullRequestCommentWake } | { email: EmailWake } {
   const given = [input.schedule, input.card, input.pullRequestComment, input.email].filter((each) => each !== undefined).length;
   if (given > 1) throw new Error(`A job wakes up in one way only. ${WAKE_CHOICES}`);
   if (input.card) return { card: input.card };
   if (input.pullRequestComment) return { pullRequestComment: input.pullRequestComment };
   if (input.email) return { email: input.email };
-  if (input.schedule) return { schedule: { days: input.schedule.days as number[], time: input.schedule.time } };
+  if (input.schedule) {
+    const { days, time, everyMinutes } = input.schedule;
+    return { schedule: { days: days as number[], time: time ?? "00:00", ...(everyMinutes !== undefined && { everyMinutes }) } };
+  }
   throw new Error(`Say when the job wakes up. ${WAKE_CHOICES}`);
 }
 
@@ -171,7 +183,7 @@ export function buildWorkflow(
   }
   const ids = new Map<string, string>();
   const steps: WorkflowStep[] = [];
-  const make = (kind: StepKind, title: string, instructions = "", allowChanges = false): WorkflowStep => ({
+  const make = (kind: StepKind, title: string, instructions = "", allowChanges = false, timeoutMinutes?: number): WorkflowStep => ({
     id: newId("s"),
     kind,
     x: 0,
@@ -180,13 +192,16 @@ export function buildWorkflow(
     title,
     instructions,
     allowChanges: kind === "ask" && allowChanges,
+    ...(kind === "code" && timeoutMinutes !== undefined && { timeoutMinutes }),
     agentId: null,
   });
 
   const wake = { ...make("wake", ""), ...wakeOf(input) };
   steps.push(wake);
   for (const each of listed) {
-    const step = make(each.kind, each.title?.trim() ?? "", each.instructions?.trim() ?? "", each.allowChanges ?? false);
+    // Code keeps its own spacing: only the empty lines around it go.
+    const words = each.kind === "code" ? (each.instructions ?? "").replace(/^\s*\n|\s+$/g, "") : (each.instructions?.trim() ?? "");
+    const step = make(each.kind, each.title?.trim() ?? "", words, each.allowChanges ?? false, each.timeoutMinutes);
     ids.set(each.key, step.id);
     steps.push(step);
   }
@@ -380,12 +395,15 @@ export function describeWorkflow(workflow: Workflow): JobInput {
         ? { pullRequestComment: wake.pullRequestComment }
         : wake?.email
           ? { email: wake.email }
-          : { schedule: { days: wake?.schedule?.days ?? [], time: wake?.schedule?.time ?? "07:00" } }),
+          : wake?.schedule?.everyMinutes
+            ? { schedule: { days: wake.schedule.days, everyMinutes: wake.schedule.everyMinutes } }
+            : { schedule: { days: wake?.schedule?.days ?? [], time: wake?.schedule?.time ?? "07:00" } }),
     steps: ordered.map((step) => {
       const out: JobStepInput = { key: step.id, kind: step.kind as JobStepInput["kind"] };
       if (step.title) out.title = step.title;
       if (step.instructions) out.instructions = step.instructions;
       if (step.kind === "ask") out.allowChanges = step.allowChanges;
+      if (step.kind === "code" && step.timeoutMinutes !== undefined) out.timeoutMinutes = step.timeoutMinutes;
       const repeat: NonNullable<JobStepInput["repeat"]> = [];
       for (const link of workflow.links.filter((each) => each.from === step.id)) {
         out[link.exit] = link.to;

@@ -244,8 +244,8 @@ export interface KanbanCardFile {
 export interface KanbanCardDetail extends KanbanCardView {
   /**
    * What the agent the card is given to does with it now, its steps and the pull request it led to, where the host
-   * can tell (the installed Catervas; card kcard_4c5aa5ade1). Left out for a card given to a person or to nobody, in
-   * the cloud, and for a person who may not read that agent's conversations.
+   * can tell (the installed Catervas; card kcard_4c5aa5ade1). Left out for a card given to a person or to nobody,
+   * and for a person who may not read that agent's conversations. The cloud answers it too (card kcard_0ca36d0a96).
    */
   work?: CardWork;
   comments: KanbanComment[];

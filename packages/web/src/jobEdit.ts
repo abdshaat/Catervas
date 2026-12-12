@@ -12,7 +12,7 @@ import { ago, wakeWords } from "./overview";
  * as such, and follows the order: it is the step listed after, whichever that is.
  */
 
-export type EditKind = "task" | "check" | "ask" | "note";
+export type EditKind = "task" | "check" | "ask" | "note" | "code";
 export type Exit = LinkExit;
 
 /** Where an answer leads. */
@@ -31,6 +31,8 @@ export interface DraftStep {
   instructions: string;
   /** For a question for the person: whether it can also be answered with Ask for changes. */
   allowChanges: boolean;
+  /** For Run code: the most minutes the code may run, or left out for Catervas's usual limit. */
+  timeoutMinutes?: number;
   exits: Partial<Record<Exit, Target>>;
 }
 
@@ -47,6 +49,8 @@ export interface Draft {
   name: string;
   days: number[];
   time: string;
+  /** Instead of a time: wake every this many minutes on the days, for a job made only of Run code steps. Null for a time. */
+  everyMinutes?: number | null;
   /**
    * For a job that wakes each time a card lands in a column instead of on a schedule (card kcard_716c18fa97), that
    * column's name; null for a job on a schedule.
@@ -79,7 +83,7 @@ export interface Draft {
 /** What a job read from the daemon gives the draft. */
 export interface DraftSource {
   name: string;
-  schedule: { days: number[]; time: string } | null;
+  schedule: { days: number[]; time: string; everyMinutes?: number } | null;
   /** For a job that wakes when a card lands in a column. Left out by a job read before jobs could. */
   card?: { column: string; perHour: number } | null;
   /** For a job that wakes when someone comments on a pull request. Left out by a job read before jobs could. */
@@ -101,6 +105,7 @@ export const KIND_WORDS: Record<EditKind, string> = {
   check: "The agent checks",
   ask: "It asks you",
   note: "Note",
+  code: "Catervas runs code",
 };
 
 /** What each answer is called under its step. */
@@ -147,6 +152,7 @@ export function draftOf(source: DraftSource): Draft {
     title: step.title ?? "",
     instructions: step.instructions ?? "",
     allowChanges: step.kind === "ask" && step.allowChanges === true,
+    ...(step.kind === "code" && step.timeoutMinutes !== undefined && { timeoutMinutes: step.timeoutMinutes }),
     exits: {},
   }));
   steps.forEach((step, index) => {
@@ -175,6 +181,7 @@ export function draftOf(source: DraftSource): Draft {
     name: source.name,
     days: source.schedule?.days ?? [1, 2, 3, 4, 5],
     time: source.schedule?.time ?? "09:00",
+    everyMinutes: source.schedule?.everyMinutes ?? null,
     cardColumn: source.card?.column ?? null,
     cardPerHour: source.card?.perHour ?? 20,
     pullRequestComment: source.pullRequestComment ?? null,
@@ -198,8 +205,10 @@ export function stepsToSave(draft: Pick<Draft, "steps">): JobStepInput[] {
   return draft.steps.map((step) => {
     const out: JobStepInput = { key: step.key, kind: step.kind };
     if (step.title.trim()) out.title = step.title.trim();
-    if (step.instructions.trim()) out.instructions = step.instructions.trim();
+    // Code keeps its own spacing: only the empty lines around it go.
+    if (step.instructions.trim()) out.instructions = step.kind === "code" ? step.instructions.replace(/^\s*\n|\s+$/g, "") : step.instructions.trim();
     if (step.kind === "ask") out.allowChanges = step.allowChanges;
+    if (step.kind === "code" && step.timeoutMinutes !== undefined) out.timeoutMinutes = step.timeoutMinutes;
     const repeat: NonNullable<JobStepInput["repeat"]> = [];
     for (const exit of exitsOfStep(step)) {
       const target = step.exits[exit] ?? { kind: "none" };
@@ -332,7 +341,7 @@ export function placeWords(draft: Pick<Draft, "steps">, key: string, exit: Exit)
 export function newStep(kind: EditKind, after: DraftStep | null = null): DraftStep {
   const step: DraftStep = { key: newKey(), kind, title: "", instructions: "", allowChanges: false, exits: {} };
   const onward: Target = after ? { kind: "step", key: after.key, repeat: false } : { kind: "end" };
-  if (kind === "task") step.exits.next = { kind: "next" };
+  if (kind === "task" || kind === "code") step.exits.next = { kind: "next" };
   if (kind === "check") step.exits = { yes: onward, no: { kind: "end" } };
   if (kind === "ask") step.exits = { approve: onward, reject: { kind: "end" } };
   return step;
@@ -418,6 +427,7 @@ const LIST_WORDS: [RegExp, string][] = [
   [/^Write what the agent should do in /, "Write what the agent should do."],
   [/^Write the yes-or-no question for /, "Write the yes-or-no question the agent answers."],
   [/^Write what the person is asked in /, "Write what you are asked."],
+  [/^Write the code that /, "Write the code that Catervas runs."],
   [/cannot be reached from Wake up\.$/, "Nothing leads to this step, so it never runs. Point an answer above to it, or delete it."],
   [/^The arrows go round in a circle at /, 'The run goes round in a circle here. Only "Go back and repeat" or "ask for changes" may point back.'],
   [/^A Repeat arrow must point back/, '"Go back and repeat" must go back to this step or one above it.'],
@@ -575,9 +585,9 @@ export function jobLine(
  * comments or the emails that arrive (card kcard_716c18fa97).
  */
 export function wakeToSave(
-  draft: Pick<Draft, "days" | "time" | "cardColumn" | "cardPerHour" | "pullRequestComment" | "email">,
+  draft: Pick<Draft, "days" | "time" | "everyMinutes" | "cardColumn" | "cardPerHour" | "pullRequestComment" | "email">,
 ):
-  | { schedule: { days: number[]; time: string } }
+  | { schedule: { days: number[]; time: string } | { days: number[]; everyMinutes: number } }
   | { card: { column: string; perHour: number } }
   | { pullRequestComment: { repository?: string; perHour: number } }
   | { email: { address?: string; folder: string; from: string[]; subject: string[]; perHour: number } } {
@@ -599,5 +609,6 @@ export function wakeToSave(
     return { pullRequestComment: { ...(repository && repository.trim() !== "" && { repository: repository.trim() }), perHour } };
   }
   if (draft.cardColumn != null) return { card: { column: draft.cardColumn.trim(), perHour: draft.cardPerHour ?? 20 } };
+  if (draft.everyMinutes) return { schedule: { days: draft.days, everyMinutes: draft.everyMinutes } };
   return { schedule: { days: draft.days, time: draft.time } };
 }
