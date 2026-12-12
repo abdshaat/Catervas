@@ -36,6 +36,7 @@ import { Button, Cato, orderedAnswers, Seal, StatusPill, type Status } from "./u
 import { PersonMark } from "./PersonMark";
 import { answeredWords, firstReaderWords, isShared, mayManagePeople } from "./people";
 import { missingKeyNotice } from "./workspaceKeys";
+import { ConnectCato, useNeedsModel } from "./ConnectCato";
 
 /** How close to the top of the messages held the reader must come for earlier ones to be fetched. */
 const EARLIER_WITHIN_PX = 240;
@@ -138,6 +139,8 @@ export function Chat({
   const youId = workspace?.you.personId ?? me?.personId ?? null;
   // While the workspace has no model key, one notice above the message box says so, and the chat does not repeat it.
   const keyNotice = useMissingKey(agent);
+  // A Cato agent on this computer with no model shows "Connect Cato to a model" in place of the message box.
+  const needsModel = useNeedsModel(agent);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   /** Whether the reader has scrolled up from the newest message, which shows the Newest button. */
@@ -266,7 +269,7 @@ export function Chat({
           {/* Each message rises into place as it arrives (styles.css). */}
           {/* A live log: a screen reader reads out what is added, such as a reply or a question. */}
           <div role="log" aria-label={`Conversation with ${agent.name}`} className="stream mx-auto flex max-w-3xl flex-col gap-3 py-1">
-            {transcript.items.length === 0 && !firstPartComing && <Empty agent={agent} />}
+            {transcript.items.length === 0 && !firstPartComing && <Empty agent={agent} needsModel={needsModel} />}
             {transcript.items.filter((item, at) => !(item.kind === "error" && repeatsRefusal(agent, item.message, lastReplyBefore(transcript.items, at)))).map((item) => (
               <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} keyMissing={keyNotice !== null} />
             ))}
@@ -300,7 +303,8 @@ export function Chat({
           )}
           <MissingKeyNotice agent={agent} notice={keyNotice} onOpenSettings={onOpenSettings} />
           <ConnectorNotices agent={agent} onOpenSettings={onOpenSettings} />
-          {!(agent.jobsOnly && sessionId === null) && <Composer
+          {needsModel && <ConnectCato agent={agent} />}
+          {!needsModel && !(agent.jobsOnly && sessionId === null) && <Composer
             agent={agent}
             sessionId={sessionId}
             busy={transcript.busy}
@@ -452,7 +456,7 @@ function ConnectorNotices({
   );
 }
 
-function Empty({ agent }: { agent: AgentView }) {
+function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: boolean }) {
   // A wake asked for on this page is read out by the line under the agent's name, so it is not read out twice.
   const toldAbove = useCatervas().wakes[agent.id] !== undefined;
   if (agent.jobsOnly) {
@@ -505,7 +509,9 @@ function Empty({ agent }: { agent: AgentView }) {
       <Seal agent={agent} size={64} alive />
       <p className="mt-3 text-[15px] font-medium">Start a conversation with {agent.name}</p>
       <p className="mt-1 max-w-sm text-[13px] text-ink-2">
-        Type a message below. Press Enter to send it, and Shift and Enter for a new line.
+        {needsModel
+          ? "First connect it to a model below. Then you can write to it."
+          : "Type a message below. Press Enter to send it, and Shift and Enter for a new line."}
       </p>
     </div>
   );

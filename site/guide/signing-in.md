@@ -51,6 +51,19 @@ An agent uses the Model center only when it has no key or sign-in of its own. Ca
 
 Catervas keeps the keys encrypted on your computer and shows only their last four characters. The Model center is not in Catervas Cloud yet.
 
+## Connect Cato to a model
+
+A new Cato agent on your computer has no model yet. Until it has one, its chat shows the box **Connect Cato to a model** in place of the message box. The box offers four ways:
+
+- **Sign in with ChatGPT** uses your ChatGPT plan. Press **Open the sign-in page** when it shows, and sign in there.
+- **Sign in with OpenRouter** opens OpenRouter's page. Sign in there and approve Catervas.
+- The field takes an Anthropic API key, which starts with `sk-ant-api`. Make one at platform.claude.com, under API keys.
+- The same field takes a Claude token, which starts with `sk-ant-oat`. With a Claude plan, the command `claude setup-token` prints one.
+
+The field also takes an OpenRouter key, which starts with `sk-or-`. It refuses a key that starts with none of these three, and says so. Press **Connect** after you paste the key. Catervas saves the key as an account and starts the agent again. With a Claude token, the first start also downloads Claude Code (about 450 MB), so it takes a few minutes.
+
+The box closes when the agent has a model, and the message box takes its place. A key in the workspace's Model center also gives the agent a model, so then the box does not show.
+
 ## Signing in Cato
 
 Cato is the default agent program. It is built on the open-source program Goose. Cato can use one of four accounts:

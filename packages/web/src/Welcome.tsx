@@ -6,6 +6,9 @@ import { workspaceAgentName } from "@catervas/core";
 import { LOGOS } from "./logos";
 import { store, useCatervas } from "./store";
 import { choiceOf } from "./firstUse";
+import { catoProgram } from "./workspaceProgram";
+import { programOf } from "./cato";
+import { PROGRAM_WORDS } from "./WorkspaceProgram";
 import { FirstUseInvite } from "./FirstUse";
 import { Button, Cato, FIELD, LogoLockup, ThemeChoiceControl } from "./ui";
 import type { Where } from "./where";
@@ -305,10 +308,12 @@ export function Welcome({
 }) {
   const [starting, setStarting] = useState<string | null>(null);
   // Programs that are installed but that Catervas cannot run yet are listed apart, so a newcomer does not read them as a fault to fix.
-  const found = harnesses.filter((harness) => harness.installed && harness.supported);
+  // Cato, Catervas's own agent, comes first, also before Catervas installs it; the others follow under "Other agent programs".
+  const cato = catoProgram(harnesses);
+  const found = harnesses.filter((harness) => harness !== cato && harness.installed && harness.supported);
   const unusable = harnesses.filter((harness) => harness.installed && !harness.supported);
-  const missing = harnesses.filter((harness) => !harness.installed);
-  const firstSupported = found.find((harness) => harness.supported)?.id;
+  const missing = harnesses.filter((harness) => harness !== cato && !harness.installed);
+  const firstSupported = cato?.id ?? found[0]?.id;
 
   const [asking, setAsking] = useState<string | null>(null);
   const [where, setWhere] = useState<Where | null>(null);
@@ -321,7 +326,7 @@ export function Welcome({
 
   const choices = newAgentChoices(offers);
   // Where the host runs the agents, nothing is installed on the person's computer, and the words say so.
-  const words = startWords(offers, found.length, firstWorkspace?.name ?? null, workspaceName, Boolean(firstUse?.use && !firstUse.hidden));
+  const words = startWords(offers, found.length + (cato ? 1 : 0), firstWorkspace?.name ?? null, workspaceName, Boolean(firstUse?.use && !firstUse.hidden));
 
   async function begin(harnessId: string, place: Where, importContext: boolean) {
     setAsking(null);
@@ -338,6 +343,66 @@ export function Welcome({
     setStarting(null);
   }
 
+  /** One program's row: its mark, its name and line, and the button that starts an agent on it. */
+  function row(harness: HarnessView) {
+    return (
+      <li key={harness.id}>
+        <div className="flex items-center gap-3 px-4 py-3">
+          {harness === cato ? <Cato program={programOf(harness.id)} size={36} /> : <HarnessLogo harness={harness} />}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1">
+              <span className="text-[13px] font-semibold">{harness.name}</span>
+              {harness.installed && <HarnessDetails harness={harness} />}
+            </div>
+            <p className="text-[12px] text-ink-2">
+              {harness === cato
+                ? [harness.description, harness.installed ? null : PROGRAM_WORDS.install].filter(Boolean).join(" ")
+                : harness.supported
+                  ? words.installed
+                  : harness.reason}
+            </p>
+          </div>
+          {harness.supported && asking !== harness.id && (
+            <Button
+              variant={harness.id === firstSupported ? "primary" : "plain"}
+              disabled={starting !== null}
+              aria-busy={starting === harness.id}
+              onClick={() => {
+                setWhere(null);
+                // Where the host runs agents itself, there is nothing to ask: the agent is made at once.
+                if (!newAgentChoices(offers).askWhere) void begin(harness.id, "docker", false);
+                else setAsking(harness.id);
+              }}
+            >
+              {starting === harness.id ? "Starting…" : "Start an agent"}
+            </Button>
+          )}
+        </div>
+        {asking === harness.id && (
+          <div className="border-t border-line bg-sunken">
+            {where === null ? (
+              <WhereQuestion
+                harness={harness}
+                containers={containers}
+                onCancel={() => setAsking(null)}
+                onAnswer={(place) => {
+                  if (harness.context.length > 0) setWhere(place);
+                  else void begin(harness.id, place, false);
+                }}
+              />
+            ) : (
+              <ImportQuestion
+                harness={harness}
+                onCancel={() => setWhere(null)}
+                onAnswer={(yes) => void begin(harness.id, where, yes)}
+              />
+            )}
+          </div>
+        )}
+      </li>
+    );
+  }
+
   return (
     <main className="fade-in flex h-full flex-col items-center overflow-y-auto px-4 py-[8vh] md:px-6">
       {/* The logo arrives piece by piece and the sections follow it in (styles.css). */}
@@ -352,9 +417,9 @@ export function Welcome({
           {/* Cato, one for each agent program, beside the three words a newcomer needs first. */}
           <div className="mt-6 flex items-start gap-4">
             <div className="flex shrink-0 items-end gap-1.5 pt-1" aria-hidden>
-              <Cato program="claude" workspaceColour="teal" size={34} alive />
-              <Cato program="codex" workspaceColour="violet" size={34} alive className="[&_.cato-figure]:[animation-delay:-0.9s]" />
-              <Cato program="hermes" workspaceColour="moss" size={34} alive className="[&_.cato-figure]:[animation-delay:-1.8s]" />
+              <Cato program="goose" workspaceColour="teal" size={34} alive />
+              <Cato program="claude" workspaceColour="violet" size={34} alive className="[&_.cato-figure]:[animation-delay:-0.9s]" />
+              <Cato program="codex" workspaceColour="moss" size={34} alive className="[&_.cato-figure]:[animation-delay:-1.8s]" />
             </div>
             <dl className="max-w-[30rem] space-y-1.5 text-[13px] text-ink-2">
               <div>
@@ -379,61 +444,20 @@ export function Welcome({
         </div>
 
         <div className="panel">
-          {found.length > 0 && (
+          {cato && (
             <ul className="divide-y divide-line">
-              {found.map((harness) => (
-                <li key={harness.id}>
-                  <div className="flex items-center gap-3 px-4 py-3">
-                    <HarnessLogo harness={harness} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1">
-                        <span className="text-[13px] font-semibold">{harness.name}</span>
-                        <HarnessDetails harness={harness} />
-                      </div>
-                      <p className="text-[12px] text-ink-2">
-                        {harness.supported ? words.installed : harness.reason}
-                      </p>
-                    </div>
-                    {harness.supported && asking !== harness.id && (
-                      <Button
-                        variant={harness.id === firstSupported ? "primary" : "plain"}
-                        disabled={starting !== null}
-                        aria-busy={starting === harness.id}
-                        onClick={() => {
-                          setWhere(null);
-                          // Where the host runs agents itself, there is nothing to ask: the agent is made at once.
-                          if (!newAgentChoices(offers).askWhere) void begin(harness.id, "docker", false);
-                          else setAsking(harness.id);
-                        }}
-                      >
-                        {starting === harness.id ? "Starting…" : "Start an agent"}
-                      </Button>
-                    )}
-                  </div>
-                  {asking === harness.id && (
-                    <div className="border-t border-line bg-sunken">
-                      {where === null ? (
-                        <WhereQuestion
-                          harness={harness}
-                          containers={containers}
-                          onCancel={() => setAsking(null)}
-                          onAnswer={(place) => {
-                            if (harness.context.length > 0) setWhere(place);
-                            else void begin(harness.id, place, false);
-                          }}
-                        />
-                      ) : (
-                        <ImportQuestion
-                          harness={harness}
-                          onCancel={() => setWhere(null)}
-                          onAnswer={(yes) => void begin(harness.id, where, yes)}
-                        />
-                      )}
-                    </div>
-                  )}
-                </li>
-              ))}
+              {row(cato)}
             </ul>
+          )}
+          {found.length > 0 && (
+            <section aria-labelledby="other-programs" className={cato ? "border-t border-line" : ""}>
+              {cato && (
+                <h3 id="other-programs" className="px-4 pt-3 pb-1 text-[12px] font-medium text-ink-3">
+                  {PROGRAM_WORDS.others}
+                </h3>
+              )}
+              <ul className="divide-y divide-line">{found.map(row)}</ul>
+            </section>
           )}
 
           {unusable.length > 0 && (

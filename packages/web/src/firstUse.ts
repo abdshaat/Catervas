@@ -142,7 +142,7 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
   const members = group ? seen.agents.filter((agent) => agent.group?.id === group.id) : [];
   const agent = members[0] ?? null;
   const signedIn = (each: AgentView) =>
-    each.account.saved !== null || each.account.hasKey || seen.firstUse.replies[each.id] !== undefined;
+    each.account.saved !== null || each.account.hasKey || (each.account.signedIn ?? null) !== null || seen.firstUse.replies[each.id] !== undefined;
   const items = group ? (itemsOf(group) ?? []) : [];
   const jobs = group ? seen.jobStatuses.filter((job) => job.groupId === group.id) : [];
   const needsSignIn = members.find((each) => !signedIn(each)) ?? null;
