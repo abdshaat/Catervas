@@ -6,6 +6,7 @@ import { store, useCatervas } from "./store";
 import { Terminal } from "./Terminal";
 import { Button } from "./ui";
 import { COLOURED_LOGOS } from "./logos";
+import { CLOUD_CATO_KEY_WORDS, CONNECT_CATO_WORDS, catoKeyKind, cloudCatoKeyProblem } from "./connectCato";
 
 /** Claude's own mark, beside the words of a button that uses a Claude subscription. */
 const CLAUDE_MARK = <img src={COLOURED_LOGOS["claude-docs"]} alt="" width={14} height={14} aria-hidden />;
@@ -154,9 +155,12 @@ export const CHATGPT_DEVICE_WORDS = {
 };
 
 /**
- * Which model account a cloud agent on Goose thinks with (owner, 5 December 2026): the workspace's model key, a
- * person's own OpenRouter account, whose key Catervas keeps outside the agent's computer, or a person's own ChatGPT
- * plan, which Goose signs in to itself inside the agent's computer.
+ * Which model account a cloud agent on Cato (the program Goose) thinks with (owner, 5 December 2026): the workspace's
+ * model key, a person's own OpenRouter account, whose key Catervas keeps outside the agent's computer, or a person's
+ * own ChatGPT plan, which Goose signs in to itself inside the agent's computer. Since Cato build 4 the panel shows the
+ * same four ways as on a person's own computer: ChatGPT and OpenRouter as buttons, and one field for an Anthropic key
+ * or a Claude token, which becomes the workspace's model key. The field offers a Claude token only where the
+ * deployment takes pasted tokens.
  *
  * Every choice stays on screen while a ChatGPT sign-in is under way, and each sign-in has a Cancel button: until
  * 8 December 2026 a click on one sign-in hid the others and left the person in it (owner, 7 December 2026).
@@ -165,9 +169,14 @@ function GooseModelAccount({ agent }: { agent: AgentView }) {
   const { me, people, keys } = useCatervas();
   const groupId = agent.group?.id ?? null;
   const keyKind = groupId ? keys[groupId]?.key.kind : undefined;
+  const tokensOffered = groupId ? keys[groupId]?.key.tokensOffered === true : false;
   useEffect(() => {
     if (groupId && !keys[groupId]) void store.loadKeys(groupId);
   }, [groupId, keys]);
+  const [pasted, setPasted] = useState("");
+  const [keyProblem, setKeyProblem] = useState<string | null>(null);
+  const [keySaved, setKeySaved] = useState<string | null>(null);
+  const [savingKey, setSavingKey] = useState(false);
   const [address, setAddress] = useState("");
   const [starting, setStarting] = useState<"device" | "browser" | "cancel" | null>(null);
   const [sent, setSent] = useState(false);
@@ -225,6 +234,28 @@ function GooseModelAccount({ agent }: { agent: AgentView }) {
     return () => clearInterval(timer);
   }, [agent.id, device]);
 
+  /**
+   * Save a pasted Anthropic key or Claude token as the workspace's model key. An agent on another account comes back
+   * to the workspace's key, which puts it to sleep; an awake one on the key starts again, because Cato starts on a
+   * different service for each kind of key.
+   */
+  async function saveKey() {
+    if (!groupId) return;
+    const problem = cloudCatoKeyProblem(pasted, tokensOffered);
+    if (problem) return setKeyProblem(problem);
+    const kind = catoKeyKind(pasted) as "anthropic-key" | "claude-token";
+    setKeyProblem(null);
+    setSavingKey(true);
+    const saved = await store.saveModelKey(groupId, pasted.trim());
+    if (saved) {
+      if (account.uses !== "workspace-key") await store.chooseModelAccount(agent.id, "workspace-key");
+      else if (agent.state === "running") await store.lifecycle(agent.id, "restart");
+      setPasted("");
+      setKeySaved(CLOUD_CATO_KEY_WORDS.saved(kind));
+    }
+    setSavingKey(false);
+  }
+
   const busy = starting !== null;
 
   return (
@@ -236,7 +267,7 @@ function GooseModelAccount({ agent }: { agent: AgentView }) {
         </p>
       ) : account.uses === "chatgpt" ? (
         <p>
-          {agent.name} thinks with <b className="font-medium">{whose} ChatGPT plan</b>. Goose keeps this sign-in in the agent's own
+          {agent.name} thinks with <b className="font-medium">{whose} ChatGPT plan</b>. Cato keeps this sign-in in the agent's own
           folder. The workspace's spending limit does not apply to {agent.name}.
         </p>
       ) : (
@@ -264,6 +295,52 @@ function GooseModelAccount({ agent }: { agent: AgentView }) {
             </Button>
           )}
         </div>
+      )}
+
+      {owner && (
+        <form
+          className="space-y-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveKey();
+          }}
+        >
+          <label htmlFor={`cato-key-${agent.id}`} className="block font-medium">
+            {CLOUD_CATO_KEY_WORDS.label(tokensOffered)}
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              id={`cato-key-${agent.id}`}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={pasted}
+              placeholder={tokensOffered ? "sk-ant-api… or sk-ant-oat…" : "sk-ant-api…"}
+              className="h-8 min-w-0 flex-1 rounded-md border border-line bg-canvas px-2 font-mono text-[12px]"
+              onChange={(event) => {
+                setPasted(event.target.value);
+                setKeyProblem(null);
+                setKeySaved(null);
+              }}
+            />
+            <Button type="submit" disabled={savingKey || pasted.trim() === ""} aria-busy={savingKey}>
+              Save the key
+            </Button>
+          </div>
+          <p className="text-[12px] text-ink-3">{CONNECT_CATO_WORDS.anthropicWhere}</p>
+          {tokensOffered && <p className="text-[12px] text-ink-3">{CONNECT_CATO_WORDS.claudeWhere}</p>}
+          <p className="text-[12px] text-ink-3">{CLOUD_CATO_KEY_WORDS.shared}</p>
+          {keyProblem && (
+            <p role="alert" className="text-fail-ink">
+              {keyProblem}
+            </p>
+          )}
+          {keySaved && (
+            <p role="status" className="text-ink-2">
+              {keySaved}
+            </p>
+          )}
+        </form>
       )}
 
       {deviceProblem && !device && <p role="alert" className="text-fail-ink">{deviceProblem}</p>}

@@ -61,3 +61,32 @@ export function needsModel(
   // A Model center that could not be read counts as empty: the person then sees the panel rather than a dead box.
   return !center?.agents.some((each) => each.id === agent.id && each.sourceId !== null);
 }
+
+/**
+ * The words of the cloud's model panel for a Cato agent (Cato build 4), beside its ChatGPT and OpenRouter buttons. In
+ * the cloud a pasted key is the workspace's model key, which every agent of the workspace uses. A Claude token is
+ * offered only where the deployment takes pasted tokens.
+ */
+export const CLOUD_CATO_KEY_WORDS = {
+  label: (tokens: boolean) => (tokens ? "Or paste an Anthropic key or a Claude token" : "Or paste an Anthropic key"),
+  shared: "The key becomes the workspace's model key, which every agent of the workspace uses.",
+  /** Said when a pasted key is a Claude token where the deployment takes none, as the host's own refusal says it. */
+  tokensOff: "This Catervas does not take a Claude token. Paste an Anthropic key (sk-ant-api…), or sign in with ChatGPT or OpenRouter.",
+  /** Said when a pasted key is an OpenRouter key: in the cloud, OpenRouter is its own sign-in. */
+  openrouter: "An OpenRouter key goes in with the button Sign in with OpenRouter, not in this field.",
+  refused: (tokens: boolean) =>
+    tokens
+      ? "Cato cannot use this key here. Paste an Anthropic key (sk-ant-api…) or a Claude token (sk-ant-oat…)."
+      : "Cato cannot use this key here. Paste an Anthropic key (sk-ant-api…).",
+  saved: (kind: "anthropic-key" | "claude-token") =>
+    kind === "claude-token" ? "The Claude token is saved. Cato starts again with it." : "The Anthropic key is saved. Cato starts again with it.",
+};
+
+/** Why the cloud panel refuses a pasted key before it is sent, or null when the host can take it. */
+export function cloudCatoKeyProblem(key: string, tokensOffered: boolean): string | null {
+  const kind = catoKeyKind(key);
+  if (kind === "openrouter") return CLOUD_CATO_KEY_WORDS.openrouter;
+  if (kind === "claude-token" && !tokensOffered) return CLOUD_CATO_KEY_WORDS.tokensOff;
+  if (kind === null || (kind === "anthropic-key" && !key.trim().startsWith("sk-ant-api"))) return CLOUD_CATO_KEY_WORDS.refused(tokensOffered);
+  return null;
+}

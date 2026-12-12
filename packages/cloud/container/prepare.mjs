@@ -20,3 +20,7 @@ const skills = fileURLToPath(new URL("../../daemon/assets/skill-catalog/skills",
 fs.rmSync(`${here}/skills`, { recursive: true, force: true });
 fs.cpSync(skills, `${here}/skills`, { recursive: true });
 console.log(`Copied ${fs.readdirSync(skills).length} ready-made skills to ${here}skills`);
+// The Catervas guide, which every Cato agent gets (Cato build 2 and 4). It is not in the library, so a person who
+// switches it off does not get it back.
+fs.cpSync(fileURLToPath(new URL("../../daemon/assets/skills/catervas-guide", import.meta.url)), `${here}/skills/catervas-guide`, { recursive: true });
+console.log(`Copied the Catervas guide to ${here}skills/catervas-guide`);

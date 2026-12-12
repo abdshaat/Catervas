@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONNECT_CATO_WORDS, catoKeyKind, needsModel } from "../src/connectCato";
+import { CLOUD_CATO_KEY_WORDS, CONNECT_CATO_WORDS, catoKeyKind, cloudCatoKeyProblem, needsModel } from "../src/connectCato";
 
 const account = { methods: [], signingIn: null, signedIn: null, acceptsKey: true, hasKey: false, keyHelp: null, saved: null };
 const cato = (change: Record<string, unknown> = {}) => ({ id: "agt_1", harness: { id: "goose" }, jobsOnly: false, account: { ...account, ...change } }) as never;
@@ -49,5 +49,30 @@ describe("when the chat shows the panel", () => {
     expect(needsModel({ ...(cato() as object), harness: { id: "claude-code" } } as never, center(null))).toBe(false);
     expect(needsModel({ ...(cato() as object), modelAccount: { uses: "workspace-key" } } as never, center(null))).toBe(false);
     expect(needsModel({ ...(cato() as object), jobsOnly: true } as never, center(null))).toBe(false);
+  });
+});
+
+describe("the cloud's model panel for Cato (Cato build 4)", () => {
+  const token = "sk-ant-oat01-made-up";
+  const key = "sk-ant-api03-made-up";
+
+  it("offers the Claude token only where the deployment takes pasted tokens", () => {
+    expect(CLOUD_CATO_KEY_WORDS.label(true)).toBe("Or paste an Anthropic key or a Claude token");
+    expect(CLOUD_CATO_KEY_WORDS.label(false)).toBe("Or paste an Anthropic key");
+    expect(CLOUD_CATO_KEY_WORDS.label(false)).not.toContain("Claude token");
+  });
+
+  it("refuses a Claude token where pasted tokens are off, in words that say so, and takes it where they are on", () => {
+    expect(cloudCatoKeyProblem(token, false)).toBe(CLOUD_CATO_KEY_WORDS.tokensOff);
+    expect(CLOUD_CATO_KEY_WORDS.tokensOff).toContain("does not take a Claude token");
+    expect(cloudCatoKeyProblem(token, true)).toBeNull();
+  });
+
+  it("takes an Anthropic key either way, and sends an OpenRouter key or anything else elsewhere", () => {
+    expect(cloudCatoKeyProblem(` ${key} `, false)).toBeNull();
+    expect(cloudCatoKeyProblem(key, true)).toBeNull();
+    expect(cloudCatoKeyProblem("sk-or-v1-made-up", true)).toBe(CLOUD_CATO_KEY_WORDS.openrouter);
+    expect(cloudCatoKeyProblem("sk-ant-admin01-made-up", true)).toBe(CLOUD_CATO_KEY_WORDS.refused(true));
+    expect(cloudCatoKeyProblem("hello", false)).toBe(CLOUD_CATO_KEY_WORDS.refused(false));
   });
 });

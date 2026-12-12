@@ -122,9 +122,11 @@ You do not need a terminal of your own for this task. Each agent has a **Termina
 
 Then every agent that you choose can use your Claude subscription. A pay-as-you-go key from the Anthropic Console works in the same field.
 
-## In the cloud: Goose and its sign-ins
+## In the cloud: Cato and its sign-ins
 
-Catervas in the cloud is in testing, with invited people only. In the cloud, a new agent runs Goose unless you choose another program. Each deployment says which programs it offers, and some offer Claude Code too. An agent made earlier on Claude Code keeps Claude Code. A Goose agent thinks with the workspace's model key until an Owner signs it in to another account. Open the agent's **Settings**, then **Agent program**. While the workspace has no model key, a notice above the agent's message box also offers **Sign in with ChatGPT or OpenRouter**, which opens the same place.
+Catervas in the cloud is in testing, with invited people only. In the cloud, a new agent runs Cato, Catervas's own agent, built on Goose, unless you choose another program. Each deployment says which programs it offers, and some offer Claude Code too. An agent made earlier on Claude Code keeps Claude Code. A Cato agent thinks with the workspace's model key until an Owner signs it in to another account. Open the agent's **Settings**, then **Agent program**. While the workspace has no model key, a notice above the agent's message box also offers **Sign in with ChatGPT or OpenRouter**, which opens the same place.
+
+Cato in the cloud has the same four ways to a model as on your own computer: ChatGPT and OpenRouter are buttons, and one field takes an Anthropic key or a Claude token. A key in this field becomes the workspace's model key, which every agent of the workspace uses. The field offers a Claude token only where the deployment takes pasted tokens. Elsewhere, Catervas refuses a Claude token and says so. With a Claude token, Cato hands the work to Claude Code inside the agent's computer.
 
 To use your OpenRouter account:
 
@@ -149,7 +151,7 @@ If OpenAI does not allow the code, you can press **Sign in with ChatGPT in the b
 2. Copy the address of the page that ChatGPT then shows. The page does not open, and its address starts with `http://localhost:1455`.
 3. Paste the address into Catervas within 5 minutes of opening the sign-in page, and press **Send**. Catervas then says whether the sign-in worked.
 
-ChatGPT sends your browser to your own computer, not to the agent's computer in the cloud. So the page cannot open, and that is expected. OpenAI lets this sign-in return only to that address, so Catervas cannot catch it for you. Goose waits only 5 minutes for the address, and each address works only once. **Use the workspace's key instead** leaves either account.
+ChatGPT sends your browser to your own computer, not to the agent's computer in the cloud. So the page cannot open, and that is expected. OpenAI lets this sign-in return only to that address, so Catervas cannot catch it for you. Cato waits only 5 minutes for the address, and each address works only once. **Use the workspace's key instead** leaves either account.
 
 The workspace's spending limit does not apply to an agent on your own OpenRouter account or ChatGPT plan. You pay OpenRouter or OpenAI directly.
 
