@@ -41,6 +41,32 @@ beforeAll(async () => {
       files: [{ path: "{{profile}}/.fake/INSTRUCTIONS.md", label: "Instructions", description: "What the agent is told." }],
     }),
   );
+  // A second Cato that is not installed yet: its fixed install command writes the program into the folder on PATH.
+  const later = path.join(bin, "cato-later");
+  const program = `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "cato-later 1.0.0"; exit 0; fi\nexec "${process.execPath}" "${fakeAgentPath}"\n`;
+  fs.writeFileSync(
+    path.join(home, "manifests", "cato-later.json"),
+    JSON.stringify({
+      id: "cato-later",
+      displayName: "Cato not installed",
+      binaries: ["cato-later"],
+      launch: { kind: "binary", args: [] },
+      cato: true,
+      install: { command: `printf '%s' '${program.replaceAll("'", "'\\''")}' > '${later}' && chmod +x '${later}'`, docs: "https://example.com/cato" },
+    }),
+  );
+  // The same, for a program that is not Cato: Catervas only offers its install button.
+  const plain = path.join(bin, "plain-later");
+  fs.writeFileSync(
+    path.join(home, "manifests", "plain-later.json"),
+    JSON.stringify({
+      id: "plain-later",
+      displayName: "Another program",
+      binaries: ["plain-later"],
+      launch: { kind: "binary", args: [] },
+      install: { command: `printf '%s' '${program.replaceAll("'", "'\\''")}' > '${plain}' && chmod +x '${plain}'`, docs: "https://example.com/other" },
+    }),
+  );
   client = await boot(home);
 });
 
@@ -66,6 +92,24 @@ describe("the built-in Cato", () => {
     const paths = agentPaths("agt_example", home);
     expect(goose?.files?.(paths).some((file) => file.id === "instructions")).toBe(true);
     expect(goose?.skillsDir?.(paths)).toBeTruthy();
+  });
+});
+
+describe("Cato on a computer that does not have it yet", () => {
+  it("is installed by Catervas when a workspace's agent first needs it, so no terminal is needed", async () => {
+    const before = (await client.call<{ id: string; installed: boolean; cato?: true }[]>("GET", "/api/harnesses?refresh=true")).find((each) => each.id === "cato-later");
+    expect(before).toMatchObject({ installed: false, cato: true });
+    const group = await client.call<{ id: string; members: string[] }>("POST", "/api/groups", { name: "Fresh", firstAgent: true, agentHarness: "cato-later" });
+    expect(group.members).toHaveLength(1);
+    const agent = await client.waitForAgent(group.members[0]!, (each) => each.state === "running");
+    expect(agent.harness.id).toBe("cato-later");
+    const after = (await client.call<{ id: string; installed: boolean }[]>("GET", "/api/harnesses")).find((each) => each.id === "cato-later");
+    expect(after?.installed).toBe(true);
+  });
+
+  it("is the only program Catervas installs without the person's press", async () => {
+    await expect(client.createAgent({ harness: { id: "plain-later" } })).rejects.toThrow(/not installed/);
+    expect(fs.existsSync(path.join(home, "host-bin", "plain-later"))).toBe(false);
   });
 });
 
