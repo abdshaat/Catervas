@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { MODEL_SOURCE_KINDS } from "@catervas/core";
 import { ensureBridge } from "./bridges.js";
 import { ContextRules, importContext, inspectContext } from "./context.js";
 import { detectBinary } from "./detect.js";
@@ -98,6 +99,26 @@ export const HarnessManifest = z.object({
       }),
     )
     .default([]),
+  /** The kinds of a workspace's Model center that the harness can use. See HarnessAdapter.modelKinds. */
+  modelKinds: z
+    .partialRecord(
+      z.enum(MODEL_SOURCE_KINDS),
+      z.union([
+        z.object({ env: z.string(), extraEnv: z.record(z.string(), z.string()).optional(), helpers: z
+          .array(
+            z.object({
+              package: z.string(),
+              version: z.string(),
+              optional: z.boolean().optional(),
+              setup: z.string().optional(),
+              env: z.string().optional(),
+            }),
+          )
+          .optional() }),
+        z.object({ signIn: z.string() }),
+      ]),
+    )
+    .optional(),
   /** A sentence telling a person where to get a key for this harness. */
   keyHelp: z.string().optional(),
   /** Variables set beside a key. See HarnessAdapter.keyExtraEnv. */
@@ -258,6 +279,7 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     keyEnv: manifest.keyEnv,
     keyEnvFor: manifest.keyEnvFor,
     keyHelp: manifest.keyHelp,
+    ...(manifest.modelKinds && { modelKinds: manifest.modelKinds }),
     ...(manifest.keyExtraEnv && { keyExtraEnv: manifest.keyExtraEnv }),
     ...(manifest.signIns && { signIns: manifest.signIns }),
     ...(manifest.hideOptions && { hideOptions: manifest.hideOptions }),

@@ -75,6 +75,8 @@ You choose which places sit on the dark bar. To keep a place there, drag it from
 
 ## The workspace's name, colour and logo
 
+The workspace's **Settings** also hold its Model center: the keys and subscriptions that its agents think with, and their order. [Signing an agent in](./signing-in#the-workspace-s-model-center) explains it.
+
 Open the workspace's **More** menu (the **…** beside its name in the sidebar, or at the top of its page) and choose **Settings**. The Settings tab opens. You can also add this tab to the row of tabs with the **+** button.
 
 - **Name**: type the new name and press **Save**. The sidebar, the switcher and the workspace's agent use the new name from then on. **Rename** in the same menu does the same.

@@ -1421,6 +1421,12 @@ async function handle(message) {
         send({ id, error: { code: -32603, message: "Internal error", data: { details: "The Claude Agent process exited unexpectedly. Please start a new session." } } });
         return;
       }
+      // "limited-if NAME": as a model's maker at its limit, when the variable NAME is set: the reply is refused with a
+      // rate-limit error, as Goose passes on a 429. Otherwise the message is answered as any other.
+      if (text.startsWith("limited-if ") && process.env[text.split(/\s+/)[1] ?? ""]) {
+        send({ id, error: { code: -32603, message: "Internal error", data: { details: "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." } } });
+        return;
+      }
       // Like Claude Code before it is signed in: the message is refused with "Authentication required".
       if (text.startsWith("needs-sign-in") && signedInWith === null) {
         send({ id, error: { code: -32000, message: "Authentication required" } });

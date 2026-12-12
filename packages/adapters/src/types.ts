@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, SignInMethod, SteerOutcome } from "@catervas/core";
+import type { AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, SignInMethod, SteerOutcome } from "@catervas/core";
 import type { ContextSummary, ImportedConnector } from "./context.js";
 
 /**
@@ -109,6 +109,16 @@ export interface HarnessKeyKind {
   helpers?: { package: string; version: string; optional?: boolean; setup?: string; env?: string }[];
 }
 
+/**
+ * How one kind of key or subscription of a workspace's Model center reaches this harness at an agent's start. A key
+ * goes in `env`, with `extraEnv` beside it and `helpers` installed as for `HarnessKeyKind`. A sign-in that the
+ * harness keeps in a file of its own, such as Goose's ChatGPT plan, names that sign-in in `signIn`: Catervas writes
+ * the saved file into the agent's profile and sets the sign-in's own variables.
+ */
+export type ModelKindLaunch =
+  | { env: string; extraEnv?: Record<string, string>; helpers?: HarnessKeyKind["helpers"] }
+  | { signIn: string };
+
 export interface HarnessAdapter {
   id: string;
   displayName: string;
@@ -151,6 +161,11 @@ export interface HarnessAdapter {
    * A long-lived sign-in and a pay-as-you-go key often go in different variables.
    */
   keyEnvFor?: HarnessKeyKind[];
+  /**
+   * The kinds of the workspace's Model center that this harness can think with, and how each reaches it. An agent
+   * whose harness has none of these, or that has a key or sign-in of its own, does not use the Model center.
+   */
+  modelKinds?: Partial<Record<ModelSourceKind, ModelKindLaunch>>;
   /** A sentence telling a person where to get a key for this harness. */
   keyHelp?: string;
   /**

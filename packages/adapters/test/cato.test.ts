@@ -15,12 +15,14 @@ describe("Cato, the built-in program goose", () => {
     expect(cato.description).toContain("built on Goose");
   });
 
-  it("sends an Anthropic key to Goose's anthropic service", () => {
-    expect(route("goose", "sk-ant-api03-made-up")).toEqual({
-      env: "ANTHROPIC_API_KEY",
-      extra: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" },
-      helpers: [],
-    });
+  it("sends every Anthropic API key to Goose's anthropic service, never to OpenRouter", () => {
+    for (const key of ["sk-ant-api03-made-up", "sk-ant-usr-1-made-up", "sk-ant-admin01-made-up"]) {
+      expect(route("goose", key)).toEqual({
+        env: "ANTHROPIC_API_KEY",
+        extra: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" },
+        helpers: [],
+      });
+    }
   });
 
   it("sends a Claude token to claude-acp, with Claude Code and its helper at checked versions", () => {
@@ -42,6 +44,18 @@ describe("Cato, the built-in program goose", () => {
         helpers: [],
       });
     }
+  });
+
+  it("takes every kind of a workspace's Model center through Goose's own service for it", () => {
+    const kinds = getAdapter("goose")!.modelKinds!;
+    expect(kinds.openai).toMatchObject({ env: "OPENAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "openai" } });
+    expect(kinds.google).toMatchObject({ env: "GOOGLE_API_KEY", extraEnv: { GOOSE_PROVIDER: "google" } });
+    expect(kinds.xai).toMatchObject({ env: "XAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "xai" } });
+    expect(kinds.anthropic).toMatchObject({ env: "ANTHROPIC_API_KEY", extraEnv: { GOOSE_PROVIDER: "anthropic" } });
+    expect(kinds.claude).toMatchObject({ env: "CLAUDE_CODE_OAUTH_TOKEN", extraEnv: { GOOSE_PROVIDER: "claude-acp" } });
+    expect(kinds.chatgpt).toEqual({ signIn: "chatgpt" });
+    // Claude Code takes only Anthropic's two kinds.
+    expect(Object.keys(getAdapter("claude-code")!.modelKinds!).sort()).toEqual(["anthropic", "claude"]);
   });
 
   it("keeps the ChatGPT and OpenRouter sign-ins", () => {

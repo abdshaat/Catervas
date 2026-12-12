@@ -153,6 +153,8 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     // Each workspace's object keeps the live connections of its own open dashboards (`workspace-object.ts`).
     workspaceLive: true,
     workspaceKeys: true,
+    // The cloud keeps one model key for each workspace on its Model and spending tab; the Model center comes later.
+    modelCenter: false,
     hostedAgents: true,
     // A deployment puts a sign-in in front of the host; its sign-out address is the dashboard's `SIGN_OUT_ADDRESS`.
     signOut: true,

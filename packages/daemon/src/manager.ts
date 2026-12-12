@@ -5,6 +5,7 @@ import { WorkspaceMail } from "./email-sources.js";
 import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
+import { isLimitRefusal, MODEL_SOURCE_INFO, type ModelCenterView, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { VISIBILITY_SIGN_IN, type Visibility } from "./visibility.js";
 import type { DesignSystem } from "./design-system.js";
@@ -125,6 +126,7 @@ import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-s
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
 import { workspaceNote } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
+import { ModelCenter } from "./model-center.js";
 import type { ConnectorSignIn } from "./oauth.js";
 import { RequestRefused, RunnerClient } from "./runner-client.js";
 import { WorkspaceManager } from "./manager-workspaces.js";
@@ -313,6 +315,8 @@ interface ManagerEvents {
   board: [view: BoardView];
   /** What a workspace's agents spent on model use changed (card kcard_b5862c31bc). */
   spending: [groupId: string];
+  /** A workspace's Model center changed: a key added, moved or resting at its limit. */
+  "model-center": [groupId: string];
   /** An agent of a workspace did something that the workspace's record notes (card kcard_0ccf1ad774). */
   activity: [groupId: string];
   /** What the agent does with a card changed, so that an open card reads its work again (card kcard_4c5aa5ade1). */
@@ -475,6 +479,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly credentialHelper: string;
   private readonly baseUrl: () => string;
   private readonly openRouter: OpenRouterSignIn;
+  /** Each workspace's keys and subscriptions, and the order its agents use them in. See ModelCenter. */
+  readonly modelCenter: ModelCenter;
+  /** The Model center source each running agent was started with, by agent. */
+  private readonly modelInUse = new Map<string, { groupId: string; sourceId: string; kind: ModelSourceKind; label: string }>();
+  /** Agents that are being moved to the next source, so that one refusal moves them once. */
+  private readonly modelMoving = new Set<string>();
+  /** The last message a person sent in each conversation, by "agent conversation", to send again after a move. */
+  private readonly lastPrompts = new Map<string, { text: string; author?: { personId: string } }>();
   private readonly loadTimeoutMs: number | undefined;
   private readonly containerBaseUrl: () => string | null;
   private readonly detections = new Map<string, { at: number; found: DetectedHarness | null }>();
@@ -519,6 +531,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.credentialHelper = options.credentialHelper;
     this.baseUrl = options.baseUrl;
     this.openRouter = options.openRouter ?? new OpenRouterSignIn({ returnTo: () => `${this.baseUrl()}/api/openrouter/callback` });
+    this.modelCenter = new ModelCenter(this.store, this.vault);
     this.containerBaseUrl = options.containerBaseUrl;
     this.loadTimeoutMs = options.loadTimeoutMs;
     this.views = new ManagerViews({
@@ -1568,6 +1581,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   deleteGroup(id: string): void {
     this.workspaces.deleteGroup(id);
+    this.modelCenter.removeGroup(id);
     this.mail.forget(id);
     this.domainMail.forget(id);
   }
@@ -1940,6 +1954,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private async signInThroughHarness(agentId: string, signIn: Extract<HarnessSignIn, { via: "harness" }>): Promise<AgentView> {
     const { spec } = this.record(agentId);
+    await this.runHarnessSignIn(agentId, signIn);
+    // From now on the agent uses this sign-in: a key or saved account would be used before it.
+    this.vault.removePrefix(harnessKeyKey(agentId));
+    if (spec.harnessAccount) this.store.updateSpec({ ...this.record(agentId).spec, harnessAccount: null });
+    if (this.store.getAgent(agentId)?.state === "running") return this.restart(agentId);
+    return this.changed(agentId);
+  }
+
+  /** The sign-in itself, on the agent's running harness: its page reaches the dashboard, and the harness writes its file. */
+  private async runHarnessSignIn(agentId: string, signIn: Extract<HarnessSignIn, { via: "harness" }>): Promise<void> {
+    const { spec } = this.record(agentId);
     if (spec.runtime.type !== "local") {
       throw new CatervasError(400, `The ${signIn.name} sign-in works only for an agent on this computer.`);
     }
@@ -1987,11 +2012,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       fs.rmSync(pages, { force: true });
       this.changed(agentId);
     }
-    // From now on the agent uses this sign-in: a key or saved account would be used before it.
-    this.vault.removePrefix(harnessKeyKey(agentId));
-    if (spec.harnessAccount) this.store.updateSpec({ ...this.record(agentId).spec, harnessAccount: null });
-    if (this.store.getAgent(agentId)?.state === "running") return this.restart(agentId);
-    return this.changed(agentId);
   }
 
   /** The OpenRouter page that signs this agent's harness in to OpenRouter. See OpenRouterSignIn. */
@@ -2027,6 +2047,199 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (signIn?.via !== "harness") throw new CatervasError(404, "This agent program has no such sign-in.");
     fs.rmSync(this.signedInFile(agentId, signIn), { force: true });
     return this.changed(agentId);
+  }
+
+  // ---- the workspace's Model center ----------------------------------------------
+
+  /** The kinds of a Model center that this harness can think with. */
+  private modelKindsOf(adapter: HarnessAdapter): Set<ModelSourceKind> {
+    return new Set(Object.keys(adapter.modelKinds ?? {}) as ModelSourceKind[]);
+  }
+
+  /**
+   * The source of the workspace's Model center that this agent starts with: the first in the order that its harness
+   * takes and that is not resting at its limit. Only an agent with no key, saved account or sign-in of its own asks.
+   */
+  private modelCenterSource(spec: AgentSpec, adapter: HarnessAdapter): ReturnType<ModelCenter["pick"]> {
+    if (!spec.group || !adapter.modelKinds) return null;
+    const kinds = this.modelKindsOf(adapter);
+    // Goose's ChatGPT sign-in file is read inside the agent's own folder, which only an agent on this computer has
+    // as a plain folder.
+    if (spec.runtime.type !== "local") kinds.delete("chatgpt");
+    return this.modelCenter.pick(spec.group.groupId, kinds);
+  }
+
+  /** Put a Model center source into the harness's start, as its harness says that kind goes in. */
+  private async launchWithModelSource(
+    spec: AgentSpec,
+    adapter: HarnessAdapter,
+    launch: Awaited<ReturnType<HarnessAdapter["materialize"]>>,
+    view: { home: string; workspace: string },
+    chosen: NonNullable<ReturnType<ModelCenter["pick"]>>,
+  ): Promise<void> {
+    const way = adapter.modelKinds?.[chosen.source.kind];
+    if (!way || !spec.group) return;
+    const fill = (value: string) => value.replaceAll("{{profile}}", view.home).replaceAll("{{workspace}}", view.workspace);
+    if ("signIn" in way) {
+      const signIn = adapter.signIns?.find((each) => each.id === way.signIn);
+      if (signIn?.via !== "harness") return;
+      const file = this.signedInFile(spec.id, signIn);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, chosen.secret, { mode: 0o600 });
+      // Marks the file as the Model center's, so that the next start gives it back instead of keeping it.
+      fs.writeFileSync(`${file}.catervas-model-center`, chosen.source.id, { mode: 0o600 });
+      Object.assign(launch.env, signIn.env ?? {});
+    } else {
+      launch.env[way.env] = chosen.secret;
+      for (const [name, value] of Object.entries(way.extraEnv ?? {})) launch.env[name] = fill(value);
+      for (const helper of way.helpers ?? []) {
+        const program = await this.ensureHelper(this.catervasHome, helper);
+        launch.pathFirst = [...(launch.pathFirst ?? []), path.join(bridgeDir(this.catervasHome, helper), "node_modules", ".bin")];
+        if (helper.env) launch.env[helper.env] = program;
+        launch.mounts = [...new Set([...(launch.mounts ?? []), path.join(this.catervasHome, "bridges")])];
+      }
+    }
+    this.modelInUse.set(spec.id, { groupId: spec.group.groupId, sourceId: chosen.source.id, kind: chosen.source.kind, label: chosen.source.label });
+  }
+
+  /**
+   * A ChatGPT plan the Model center wrote into this agent's folder goes back: the file, which Goose may have renewed,
+   * is saved again in the Model center, and both files leave the folder.
+   */
+  private takeBackModelSignIn(spec: AgentSpec, adapter: HarnessAdapter): void {
+    for (const signIn of adapter.signIns ?? []) {
+      if (signIn.via !== "harness") continue;
+      const file = this.signedInFile(spec.id, signIn);
+      const mark = `${file}.catervas-model-center`;
+      if (!fs.existsSync(mark)) continue;
+      const sourceId = fs.readFileSync(mark, "utf8").trim();
+      if (spec.group && fs.existsSync(file)) this.modelCenter.updateSecret(spec.group.groupId, sourceId, fs.readFileSync(file, "utf8"));
+      fs.rmSync(file, { force: true });
+      fs.rmSync(mark, { force: true });
+    }
+  }
+
+  /** Model center ChatGPT sign-ins under way, by workspace: the agent whose harness runs it. */
+  private readonly modelSignIns = new Map<string, string>();
+
+  /**
+   * Add a ChatGPT plan to a workspace's Model center. Goose runs the sign-in, so a running Cato agent of the workspace
+   * on this computer lends its harness: the page shows in the Model center, and the file Goose writes is saved in the
+   * Model center and leaves the agent's folder. A sign-in of the agent's own is put back afterwards.
+   */
+  async addModelChatGptPlan(groupId: string, label?: string): Promise<ModelCenterView> {
+    this.group(groupId);
+    if (this.modelSignIns.has(groupId)) throw new CatervasError(409, "A ChatGPT sign-in is already under way in this workspace.");
+    const helper = this.store.listAgents().find((record) => {
+      const adapter = getAdapter(record.spec.harness.id);
+      return (
+        record.spec.group?.groupId === groupId &&
+        record.spec.runtime.type === "local" &&
+        record.state === "running" &&
+        adapter?.modelKinds?.chatgpt !== undefined
+      );
+    });
+    if (!helper) {
+      throw new CatervasError(409, "Goose runs the ChatGPT sign-in. Start a Cato agent in this workspace, then try again.");
+    }
+    const adapter = getAdapter(helper.spec.harness.id)!;
+    const way = adapter.modelKinds?.chatgpt;
+    const signIn = way && "signIn" in way ? adapter.signIns?.find((each) => each.id === way.signIn) : undefined;
+    if (signIn?.via !== "harness") throw new CatervasError(400, `${adapter.displayName} has no ChatGPT sign-in.`);
+    const file = this.signedInFile(helper.spec.id, signIn);
+    const mark = `${file}.catervas-model-center`;
+    const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
+    const beforeMark = fs.existsSync(mark) ? fs.readFileSync(mark) : null;
+    this.modelSignIns.set(groupId, helper.spec.id);
+    this.emit("model-center", groupId);
+    try {
+      fs.rmSync(file, { force: true });
+      await this.runHarnessSignIn(helper.spec.id, signIn);
+      if (!fs.existsSync(file)) throw new CatervasError(502, "The ChatGPT sign-in ended, but Goose saved no sign-in.");
+      const text = fs.readFileSync(file, "utf8");
+      this.modelCenter.addChatGptPlan(groupId, text, label?.trim() || chatGptAccountName(text) || undefined);
+    } finally {
+      this.modelSignIns.delete(groupId);
+      if (before !== null) fs.writeFileSync(file, before, { mode: 0o600 });
+      else fs.rmSync(file, { force: true });
+      if (beforeMark !== null) fs.writeFileSync(mark, beforeMark, { mode: 0o600 });
+      this.emit("model-center", groupId);
+    }
+    return this.modelCenterView(groupId);
+  }
+
+  /** A workspace's Model center as the dashboard shows it, with the source each of its agents uses now. */
+  modelCenterView(groupId: string): ModelCenterView {
+    this.group(groupId);
+    const saved = this.modelCenter.read(groupId);
+    const agents = this.store
+      .listAgents()
+      .filter((record) => record.spec.group?.groupId === groupId)
+      .flatMap((record) => {
+        const adapter = getAdapter(record.spec.harness.id);
+        if (!adapter?.modelKinds) return [];
+        const own = this.harnessKey(record.spec) !== undefined || this.harnessSignedIn(record.spec.id, adapter) !== null;
+        const inUse = this.modelInUse.get(record.spec.id);
+        const running = record.state === "running" || record.state === "starting";
+        let sourceId: string | null = null;
+        let why: string | null = null;
+        if (own) why = "Uses a key or sign-in of its own.";
+        else if (running && inUse) {
+          sourceId = inUse.sourceId;
+          const first = this.modelCenterSource(record.spec, adapter);
+          if (first && first.source.id !== inUse.sourceId) why = "Started on this key. A restart moves it to the first ready key in the order.";
+        }
+        else if (running) why = "Started without a key from here. Restart it to use one.";
+        else {
+          const next = this.modelCenterSource(record.spec, adapter);
+          sourceId = next?.source.id ?? null;
+          if (!next) why = `${adapter.displayName} can use none of these.`;
+        }
+        return [{ id: record.spec.id, name: record.spec.name, sourceId, why }];
+      });
+    const helper = this.modelSignIns.get(groupId);
+    const signingIn = helper === undefined ? null : { page: this.ownSignInsUnderWay.get(helper)?.page ?? null };
+    return { sources: saved.sources, order: saved.order, atLimit: saved.atLimit, agents, signingIn };
+  }
+
+  /**
+   * A reply ended with the maker's refusal. When it refused because of a limit and the agent runs on a Model center
+   * source, that source rests for an hour. Then, if the workspace says to use the fallback and another source fits,
+   * the agent starts again on it and the message is sent again in the same conversation; otherwise the conversation
+   * says that the agents stopped, and why.
+   */
+  private async onModelRefusal(agentId: string, sessionId: string | null, message: string): Promise<void> {
+    const inUse = this.modelInUse.get(agentId);
+    if (!inUse || !isLimitRefusal(message) || this.modelMoving.has(agentId)) return;
+    this.modelMoving.add(agentId);
+    try {
+      this.modelCenter.markLimited(inUse.groupId, inUse.sourceId, message);
+      this.emit("model-center", inUse.groupId);
+      const record = this.record(agentId);
+      const adapter = getAdapter(record.spec.harness.id);
+      const saved = this.modelCenter.read(inUse.groupId);
+      const next = adapter ? this.modelCenterSource(record.spec, adapter) : null;
+      const say = (text: string) => {
+        if (sessionId !== null) this.append(agentId, sessionId, { type: "message.delta", role: "assistant", text });
+      };
+      if (saved.atLimit === "stop" || !next) {
+        say(
+          saved.atLimit === "stop"
+            ? `\n\n${inUse.label} reached its limit. The Model center is set to stop, so ${record.spec.name} waits until the limit resets, or until you choose another key in the workspace's Settings.`
+            : `\n\n${inUse.label} reached its limit, and the Model center has no other key or subscription that ${adapter?.displayName ?? "this agent program"} can use. Add one in the workspace's Settings.`,
+        );
+        return;
+      }
+      const last = sessionId !== null ? this.lastPrompts.get(`${agentId} ${sessionId}`) : undefined;
+      const lastText = last?.text.trim() ? last.text : null;
+      say(`\n\n${inUse.label} reached its limit. ${record.spec.name} moves to ${next.source.label}${lastText ? " and sends your message again" : ""}.`);
+      await this.restart(agentId);
+      if (sessionId !== null && last && lastText) await this.prompt(agentId, sessionId, last.text, last.author);
+    } catch (error) {
+      console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
+    } finally {
+      this.modelMoving.delete(agentId);
+    }
   }
 
   // ---- saved accounts for harnesses --------------------------------------------
@@ -3708,8 +3921,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             launch.mounts = [...new Set([...(launch.mounts ?? []), path.join(this.catervasHome, "bridges")])];
           }
         } else {
-          // With no key, a sign-in the harness keeps itself, such as ChatGPT for Goose, says which service to use.
-          Object.assign(launch.env, this.harnessSignedIn(id, adapter)?.env ?? {});
+          // A ChatGPT plan that the Model center wrote into the agent's folder at its last start goes back to the
+          // Model center first, with any tokens Goose renewed since, so that it is not taken for the agent's own.
+          this.takeBackModelSignIn(spec, adapter);
+          const own = this.harnessSignedIn(id, adapter);
+          const fromCenter = own === null ? this.modelCenterSource(spec, adapter) : null;
+          if (fromCenter) {
+            await this.launchWithModelSource(spec, adapter, launch, view, fromCenter);
+          } else {
+            this.modelInUse.delete(id);
+            // With no key, a sign-in the harness keeps itself, such as ChatGPT for Goose, says which service to use.
+            Object.assign(launch.env, own?.env ?? {});
+          }
         }
         // A harness that runs a sign-in itself opens its page through this program, which hands it to the dashboard.
         if (spec.runtime.type === "local" && adapter.signIns?.some((each) => each.via === "harness")) {
@@ -4300,6 +4523,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const record = this.record(agentId);
     const stored = this.store.getSession(agentId, sessionId);
     if (!stored) throw new CatervasError(404, "There is no conversation with that id.");
+    this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }) });
     // Writing in a conversation from before a restart picks it up again, where the harness can.
     const session = stored.epoch === record.epoch ? stored : await this.resume(record, stored);
     let sent = text;
@@ -4988,6 +5212,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // number of events Catervas has added to the history since the runner
     // started, so that the two never claim the same number.
     this.commit(agentId, live, { ...raw, seq: raw.seq + this.store.seqOffset(agentId), sessionId });
+    // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
+    // the maker's reason, which the error alone often does not (Goose says "Authentication required" or the like).
+    if (raw.event.type === "error" && this.modelInUse.has(agentId)) {
+      const said = this.store
+        .recentEventsOfType(agentId, "message.delta", 20)
+        .filter((stored) => stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "assistant")
+        .sort((a, b) => a.seq - b.seq)
+        .slice(-6)
+        .map((stored) => (stored.event.type === "message.delta" ? stored.event.text : ""))
+        .join("");
+      void this.onModelRefusal(agentId, sessionId, `${said} ${raw.event.message}`);
+    }
   }
 
   /**
@@ -5293,3 +5529,19 @@ export interface WorkspaceSpending {
 /** How many entries of a workspace's record one read gives. */
 const ACTIVITY_PAGE = 100;
 
+
+/**
+ * The e-mail address of a ChatGPT account, read from the sign-in file Goose wrote, to name the plan in the Model
+ * center. The file holds OpenAI's tokens; the ID token's middle part names the account. Null when it cannot be read.
+ */
+function chatGptAccountName(file: string): string | null {
+  for (const part of file.match(/eyJ[\w-]+\.([\w-]+)\.[\w-]*/g) ?? []) {
+    try {
+      const body = JSON.parse(Buffer.from(part.split(".")[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
+      if (typeof body.email === "string") return `ChatGPT ${body.email}`;
+    } catch {
+      // Not a token with a readable body; the next one may be.
+    }
+  }
+  return null;
+}
