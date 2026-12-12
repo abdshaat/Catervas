@@ -29,6 +29,8 @@ A new workspace comes with two things, so that you can begin at once:
 
 - **Its own agent**, named after the workspace with "-agent" at the end, such as "Acme-agent". You can add more agents later. On the card, **Its agent** asks which agent program the agent must use, such as Claude Code or Codex. It asks because you cannot change the program after Catervas makes the agent. At first it chooses Cato, which Catervas installs itself if it is not on your computer. Choose **No agent for now** to make the workspace empty and add its agent later.
 
+  Catervas provides no AI model, so a new Cato agent asks for one in its chat, in the box **Connect Cato to a model**. The box offers four ways: an Anthropic API key, a Claude subscription token, a ChatGPT plan or an OpenRouter account. You pay the model's maker directly. Read more in [Signing an agent in](/guide/signing-in#connect-cato-to-a-model).
+
   The agent runs in the same place (this computer or a container) as your most recent agent on the same program. It also uses the same saved sign-in as that agent. If you have no agent on that program, the new agent runs on this computer, and you sign it in yourself. Catervas leaves out marks that an agent's name cannot hold, such as `&` or brackets. So "R&D" gets "RD-agent". When the name is taken, Catervas adds a number, as in "Acme-agent-2".
 
   If Catervas cannot make the agent, for example because its program is not installed, it makes the workspace all the same. Then the workspace's Home offers to add an agent.

@@ -1,6 +1,6 @@
 # Signing an agent in
 
-Each agent program needs an account to talk to its AI model. For example, Cato needs an Anthropic key, a Claude subscription, a ChatGPT plan or an OpenRouter account, Claude Code needs a Claude account, and Codex needs a ChatGPT account. Catervas does not provide that account or any model. The account is your own, and you pay its maker directly. Each agent keeps its own sign-in, so a sign-in to the program on your own computer does not sign in an agent.
+Each agent program needs an account to talk to its AI model. For example, Cato needs an Anthropic key, a Claude subscription, a ChatGPT plan or an OpenRouter account, Claude Code needs a Claude account, and Codex needs a ChatGPT account. Catervas provides no AI model and no account. The account is your own, and you pay its maker directly. Each agent keeps its own sign-in, so a sign-in to the program on your own computer does not sign in an agent.
 
 ## Ways to sign in
 

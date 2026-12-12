@@ -2,7 +2,7 @@
 
 ## Talking to an agent
 
-Type in the box at the bottom and press Enter. The chat looks the same for every agent program behind the agent. It shows your messages, the agent's replies, each tool that the agent uses, and any request for permission.
+Type in the box at the bottom and press Enter. The chat looks the same for every agent program behind the agent. It shows your messages, the agent's replies, each tool that the agent uses, and any request for permission. The replies come from the AI model that you connected to the agent, because Catervas provides no AI model.
 
 If you type a message but do not send it, the message stays in the box when you leave the chat. You can open another tab, another agent or Home, or reload the page. When you return to that conversation, the words are there. Each conversation keeps its own unsent words. Only this browser keeps them, for up to 30 days. Catervas does not keep attached files this way, so attach them again before you send.
 
@@ -30,7 +30,7 @@ The open dashboard page keeps the waiting messages. If you close or reload the p
 
 ### Sending a message into the agent's work
 
-You can also correct or guide the agent while it works, without stopping it. The agent reads your message at its next pause, for example after a step finishes. Then it continues the same work with your words in mind. Goose, Claude Code and Codex can do this. For other agent programs, the message waits for the end of the reply, as above.
+You can also correct or guide the agent while it works, without stopping it. The agent reads your message at its next pause, for example after a step finishes. Then it continues the same work with your words in mind. Cato, Claude Code and Codex can do this. For other agent programs, the message waits for the end of the reply, as above.
 
 Claude Code reads the message at once. A command that still runs then continues in the background, and Claude Code goes on with the work when the command ends.
 
@@ -395,7 +395,7 @@ Beside Terminal, the **Customize** tab holds everything that you can change abou
 
 **Instructions** shows the agent program's own instructions file, such as `CLAUDE.md` for Claude Code. The agent reads this file at the start of every conversation. Below it, **Add a file** makes another instructions file beside it. Type a name such as `RULES.md` and press **Add**. The new file shows as a card of its own, where you write it, save it, or delete it. If the name has no `.md` ending, Catervas adds it.
 
-Each file belongs to this agent only, so a change to it changes nothing for any other agent. Added files work with Claude Code, which reads every file in its rules folder as more instructions. Codex, Goose and Hermes read only their one instructions file, so the tab offers no added files for them. For now, an agent in the cloud has only its one instructions file.
+Each file belongs to this agent only, so a change to it changes nothing for any other agent. Added files work with Claude Code, which reads every file in its rules folder as more instructions. Codex, Cato and Hermes read only their one instructions file, so the tab offers no added files for them. For now, an agent in the cloud has only its one instructions file.
 
 Under **Safety**, in **Approvals**, you choose when the agent must ask you before it acts. The agent program's own settings file, with its other choices, is under **Agent program**.
 

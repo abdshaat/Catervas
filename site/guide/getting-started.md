@@ -15,7 +15,7 @@ This page takes you from nothing to Catervas on your computer, with the dashboar
 | pnpm | Needed to build Catervas from its repository. |
 | Build tools | Python 3, `make` and a C++ compiler, which two of Catervas's parts need while they are installed. On Debian or Ubuntu, `sudo apt install python3 make g++`. On macOS, `xcode-select --install`. |
 | An agent program | At least one of Cato, Claude Code, Codex or Hermes. Cato, which is built on Goose, is the default. You need not install Cato: Catervas downloads Goose's release from its makers, checks it, and installs it when it makes your first agent. Catervas finds the other programs already on your computer, and offers to install a program that is not there. |
-| An AI account of your own | Catervas does not include an AI model. Have a Claude, ChatGPT or other model account, or a key from its maker, ready before you sign the agent in. You pay the maker directly. |
+| An AI account of your own | Catervas provides no AI model. Have one of the four ways to connect Cato to a model ready: an Anthropic API key, a Claude subscription token, a ChatGPT plan or an OpenRouter account. You pay the model's maker directly. Other agent programs take their own accounts. |
 | Docker | Optional. Needed only for agents that run in containers. |
 | A web browser | To open the dashboard. |
 
