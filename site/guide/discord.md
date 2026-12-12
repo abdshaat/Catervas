@@ -1,6 +1,6 @@
 # Discord
 
-Discord is an optional way to send messages to your agents when you are away from the computer. Discord adds to the dashboard and does not replace it. Catervas opens the connection to Discord from your computer. So you do not need to open anything on your computer to the internet.
+Discord is an optional way to send messages to your agents when you are away from the computer. Discord adds to the dashboard and does not replace it. Catervas opens the connection to Discord from your computer. So you do not need to open anything on your computer to the internet. The agents answer with the AI model that you connected to each one, because Catervas provides no AI model.
 
 ## Connecting Discord
 
@@ -40,7 +40,7 @@ The bot obeys only the owner of the server. If somebody invites the bot to anoth
 
 ## Writing while the agent works
 
-You can write to the agent while it works. If its agent program can read a message during the work, the message goes into the work at once. The agent reads it at its next pause and continues. Goose, Claude Code and Codex can do this. The bot then answers with a short line that says so. For other agent programs, the message waits, and Catervas sends it when the reply ends. A message with files also waits. Several waiting messages go to the agent together, in the order that you wrote them.
+You can write to the agent while it works. If its agent program can read a message during the work, the message goes into the work at once. The agent reads it at its next pause and continues. Cato, Claude Code and Codex can do this. The bot then answers with a short line that says so. For other agent programs, the message waits, and Catervas sends it when the reply ends. A message with files also waits. Several waiting messages go to the agent together, in the order that you wrote them.
 
 ## Sending and getting files in Discord
 

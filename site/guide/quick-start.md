@@ -58,7 +58,7 @@ The agent program needs your own AI account or key.
 2. In the box **Connect Cato to a model**, use one of the four ways:
    - Press **Sign in with ChatGPT** to use your ChatGPT plan.
    - Press **Sign in with OpenRouter** to use an OpenRouter account.
-   - Paste an Anthropic API key or a Claude token in the field, then press **Connect**.
+   - Paste an Anthropic API key or a Claude subscription token in the field, then press **Connect**.
 
 **You see:** the box closes, and the message box takes its place. The step ticks itself on the checklist.
 
