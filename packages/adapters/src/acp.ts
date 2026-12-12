@@ -84,8 +84,12 @@ function contentText(content: any): string | null {
   return null;
 }
 
-/** The model Goose starts on with a ChatGPT plan: one OpenAI accepts there (owner, 8 December 2026). */
-export const CHATGPT_PLAN_MODEL = "gpt-5.6-sol";
+/**
+ * The model Goose starts on with a ChatGPT plan. OpenAI names GPT-6.2 Sol its model for everyday work on paid plans,
+ * removed gpt-5.6-sol from the Codex picker on 2 December 2026 and moves it to gpt-6.2-sol from 23 December. The
+ * owner chose it on 12 December 2026; before that it was gpt-5.6-sol (owner, 8 December 2026).
+ */
+export const CHATGPT_PLAN_MODEL = "gpt-6.2-sol";
 
 /**
  * The models Goose 1.62.0 lists for a ChatGPT plan that OpenAI refuses there: "The 'gpt-5.5' model is not supported

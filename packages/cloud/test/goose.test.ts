@@ -154,7 +154,7 @@ describe("Goose in the cloud", () => {
     expect(box.disk.home.has(".goose/config/chatgpt_codex/tokens.json")).toBe(true);
     const started = box.starts.at(-1)!.env;
     expect(started.GOOSE_PROVIDER).toBe("chatgpt_codex");
-    expect(started.GOOSE_MODEL).toBe("gpt-5.6-sol");
+    expect(started.GOOSE_MODEL).toBe("gpt-6.2-sol");
     expect(started.ANTHROPIC_API_KEY).toBeUndefined();
   });
 
@@ -196,7 +196,7 @@ describe("Goose in the cloud", () => {
     expect(view.modelAccount.chatgptDevice ?? null).toBeNull();
     expect(box.disk.home.has(".goose/config/chatgpt_codex/tokens.json")).toBe(true);
     expect(box.starts.at(-1)!.env.GOOSE_PROVIDER).toBe("chatgpt_codex");
-    expect(box.starts.at(-1)!.env.GOOSE_MODEL).toBe("gpt-5.6-sol");
+    expect(box.starts.at(-1)!.env.GOOSE_MODEL).toBe("gpt-6.2-sol");
   });
 
   // On 7 December 2026 the owner clicked one ChatGPT sign-in in production, and every other choice disappeared.
