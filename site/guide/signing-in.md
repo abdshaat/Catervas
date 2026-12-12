@@ -88,7 +88,7 @@ To use your ChatGPT plan:
 
 The page returns to Cato on your computer. Catervas then starts the agent again, and the agent uses your ChatGPT plan. This sign-in belongs to this one agent. It works only for an agent on this computer, not for an agent in a container. **Sign out** removes it.
 
-On a ChatGPT plan, the agent starts on the model GPT-5.6 Sol. You can choose GPT-5.6 Terra or GPT-5.6 Luna in the chat instead. Catervas does not offer GPT-5.6, GPT-5.5 or GPT-5.4 on a ChatGPT plan, because OpenAI refuses them there.
+On a ChatGPT plan, the agent starts on the model GPT-5.6 Sol. You can choose a newer model in the chat instead: GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra or GPT-6 Luna. GPT-5.6 Terra and GPT-5.6 Luna are also in the list. OpenAI decides which models each plan gets. For example, the Free and Go plans get GPT-6 Luna only. If OpenAI refuses a model for your plan, the chat shows its message, and you can choose another model. Catervas does not offer GPT-5.6, GPT-5.5 or GPT-5.4 on a ChatGPT plan, because OpenAI refuses them there.
 
 To use an OpenRouter account:
 
@@ -141,7 +141,7 @@ To use your ChatGPT plan, first switch on device code sign-in in ChatGPT: open *
 2. Press **Copy the code and open OpenAI**. Catervas copies the code and opens OpenAI's page in a new tab.
 3. Sign in to your ChatGPT account on that page, paste the code and approve.
 
-You do not need to come back to Catervas with anything. Catervas notices by itself when OpenAI accepts the code, and the agent starts again on your ChatGPT plan. The code works for 15 minutes. The sign-in stays in the agent's own computer and never passes through Catervas. The agent starts on GPT-5.6 Sol, and you can choose GPT-5.6 Terra or GPT-5.6 Luna in the chat.
+You do not need to come back to Catervas with anything. Catervas notices by itself when OpenAI accepts the code, and the agent starts again on your ChatGPT plan. The code works for 15 minutes. The sign-in stays in the agent's own computer and never passes through Catervas. The agent starts on GPT-5.6 Sol, and you can choose a newer model, such as GPT-6.3 Astra, in the chat.
 
 While a sign-in waits, the other choices stay on the page. **Cancel** ends the sign-in, and the agent keeps the account it had. **Get a new ChatGPT code** ends the old code and gives a new one. A press on any other choice also ends a sign-in that waits.
 
