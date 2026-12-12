@@ -84,8 +84,12 @@ function contentText(content: any): string | null {
   return null;
 }
 
-/** The model Goose starts on with a ChatGPT plan: one OpenAI accepts there (owner, 8 December 2026). */
-export const CHATGPT_PLAN_MODEL = "gpt-5.6-sol";
+/**
+ * The model Goose starts on with a ChatGPT plan. OpenAI names GPT-6.2 Sol its model for everyday work on paid plans,
+ * removed gpt-5.6-sol from the Codex picker on 2 December 2026 and moves it to gpt-6.2-sol from 23 December. The
+ * owner chose it on 12 December 2026; before that it was gpt-5.6-sol (owner, 8 December 2026).
+ */
+export const CHATGPT_PLAN_MODEL = "gpt-6.2-sol";
 
 /**
  * The models Goose 1.62.0 lists for a ChatGPT plan that OpenAI refuses there: "The 'gpt-5.5' model is not supported
@@ -104,11 +108,48 @@ export function hiddenChoices(harnessId: string, env: Record<string, string | un
   return {};
 }
 
+/** A choice that Catervas adds to a harness's option. */
+export interface AddedChoice {
+  value: string;
+  name: string;
+  description: string | null;
+}
+
+/**
+ * The GPT-6 models OpenAI offers in Codex with a ChatGPT sign-in, newest first, as OpenAI's model page
+ * (learn.chatgpt.com/docs/models) and Goose's own main branch list them on 12 December 2026. Goose 1.62.0 and 1.63.0
+ * list only the GPT-5 models, but goose-acp accepts any model name in session/set_config_option and sends it to
+ * OpenAI as it is. Not every plan has every model: OpenAI gives Free and Go plans GPT-6 Luna only.
+ */
+export const CHATGPT_PLAN_ADDED_MODELS: AddedChoice[] = [
+  { value: "gpt-6.3-astra", name: "GPT-6.3 Astra", description: "OpenAI's newest model, for the hardest work" },
+  { value: "gpt-6.2-sol", name: "GPT-6.2 Sol", description: "OpenAI's choice for everyday work on paid plans" },
+  { value: "gpt-6.2-astra", name: "GPT-6.2 Astra", description: null },
+  { value: "gpt-6.1-terra", name: "GPT-6.1 Terra", description: null },
+  { value: "gpt-6.1-sol", name: "GPT-6.1 Sol", description: null },
+  { value: "gpt-6-astra", name: "GPT-6 Astra", description: null },
+  { value: "gpt-6-luna", name: "GPT-6 Luna", description: "For many quick tasks; the model of Free and Go plans" },
+];
+
+/**
+ * The choices Catervas adds to a harness's options, by option id, for a harness started with these variables. Goose
+ * on a ChatGPT plan offers the GPT-6 models, which its own fixed list does not hold yet.
+ */
+export function addedChoices(harnessId: string, env: Record<string, string | undefined>): Record<string, AddedChoice[]> {
+  if (harnessId === "goose" && env.GOOSE_PROVIDER === "chatgpt_codex") return { model: CHATGPT_PLAN_ADDED_MODELS };
+  return {};
+}
+
 /**
  * Read the options a harness reports, keeping the ones that are a choice from a list, without the choices in
- * `hidden`. The choice in effect is always kept, so that an option never shows a value it does not list.
+ * `hidden`. The choice in effect is always kept, so that an option never shows a value it does not list. The choices
+ * in `added` come first, and a choice the harness reports under the same value is not listed twice.
  */
-function readOptions(raw: unknown, hidden: Record<string, string[]> = {}): HarnessOption[] {
+function readOptions(
+  raw: unknown,
+  hidden: Record<string, string[]> = {},
+  added: Record<string, AddedChoice[]> = {},
+): HarnessOption[] {
   if (!Array.isArray(raw)) return [];
   const options: HarnessOption[] = [];
   for (const entry of raw) {
@@ -118,14 +159,17 @@ function readOptions(raw: unknown, hidden: Record<string, string[]> = {}): Harne
       Array.isArray(item?.options) ? item.options : [item],
     );
     const current = String(entry.currentValue ?? "");
-    const choices = flat
+    const extra = added[entry.id] ?? [];
+    const reported = flat
       .filter((item: any) => item && typeof item.value === "string")
+      .filter((item: any) => !extra.some((choice) => choice.value === item.value))
       .filter((item: any) => item.value === current || !hidden[entry.id]?.includes(item.value))
       .map((item: any) => ({
         value: item.value as string,
         name: String(item.name ?? item.value),
         description: typeof item.description === "string" ? item.description : null,
       }));
+    const choices = [...extra.map((choice) => ({ ...choice })), ...reported];
     if (choices.length === 0) continue;
     options.push(withoutRecommendedTwin({
       id: entry.id,
@@ -213,6 +257,8 @@ export class AcpConnection implements HarnessConnection {
     recordsDir: string | null = null,
     /** The choices of the harness's options that are never offered, by option id. See hiddenChoices. */
     private readonly hidden: Record<string, string[]> = {},
+    /** The choices Catervas adds to the harness's options, by option id. See addedChoices. */
+    private readonly added: Record<string, AddedChoice[]> = {},
   ) {
     this.waiting = new WaitingTracker((sessionId, items) => this.emit(sessionId, { type: "waiting.update", items }), recordsDir);
     onLines(input, (line) => this.onLine(line));
@@ -365,7 +411,7 @@ export class AcpConnection implements HarnessConnection {
     reported: unknown,
     settings: Record<string, string>,
   ): Promise<HarnessOption[]> {
-    let options = readOptions(reported, this.hidden);
+    let options = readOptions(reported, this.hidden, this.added);
     // Apply the agent's chosen options where the harness offers that choice.
     for (const option of options) {
       const wanted = settings[option.id];
@@ -377,7 +423,7 @@ export class AcpConnection implements HarnessConnection {
           configId: option.id,
           value: wanted,
         });
-        const updated = readOptions(changed?.configOptions, this.hidden);
+        const updated = readOptions(changed?.configOptions, this.hidden, this.added);
         if (updated.length > 0) options = updated;
       } catch (error) {
         this.emit(sessionId, {
@@ -392,7 +438,7 @@ export class AcpConnection implements HarnessConnection {
   /** Change one option in an open conversation, and report the options as they then are. */
   async setOption(sessionId: string, configId: string, value: string): Promise<HarnessOption[]> {
     const changed = await this.request("session/set_config_option", { sessionId, configId, value });
-    return this.remember(sessionId, readOptions(changed?.configOptions, this.hidden));
+    return this.remember(sessionId, readOptions(changed?.configOptions, this.hidden, this.added));
   }
 
   /** Keep the options a conversation was last known to have, so a change the harness makes itself can be told apart. */
@@ -411,7 +457,7 @@ export class AcpConnection implements HarnessConnection {
     const before = this.known.get(sessionId) ?? [];
     let after: HarnessOption[];
     if (update.sessionUpdate === "config_option_update") {
-      after = readOptions(update.configOptions, this.hidden);
+      after = readOptions(update.configOptions, this.hidden, this.added);
     } else {
       const mode = typeof update.currentModeId === "string" ? update.currentModeId : null;
       if (mode === null) return;

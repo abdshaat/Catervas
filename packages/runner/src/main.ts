@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 // Only the protocol client is taken from the adapters, so that the one-file
 // build of the runner does not carry the rest of them.
-import { AcpConnection, HarnessRefusal, hiddenChoices } from "@catervas/adapters/acp";
+import { AcpConnection, HarnessRefusal, addedChoices, hiddenChoices } from "@catervas/adapters/acp";
 import type { HarnessConnection } from "@catervas/adapters";
 import {
   RUNNER_PROTOCOL_VERSION,
@@ -163,6 +163,8 @@ const connection: HarnessConnection = new AcpConnection(
   launch.env.CLAUDE_CONFIG_DIR ? path.join(launch.env.CLAUDE_CONFIG_DIR, "projects") : null,
   // Goose on a ChatGPT plan does not offer the models OpenAI refuses there.
   hiddenChoices(launch.harnessId, launch.env),
+  // Goose on a ChatGPT plan offers the GPT-6 models, which its own list does not hold yet.
+  addedChoices(launch.harnessId, launch.env),
 );
 
 function writePidFile(): void {
