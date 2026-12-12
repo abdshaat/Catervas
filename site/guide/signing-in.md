@@ -10,6 +10,47 @@ Open the agent's **Settings** and find the account section for its agent program
 - **Use a key.** Paste a key instead. Catervas keeps the key encrypted and saves it as a named account. The agent uses the key from its next start.
 - **The Terminal tab.** If a program shows no button, sign it in from the agent's Terminal tab. A sign-in there affects that agent only.
 
+## The workspace's Model center
+
+The Model center keeps the keys and subscriptions of one workspace in one place. Every agent of the workspace can use them, so you do not sign in each agent. Open the workspace, then **Settings**. The Model center is the first part.
+
+It keeps any number of each kind:
+
+- API keys from Anthropic, OpenAI, Google (Gemini) and xAI.
+- Claude subscription tokens, which the command `claude setup-token` prints.
+- ChatGPT plans, one for each ChatGPT account.
+
+To add a key:
+
+1. Copy the key from the maker's site.
+2. Paste it in the box **Paste any key**. Catervas shows the maker's logo.
+3. Press **Save**.
+
+Catervas reads the start of the key to find its maker. If Catervas does not know the start, it refuses the key and sends it nowhere. An OpenRouter key is refused here too. Each agent keeps its own OpenRouter sign-in in the agent's Settings.
+
+To add a ChatGPT plan:
+
+1. Start a Cato agent in the workspace.
+2. Press **Add** beside **ChatGPT plan**.
+3. Press **Open the ChatGPT sign-in page**, and sign in.
+
+The plan then shows under ChatGPT plan, named after its account.
+
+### The order, and what happens at a limit
+
+The list **Order** says which key the agents use. Number 1, with the yellow badge, is the main one. Each number after it is a fallback. The list can be as long as you like. Move a key with the arrows. The minus takes a key out of the order. The key stays saved, and **Not in the order** lists it. Each new key joins the end of the order.
+
+**At a limit** says what happens when a maker refuses a reply because a key reached a limit, such as a rate limit or a used-up credit:
+
+- **Next in order**: the agent starts again on the next key that its program can use, and sends your message again in the same conversation.
+- **Stop**: the agent waits. The conversation says which key reached its limit.
+
+A key at its limit rests for one hour, and then counts as ready again. **Try now** ends the rest at once.
+
+An agent uses the Model center only when it has no key or sign-in of its own. Cato can use every kind. Claude Code can use Anthropic keys and Claude subscription tokens. **Agents** at the end of the Model center shows which key each agent uses now. A change reaches a running agent at its next start, or at its next limit.
+
+Catervas keeps the keys encrypted on your computer and shows only their last four characters. The Model center is not in Catervas Cloud yet.
+
 ## Signing in Cato
 
 Cato is the default agent program. It is built on the open-source program Goose. Cato can use one of four accounts:

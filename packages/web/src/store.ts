@@ -73,6 +73,7 @@ import { nextPoll, readAfter } from "./polling";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
 import type { ModelKeyStatus, Spending, SpendingNotice } from "./workspaceKeys";
+import type { ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/core";
 import type { CloudConnector, CloudGitHub, GitHubAttempt } from "./cloudSignIn";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
@@ -146,6 +147,8 @@ export interface State {
   people: Record<string, Members>;
   /** Each workspace's model key status and month's spending, by the workspace's id, once read. Only the cloud keeps them. */
   keys: Record<string, { key: ModelKeyStatus; spending: Spending }>;
+  /** Each workspace's Model center, once its Settings were opened. */
+  modelCenters: Record<string, ModelCenterView>;
   /** The notices about spending for the person reading, newest first, where the host keeps a spending limit. */
   notices: SpendingNotice[];
   /** What each cloud agent is signed in to, by the agent's id, once read. */
@@ -397,6 +400,7 @@ class Store {
     openAgentJob: null,
     kanban: {},
     spendingChanges: {},
+    modelCenters: {},
     activityChanges: {},
     cardWorkChanges: {},
     cardWorkMarks: {},
@@ -1294,6 +1298,9 @@ class Store {
       this.cardWorkMarksSoon(message.groupId as string);
     } else if (message.type === "email") {
       this.emailChanged(message.groupId as string);
+    } else if (message.type === "modelCenter") {
+      const groupId = message.groupId as string;
+      if (this.state.modelCenters[groupId]) void this.loadModelCenter(groupId);
     } else if (message.type === "spending") {
       const groupId = message.groupId as string;
       this.set({ spendingChanges: { ...this.state.spendingChanges, [groupId]: (this.state.spendingChanges[groupId] ?? 0) + 1 } });
@@ -3022,6 +3029,67 @@ class Store {
       if (list) people[groupId] = list;
     });
     this.set({ ...(me && { me }), people });
+  }
+
+  /** Read a workspace's Model center. */
+  async loadModelCenter(groupId: string): Promise<boolean> {
+    const view = await call<ModelCenterView>("GET", `/api/groups/${groupId}/model-center`).catch(() => null);
+    if (view) this.keepModelCenter(groupId, view);
+    return view !== null;
+  }
+
+  private keepModelCenter(groupId: string, view: ModelCenterView): void {
+    this.set({ modelCenters: { ...this.state.modelCenters, [groupId]: view } });
+  }
+
+  /** A change to a Model center: the answer is the Model center as it is now. Problems show as for any change. */
+  private async changeModelCenter(groupId: string, action: () => Promise<ModelCenterView>, from: string): Promise<boolean> {
+    const view = await this.attempt(action, from);
+    if (view) this.keepModelCenter(groupId, view);
+    return view !== undefined;
+  }
+
+  /** Save a pasted key. The answer is null when it was saved, or Catervas's reason for refusing it, shown beside the box. */
+  async addModelKey(groupId: string, key: string, kind?: ModelSourceKind, label?: string): Promise<string | null> {
+    try {
+      this.keepModelCenter(groupId, await call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/keys`, { key, ...(kind && { kind }), ...(label && { label }) }));
+      return null;
+    } catch (error) {
+      if (isSignedOut(error)) this.set({ phase: "signed-out" });
+      return (error as Error).message;
+    }
+  }
+
+  addChatGptPlan(groupId: string): Promise<boolean> {
+    // The sign-in page shows in the Model center while the request waits, through the live connection.
+    setTimeout(() => void this.loadModelCenter(groupId), 1500);
+    setTimeout(() => void this.loadModelCenter(groupId), 4000);
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/chatgpt`, {}), "addChatGptPlan");
+  }
+
+  renameModelSource(groupId: string, sourceId: string, label: string): Promise<boolean> {
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PATCH", `/api/groups/${groupId}/model-center/sources/${sourceId}`, { label }), "renameModelSource");
+  }
+
+  tryModelSourceAgain(groupId: string, sourceId: string): Promise<boolean> {
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PATCH", `/api/groups/${groupId}/model-center/sources/${sourceId}`, { tryAgain: true }), "tryModelSourceAgain");
+  }
+
+  removeModelSource(groupId: string, sourceId: string): Promise<boolean> {
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("DELETE", `/api/groups/${groupId}/model-center/sources/${sourceId}`), "removeModelSource");
+  }
+
+  setModelOrder(groupId: string, order: string[]): Promise<boolean> {
+    // Shown at once, so that a move does not wait for the answer.
+    const held = this.state.modelCenters[groupId];
+    if (held) this.keepModelCenter(groupId, { ...held, order });
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PUT", `/api/groups/${groupId}/model-center/order`, { order }), "setModelOrder");
+  }
+
+  setModelAtLimit(groupId: string, atLimit: ModelAtLimit): Promise<boolean> {
+    const held = this.state.modelCenters[groupId];
+    if (held) this.keepModelCenter(groupId, { ...held, atLimit });
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PUT", `/api/groups/${groupId}/model-center/at-limit`, { atLimit }), "setModelAtLimit");
   }
 
   /** Read a workspace's model key status and spending. A part that cannot be read stays as it was. */

@@ -88,6 +88,21 @@ const MANIFESTS: HarnessManifestInput[] = [
         extraEnv: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" },
       },
     ],
+    // The workspace's Model center (owner, 12 December 2026): each kind goes to Goose's own service for it, with a
+    // model that Goose 1.62.0 knows. A model chosen in the chat is still given to each conversation as it opens. The
+    // variable names are Goose's own (openai.rs, google.rs, xai.rs); the ChatGPT plan is Goose's sign-in file below.
+    modelKinds: {
+      anthropic: { env: "ANTHROPIC_API_KEY", extraEnv: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" } },
+      openai: { env: "OPENAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "openai", GOOSE_MODEL: "gpt-5.2" } },
+      google: { env: "GOOGLE_API_KEY", extraEnv: { GOOSE_PROVIDER: "google", GOOSE_MODEL: "gemini-2.5-flash" } },
+      xai: { env: "XAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "xai", GOOSE_MODEL: "grok-4-fast" } },
+      claude: {
+        env: "CLAUDE_CODE_OAUTH_TOKEN",
+        extraEnv: { GOOSE_PROVIDER: "claude-acp", GOOSE_MODEL: "default", CLAUDE_CONFIG_DIR: "{{profile}}/.claude" },
+        helpers: [CLAUDE_CODE_FOR_CATO, CLAUDE_ACP_FOR_CATO],
+      },
+      chatgpt: { signIn: "chatgpt" },
+    },
     // Goose 1.62.0 refuses to open a conversation without GOOSE_MODEL when the service comes from GOOSE_PROVIDER, and
     // its sign-ins save none, so each sign-in names Goose's own default model for its service. A model chosen in
     // the chat is still given to each conversation as it opens.
@@ -237,6 +252,8 @@ const MANIFESTS: HarnessManifestInput[] = [
     keyEnv: "ANTHROPIC_API_KEY",
     // What "claude setup-token" prints is a long-lived sign-in, which goes in a variable of its own.
     keyEnvFor: [{ prefix: "sk-ant-oat", env: "CLAUDE_CODE_OAUTH_TOKEN" }],
+    // From a workspace's Model center, Claude Code takes an Anthropic key or a Claude subscription token.
+    modelKinds: { anthropic: { env: "ANTHROPIC_API_KEY" }, claude: { env: "CLAUDE_CODE_OAUTH_TOKEN" } },
     keyHelp:
       "To use your Claude subscription: open this agent’s Terminal tab, type claude setup-token and press Enter, sign in on the page it opens, then copy the long code it prints and paste it here. To pay as you go instead, paste an API key from the Anthropic Console.",
     // Claude Code can decide by itself what is safe to do. In its "default" mode it asks.
