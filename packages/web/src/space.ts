@@ -56,6 +56,17 @@ export function workspaceOnScreen(state: SpaceState): string | null {
   return space === LOOSE_SPACE ? null : space;
 }
 
+/**
+ * Where the dashboard goes after the agent on screen was deleted: the Home of the workspace on screen, as the rail's
+ * Home button opens it. Until 12 December 2026 a delete opened the page "home", which is the older Home that only
+ * the agents in no workspace still use, so the owner saw a Home that had gone. `state.agents` is the list without
+ * the deleted agent.
+ */
+export function homeAfterDeleting(state: SpaceState): { page: "groups"; selectedGroupId: string; workspaceTab: "overview" } | { page: "home" } {
+  const group = workspaceOnScreen(state);
+  return group === null ? { page: "home" } : { page: "groups", selectedGroupId: group, workspaceTab: "overview" };
+}
+
 /** The agents of the workspace on screen. */
 export function agentsOn(space: string | null, agents: AgentView[], groups: GroupView[]): AgentView[] {
   if (space === null) return [];

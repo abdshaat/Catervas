@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { agentsOn, itemPlaceFor, LOOSE_SPACE, placeOf, spaceOn, workspaceOnScreen } from "../src/space";
+import { agentsOn, homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, placeOf, spaceOn, workspaceOnScreen } from "../src/space";
 
 const agent = (id: string) => ({ id, name: id, pendingPermissions: [] }) as unknown as AgentView;
 const group = (id: string, members: string[]) => ({ id, name: id, members, boards: [] }) as unknown as GroupView;
@@ -36,6 +36,19 @@ describe("the workspace on screen", () => {
     expect(agentsOn("grp_a", agents, groups).map((each) => each.id)).toEqual(["ag_1"]);
     expect(agentsOn(LOOSE_SPACE, agents, groups).map((each) => each.id)).toEqual(["ag_3"]);
     expect(agentsOn(null, agents, groups)).toEqual([]);
+  });
+});
+
+describe("where a delete of the agent on screen goes", () => {
+  it("opens the Home of the workspace on screen, not the older Home", () => {
+    const groups = [group("grp_a", ["ag_1"]), group("grp_b", ["ag_2"])];
+    expect(homeAfterDeleting({ space: "grp_b", groups, agents: [agent("ag_1")] })).toEqual({ page: "groups", selectedGroupId: "grp_b", workspaceTab: "overview" });
+    // The last agent of the agents in no workspace is gone, so the first workspace opens.
+    expect(homeAfterDeleting({ space: LOOSE_SPACE, groups, agents: [agent("ag_1"), agent("ag_2")] })).toEqual({ page: "groups", selectedGroupId: "grp_a", workspaceTab: "overview" });
+  });
+
+  it("keeps the older Home only where there is no workspace", () => {
+    expect(homeAfterDeleting({ space: LOOSE_SPACE, groups: [], agents: [agent("ag_9")] })).toEqual({ page: "home" });
   });
 });
 
