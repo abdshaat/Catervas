@@ -106,10 +106,11 @@ const GOOSE_MODELS: Record<string, string> = { haiku: "claude-haiku-5-5", sonnet
  * The model Goose starts on for each service. Goose 1.62.0 refuses to open a conversation without GOOSE_MODEL when
  * the service comes from GOOSE_PROVIDER, and its sign-ins do not save one. The OpenRouter name is Goose's own
  * default. Goose's ChatGPT default, gpt-5.5, is refused by OpenAI on a ChatGPT plan, so the ChatGPT name is
- * gpt-5.6-sol, one that worked there (owner, 8 December 2026; CHATGPT_PLAN_MODEL in packages/adapters/src/acp.ts).
+ * gpt-6.2-sol, OpenAI's model for everyday work (owner, 12 December 2026; CHATGPT_PLAN_MODEL in
+ * packages/adapters/src/acp.ts).
  * A model a person chose is still given to each conversation as it opens.
  */
-export const GOOSE_DEFAULT_MODELS = { chatgpt_codex: "gpt-5.6-sol", openrouter: "anthropic/claude-sonnet-5.5", anthropic: "claude-sonnet-5-5" } as const;
+export const GOOSE_DEFAULT_MODELS = { chatgpt_codex: "gpt-6.2-sol", openrouter: "anthropic/claude-sonnet-5.5", anthropic: "claude-sonnet-5-5" } as const;
 
 /**
  * Cato on a Claude token (Cato build 4): Goose's service `claude-acp` runs the helper `claude-agent-acp`, which the
