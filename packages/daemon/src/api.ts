@@ -51,6 +51,7 @@ import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
 import { CatervasError, type AgentManager, type AgentView, type BoardView, type GroupView } from "./manager.js";
 import { AccessChange, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, DesignError, newDesign, refusalSentence, sizeFrom, type DesignChange } from "@catervas/core";
+import { MODEL_SOURCE_KINDS } from "@catervas/core";
 import type { WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
 import { registerConnectorProxy } from "./proxy.js";
@@ -297,6 +298,11 @@ const HarnessAccountBody = z.object({
 });
 const HarnessFileBody = z.object({ content: z.string() });
 const HarnessKeyBody = z.object({ key: z.string().min(1).nullable() });
+const ModelKeyBody = z.object({ key: z.string().min(1).max(4000), kind: z.enum(MODEL_SOURCE_KINDS).optional(), label: z.string().max(60).optional() });
+const ModelPlanBody = z.object({ label: z.string().max(60).optional() });
+const ModelSourceBody = z.object({ label: z.string().min(1).max(60).optional(), tryAgain: z.literal(true).optional() });
+const ModelOrderBody = z.object({ order: z.array(z.string()).max(200) });
+const ModelAtLimitBody = z.object({ atLimit: z.enum(["fallback", "stop"]) });
 const EventsQuery = z.object({
   after: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(1000).default(500),
@@ -1188,6 +1194,46 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // here is done by the owner, so `by` is null. The dashboard reads one page of each column at a time,
   // newest first, and the stream below tells every open dashboard that the board changed, so that it
   // reads the pages it shows again.
+  // The workspace's Model center. Only names and the last four characters of each key leave the daemon.
+  {
+    type SourceParams = Params & { source: string };
+    const changedCenter = (groupId: string) => {
+      manager.emit("model-center", groupId);
+      return manager.modelCenterView(groupId);
+    };
+    routes.get<{ Params: Params }>("/api/groups/:id/model-center", async (request) => manager.modelCenterView(request.params.id));
+    routes.post<{ Params: Params }>("/api/groups/:id/model-center/keys", async (request) => {
+      manager.group(request.params.id);
+      const body = ModelKeyBody.parse(request.body);
+      manager.modelCenter.addKey(request.params.id, { key: body.key, ...(body.kind && { kind: body.kind }), ...(body.label && { label: body.label }) });
+      return changedCenter(request.params.id);
+    });
+    routes.post<{ Params: Params }>("/api/groups/:id/model-center/chatgpt", async (request) =>
+      manager.addModelChatGptPlan(request.params.id, ModelPlanBody.parse(request.body ?? {}).label),
+    );
+    routes.patch<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source", async (request) => {
+      manager.group(request.params.id);
+      const body = ModelSourceBody.parse(request.body);
+      if (body.label !== undefined) manager.modelCenter.rename(request.params.id, request.params.source, body.label);
+      if (body.tryAgain) manager.modelCenter.clearLimit(request.params.id, request.params.source);
+      return changedCenter(request.params.id);
+    });
+    routes.delete<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source", async (request) => {
+      manager.group(request.params.id);
+      manager.modelCenter.remove(request.params.id, request.params.source);
+      return changedCenter(request.params.id);
+    });
+    routes.put<{ Params: Params }>("/api/groups/:id/model-center/order", async (request) => {
+      manager.group(request.params.id);
+      manager.modelCenter.setOrder(request.params.id, ModelOrderBody.parse(request.body).order);
+      return changedCenter(request.params.id);
+    });
+    routes.put<{ Params: Params }>("/api/groups/:id/model-center/at-limit", async (request) => {
+      manager.group(request.params.id);
+      manager.modelCenter.setAtLimit(request.params.id, ModelAtLimitBody.parse(request.body).atLimit);
+      return changedCenter(request.params.id);
+    });
+  }
   routes.get<{ Params: Params }>("/api/groups/:id/spending-by-month", async (request) => {
     manager.group(request.params.id);
     return manager.spending(request.params.id);
@@ -1724,6 +1770,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(groupId)) send({ type: "spending", groupId });
     };
     manager.on("spending", onSpending);
+    // A workspace's Model center changed, such as a key that reached its limit: the dashboard reads it again.
+    const onModelCenter = (groupId: string) => {
+      if (inGroup(groupId)) send({ type: "modelCenter", groupId });
+    };
+    manager.on("model-center", onModelCenter);
     // An agent did something the workspace's record notes: the dashboard reads the record again if it shows it.
     const onActivity = (groupId: string) => {
       if (inGroup(groupId)) send({ type: "activity", groupId });
@@ -1800,6 +1851,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       options.firstUse.off("changed", onFirstUse);
       manager.off("groups", onGroups);
       manager.off("spending", onSpending);
+      manager.off("model-center", onModelCenter);
       manager.off("activity", onActivity);
       manager.off("cardWork", onCardWork);
       manager.off("event", onEvent);

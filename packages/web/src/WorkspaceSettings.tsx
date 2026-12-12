@@ -4,17 +4,20 @@ import { useEffect, useRef, useState } from "react";
 import type { GroupView } from "@catervas/daemon";
 import { WorkspaceMark } from "./Rail";
 import { Section } from "./Settings";
-import { store } from "./store";
+import { store, useCatervas } from "./store";
+import { ModelCenterSection } from "./ModelCenter";
 import { Button, FIELD } from "./ui";
 import { LOGO_ACCEPT, logoFromFile } from "./workspaceLogo";
 
 /**
- * A workspace's Settings tab: its name, its colour and its logo. Each setting is a section of its own, so that more can be added
+ * A workspace's Settings tab: its Model center, name, colour and logo. Each setting is a section of its own, so that more can be added
  * below, such as the settings of a team in the cloud.
  */
 export function WorkspaceSettings({ group }: { group: GroupView }) {
+  const { offers } = useCatervas();
   return (
     <div className="max-w-3xl space-y-4">
+      {offers.modelCenter && <ModelCenterSection group={group} />}
       <WorkspaceNameSection group={group} />
       <WorkspaceColourSection group={group} />
       <WorkspaceLogoSection group={group} />

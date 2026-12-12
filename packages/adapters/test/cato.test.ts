@@ -44,6 +44,18 @@ describe("Cato, the built-in program goose", () => {
     }
   });
 
+  it("takes every kind of a workspace's Model center through Goose's own service for it", () => {
+    const kinds = getAdapter("goose")!.modelKinds!;
+    expect(kinds.openai).toMatchObject({ env: "OPENAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "openai" } });
+    expect(kinds.google).toMatchObject({ env: "GOOGLE_API_KEY", extraEnv: { GOOSE_PROVIDER: "google" } });
+    expect(kinds.xai).toMatchObject({ env: "XAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "xai" } });
+    expect(kinds.anthropic).toMatchObject({ env: "ANTHROPIC_API_KEY", extraEnv: { GOOSE_PROVIDER: "anthropic" } });
+    expect(kinds.claude).toMatchObject({ env: "CLAUDE_CODE_OAUTH_TOKEN", extraEnv: { GOOSE_PROVIDER: "claude-acp" } });
+    expect(kinds.chatgpt).toEqual({ signIn: "chatgpt" });
+    // Claude Code takes only Anthropic's two kinds.
+    expect(Object.keys(getAdapter("claude-code")!.modelKinds!).sort()).toEqual(["anthropic", "claude"]);
+  });
+
   it("keeps the ChatGPT and OpenRouter sign-ins", () => {
     expect(getAdapter("goose")!.signIns?.map((each) => each.id)).toEqual(["chatgpt", "openrouter"]);
   });

@@ -82,6 +82,11 @@ export interface HostOffers {
   /** The workspace's own model key and monthly spending limit, which only the cloud host keeps. */
   workspaceKeys: boolean;
   /**
+   * The Model center in a workspace's Settings: any number of keys and subscriptions, and the order its agents use
+   * them in (owner, 12 December 2026). Only a person's own computer has it for now; the cloud keeps one workspace key.
+   */
+  modelCenter: boolean;
+  /**
    * Agents that the host runs on its own machines, as the cloud does: each is made in a workspace, there is no
    * choice of where it runs, and none is made from a saved file.
    */
@@ -133,6 +138,7 @@ export const EVERYTHING_OFFERED: HostOffers = {
   workspaceLive: false,
   // A Catervas on a person's own machine uses the person's own model account, so it has no workspace key or limit.
   workspaceKeys: false,
+  modelCenter: true,
   // A person's own machine runs agents on that machine, where the person chooses how.
   hostedAgents: false,
   signOut: false,

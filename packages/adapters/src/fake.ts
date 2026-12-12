@@ -48,6 +48,14 @@ export const fakeAdapter: HarnessAdapter = {
       helpers: [{ package: "@catervas/fake-helper", version: "1.0.0", env: "FAKE_HELPER" }],
     },
   ],
+  // As Cato's kinds of a workspace's Model center: each its own variable and service.
+  modelKinds: {
+    anthropic: { env: "FAKE_ANTHROPIC_KEY", extraEnv: { FAKE_SERVICE: "anthropic" } },
+    openai: { env: "FAKE_OPENAI_KEY", extraEnv: { FAKE_SERVICE: "openai" } },
+    google: { env: "FAKE_GOOGLE_KEY", extraEnv: { FAKE_SERVICE: "google" } },
+    xai: { env: "FAKE_XAI_KEY", extraEnv: { FAKE_SERVICE: "xai" } },
+    claude: { env: "FAKE_LONG_SIGN_IN", extraEnv: { FAKE_SERVICE: "claude" } },
+  },
   // As Goose's GOOSE_PROVIDER for an OpenRouter key: set beside any key that no kind above takes.
   keyExtraEnv: { FAKE_SERVICE: "plain" },
   keyHelp: "Any text will do.",
