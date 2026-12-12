@@ -90,6 +90,25 @@ describe("an agent's object", () => {
     expect((await call("bo", "GET", `/api/agents/${id}`)).status).toBe(403);
   });
 
+  it("deletes a conversation and everything said in it, new or used", async () => {
+    // Before 12 December 2026 the cloud had no route for this, and Delete said "There is nothing at this address."
+    const { id, sessionId } = await agent();
+    await send(id, sessionId, "hello");
+    await until(async () => (await said(id, sessionId)).includes("echo: hello"));
+    const fresh = (await call("ada", "POST", `/api/agents/${id}/sessions`)).body.id as string;
+    expect((await call("ada", "DELETE", `/api/agents/${id}/sessions/${fresh}`)).status).toBe(204);
+    expect((await call("ada", "DELETE", `/api/agents/${id}/sessions/${sessionId}`)).status).toBe(204);
+    expect((await call("ada", "GET", `/api/agents/${id}/sessions`)).body).toEqual([]);
+    expect((await call("ada", "GET", `/api/agents/${id}/events?session=${sessionId}`)).body).toEqual([]);
+    expect((await call("ada", "DELETE", `/api/agents/${id}/sessions/${sessionId}`)).status).toBe(404);
+    // Bo is in no workspace of Ada's, so he cannot delete her conversations.
+    expect((await call("bo", "DELETE", `/api/agents/${id}/sessions/${fresh}`)).status).toBe(403);
+    // A new conversation still opens and gets a reply.
+    const next = (await call("ada", "POST", `/api/agents/${id}/sessions`)).body.id as string;
+    await send(id, next, "again");
+    await until(async () => (await said(id, next)).includes("echo: again"));
+  });
+
   it("shows on a card given to it what it does with the card, from the conversation Catervas opened for it", async () => {
     // Card kcard_0ca36d0a96: the workspace's object answers the marks and the opened card from what this object tells it.
     const { id, groupId } = await agent();
