@@ -62,7 +62,7 @@ A new Cato agent on your computer has no model yet. Until it has one, its chat s
 
 The field also takes an OpenRouter key, which starts with `sk-or-`. It refuses a key that starts with none of these three, and says so. Press **Connect** after you paste the key. Catervas saves the key as an account and starts the agent again. With a Claude token, the first start also downloads Claude Code (about 450 MB), so it takes a few minutes.
 
-The box closes when the agent has a model, and the message box takes its place. A key in the workspace's Model center also gives the agent a model, so then the box does not show.
+The box closes when the agent has a model, and the message box takes its place. A key in the workspace's Model center also gives the agent a model, so then the box does not show. If you gave Cato a model another way, such as in its settings file, press **I set a model another way** to show the message box. Until the agent has a model, the message box on the workspace's Home does not send to it. Instead, it offers a button that opens the box.
 
 ## Signing in Cato
 

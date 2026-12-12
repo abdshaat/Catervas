@@ -35,6 +35,8 @@ export function defaultWorkspaceProgram(agents: Pick<AgentView, "harness" | "job
     .filter((agent) => !agent.jobsOnly)
     .reduce<Pick<AgentView, "harness" | "createdAt"> | null>((last, agent) => (last === null || agent.createdAt >= last.createdAt ? agent : last), null);
   if (latest && ids.has(latest.harness.id)) return latest.harness.id;
+  // Goose, the default agent program, where a list of programs does not mark it as Cato.
+  if (ids.has("goose")) return "goose";
   return usable[0]?.id ?? null;
 }
 

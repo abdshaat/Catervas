@@ -140,7 +140,10 @@ export function Chat({
   // While the workspace has no model key, one notice above the message box says so, and the chat does not repeat it.
   const keyNotice = useMissingKey(agent);
   // A Cato agent on this computer with no model shows "Connect Cato to a model" in place of the message box.
-  const needsModel = useNeedsModel(agent);
+  // The panel stays while a key is connected, through the agent's new start; "I set a model another way" closes it.
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
+  const needsModel = (useNeedsModel(agent) && !skipped.has(agent.id)) || connecting === agent.id;
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   /** Whether the reader has scrolled up from the newest message, which shows the Newest button. */
@@ -303,7 +306,14 @@ export function Chat({
           )}
           <MissingKeyNotice agent={agent} notice={keyNotice} onOpenSettings={onOpenSettings} />
           <ConnectorNotices agent={agent} onOpenSettings={onOpenSettings} />
-          {needsModel && <ConnectCato agent={agent} />}
+          {needsModel && (
+            <ConnectCato
+              key={agent.id}
+              agent={agent}
+              onBusy={(busy) => setConnecting(busy ? agent.id : null)}
+              onSkip={() => setSkipped((before) => new Set(before).add(agent.id))}
+            />
+          )}
           {!needsModel && !(agent.jobsOnly && sessionId === null) && <Composer
             agent={agent}
             sessionId={sessionId}

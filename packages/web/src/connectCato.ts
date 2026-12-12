@@ -37,6 +37,10 @@ export const CONNECT_CATO_WORDS = {
   /** Said while the agent starts again with a Claude token, which needs Claude Code once. */
   claudeWait: "Cato starts again with your Claude token. The first time, Catervas downloads Claude Code (about 450 MB), so this can take a few minutes.",
   starting: "Cato starts again with your key.",
+  /** Under the Home box, for a Cato agent with no model: the message would fail, so the person is sent to the panel. */
+  home: "Connect Cato to a model before its first message.",
+  /** The way past the panel for a person who gave Cato a model another way. */
+  skip: "I set a model another way. Show the message box.",
 };
 
 /**
