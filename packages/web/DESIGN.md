@@ -68,7 +68,7 @@ colors:
   cato-codex: "#ffffff"
   cato-hermes: "#d0c3a8"
   cato-openclaw: "#c8322a"
-  cato-goose: "#4c7bd9"
+  cato-goose: "#ffc23d"
   cato-other: "#c9c3b8"
   cato-edge: "#7a7262"
   brand-edge: "#9a6600"
@@ -313,7 +313,7 @@ A neutral family of white, light greys and Ink carries the page on light, and In
 Each state has three shades: the bare colour for small marks, a soft tint for pill backgrounds, and an ink shade for text on that tint.
 
 ### Cato's colours
-- **Program colours** (`cato-…`): Cato's body. Goose blue `#4C7BD9`, the only cool colour, Claude Code `#D97757`, Codex `#FFFFFF`, Hermes stone `#D0C3A8`, OpenClaw deep red `#C8322A`, and a quiet grey `#C9C3B8` for a program without a colour of its own. Codex and Hermes differ 1.7 to 1 in brightness, and Claude Code and OpenClaw 1.7 to 1, so they stay apart even for people who see little colour.
+- **Program colours** (`cato-…`): Cato's body. Cato (the program Goose) Catervas yellow `#FFC23D`, because Cato is Catervas's own agent, Claude Code `#D97757`, Codex `#FFFFFF`, Hermes stone `#D0C3A8`, OpenClaw deep red `#C8322A`, and a quiet grey `#C9C3B8` for a program without a colour of its own. Codex and Hermes differ 1.7 to 1 in brightness, and Claude Code and OpenClaw 1.7 to 1, so they stay apart even for people who see little colour.
 - **Cato's edge** (`cato-edge`): on light, every Cato has an Umber `#7A7262` edge around its body and tuft, at least about 1.2px wide at small sizes. It stands out 4.3 to 1 from Paper and 4.8 from White, which the bright body and tuft colours alone do not reach. On dark there is no edge.
 - **The program's name** is the label of every agent's Cato (`Seal` in `src/ui.tsx`): it shows when the pointer rests on the Cato and screen readers read it, so colour never carries the meaning alone.
 - **Agent colours** (`agent-…`): Cato's tuft until workspace colours. The brand now gives the tuft the workspace's colour (see Workspace colours below). Mint, Sky, Lilac, Moss and Plum. Moss and Plum replaced Lime and Pink on 2026-11-17 because Lime was too close to Mint and Pink to the waiting pink. Plum is lightened to `#B76BB8` on dark. `agentColours` in `src/cato.ts` gives each agent one: the agent's id says which it would like, and in each workspace the agents are taken in the order they were made, so an agent whose colour is already taken there gets the next free one.
@@ -325,7 +325,7 @@ Each kind of thing a workspace keeps has a symbol in its own colour, as on the w
 Each workspace gets one of eight deep colours, handed out in turn as workspaces are made, in this order: Teal `#007F8A`, Violet `#7951CA`, Moss `#5B7F1D`, Plum `#973787`, Indigo `#3550B3`, Ochre `#9B690B`, Slate `#52657A` and Clay `#93573B`. Two workspaces share a colour only after the eighth. Letters on them are always white, which measures between 4.7 and 7.1 to 1. Each also has a very pale tint for backgrounds. The colour shows on the workspace's tile (in the sidebar, the switcher and on Home), as a thin band at the top of the workspace's own pages, and on Cato's tuft, while Cato's body keeps showing the agent program. Yellow is never a workspace colour. The eight are darker than the bright state colours and far in hue from the program colours; Clay, the closest to Claude Code's orange, is handed out last. The full rule is in `docs/brand/BRAND_KIT.md`.
 
 ### Named Rules
-**The Colour Rule.** Places and kinds of things have colours: the places on the rail have coloured symbols, each kind of thing a workspace keeps has a symbol in its own colour, and each workspace has its own colour. Program colours are only for Cato's body. States keep their own colours, used only for states and destructive actions, and a state always comes with a word or a shape. Catervas yellow is only for Catervas itself. Tabs, headings and the open row stay neutral.
+**The Colour Rule.** Places and kinds of things have colours: the places on the rail have coloured symbols, each kind of thing a workspace keeps has a symbol in its own colour, and each workspace has its own colour. Program colours are only for Cato's body. States keep their own colours, used only for states and destructive actions, and a state always comes with a word or a shape. Catervas yellow is only for Catervas itself and for Cato, its own agent. Tabs, headings and the open row stay neutral.
 
 **The Strongest Contrast Rule.** The main action of a view is the strongest contrast on the page, never a bright colour, so that the bright colours can keep their meanings.
 

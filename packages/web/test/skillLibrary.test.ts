@@ -71,4 +71,11 @@ describe("an agent's skill library", () => {
     ]);
     expect(library.slice(-2)).toEqual(made);
   });
+
+  it("shows Catervas's own guide for Cato by its title, as a ready-made skill and never as one the person made", () => {
+    const [guide] = skillLibrary({ catalog: [], shelf: [], own: ["catervas-guide"] });
+    expect(guide).toMatchObject({ name: "catervas-guide", title: "Catervas guide", category: "Planning and working with agents", state: "on", readyMade: true, lastCopy: true });
+    expect(guide!.description).toMatch(/Cato/);
+    expect(guide!.category).not.toBe(MADE_BY_YOU);
+  });
 });

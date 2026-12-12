@@ -47,6 +47,20 @@ export interface BriefingFacts {
    * only written when it starts; the agent reads it with the read_goal tool.
    */
   notices?: boolean;
+  /** True for an agent on Cato, Catervas's own agent (the built-in Goose), which is told that its name is Cato. */
+  cato?: boolean;
+}
+
+/**
+ * What tells an agent on Cato its name. The Cato test (scenario name-cato, 12 December 2026, Goose 1.62.0 on Claude
+ * Haiku) found that a line of this kind in Goose's instructions file makes Goose answer "Cato" when it is asked what it
+ * is; without it, Goose says that it is goose. Shared with the cloud's briefing.
+ */
+export function catoNameLines(agentName: string): string[] {
+  return [
+    "Your name is Cato. When someone asks what you are, say that you are Cato, Catervas's own agent, built on",
+    `Goose. "${agentName}" is only the name of this agent in Catervas.`,
+  ];
 }
 
 export const BRIEFING_START = "<!-- catervas:briefing -->";
@@ -129,6 +143,7 @@ export function briefing(facts: BriefingFacts): string {
     "its own home folder, project folder, accounts and history, and nothing from one project reaches",
     "another. The person talks to you through Catervas, not through a terminal. Catervas writes this",
     "note each time you start, from your setup as it is at that moment.",
+    ...(facts.cato ? ["", ...catoNameLines(facts.name)] : []),
     "",
     "## How you carry yourself",
     "",

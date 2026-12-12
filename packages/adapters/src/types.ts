@@ -186,6 +186,11 @@ export interface HarnessAdapter {
    */
   answersAsClaude?: boolean;
   /**
+   * The program is Cato, Catervas's own agent (the built-in Goose). Its agents are told that their name is Cato, and
+   * each one is given the skill catervas-guide, which maps requests to Catervas's own tools.
+   */
+  cato?: boolean;
+  /**
    * What a plain conversation adds to the harness's own request to open it, as ACP's `_meta`: for Claude Code, only
    * its web tools and no setting sources, so that a page it reads cannot make it run a shell command or read a file,
    * and no instructions or allow rules of the agent's profile are loaded.
