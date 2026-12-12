@@ -79,7 +79,9 @@ export const CLOUD_CATO_KEY_WORDS = {
       ? "Cato cannot use this key here. Paste an Anthropic key (sk-ant-api…) or a Claude token (sk-ant-oat…)."
       : "Cato cannot use this key here. Paste an Anthropic key (sk-ant-api…).",
   saved: (kind: "anthropic-key" | "claude-token") =>
-    kind === "claude-token" ? "The Claude token is saved. Cato starts again with it." : "The Anthropic key is saved. Cato starts again with it.",
+    kind === "claude-token"
+      ? "The Claude token is saved. Cato uses it from its next message."
+      : "The Anthropic key is saved. Cato uses it from its next message.",
 };
 
 /** Why the cloud panel refuses a pasted key before it is sent, or null when the host can take it. */

@@ -236,8 +236,8 @@ function GooseModelAccount({ agent }: { agent: AgentView }) {
 
   /**
    * Save a pasted Anthropic key or Claude token as the workspace's model key. An agent on another account comes back
-   * to the workspace's key, which puts it to sleep; an awake one on the key starts again, because Cato starts on a
-   * different service for each kind of key.
+   * to the workspace's key, which puts it to sleep. One already on the key is put to sleep too, because Cato starts
+   * on a different service for each kind of key: its next message wakes it on the new one. The cloud has no restart.
    */
   async function saveKey() {
     if (!groupId) return;
@@ -249,7 +249,7 @@ function GooseModelAccount({ agent }: { agent: AgentView }) {
     const saved = await store.saveModelKey(groupId, pasted.trim());
     if (saved) {
       if (account.uses !== "workspace-key") await store.chooseModelAccount(agent.id, "workspace-key");
-      else if (agent.state === "running") await store.lifecycle(agent.id, "restart");
+      else await store.lifecycle(agent.id, "stop");
       setPasted("");
       setKeySaved(CLOUD_CATO_KEY_WORDS.saved(kind));
     }

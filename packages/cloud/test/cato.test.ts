@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
 import { CATO_GUIDE_SKILL } from "../src/agent-object.js";
 import { STAND_INS } from "../src/proxy.js";
-import { MODEL_KEY_WORDS, type WorkspaceObject } from "../src/workspace-object.js";
+import { MODEL_KEY_WORDS, modelKeyFrom, type WorkspaceObject } from "../src/workspace-object.js";
 import { StandInBox } from "./stand-in-box.js";
 
 // Cato in Catervas Cloud (Cato build 4, card kcard_062775fc1f): an agent on Goose is Cato, with the same name, the
@@ -97,6 +97,19 @@ describe("Cato in the cloud", () => {
 
   it("refuses a Claude token in words that say so where the deployment takes no pasted tokens, and says it offers none", async () => {
     const { groupId } = await catoAgent();
+    // The route: the Worker checks the key with the deployment's setting before anything is kept.
+    const vars = env as unknown as Record<string, unknown>;
+    const before = vars.CLAUDE_SUBSCRIPTION_TOKENS;
+    vars.CLAUDE_SUBSCRIPTION_TOKENS = undefined;
+    try {
+      const refused = await call("PUT", `/api/groups/${groupId}/model-key`, { key: TOKEN });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toBe(MODEL_KEY_WORDS.tokensOff);
+    } finally {
+      vars.CLAUDE_SUBSCRIPTION_TOKENS = before;
+    }
+    expect(() => modelKeyFrom(TOKEN, false)).toThrow(MODEL_KEY_WORDS.tokensOff);
+    // The workspace's own object refuses it too, and tells the panel that it offers no token.
     await runInDurableObject(env.WORKSPACES.get(env.WORKSPACES.idFromName(groupId)), async (instance: WorkspaceObject) => {
       const self = instance as unknown as { env: Record<string, unknown> };
       self.env = { ...self.env, CLAUDE_SUBSCRIPTION_TOKENS: undefined };
