@@ -15,12 +15,14 @@ describe("Cato, the built-in program goose", () => {
     expect(cato.description).toContain("built on Goose");
   });
 
-  it("sends an Anthropic key to Goose's anthropic service", () => {
-    expect(route("goose", "sk-ant-api03-made-up")).toEqual({
-      env: "ANTHROPIC_API_KEY",
-      extra: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" },
-      helpers: [],
-    });
+  it("sends every Anthropic API key to Goose's anthropic service, never to OpenRouter", () => {
+    for (const key of ["sk-ant-api03-made-up", "sk-ant-usr-1-made-up", "sk-ant-admin01-made-up"]) {
+      expect(route("goose", key)).toEqual({
+        env: "ANTHROPIC_API_KEY",
+        extra: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" },
+        helpers: [],
+      });
+    }
   });
 
   it("sends a Claude token to claude-acp, with Claude Code and its helper at checked versions", () => {

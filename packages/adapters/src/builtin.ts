@@ -73,17 +73,19 @@ const MANIFESTS: HarnessManifestInput[] = [
     // An Anthropic key and a Claude token go to Goose's own services for them (Cato build, 12 December 2026). The
     // token goes through `claude-acp`, which runs Claude Code under Goose, so Catervas installs Claude Code and its
     // helper for that agent at its start. Claude Code keeps its own files in the agent's folder.
+    // The first kind whose prefix fits wins. Any other key that starts with "sk-ant-", such as "sk-ant-api…" or the
+    // "sk-ant-usr…" key that a person pasted on 12 December 2026, is an Anthropic key: it never goes to OpenRouter.
     keyEnvFor: [
-      {
-        prefix: "sk-ant-api",
-        env: "ANTHROPIC_API_KEY",
-        extraEnv: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" },
-      },
       {
         prefix: "sk-ant-oat",
         env: "CLAUDE_CODE_OAUTH_TOKEN",
         extraEnv: { GOOSE_PROVIDER: "claude-acp", GOOSE_MODEL: "default", CLAUDE_CONFIG_DIR: "{{profile}}/.claude" },
         helpers: [CLAUDE_CODE_FOR_CATO, CLAUDE_ACP_FOR_CATO],
+      },
+      {
+        prefix: "sk-ant-",
+        env: "ANTHROPIC_API_KEY",
+        extraEnv: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" },
       },
     ],
     // Goose 1.62.0 refuses to open a conversation without GOOSE_MODEL when the service comes from GOOSE_PROVIDER, and
