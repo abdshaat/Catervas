@@ -28,6 +28,8 @@
 //   use-connector         call the first connector this conversation was given
 //   exists <path>         say whether a file or folder can be seen at that path
 //   listen                start a small web server on PORT and reply with the port
+//   What are you?         answer with the name that a line "Your name is <name>." in its instructions file or its
+//                         system prompt gives, as Goose does with Cato's name line, or else "I am the stand-in harness."
 //   listen-with-helper    the same, plus a helper port outside the agent's block, as
 //                         dev tools open for a debugger; replies "<PORT> <helper port>"
 //   spend <dollars>       report what the conversation has cost so far, a running total, as Claude Code's bridge does
@@ -667,6 +669,17 @@ async function runPrompt(sessionId, text) {
   } else if (!CATERVAS_OPENINGS.test(text)) authors.delete(sessionId);
   if (text.trim() === "who") {
     say(sessionId, authors.has(sessionId) ? `from ${authors.get(sessionId)}` : "from nobody named");
+    return "end_turn";
+  }
+  if (/^what are you\??$/i.test(text.trim())) {
+    // As a model reads its instructions: the name line wins wherever it is, in the file or in the system prompt.
+    const instructions = path.join(fakeHome, "INSTRUCTIONS.md");
+    const given = [
+      fs.existsSync(instructions) ? fs.readFileSync(instructions, "utf8") : "",
+      ...(systemPrompts.get(sessionId)?.content ?? []).map((block) => block.text ?? ""),
+    ].join("\n");
+    const name = /\bYour name is ([A-Z][\w-]*)\./.exec(given)?.[1];
+    say(sessionId, name ? `I am ${name}.` : "I am the stand-in harness.");
     return "end_turn";
   }
   if (text.trim() === "people") {

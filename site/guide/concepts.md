@@ -28,7 +28,7 @@ An agent program needs an AI account or key of your own, from the company that m
 
 ### Cato
 
-**Cato** is the small square with two eyes that shows each agent. The colour of its body tells the agent program: blue for Goose, orange for Claude Code, white for Codex, pale stone for Hermes and red for OpenClaw. The small tuft on its head has the colour of the agent's workspace. The agent's name always shows beside its Cato.
+**Cato** is the small square with two eyes that shows each agent. The colour of its body tells the agent program: yellow for Cato, orange for Claude Code, white for Codex, pale stone for Hermes and red for OpenClaw. The small tuft on its head has the colour of the agent's workspace. The agent's name always shows beside its Cato.
 
 ## Talking to an agent
 

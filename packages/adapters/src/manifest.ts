@@ -155,6 +155,8 @@ export const HarnessManifest = z.object({
     .optional(),
   /** Whether its answers are Claude's, for Visibility's route to Claude. See HarnessAdapter.answersAsClaude. */
   answersAsClaude: z.boolean().optional(),
+  /** Whether the program is Cato, Catervas's own agent. See HarnessAdapter.cato. */
+  cato: z.boolean().optional(),
   /** What a plain conversation adds to the harness's request to open it. See HarnessAdapter.plainMeta. */
   plainMeta: z.record(z.string(), z.unknown()).optional(),
   /** The effort levels a job's run can be given. See HarnessAdapter.effort. */
@@ -283,6 +285,7 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     ...(manifest.hideOptions && { hideOptions: manifest.hideOptions }),
     askMode: manifest.askMode,
     ...(manifest.answersAsClaude && { answersAsClaude: true }),
+    ...(manifest.cato && { cato: true }),
     ...(manifest.plainMeta && { plainMeta: manifest.plainMeta }),
     effort: manifest.effort,
     briefing: manifest.briefing,

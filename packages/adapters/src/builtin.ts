@@ -37,6 +37,8 @@ const MANIFESTS: HarnessManifestInput[] = [
     // that every Goose agent of before becomes a Cato agent with no move of data.
     displayName: "Cato",
     description: "Catervas's own agent, built on Goose.",
+    // Its agents call themselves Cato and get the skill catervas-guide.
+    cato: true,
     binaries: ["goose-acp"],
     install: {
       docs: "https://goose-docs.ai/docs/getting-started/installation",

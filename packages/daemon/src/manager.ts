@@ -160,6 +160,12 @@ export type { AgentView, BoardView, ConnectorView, GroupBoard, GroupView, Harnes
 export const FILE_SKILLS = ["pdf", "docx", "xlsx", "pptx"] as const;
 /** The mark, beside an agent's own skills, that says it has been given them. */
 const FILE_SKILLS_GIVEN = ".catervas-file-skills";
+/** The skill every agent on Cato is given: which of Catervas's own tools fits which request. */
+export const CATO_GUIDE_SKILL = "catervas-guide";
+/** Where Catervas keeps it, in its own files. */
+const CATO_GUIDE_DIR = fileURLToPath(new URL(`../assets/skills/${CATO_GUIDE_SKILL}`, import.meta.url));
+/** The mark, beside an agent's own skills, that says it has been given the guide. */
+const CATO_GUIDE_GIVEN = ".catervas-guide";
 
 /** How long a restart to connect something waits for the agent's open turns to stop. */
 const TURN_END_WAIT_MS = 5_000;
@@ -1093,6 +1099,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (input.importContext && adapter.context) this.importContext(spec, adapter);
       if (options.defaultInstructions !== false) this.addDefaultInstructions(spec.id);
       this.giveFileSkills(spec.id);
+      this.giveCatoGuide(spec.id);
       this.setState(spec.id, "stopped");
     } catch (error) {
       this.setState(spec.id, "error", (error as Error).message);
@@ -1126,6 +1133,36 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (given.length > 0) holder.save({ skills: [...holder.skills, ...given] });
     } catch (error) {
       console.error(`Could not give ${record.spec.name} the skills for attached files: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * Give an agent on Cato (a program whose adapter says `cato`) the skill catervas-guide, which tells it which of
+   * Catervas's own tools fits which request. It is given when the agent is made, when Catervas starts and when the
+   * agent starts, so that an agent made before the guide existed, or moved to Cato later, gets it too. A mark beside
+   * the agent's skills says it was given, so that a person who removes it does not get it back. While the agent has
+   * it, each start writes Catervas's current text, so that the guide follows Catervas's tools. An agent on any other
+   * program never gets it. A failure is only logged: an agent works without the guide.
+   */
+  private giveCatoGuide(agentId: string): void {
+    const record = this.store.getAgent(agentId);
+    if (!record || !getAdapter(record.spec.harness.id)?.cato) return;
+    const holder = this.agentHolder(record.spec);
+    const target = path.join(holder.skillsDir, CATO_GUIDE_SKILL);
+    const mark = path.join(holder.skillsDir, CATO_GUIDE_GIVEN);
+    try {
+      if (holder.skills.includes(CATO_GUIDE_SKILL)) {
+        fs.rmSync(target, { recursive: true, force: true });
+        fs.cpSync(CATO_GUIDE_DIR, target, { recursive: true });
+        return;
+      }
+      if (fs.existsSync(mark)) return;
+      fs.mkdirSync(holder.skillsDir, { recursive: true });
+      fs.cpSync(CATO_GUIDE_DIR, target, { recursive: true });
+      fs.writeFileSync(mark, "");
+      holder.save({ skills: [...holder.skills, CATO_GUIDE_SKILL] });
+    } catch (error) {
+      console.error(`Could not give ${record.spec.name} the skill ${CATO_GUIDE_SKILL}: ${(error as Error).message}`);
     }
   }
 
@@ -1205,6 +1242,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }),
       prTemplate: spec.prTemplate ?? DEFAULT_PR_TEMPLATE,
       ...(uses.group && { notices: true }),
+      ...(getAdapter(spec.harness.id)?.cato && { cato: true }),
     });
   }
 
@@ -1262,6 +1300,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true });
     fs.mkdirSync(to, { recursive: true });
     fs.writeFileSync(path.join(to, FILE_SKILLS_GIVEN), "");
+    fs.writeFileSync(path.join(to, CATO_GUIDE_GIVEN), "");
     this.applyHarnessFiles(
       copy.id,
       this.ownHarnessFiles(id),
@@ -3835,6 +3874,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         spec = { ...spec, ports: await this.allocatePorts() };
         this.store.updateSpec(spec);
       }
+      // An agent on Cato gets the guide, or Catervas's current text of it, before its skills are put in place.
+      this.giveCatoGuide(id);
+      spec = this.record(id).spec;
 
       const { adapter, detected } = await this.usable(spec.harness.id, spec.runtime.type);
       this.setState(id, "starting");
@@ -4152,6 +4194,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.uploads.start();
     // Agents made before Catervas gave every agent the skills for attached files get them now, once.
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
+    // Agents on Cato made before the guide existed get it now, once.
+    for (const record of this.store.listAgents()) this.giveCatoGuide(record.spec.id);
     for (const record of this.store.listAgents()) {
       const { spec } = record;
       const runtime = this.runtimes[spec.runtime.type];
