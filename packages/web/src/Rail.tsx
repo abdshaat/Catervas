@@ -396,7 +396,6 @@ const PLACE_HEADINGS: Record<Place, string> = {
   pages: "Pages",
   files: "Sheets and slides",
   board: "Board",
-  email: "Email",
   jobs: "Schedule",
   whiteboards: "Whiteboards",
   "design-system": "Design System",

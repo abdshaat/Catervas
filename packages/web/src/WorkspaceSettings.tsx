@@ -6,11 +6,12 @@ import { WorkspaceMark } from "./Rail";
 import { AgentProgramOptions, Section } from "./Settings";
 import { store, useCatervas } from "./store";
 import { ModelCenterSection } from "./ModelCenter";
+import { EmailSettingsSection } from "./EmailSettings";
 import { Button, FIELD } from "./ui";
 import { LOGO_ACCEPT, logoFromFile } from "./workspaceLogo";
 
 /**
- * A workspace's Settings tab: its Model center, its agents' programs, name, colour and logo. Each setting is a section of its own, so that more can be added
+ * A workspace's Settings tab: its Model center, its agents' programs, its email, name, colour and logo. Each setting is a section of its own, so that more can be added
  * below, such as the settings of a team in the cloud.
  */
 export function WorkspaceSettings({ group }: { group: GroupView }) {
@@ -24,6 +25,7 @@ export function WorkspaceSettings({ group }: { group: GroupView }) {
       {programs.map((agent) => (
         <AgentProgramOptions key={agent.id} agent={agent} />
       ))}
+      {offers.email && <EmailSettingsSection group={group} />}
       <WorkspaceNameSection group={group} />
       <WorkspaceColourSection group={group} />
       <WorkspaceLogoSection group={group} />

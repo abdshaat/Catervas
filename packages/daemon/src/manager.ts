@@ -339,7 +339,7 @@ export interface ManagerOptions {
   cloudflareOffered?: () => Promise<boolean>;
   /** Stand-ins for Cloudflare and the Catervas mail Worker, in the tests. */
   domainMail?: Pick<DomainMailOptions, "cloudflare" | "fetch" | "socket" | "mailUrl">;
-  /** Catervas's own app with Microsoft, which a workspace's Email place signs in to Outlook with. */
+  /** Catervas's own app with Microsoft, which a workspace's Email settings sign in to Outlook with. */
   microsoft?: MicrosoftApp;
   /** Google's Search Console service, which the Search Console connector reaches; a stand-in in the tests. */
   searchConsoleUrl?: string;
@@ -693,7 +693,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly domainMail: DomainMail;
 
   /**
-   * The Outlook mailbox an Owner connected on a workspace's Email place, which its agents use as an Owner allows. The
+   * The Outlook mailbox an Owner connected in a workspace's Email settings, which its agents use as an Owner allows. The
    * workspace owns it: no person connects a private mailbox of their own (owner, 5 December 2026).
    */
   readonly mail: WorkspaceMail;
@@ -3044,7 +3044,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The browser came back from the service: finish the sign-in, for the agent or group that began it. */
   async completeSignIn(state: string, code: string, iss?: string): Promise<AgentView | GroupView> {
     const { agentId: holderId, connector } = await this.signIn.complete(state, code, iss);
-    // The same for a workspace's mailbox, signed in to on its Email place: it is no connector of any agent.
+    // The same for a workspace's mailbox, signed in to in its Email settings: it is no connector of any agent.
     if (isGroupId(holderId) && WorkspaceMail.isMailConnector(connector)) {
       this.mail.completed(holderId);
       return this.workspaces.groupChanged(holderId);

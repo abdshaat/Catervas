@@ -3,7 +3,7 @@ import type { CalendarRequest } from "./google-calendar.js";
 
 /**
  * Outlook mail, reached through Microsoft Graph, Microsoft's official way for programs to reach Outlook. These are
- * the plain requests the workspace's Email place makes with the workspace's own Microsoft sign-in (email-sources.ts):
+ * the plain requests the workspace's mailbox makes with the workspace's own Microsoft sign-in (email-sources.ts):
  * the folders, the emails of a folder, one email, drafts, sending a draft, archiving and flagging.
  *
  * Microsoft's reference: https://learn.microsoft.com/graph/api/resources/mail-api-overview
@@ -14,7 +14,7 @@ export const OUTLOOK_MAIL_SCOPE = "https://graph.microsoft.com/Mail.ReadWrite";
 /** Sending an email as the signed-in person. */
 export const OUTLOOK_SEND_SCOPE = "https://graph.microsoft.com/Mail.Send";
 
-/** The folders every Outlook mailbox has, by the names Graph knows them by, in the order the Email place lists them. */
+/** The folders every Outlook mailbox has, by the names Graph knows them by, in the order the Email section of Settings lists them. */
 export const MAIL_WELL_KNOWN = ["inbox", "drafts", "sentitems", "archive", "deleteditems", "junkemail"] as const;
 export type WellKnownFolder = (typeof MAIL_WELL_KNOWN)[number];
 

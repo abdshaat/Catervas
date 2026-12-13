@@ -131,7 +131,7 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     // What an agent does with each card, as a mark on the board: the workspace's object answers it from what each agent's
     // object tells it (card kcard_0ca36d0a96). Without agents' objects, no card has an agent's work.
     cardWorkMarks: Boolean(env.AGENTS),
-    // The Email place with the workspace's own domains, in the person's own Cloudflare account, whose receiving program
+    // Email with the workspace's own domains, set up in the Email section of Settings, in the person's own Cloudflare account, whose receiving program
     // sends each new email's notice to the Worker (owner, 6 December 2026). No Outlook mailbox is offered here.
     email: true,
     // The export in the cloud is to be made in parts, through Catervas's own file storage; it is not built yet.

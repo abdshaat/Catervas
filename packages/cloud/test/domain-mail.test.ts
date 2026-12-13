@@ -1,9 +1,27 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
+import type { ProxyProps } from "../src/proxy.js";
 import { services } from "./worker.js";
 
 const worker = (exports as unknown as { default: Fetcher }).default;
+const proxyFor = (props: ProxyProps) => (exports as unknown as { TestAgentProxy: (options: { props: ProxyProps }) => Fetcher }).TestAgentProxy({ props });
+
+/**
+ * Since 13 December 2026 a person reads no mail in Catervas (the Email tab left), so the tests read what the workspace
+ * kept as its agents do: a new agent of the workspace calls the domain mail tools through the proxy.
+ */
+async function agentTool(groupId: string, name: string, args: Record<string, unknown> = {}): Promise<any> {
+  const created = await call("ada", "POST", "/api/agents", { name: `Reader ${name}`, harness: { id: "goose" }, groupId, approvals: "auto-all" });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const answer = await proxyFor({ agentId: created.body.id as string, groupId, to: "tools" }).fetch("http://catervas.internal/workspace", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const text = ((await answer.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+  return JSON.parse(text);
+}
 
 async function call(who: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: any; text: string }> {
   const response = await worker.fetch(`https://catervas.test${path}`, {
@@ -37,7 +55,7 @@ function confirm(address: string): void {
 
 const email = (subject: string) => ["From: Dana <dana@example.com>", "To: support@agents.acme.com", `Subject: ${subject}`, "Content-Type: text/plain", "", `About ${subject}.`, ""].join("\r\n");
 
-// The owner found on 6 December 2026 that the Email place was offered only on a person's own computer, and chose how
+// The owner found on 6 December 2026 that email was offered only on a person's own computer, and chose how
 // the cloud hears of new mail: the mailbox sends a notice at once. Since 8 December 2026 the mailbox is at the Catervas
 // mail Worker, and the person's alias rules forward to the workspace's Catervas address.
 describe("email with a workspace's own domains in the cloud", () => {
@@ -91,13 +109,14 @@ describe("email with a workspace's own domains in the cloud", () => {
       expect((await call(null, "POST", path, { type: "new", id: "m-1" })).status).toBe(204);
       // Collected and deleted from the mailbox at once.
       expect(services.mail.waiting.has("m-1")).toBe(false);
+      const list = await agentTool(groupId, "list_domain_emails", { alias: "support@agents.acme.com" });
+      expect(list.emails).toEqual([expect.objectContaining({ subject: "The invoice", alias: "support@agents.acme.com" })]);
+      const read = await agentTool(groupId, "read_domain_email", { email: list.emails[0].id });
+      expect(read.text).toContain("About The invoice.");
+      // Nobody reads the mail through the dashboard any more: the routes for it are gone (13 December 2026).
       const aliasId = (await call("ada", "GET", `/api/groups/${groupId}/email/domains`)).body.domains[0].aliases[0].id as string;
-      const list = await call("ada", "GET", `/api/groups/${groupId}/email/aliases/${aliasId}/messages`);
-      expect(list.body.emails).toEqual([expect.objectContaining({ subject: "The invoice", unread: true, address: "support@agents.acme.com" })]);
-      const read = await call("ada", "GET", `/api/groups/${groupId}/email/domain-messages/${list.body.emails[0].id}`);
-      expect(read.body.text).toContain("About The invoice.");
-      // A Member does not open the workspace's mail.
-      expect((await call("bo", "GET", `/api/groups/${groupId}/email/aliases/${aliasId}/messages`)).status).toBe(403);
+      expect((await call("ada", "GET", `/api/groups/${groupId}/email/aliases/${aliasId}/messages`)).status).toBe(404);
+      expect((await call("ada", "GET", `/api/groups/${groupId}/email/domain-messages/${list.emails[0].id}`)).status).toBe(404);
     } finally {
       services.relayApps = { google: false, cloudflare: false };
     }
@@ -118,12 +137,12 @@ describe("email with a workspace's own domains in the cloud", () => {
       services.mail.waiting.set("m-big", { tag, to: "files@big.acme.com", from: "dana@example.com", at: Date.now(), raw: email("A long one").replace("About A long one.", words) });
       expect((await call(null, "POST", new URL(box.push!).pathname, {})).status).toBe(204);
       expect(services.mail.waiting.has("m-big")).toBe(false);
-      const list = await call("ada", "GET", `/api/groups/${groupId}/email/aliases/all/messages`);
-      expect(list.body.emails).toHaveLength(1);
-      const read = await call("ada", "GET", `/api/groups/${groupId}/email/domain-messages/${list.body.emails[0].id}`);
+      const list = await agentTool(groupId, "list_domain_emails");
+      expect(list.emails).toHaveLength(1);
+      const read = await agentTool(groupId, "read_domain_email", { email: list.emails[0].id });
       // The email of 3.5 MB is kept without its raw form, which a row of 2 MB cannot hold, and with the start of its text.
-      expect(read.body.subject).toBe("A long one");
-      expect(read.body.text.length).toBeLessThan(450_000);
+      expect(read.subject).toBe("A long one");
+      expect(read.text.length).toBeLessThan(450_000);
     } finally {
       services.relayApps = { google: false, cloudflare: false };
     }

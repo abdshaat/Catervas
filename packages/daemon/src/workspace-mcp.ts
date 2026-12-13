@@ -23,7 +23,7 @@ export const WORKSPACE_CONNECTOR = "catervas-workspace";
 /** Which of the workspace's places a host offers, and so which of them the instructions name. */
 export interface WorkspaceOffers {
   goal: boolean;
-  /** The workspace's mailbox, an Outlook account an Owner connected on the Email place, read with the email tools. */
+  /** The workspace's mailbox, an Outlook account an Owner connected in the Email section of Settings, read with the email tools. */
   mail?: boolean;
   /** Email sent to the workspace's own domains, read with the domain email tools. */
   domainMail?: boolean;

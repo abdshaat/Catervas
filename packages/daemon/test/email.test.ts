@@ -1,14 +1,15 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { WORKSPACE_CONNECTOR, type AgentView, type GroupView, type KanbanBoard, type KanbanCardDetail, type MailboxView, type MailListView, type MailMessageView, type StoredEvent } from "../src/index.js";
+import { WORKSPACE_CONNECTOR, type AgentView, type GroupView, type KanbanBoard, type KanbanCardDetail, type MailboxView, type StoredEvent } from "../src/index.js";
 import { StandInPeople } from "../src/sockets.js";
 import { FakeMicrosoft } from "./fakes.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 /*
- * The Email place (owner, 26 November 2026; Outlook only): an Owner signs the workspace in to Outlook, reads and
- * writes email there, and the workspace's agents read it, write drafts and ask to send, within what the Mailbox
- * panel allows. An agent's request to send waits for the person's yes on Waiting on you.
+ * The workspace's Outlook mailbox (owner, 26 November 2026): an Owner signs the workspace in to Outlook, and the
+ * workspace's agents read it, write drafts and ask to send, within what the Owner allows. An agent's request to send
+ * waits for the person's yes on Waiting on you. Since 13 December 2026 the Email tab is gone: the sign-in and what
+ * agents may do are set in the Email section of Settings, and a person reads and writes no mail in Catervas.
  */
 
 let home: string;
@@ -24,9 +25,6 @@ const bootOptions = () => ({
 });
 
 const mailbox = (groupId: string) => client.call<MailboxView>("GET", `/api/groups/${groupId}/email`);
-const list = (groupId: string, box: string, query: Record<string, string> = {}) =>
-  client.call<MailListView>("GET", `/api/groups/${groupId}/email/messages?${new URLSearchParams({ box, ...query })}`);
-const open = (groupId: string, id: string) => client.call<MailMessageView>("POST", `/api/groups/${groupId}/email/message`, { id });
 const board = (groupId: string) => client.call<KanbanBoard>("GET", `/api/groups/${groupId}/kanban`);
 const asks = async (groupId: string) => (await board(groupId)).cards.filter((card) => card.ask?.kind === "yes-no" && !card.ask.answer);
 const answer = (groupId: string, cardId: string, choice: "Yes" | "No") =>
@@ -117,11 +115,20 @@ describe("the workspace's mailbox", () => {
     expect(view.folders.find((each) => each.wellKnown === "inbox")).toMatchObject({ unread: 2, total: 3 });
   });
 
-  it("lists a folder newest first, keeps only unread ones, and searches", async () => {
-    const inbox = (await mailbox(group.id)).folders.find((each) => each.wellKnown === "inbox")!;
-    expect((await list(group.id, inbox.id)).emails.map((each) => each.id)).toEqual(["m-maria", "m-invoice", "m-old"]);
-    expect((await list(group.id, inbox.id, { unread: "1" })).emails.map((each) => each.id)).toEqual(["m-maria", "m-invoice"]);
-    expect((await list(group.id, inbox.id, { search: "invoice" })).emails.map((each) => each.id)).toEqual(["m-invoice"]);
+  it("offers no route for a person to read, write, archive or mark mail any more", async () => {
+    // The Email tab left on 13 December 2026, with the routes only it used.
+    const gone: [string, string, unknown?][] = [
+      ["GET", `/api/groups/${group.id}/email/messages?box=inbox`],
+      ["POST", `/api/groups/${group.id}/email/message`, { id: "m-maria" }],
+      ["POST", `/api/groups/${group.id}/email/compose`, { to: ["x@example.com"], body: "x", send: true }],
+      ["PATCH", `/api/groups/${group.id}/email/drafts`, { id: "m-maria" }],
+      ["POST", `/api/groups/${group.id}/email/drafts/send`, { id: "m-maria" }],
+      ["POST", `/api/groups/${group.id}/email/drafts/delete`, { id: "m-maria" }],
+      ["POST", `/api/groups/${group.id}/email/archive`, { id: "m-maria" }],
+      ["POST", `/api/groups/${group.id}/email/mark`, { id: "m-maria", read: true }],
+    ];
+    for (const [method, path, body] of gone) await expect(client.call(method, path, body)).rejects.toMatchObject({ status: 404 });
+    expect(microsoft.sent).toEqual([]);
   });
 
   it("keeps the folders' counts a short while, and reads them from Microsoft again when the person checks for new email", async () => {
@@ -139,27 +146,15 @@ describe("the workspace's mailbox", () => {
     }
   });
 
-  it("opens an email for the person with its own page and attachments, and marks it read", async () => {
-    const message = await open(group.id, "m-invoice");
-    expect(message).toMatchObject({ subject: "Invoice 2041", html: "<p>Amount due is <b>$1,240</b>.</p>", text: "Amount due is $1,240.", readBy: null, agentDraft: null });
-    expect(message.attachmentList).toEqual([expect.objectContaining({ name: "invoice-2041.pdf", size: 120_000 })]);
-    expect(microsoft.mailMessage("olga", "m-invoice")?.isRead).toBe(true);
-  });
-
   it("lets agents read only the main folders, as plain text, and notes who read what", async () => {
     const folders = await tool(ada, "list_email_folders");
     expect(folders.folders.map((each: { name: string }) => each.name)).toEqual(["Inbox", "Drafts", "Sent Items", "Archive"]);
     const listed = await tool(ada, "list_emails", { unread: true });
-    expect(listed.emails.map((each: { id: string }) => each.id)).toEqual(["m-maria"]);
+    expect(listed.emails.map((each: { id: string }) => each.id)).toEqual(["m-maria", "m-invoice"]);
     const read = await tool(ada, "read_email", { email: "m-invoice" });
     expect(read).toMatchObject({ subject: "Invoice 2041", text: "Amount due is $1,240.", attachments: [{ name: "invoice-2041.pdf", size: 120_000 }] });
     expect((await tool(ada, "read_email", { email: "m-private" })).error).toMatch(/folder an Owner has not let agents read/);
     expect((await tool(ada, "list_emails", { folder: "Invoices" })).error).toMatch(/no folder named "Invoices"/);
-    // The person sees it beside the email.
-    const inbox = (await mailbox(group.id)).folders.find((each) => each.wellKnown === "inbox")!;
-    expect((await list(group.id, inbox.id)).emails.find((each) => each.id === "m-invoice")?.tag).toMatchObject({ kind: "read", agentName: "Ada" });
-    expect((await open(group.id, "m-invoice")).readBy).toMatchObject({ agentName: "Ada" });
-    expect((await list(group.id, inbox.id, { agents: "1" })).emails.map((each) => each.id)).toEqual(["m-invoice"]);
   });
 
   it("lets agents read every folder once an Owner allows it", async () => {
@@ -174,10 +169,7 @@ describe("the workspace's mailbox", () => {
     const draft = microsoft.mailMessage("olga", reply.draft)!;
     expect(draft).toMatchObject({ isDraft: true, subject: "RE: Can we move Thursday's call?", to: [expect.objectContaining({ email: "maria@example.com" })] });
     expect(microsoft.sent).toEqual([]);
-    const message = await open(group.id, "m-maria");
-    expect(message.agentDraft).toMatchObject({ id: reply.draft, agentName: "Ada", waiting: null });
-    expect(message.agentDraft?.text).toContain("Friday at 11 is perfect.");
-    expect((await list(group.id, "agent-drafts")).emails.map((each) => each.id)).toEqual([reply.draft]);
+    expect(`${draft.text} ${draft.html ?? ""}`).toContain("Friday at 11 is perfect.");
     expect((await mailbox(group.id)).counts).toMatchObject({ agentDrafts: 1, waiting: 0 });
   });
 
@@ -187,12 +179,9 @@ describe("the workspace's mailbox", () => {
     expect(asked).toMatchObject({ sent: false, waiting: true });
     expect(asked.question).toBe('Ada wants to send "Hello Kim" to kim@example.com. Allow?');
     expect(microsoft.sent).toEqual([]);
-    // Asking again is refused, and so is the person's own Send while the question waits.
+    // Asking again is refused while the question waits.
     expect((await tool(ada, "send_email", { draft: written.draft })).error).toMatch(/already waits/);
-    await expect(client.call("POST", `/api/groups/${group.id}/email/drafts/send`, { id: written.draft })).rejects.toThrow(/waits for your answer/);
-    expect((await list(group.id, "waiting")).emails.map((each) => each.id)).toEqual([written.draft]);
-    // It is listed under Waiting to send, not under Drafts by agents too.
-    expect((await list(group.id, "agent-drafts")).emails.map((each) => each.id)).not.toContain(written.draft);
+    expect((await mailbox(group.id)).counts.waiting).toBe(1);
     const card = (await asks(group.id)).find((each) => each.id === asked.card)!;
     expect(card.description ?? card.ask?.details ?? "").toContain("Shall we meet?");
     const answered = await answer(group.id, asked.card, "Yes");
@@ -251,24 +240,11 @@ describe("the workspace's mailbox", () => {
     expect(microsoft.mailMessage("olga", written.draft)?.folder).toBe("folder-deleteditems");
   });
 
-  it("lets the person write, reply, archive and flag at once", async () => {
-    await client.call("POST", `/api/groups/${group.id}/email/compose`, { to: ["dana@example.com"], subject: "From me", body: "Hello Dana.", send: true });
-    expect(microsoft.sent.map((each) => each.subject)).toContain("From me");
-    await client.call("POST", `/api/groups/${group.id}/email/compose`, { body: "Thanks!", replyTo: "m-old", send: true });
-    expect(microsoft.sent.map((each) => each.subject)).toContain("RE: Welcome");
-    await client.call("POST", `/api/groups/${group.id}/email/mark`, { id: "m-old", flagged: true });
-    expect((await list(group.id, "flagged")).emails.map((each) => each.id)).toEqual(["m-old"]);
-    await client.call("POST", `/api/groups/${group.id}/email/archive`, { id: "m-old" });
-    expect(microsoft.mailMessage("olga", "m-old-moved")?.folder).toBe("folder-archive");
-  });
-
   // The workspace owns the mailbox, and a person cannot connect a private one (owner, 5 December 2026).
   it("belongs to the workspace: a Member sees only whether one is connected, and cannot connect, change or disconnect it", async () => {
     await client.call("POST", `/api/groups/${group.id}/invitations`, { email: "mia@example.com", role: "member" });
     const mia = client.as("mia");
     expect((await mia.call<MailboxView>("GET", `/api/groups/${group.id}/email`)).signedIn).toBe(true);
-    await expect(mia.call("GET", `/api/groups/${group.id}/email/messages?box=inbox`)).rejects.toThrow(/Only an Owner/);
-    await expect(mia.call("POST", `/api/groups/${group.id}/email/compose`, { to: ["x@example.com"], body: "x", send: true })).rejects.toThrow(/Only an Owner/);
     await expect(mia.call("POST", `/api/groups/${group.id}/email/sign-in`)).rejects.toThrow(/Only an Owner/);
     await expect(mia.call("DELETE", `/api/groups/${group.id}/email/sign-in`)).rejects.toThrow(/Only an Owner/);
     await expect(mia.call("PUT", `/api/groups/${group.id}/email/settings`, { level: "send" })).rejects.toThrow(/Only an Owner/);
@@ -286,24 +262,24 @@ describe("the workspace's mailbox", () => {
     // Signed out by the test before, the Owner signs in once more.
     await signIn(group.id, "olga");
     const asked = microsoft.lastAsked;
-    const inboxOf = async () => (await mailbox(group.id)).folders.find((each) => each.wellKnown === "inbox")!;
-    // Opening the place again and again reads the mailbox with the sign-in it has.
+    const agentReads = async () => ((await tool(ada, "list_emails")).emails as unknown[]).length;
+    // Opening Settings again and again, and the agent's reads, use the sign-in it has.
     for (let visit = 0; visit < 5; visit++) {
       const view = await mailbox(group.id);
       expect(view).toMatchObject({ signedIn: true, ended: false, note: null });
-      expect((await list(group.id, (await inboxOf()).id)).emails.length).toBeGreaterThan(0);
+      expect(await agentReads()).toBeGreaterThan(0);
     }
     // Microsoft's short-lived key runs out, as it does after about an hour: Catervas renews it by itself.
     const renewals = microsoft.renewals;
     microsoft.expireAccess();
     expect((await client.call<MailboxView>("GET", `/api/groups/${group.id}/email?fresh=1`))).toMatchObject({ signedIn: true, ended: false, note: null });
-    expect((await list(group.id, (await inboxOf()).id)).emails.length).toBeGreaterThan(0);
+    expect(await agentReads()).toBeGreaterThan(0);
     expect(microsoft.renewals).toBe(renewals + 1);
     // Catervas restarts, as when the computer starts again: the sign-in is still there.
     await client.daemon.close();
     client = await boot(home, undefined, bootOptions());
     expect(await mailbox(group.id)).toMatchObject({ signedIn: true, ended: false, note: null, account: { email: "olga@contoso.com" } });
-    expect((await list(group.id, (await inboxOf()).id)).emails.length).toBeGreaterThan(0);
+    expect((await mailbox(group.id)).folders.length).toBeGreaterThan(0);
     // Not once was the person sent to Microsoft's page to sign in again.
     expect(microsoft.lastAsked).toBe(asked);
   });

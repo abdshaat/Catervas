@@ -50,7 +50,6 @@ import { store, useCatervas, type State, type WorkspaceTab } from "./store";
 import { KanbanView } from "./Kanban";
 import { JobsComingUp, JobsView, useListedJobs } from "./JobsView";
 import { MonthSpending } from "./MonthSpending";
-import { EmailView } from "./Email";
 import { ActivityView } from "./Activity";
 import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
 import { Checklist } from "./FirstUse";
@@ -358,7 +357,6 @@ function Workspace({
     { id: "overview", label: "Overview" },
     { id: "list", label: "List" },
     { id: "board", label: "Board" },
-    ...(offers.email ? [{ id: "email" as const, label: "Email" }] : []),
     ...(offers.jobs ? [{ id: "jobs" as const, label: "Schedule", count: jobCount }] : []),
     ...(offers.agents ? [{ id: "goal" as const, label: "Goal" }] : []),
     ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity" }] : []),
@@ -511,7 +509,6 @@ function Workspace({
         )}
         {tab === "board" && <KanbanView group={group} agents={agents} />}
         {tab === "list" && <KanbanView group={group} agents={agents} layout="list" />}
-        {tab === "email" && offers.email && <EmailView group={group} agents={agents} />}
         {tab === "jobs" && <JobsView group={group} agents={agents} />}
         {tab === "activity" && offers.activity && <ActivityView group={group} />}
         {tab === "overview" && (

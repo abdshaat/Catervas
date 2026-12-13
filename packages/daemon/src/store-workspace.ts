@@ -2322,14 +2322,6 @@ export class WorkspaceData {
       });
   }
 
-  markDomainEmail(groupId: string, id: string, unread: boolean): void {
-    this.db.prepare(`UPDATE domain_emails SET unread = ? WHERE group_id = ? AND id = ?`).run(unread ? 1 : 0, groupId, id);
-  }
-
-  deleteDomainEmail(groupId: string, id: string): void {
-    this.db.prepare(`DELETE FROM domain_emails WHERE group_id = ? AND id = ?`).run(groupId, id);
-  }
-
   deleteDomainEmailsOf(groupId: string, address: string): void {
     this.db.prepare(`DELETE FROM domain_emails WHERE group_id = ? AND address = ?`).run(groupId, address);
   }

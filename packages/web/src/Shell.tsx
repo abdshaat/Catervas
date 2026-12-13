@@ -16,7 +16,7 @@ import type { HostOffers } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { NewTag } from "./comingSoon";
 import { FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, anchorBelow, useContextMenu } from "./Menu";
-import { AppsSymbol, BoardSymbol, EmailSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SheetsAndSlidesSymbol, WaitingSymbol, WhiteboardsSymbol, DesignSystemSymbol } from "./placeSymbols";
+import { AppsSymbol, BoardSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SheetsAndSlidesSymbol, WaitingSymbol, WhiteboardsSymbol, DesignSystemSymbol } from "./placeSymbols";
 import { RAIL_APPS, movePlace, useNewPlaces, useRailLayout, type RailApp, type RailLayout } from "./railApps";
 import { COMMAND_KEY, WorkspaceMark } from "./Rail";
 import { LOOSE_SPACE, store, useCatervas } from "./store";
@@ -61,10 +61,6 @@ export function openPlace(place: Place, space: string | null): void {
     case "board":
       if (group) store.showGroup(group.id, "board");
       return;
-    case "email":
-      // The workspace's Outlook mailbox, which an Owner connects and the workspace's agents use as an Owner allows.
-      if (group) store.showGroup(group.id, "email");
-      return;
     case "jobs":
       if (group) store.showGroup(group.id, "jobs");
       return;
@@ -92,7 +88,6 @@ const PLACES: RailEntry[] = [
   { place: "pages", label: "Pages", icon: <PagesSymbol size={20} />, workspaceOnly: true },
   { place: "files", label: "Sheets and slides", icon: <SheetsAndSlidesSymbol size={20} />, workspaceOnly: true },
   { place: "board", label: "Board", icon: <BoardSymbol size={20} />, workspaceOnly: true },
-  { place: "email", label: "Email", icon: <EmailSymbol size={20} />, workspaceOnly: true },
   { place: "jobs", label: "Schedule", icon: <ScheduleSymbol size={20} />, workspaceOnly: true },
   { place: "whiteboards", label: "Whiteboards", icon: <WhiteboardsSymbol size={20} />, workspaceOnly: true },
   { place: "design-system", label: "Design System", icon: <DesignSystemSymbol size={20} />, workspaceOnly: true },
@@ -131,7 +126,6 @@ export function placeOffered(each: RailEntry, offers: HostOffers, inWorkspace: b
     (!each.workspaceOnly || inWorkspace) &&
     (each.place !== "waiting" || offers.agents) &&
     (each.place !== "jobs" || offers.jobs) &&
-    (each.place !== "email" || offers.email) &&
     (each.place !== "design-system" || offers.designSystem) &&
     (each.place !== "library" || offers.shelf || offers.agents)
   );

@@ -827,7 +827,7 @@ const MIGRATIONS: string[] = [
      plan TEXT NOT NULL,
      created_at INTEGER NOT NULL
    );`,
-  // What the agents of a workspace did with its Outlook mailbox, so that the Email place can say it: an email an
+  // What the agents of a workspace did with its Outlook mailbox, so that the Email section of Settings can say it: an email an
   // agent read, a draft it wrote (and the email the draft answers), a draft it sent or asked to send. `message_id`
   // is the email at Microsoft; `draft_id` the draft, for a draft. Only the newest few hundred of each workspace are
   // kept.

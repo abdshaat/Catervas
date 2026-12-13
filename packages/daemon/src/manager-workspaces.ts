@@ -84,7 +84,7 @@ export interface WorkspaceAgents {
   runJobCode?(agentId: string, code: string, options: { timeoutMs: number; outputLimit: number; signal: AbortSignal }): Promise<CodeResult>;
   /** Forget every key a deleted job held for its connectors. */
   forgetJobKeys?(jobId: string): void;
-  /** Why a workspace's job cannot wake for this mailbox with this agent; left out where there is no Email place. */
+  /** Why a workspace's job cannot wake for this mailbox with this agent; left out where Catervas offers no email. */
   emailWakeProblem?(groupId: string, wake: EmailWake, runnerId: string | null): string | null;
   prompt(agentId: string, sessionId: string, text: string): Promise<void>;
   /**

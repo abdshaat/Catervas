@@ -52,7 +52,7 @@ export interface Whereabouts {
 }
 
 /** Every tab a workspace's page can have, as `WorkspaceTab` in `store.ts` lists them. */
-const WORKSPACE_TABS = ["overview", "list", "goal", "board", "email", "jobs", "activity", "pages", "files", "whiteboards", "design-system", "items", "access", "members", "keys", "settings"];
+const WORKSPACE_TABS = ["overview", "list", "goal", "board", "jobs", "activity", "pages", "files", "whiteboards", "design-system", "items", "access", "members", "keys", "settings"];
 
 const PAGES_ALONE = new Set(["home", "waiting", "library", "discord", "voice"]);
 
@@ -134,13 +134,14 @@ export function placeToOpen(
     case "groups": {
       if (!known.groups.some((group) => group.id === place.groupId)) return null;
       // A tab that is not one, as in a mistyped address, opens the workspace's overview, and so does a tab of a part
-      // the host does not offer, such as the goal on a host without agents or Email in the cloud. The Calendar tab left
+      // the host does not offer, such as the goal on a host without agents. The Calendar tab left
       // on 29 November 2026, and the Visibility tab on 13 December 2026, so an old address to either opens the overview too.
       // The goal had its place on the tab "team" until workspaces held one agent (26 November 2026); an old address opens it.
-      const tab = place.tab === "team" ? "goal" : place.tab;
+      // The Email tab left on 13 December 2026: its setup moved to the Email section of Settings, which an old address
+      // to it opens where the host offers email.
+      const tab = place.tab === "team" ? "goal" : place.tab === "email" ? (known.offers.email ? "settings" : "overview") : place.tab;
       const offeredTab =
         WORKSPACE_TABS.includes(tab) &&
-        (tab !== "email" || known.offers.email) &&
         (tab !== "activity" || known.offers.activity) &&
         (tab !== "goal" || known.offers.agents);
       // A design system that was deleted since is not known here: the Design System then shows its library instead.

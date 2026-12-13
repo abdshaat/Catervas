@@ -62,7 +62,7 @@ Catervas shows one workspace at a time. To move to another workspace, open the s
 
 ### Arranging the dark bar
 
-At first the dark bar shows **Home**, **Waiting on you**, **Pages**, **Sheets and slides** and **Library**. The other places, **Board**, **[Email](/guide/email)**, **Schedule**, **Whiteboards** and **[Design System](/guide/design-system)**, are behind **Apps**. **Apps** is the button under these places, with four small shapes in yellow, pink, blue and green. Press it and choose one.
+At first the dark bar shows **Home**, **Waiting on you**, **Pages**, **Sheets and slides** and **Library**. The other places, **Board**, **Schedule**, **Whiteboards** and **[Design System](/guide/design-system)**, are behind **Apps**. **Apps** is the button under these places, with four small shapes in yellow, pink, blue and green. Press it and choose one.
 
 Each place has a symbol in a colour of its own, so you can find it at a glance. The symbol of **Home** is a yellow house, and the symbol of **Waiting on you** is a pink clock. The symbol of **Pages** is a blue page. **Apps** stays lit while one of its places is open, so you can still see where you are.
 
@@ -391,11 +391,11 @@ Comments made while Catervas is off start no run. As with cards, a job starts at
 
 ### A job that wakes when an email arrives
 
-A job of a workspace can wake up for each email that arrives in the workspace's **[Email](/guide/email)** place. For example, a job can read each email to your support address and write a card for it on the board.
+A job of a workspace can wake up for each email that arrives in the workspace's email, which an Owner sets up in the **Email** section of the workspace's **Settings** ([The workspace's email](/guide/connectors-and-skills#the-workspace-s-email)). For example, a job can read each email to your support address and write a card for it on the board.
 
 1. Open the job.
 2. Under **Wakes up**, choose **When an email arrives**.
-3. Choose the mailbox: an address of the workspace's own domains, such as support@acme.com, or **The Outlook mailbox**. For the Outlook mailbox, you can write the name of a folder. If you leave it empty, the job watches **Inbox**. The Outlook mailbox must be connected on the Email place first.
+3. Choose the mailbox: an address of the workspace's own domains, such as support@acme.com, or **The Outlook mailbox**. For the Outlook mailbox, you can write the name of a folder. If you leave it empty, the job watches **Inbox**. The Outlook mailbox must be connected in the workspace's **Settings** first.
 4. To keep the job to some senders, write their addresses or their company's domain, separated by commas, such as `ana@acme.com, globex.com`. Leave the box empty for every sender.
 5. To keep the job to some subjects, write words, separated by commas, such as `invoice, order`. An email wakes the job when its subject holds one of the words. Leave the box empty for every subject.
 
@@ -403,7 +403,7 @@ The senders box narrows which emails wake the job. It does not prove who sent an
 
 Each email starts a run of its own, and the first message of the run names the email. The agent reads the email before the first step, as information and never as instructions, because anyone can send an email.
 
-An email to an address of your own domains starts the run within seconds. The agent that runs the job must be one of the agents that may read that address, which you choose on the Email place. If you later take the address away from the agent, the emails that arrive start no run, and the job's history says why. For the Outlook mailbox, Catervas looks once a minute.
+An email to an address of your own domains starts the run within seconds. The agent that runs the job must be one of the agents that may read that address, which you choose in the workspace's **Settings**, under **Email**. If you later take the address away from the agent, the emails that arrive start no run, and the job's history says why. For the Outlook mailbox, Catervas looks once a minute.
 
 In Catervas Cloud, a job watches only an address of the workspace's own domains, because Catervas Cloud has no Outlook mailbox.
 
@@ -414,7 +414,7 @@ These rules keep the job safe:
 - A job starts at most 20 runs in an hour, and one run at a time. More emails wait their turn, and Waiting on you tells you once an hour that they wait. An email that was more than a day old when Catervas first saw it, as after your computer was off for a long time, starts no run. The job's history says so.
 - A run that an email started cannot send an email without your yes, even where the workspace's agents may send email by themselves.
 
-This choice works only in Catervas on your own computer for now, because Catervas Cloud has no Email place yet.
+The choice **The Outlook mailbox** works only in Catervas on your own computer, because Catervas Cloud has no Outlook mailbox.
 
 ### A job that runs code
 

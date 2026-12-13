@@ -428,7 +428,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       },
     });
     // Email with the workspace's own domains (domain-mail-routes.ts). The cloud offers no Outlook mailbox, so the short
-    // view of the Outlook part says that it is not offered here, and the Email place shows only the domains.
+    // view of the Outlook part says that it is not offered here, and the Email section of Settings shows only the domains.
     registerDomainMailRoutes(this.routes, {
       domainMail: async (id) => {
         this.workspace.mustBe(id);

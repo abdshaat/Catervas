@@ -40,7 +40,6 @@ const KIND_SYMBOLS: Record<string, string[]> = {
  */
 const NEUTRAL: { file: string; symbol: string; uses: number; why: string }[] = [
   { file: "Settings.tsx", symbol: "FileText", uses: 1, why: "an agent's instruction files, not workspace pages" },
-  { file: "Email.tsx", symbol: "Folder", uses: 2, why: "folders of a mailbox, not workspace folders" },
   { file: "Checkpoints.tsx", symbol: "Folder", uses: 1, why: "the files a checkpoint changed, not a workspace folder" },
   { file: "WorkspaceSettings.tsx", symbol: "ImageIcon", uses: 1, why: "a workspace's logo, not a creative" },
   { file: "DesignEditor.tsx", symbol: "ImageIcon", uses: 3, why: "a picture to add and picture files to save, not a creative" },
@@ -97,9 +96,10 @@ describe("one colour for one thing", () => {
     expect(found).toEqual([]);
   });
 
-  it("shows the Email symbol on the empty Email place", () => {
-    const email = FILES.find(({ file }) => file === "Email.tsx")!.text;
+  it("shows the Email symbol on the Email section of Settings", () => {
+    const email = FILES.find(({ file }) => file === "EmailSettings.tsx")!.text;
     expect(email).not.toMatch(/<Mail\b/);
+    expect(email).toMatch(/<EmailSymbol\b/);
   });
 
   it("marks a job with the Schedule symbol, and keeps the plain clock only for times", () => {

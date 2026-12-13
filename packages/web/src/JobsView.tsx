@@ -856,9 +856,9 @@ function WakesUp({
           />
           <p className="text-[12px] text-ink-3">
             {email.address
-              ? "The job starts the moment an email arrives at this address. The agent that runs it must be one of those allowed to read the address, on the Email place."
+              ? "The job starts the moment an email arrives at this address. The agent that runs it must be one of those allowed to read the address, in the Email section of Settings."
               : outlook === false
-                ? "Choose an address of the workspace's own domains. An Owner adds them on the Email place."
+                ? "Choose an address of the workspace's own domains. An Owner adds them in the Email section of Settings."
                 : "Catervas looks at the Outlook mailbox once a minute."}{" "}
             Leave senders or words empty to let every email through. Each email starts one run, at most {email.perHour} in an hour. A run started by an email asks you before it sends an email.
           </p>

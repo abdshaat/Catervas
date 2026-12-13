@@ -10,7 +10,7 @@ const cloud = { ...EVERYTHING_OFFERED, settings: false, discord: false, voice: f
 
 describe("the places a phone offers", () => {
   it("follow the same rule as the rail", () => {
-    expect(placeOffered({ place: "email", label: "Email", icon: null }, cloud, true)).toBe(false);
+    expect(placeOffered({ place: "jobs", label: "Schedule", icon: null }, { ...cloud, jobs: false }, true)).toBe(false);
     expect(placeOffered({ place: "board", label: "Board", icon: null, workspaceOnly: true }, cloud, true)).toBe(true);
     expect(placeOffered({ place: "board", label: "Board", icon: null, workspaceOnly: true }, cloud, false)).toBe(false);
     expect(source("Shell.tsx")).toMatch(/PLACES\.filter\(\(each\) => placeOffered\(each, state\.offers, inWorkspace\)\)/);

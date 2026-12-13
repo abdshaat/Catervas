@@ -65,8 +65,8 @@ export interface JobBookHost {
    */
   pullRequestRepositories?(groupId: string): string[] | null;
   /**
-   * For a host with the Email place, so that a job can wake for each email that arrives (card kcard_716c18fa97): why
-   * a workspace's job cannot watch this mailbox with this agent, or null when it can. A host without the Email place,
+   * For a host with the Email section of Settings, so that a job can wake for each email that arrives (card kcard_716c18fa97): why
+   * a workspace's job cannot watch this mailbox with this agent, or null when it can. A host without the Email section of Settings,
    * such as the cloud for now, leaves this out, and such jobs are refused.
    */
   emailWakeProblem?(groupId: string, wake: EmailWake, runnerId: string | null): string | null;
@@ -733,7 +733,7 @@ export class JobBook {
     }
     if (input.email) {
       if (!this.host.emailWakeProblem) {
-        throw new CatervasError(400, "A job that wakes when an email arrives works only where Catervas has the Email place.");
+        throw new CatervasError(400, "A job that wakes when an email arrives works only where Catervas offers email.");
       }
       if (!("groupId" in owner)) throw new CatervasError(400, "Only a workspace's job can wake when an email arrives, because the mailbox belongs to the workspace.");
       const problem = this.host.emailWakeProblem(owner.groupId, input.email, frame.runnerId ?? null);
