@@ -8,7 +8,7 @@ import type { EmailWake } from "@catervas/core";
 import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
-import { handOverJobsFromVisibility } from "./jobs-from-visibility.js";
+import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
 import type { DesignSystem } from "./design-system.js";
 import { EventEmitter } from "node:events";
 import { tomlProblem, yamlProblem } from "./settings-text.js";
@@ -4337,6 +4337,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // Jobs that belonged to Visibility, which left Catervas, go to their workspace's first agent, switched off, with a note.
     const handed = handOverJobsFromVisibility(this.store, this.jobBook, (groupId) => this.workspaces.members(groupId));
     if (handed > 0) console.log(`Catervas gave ${handed === 1 ? "1 job" : `${handed} jobs`} that belonged to Visibility to their workspace's first agent, switched off.`);
+    for (const { spec } of this.store.listGroups()) forgetVisibilitySecrets(this.vault, spec.id);
     // Agents made before Catervas gave every agent the skills for attached files get them now, once.
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
     // Agents on Cato made before the guide existed get it now, once.

@@ -43,7 +43,7 @@ import { cardsTouched, cloudCardWork, cloudCardWorkMarks, type CardWorkSource, t
 import { ConnectorSignIn, type PendingSignIn, type PendingSignIns } from "../../daemon/src/oauth.js";
 import { respond } from "../../daemon/src/mcp-server.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_INSTRUCTIONS, SEARCH_CONSOLE_TOOLS, SEARCH_CONSOLE_URL, VISIBILITY_SIGN_IN, callSearchConsoleTool, keepVisibilitySignIn, searchConsoleRequest } from "../../daemon/src/search-console.js";
-import { handOverJobsFromVisibility } from "../../daemon/src/jobs-from-visibility.js";
+import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "../../daemon/src/jobs-from-visibility.js";
 import { SEARCH_CONSOLE_SCOPE } from "../../daemon/src/sign-in-limits.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "../../daemon/src/sign-in-relay.js";
 import { GoogleApp } from "../../daemon/src/google.js";
@@ -1544,6 +1544,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     if (this.ctx.storage.kv.get<number>(SEARCH_CONSOLE_GIVEN_KEY) !== undefined || !this.env.VAULT_KEY) return;
     const groupId = this.workspace.spec().id;
     const secrets = await this.secrets();
+    // Visibility's own secrets, such as its OpenRouter key and WordPress passwords, go with its data.
+    forgetVisibilitySecrets(secrets, groupId);
     if (!secrets.has(`agent/${groupId}/connector/${VISIBILITY_SIGN_IN}/oauth`)) {
       this.ctx.storage.kv.put(SEARCH_CONSOLE_GIVEN_KEY, Date.now());
       return;

@@ -33,8 +33,7 @@ import type { Secrets } from "./vault.js";
 
 /*
  * The mailbox of a workspace: one Outlook account an Owner signs in to on the workspace's Email place (owner,
- * 26 November 2026; Outlook only for now). The sign-in belongs to the workspace, as the Calendar's Outlook sign-in
- * does: it is kept by ConnectorSignIn with the workspace's id as its holder, under the connector name
+ * 26 November 2026; Outlook only for now). The sign-in belongs to the workspace: it is kept by ConnectorSignIn with the workspace's id as its holder, under the connector name
  * "email-outlook", which no agent has. So it never shows on an agent's Connectors tab, and signing in restarts no
  * agent.
  *
@@ -42,8 +41,7 @@ import type { Secrets } from "./vault.js";
  * agents reach the same mailbox through the email tools of the workspace connection (email-mcp.ts), within what an
  * Owner allows on the Mailbox panel: which agents, whether they only read, write drafts, or send on their own, and
  * which folders they read. An agent's drafts are real Outlook drafts. When an agent asks to send and may not send on
- * its own, the email is not sent: the person is asked a yes-or-no question on Waiting on you, as for an agent's
- * calendar write with guests (calendar-writes.ts), and the draft is sent only on their yes.
+ * its own, the email is not sent: the person is asked a yes-or-no question on Waiting on you, and the draft is sent only on their yes.
  *
  * What agents did with the mailbox (read an email, wrote a draft, sent or asked to send) is noted in email_activity,
  * so that the Email place can say it beside each email.

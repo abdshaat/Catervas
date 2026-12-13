@@ -155,9 +155,14 @@ describe("Google Search Console for agents in the cloud", () => {
         expect(signedIn).toBeDefined();
         secrets.removePrefix(`agent/${groupId}/connector/search-console/`);
         secrets.set(`agent/${groupId}/connector/visibility-search-console/oauth`, signedIn);
+        // Visibility's own secrets, which go with it: its OpenRouter key and a sign-in it had under way.
+        secrets.set(`agent/${groupId}/visibility/openrouter-key`, "sk-or-old");
+        secrets.set("visibility-pending/openrouter/state-1", "{}");
         state.storage.kv.delete("search-console.given");
         // What the workspace's object does when it wakes after the release.
         await (instance as unknown as Inside).giveSearchConsoleAfterVisibility();
+        expect(secrets.has(`agent/${groupId}/visibility/openrouter-key`)).toBe(false);
+        expect(secrets.has("visibility-pending/openrouter/state-1")).toBe(false);
       });
       for (const agentId of [ann, ben]) {
         const views = (await call("bo", "GET", `/api/agents/${agentId}/connectors`)).body as { name: string; signedIn?: boolean }[];

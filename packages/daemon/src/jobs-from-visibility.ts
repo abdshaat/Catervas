@@ -1,6 +1,7 @@
 import { describeWorkflow, type JobStepInput } from "@catervas/core";
 import { parseJobSave, type JobBook } from "./job-book.js";
 import type { Store } from "./store.js";
+import type { Secrets } from "./vault.js";
 
 /*
  * Visibility left Catervas (owner, 13 December 2026). The jobs it owned stay, so that nothing disappears, but nothing
@@ -43,4 +44,14 @@ export function handOverJobsFromVisibility(store: Store, book: JobBook, members:
     store.forgetJobFromVisibility(jobId);
   }
   return handed;
+}
+
+/**
+ * Forget the secrets Visibility kept for a workspace: its OpenRouter key, each person's WordPress password and, in
+ * the cloud, the sign-ins it had under way. All its saved data goes with it (owner, 13 December 2026). The old
+ * Search Console sign-in is not among them: it sits under the connector's name, for the one-time copy.
+ */
+export function forgetVisibilitySecrets(secrets: Secrets, groupId: string): void {
+  secrets.removePrefix(`agent/${groupId}/visibility/`);
+  secrets.removePrefix("visibility-pending/");
 }

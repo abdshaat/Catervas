@@ -241,11 +241,16 @@ describe("a workspace's Search Console sign-in from Visibility, which left Cater
       await daemon.call("DELETE", `/api/groups/${group.id}/connectors/search-console`);
       vault().removePrefix(`agent/${group.id}/connector/search-console/`);
       vault().set(`agent/${group.id}/connector/${VISIBILITY_SIGN_IN}/oauth`, signedIn);
+      // Visibility's own secrets, which go with it.
+      vault().set(`agent/${group.id}/visibility/openrouter-key`, "sk-or-old");
+      vault().set(`agent/${group.id}/visibility/wordpress/person_1`, JSON.stringify({ user: "ada", password: "old" }));
       await daemon.daemon.close();
 
       daemon = await boot(restartHome, undefined, options);
       const after = (await daemon.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!;
       expect(after.connectors.map((each) => each.name)).toContain("search-console");
+      expect(vault().has(`agent/${group.id}/visibility/openrouter-key`)).toBe(false);
+      expect(vault().has(`agent/${group.id}/visibility/wordpress/person_1`)).toBe(false);
       const made = await daemon.createAgent({ start: false, groupId: group.id });
       await daemon.call("POST", `/api/agents/${made.id}/start`);
       expect((await daemon.agent(made.id)).connectors.find((each) => each.name === "search-console")).toMatchObject({ signedIn: true });
