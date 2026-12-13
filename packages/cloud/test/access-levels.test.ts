@@ -53,7 +53,7 @@ async function agentWithMemory() {
 }
 
 /** Wait until the agent's object has a question open for a person. */
-async function questionOpen(waiting: () => Promise<{ id: string; tool: string }[]>): Promise<{ id: string; tool: string }> {
+async function questionOpen(waiting: () => Promise<{ id: string; tool: string; sessionId?: string | null }[]>): Promise<{ id: string; tool: string; sessionId?: string | null }> {
   for (let tries = 0; tries < 100; tries++) {
     const open = await waiting();
     if (open.length > 0) return open[0]!;
@@ -222,6 +222,22 @@ describe("levels of access to connectors in the cloud", () => {
     // An agent set to Allow everything is never asked, so the line goes too.
     expect((await call("ada", "PATCH", `/api/agents/${id}`, { approvals: "auto-all" })).status).toBe(200);
     await until(async () => ((await needs()).length === 0 ? true : null));
+    await call("ada", "POST", `/api/agents/${id}/stop`);
+  });
+
+  it("takes the conversation from the address before the header, as Cato on a Claude subscription sends it", async () => {
+    const { id, proxy, waiting } = await agentWithMemory();
+    const chat = (await call("ada", "POST", `/api/agents/${id}/sessions`)).body.id as string;
+    // Goose hands Claude Code each header with its value replaced, so only the address still says which conversation it is.
+    const pending = proxy.fetch(`http://catervas.internal/mcp/memory?catervas_conversation=${chat}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-catervas-conversation": "${GOOSE_CLIENT_SECRET_CATERVAS_CONVERSATION}" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_entities", arguments: { names: ["x"] } } }),
+    });
+    const question = await questionOpen(waiting);
+    expect(question.sessionId).toBe(chat);
+    expect((await call("ada", "POST", `/api/agents/${id}/permissions/${question.id}`, { optionId: "allow" })).status).toBe(200);
+    expect(((await (await pending).json()) as { result: { content: { text: string }[] } }).result.content[0]!.text).toBe("did create_entities");
     await call("ada", "POST", `/api/agents/${id}/stop`);
   });
 });
