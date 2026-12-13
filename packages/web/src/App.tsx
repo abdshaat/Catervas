@@ -729,7 +729,7 @@ function ProblemNotice({ state, className = "" }: { state: ReturnType<typeof use
             const groupId = state.agents.find((agent) => agent.id === agentId)?.group?.id;
             store.dismissProblem();
             if (groupId) store.showGroup(groupId, "settings");
-            else store.openSettings(agentId, "harness");
+            else store.openSettings(agentId, "general");
           }}
         >
           Open the Model center

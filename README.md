@@ -29,7 +29,7 @@
 
 Catervas gives each of your projects its own workspace, with its own AI agent, on your own computer. Each workspace has its own GitHub account, connections, skills and files. Nothing crosses from one workspace to another.
 
-Catervas provides no AI model. You bring your own Claude Code, Codex or other agent program, sign it in with your own account or key, and pay its maker directly.
+Catervas provides no AI model. You bring your own AI keys or plans, put them in a workspace's Model center for all of its agents, and pay the model's maker directly.
 
 ## What you get
 

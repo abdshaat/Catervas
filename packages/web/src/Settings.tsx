@@ -109,7 +109,6 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ReactNode }[] = [
   { id: "general", label: "General", icon: <GeneralSymbol size={17} /> },
   { id: "instructions", label: "Instructions", icon: <InstructionsSymbol size={17} /> },
   { id: "access", label: "Access", icon: <ConnectorsSymbol size={17} /> },
-  { id: "harness", label: "Agent program", icon: <AgentProgramSymbol size={17} /> },
   { id: "safety", label: "Safety", icon: <SafetySymbol size={17} /> },
   { id: "manage", label: "Manage", icon: <ManageSymbol size={17} /> },
 ];
@@ -218,6 +217,13 @@ export function Settings({
         {show("details") && <Details agent={agent} />}
 
         {show("general") && <>
+        <Section
+          title="Model"
+          icon={<KeyRound size={15} aria-hidden />}
+          info="Every key, Claude token and ChatGPT plan belongs to the workspace, in the Model center of its Settings. Every agent of the workspace uses them, and no agent has a model account of its own. Choose the model under the chat's message box."
+        >
+          <AgentModel agent={agent} />
+        </Section>
         <Section title="Name" icon={<Tag size={15} aria-hidden />}>
           <form
             className="flex gap-2"
@@ -287,7 +293,16 @@ export function Settings({
         </>}
 
         {show("instructions") && (
-          <InstructionFiles agent={agent} files={files} onSaved={setFiles} cloud={cloud} />
+          <>
+            <InstructionFiles agent={agent} files={files} onSaved={setFiles} cloud={cloud} />
+            {/* The program's own settings files, which were in the Agent program section until 13 December 2026. */}
+            <HarnessFiles
+              agent={agent}
+              files={files.filter((file) => file.format !== "text")}
+              onSaved={setFiles}
+              harnessName={harnessName(agent.harness.id)}
+            />
+          </>
         )}
 
         {show("access") && cloud && (
@@ -358,76 +373,6 @@ export function Settings({
         </Section>
         </>}
 
-        {show("harness") && <>
-
-        <Section
-          title="Model"
-          icon={<KeyRound size={15} aria-hidden />}
-          info="Every key, Claude token and ChatGPT plan belongs to the workspace, in the Model center of its Settings. Every agent of the workspace uses them, and no agent has a model account of its own."
-        >
-          <AgentModel agent={agent} />
-        </Section>
-
-        {/* The instruction files have a section of their own; the program's settings files stay here. */}
-        <HarnessFiles
-          agent={agent}
-          files={files.filter((file) => file.format !== "text")}
-          onSaved={setFiles}
-          harnessName={harnessName(agent.harness.id)}
-        />
-
-        <Section
-          title={`${harnessName(agent.harness.id)} options`}
-          icon={<SlidersHorizontal size={15} aria-hidden />}
-          info={
-            optionsWords(agent)?.info ??
-            "A change applies at once, in conversations already open as well as new ones. The mode, the model and the effort can also be chosen under the message box in the chat. The mode decides when the agent program stops to ask you, and each program has its own modes. These are the choices the program itself reports, so they appear once a conversation has been opened."
-          }
-        >
-          {agent.options.length === 0 ? (
-            <p className="text-[13px] text-ink-3">
-              {optionsWords(agent)?.none ?? "Its options appear here once it has had a conversation. If it cannot start one, sign it in above first."}
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {optionsWords(agent)?.asleep && <p className="text-[13px] text-ink-3">{optionsWords(agent)!.asleep}</p>}
-              {agent.options.filter((option) => option.category !== "model" && option.id !== "model").map((option) => (
-                <div key={option.id}>
-                  <label htmlFor={`option-${option.id}`} className="block text-[13px] font-medium">
-                    {option.name}
-                  </label>
-                  <select
-                    id={`option-${option.id}`}
-                    value={option.value}
-                    className={`${FIELD} mt-1 w-72 max-w-full`}
-                    onChange={(event) => void store.setOption(agent.id, option.id, event.target.value)}
-                  >
-                    {option.choices.map((choice) => (
-                      <option key={choice.value} value={choice.value}>
-                        {choice.name}
-                      </option>
-                    ))}
-                  </select>
-                  {option.choices.find((choice) => choice.value === option.value)?.description && (
-                    <p className="mt-1 text-[12px] text-ink-3">
-                      {option.choices.find((choice) => choice.value === option.value)!.description}
-                    </p>
-                  )}
-                  {option.choices.find((choice) => choice.value === option.value)?.neverAsks && (
-                    <p role="note" className="mt-1 text-[12px] text-wait-ink">
-                      In this mode the agent acts without asking you first, so the Approvals setting no longer
-                      applies. That is reasonable for an agent in a container with a limited GitHub account, and
-                      much less so for one on this computer.
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </Section>
-
-        </>}
-
         {show("safety") && <>
         <Section
           title="Approvals"
@@ -458,7 +403,7 @@ export function Settings({
                 Its {harnessName(agent.harness.id)} settings file allows some actions in advance. Those go
                 ahead without asking you here, whatever is chosen above.
               </span>
-              <Button dense onClick={() => setSection("harness")}>
+              <Button dense onClick={() => setSection("instructions")}>
                 Open the settings file
               </Button>
             </p>
@@ -623,8 +568,10 @@ function AgentModel({ agent }: { agent: AgentView }) {
     return <p className="text-[13px] text-ink-2">This agent is in no workspace, so it has no Model center and cannot use a model.</p>;
   }
   const center = modelCenters[groupId];
-  // Hermes cannot use the Model center yet, so it keeps its model in a setup of its own, run in a terminal here.
-  if ((agent.setup?.length ?? 0) > 0) return <TerminalSetup agent={agent} />;
+  // Hermes cannot use the Model center yet: its setup is in the workspace's Settings, under Agent programs.
+  if ((agent.setup?.length ?? 0) > 0) {
+    return <p className="text-[13px] text-ink-2">{agent.name}'s program keeps its model in a setup of its own, in the workspace's Settings under Agent programs.</p>;
+  }
   const mine = center?.agents.find((each) => each.id === agent.id);
   const source = mine?.sourceId ? center?.sources.find((each) => each.id === mine.sourceId) : undefined;
   return (
@@ -2545,5 +2492,72 @@ function SlackSection({ agent }: { agent: AgentView }) {
         <span className="text-[12px] text-ink-3">Catervas keeps both tokens encrypted on this machine.</span>
       </div>
     </form>
+  );
+}
+
+/**
+ * An agent's program options, such as its mode and effort, in the workspace's Settings (owner, 13 December 2026: the
+ * Agent program section left each agent's own settings for the workspace's). The model is never here: it comes from
+ * the workspace's Model center and is chosen under the chat's message box.
+ */
+export function AgentProgramOptions({ agent }: { agent: AgentView }) {
+  const harnessName = useHarnessName();
+  if ((agent.setup?.length ?? 0) > 0) {
+    return (
+      <Section title={`${agent.name} · ${harnessName(agent.harness.id)}`} icon={<AgentProgramSymbol size={17} />}>
+        <TerminalSetup agent={agent} />
+      </Section>
+    );
+  }
+  return (
+      <Section
+        title={`${harnessName(agent.harness.id)} options`}
+        icon={<SlidersHorizontal size={15} aria-hidden />}
+        info={
+          optionsWords(agent)?.info ??
+          "A change applies at once, in conversations already open as well as new ones. The mode, the model and the effort can also be chosen under the message box in the chat. The mode decides when the agent program stops to ask you, and each program has its own modes. These are the choices the program itself reports, so they appear once a conversation has been opened."
+        }
+      >
+        {agent.options.length === 0 ? (
+          <p className="text-[13px] text-ink-3">
+            {optionsWords(agent)?.none ?? `${agent.name}'s options, such as its mode, appear here once it has had a conversation.`}
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {optionsWords(agent)?.asleep && <p className="text-[13px] text-ink-3">{optionsWords(agent)!.asleep}</p>}
+            {agent.options.filter((option) => option.category !== "model" && option.id !== "model").map((option) => (
+              <div key={option.id}>
+                <label htmlFor={`option-${option.id}`} className="block text-[13px] font-medium">
+                  {option.name}
+                </label>
+                <select
+                  id={`option-${option.id}`}
+                  value={option.value}
+                  className={`${FIELD} mt-1 w-72 max-w-full`}
+                  onChange={(event) => void store.setOption(agent.id, option.id, event.target.value)}
+                >
+                  {option.choices.map((choice) => (
+                    <option key={choice.value} value={choice.value}>
+                      {choice.name}
+                    </option>
+                  ))}
+                </select>
+                {option.choices.find((choice) => choice.value === option.value)?.description && (
+                  <p className="mt-1 text-[12px] text-ink-3">
+                    {option.choices.find((choice) => choice.value === option.value)!.description}
+                  </p>
+                )}
+                {option.choices.find((choice) => choice.value === option.value)?.neverAsks && (
+                  <p role="note" className="mt-1 text-[12px] text-wait-ink">
+                    In this mode the agent acts without asking you first, so the Approvals setting no longer
+                    applies. That is reasonable for an agent in a container with a limited GitHub account, and
+                    much less so for one on this computer.
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
   );
 }

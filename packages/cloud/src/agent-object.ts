@@ -31,6 +31,8 @@ import { modelHeaders, PROXIED, STAND_INS, standInFor, TOOLS_HOST, type ProxyPro
 import { agentChatGptFile } from "../../daemon/src/chatgpt-pass.js";
 import { objectSql } from "./sql-object.js";
 import { isModelOption, MODELS_LIST, modelIdsFrom, onlyUsableModels, PROVIDER_VERSION } from "./model-choices.js";
+import { CLOUD_MODELS, cloudModelPicks } from "./model-picks.js";
+import { readModelPick, type ModelPicks } from "@catervas/core";
 import { ObjectVault, vaultKeyBytes, type VaultEntry } from "./vault.js";
 import { AgentConnections, type CloudConnector, type ConnectorView, type GitHubSignInConfig } from "./agent-connections.js";
 import type { CloudEnv } from "./workspace-object.js";
@@ -429,6 +431,11 @@ export interface CloudAgentView {
   prTemplate: string | null;
   /** The harness's own choices, such as its model, effort and mode, as it last reported them. */
   options: HarnessOption[];
+  /**
+   * For Cato: the chat's model list, with every model of every key and plan of the workspace's Model center that it
+   * can use. Its place is the harness's own model choice, which is then left out of `options`.
+   */
+  modelPicks?: ModelPicks;
   /** The commands the harness last listed, offered in the message box after a "/". */
   commands: SlashCommand[];
   state: string;
@@ -558,6 +565,8 @@ const K = {
    */
   instructions: "agent.instructions",
   modelAccount: "agent.model-account",
+  /** The entry a person chose in the chat's model list: a source of the Model center and a model, "sourceId model". */
+  modelPick: "agent.model-pick",
   claudeSignIn: "agent.claude-sign-in",
   /** The key the program holding the running container asks for (gap 12 of the cloud audit). */
   boxKey: "agent.box-key",
@@ -1000,7 +1009,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
       repositories: [],
       workspacePath: IN_BOX.project,
       prTemplate: record.spec.prTemplate ?? null,
-      options: await this.choicesBeforeWake(),
+      ...(await this.choicesWithModelPicks()),
       commands: this.commands(record.spec.id),
       state: perConversation ? (record.state === "error" ? "error" : "running") : record.state,
       asleep: perConversation ? !chatsAwake : !awake && record.state === "stopped",
@@ -2732,6 +2741,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
     table.patch<P>("/api/agents/:id", async (call) => this.update(call.body));
     // The harness's own instructions file, read here; the Worker checks who may save it (`worker.ts`).
     table.get<P>("/api/agents/:id/files", async () => [await this.instructionsView()]);
+    table.put<P>("/api/agents/:id/model-pick", async (call) => {
+      const value = (call.body as { value?: unknown } | undefined)?.value;
+      if (typeof value !== "string") throw new CatervasError(400, "Say which model to choose.");
+      return this.pickModel(value);
+    });
     table.put<{ Params: { id: string; option: string } }>("/api/agents/:id/options/:option", async (call) => {
       const value = (call.body as { value?: unknown } | undefined)?.value;
       if (typeof value !== "string") throw new CatervasError(400, "Say which choice to make.");
@@ -2934,6 +2948,78 @@ export class AgentObject extends DurableObject<CloudEnv> {
    * new agent offered no model, effort or mode until its first conversation had begun, so its first reply always
    * used the program's own model. None while no agent of the program in the workspace has woken.
    */
+  /**
+   * The harness's choices and, for Cato in a workspace, the chat's model list from the workspace's Model center. With
+   * the list, the harness's own model choice is left out: it lists one service's models only, as "Default model"
+   * did for a Claude token in production (owner, 13 December 2026).
+   */
+  private async choicesWithModelPicks(): Promise<{ options: HarnessOption[]; modelPicks?: ModelPicks }> {
+    const options = await this.choicesBeforeWake();
+    const modelPicks = await this.modelPicks();
+    return modelPicks ? { options: options.filter((option) => !isModelOption(option)), modelPicks } : { options };
+  }
+
+  /** The chat's model list for Cato in a workspace, or undefined for another program, no workspace or no source. */
+  private async modelPicks(): Promise<ModelPicks | undefined> {
+    const record = this.record();
+    if (record.spec.harness.id !== GOOSE_IN_BOX.id || !this.get<string | null>(K.groupId)) return undefined;
+    const found = await this.workspace()?.modelPickSources(this.agentId()).catch(() => null);
+    if (!found) return undefined;
+    return cloudModelPicks(found.sources, this.get<string>(K.modelPick) ?? null, found.inUse);
+  }
+
+  /**
+   * A person chose a model from the chat's model list. The choice is kept for the agent, and the workspace's Model
+   * center takes its source first for this agent. On the same way in as now, the model is set in each open
+   * conversation at once. On another way in, such as from a Claude token to a ChatGPT plan, the containers sleep and
+   * start on the new way at the next message. A reply still being written is not cut: the choice is refused then.
+   */
+  async pickModel(value: string): Promise<CloudAgentView> {
+    return this.serial(async () => {
+      const record = this.record();
+      const picks = await this.modelPicks();
+      const chosen = readModelPick(value);
+      if (!picks || !chosen || !picks.choices.some((each) => each.value === value)) {
+        throw new CatervasError(400, "That model is not one of this workspace's Model center.");
+      }
+      if (this.busy().length > 0) {
+        throw new CatervasError(409, `${record.spec.name} is still writing a reply. Choose the model again when it has finished.`);
+      }
+      const answer = await this.workspace()?.chooseModelSource(this.agentId(), chosen.sourceId);
+      if (!answer) throw new CatervasError(400, "That model is not one of this workspace's Model center.");
+      this.kv(K.modelPick, value);
+      const optionId = record.options.find(isModelOption)?.id ?? "model";
+      // Each conversation opened from now on is given the model too.
+      this.store.updateSpec({ ...record.spec, settings: { ...record.spec.settings, [optionId]: chosen.model } });
+      if (answer.started !== null && answer.started !== answer.way) {
+        if (this.perConversation()) await this.sleepChats();
+        else await this.sleep("another model was chosen");
+      } else {
+        const open = this.perConversation()
+          ? this.store.listSessions(record.spec.id).filter((each) => this.chatLinked(each.id) && each.epoch === this.epochOf(each.id))
+          : this.link
+            ? this.store.listSessions(record.spec.id).filter((each) => each.epoch === record.epoch)
+            : [];
+        for (const session of open) {
+          await this.linkFor(session.id)
+            ?.request("session.setOption", { sessionId: session.harnessSessionId, configId: optionId, value: chosen.model })
+            .catch((error: Error) => console.log(JSON.stringify({ agent: "model-pick-not-set", agentId: this.agentId(), why: error.message })));
+        }
+      }
+      await this.tellWorkspace();
+      return this.view();
+    });
+  }
+
+  /** The model a person chose in the chat, when it belongs to the way in the agent starts on. */
+  private pickedModelFor(way: string | undefined): string | null {
+    const picked = readModelPick(this.get<string>(K.modelPick));
+    if (!picked || !way) return null;
+    const kinds = { "api-key": "anthropic", "subscription-token": "claude", openrouter: "openrouter", chatgpt: "chatgpt" } as const;
+    const kind = kinds[way as keyof typeof kinds];
+    return kind && CLOUD_MODELS[kind]?.some((each) => each.value === picked.model) ? picked.model : null;
+  }
+
   private async choicesBeforeWake(): Promise<HarnessOption[]> {
     const record = this.record();
     if (record.options.length > 0) return record.options;
@@ -4312,6 +4398,10 @@ export class AgentObject extends DurableObject<CloudEnv> {
       env.GOOSE_PROVIDER = "anthropic";
       env.GOOSE_MODEL = chosen.AGENT_MODEL ? (GOOSE_MODELS[chosen.AGENT_MODEL] ?? chosen.AGENT_MODEL) : GOOSE_DEFAULT_MODELS.anthropic;
     }
+    // The model a person chose in the chat's model list wins, when it belongs to the way in the agent starts on.
+    const way = start?.way ?? ("CLAUDE_CODE_OAUTH_TOKEN" in env ? "subscription-token" : "ANTHROPIC_API_KEY" in env ? "api-key" : undefined);
+    const picked = spec.harness.id === GOOSE_IN_BOX.id ? this.pickedModelFor(way) : null;
+    if (picked) env.GOOSE_MODEL = picked;
     return env;
   }
 

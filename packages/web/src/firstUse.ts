@@ -184,7 +184,7 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
       id: "sign-in",
       title: "Give the workspace an AI model",
       // The owner's rule: Catervas provides no AI model, so the words say so where an account or a key is asked for.
-      explain: "Catervas provides no AI model. Add your own key, Claude token or ChatGPT plan to the workspace's Model center. Every agent here uses it.",
+      explain: "Catervas provides no AI model. Add your own key or plan to the workspace's Model center, for every agent here.",
       done: members.length > 0 && members.every(signedIn),
       button: needsSignIn ? { label: "Add a model", action: { kind: "sign-in", agentId: needsSignIn.id } } : null,
     },

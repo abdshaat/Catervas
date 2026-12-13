@@ -59,7 +59,7 @@ export function Chat({
   embedded?: boolean;
   /** Opens this agent's Settings tab. */
   /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access" | "harness") => void;
+  onOpenSettings: (section: "access") => void;
 }) {
   const transcript = useMemo(
     () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false }),
@@ -399,7 +399,7 @@ function MissingKeyNotice({
 }: {
   agent: AgentView;
   notice: ReturnType<typeof missingKeyNotice>;
-  onOpenSettings: (section: "access" | "harness") => void;
+  onOpenSettings: (section: "access") => void;
 }) {
   const { offers } = useCatervas();
   const groupId = agent.group?.id;
@@ -427,7 +427,7 @@ function ConnectorNotices({
 }: {
   agent: AgentView;
   /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access" | "harness") => void;
+  onOpenSettings: (section: "access") => void;
 }) {
   const problems = agent.connectors.flatMap((connector) => {
     if (connector.signedIn === false) {
@@ -546,7 +546,7 @@ function Item({
   /** The id of the person reading, whose own messages stay on the right. */
   youId?: string | null;
   /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access" | "harness") => void;
+  onOpenSettings: (section: "access") => void;
   /** Whether the notice of a missing model key shows below, so that a refusal for it is not said again here. */
   keyMissing?: boolean;
 }) {
@@ -725,10 +725,12 @@ function Item({
               agent.harness.id === "hermes" && (
                 <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ink-2">
                   This is what the agent program answers when it has not been set up yet. If that is the
-                  case, set it up under Settings.
-                  <Button dense onClick={() => onOpenSettings("harness")}>
-                    Open Settings
-                  </Button>
+                  case, set it up in the workspace's Settings, under Agent programs.
+                  {agent.group && (
+                    <Button dense onClick={() => store.showGroup(agent.group!.id, "settings")}>
+                      Open the workspace's Settings
+                    </Button>
+                  )}
                 </span>
               )
             )}

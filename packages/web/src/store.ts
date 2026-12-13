@@ -262,7 +262,7 @@ export interface State {
 }
 
 /** The sections of an agent's settings panel. */
-export type SettingsSection = "details" | "general" | "instructions" | "access" | "harness" | "safety" | "manage";
+export type SettingsSection = "details" | "general" | "instructions" | "access" | "safety" | "manage";
 
 /** A workspace's own GitHub sign-in in the cloud, as `GET /api/groups/:id/github` gives it. Never the token. */
 export interface CloudWorkspaceGitHub {

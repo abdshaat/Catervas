@@ -54,6 +54,8 @@ const GOOSE = "goose";
 const CENTER_KEY = "catervas.model-center";
 /** The way in each agent started on, followed by the agent's id. */
 const STARTED_KEY = "catervas.model-started.";
+/** Where the source a person chose for an agent in the chat's model list is kept, by agent. */
+const PICK_KEY = "catervas.model-pick.";
 /** Where a source's secret is kept in the vault. */
 const secretName = (sourceId: string) => `model-center/${sourceId}`;
 /** The workspace's one model key, as it was kept before the Model center, and its kind. */
@@ -310,7 +312,7 @@ export class CloudModelCenter {
    * it makes after takes a key of that way in. Null when the workspace has no usable source for its program.
    */
   async startFor(agentId: string, harnessId: string | null = null): Promise<{ way: ModelWay; source: ModelSource } | null> {
-    const first = await this.inUse(null, harnessId);
+    const first = await this.inUse(null, harnessId, this.chosen(agentId));
     if (!first) {
       this.kv.delete(STARTED_KEY + agentId);
       return null;
@@ -329,6 +331,26 @@ export class CloudModelCenter {
   /** Forget what was kept for an agent that was deleted. */
   forgetAgent(agentId: string): void {
     this.kv.delete(STARTED_KEY + agentId);
+    this.kv.delete(PICK_KEY + agentId);
+  }
+
+  /**
+   * A person chose a model of this source in the agent's chat: the agent starts on it and takes it first for each
+   * call while it is usable, before the order. Null goes back to the order.
+   */
+  choose(agentId: string, sourceId: string | null): void {
+    if (sourceId === null) this.kv.delete(PICK_KEY + agentId);
+    else this.kv.put(PICK_KEY + agentId, sourceId);
+  }
+
+  /** The source a person chose for an agent, or null. */
+  chosen(agentId: string): string | null {
+    return this.kv.get<string>(PICK_KEY + agentId) ?? null;
+  }
+
+  /** The way in of a source's kind, or null for a kind the cloud does not carry. */
+  wayOf(kind: ModelSourceKind): ModelWay | null {
+    return WAY_IN[kind] ?? null;
   }
 
   /**
@@ -344,8 +366,11 @@ export class CloudModelCenter {
     if (usable.length === 0) return { why: "none", words: CENTER_WORDS.none };
     const started = this.startedOn(agentId);
     const now = this.now();
+    // The source a person chose in the chat comes first, and is the main one for this agent.
+    const picked = this.chosen(agentId);
+    const ordered = picked && usable.some((each) => each.id === picked) ? [usable.find((each) => each.id === picked)!, ...usable.filter((each) => each.id !== picked)] : usable;
     // At "stop" only the main source is used, and a call is refused while it rests.
-    const candidates = saved.atLimit === "stop" ? usable.slice(0, 1) : usable;
+    const candidates = saved.atLimit === "stop" ? ordered.slice(0, 1) : ordered;
     let other = false;
     for (const source of candidates) {
       if (skip.has(source.id)) continue;
@@ -375,10 +400,12 @@ export class CloudModelCenter {
   }
 
   /** The source an agent of the given way in and program uses now, for the dashboard, or null for none. */
-  async inUse(started: ModelWay | null, harnessId: string | null = null): Promise<ModelSource | null> {
+  async inUse(started: ModelWay | null, harnessId: string | null = null, picked: string | null = null): Promise<ModelSource | null> {
     const saved = await this.read();
     const kinds = this.kinds(harnessId);
-    const usable = saved.order.map((id) => saved.sources.find((each) => each.id === id)).filter((each): each is ModelSource => each !== undefined && kinds.has(each.kind));
+    const inOrder = saved.order.map((id) => saved.sources.find((each) => each.id === id)).filter((each): each is ModelSource => each !== undefined && kinds.has(each.kind));
+    // The source a person chose in the chat comes first.
+    const usable = picked && inOrder.some((each) => each.id === picked) ? [inOrder.find((each) => each.id === picked)!, ...inOrder.filter((each) => each.id !== picked)] : inOrder;
     // At "stop" only the main source counts, as for a call.
     const center = { sources: usable, order: (saved.atLimit === "stop" ? usable.slice(0, 1) : usable).map((each) => each.id) };
     const allowed = new Set([...kinds].filter((kind) => started === null || WAY_IN[kind] === started));

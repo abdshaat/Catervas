@@ -213,6 +213,40 @@ describe("the proxy with a Model center", () => {
     expect(keyOf(internet.sent[0]!)).toBe(`Bearer ${TOKEN}`);
   });
 
+  it("lists every model of the Model center under Cato's message box, and starts Cato on the one a person chooses", async () => {
+    const { groupId, agentId, stub, proxy } = await workspace();
+    await add(groupId, MAIN);
+    const view = (await add(groupId, TOKEN)).body;
+    const [keyId, tokenId] = view.order as [string, string];
+    const agent = (await call("ada", "GET", `/api/agents/${agentId}`)).body;
+    // The harness's own model choice, which named only "Default model" for a Claude token, gives way to the list.
+    expect(agent.options.some((option: { id: string; category?: string }) => option.category === "model" || option.id === "model")).toBe(false);
+    expect(agent.modelPicks.value).toBe(`${keyId} claude-sonnet-5-5`);
+    expect(agent.modelPicks.choices.map((each: { value: string; description: string }) => [each.value, each.description])).toEqual([
+      [`${keyId} claude-sonnet-5-5`, "Anthropic key"],
+      [`${keyId} claude-opus-5-5`, "Anthropic key"],
+      [`${keyId} claude-haiku-5-5`, "Anthropic key"],
+      [`${tokenId} default`, "Claude subscription"],
+      [`${tokenId} opus`, "Claude subscription"],
+      [`${tokenId} sonnet`, "Claude subscription"],
+      [`${tokenId} haiku`, "Claude subscription"],
+    ]);
+    // A model that is not in the list is refused.
+    expect((await call("ada", "PUT", `/api/agents/${agentId}/model-pick`, { value: `${tokenId} no-such-model` })).status).toBe(400);
+    // The person chooses Claude Opus on the subscription, the second of the order.
+    const picked = await call("ada", "PUT", `/api/agents/${agentId}/model-pick`, { value: `${tokenId} opus` });
+    expect(picked.status, JSON.stringify(picked.body)).toBe(200);
+    expect(picked.body.modelPicks.value).toBe(`${tokenId} opus`);
+    expect(picked.body.settings.model).toBe("opus");
+    // The agent starts on the subscription, before the key that is first in the order, and its calls carry the token.
+    await runInDurableObject(stub, async (instance: WorkspaceObject) => expect(await instance.modelKeyKindFor(agentId)).toBe("subscription-token"));
+    internet.sent.length = 0;
+    expect((await modelCall(proxy)).status).toBe(200);
+    expect(keyOf(internet.sent[0]!)).toBe(`Bearer ${TOKEN}`);
+    // The Model center says so beside the agent.
+    expect((await call("ada", "GET", `/api/groups/${groupId}/model-center`)).body.agents[0].sourceId).toBe(tokenId);
+  });
+
   it("names a subscription that reached its usage limit in plain words when no key is left", async () => {
     const { groupId, proxy } = await workspace();
     await add(groupId, TOKEN);

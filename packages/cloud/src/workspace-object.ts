@@ -1,6 +1,7 @@
 import type { CardPack, CardsReceived, Mover } from "../../daemon/src/kanban-moves.js";
 import { DurableObject } from "cloudflare:workers";
-import type { GroupSpec, ModelAtLimit, ModelCenterView } from "@catervas/core";
+import type { GroupSpec, ModelAtLimit, ModelCenterView, ModelSource } from "@catervas/core";
+import type { PickSource } from "./model-picks.js";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
 import type { KanbanPerson } from "../../daemon/src/kanban.js";
 import type { GroupView } from "../../daemon/src/manager-shared.js";
@@ -1120,12 +1121,46 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     if (groupId) this.tell({ type: "modelCenter", groupId });
   }
 
+  /**
+   * For an agent's chat model list: the sources its program can use, in the order of use with its chosen one, the
+   * source it uses now, and the way in it started on.
+   */
+  async modelPickSources(agentId: string): Promise<{ sources: PickSource[]; inUse: string | null; started: ModelWay | null } | null> {
+    if (!this.isAgent(agentId)) return null;
+    const center = this.center();
+    const saved = await center.read();
+    const kinds = center.kinds(this.harnessOf(agentId));
+    const now = Date.now();
+    const sources = saved.order
+      .map((id) => saved.sources.find((each) => each.id === id))
+      .filter((each): each is ModelSource => each !== undefined && kinds.has(each.kind) && center.wayOf(each.kind) !== null)
+      .map((each) => ({ id: each.id, kind: each.kind, label: each.label, resting: each.limitedUntil !== null && each.limitedUntil > now }));
+    const started = center.startedOn(agentId);
+    const using = await center.inUse(started, this.harnessOf(agentId), center.chosen(agentId));
+    return { sources, inUse: using?.id ?? null, started };
+  }
+
+  /**
+   * A person chose a model of this source in an agent's chat. The agent takes the source first from now on. Says the
+   * way in of the source and the way the agent started on, so that the agent knows whether it must start again.
+   */
+  async chooseModelSource(agentId: string, sourceId: string): Promise<{ way: ModelWay; started: ModelWay | null } | null> {
+    if (!this.isAgent(agentId)) return null;
+    const center = this.center();
+    const source = (await center.read()).sources.find((each) => each.id === sourceId);
+    const way = source && center.kinds(this.harnessOf(agentId)).has(source.kind) ? center.wayOf(source.kind) : null;
+    if (!source || !way) return null;
+    center.choose(agentId, sourceId);
+    this.tellModelCenter();
+    return { way, started: center.startedOn(agentId) };
+  }
+
   /** The Model center as the dashboard sees it, with the source each agent uses now. */
   async modelCenterView(): Promise<ModelCenterView> {
     const center = this.center();
     const agents: ModelCenterView["agents"] = [];
     for (const mirror of Object.values(this.mirrors())) {
-      const using = await center.inUse(center.startedOn(mirror.id), mirror.harness.id);
+      const using = await center.inUse(center.startedOn(mirror.id), mirror.harness.id, center.chosen(mirror.id));
       agents.push({ id: mirror.id, name: mirror.name, sourceId: using?.id ?? null, why: using ? null : "No key in the order can be used now." });
     }
     return center.view(agents);
@@ -1352,7 +1387,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     // A subscription is limited by Anthropic, not by Catervas, which does not count what it uses. A token kept from
     // before the deployment stopped taking them is refused, and never let through without the spending limit.
     const center = this.center();
-    const using = await center.inUse(center.startedOn(agentId), this.harnessOf(agentId));
+    const using = await center.inUse(center.startedOn(agentId), this.harnessOf(agentId), center.chosen(agentId));
     // A subscription, a ChatGPT plan or an OpenRouter account is limited by its maker, and Catervas does not count it.
     if (using && using.kind !== "anthropic") return { allowed: true };
     if (!using && !this.takesTokens() && (await center.read()).sources.some((each) => each.kind === "claude")) return { allowed: false, reason: TOKEN_NOT_TAKEN };

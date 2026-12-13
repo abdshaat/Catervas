@@ -12,7 +12,7 @@ Catervas opens in Light until you choose. Catervas remembers your choice only in
 
 ## Accounts
 
-**Model accounts** are the keys and sign-ins saved for an agent program, such as a Claude Code key. You save one in an agent's Settings, under **Agent program**. From then on, every agent on that program can use it. In this section, you can see every saved account and which agents use it. You can also see which account new agents start with.
+These Settings hold no AI model. Each workspace keeps its keys and plans in its own Model center, in the workspace's **Settings**. See [Giving agents a model](/guide/signing-in).
 
 **GitHub accounts** are the accounts that your agents and workspaces can act as on GitHub. Each one says which workspaces and agents use it. **Connect a GitHub account** adds one account. Catervas shows a short code, and you enter it on GitHub. Then the account appears in the list.
 
@@ -56,6 +56,6 @@ The check runs when you open the section. After you fix something, **Check again
 
 ## An agent program's own settings file
 
-Under **Agent program** in an agent's Settings, you can also change the agent program's own settings file for that agent. This file is `settings.json` for Claude Code, `config.toml` for Codex and `config.yaml` for Hermes. Codex's and Hermes's files open in a plain box, exactly as written.
+Under **Instructions** in an agent's Settings, you can also change the agent program's own settings file for that agent. This file is `settings.json` for Claude Code, `config.toml` for Codex and `config.yaml` for Hermes. Codex's and Hermes's files open in a plain box, exactly as written.
 
 Catervas checks the text before it saves it. If Catervas finds a mistake that will stop the program from starting, it says which line has the mistake. Then it saves nothing. An example of such a mistake is a quotation that is not closed.
