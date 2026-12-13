@@ -19,9 +19,13 @@ import { ObjectSecrets, ObjectVault } from "./vault.js";
  *
  * A web connector marked `open` is a service that needs no key and no sign-in, such as Context7: the proxy passes
  * the agent's calls on to it as they are.
+ *
+ * A web connector marked `workspace` is one whose tools Catervas answers itself with the workspace's own sign-in,
+ * which every agent of the workspace shares: Google Search Console (card kcard_0366a13b5e). Its sign-in is begun,
+ * kept and used by the workspace's object, never by the agent's.
  */
 export type CloudConnector =
-  | { name: string; kind: "web"; url: string; open?: boolean; keyHeader?: string }
+  | { name: string; kind: "web"; url: string; open?: boolean; keyHeader?: string; workspace?: boolean }
   | { name: string; kind: "program"; command: string; args: string[]; keyEnv: string; service: string }
   | { name: string; kind: "inside"; command: string; args: string[]; envNames: string[] };
 
@@ -164,6 +168,14 @@ interface DeviceAttempt {
 
 export type Send = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
+/** What the workspace's object does for a connector marked `workspace`, which answers it with the workspace's sign-in. */
+export interface WorkspaceConnectors {
+  signedIn(name: string): Promise<boolean>;
+  /** Begin the workspace's sign-in, with the browser coming back to `origin`. */
+  beginSignIn(name: string, origin: string): Promise<string>;
+  call(name: string, method: string, headers: Record<string, string>, body: string | null): Promise<Response>;
+}
+
 const LIST = "agent.connectors";
 const ATTEMPTS = "agent.github-attempts";
 const ACCOUNT = "agent.github-account";
@@ -190,7 +202,13 @@ export class AgentConnections {
     private readonly keyBytes: () => Promise<Uint8Array | null>,
     private readonly agentId: () => string,
     private readonly send: Send,
+    private readonly workspace: WorkspaceConnectors | null = null,
   ) {}
+
+  /** Whether the workspace is signed in to a connector marked `workspace`; false when the agent is in no workspace. */
+  private async workspaceSignedIn(name: string): Promise<boolean> {
+    return (await this.workspace?.signedIn(name).catch(() => false)) ?? false;
+  }
 
   list(): CloudConnector[] {
     return this.kv.get<CloudConnector[]>(LIST) ?? [];
@@ -198,6 +216,8 @@ export class AgentConnections {
 
   async views(): Promise<ConnectorView[]> {
     const signIns = await this.signInsOrNull();
+    const workspaceSignedIn = new Map<string, boolean>();
+    for (const connector of this.list()) if (connector.kind === "web" && connector.workspace) workspaceSignedIn.set(connector.name, await this.workspaceSignedIn(connector.name));
     return this.list().map((connector) => ({
       name: connector.name,
       kind: connector.kind,
@@ -207,7 +227,9 @@ export class AgentConnections {
           ? { url: connector.url, open: true }
           : connector.keyHeader
             ? { url: connector.url, keyed: true }
-            : { url: connector.url, signedIn: signIns?.isSignedIn(this.agentId(), connector.name) ?? false })),
+            : connector.workspace
+              ? { url: connector.url, signedIn: workspaceSignedIn.get(connector.name) ?? false }
+              : { url: connector.url, signedIn: signIns?.isSignedIn(this.agentId(), connector.name) ?? false })),
       ...(connector.kind === "program" && { service: connector.service }),
     }));
   }
@@ -233,6 +255,7 @@ export class AgentConnections {
   async remove(name: string): Promise<ConnectorView[]> {
     this.kv.put(LIST, this.list().filter((each) => each.name !== name));
     for (const kept of this.vault.names(`connector/${name}/`)) this.vault.remove(kept);
+    // A connector marked `workspace` keeps the workspace's sign-in, which the workspace's other agents share.
     await (await this.signInsOrNull())?.signOut(this.agentId(), name);
     return this.views();
   }
@@ -257,7 +280,10 @@ export class AgentConnections {
     for (const connector of this.list()) {
       // A web connector nobody has signed in to yet is left out: the harness would be refused by it, and then says in
       // every conversation that the connector failed to start. It is given from the first waking after the sign-in.
-      if (connector.kind === "web" && !connector.open && !connector.keyHeader && !(signIns?.isSignedIn(this.agentId(), connector.name) ?? false)) continue;
+      if (connector.kind === "web" && !connector.open && !connector.keyHeader) {
+        const signedIn = connector.workspace ? await this.workspaceSignedIn(connector.name) : (signIns?.isSignedIn(this.agentId(), connector.name) ?? false);
+        if (!signedIn) continue;
+      }
       if (connector.kind === "web") {
         const url = connector.open && direct(connector.name) ? connector.url : `http://${TOOLS_HOST}/mcp/${connector.name}`;
         // The conversation's own id goes with each call, so that a question about a tool shows in the conversation that asked.
@@ -288,6 +314,11 @@ export class AgentConnections {
     if (connector.kind !== "web") throw new CatervasError(400, "Only a connector reached over the web is signed in from the browser.");
     if (connector.open) throw new CatervasError(400, `${connector.name} needs no sign-in: the agent can use it as it is.`);
     if (connector.keyHeader) throw new CatervasError(400, `${connector.name} uses the key it was added with, so it has no sign-in. To change the key, remove the connector and add it again.`);
+    // The workspace's own sign-in, which comes back to the workspace and which every agent of the workspace shares.
+    if (connector.workspace) {
+      if (!this.workspace) throw new CatervasError(409, `${connector.name} signs in for a whole workspace, and this agent is in none.`);
+      return this.workspace.beginSignIn(name, origin);
+    }
     this.redirect = `${origin}/api/oauth/callback/${encodeURIComponent(this.agentId())}`;
     return (await this.signInsOrThrow()).begin(this.agentId(), name, { url: connector.url });
   }
@@ -304,6 +335,10 @@ export class AgentConnections {
   async call(name: string, method: string, headers: Record<string, string>, body: string | null): Promise<Response> {
     const connector = this.list().find((each) => each.name === name);
     if (!connector || connector.kind !== "web") return Response.json({ error: "This agent has no web connector of that name." }, { status: 404 });
+    if (connector.workspace) {
+      if (!this.workspace) return Response.json({ error: `${name} signs in for a whole workspace, and this agent is in none.` }, { status: 409 });
+      return this.workspace.call(name, method, headers, body);
+    }
     // A call made from here names no program, and some services' firewalls turn such calls away.
     headers = { "user-agent": "Catervas", ...headers };
     if (connector.open) return this.send(connector.url, { method, headers, body });

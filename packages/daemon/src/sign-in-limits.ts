@@ -3,7 +3,6 @@ import { CALENDAR_EVENTS_SCOPE, CALENDAR_READ_SCOPE } from "./google-calendar.js
 import { OUTLOOK_PROFILE_SCOPE, OUTLOOK_READ_SCOPE, OUTLOOK_WRITE_SCOPE } from "./outlook-calendar.js";
 import { OUTLOOK_MAIL_SCOPE, OUTLOOK_SEND_SCOPE } from "./outlook-mail.js";
 import { SLACK_READ_SCOPES } from "./slack-messages.js";
-import { SEARCH_CONSOLE_SCOPE } from "./visibility.js";
 import { CLOUDFLARE_SCOPES } from "./cloudflare-api.js";
 
 /*
@@ -12,6 +11,9 @@ import { CLOUDFLARE_SCOPES } from "./cloudflare-api.js";
  * Google or Slack for any permission under Catervas's name, and a connector's own server could name a sign-in page
  * and token address that borrowed Catervas's own app and sent the finished sign-in to itself.
  */
+
+/** The one permission Search Console is read with, by the Search Console connector and by Visibility. */
+export const SEARCH_CONSOLE_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
 
 type Provider = "google" | "microsoft" | "slack" | "cloudflare";
 const PROVIDER_NAME: Record<Provider, string> = { google: "Google", microsoft: "Microsoft", slack: "Slack", cloudflare: "Cloudflare" };

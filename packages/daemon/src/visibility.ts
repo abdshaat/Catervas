@@ -4,6 +4,8 @@ import { CatervasError } from "./errors.js";
 import type { WorkspaceItems } from "./items.js";
 import type { Kanban } from "./kanban.js";
 import type { ConnectorSignIn } from "./oauth.js";
+import { SEARCH_CONSOLE_URL, URL_INSPECTION_URL, VISIBILITY_SIGN_IN } from "./search-console.js";
+import { SEARCH_CONSOLE_SCOPE } from "./sign-in-limits.js";
 import type { Store } from "./store.js";
 import { onSite, type AiReport, type AiView, type VisibilityAi } from "./visibility-ai.js";
 import { agentFixes, AgentFixInput, aiFixes, FixChoiceInput, fixId, googleFixes, mergeFixes, type VisibilityFix } from "./visibility-fixes.js";
@@ -35,14 +37,9 @@ import type { VisibilityDrafts } from "./visibility-drafts.js";
  * Nothing here writes to Google. Disconnecting asks Google to end the sign-in and deletes every number kept.
  */
 
-/** The one permission Visibility asks Google for: reading Search Console. */
-export const SEARCH_CONSOLE_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
-/** Google's address for the Search Console service. */
-export const SEARCH_CONSOLE_URL = "https://www.googleapis.com/webmasters/v3";
-/** Google's address for URL Inspection, which sits on another host than the rest of Search Console. */
-export const URL_INSPECTION_URL = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect";
-/** The name a workspace's Search Console sign-in is kept under, beside the workspace's connectors. */
-export const VISIBILITY_SIGN_IN = "visibility-search-console";
+// The one permission Visibility asks Google for (reading Search Console), Google's addresses for Search Console, and
+// the name the workspace's sign-in is kept under, are shared with the Search Console connector (search-console.ts).
+export { SEARCH_CONSOLE_SCOPE, SEARCH_CONSOLE_URL, URL_INSPECTION_URL, VISIBILITY_SIGN_IN };
 
 /** How many months of daily totals a site's first import reads: the most Google keeps. */
 const MONTHS_KEPT = 16;

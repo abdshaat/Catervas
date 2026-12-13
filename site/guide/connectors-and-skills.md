@@ -102,6 +102,23 @@ Slack lets this kind of app read only a few messages at a time, about one page o
 
 The sign-in goes through catervas.com, or through an app of your own with Slack. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps). Catervas does not offer Slack to agents in the cloud yet. This connector is separate from a talk with an agent through Slack. That talk uses a Slack app of your own, and it has its own page in this guide, **Slack**.
 
+### Google Search Console
+
+The **Google Search Console** connector lets your agents read how your sites show in Google Search. An agent can read these items:
+
+- the sites that your Google account can see in Search Console
+- the searches, pages, countries and devices that brought people to a site, with clicks, impressions, click rate and position, for any days
+- the sitemaps of a site, and when Google last read each one
+- Google's check of one page: whether the page is in Google's index, and why not.
+
+The agent can ask for every number that Search Console has. Catervas sets no limit of its own. The connector only reads. It cannot change anything in Search Console.
+
+Add the connector to the workspace, not to one agent. Then press **Connect** on the workspace's screen and sign in with your Google account. Every agent of the workspace uses this one sign-in. The sign-in goes through catervas.com, or through an app of your own with Google. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+
+If your workspace was connected to Google Search Console for **Visibility**, you do not sign in again. When Catervas starts, it gives the workspace the connector with that sign-in.
+
+In the cloud, add the connector to an agent from the Library or from the agent's **Connectors** tab, and press **Connect** there. The sign-in belongs to the workspace, so it counts for every agent of the workspace that has the connector. Only an Owner of the workspace can sign in. A workspace in the cloud that was connected for **Visibility** keeps that sign-in too.
+
 ## The list of well-known services
 
 The library holds about 150 connectors. Each entry shows the service's logo. Most sign in through the browser, so you type no address and no key. A few need no sign-in at all. Some are programs that run on your computer, such as a browser that the agent can drive. A card says when a connector needs a key, needs a paid plan, or runs on your computer.

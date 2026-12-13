@@ -8,6 +8,7 @@ import type { EmailWake } from "@catervas/core";
 import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { VISIBILITY_SIGN_IN, type Visibility } from "./visibility.js";
+import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
 import type { DesignSystem } from "./design-system.js";
 import { EventEmitter } from "node:events";
 import { tomlProblem, yamlProblem } from "./settings-text.js";
@@ -515,8 +516,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     },
   });
 
+  /** Google's Search Console service, which a workspace's Search Console connector reaches; a stand-in in the tests. */
+  private readonly searchConsoleUrl: string | undefined;
+
   constructor(options: ManagerOptions) {
     super();
+    this.searchConsoleUrl = options.searchConsoleUrl;
     this.callLimits = options.callLimits ?? NO_LIMITS;
     this.store = options.store;
     this.people = new People(options.store);
@@ -2492,6 +2497,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
+  /**
+   * A workspace signed in to Search Console for Visibility keeps that sign-in for its Search Console connector, so
+   * that nobody signs in again when Visibility goes (card kcard_0366a13b5e). At each start, once for each workspace,
+   * the sign-in is copied and the workspace is given the connector, which every agent of the workspace then has. It
+   * runs before any agent starts, so no agent is restarted for it.
+   */
+  private keepSearchConsoleSignIns(): void {
+    for (const { spec } of this.store.listGroups()) {
+      if (!keepVisibilitySignIn(this.vault, spec.id)) continue;
+      if (spec.connectors.some((connector) => connector.name === SEARCH_CONSOLE)) continue;
+      const url = this.searchConsoleUrl ?? SEARCH_CONSOLE_URL;
+      this.store.saveGroup({ ...spec, connectors: [...spec.connectors, { ...SEARCH_CONSOLE_CONNECTOR, url } as ConnectorConfig] });
+    }
+  }
+
   // ---- terminal ---------------------------------------------------------------
 
   /**
@@ -3114,7 +3134,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     agentId: string,
     name: string,
     presentedSecret: string | undefined,
-  ): { provider: "google" | "microsoft"; service: "calendar" } | { provider: "slack"; service: "messages" } | null {
+  ): { provider: "google"; service: "calendar" | "search-console" } | { provider: "microsoft"; service: "calendar" } | { provider: "slack"; service: "messages" } | null {
     // A connector reached with keys, or run as a program, is passed on to its own server.
     this.checkAgentSecret(agentId, presentedSecret);
     const { spec } = this.record(agentId);
@@ -4347,6 +4367,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   async boot(): Promise<void> {
     this.uploads.start();
     this.moveOwnModelAccess();
+    this.keepSearchConsoleSignIns();
     // Agents made before Catervas gave every agent the skills for attached files get them now, once.
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
     // Agents on Cato made before the guide existed get it now, once.

@@ -35,7 +35,7 @@ import { isModelOption, MODELS_LIST, modelIdsFrom, onlyUsableModels, PROVIDER_VE
 import { CATO_MODEL_LISTS, cloudModelPicks } from "./model-picks.js";
 import { readModelPick, type ModelPicks } from "@catervas/core";
 import { ObjectVault, vaultKeyBytes, type VaultEntry } from "./vault.js";
-import { AgentConnections, type CloudConnector, type ConnectorView, type GitHubSignInConfig } from "./agent-connections.js";
+import { AgentConnections, type CloudConnector, type ConnectorView, type GitHubSignInConfig, type WorkspaceConnectors } from "./agent-connections.js";
 import type { CloudEnv } from "./workspace-object.js";
 import { answeredFrom, withFirstReaders, type AnsweredApproval } from "./inbox.js";
 import { newTurnId, trace, TURN_HEADER, turnIdFrom } from "./trace.js";
@@ -852,7 +852,23 @@ export class AgentObject extends DurableObject<CloudEnv> {
     this.vault = new ObjectVault(ctx.storage.kv, () => env.VAULT_KEY);
     const send = this.made.send ?? ((input, init) => fetch(input, init));
     this.sendOut = send;
-    this.connections = new AgentConnections(ctx.storage.kv, this.vault, () => vaultKeyBytes(env.VAULT_KEY), () => this.agentId(), send);
+    // A connector answered with the workspace's own sign-in, Google Search Console, is passed to the workspace's object.
+    const workspaceConnectors: WorkspaceConnectors = {
+      signedIn: async (name) => (await this.workspace()?.workspaceConnectorSignedIn(name)) ?? false,
+      beginSignIn: async (name, origin) => {
+        const stub = this.workspace();
+        if (!stub) throw new CatervasError(409, `${name} signs in for a whole workspace, and this agent is in none.`);
+        const answer = await stub.beginWorkspaceConnectorSignIn(name, origin);
+        if ("refused" in answer) throw new CatervasError(answer.refused.status, answer.refused.message);
+        return answer.value.url;
+      },
+      call: async (name, method, headers, body) => {
+        const stub = this.workspace();
+        if (!stub) return Response.json({ error: `${name} signs in for a whole workspace, and this agent is in none.` }, { status: 409 });
+        return stub.workspaceConnectorCall(this.agentId(), name, method, headers, body);
+      },
+    };
+    this.connections = new AgentConnections(ctx.storage.kv, this.vault, () => vaultKeyBytes(env.VAULT_KEY), () => this.agentId(), send, workspaceConnectors);
     // An object started again while its container runs, as after a release, connects to the runner again and
     // asks it for every event after the last one kept. It hands the container's calls to the proxy again, so that
     // they reach this release's proxy.

@@ -155,6 +155,7 @@ From 2026-11-16 on, a connector is only added together with its service's logo, 
 
 | Connector | How it signs in | Licence |
 | --- | --- | --- |
+| Google Search Console | Google sign-in through Catervas's sign-in relay or the person's own app with Google | Answered by Catervas itself |
 | Sentry | Browser sign-in | Hosted service |
 | PostHog | Browser sign-in | Hosted service |
 | Grafana | Browser sign-in | Hosted service |

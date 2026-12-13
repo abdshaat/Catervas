@@ -41,6 +41,9 @@ import { chatGptAccountName, ChatGptRenewalError, needsRenewal, parseChatGptToke
 import { workspaceRoutes } from "./workspace-routes.js";
 import { cardsTouched, cloudCardWork, cloudCardWorkMarks, type CardWorkSource, type KeptEnd } from "./card-work-cloud.js";
 import { ConnectorSignIn, type PendingSignIn, type PendingSignIns } from "../../daemon/src/oauth.js";
+import { respond } from "../../daemon/src/mcp-server.js";
+import { SEARCH_CONSOLE, SEARCH_CONSOLE_INSTRUCTIONS, SEARCH_CONSOLE_TOOLS, SEARCH_CONSOLE_URL, callSearchConsoleTool, keepVisibilitySignIn, searchConsoleRequest } from "../../daemon/src/search-console.js";
+import { SEARCH_CONSOLE_SCOPE } from "../../daemon/src/sign-in-limits.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "../../daemon/src/sign-in-relay.js";
 import { GoogleApp } from "../../daemon/src/google.js";
 import { VISIBILITY_SIGN_IN, type Visibility } from "../../daemon/src/visibility.js";
@@ -1541,7 +1544,72 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       relay,
       google: new GoogleApp(null),
     });
+    // A workspace signed in to Search Console for Visibility keeps that sign-in for its Search Console connector, so
+    // that nobody signs in again when Visibility goes (card kcard_0366a13b5e). Copied once, never over a newer one.
+    const groupId = this.workspace.specOrNull()?.id;
+    if (groupId) keepVisibilitySignIn(secrets, groupId);
     return this.signInMade;
+  }
+
+  // Connectors answered with the workspace's own sign-in, which every agent of the workspace shares: Google Search
+  // Console. An agent's object passes its agent's calls here, after its own check of the levels of access.
+
+  /** Whether the workspace is signed in to one of the connectors it answers. */
+  async workspaceConnectorSignedIn(name: string): Promise<boolean> {
+    if (name !== SEARCH_CONSOLE || !this.workspace.specOrNull()) return false;
+    return (await this.workspaceSignIn()).isSignedIn(this.workspace.spec().id, name);
+  }
+
+  /** Begin the workspace's sign-in to one of the connectors it answers. Gives the page to open in the browser. */
+  async beginWorkspaceConnectorSignIn(name: string, origin: string): Promise<Answer<{ url: string }>> {
+    return guarded(async () => {
+      if (name !== SEARCH_CONSOLE) throw new CatervasError(404, `The workspace answers no connector named "${name}".`);
+      // The browser comes back to the address the person called from, as for the workspace's other sign-ins.
+      if (/^https?:\/\/[^/]+$/.test(origin) && origin !== this.ctx.storage.kv.get<string>(ORIGIN_KEY)) this.ctx.storage.kv.put(ORIGIN_KEY, origin);
+      const url = await (await this.workspaceSignIn()).begin(this.workspace.spec().id, SEARCH_CONSOLE, {
+        url: SEARCH_CONSOLE_URL,
+        google: { scopes: [SEARCH_CONSOLE_SCOPE] },
+      });
+      return { url };
+    });
+  }
+
+  /**
+   * A call from an agent's container to Google Search Console, passed on by its agent's object: Catervas answers the
+   * tools itself (search-console.ts) with the workspace's sign-in, renewed once when Google refuses it.
+   */
+  async workspaceConnectorCall(agentId: string, name: string, method: string, _headers: Record<string, string>, body: string | null): Promise<Response> {
+    if (!this.isAgent(agentId)) return Response.json({ error: "This agent is not in this workspace." }, { status: 403 });
+    if (name !== SEARCH_CONSOLE) return Response.json({ error: `The workspace answers no connector named "${name}".` }, { status: 404 });
+    if (method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+    let message: unknown;
+    try {
+      message = body ? JSON.parse(body) : undefined;
+    } catch {
+      message = undefined;
+    }
+    const groupId = this.workspace.spec().id;
+    const request = searchConsoleRequest({
+      target: async (forceRenew) => {
+        const token = await (await this.workspaceSignIn()).accessToken(groupId, SEARCH_CONSOLE, forceRenew);
+        return token ? { url: SEARCH_CONSOLE_URL, accessToken: token } : null;
+      },
+      signedOut: "This workspace is not signed in to Google Search Console, or Google ended the sign-in. An Owner presses Connect for Google Search Console on the agent's connectors.",
+      fetch: this.send(),
+    });
+    const { status, answer } = await respond(
+      {
+        name,
+        title: "Google Search Console",
+        instructions: SEARCH_CONSOLE_INSTRUCTIONS,
+        // The tools only read, and say so.
+        tools: () => SEARCH_CONSOLE_TOOLS.map((tool) => ({ ...tool, annotations: { readOnlyHint: true } })),
+        call: (_caller: null, tool, args) => callSearchConsoleTool(request, tool, args),
+      },
+      null,
+      message,
+    );
+    return answer === undefined ? new Response(null, { status }) : Response.json(answer, { status });
   }
 
   /** The browser came back from a service the workspace signs in to through the relay. */
@@ -1553,6 +1621,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         this.wakeForVisibility();
         return { connector: "Google Search Console" };
       }
+      if (done.connector === SEARCH_CONSOLE) return { connector: "Google Search Console" };
       if (DomainMail.isConnector(done.connector)) {
         (await this.domainMail()).completed(this.workspace.spec().id);
         return { connector: "Cloudflare" };

@@ -150,6 +150,8 @@ const SAME_MARK: Record<string, string> = {
   "cloudflare-containers": "cloudflare",
   // Grep is Vercel's own service and is listed as "Grep by Vercel".
   "grep": "vercel",
+  // Catervas's own connector for Google Search Console.
+  "search-console": "googlesearchconsole",
 };
 
 export const LOGOS: Record<string, string> = {
