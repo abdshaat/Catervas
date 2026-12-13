@@ -182,3 +182,21 @@ describe("a conversation's own container sleeps when idle", () => {
     await call("ada", "POST", `/api/agents/${id}/stop`);
   });
 });
+
+// Card kcard_20487e4db8: a container whose files cannot be saved stops anyway, rather than stay awake and full.
+describe("a conversation's own container keeps room to save", () => {
+  it("pauses its commands, and stops even when its files cannot be saved, with a line that says so", async () => {
+    const { id, sessions } = await agentWithConversations(1);
+    const [only] = sessions as [string];
+    agentSettings.idleMs = 60_000;
+    await send(id, only, "remember tulip");
+    await until(async () => (await said(id, only)).includes("I will remember tulip."));
+    const box = boxOf(id, only);
+    box.saveFails = 10;
+    expect((await call("ada", "POST", `/api/agents/${id}/stop`)).status).toBe(200);
+    await until(() => !box.running);
+    expect(box.workCalls.slice(0, 1)).toEqual(["pause"]);
+    expect(box.workCalls.at(-1)).toBe("end");
+    await until(async () => (await events(id, only)).some((each) => each.event.type === "error" && /stopped the container anyway/.test(each.event.message ?? "")));
+  });
+});

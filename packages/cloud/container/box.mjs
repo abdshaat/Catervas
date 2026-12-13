@@ -31,8 +31,12 @@
 //   Goose's own sign-in file. GET /chatgpt-device says how it stands, and POST /chatgpt-device-cancel ends it. The
 //   sign-in never leaves this computer.
 // - POST /stop-runner: stop the runner and its harness, so that the next /launch starts them in this container.
-// - On SIGTERM, Cloudflare's warning before a planned stop, it saves the home folder and the whole project.
-// - At start it starts Docker's daemon, so that the agent can build and run containers inside its own.
+// - POST /work?do=pause|resume|end: pause or resume every command the agent or a person started, or end them all and
+//   take the swap file away, as the last step before a sleep (see "Room to save" below).
+// - On SIGTERM, Cloudflare's warning before a planned stop, it pauses the commands and saves the home folder and the
+//   whole project.
+// - At start it gives the commands a group of their own and a swap file on the disk ("Room to save"), then starts
+//   Docker's daemon, so that the agent can build and run containers inside its own.
 import { spawn, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -87,6 +91,129 @@ try {
   // A container without the certificate makes its calls directly.
 }
 
+// ---- Room to save ---------------------------------------------------------------------------------------------
+//
+// On 10 December 2026 a command an agent left running filled a container's memory and processor for hours. Its
+// saves took longer than their time limit, so Sleep failed, and the container stayed awake for more than 4 hours.
+// So the container keeps room for itself. Its programs are split into two groups of the kernel (cgroups):
+// - "catervas": this program, the runner, the harness, Docker's daemon and the saves. The kernel never takes back a
+//   reserve of memory from this group (memory.min), and it comes first for the processor (cpu.weight).
+// - "work": every command the agent or a person runs (work/commands) and every container Docker starts
+//   (work/docker). Its memory is limited to the container's memory less the reserve (memory.max).
+// A swap file on the disk holds what the work group does not use at the moment: a command that wants more than its
+// limit becomes slower and goes on, where without swap the kernel stops it. Cloudflare's documents say containers
+// have no swap, but on 11 December 2026 a swap file worked once copy-on-write was off on its file (the disk is
+// btrfs). Each part is tried alone: a container where one fails goes on without it.
+const CGROUPS = "/sys/fs/cgroup";
+const CATERVAS_GROUP = path.join(CGROUPS, "catervas");
+const WORK_GROUP = path.join(CGROUPS, "work");
+const COMMANDS_GROUP = path.join(WORK_GROUP, "commands");
+/** Docker's containers, as its daemon's --cgroup-parent names them, from the top of the groups. */
+const DOCKER_PARENT = "/work/docker";
+const SWAP_FILE = "/var/tmp/catervas.swap";
+const MIB = 2 ** 20;
+const room = { groups: false, reserveBytes: null, workLimitBytes: null, swapBytes: 0, paused: false, problems: [] };
+
+const put = (file, text) => fs.writeFileSync(file, String(text));
+
+/** The container's memory less the reserve, which the work group may use: 15% of it, at least 512 MiB, at most 1 GiB. */
+function reserveFor(limitBytes) {
+  return Math.min(Math.max(Math.round(limitBytes * 0.15), 512 * MIB), 1024 * MIB);
+}
+
+function prepareRoom() {
+  const limit = Number(read(path.join(CGROUPS, "memory.max")));
+  if (!Number.isFinite(limit) || limit <= 0) {
+    room.problems.push("the container has no memory limit to share");
+    return;
+  }
+  try {
+    for (const dir of [CATERVAS_GROUP, WORK_GROUP, COMMANDS_GROUP]) fs.mkdirSync(dir, { recursive: true });
+    // A group that holds programs cannot share its controllers with groups inside it, so every program moves down.
+    for (const pid of (read(path.join(CGROUPS, "cgroup.procs")) ?? "").split("\n").filter(Boolean)) {
+      try {
+        put(path.join(CATERVAS_GROUP, "cgroup.procs"), pid);
+      } catch {
+        // Gone already.
+      }
+    }
+    put(path.join(CGROUPS, "cgroup.subtree_control"), "+memory +cpu +pids");
+    put(path.join(WORK_GROUP, "cgroup.subtree_control"), "+memory +cpu +pids");
+    const reserve = reserveFor(limit);
+    put(path.join(CATERVAS_GROUP, "memory.min"), reserve);
+    put(path.join(WORK_GROUP, "memory.max"), limit - reserve);
+    put(path.join(CATERVAS_GROUP, "cpu.weight"), 1000);
+    put(path.join(WORK_GROUP, "cpu.weight"), 100);
+    Object.assign(room, { groups: true, reserveBytes: reserve, workLimitBytes: limit - reserve });
+  } catch (error) {
+    room.problems.push(`no groups: ${error.message}`);
+  }
+  try {
+    const columns = execFileSync("df", ["-k", "--output=avail", "/var/tmp"]).toString().trim().split("\n").pop();
+    const free = Number(columns) * 1024;
+    // Half the memory, but never more than a quarter of the free disk, which the project needs too.
+    const bytes = Math.floor(Math.min(limit / 2, free / 4) / MIB) * MIB;
+    if (bytes < 256 * MIB) throw new Error("too little free disk");
+    fs.rmSync(SWAP_FILE, { force: true });
+    const file = quote(SWAP_FILE);
+    execFileSync("bash", ["-c", `set -e; truncate -s 0 ${file}; chattr +C ${file} 2>/dev/null || true; fallocate -l ${bytes} ${file}; chmod 600 ${file}; mkswap ${file} >/dev/null; swapon ${file}`], { stdio: "pipe" });
+    room.swapBytes = bytes;
+  } catch (error) {
+    fs.rmSync(SWAP_FILE, { force: true });
+    room.problems.push(`no swap: ${String(error.stderr ?? error.message).trim().slice(-200)}`);
+  }
+  log(`room to save: groups ${room.groups ? `yes, reserve ${Math.round((room.reserveBytes ?? 0) / MIB)} MiB` : "no"}, swap ${Math.round(room.swapBytes / MIB)} MiB${room.problems.length ? ` (${room.problems.join("; ")})` : ""}`);
+}
+
+/** Move the commands, and the terminals with what runs in them, into the work group, every two seconds. */
+function sweepIntoWork() {
+  if (!room.groups || room.paused) return;
+  const pids = commands().map((each) => each.pid);
+  for (const child of terminals) if (child.pid) pids.push(child.pid);
+  for (const pid of pids) {
+    if (read(`/proc/${pid}/cgroup`)?.includes("/work")) continue;
+    try {
+      put(path.join(COMMANDS_GROUP, "cgroup.procs"), pid);
+    } catch {
+      // Ended meanwhile.
+    }
+  }
+}
+
+/** Pause or resume the work group. A paused group uses no processor, and its files stop changing. */
+async function pauseWork(pause) {
+  if (!room.groups) return { paused: false, problem: "no work group" };
+  put(path.join(WORK_GROUP, "cgroup.freeze"), pause ? 1 : 0);
+  room.paused = pause;
+  const until = Date.now() + 5_000;
+  while (pause && Date.now() < until && !/frozen 1/.test(read(path.join(WORK_GROUP, "cgroup.events")) ?? "")) await new Promise((resolve) => setTimeout(resolve, 100));
+  const frozen = /frozen 1/.test(read(path.join(WORK_GROUP, "cgroup.events")) ?? "");
+  log(pause ? `commands paused (${frozen ? "all" : "not all yet"})` : "commands resumed");
+  return { paused: frozen };
+}
+
+/** End every command and take the swap file away, as the last step before the container stops. */
+async function endWork() {
+  let ended = false;
+  if (room.groups) {
+    try {
+      put(path.join(WORK_GROUP, "cgroup.kill"), 1);
+      ended = true;
+    } catch (error) {
+      log(`the commands could not be ended: ${error.message}`);
+    }
+  }
+  let swapOff = room.swapBytes === 0;
+  if (!swapOff) {
+    // With the commands ended, what they kept in the swap file is gone, so taking it away is quick.
+    const result = await sh(`swapoff ${quote(SWAP_FILE)} && rm -f ${quote(SWAP_FILE)}`);
+    swapOff = result.code === 0;
+    if (swapOff) room.swapBytes = 0;
+  }
+  log(`commands ended: ${ended}, swap taken away: ${swapOff}`);
+  return { ended, swapOff };
+}
+
 let runner = null;
 let launched = null;
 /** The box's own pipelines, such as a save, which are not the agent's commands. */
@@ -117,7 +244,7 @@ function startDocker() {
   const out = fs.openSync(path.join(LOGS, "dockerd.log"), "a");
   const daemon = spawn(
     "dockerd",
-    ["--iptables=false", "--ip6tables=false", "--ip-forward=false", "--exec-opt", "native.cgroupdriver=cgroupfs"],
+    ["--iptables=false", "--ip6tables=false", "--ip-forward=false", "--exec-opt", "native.cgroupdriver=cgroupfs", ...(room.groups ? [`--cgroup-parent=${DOCKER_PARENT}`] : [])],
     { stdio: ["ignore", out, out], detached: false },
   );
   own.add(daemon.pid);
@@ -143,8 +270,23 @@ function sh(command) {
 
 const quote = (text) => `'${String(text).replace(/'/g, `'\\''`)}'`;
 
-/** Pack a folder and send it to storage under a name, as it is packed. */
-async function save(kind, ifChanged) {
+/** The saves under way, by kind. */
+const saving = new Map();
+
+/**
+ * Pack a folder and send it to storage under a name, as it is packed. A call for a kind already being saved waits for
+ * that save, so that the object asking again after its time limit counts a save the container went on to finish,
+ * rather than starting a second one beside it.
+ */
+function save(kind, ifChanged) {
+  const going = saving.get(kind);
+  if (going) return going;
+  const started = saveNow(kind, ifChanged).finally(() => saving.delete(kind));
+  saving.set(kind, started);
+  return started;
+}
+
+async function saveNow(kind, ifChanged) {
   const started = Date.now();
   const dir = kind === "home" ? HOME : PROJECT;
   if (kind === "project-light" && ifChanged && fs.existsSync(MARK)) {
@@ -255,6 +397,12 @@ function commands() {
 function stats() {
   const memory = pairs(read("/sys/fs/cgroup/memory.stat"));
   const events = pairs(read("/sys/fs/cgroup/memory.events"));
+  // A command the kernel stopped in the work group counts there, not as the container running out of memory: the
+  // counter of the whole container includes the groups inside it.
+  const workEvents = room.groups ? pairs(read(path.join(WORK_GROUP, "memory.events"))) : {};
+  const workMemory = room.groups ? pairs(read(path.join(WORK_GROUP, "memory.stat"))) : {};
+  const ownMemory = room.groups ? pairs(read(path.join(CATERVAS_GROUP, "memory.stat"))) : {};
+  const swapUsed = (read("/proc/swaps") ?? "").split("\n").slice(1).reduce((sum, line) => sum + (Number(line.trim().split(/\s+/)[3]) || 0) * 1024, 0);
   const max = read("/sys/fs/cgroup/memory.max");
   let disk = { usedBytes: null, totalBytes: null };
   try {
@@ -268,9 +416,13 @@ function stats() {
     memory: {
       usedBytes: Number(read("/sys/fs/cgroup/memory.current")) || null,
       programsBytes: memory.anon ?? null,
+      catervasBytes: room.groups ? (ownMemory.anon ?? null) : null,
+      workBytes: room.groups ? (workMemory.anon ?? null) : null,
       limitBytes: max && max !== "max" ? Number(max) : null,
     },
-    oomKills: events.oom_kill ?? 0,
+    oomKills: (events.oom_kill ?? 0) - (workEvents.oom_kill ?? 0),
+    workOomKills: workEvents.oom_kill ?? 0,
+    room: { groups: room.groups, reserveBytes: room.reserveBytes, workLimitBytes: room.workLimitBytes, swapBytes: room.swapBytes, swapUsedBytes: swapUsed, paused: room.paused, problems: room.problems },
     disk,
     commands: commands(),
     terminals: terminals.size,
@@ -521,6 +673,7 @@ process.on("SIGTERM", async () => {
   if (stopping) return;
   stopping = true;
   log("warned of a stop: saving");
+  await pauseWork(true).catch(() => undefined);
   try {
     await save("home");
     await save("project-full");
@@ -825,6 +978,7 @@ function writeGooseChatGpt(tokens) {
   fs.chmodSync(file, 0o600);
 }
 
+prepareRoom();
 const server = http
   .createServer(async (request, response) => {
     const url = new URL(request.url, "http://box");
@@ -863,6 +1017,12 @@ const server = http
       }
       if (url.pathname === "/save") return send(await save(url.searchParams.get("kind") ?? "home", url.searchParams.get("ifChanged") === "1"));
       if (url.pathname === "/restore") return send(await restore((await body(request)).names ?? []));
+      if (url.pathname === "/work") {
+        const what = url.searchParams.get("do");
+        if (what === "pause" || what === "resume") return send(await pauseWork(what === "pause"));
+        if (what === "end") return send(await endWork());
+        return send({ error: "Say pause, resume or end." }, 400);
+      }
       if (url.pathname === "/claude-sign-in") return send(await claudeSignIn());
       if (url.pathname === "/claude-sign-out") return send(await claude(["auth", "logout"]));
       if (url.pathname === "/browser-pages") return send({ pages: fs.existsSync(BROWSER_PAGES) ? fs.readFileSync(BROWSER_PAGES, "utf8").split("\n").filter(Boolean) : [] });
@@ -895,6 +1055,7 @@ const server = http
   })
   .listen(PORT, () => log(`up on ${PORT}, image ${IMAGE}`));
 startDocker();
+setInterval(sweepIntoWork, 2_000).unref();
 server.on("upgrade", (request, socket) => {
   if (BOX_KEY && request.headers["x-catervas-box-key"] !== BOX_KEY) return socket.destroy();
   if (new URL(request.url, "http://box").pathname === "/terminal") return openTerminal(request, socket);

@@ -25,6 +25,7 @@ import { AgentSaves, type SaveKind } from "./agent-files.js";
 import { CloudflareDriver, IN_BOX, MEMORY_FULL_SHARE, type BoxStats } from "./cloudflare-driver.js";
 import { cappedNextSize } from "./agent-box.js";
 import { RunnerLink, RunnerRefused } from "./runner-link.js";
+import { backgroundWords, commandOutOfMemoryWords, saveBeforeSleep, sleepProblemWords } from "./sleep-room.js";
 import { applyOutbound, chatContainersOn, conversationContainerId, RemoteBox, type ConversationLook, type ConversationWake, type OutboundRoute } from "./conversation-box.js";
 import type { CloudLimits } from "./sockets.js";
 import { modelHeaders, PROXIED, STAND_INS, standInFor, TOOLS_HOST, type ProxyProps } from "./proxy.js";
@@ -185,6 +186,17 @@ export interface AgentTimings {
   /** The longest a save of the agent's files may take before the object gives up on it. Three minutes if left out. */
   boxSaveMs?: number;
   /**
+   * The longest the saves before a sleep may take together, a second try included. Seven minutes if left out. After
+   * it, the container stops even if its files could not be saved, so that it never stays awake because it is too
+   * full to save (card kcard_20487e4db8).
+   */
+  sleepSavesMs?: number;
+  /**
+   * How long a command may keep the agent awake with no reply going and no message waiting. 30 minutes if left out.
+   * Before it, a program left running after a reply kept a container awake for the whole longest awake time.
+   */
+  backgroundMs?: number;
+  /**
    * How long the programs in the container may hold nearly all its memory before the agent moves up a size, with no
    * program killed. Two minutes if left out.
    */
@@ -201,6 +213,10 @@ export const LONGEST_AWAKE_MS = 4 * 60 * 60 * 1000;
  */
 export const BOX_CALL_MS = 20_000;
 export const BOX_SAVE_MS = 180_000;
+/** The saves before a sleep, together, where the timings name no time. Inside the look's limit, with room to stop. */
+export const SLEEP_SAVES_MS = 420_000;
+/** How long a command may keep a container awake with no reply and no message, where the timings name no time. */
+export const BACKGROUND_MS = 30 * 60_000;
 export { MEMORY_FULL_SHARE };
 export const MEMORY_FULL_MS = 120_000;
 /** The longest one look may take, saves included, so that a look never holds the queue until the object is reset. */
@@ -455,7 +471,7 @@ export interface CloudAgentView {
   /** The number of the agent's newest event, which a dashboard with no live connection reads to know there is more. */
   lastEvent: number;
   saved: { home: number | null; project: number | null };
-  usage: { memoryBytes: number | null; memoryLimitBytes: number | null; diskBytes: number | null; diskTotalBytes: number | null; commands: number } | null;
+  usage: { memoryBytes: number | null; memoryLimitBytes: number | null; diskBytes: number | null; diskTotalBytes: number | null; commands: number; programs?: string[] } | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -546,7 +562,10 @@ const K = {
   /** When the agent was last given a message, by a person, a job or a loop. */
   lastMessage: "agent.last-message",
   destroying: "agent.destroying",
-  failedSaves: "agent.failed-saves",
+  /** Since when a command has run with no reply going and no message waiting. */
+  backgroundSince: "agent.background-since",
+  /** The container's count of commands the kernel stopped in the work group, as last seen. */
+  workOomSeen: "agent.work-oom-seen",
   diskWarned: "agent.disk-warned",
   groupId: "agent.group",
   startedOn: "agent.started-on",
@@ -637,8 +656,8 @@ interface ChatLooks {
   size?: BoxSize;
   /** A move up a size waiting for the conversation's reply to end, or at once when its memory stayed full. */
   raise?: { to: BoxSize; why?: "memory-full" };
-  /** How many sleeps in a row failed to save its files. */
-  failedSaves?: number;
+  /** Since when a command has run in the conversation's container with no reply going and no message waiting. */
+  backgroundSince?: number | null;
 }
 
 /** A conversation's own container as the agent's object holds it while it runs: the box, its driver and its runner. */
@@ -1032,6 +1051,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
               diskBytes: stats.disk.usedBytes,
               diskTotalBytes: stats.disk.totalBytes,
               commands: stats.commands.length,
+              programs: stats.commands.slice(0, 3).map((each) => each.cmd.slice(0, 120)),
             }
           : null,
       createdAt: record.createdAt,
@@ -2279,6 +2299,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
     const stub = this.conversationBoxOf(this.agentId(), sessionId);
     if (!stub) return { slept: true };
     const slept = await stub.sleep(saveMs);
+    if (slept.slept && slept.problem !== undefined) this.note("error", { message: sleepProblemWords("This conversation's", slept.problem) }, sessionId);
     if (slept.slept) {
       // Its runner is gone: the link is dropped now, not when the other object's close arrives, so the next message wakes it.
       this.dropChatLink(sessionId);
@@ -2395,6 +2416,22 @@ export class AgentObject extends DurableObject<CloudEnv> {
       await this.sleepChat(sessionId, "longest awake time");
       return;
     }
+    // As for the agent's own container: a command with no reply going and no message waiting keeps it awake for the
+    // background time at most.
+    const background = stats !== null && stats.commands.length > 0 && !this.chatTerminals.has(sessionId) && !waitingMessages && (!busy || onlyWaiting);
+    if (!background) {
+      if (this.chatLooks(sessionId).backgroundSince != null) this.keepChatLooks(sessionId, { backgroundSince: null });
+    } else {
+      const since = this.chatLooks(sessionId).backgroundSince ?? now;
+      if (since === now) this.keepChatLooks(sessionId, { backgroundSince: now });
+      const backgroundMs = this.made.timings.backgroundMs ?? BACKGROUND_MS;
+      if (now - since >= backgroundMs) {
+        this.note("error", { message: backgroundWords("this conversation's container", stats!.commands, backgroundMs) }, sessionId);
+        await this.sleepChat(sessionId, "a command ran with no reply");
+        return;
+      }
+    }
+    if (facts.commandOutOfMemory && stats) this.note("error", { message: commandOutOfMemoryWords(stats) }, sessionId);
     const idleSince = this.chatLooks(sessionId).idleSince ?? null;
     if (!idle) {
       if (idleSince !== null) this.keepChatLooks(sessionId, { idleSince: null });
@@ -2415,18 +2452,9 @@ export class AgentObject extends DurableObject<CloudEnv> {
   private async sleepChat(sessionId: string, why: string, saveMs?: number): Promise<boolean> {
     const started = Date.now();
     const slept = await this.sleepChatBox(sessionId, saveMs);
-    if (!slept.slept) {
-      const failed = (this.chatLooks(sessionId).failedSaves ?? 0) + 1;
-      this.keepChatLooks(sessionId, { failedSaves: failed });
-      if (failed < 3) throw new Error(slept.problem ?? "This conversation's container could not be put to sleep.");
-      this.note("error", { message: `This conversation's files could not be saved before its container went to sleep: ${slept.problem ?? "no answer"}` }, sessionId);
-      await this.conversationBoxOf(this.agentId(), sessionId)?.stop();
-      this.dropChatLink(sessionId);
-      this.closeChatTurns(sessionId, "cancelled");
-      await this.tellWorkspace();
-    }
-    this.keepChatLooks(sessionId, { failedSaves: 0, idleSince: null });
-    this.note("raw", { harness: "catervas", payload: { kind: "slept", why, saveMs: Date.now() - started, saved: slept.slept } }, sessionId);
+    if (!slept.slept) throw new Error(slept.problem ?? "This conversation's container could not be put to sleep.");
+    this.keepChatLooks(sessionId, { idleSince: null, backgroundSince: null });
+    this.note("raw", { harness: "catervas", payload: { kind: "slept", why, saveMs: Date.now() - started, saved: slept.problem === undefined } }, sessionId);
     return true;
   }
 
@@ -3837,6 +3865,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
       this.kv(K.destroying, false);
       // A new container counts its programs that ran out of memory from nought.
       this.kv(K.oomSeen, 0);
+      this.kv(K.workOomSeen, 0);
       // A sign-in to Claude lives only in the container, so a new container starts signed out.
       this.kv(K.claudeSignIn, null);
       // A new key for each start, so that nothing but this object can command the program that holds the container,
@@ -4098,23 +4127,24 @@ export class AgentObject extends DurableObject<CloudEnv> {
     const started = Date.now();
     this.store.setState(agentId, "stopping");
     await this.keepInstructions();
-    try {
-      await this.save("home", false, saveMs);
-      await this.save("project-full", false, saveMs);
-      this.kv(K.failedSaves, 0);
-    } catch (error) {
-      const failed = (this.get<number>(K.failedSaves) ?? 0) + 1;
-      this.kv(K.failedSaves, failed);
-      this.store.setState(agentId, "running");
-      // A container whose files cannot be saved is kept awake, rather than lose them, a few times at most.
-      if (failed < 3) throw error;
-      this.note("error", { message: `The agent's files could not be saved before it went to sleep: ${(error as Error).message}` });
-    }
+    const deadline = started + (saveMs !== undefined ? saveMs * 2 : (this.made.timings.sleepSavesMs ?? SLEEP_SAVES_MS));
+    const problem = await saveBeforeSleep({
+      call: (path, ms) => withLimit(this.boxCall(path), ms, path.startsWith("/work") ? "while its commands were paused or ended" : `the save of ${path.split("kind=")[1]}`),
+      save: (kind, ms) => this.save(kind, false, ms),
+      deadline,
+      eachMs: saveMs ?? this.made.timings.boxSaveMs ?? BOX_SAVE_MS,
+      callMs: this.boxCallMs(),
+    });
+    // The container stops even so: kept awake, it would stay full and awake for hours (card kcard_20487e4db8).
+    if (problem) this.note("error", { message: sleepProblemWords("The agent's", problem) });
     let snapshot: { id: string; image: string } | null = null;
     // A snapshot is the whole disk, so an agent that may hold a sign-in to Claude takes none.
-    if (this.made.snapshots && !this.subscription()) {
+    // The snapshot gets what is left of the saves' time and one minute more, so that the whole sleep stays inside a look.
+    const leftMs = deadline + 60_000 - Date.now();
+    const snapshotMs = Math.min(this.made.timings.boxSaveMs ?? BOX_SAVE_MS, leftMs);
+    if (this.made.snapshots && !this.subscription() && leftMs > 5_000) {
       try {
-        const taken = await withLimit(this.box.snapshot(`${agentId}-${Date.now()}`), this.made.timings.boxSaveMs ?? BOX_SAVE_MS, "while its snapshot was taken");
+        const taken = await withLimit(this.box.snapshot(`${agentId}-${Date.now()}`), snapshotMs, "while its snapshot was taken");
         if (taken) snapshot = { id: taken.id, image: this.get<string>(K.startedOn) ?? this.made.imageVersion };
       } catch (error) {
         this.note("raw", { harness: "catervas", payload: { kind: "snapshot-failed", message: (error as Error).message } });
@@ -4284,6 +4314,20 @@ export class AgentObject extends DurableObject<CloudEnv> {
       this.note("error", { message: `Catervas put the agent to sleep, because nobody gave it a message for ${hours} hours. What was running inside stopped. A new message wakes it.` });
       await this.sleep("longest awake time");
       return;
+    }
+    // A command that runs with no reply going and no message waiting, such as a server left behind, keeps the agent
+    // awake for the background time at most. A terminal a person has open keeps it awake as before.
+    const background = stats !== null && stats.commands.length > 0 && this.terminals === 0 && !waitingMessages && (busy.length === 0 || onlyWaiting);
+    if (!background) this.kv(K.backgroundSince, null);
+    else {
+      const since = this.get<number>(K.backgroundSince) ?? now;
+      this.kv(K.backgroundSince, since);
+      const backgroundMs = this.made.timings.backgroundMs ?? BACKGROUND_MS;
+      if (now - since >= backgroundMs) {
+        this.note("error", { message: backgroundWords("the agent", stats!.commands, backgroundMs) });
+        await this.sleep("a command ran with no reply");
+        return;
+      }
     }
     if (!idle) this.kv(K.idleSince, null);
     else if (this.get<number | null>(K.idleSince) == null) this.kv(K.idleSince, Math.max(now, this.get<number>(K.lastEvent) ?? 0));
@@ -4625,7 +4669,17 @@ export class AgentObject extends DurableObject<CloudEnv> {
       this.note("raw", { harness: "catervas", payload: { kind: "ran-out-of-memory", size: this.size(), next, during } });
       if (next) this.kv(K.raise, { to: next, sessionId: during });
     }
-    const { programsBytes, limitBytes } = stats.memory;
+    const workSeen = this.get<number>(K.workOomSeen);
+    const workKills = stats.workOomKills ?? 0;
+    if (workSeen === undefined || workKills < workSeen) this.kv(K.workOomSeen, workKills);
+    else if (workKills > workSeen) {
+      this.kv(K.workOomSeen, workKills);
+      const during = this.busy()[0] ?? this.store.recentEventsOfType(this.agentId(), "turn.end", 1)[0]?.sessionId ?? undefined;
+      this.note("error", { message: commandOutOfMemoryWords(stats) }, during);
+    }
+    // Only the memory of Catervas's own programs moves the agent up a size: the commands have a limit of their own.
+    const { limitBytes } = stats.memory;
+    const programsBytes = stats.memory.catervasBytes ?? stats.memory.programsBytes;
     if (programsBytes !== null && limitBytes && programsBytes / limitBytes >= MEMORY_FULL_SHARE) {
       const since = this.get<number>(K.memoryFull) ?? Date.now();
       this.kv(K.memoryFull, since);

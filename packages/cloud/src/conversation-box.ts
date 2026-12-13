@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { AgentObject } from "./agent-object.js";
 import { BOX_KEY_ENV, CloudflareBox, type AgentBox, type BoxSize, type BoxStart } from "./agent-box.js";
+import { saveBeforeSleep } from "./sleep-room.js";
 import { AgentSaves, type AgentFilesProps, type SaveKind } from "./agent-files.js";
 import { CloudflareDriver, memoryIsFull, type BoxStats } from "./cloudflare-driver.js";
 import type { ProxyProps } from "./proxy.js";
@@ -116,6 +117,8 @@ export interface ConversationBoxPieces {
   bootMs: number;
   /** How long a save, or bringing the saves back, may take. */
   saveMs: number;
+  /** How long the saves before a sleep may take together, a second try included: 7 minutes if left out. */
+  sleepSavesMs?: number;
   /** How many saves of each kind are kept; older ones are deleted after each sleep. */
   keepSaves: number;
   /** How often the container is looked at while it runs: 30 seconds if left out. Each look also keeps it awake. */
@@ -139,8 +142,10 @@ export interface ConversationLook {
   unansweredSince: number | null;
   /** Since when its programs hold nearly all its memory. */
   memoryFullSince: number | null;
-  /** Whether a program inside ran out of memory since the last look. */
+  /** Whether a program inside ran out of memory since the last look, outside the commands' work group. */
   ranOutOfMemory: boolean;
+  /** Whether the kernel stopped a command in the work group, for want of the memory commands may use, since the last look. */
+  commandOutOfMemory?: boolean;
   /** Why the timed save of the project failed, when it did. */
   saveProblem?: string;
 }
@@ -164,6 +169,7 @@ const KEY = {
   unanswered: "box.unanswered",
   memoryFull: "box.memory-full",
   oomSeen: "box.oom-seen",
+  workOomSeen: "box.work-oom-seen",
   projectSaved: "box.project-saved",
 } as const;
 
@@ -274,6 +280,7 @@ export class ConversationBoxObject extends DurableObject<ConversationBoxEnv> {
       this.ctx.storage.kv.put(KEY.awakeSince, Date.now());
       // A new container counts its programs that ran out of memory from nought, and its clocks start again.
       this.ctx.storage.kv.put(KEY.oomSeen, 0);
+      this.ctx.storage.kv.put(KEY.workOomSeen, 0);
       this.ctx.storage.kv.delete(KEY.unanswered);
       this.ctx.storage.kv.delete(KEY.memoryFull);
       this.ctx.storage.kv.put(KEY.projectSaved, Date.now());
@@ -297,22 +304,24 @@ export class ConversationBoxObject extends DurableObject<ConversationBoxEnv> {
     return this.serial(() => this.sleepNow(saveMs));
   }
 
-  private async sleepNow(saveMs = this.made.saveMs): Promise<{ slept: boolean; problem?: string }> {
+  private async sleepNow(saveMs?: number): Promise<{ slept: boolean; problem?: string }> {
     if (!this.box?.running) {
       await this.gone(false);
       return { slept: true };
     }
-    for (const kind of ["home", "project-full"] satisfies SaveKind[]) {
-      try {
-        await limited(this.post(`/save?kind=${kind}`), saveMs, "save");
-      } catch (error) {
-        return { slept: false, problem: `The conversation's ${kind === "home" ? "home folder" : "project"} could not be saved: ${(error as Error).message}` };
-      }
-    }
+    // As the agent's own container does: the commands pause, both folders are saved, tried once more after the
+    // commands end, and the container stops even if a save failed (card kcard_20487e4db8).
+    const problem = await saveBeforeSleep({
+      call: (path, ms) => limited(this.post(path), ms, path.startsWith("/work") ? "pause or end its commands" : "save"),
+      save: (kind, ms) => limited(this.post(`/save?kind=${kind}`), ms, "save"),
+      deadline: Date.now() + (saveMs !== undefined ? saveMs * 2 : (this.made.sleepSavesMs ?? 420_000)),
+      eachMs: saveMs ?? this.made.saveMs,
+      callMs: 20_000,
+    });
     await this.stopNow();
     const owner = this.owner();
     if (owner) await new AgentSaves(this.env.FILES, owner.agentId, owner.sessionId).prune(this.made.keepSaves).catch(() => undefined);
-    return { slept: true };
+    return problem === null ? { slept: true } : { slept: true, problem };
   }
 
   /** Stop the container at once, without saving, and give its place back. */
@@ -383,8 +392,12 @@ export class ConversationBoxObject extends DurableObject<ConversationBoxEnv> {
       kv.put(KEY.unanswered, kv.get<number>(KEY.unanswered) ?? now);
     }
     let ranOutOfMemory = false;
+    let commandOutOfMemory = false;
     let saveProblem: string | undefined;
     if (stats) {
+      const workSeen = kv.get<number>(KEY.workOomSeen) ?? 0;
+      commandOutOfMemory = (stats.workOomKills ?? 0) > workSeen;
+      kv.put(KEY.workOomSeen, stats.workOomKills ?? 0);
       const seen = kv.get<number>(KEY.oomSeen) ?? 0;
       ranOutOfMemory = stats.oomKills > seen;
       kv.put(KEY.oomSeen, stats.oomKills);
@@ -407,6 +420,7 @@ export class ConversationBoxObject extends DurableObject<ConversationBoxEnv> {
       unansweredSince: kv.get<number>(KEY.unanswered) ?? null,
       memoryFullSince: kv.get<number>(KEY.memoryFull) ?? null,
       ranOutOfMemory,
+      commandOutOfMemory,
       ...(saveProblem !== undefined && { saveProblem }),
     };
     const agents = this.env.AGENTS;

@@ -15,8 +15,17 @@ export const IN_BOX = {
 /** What the program holding a container says of it. */
 export interface BoxStats {
   image: string;
-  memory: { usedBytes: number | null; programsBytes: number | null; limitBytes: number | null };
+  /**
+   * `programsBytes` is the memory every program holds; `catervasBytes` that of Catervas's own programs (the box
+   * program, the runner and the harness) and `workBytes` that of the commands, where the container splits them.
+   */
+  memory: { usedBytes: number | null; programsBytes: number | null; catervasBytes?: number | null; workBytes?: number | null; limitBytes: number | null };
+  /** Programs the kernel stopped for want of memory, outside the commands' work group. */
   oomKills: number;
+  /** Commands the kernel stopped because the work group used all the memory it may use. */
+  workOomKills?: number;
+  /** The room the container keeps to save: its groups of programs and its swap file (box program of card kcard_20487e4db8). */
+  room?: { groups: boolean; reserveBytes: number | null; workLimitBytes: number | null; swapBytes: number; swapUsedBytes: number; paused: boolean; problems: string[] };
   disk: { usedBytes: number | null; totalBytes: number | null };
   commands: { pid: number; cmd: string }[];
   runner: boolean;
@@ -32,7 +41,9 @@ export const MEMORY_FULL_SHARE = 0.85;
 
 /** Whether the programs in a container hold nearly all its memory, from its own figures. */
 export function memoryIsFull(stats: BoxStats): boolean {
-  const { programsBytes, limitBytes } = stats.memory;
+  // Only Catervas's own programs count where the container splits them: the commands have a limit of their own.
+  const { limitBytes } = stats.memory;
+  const programsBytes = stats.memory.catervasBytes ?? stats.memory.programsBytes;
   return programsBytes !== null && !!limitBytes && programsBytes / limitBytes >= MEMORY_FULL_SHARE;
 }
 
