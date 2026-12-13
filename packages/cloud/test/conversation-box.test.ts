@@ -209,6 +209,9 @@ describe("a container for each conversation", () => {
       { host: "files.internal", scheme: "http", to: { entry: "AgentFiles", props: { agentId: id } } },
       ...PROXIED.model.map((host) => ({ host, scheme: "https", to: proxy("model") })),
       ...PROXIED.github.map((host) => ({ host, scheme: "https", to: proxy("github") })),
+      // Since 12 December 2026: an OpenRouter key and a ChatGPT plan of the workspace's Model center.
+      { host: "openrouter.ai", scheme: "https", to: proxy("openrouter") },
+      { host: "chatgpt.com", scheme: "https", to: proxy("chatgpt") },
       { host: TOOLS_HOST, scheme: "http", to: proxy("tools") },
     ]);
     // A locked agent's allowed addresses come last, to the open route.

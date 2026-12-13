@@ -39,7 +39,7 @@ import { Button, FIELD } from "./ui";
  */
 
 /** The order in which the kinds are shown: API keys first, then subscriptions. */
-const KINDS: ModelSourceKind[] = ["anthropic", "openai", "google", "xai", "claude", "chatgpt"];
+const KINDS: ModelSourceKind[] = ["anthropic", "openai", "google", "xai", "openrouter", "claude", "chatgpt"];
 
 /** Each kind's mark: the maker's logo on its colour. The Claude subscription is a drawn star in Anthropic's colour. */
 const MARKS: Record<ModelSourceKind, { colour: string; ink: string; path: ReactNode }> = {
@@ -72,6 +72,17 @@ const MARKS: Record<ModelSourceKind, { colour: string; ink: string; path: ReactN
     colour: "#3A3E45",
     ink: "#fff",
     path: <path fill="currentColor" d="M14.234 10.162L22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299l-.929-1.329L3.076 1.56h3.182l5.965 8.532l.929 1.329l7.754 11.09h-3.182z" />,
+  },
+  // OpenRouter's mark from Simple Icons (CC0).
+  openrouter: {
+    colour: "#6467F2",
+    ink: "#fff",
+    path: (
+      <path
+        fill="currentColor"
+        d="M16.778 1.844v1.919q-.569-.026-1.138-.032-.708-.008-1.415.037c-1.93.126-4.023.728-6.149 2.237-2.911 2.066-2.731 1.95-4.14 2.75-.396.223-1.342.574-2.185.798-.841.225-1.753.333-1.751.333v4.229s.768.108 1.61.333c.842.224 1.789.575 2.185.799 1.41.798 1.228.683 4.14 2.75 2.126 1.509 4.22 2.11 6.148 2.236.88.058 1.716.041 2.555.005v1.918l7.222-4.168-7.222-4.17v2.176c-.86.038-1.611.065-2.278.021-1.364-.09-2.417-.357-3.979-1.465-2.244-1.593-2.866-2.027-3.68-2.508.889-.518 1.449-.906 3.822-2.59 1.56-1.109 2.614-1.377 3.978-1.466.667-.044 1.418-.017 2.278.02v2.176L24 6.014Z"
+      />
+    ),
   },
   claude: {
     colour: "#C96442",
@@ -465,7 +476,7 @@ function SourcesPart({
                   "Add as many as you like. Each new one joins the end of the order.",
                 ]
               : [
-                  "Copy an API key from Anthropic, OpenAI, Google or xAI.",
+                  "Copy an API key from Anthropic, OpenAI, Google, xAI or OpenRouter.",
                   "Paste it in the box. Catervas finds its maker by itself.",
                   "Add as many as you like, of any kind. Each new one joins the end of the order.",
                 ]
@@ -478,7 +489,7 @@ function SourcesPart({
         </span>
       </div>
       <PasteBox groupId={group.id} inputRef={pasteRef} preset={preset} onPreset={onPreset} />
-      {view.signingIn && <ChatGptSignIn page={view.signingIn.page} />}
+      {view.signingIn && <ChatGptSignIn groupId={group.id} page={view.signingIn.page} code={view.signingIn.code ?? null} />}
       <div className="grid gap-3 sm:grid-cols-2">
         {(view.kinds ?? KINDS).map((kind) => (
           <KindCard
@@ -529,7 +540,7 @@ function PasteBox({
       onPreset(null);
     }
   };
-  const shown = problem ?? (unknown ? (key.trim().startsWith("sk-or-") ? "That is an OpenRouter key. The Model center takes keys from Anthropic, OpenAI, Google and xAI." : "Catervas does not know this kind of key. It takes keys that start with sk-ant-, sk-, AIza or xai-.") : mismatch ? `This is ${MODEL_SOURCE_INFO[found].name}, not ${MODEL_SOURCE_INFO[preset].name}.` : null);
+  const shown = problem ?? (unknown ? "Catervas does not know this kind of key. It takes keys that start with sk-ant-, sk-, AIza, xai- or sk-or-." : mismatch ? `This is ${MODEL_SOURCE_INFO[found].name}, not ${MODEL_SOURCE_INFO[preset].name}.` : null);
   return (
     <div className="space-y-1.5">
       <form
@@ -589,7 +600,25 @@ function PasteBox({
 }
 
 /** A ChatGPT sign-in under way: the page to open, once Goose gave it. */
-function ChatGptSignIn({ page }: { page: string | null }) {
+function ChatGptSignIn({ groupId, page, code }: { groupId: string; page: string | null; code: string | null }) {
+  // Catervas Cloud signs in with a device code: the person opens OpenAI's page and types the code there.
+  if (code !== null && page !== null) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
+        <KindMark kind="chatgpt" size={24} />
+        <span className="min-w-0 flex-1">
+          <a href={page} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
+            Open the OpenAI page
+          </a>{" "}
+          and type this code: <b className="font-mono text-[14px] tracking-wider">{code}</b>
+          <span className="block text-[12px] text-ink-3">The plan appears below when you finish. Every agent here can use it.</span>
+        </span>
+        <Button dense variant="quiet" onClick={() => void store.cancelChatGptPlan(groupId)}>
+          Cancel
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
       <KindMark kind="chatgpt" size={24} />
@@ -648,6 +677,8 @@ function kindSteps(kind: ModelSourceKind): string[] {
       return ["Make an API key at aistudio.google.com.", "Paste it here. It starts with AIza."];
     case "xai":
       return ["Make an API key at console.x.ai.", "Paste it here. It starts with xai-."];
+    case "openrouter":
+      return ["Make a key at openrouter.ai/keys.", "Paste it here. It starts with sk-or-."];
     case "claude":
       return ["Run claude setup-token in a terminal, and sign in.", "Paste the token it prints. It starts with sk-ant-oat."];
     case "chatgpt":

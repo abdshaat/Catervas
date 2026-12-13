@@ -57,12 +57,14 @@ describe("the Model center of a workspace", () => {
 
   it("refuses a key whose start belongs to another kind, or to none, instead of sending it elsewhere", async () => {
     const group = await newGroup("Refusals");
-    await expect(addKey(group.id, "sk-or-v1-openrouter-key")).rejects.toMatchObject({ status: 400, message: expect.stringContaining("OpenRouter") });
+    // An OpenRouter key is a kind of its own since 12 December 2026, and never taken for an OpenAI key.
+    expect((await addKey(group.id, "sk-or-v1-openrouter-key")).sources.map((source) => source.kind)).toEqual(["openrouter"]);
+    await expect(addKey(group.id, "sk-or-v1-other-openrouter-key", "openai")).rejects.toMatchObject({ status: 400, message: expect.stringContaining("OpenRouter") });
     await expect(addKey(group.id, "hello-not-a-key-at-all")).rejects.toMatchObject({ status: 400 });
     await expect(addKey(group.id, "sk-ant-api03-anthropic", "openai")).rejects.toMatchObject({ status: 400, message: expect.stringContaining("Anthropic") });
     await addKey(group.id, "xai-the-same-key-twice");
     await expect(addKey(group.id, "xai-the-same-key-twice")).rejects.toMatchObject({ status: 409 });
-    expect((await center(group.id)).sources).toHaveLength(1);
+    expect((await center(group.id)).sources).toHaveLength(2);
   });
 
   it("changes the order, takes a key out of it, renames and removes", async () => {

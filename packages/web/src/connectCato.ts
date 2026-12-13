@@ -29,6 +29,10 @@ export const CONNECT_CATO_WORDS = {
   chatgpt: "Use your ChatGPT plan. You sign in on OpenAI's page.",
   openrouter: "Use an OpenRouter account. It reaches models of many makers.",
   keyLabel: "Or paste an Anthropic key or a Claude token",
+  /** In a workspace: where the account goes. */
+  shared: "It goes in the workspace's Model center, in Settings, and every agent here can use it.",
+  /** In a workspace: an OpenRouter key goes in the same field. */
+  openrouterWhere: "An OpenRouter key starts with sk-or-. Make one at openrouter.ai/keys.",
   anthropicWhere: "An Anthropic key starts with sk-ant-api. Make one at platform.claude.com, under API keys.",
   claudeWhere: "A Claude token starts with sk-ant-oat. With a Claude plan, the command claude setup-token prints one.",
   /** Said when a pasted key starts with none of the three kinds. */

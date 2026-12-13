@@ -3069,6 +3069,11 @@ class Store {
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/chatgpt`, {}), "addChatGptPlan");
   }
 
+  /** End a ChatGPT sign-in for the Model center under way (Catervas Cloud's device code). */
+  cancelChatGptPlan(groupId: string): Promise<boolean> {
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("DELETE", `/api/groups/${groupId}/model-center/chatgpt`), "cancelChatGptPlan");
+  }
+
   renameModelSource(groupId: string, sourceId: string, label: string): Promise<boolean> {
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("PATCH", `/api/groups/${groupId}/model-center/sources/${sourceId}`, { label }), "renameModelSource");
   }

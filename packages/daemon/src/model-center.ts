@@ -71,9 +71,7 @@ export class ModelCenter {
     if (found === null) {
       throw new CatervasError(
         400,
-        key.startsWith("sk-or-")
-          ? "That is an OpenRouter key. The Model center takes keys from Anthropic, OpenAI, Google and xAI, and Claude subscription tokens."
-          : "Catervas does not know this kind of key. It takes keys from Anthropic (sk-ant-), OpenAI (sk-), Google (AIza) and xAI (xai-), and Claude subscription tokens (sk-ant-oat).",
+        "Catervas does not know this kind of key. It takes keys from Anthropic (sk-ant-), OpenAI (sk-), Google (AIza), xAI (xai-) and OpenRouter (sk-or-), and Claude subscription tokens (sk-ant-oat).",
       );
     }
     const kind = input.kind ?? found;
