@@ -1,4 +1,4 @@
-import { env, runDurableObjectAlarm } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
@@ -40,6 +40,15 @@ async function open(path: string): Promise<{ status: number; text: string }> {
   const response = await worker.fetch(`https://catervas.test${path}`, { headers: { [STAND_IN_HEADER]: "ada" } });
   return { status: response.status, text: await response.text() };
 }
+
+/** The parts of an agent's object the tests reach into to give it an account of its own, as before 13 December 2026. */
+interface OwnAccountInside {
+  vault: { set(name: string, value: string, by: string | null): Promise<unknown>; get(name: string): Promise<string | undefined> };
+  kv(key: string, value: unknown): void;
+  get(key: string): unknown;
+}
+
+const PLAN = JSON.stringify({ access_token: "access-1", refresh_token: "refresh-1", id_token: null, expires_at: "2099-01-01T00:00:00Z", account_id: "acct_team" });
 
 describe("Goose in the cloud", () => {
   it("is the only program the cloud offers", () => {
@@ -99,173 +108,77 @@ describe("Goose in the cloud", () => {
     expect(files.find((file) => file.id === "instructions")?.content).toBe("Answer in French.");
   });
 
-  it("signs a Goose agent in to a person's OpenRouter account, keeps the key outside the container, and starts it on OpenRouter", async () => {
-    const group = (await call("POST", "/api/groups", { name: "Goose router" })).body.id as string;
+  // Every model access is the workspace's (owner, 13 December 2026): an agent has no OpenRouter account, ChatGPT plan
+  // or Claude subscription of its own, and the routes that gave it one are gone.
+  it("gives an agent no model account of its own: the routes for one answer that there is no such page", async () => {
+    const group = (await call("POST", "/api/groups", { name: "No own account" })).body.id as string;
+    const made = await call("POST", "/api/agents", { name: "Nell", harness: { id: "goose" }, groupId: group });
+    const id = made.body.id as string;
+    for (const [method, path] of [
+      ["POST", `/api/agents/${id}/harness/openrouter`],
+      ["POST", `/api/agents/${id}/harness/chatgpt`],
+      ["POST", `/api/agents/${id}/harness/chatgpt/device`],
+      ["GET", `/api/agents/${id}/harness/chatgpt/device`],
+      ["DELETE", `/api/agents/${id}/harness/chatgpt`],
+      ["POST", `/api/agents/${id}/harness/chatgpt/return`],
+      ["PUT", `/api/agents/${id}/model-account`],
+      ["GET", "/api/harness-accounts"],
+    ] as const) {
+      expect((await call(method, path, method === "GET" || method === "DELETE" ? undefined : { uses: "subscription" })).status, `${method} ${path}`).toBe(404);
+    }
+    expect((await open(`/api/openrouter/callback/${id}?state=x&code=y`)).status).toBe(404);
+    const view = (await call("GET", `/api/agents/${id}`)).body;
+    expect(view.modelAccount).toBeUndefined();
+    expect(view.account).toBeUndefined();
+  });
+
+  it("moves a person's own OpenRouter key of before into the workspace's Model center at the agent's next start", async () => {
+    const group = (await call("POST", "/api/groups", { name: "Old router" })).body.id as string;
     const made = await call("POST", "/api/agents", { name: "Rory", harness: { id: "goose" }, groupId: group });
-    const begun = await call("POST", `/api/agents/${made.body.id}/harness/openrouter`);
-    expect(begun.status, JSON.stringify(begun.body)).toBe(200);
-    const page = new URL(begun.body.url);
-    expect(page.origin + page.pathname).toBe("https://openrouter.test/auth");
-    expect(page.searchParams.get("code_challenge_method")).toBe("S256");
-    const back = new URL(page.searchParams.get("callback_url")!);
-    expect(back.pathname).toBe(`/api/openrouter/callback/${made.body.id}`);
-
-    back.searchParams.set("code", "good-code");
-    const returned = await open(back.pathname + back.search);
-    expect(returned.status, returned.text).toBe(200);
-    expect(returned.text).toContain("is now in the Model center");
-    expect(returned.text).not.toContain("sk-or-v1-stand-in-openrouter-key");
-    // The secret sent with the code is the one behind the challenge.
-    const asked = services.openRouterAsks.at(-1)!;
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(asked.code_verifier)));
-    const challenge = btoa(String.fromCharCode(...digest)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-    expect(challenge).toBe(page.searchParams.get("code_challenge"));
-
-    // Since 12 December 2026 the key joins the workspace's Model center, which every agent there shares.
-    const view = (await call("GET", `/api/agents/${made.body.id}`)).body;
-    expect(view.modelAccount.uses).toBe("workspace-key");
-    expect((await call("GET", `/api/groups/${group}/model-center`)).body.sources).toMatchObject([{ kind: "openrouter" }]);
-    expect((await call("POST", `/api/agents/${made.body.id}/start`)).status).toBeLessThan(300);
-    const started = boxOf(made.body.id).starts.at(-1)!.env;
+    const id = made.body.id as string;
+    // As an agent signed in to OpenRouter on its own before 13 December 2026 was kept.
+    const object = env.AGENTS.get(env.AGENTS.idFromName(id));
+    await runInDurableObject(object, async (instance) => {
+      const inside = instance as unknown as OwnAccountInside;
+      await inside.vault.set("openrouter-key", "sk-or-v1-stand-in-own-router-key", "ada");
+      inside.kv("agent.model-account", { uses: "openrouter", personId: "ada", name: "Ada", since: 1 });
+    });
+    expect((await call("POST", `/api/agents/${id}/start`)).status).toBeLessThan(300);
+    const center = (await call("GET", `/api/groups/${group}/model-center`)).body;
+    expect(center.sources).toMatchObject([{ kind: "openrouter" }]);
+    const started = boxOf(id).starts.at(-1)!.env;
     expect(started.GOOSE_PROVIDER).toBe("openrouter");
-    expect(started.GOOSE_MODEL).toBe("anthropic/claude-sonnet-5.5");
     expect(started.OPENROUTER_API_KEY).toBe(STAND_INS.openrouter);
-    expect(started.ANTHROPIC_API_KEY).toBeUndefined();
-    expect(JSON.stringify(started)).not.toContain("sk-or-v1-stand-in-openrouter-key");
-
-    // The same return address works one time only.
-    const again = await open(back.pathname + back.search);
-    expect(again.status).toBe(400);
-    expect(again.text).toContain("expired or was already used");
-  });
-
-  it("refuses an OpenRouter sign-in for an agent that does not run Goose", async () => {
-    const group = (await call("POST", "/api/groups", { name: "Claude router" })).body.id as string;
-    const made = await call("POST", "/api/agents", { name: "Cleo", harness: { id: "goose" }, groupId: group });
-    // An agent made on Claude Code before 12 December 2026, which has not started since.
-    await makeOldClaudeCodeAgent(made.body.id);
-    const begun = await call("POST", `/api/agents/${made.body.id}/harness/openrouter`);
-    expect(begun.status).toBe(400);
-  });
-
-  it("signs a Goose agent in to a person's ChatGPT plan inside its container, with the return address pasted back", async () => {
-    const group = (await call("POST", "/api/groups", { name: "Goose chat" })).body.id as string;
-    const made = await call("POST", "/api/agents", { name: "Chet", harness: { id: "goose" }, groupId: group });
-    const begun = await call("POST", `/api/agents/${made.body.id}/harness/chatgpt`);
-    expect(begun.status, JSON.stringify(begun.body)).toBe(200);
-    // Only the page on auth.openai.com is shown, never the page elsewhere that Goose also opened.
-    expect(begun.body.page).toBe("https://auth.openai.com/oauth/authorize?state=stand-in");
-    expect((await call("GET", `/api/agents/${made.body.id}`)).body.modelAccount.chatgptSignIn).toEqual({ page: begun.body.page });
-
-    const wrong = await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/return`, { address: "https://evil.example.com/auth/callback?code=x&state=y" });
-    expect(wrong.status).toBe(400);
-    const startsBefore = boxOf(made.body.id).starts.length;
-    const back = await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/return`, { address: "http://localhost:1455/auth/callback?code=abc&state=stand-in" });
-    expect(back.status, JSON.stringify(back.body)).toBe(200);
-    const box = boxOf(made.body.id);
-    expect(box.signInReturns).toEqual(["/auth/callback?code=abc&state=stand-in"]);
-
-    // Goose's answer makes the agent sleep and wake again on the person's plan, with no model key at all.
-    for (let tries = 0; tries < 200 && box.starts.length === startsBefore; tries++) await new Promise((resolve) => setTimeout(resolve, 50));
-    const view = (await call("GET", `/api/agents/${made.body.id}`)).body;
-    expect(view.modelAccount.uses).toBe("chatgpt");
-    expect(view.modelAccount.chatgptSignIn ?? null).toBeNull();
-    expect(box.disk.home.has(".goose/config/chatgpt_codex/tokens.json")).toBe(true);
-    const started = box.starts.at(-1)!.env;
-    expect(started.GOOSE_PROVIDER).toBe("chatgpt_codex");
-    expect(started.GOOSE_MODEL).toBe("gpt-6.2-sol");
-    expect(started.ANTHROPIC_API_KEY).toBeUndefined();
-  });
-
-  // On 6 December 2026 the owner's ChatGPT sign-in failed on staging, and the panel still said "Sent".
-  it("answers a pasted address with OpenAI's real refusal, in words that say what to do", async () => {
-    const group = (await call("POST", "/api/groups", { name: "Goose refused" })).body.id as string;
-    const made = await call("POST", "/api/agents", { name: "Rex", harness: { id: "goose" }, groupId: group });
-    expect((await call("POST", `/api/agents/${made.body.id}/harness/chatgpt`)).status).toBe(200);
-    const refused = await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/return`, { address: "http://localhost:1455/auth/callback?code=refused&state=stand-in" });
-    expect(refused.status).toBe(400);
-    expect(JSON.stringify(refused.body)).toContain("OpenAI did not accept this sign-in");
-    expect(JSON.stringify(refused.body)).toContain("within 5 minutes");
-    // The same address again: the sign-in has ended, and the answer says why.
-    const again = await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/return`, { address: "http://localhost:1455/auth/callback?code=refused&state=stand-in" });
-    expect(again.status).toBe(409);
-    expect(JSON.stringify(again.body)).toContain("OpenAI did not accept this sign-in");
-    expect((await call("GET", `/api/agents/${made.body.id}`)).body.modelAccount.uses).toBe("workspace-key");
+    expect(JSON.stringify(started)).not.toContain("sk-or-v1-stand-in-own-router-key");
+    await runInDurableObject(object, async (instance) => {
+      const inside = instance as unknown as OwnAccountInside;
+      expect(await inside.vault.get("openrouter-key")).toBeUndefined();
+      expect(inside.get("agent.model-account") ?? null).toBeNull();
+    });
   });
 
   // The owner chose the device code on 6 December 2026: the browser sign-in's page at localhost:1455 cannot open in
-  // the cloud, and OpenAI recommends the device code for remote computers.
-  it("signs a Goose agent in to ChatGPT with a short code typed on OpenAI's page, and nothing pasted back", async () => {
+  // the cloud, and OpenAI recommends the device code for remote computers. Since 13 December 2026 it runs only from
+  // the workspace's Model center, and the plan always joins it.
+  it("adds a ChatGPT plan to the Model center with a short code typed on OpenAI's page, and nothing pasted back", async () => {
     const group = (await call("POST", "/api/groups", { name: "Goose code" })).body.id as string;
     const made = await call("POST", "/api/agents", { name: "Dev", harness: { id: "goose" }, groupId: group });
-    const begun = await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/device`);
+    const begun = await call("POST", `/api/groups/${group}/model-center/chatgpt`);
     expect(begun.status, JSON.stringify(begun.body)).toBe(200);
-    expect(begun.body).toMatchObject({ userCode: "WXYZ-1234", verificationUrl: "https://auth.openai.com/codex/device" });
-    expect((await call("GET", `/api/agents/${made.body.id}`)).body.modelAccount.chatgptDevice).toMatchObject({ userCode: "WXYZ-1234" });
-    expect((await call("GET", `/api/agents/${made.body.id}/harness/chatgpt/device`)).body).toEqual({ status: "waiting" });
-
+    expect(begun.body.signingIn).toMatchObject({ code: "WXYZ-1234", page: "https://auth.openai.com/codex/device" });
+    const agent = env.AGENTS.get(env.AGENTS.idFromName(made.body.id));
+    expect(await agent.chatGptDeviceStatus()).toEqual({ value: { status: "waiting" } });
     // The person types the code on OpenAI's page; the program in the container writes Goose's sign-in file.
     const box = boxOf(made.body.id);
-    const startsBefore = box.starts.length;
+    box.chatgptTokens = PLAN;
     box.chatgptDevice = "done";
-    expect((await call("GET", `/api/agents/${made.body.id}/harness/chatgpt/device`)).body).toEqual({ status: "done" });
-    for (let tries = 0; tries < 200 && box.starts.length === startsBefore; tries++) await new Promise((resolve) => setTimeout(resolve, 50));
-    const view = (await call("GET", `/api/agents/${made.body.id}`)).body;
-    expect(view.modelAccount.uses).toBe("chatgpt");
-    expect(view.modelAccount.chatgptDevice ?? null).toBeNull();
-    expect(box.disk.home.has(".goose/config/chatgpt_codex/tokens.json")).toBe(true);
-    expect(box.starts.at(-1)!.env.GOOSE_PROVIDER).toBe("chatgpt_codex");
-    expect(box.starts.at(-1)!.env.GOOSE_MODEL).toBe("gpt-6.2-sol");
-  });
-
-  // On 7 December 2026 the owner clicked one ChatGPT sign-in in production, and every other choice disappeared.
-  it("cancels a browser sign-in, tells Goose to stop waiting, and lets the person start again", async () => {
-    const group = (await call("POST", "/api/groups", { name: "Goose cancel" })).body.id as string;
-    const made = await call("POST", "/api/agents", { name: "Cass", harness: { id: "goose" }, groupId: group });
-    expect((await call("POST", `/api/agents/${made.body.id}/harness/chatgpt`)).status).toBe(200);
-    const box = boxOf(made.body.id);
-    const cancelled = await call("DELETE", `/api/agents/${made.body.id}/harness/chatgpt`);
-    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
-    expect(cancelled.body).toEqual({ cancelled: true });
-    expect(box.signInReturns.at(-1)).toMatch(/^\/auth\/callback\?error=cancelled/);
-    // Goose's late refusal of the cancelled attempt leaves no failure behind and does not end the next attempt.
-    for (let tries = 0; tries < 40 && box.finishSignIn !== null; tries++) await new Promise((resolve) => setTimeout(resolve, 25));
-    let view = (await call("GET", `/api/agents/${made.body.id}`)).body;
-    expect(view.modelAccount.chatgptSignIn ?? null).toBeNull();
-    expect(view.modelAccount.uses).toBe("workspace-key");
-    const again = await call("POST", `/api/agents/${made.body.id}/harness/chatgpt`);
-    expect(again.status, JSON.stringify(again.body)).toBe(200);
-    view = (await call("GET", `/api/agents/${made.body.id}`)).body;
-    expect(view.modelAccount.chatgptSignIn).toEqual({ page: again.body.page });
-    expect((await call("DELETE", `/api/agents/${made.body.id}/harness/chatgpt`)).status).toBe(200);
-    // Nothing under way: the cancel says so.
-    expect((await call("DELETE", `/api/agents/${made.body.id}/harness/chatgpt`)).body).toEqual({ cancelled: false });
-  });
-
-  it("ends a browser sign-in when the person asks for a code instead, and a code when they choose another account", async () => {
-    const group = (await call("POST", "/api/groups", { name: "Goose switch" })).body.id as string;
-    const made = await call("POST", "/api/agents", { name: "Swen", harness: { id: "goose" }, groupId: group });
-    expect((await call("POST", `/api/agents/${made.body.id}/harness/chatgpt`)).status).toBe(200);
-    const coded = await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/device`);
-    expect(coded.status, JSON.stringify(coded.body)).toBe(200);
-    const box = boxOf(made.body.id);
-    expect(box.signInReturns.at(-1)).toMatch(/error=cancelled/);
-    let view = (await call("GET", `/api/agents/${made.body.id}`)).body;
-    expect(view.modelAccount.chatgptSignIn ?? null).toBeNull();
-    expect(view.modelAccount.chatgptDevice).toMatchObject({ userCode: "WXYZ-1234" });
-
-    // A new browser sign-in ends the code, in the container too.
-    expect((await call("POST", `/api/agents/${made.body.id}/harness/chatgpt`)).status).toBe(200);
-    expect(box.chatgptDevice).toBeNull();
-    view = (await call("GET", `/api/agents/${made.body.id}`)).body;
-    expect(view.modelAccount.chatgptDevice ?? null).toBeNull();
-
-    // A code, then the cancel: the code is forgotten in the container.
-    expect((await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/device`)).status).toBe(200);
-    expect(box.chatgptDevice).toBe("waiting");
-    expect((await call("DELETE", `/api/agents/${made.body.id}/harness/chatgpt`)).body).toEqual({ cancelled: true });
-    expect(box.chatgptDevice).toBeNull();
-    expect((await call("GET", `/api/agents/${made.body.id}`)).body.modelAccount.chatgptDevice ?? null).toBeNull();
+    expect(await agent.chatGptDeviceStatus()).toEqual({ value: { status: "done" } });
+    const center = await until(async () => {
+      const view = (await call("GET", `/api/groups/${group}/model-center`)).body;
+      return view.sources.some((each: { kind: string }) => each.kind === "chatgpt") && view.signingIn === null && view;
+    });
+    expect(center.sources).toMatchObject([{ kind: "chatgpt" }]);
+    expect((await call("GET", `/api/agents/${made.body.id}`)).body.modelAccount).toBeUndefined();
   });
 
   // Until 8 December 2026 every refusal to start a code read as "switch on device code sign-in".
@@ -273,51 +186,40 @@ describe("Goose in the cloud", () => {
     const group = (await call("POST", "/api/groups", { name: "Goose refusal" })).body.id as string;
     const made = await call("POST", "/api/agents", { name: "Rae", harness: { id: "goose" }, groupId: group });
     // A first code wakes the agent's computer; the next start of a code is refused.
-    expect((await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/device`)).status).toBe(200);
+    expect((await call("POST", `/api/groups/${group}/model-center/chatgpt`)).status).toBe(200);
+    expect((await call("DELETE", `/api/groups/${group}/model-center/chatgpt`)).status).toBe(200);
     const box = boxOf(made.body.id);
     box.chatgptDeviceRefusal = { error: "OpenAI did not start the sign-in (530)." };
-    const passing = await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/device`);
+    const passing = await call("POST", `/api/groups/${group}/model-center/chatgpt`);
     expect(passing.status).toBe(502);
     expect(JSON.stringify(passing.body)).toContain("(530)");
     expect(JSON.stringify(passing.body)).not.toContain("Security");
     box.chatgptDeviceRefusal = { error: "OpenAI does not offer the device code for this sign-in.", off: true };
-    const off = await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/device`);
+    const off = await call("POST", `/api/groups/${group}/model-center/chatgpt`);
     expect(JSON.stringify(off.body)).toContain("under Security");
   });
 
-  it("finishes a code by itself at the half-minute look, once, even when two panels ask at the same moment", async () => {
+  it("finishes a code by itself at the half-minute look, with nobody's settings open", async () => {
     const group = (await call("POST", "/api/groups", { name: "Goose look" })).body.id as string;
     const made = await call("POST", "/api/agents", { name: "Lou", harness: { id: "goose" }, groupId: group });
-    expect((await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/device`)).status).toBe(200);
+    expect((await call("POST", `/api/groups/${group}/model-center/chatgpt`)).status).toBe(200);
     const box = boxOf(made.body.id);
-    const startsBefore = box.starts.length;
+    box.chatgptTokens = PLAN;
     box.chatgptDevice = "done";
-    // Nobody has the settings open: the agent's own look notices the approval.
     expect(await runDurableObjectAlarm(env.AGENTS.get(env.AGENTS.idFromName(made.body.id)))).toBe(true);
-    for (let tries = 0; tries < 200 && box.starts.length === startsBefore; tries++) await new Promise((resolve) => setTimeout(resolve, 25));
-    let view = (await call("GET", `/api/agents/${made.body.id}`)).body;
-    expect(view.modelAccount.uses).toBe("chatgpt");
-    expect(view.modelAccount.chatgptDevice ?? null).toBeNull();
-
-    // A second code, and two panels that ask at once after the approval: the agent starts again only once.
-    expect((await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/device`)).status).toBe(200);
-    const again = box.starts.length;
-    box.chatgptDevice = "done";
-    const answers = await Promise.all([1, 2].map(() => call("GET", `/api/agents/${made.body.id}/harness/chatgpt/device`)));
-    expect(answers.map((each) => each.body.status).sort()).toEqual(["done", "none"]);
-    for (let tries = 0; tries < 200 && box.starts.length === again; tries++) await new Promise((resolve) => setTimeout(resolve, 25));
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(box.starts.length).toBe(again + 1);
-    view = (await call("GET", `/api/agents/${made.body.id}`)).body;
-    expect(view.modelAccount.uses).toBe("chatgpt");
+    await until(async () => (await call("GET", `/api/groups/${group}/model-center`)).body.sources.some((each: { kind: string }) => each.kind === "chatgpt"));
   });
 
-  it("answers a question about a cancelled code with nothing, not with a failure", async () => {
+  it("cancels a code from the Model center, in the container too, and answers a later question with nothing", async () => {
     const group = (await call("POST", "/api/groups", { name: "Goose quiet" })).body.id as string;
     const made = await call("POST", "/api/agents", { name: "Quin", harness: { id: "goose" }, groupId: group });
-    expect((await call("POST", `/api/agents/${made.body.id}/harness/chatgpt/device`)).status).toBe(200);
-    expect((await call("DELETE", `/api/agents/${made.body.id}/harness/chatgpt`)).body).toEqual({ cancelled: true });
-    expect((await call("GET", `/api/agents/${made.body.id}/harness/chatgpt/device`)).body).toEqual({ status: "none" });
+    expect((await call("POST", `/api/groups/${group}/model-center/chatgpt`)).status).toBe(200);
+    const box = boxOf(made.body.id);
+    expect(box.chatgptDevice).toBe("waiting");
+    const cancelled = await call("DELETE", `/api/groups/${group}/model-center/chatgpt`);
+    expect(cancelled.body.signingIn).toBeNull();
+    expect(box.chatgptDevice).toBeNull();
+    expect(await env.AGENTS.get(env.AGENTS.idFromName(made.body.id)).chatGptDeviceStatus()).toEqual({ value: { status: "none" } });
     const activity = JSON.stringify((await call("GET", `/api/agents/${made.body.id}`)).body);
     expect(activity).not.toContain("lost the code");
   });

@@ -197,14 +197,14 @@ describe("an agent's object", () => {
       workspacePath: "/workspace",
       options: expect.arrayContaining([expect.objectContaining({ id: "model" })]),
       commands: expect.any(Array),
-      account: { methods: [], acceptsKey: false, hasKey: false, saved: null },
     });
+    // An agent has no model account of its own (owner, 13 December 2026), so the view carries none.
+    expect((await call("ada", "GET", `/api/agents/${id}`)).body.account).toBeUndefined();
     const sessions = (await call("ada", "GET", `/api/agents/${id}/sessions`)).body;
     expect(sessions).toEqual([expect.objectContaining({ id: sessionId, live: true, status: null, pushed: false, pullRequest: null, job: null, fromCatervas: false })]);
     // What the dashboard reads at start, so that nothing reads as failed: every agent runs in a container.
     expect((await call("ada", "GET", "/api/runtimes")).body).toEqual(["docker"]);
     expect((await call("ada", "GET", "/api/toolchains")).body).toEqual([]);
-    expect((await call("ada", "GET", "/api/harness-accounts")).body).toEqual([]);
     expect((await call("ada", "GET", `/api/agents/${id}/previews`)).body).toEqual([]);
     const harnesses = await call("ada", "GET", "/api/harnesses");
     expect(harnesses.status).toBe(200);

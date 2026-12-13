@@ -54,14 +54,12 @@ afterEach(() => {
 });
 
 describe("an agent on a person's own Claude subscription", () => {
-  it("is offered to nobody, even where the deployment would allow it, with words that point to the workspace's model key", async () => {
+  // Since 13 December 2026 an agent has no model account of its own at all (owner): the route that chose one is gone.
+  it("is offered to nobody, even where the deployment would allow it: the route that chose it is gone", async () => {
     const { id } = await agent();
     expect(agentSettings.subscriptions).toBe(true);
-    expect((await view(id)).modelAccount.subscriptionsOffered).toBe(false);
-    const refused = await call("ada", "PUT", `/api/agents/${id}/model-account`, { uses: "subscription" });
-    expect(refused).toMatchObject({ status: 403, body: { error: SUBSCRIPTION_WORDS.notOffered } });
-    // The workspace's key stays a choice.
-    expect((await call("ada", "PUT", `/api/agents/${id}/model-account`, { uses: "workspace-key" })).status).toBe(200);
+    expect((await view(id)).modelAccount).toBeUndefined();
+    expect((await call("ada", "PUT", `/api/agents/${id}/model-account`, { uses: "subscription" })).status).toBe(404);
   });
 
   it("moves an old Claude Code agent on a person's subscription to Cato at its next start, on the workspace's model key", async () => {
@@ -69,12 +67,11 @@ describe("an agent on a person's own Claude subscription", () => {
     await makeOldClaudeCodeAgent(id, (object) => object.kv("agent.model-account", { uses: "subscription", personId: "ada", name: "Ada", since: 1 }));
     const before = await view(id);
     expect(before.harness.id).toBe("claude-code");
-    expect(before.modelAccount.uses).toBe("subscription");
 
     expect((await call("ada", "POST", `/api/agents/${id}/start`)).status).toBeLessThan(300);
     const after = await view(id);
     expect(after.harness.id).toBe("goose");
-    expect(after.modelAccount.uses).toBe("workspace-key");
+    expect(after.modelAccount).toBeUndefined();
     expect(boxOf(id).launches.at(-1)!.launch.command).toBe("/usr/local/bin/goose-acp");
     const started = boxOf(id).starts.at(-1)!.env;
     expect(started.GOOSE_PROVIDER).toBe("anthropic");

@@ -191,6 +191,11 @@ export interface AgentView {
    * stopping. Known while it runs; missing where a host does not offer it, as the cloud does not yet.
    */
   canSteer?: boolean;
+  /**
+   * A setup that the harness runs itself in a terminal, as Hermes's is, offered while the agent runs. Hermes keeps its
+   * model in its own settings, because it cannot use the workspace's Model center yet. Missing in the cloud.
+   */
+  setup?: SignInMethod[];
   state: AgentState;
   /** Only where agents sleep, as in the cloud: true while its container sleeps, until its next message wakes it. */
   asleep?: boolean;

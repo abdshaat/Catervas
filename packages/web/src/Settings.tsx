@@ -623,6 +623,8 @@ function AgentModel({ agent }: { agent: AgentView }) {
     return <p className="text-[13px] text-ink-2">This agent is in no workspace, so it has no Model center and cannot use a model.</p>;
   }
   const center = modelCenters[groupId];
+  // Hermes cannot use the Model center yet, so it keeps its model in a setup of its own, run in a terminal here.
+  if ((agent.setup?.length ?? 0) > 0) return <TerminalSetup agent={agent} />;
   const mine = center?.agents.find((each) => each.id === agent.id);
   const source = mine?.sourceId ? center?.sources.find((each) => each.id === mine.sourceId) : undefined;
   return (
@@ -637,6 +639,53 @@ function AgentModel({ agent }: { agent: AgentView }) {
       <Button dense onClick={() => store.showGroup(groupId, "settings")}>
         Open the Model center
       </Button>
+    </div>
+  );
+}
+
+function TerminalSetup({ agent }: { agent: AgentView }) {
+  const [setup, setSetup] = useState<string | null>(null);
+  const [setupDone, setSetupDone] = useState(false);
+  const running = agent.state === "running";
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[13px] text-ink-2">
+        {agent.name}'s program cannot use the workspace's Model center yet. It keeps its model in a
+        setup of its own.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {(agent.setup ?? []).map((method) => (
+          <Button
+            key={method.id}
+            dense
+            title={method.description ?? undefined}
+            onClick={() => {
+              setSetupDone(false);
+              setSetup(method.id);
+            }}
+          >
+            {method.name}
+          </Button>
+        ))}
+      </div>
+      {setup && (
+        <Terminal
+          key={setup}
+          agent={agent}
+          signIn={setup}
+          onEnded={() => {
+            setSetupDone(true);
+            // The running harness read its setup when it started, so it is started again.
+            if (running) void store.lifecycle(agent.id, "restart");
+          }}
+        />
+      )}
+      {setupDone && (
+        <p className="text-[13px] text-ink-2" role="status">
+          The setup ended{running ? `, and ${agent.name} starts again so that it uses the setup` : ""}. Send a message to
+          check that it works.
+        </p>
+      )}
     </div>
   );
 }

@@ -7,7 +7,7 @@ import {
 } from "@catervas/core";
 import { getAdapter } from "@catervas/adapters";
 import type { GitHub } from "./github.js";
-import { harnessKeyKey, isGroupId, secretKey, type AgentUses, type AgentView, type ConnectorView, type GroupView, type Live, type OpenChatQuestion, type PendingPermission, type SessionView } from "./manager-shared.js";
+import { isGroupId, secretKey, type AgentUses, type AgentView, type ConnectorView, type GroupView, type Live, type OpenChatQuestion, type PendingPermission, type SessionView } from "./manager-shared.js";
 import type { WorkspaceManager } from "./manager-workspaces.js";
 import type { ConnectorSignIn } from "./oauth.js";
 import type { AgentRecord, BoardEntry, SessionRecord, Store } from "./store.js";
@@ -136,6 +136,7 @@ export class ManagerViews {
       repositories: this.host.repositories(spec.id),
       workspacePath: agentPaths(spec.id, this.catervasHome).workspace,
       prTemplate: spec.prTemplate,
+      setup: running && live ? live.signInMethods.filter((method) => method.terminal) : [],
       // What is shown as chosen is the agent's own choice where it made one.
       // What is shown as chosen is the agent's own choice where it made one,
       // unless the harness has since changed it by itself in this run.

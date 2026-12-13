@@ -1125,13 +1125,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     const center = this.center();
     const agents: ModelCenterView["agents"] = [];
     for (const mirror of Object.values(this.mirrors())) {
-      const account = this.ctx.storage.kv.get<CloudAgentView>(VIEW_KEY + mirror.id)?.modelAccount;
-      if (account && account.uses !== "workspace-key") {
-        const whose = account.person?.name ? `${account.person.name}'s ` : "a person's own ";
-        const what = account.uses === "chatgpt" ? "ChatGPT plan" : account.uses === "openrouter" ? "OpenRouter account" : "Claude subscription";
-        agents.push({ id: mirror.id, name: mirror.name, sourceId: null, why: `Uses ${whose}${what}.` });
-        continue;
-      }
       const using = await center.inUse(center.startedOn(mirror.id), mirror.harness.id);
       agents.push({ id: mirror.id, name: mirror.name, sourceId: using?.id ?? null, why: using ? null : "No key in the order can be used now." });
     }

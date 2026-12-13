@@ -150,7 +150,7 @@ import {
   type PendingPermission,
   type SessionView,
 } from "./manager-shared.js";
-import { newJobId, type AgentRecord, type BoardEntry, type HarnessAccount, type InterruptSource, type SessionRecord, type Store } from "./store.js";
+import { newJobId, type AgentRecord, type BoardEntry, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
 import { NO_LIMITS, type CallLimits } from "./call-limits.js";
 import { LoggedUsage, noLimits, type Limits, type Usage } from "./sockets.js";

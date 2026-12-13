@@ -252,7 +252,8 @@ describe("a ChatGPT plan and an OpenRouter key in the cloud Model center", () =>
     const box = boxOf(agentId);
     box.chatgptTokens = file;
     box.chatgptDevice = "done";
-    expect((await call("ada", "GET", `/api/agents/${agentId}/harness/chatgpt/device`)).body).toEqual({ status: "done" });
+    // The agent's own look at the code, which its alarm makes every half minute in the cloud.
+    expect(await env.AGENTS.get(env.AGENTS.idFromName(agentId)).chatGptDeviceStatus()).toEqual({ value: { status: "done" } });
     return until(async () => {
       const view = (await call("ada", "GET", `/api/groups/${groupId}/model-center`)).body;
       return view.sources.some((each: { kind: string }) => each.kind === "chatgpt") && view.signingIn === null && view;
@@ -275,8 +276,8 @@ describe("a ChatGPT plan and an OpenRouter key in the cloud Model center", () =>
     expect(view.sources).toMatchObject([{ kind: "chatgpt", end: null }]);
     expect(JSON.stringify(view)).not.toContain("access-1");
     const box = boxOf(agentId);
-    // The plan is the workspace's: the agent does not keep it, and the real file left its container.
-    expect((await call("ada", "GET", `/api/agents/${agentId}`)).body.modelAccount.uses).toBe("workspace-key");
+    // The plan is the workspace's: the agent has no model account of its own, and the real file left its container.
+    expect((await call("ada", "GET", `/api/agents/${agentId}`)).body.modelAccount).toBeUndefined();
     await until(async () => box.launches.length > 0 && box.starts.at(-1)?.env.GOOSE_PROVIDER === "chatgpt_codex");
     const file = JSON.parse(box.disk.home.get(".goose/config/chatgpt_codex/tokens.json") ?? "{}");
     expect(file).toMatchObject({ access_token: STAND_INS.chatgpt, refresh_token: "catervas-shared-plan", expires_at: "2099-01-01T00:00:00Z", account_id: "acct_team" });
