@@ -5,7 +5,7 @@ import { WorkspaceMail } from "./email-sources.js";
 import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
-import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSourceKind } from "@catervas/core";
+import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { VISIBILITY_SIGN_IN, type Visibility } from "./visibility.js";
 import type { DesignSystem } from "./design-system.js";
@@ -28,6 +28,8 @@ import {
   type FormField,
   type HarnessFile,
   type HarnessSignIn,
+  type ModelKindLaunch,
+  type ModelProxyWay,
 } from "@catervas/adapters";
 import {
   CONVERSATION_PLACEHOLDER,
@@ -96,7 +98,6 @@ import {
 import type { AgentTerminal, AgentUsage, RuntimeDriver } from "@catervas/runtimes";
 import { CatervasError } from "./errors.js";
 import { ActivityNotes } from "./activity-notes.js";
-import { OpenRouterSignIn } from "./openrouter.js";
 import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop } from "./attachments.js";
 import { People } from "./people.js";
 import { Rights } from "./access.js";
@@ -119,7 +120,7 @@ import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type JobLimits
 import { Notices, chatAgentOf, turnNews, type NoticeCaller, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobAccessNeed, type JobOwner } from "./job-book.js";
 import { syncSkills, type Library } from "./library.js";
-import { CATALOG, addableBySignIn } from "./catalog.js";
+import { CATALOG, addableBySignIn, currentConnector } from "./catalog.js";
 import { ConnectorGate, type GateAnswer, type GateQuestion } from "./connector-gate.js";
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
@@ -149,7 +150,7 @@ import {
   type PendingPermission,
   type SessionView,
 } from "./manager-shared.js";
-import { newJobId, type AgentRecord, type BoardEntry, type HarnessAccount, type InterruptSource, type SessionRecord, type Store } from "./store.js";
+import { newJobId, type AgentRecord, type BoardEntry, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
 import { NO_LIMITS, type CallLimits } from "./call-limits.js";
 import { LoggedUsage, noLimits, type Limits, type Usage } from "./sockets.js";
@@ -302,6 +303,9 @@ function connectorTitle(name: string): string {
   return CATALOG.find((entry) => entry.name === name)?.title ?? name;
 }
 
+/** What a stand-in model key holds after its kind's start: it marks the key as Catervas's, before the agent's secret. */
+const MODEL_STAND_IN_MARK = "catervas-standin-";
+
 function proxySecretKey(agentId: string): string {
   return `agent/${agentId}/proxy-secret`;
 }
@@ -368,8 +372,6 @@ export interface ManagerOptions {
   credentialHelper: string;
   /** The daemon's own address, which agents use to reach signed-in connectors through it. */
   baseUrl: () => string;
-  /** OpenRouter's sign-in, which the tests give a stand-in site. Left out, the real one, coming back to baseUrl. */
-  openRouter?: OpenRouterSignIn;
   /** The address at which an agent in a container can reach the daemon, if there is one. */
   containerBaseUrl: () => string | null;
   /** How long the harness has to pick a conversation up again. Tests make it short. */
@@ -479,7 +481,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly cloneUrl: string;
   private readonly credentialHelper: string;
   private readonly baseUrl: () => string;
-  private readonly openRouter: OpenRouterSignIn;
   /** Each workspace's keys and subscriptions, and the order its agents use them in. See ModelCenter. */
   readonly modelCenter: ModelCenter;
   /** The Model center source each running agent was started with, by agent. */
@@ -536,7 +537,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.cloneUrl = options.cloneUrl;
     this.credentialHelper = options.credentialHelper;
     this.baseUrl = options.baseUrl;
-    this.openRouter = options.openRouter ?? new OpenRouterSignIn({ returnTo: () => `${this.baseUrl()}/api/openrouter/callback` });
     this.modelCenter = new ModelCenter(this.store, this.vault);
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
@@ -555,7 +555,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         repositories: (agentId) => this.repositories(agentId),
         jobQuestions: (agentId) => this.jobQuestions(agentId),
         chatQuestions: (agentId) => this.chatQuestions(agentId),
-        ownSignIns: (spec) => this.ownSignIns(spec),
         modelPicks: (spec) => this.modelPicks(spec),
         get workspaces() {
           return workspaces();
@@ -1093,10 +1092,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       github: null,
       // The one moment an agent can be put in a group.
       group: input.groupId === undefined ? null : { groupId: this.workspaces.groupSpec(input.groupId).id },
-      harnessAccount:
-        input.harnessAccountId === undefined
-          ? null
-          : { accountId: this.harnessAccountFor({ harness: input.harness }, input.harnessAccountId).id },
+      // Every model access is the workspace's (owner, 13 December 2026), so an agent has no account of its own.
+      harnessAccount: null,
       ports: await this.allocatePorts(),
       prTemplate: null,
       jobsOnly: input.jobsOnly ?? false,
@@ -1304,8 +1301,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (value !== undefined) this.vault.set(secretKey(copy.id, connector.name, secret), value);
       }
     }
-    const key = this.vault.get(harnessKeyKey(id));
-    if (key !== undefined) this.vault.set(harnessKeyKey(copy.id), key);
     const from = agentPaths(id, this.catervasHome).skills;
     const to = agentPaths(copy.id, this.catervasHome).skills;
     // The copy has exactly the original's skills, so the ones it was given when it was made are taken away first.
@@ -1324,7 +1319,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       connectors: spec.connectors,
       skills: spec.skills,
       github: spec.github,
-      harnessAccount: spec.harnessAccount,
       prTemplate: spec.prTemplate,
     });
     // An agent in no workspace has a whiteboard of its own, and the copy gets a
@@ -1537,21 +1531,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * The program, place and saved sign-in of a new workspace's agent. The program is the one the person chose, or else
-   * that of their most recent agent, or else Goose, the default agent program (owner, 5 December 2026). The place and sign-in are copied from their most recent
-   * agent on that same program, because a sign-in belongs to one program; with none, it runs on this computer.
+   * The program and place of a new workspace's agent. The program is the one the person chose, or else that of their
+   * most recent agent, or else Goose, the default agent program (owner, 5 December 2026). The place is copied from
+   * their most recent agent on that same program; with none, it runs on this computer. No sign-in is copied: the agent
+   * thinks with the new workspace's Model center (owner, 13 December 2026).
    */
-  private workspaceAgentPlan(harnessId: string | undefined, ownerId: string): { harness: string; runtime: AgentSpec["runtime"]["type"]; accountId: string | null } {
+  private workspaceAgentPlan(harnessId: string | undefined, ownerId: string): { harness: string; runtime: AgentSpec["runtime"]["type"] } {
     // The agents are listed oldest first, so the last of the person's own is their most recent.
     const mine = this.store.listAgents().filter((record) => record.spec.ownerId === ownerId && !record.spec.jobsOnly);
     const harness = harnessId ?? mine.at(-1)?.spec.harness.id ?? "goose";
     const like = mine.filter((record) => record.spec.harness.id === harness).at(-1)?.spec;
-    const accountId = like?.harnessAccount?.accountId;
-    return {
-      harness,
-      runtime: like?.runtime.type ?? "local",
-      accountId: accountId !== undefined && this.harnessAccounts().some((account) => account.id === accountId) ? accountId : null,
-    };
+    return { harness, runtime: like?.runtime.type ?? "local" };
   }
 
   private async createWorkspaceAgent(
@@ -1571,7 +1561,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // A ready-made space's ecosystem is given while the agent is stopped, so that it starts once, with it.
       start: space === null,
     };
-    if (plan.accountId !== null) input.harnessAccountId = plan.accountId;
     const made = await this.create(input, { ownerId });
     if (space === null) return made;
     try {
@@ -1881,36 +1870,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   // ---- the account behind the harness ------------------------------------------
 
-  /**
-   * Sign the harness in by one of the ways it offers. For a sign-in through a
-   * browser this waits while the person completes it, which can take minutes.
-   */
-  async harnessSignIn(agentId: string, methodId: string): Promise<AgentView> {
-    const { spec } = this.record(agentId);
-    const own = getAdapter(spec.harness.id)?.signIns?.find((each) => each.id === methodId);
-    if (own?.via === "openrouter") throw new CatervasError(400, "OpenRouter's sign-in starts from its own button.");
-    if (own?.via === "harness") return this.signInThroughHarness(agentId, own);
-    try {
-      await this.client(agentId).request("harness.signIn", { methodId }, HARNESS_SIGN_IN_TIMEOUT_MS);
-    } catch (error) {
-      if (error instanceof CatervasError) throw error;
-      throw new CatervasError(502, `The sign-in did not complete: ${(error as Error).message}`);
-    }
-    return this.changed(agentId);
-  }
-
-  /** Give the agent a key for its harness, or take it away with null. Applies at the next start. */
-  setHarnessKey(agentId: string, key: string | null): AgentView {
-    const { spec } = this.record(agentId);
-    const adapter = getAdapter(spec.harness.id);
-    if (!adapter?.keyEnv) {
-      throw new CatervasError(400, `${adapter?.displayName ?? spec.harness.id} does not take a key.`);
-    }
-    if (key === null) this.vault.removePrefix(harnessKeyKey(agentId));
-    else this.vault.set(harnessKeyKey(agentId), key);
-    return this.changed(agentId);
-  }
-
   // ---- sign-ins of Catervas's own ----------------------------------------------
 
   /** Sign-ins run with a harness that are under way, by agent: which, and the page the harness gave to open. */
@@ -1934,22 +1893,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return null;
   }
 
-  /** What the dashboard shows of the sign-ins of Catervas's own. See ViewsHost.ownSignIns. */
-  private ownSignIns(spec: AgentSpec): Pick<AgentView["account"], "signingIn" | "signedIn"> & { methods: SignInMethod[] | null } {
-    const adapter = getAdapter(spec.harness.id);
-    if (!adapter?.signIns) return { methods: null, signingIn: null, signedIn: null };
-    const signedIn = this.harnessSignedIn(spec.id, adapter);
-    return {
-      // A sign-in the harness runs waits on a port of the agent's own computer, which a container's browser
-      // cannot reach, so it is offered only to an agent on this computer.
-      methods: adapter.signIns
-        .filter((each) => each.via !== "harness" || spec.runtime.type === "local")
-        .map((each) => ({ id: each.id, name: each.name, description: each.description, via: each.via })),
-      signingIn: this.ownSignInsUnderWay.get(spec.id) ?? null,
-      signedIn: signedIn ? { id: signedIn.id, name: signedIn.name } : null,
-    };
-  }
-
   /**
    * Where the harness's BROWSER program writes the pages it is asked to open: a small program written into the
    * agent's run folder, so that a sign-in page reaches the dashboard instead of a browser the agent cannot open.
@@ -1961,22 +1904,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const program = path.join(run, "browser-open");
     fs.writeFileSync(program, `#!/bin/sh\nprintf '%s\\n' "$1" >> '${pages.replaceAll("'", "'\\''")}'\n`, { mode: 0o755 });
     return { program, pages };
-  }
-
-  /**
-   * Sign the harness in by a request of its own, such as Goose's ChatGPT sign-in. The harness asks its BROWSER
-   * program to open the sign-in page; the page reaches the dashboard, the person opens it, and the browser comes back
-   * to the harness on the agent's own computer. Only a page on the sign-in's own address is ever shown. Afterwards
-   * the agent uses this sign-in instead of any key, and is started again so that its harness reads it.
-   */
-  private async signInThroughHarness(agentId: string, signIn: Extract<HarnessSignIn, { via: "harness" }>): Promise<AgentView> {
-    const { spec } = this.record(agentId);
-    await this.runHarnessSignIn(agentId, signIn);
-    // From now on the agent uses this sign-in: a key or saved account would be used before it.
-    this.vault.removePrefix(harnessKeyKey(agentId));
-    if (spec.harnessAccount) this.store.updateSpec({ ...this.record(agentId).spec, harnessAccount: null });
-    if (this.store.getAgent(agentId)?.state === "running") return this.restart(agentId);
-    return this.changed(agentId);
   }
 
   /** The sign-in itself, on the agent's running harness: its page reaches the dashboard, and the harness writes its file. */
@@ -2031,44 +1958,56 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /** The OpenRouter page that signs this agent's harness in to OpenRouter. See OpenRouterSignIn. */
-  beginOpenRouterSignIn(agentId: string): { url: string } {
-    const { spec } = this.record(agentId);
-    const adapter = getAdapter(spec.harness.id);
-    if (!adapter?.keyEnv || !adapter.signIns?.some((each) => each.via === "openrouter")) {
-      throw new CatervasError(400, `${adapter?.displayName ?? spec.harness.id} does not sign in with OpenRouter.`);
-    }
-    return { url: this.openRouter.begin(agentId) };
-  }
-
-  /**
-   * OpenRouter sent the browser back with a code: trade it for a key, save the key as an OpenRouter account, and
-   * give it to the agent that started the sign-in, which is started again to use it if it runs.
-   */
-  async completeOpenRouterSignIn(state: string, code: string): Promise<{ agentName: string }> {
-    const { agentId, key } = await this.openRouter.complete(state, code);
-    const { spec } = this.record(agentId);
-    const account = this.addHarnessAccount({ harnessId: spec.harness.id, key, service: "OpenRouter" });
-    // The agent's own key would be used before the account, so it goes.
-    this.vault.removePrefix(harnessKeyKey(agentId));
-    this.store.updateSpec({ ...this.record(agentId).spec, harnessAccount: { accountId: account.id } });
-    if (this.store.getAgent(agentId)?.state === "running") await this.restart(agentId);
-    else this.changed(agentId);
-    return { agentName: spec.name };
-  }
-
-  /** Forget a sign-in that the harness keeps itself, such as ChatGPT for Goose. Applies at the next start. */
-  signOutOfHarness(agentId: string, methodId: string): AgentView {
-    const { spec } = this.record(agentId);
-    const signIn = getAdapter(spec.harness.id)?.signIns?.find((each) => each.id === methodId);
-    if (signIn?.via !== "harness") throw new CatervasError(404, "This agent program has no such sign-in.");
-    fs.rmSync(this.signedInFile(agentId, signIn), { force: true });
-    return this.changed(agentId);
-  }
-
   // ---- the workspace's Model center ----------------------------------------------
 
   /** The kinds of a Model center that this harness can think with. */
+  /**
+   * Put a Model center key into an agent's start. Where its kind says how, the agent gets only a stand-in, made from
+   * its own secret, and Catervas's address, which names the source: Catervas puts the real key on each call (owner,
+   * 13 December 2026: no agent sees a real model key). Nothing is kept in memory, so the agents that run on when
+   * Catervas restarts go on calling. Otherwise the real key goes in, as before.
+   */
+  private giveModelKey(
+    spec: AgentSpec,
+    source: ModelSource,
+    way: Extract<ModelKindLaunch, { env: string }>,
+    launch: Awaited<ReturnType<HarnessAdapter["materialize"]>>,
+    secret: string,
+  ): void {
+    if (!way.proxy) {
+      launch.env[way.env] = secret;
+      return;
+    }
+    launch.env[way.env] = `${way.proxy.keyStart}${MODEL_STAND_IN_MARK}${this.proxySecret(spec.id)}`;
+    launch.env[way.proxy.hostEnv] = `${this.daemonUrlFor(spec)}/agent/${spec.id}/model/${source.kind}/${source.id}`;
+  }
+
+  /**
+   * A model call that an agent sends through Catervas: the stand-in key is checked, and the answer says where the
+   * call goes and with which real key. Refused when the stand-in is not this agent's, or the source is not one of the
+   * kind in its workspace's Model center.
+   */
+  modelProxyTarget(
+    agentId: string,
+    kind: string,
+    sourceId: string,
+    presented: string | undefined,
+  ): { upstream: string; auth: ModelProxyWay["auth"]; key: string } {
+    const record = this.store.getAgent(agentId);
+    const adapter = record ? getAdapter(record.spec.harness.id) : undefined;
+    const way = adapter?.modelKinds?.[kind as ModelSourceKind];
+    const proxy = way && "env" in way ? way.proxy : undefined;
+    if (!record || !proxy) throw new CatervasError(404, "This agent sends no model calls of that kind through Catervas.");
+    const mark = `${proxy.keyStart}${MODEL_STAND_IN_MARK}`;
+    const secret = presented?.startsWith(mark) ? presented.slice(mark.length) : undefined;
+    this.checkAgentSecret(agentId, secret);
+    const groupId = record.spec.group?.groupId;
+    const source = groupId ? this.modelCenter.read(groupId).sources.find((each) => each.id === sourceId) : undefined;
+    const key = source?.kind === kind && groupId ? this.vault.get(modelSecretKey(groupId, sourceId)) : undefined;
+    if (key === undefined) throw new CatervasError(409, "That key is no longer in the workspace's Model center. Restart the agent.");
+    return { upstream: proxy.upstream, auth: proxy.auth, key };
+  }
+
   private modelKindsOf(adapter: HarnessAdapter): Set<ModelSourceKind> {
     return new Set(Object.keys(adapter.modelKinds ?? {}) as ModelSourceKind[]);
   }
@@ -2087,10 +2026,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.modelCenter.pick(spec.group.groupId, kinds, undefined, chosen?.sourceId);
   }
 
-  /** Whether an agent thinks with its workspace's Model center: its harness takes some kind, and it has no key or sign-in of its own. */
+  /**
+   * Note the Model center source an agent starts with, in memory and in its run folder. The runner keeps going when
+   * Catervas stops, so a Catervas started again reads the file for the agents it picks up again. Without it, the
+   * Model center said such an agent had no key, and the chat asked for a model again (found on 13 December 2026).
+   */
+  private rememberModelInUse(agentId: string, inUse: NonNullable<ReturnType<AgentManager["modelInUse"]["get"]>>): void {
+    this.modelInUse.set(agentId, inUse);
+    try {
+      fs.writeFileSync(path.join(agentPaths(agentId, this.catervasHome).run, "model-in-use.json"), JSON.stringify(inUse), { mode: 0o600 });
+    } catch {
+      // Only what is shown after a restart of Catervas depends on it.
+    }
+  }
+
+  /** Read back the source a running agent was started with, when Catervas picks the agent up again. */
+  private recallModelInUse(agentId: string): void {
+    try {
+      const kept = JSON.parse(fs.readFileSync(path.join(agentPaths(agentId, this.catervasHome).run, "model-in-use.json"), "utf8"));
+      if (kept && typeof kept.sourceId === "string" && typeof kept.groupId === "string") this.modelInUse.set(agentId, kept);
+    } catch {
+      // Started before this file was written, or without a key from the Model center.
+    }
+  }
+
+  /** Whether an agent chooses its model from its workspace's Model center: it is in a workspace and its harness takes some kind. */
   private usesModelCenter(spec: AgentSpec, adapter: HarnessAdapter | undefined): adapter is HarnessAdapter {
-    if (!spec.group || !adapter?.modelKinds || !adapter.modelEnv) return false;
-    return this.harnessKey(spec) === undefined && this.harnessSignedIn(spec.id, adapter) === null;
+    return spec.group !== null && adapter?.modelKinds !== undefined && adapter.modelEnv !== undefined;
   }
 
   /**
@@ -2183,7 +2145,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       fs.writeFileSync(`${file}.catervas-model-center`, chosen.source.id, { mode: 0o600 });
       Object.assign(launch.env, signIn.env ?? {});
     } else {
-      launch.env[way.env] = chosen.secret;
+      this.giveModelKey(spec, chosen.source, way, launch, chosen.secret);
       for (const [name, value] of Object.entries(way.extraEnv ?? {})) launch.env[name] = fill(value);
       for (const helper of way.helpers ?? []) {
         const program = await this.ensureHelper(this.catervasHome, helper);
@@ -2211,7 +2173,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           Object.entries(adapter.reopenOptions).flatMap(([option, variable]) => (launch.env[variable] !== undefined ? [[option, launch.env[variable]!]] : [])),
         )
       : undefined;
-    this.modelInUse.set(spec.id, {
+    this.rememberModelInUse(spec.id, {
       groupId: spec.group.groupId,
       sourceId: chosen.source.id,
       kind: chosen.source.kind,
@@ -2251,7 +2213,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // A key that the program in use would read in place of its own is left out: Claude Code takes
         // ANTHROPIC_API_KEY before a Claude subscription token, so it would bill the key for the subscription.
         if (chosenWay?.notWith?.includes(source.kind)) continue;
-        launch.env[way.env] ??= secret;
+        if (launch.env[way.env] === undefined) this.giveModelKey(spec, source, way, launch, secret);
         // The rest of the kind's start, such as Claude Code's folder and helper programs, but not the variables that
         // choose the service, which stay those of the key in use.
         const choosing = new Set(Object.values(adapter.reopenOptions));
@@ -2271,9 +2233,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (signIn?.via !== "harness") continue;
       const file = this.signedInFile(spec.id, signIn);
       if (fs.existsSync(file)) continue;
+      // A plan that is not in use is needed only to pick up a conversation that began on it, which reads the file
+      // and calls nothing. So the agent gets a file with a made-up pass, never the plan's real one.
       const tokens = source.kind === "chatgpt" ? parseChatGptTokens(secret) : null;
+      if (!tokens) continue;
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, tokens ? agentChatGptFile(tokens) : secret, { mode: 0o600 });
+      fs.writeFileSync(file, agentChatGptFile(tokens, `catervas-standin-${randomBytes(12).toString("hex")}`), { mode: 0o600 });
       fs.writeFileSync(`${file}.catervas-model-center`, source.id, { mode: 0o600 });
     }
   }
@@ -2415,13 +2380,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       .flatMap((record) => {
         const adapter = getAdapter(record.spec.harness.id);
         if (!adapter?.modelKinds) return [];
-        const own = this.harnessKey(record.spec) !== undefined || this.harnessSignedIn(record.spec.id, adapter) !== null;
         const inUse = this.modelInUse.get(record.spec.id);
         const running = record.state === "running" || record.state === "starting";
         let sourceId: string | null = null;
         let why: string | null = null;
-        if (own) why = "Uses a key or sign-in of its own.";
-        else if (running && inUse) {
+        if (running && inUse) {
           sourceId = inUse.sourceId;
           const first = this.modelCenterSource(record.spec, adapter);
           if (first && first.source.id !== inUse.sourceId) why = "Started on this key. A restart moves it to the key chosen in its chat, or else the first ready key in the order.";
@@ -2482,76 +2445,51 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  // ---- saved accounts for harnesses --------------------------------------------
+  // ---- model access of an agent's own, from before 13 December 2026 ----------------
 
-  /** Keys and long-lived sign-ins that were saved once, each usable by any number of agents. */
-  harnessAccounts(): HarnessAccount[] {
-    return this.store.listHarnessAccounts();
-  }
-
-  /** Save a key for a harness under a name, so that agents can be given it with one click. */
-  addHarnessAccount(input: { harnessId: string; key: string; label?: string; service?: string }): HarnessAccount {
-    const adapter = getAdapter(input.harnessId);
-    if (!adapter?.keyEnv) {
-      throw new CatervasError(400, `${adapter?.displayName ?? input.harnessId} does not take a key.`);
-    }
-    const key = input.key.trim();
-    if (key === "") throw new CatervasError(400, "The key is empty.");
-    const existing = this.store.listHarnessAccounts().filter((each) => each.harnessId === adapter.id);
-    let label = input.label?.trim() ?? "";
-    if (label === "") {
-      // A name that tells accounts apart without showing the key: its last four characters,
-      // and none of a key so short that four characters would be most of it.
-      // A key for one service among several, such as OpenRouter's for Goose, is named after the service.
-      const service = input.service ?? adapter.displayName;
-      const base = key.length > 12 ? `${service} account ending ${key.slice(-4)}` : `${service} account`;
-      label = base;
-      // Two different keys can end the same way, so the second is numbered rather than refused.
-      for (let n = 2; existing.some((each) => each.label === label); n++) label = `${base} (${n})`;
-    }
-    if (existing.some((each) => each.label === label)) {
-      throw new CatervasError(409, `An account named "${label}" is already saved.`);
-    }
-    const account: HarnessAccount = {
-      id: newId("acct"),
-      harnessId: adapter.id,
-      label,
-      createdAt: Date.now(),
-    };
-    this.vault.set(accountKeyKey(account.id), key);
-    this.store.saveHarnessAccount(account);
-    return account;
-  }
-
-  /** Forget a saved account. Agents that used it go back to having none. */
-  removeHarnessAccount(accountId: string): void {
-    if (!this.store.listHarnessAccounts().some((each) => each.id === accountId)) {
-      throw new CatervasError(404, "That account is not saved.");
-    }
+  /**
+   * Every model access is the workspace's (owner, 13 December 2026). An agent of before could hold a key of its own,
+   * use a saved account, or keep a ChatGPT sign-in that Goose ran for it. At each start of Catervas, each of these that
+   * an agent in a workspace still has moves into that workspace's Model center, where all its agents share it, and
+   * leaves the agent. A key that the Model center already holds is not saved twice. A key of a kind the Model center
+   * does not know stays where it was, unused, so that nothing is lost. An agent in no workspace has no Model center,
+   * so its old key stays unused too.
+   */
+  private moveOwnModelAccess(): void {
     for (const record of this.store.listAgents()) {
-      if (record.spec.harnessAccount?.accountId !== accountId) continue;
-      this.store.updateSpec({ ...record.spec, harnessAccount: null });
-      this.changed(record.spec.id);
+      const { spec } = record;
+      const groupId = spec.group?.groupId;
+      if (!groupId || !this.workspaces.groupOf(spec)) continue;
+      const moved = (key: string): boolean => {
+        try {
+          this.modelCenter.addKey(groupId, { key });
+          return true;
+        } catch (error) {
+          // Already in the Model center: the agent gets it from there, so its own copy can go.
+          if (error instanceof CatervasError && error.status === 409) return true;
+          console.warn(`catervas: kept the old key of ${spec.name}, which the Model center does not take: ${(error as Error).message}`);
+          return false;
+        }
+      };
+      const own = this.vault.get(harnessKeyKey(spec.id));
+      if (own !== undefined && moved(own)) this.vault.removePrefix(harnessKeyKey(spec.id));
+      // The saved account itself stays saved, unused, because agents of other workspaces may have used it too.
+      if (spec.harnessAccount) {
+        const key = this.vault.get(accountKeyKey(spec.harnessAccount.accountId));
+        if (key === undefined || moved(key)) this.store.updateSpec({ ...this.record(spec.id).spec, harnessAccount: null });
+      }
+      const adapter = getAdapter(spec.harness.id);
+      const signedIn = adapter ? this.harnessSignedIn(spec.id, adapter) : null;
+      if (signedIn) {
+        const file = this.signedInFile(spec.id, signedIn);
+        const text = fs.readFileSync(file, "utf8");
+        const kinds = this.modelKindsOf(adapter!);
+        if (kinds.has("chatgpt") && signedIn.id === "chatgpt") {
+          this.modelCenter.addChatGptPlan(groupId, text, chatGptAccountName(text) || undefined);
+          fs.rmSync(file, { force: true });
+        }
+      }
     }
-    this.vault.removePrefix(`account/${accountId}/`);
-    this.store.deleteAccount(accountId);
-  }
-
-  /** A saved account, checked to be one this agent's harness can use. */
-  private harnessAccountFor(spec: Pick<AgentSpec, "harness">, accountId: string): HarnessAccount {
-    const account = this.store.listHarnessAccounts().find((each) => each.id === accountId);
-    if (!account) throw new CatervasError(404, "That account is not saved.");
-    if (account.harnessId !== spec.harness.id) {
-      throw new CatervasError(400, `"${account.label}" is an account for another harness.`);
-    }
-    return account;
-  }
-
-  /** The key an agent's harness is given: the agent's own, or that of the saved account it uses. */
-  private harnessKey(spec: AgentSpec): string | undefined {
-    const own = this.vault.get(harnessKeyKey(spec.id));
-    if (own !== undefined) return own;
-    return spec.harnessAccount ? this.vault.get(accountKeyKey(spec.harnessAccount.accountId)) : undefined;
   }
 
   // ---- terminal ---------------------------------------------------------------
@@ -3814,7 +3752,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * each call. The conversation's own id goes with each request, so that a question shows in the conversation
    * that asked it.
    */
-  private serverFor(spec: AgentSpec, connector: ConnectorConfig, holderId: string): McpServerSpec {
+  private serverFor(spec: AgentSpec, saved: ConnectorConfig, holderId: string): McpServerSpec {
+    const connector = currentConnector(saved);
     if (connector.kind === "http") {
       return {
         type: "http",
@@ -3998,12 +3937,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       ...(input.prTemplate !== undefined && {
         prTemplate: input.prTemplate === DEFAULT_PR_TEMPLATE ? null : input.prTemplate,
       }),
-      ...(input.harnessAccountId !== undefined && {
-        harnessAccount:
-          input.harnessAccountId === null
-            ? null
-            : { accountId: this.harnessAccountFor(record.spec, input.harnessAccountId).id },
-      }),
       ...(input.githubAccountId !== undefined && {
         github:
           input.githubAccountId === null
@@ -4142,38 +4075,19 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         const note = this.briefingFor(spec, view);
         if (adapter.briefing !== "session") this.writeBriefing(spec.id, note);
         launch.env = { ...launch.env, ...this.agentEnv(spec) };
-        const key = this.harnessKey(spec);
-        if (key !== undefined && adapter.keyEnv) {
-          // A long-lived sign-in and a pay-as-you-go key can belong in different variables, and can go to different
-          // services of the harness: Cato sends an Anthropic key to Goose's "anthropic" and a Claude token to its
-          // "claude-acp", in place of the OpenRouter of any other key.
-          const special = adapter.keyEnvFor?.find((kind) => key.startsWith(kind.prefix));
-          launch.env[special?.env ?? adapter.keyEnv] = key;
-          const extra = special?.extraEnv ?? adapter.keyExtraEnv ?? {};
-          for (const [name, value] of Object.entries(extra)) {
-            launch.env[name] = value.replaceAll("{{profile}}", view.home).replaceAll("{{workspace}}", view.workspace);
-          }
-          for (const helper of special?.helpers ?? []) {
-            // Installed once in Catervas's folder, then found there at each start.
-            const program = await this.ensureHelper(this.catervasHome, helper);
-            launch.pathFirst = [...(launch.pathFirst ?? []), path.join(bridgeDir(this.catervasHome, helper), "node_modules", ".bin")];
-            if (helper.env) launch.env[helper.env] = program;
-            launch.mounts = [...new Set([...(launch.mounts ?? []), path.join(this.catervasHome, "bridges")])];
-          }
-        } else {
-          // A ChatGPT plan that the Model center wrote into the agent's folder at its last start goes back to the
-          // Model center first, with any tokens Goose renewed since, so that it is not taken for the agent's own.
-          this.takeBackModelSignIn(spec, adapter);
-          const own = this.harnessSignedIn(id, adapter);
-          const fromCenter = own === null ? this.modelCenterSource(spec, adapter) : null;
-          if (fromCenter) {
-            await this.launchWithModelSource(spec, adapter, launch, view, fromCenter);
-          } else {
-            this.modelInUse.delete(id);
-            // With no key, a sign-in the harness keeps itself, such as ChatGPT for Goose, says which service to use.
-            Object.assign(launch.env, own?.env ?? {});
-          }
+        // Every model access is the workspace's (owner, 13 December 2026): an agent has no key, saved account or
+        // sign-in of its own, and thinks only with its workspace's Model center. A ChatGPT plan that the Model center
+        // wrote into the agent's folder at its last start goes back to the Model center first, with any tokens Goose
+        // renewed since.
+        this.takeBackModelSignIn(spec, adapter);
+        const fromCenter = this.modelCenterSource(spec, adapter);
+        if (fromCenter) await this.launchWithModelSource(spec, adapter, launch, view, fromCenter);
+        else {
+          this.modelInUse.delete(id);
+          fs.rmSync(path.join(agentPaths(id, this.catervasHome).run, "model-in-use.json"), { force: true });
         }
+        // A harness that only picks a key up when its "key" way of signing in is chosen is told so below.
+        const keyGiven = fromCenter !== null && fromCenter.source.kind !== "chatgpt";
         // A harness that runs a sign-in itself opens its page through this program, which hands it to the dashboard.
         if (spec.runtime.type === "local" && adapter.signIns?.some((each) => each.via === "harness")) {
           launch.env.BROWSER = this.browserProgram(id).program;
@@ -4207,7 +4121,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // A harness given a key still has to be told to use it: some only pick
         // the key up when their "key" way of signing in is chosen.
         const keyMethod = methods.find((method) => /key/i.test(method.id));
-        if (key !== undefined && keyMethod) {
+        if (keyGiven && keyMethod) {
           await client.request("harness.signIn", { methodId: keyMethod.id }).catch(() => undefined);
         }
         this.store.setStoppedBy(id, null);
@@ -4432,6 +4346,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   async boot(): Promise<void> {
     this.uploads.start();
+    this.moveOwnModelAccess();
     // Agents made before Catervas gave every agent the skills for attached files get them now, once.
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
     // Agents on Cato made before the guide existed get it now, once.
@@ -4449,6 +4364,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             : [];
           this.liveState(spec.id).canResume = status.canResume === true;
           this.liveState(spec.id).canSteer = status.canSteer === true;
+          // The key it was started with, which a Catervas that went down meanwhile no longer held in memory.
+          this.recallModelInUse(spec.id);
           this.setState(spec.id, "running");
           // A message Catervas still owed when it went down, in the middle of a restart.
           this.carryOn(spec.id);
@@ -4876,8 +4793,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Visibility's route to Claude (owner, 5 December 2026): the workspace's agent, when it runs Claude Code on a
-   * Claude subscription, either a long-lived sign-in pasted in Catervas or Claude Code's own sign-in. An agent with
-   * a pay-as-you-go Anthropic key is not offered, because each question would cost money outside Visibility's limit.
+   * Claude subscription token from the workspace's Model center. An agent that would start on a pay-as-you-go
+   * Anthropic key is not offered, because each question would cost money outside Visibility's limit.
    */
   claudeRoute(groupId: string): { agentId: string; name: string } | { reason: string } {
     const agent = chatAgentOf(this.workspaces.members(groupId));
@@ -4886,9 +4803,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!adapter?.answersAsClaude || !adapter.plainMeta) {
       return { reason: `${agent.name} runs ${adapter?.displayName ?? agent.harness.id}, not Claude Code.` };
     }
-    const key = this.harnessKey(agent);
-    if (key !== undefined && !(adapter.keyEnvFor ?? []).some((kind) => key.startsWith(kind.prefix))) {
+    const source = this.modelCenterSource(agent, adapter)?.source;
+    if (source?.kind === "anthropic") {
       return { reason: `${agent.name} uses a pay-as-you-go Anthropic key, not a Claude subscription, so each question would cost money.` };
+    }
+    if (source?.kind !== "claude") {
+      return { reason: `The workspace's Model center has no Claude subscription token that ${agent.name} can use.` };
     }
     return { agentId: agent.id, name: agent.name };
   }

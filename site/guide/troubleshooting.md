@@ -44,11 +44,11 @@ Since 27 November 2026, the browser keeps a sign-in of its own in place of Cater
 
 Catervas shows only the agent programs that it found on your computer. Check that the program is installed and works in a terminal. Then run `catervas doctor`.
 
-### An agent says it is not signed in
+### An agent says that it has no model
 
-Open the agent's Settings and sign the agent in. Signing in to the program on your own computer does not sign in an agent, because each agent keeps its own sign-in. See [Signing an agent in](/guide/signing-in).
+Add a key or a plan in the Model center of the agent's workspace, in the workspace's **Settings**. Every agent takes its model from there, so a sign-in to the program on your own computer does not give an agent a model. See [Giving agents a model](/guide/signing-in).
 
-Catervas puts the message that you sent back in the message box. When the agent is signed in, you can send the message again without typing it.
+Catervas puts the message that you sent back in the message box. When the workspace has a model, you can send the message again without typing it.
 
 ### "This conversation was cut off, because the program behind it stopped"
 
@@ -89,6 +89,10 @@ catervas.com renews the sign-ins that you made through it. For a moment, Caterva
 ### "catervas.com did not renew this sign-in: …"
 
 catervas.com answered but did not renew the sign-in. The message gives the reason after the colon. Possibly Microsoft or Google did not answer catervas.com. Or possibly this copy of Catervas renewed its sign-ins more often today than catervas.com allows one copy. Catervas keeps the sign-in and tries again the next time it needs it.
+
+### "Usage limit reached: the model refuses more work for now"
+
+Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Send your message again after that time. If your plan pays for extra usage, the agent goes on working and you do not see this message.
 
 ### "Catervas has made … calls to … with this sign-in in the last 24 hours"
 

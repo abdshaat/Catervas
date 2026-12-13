@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView, type HarnessAccount } from "../src/index.js";
+import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import type { Store } from "../src/store.js";
 import { Client, tempHome } from "./helpers.js";
 
@@ -46,14 +46,12 @@ async function workspaceTool(agent: AgentView, name: string, args: Record<string
 
 describe("a new workspace's agent and Welcome page", () => {
   it("makes an agent named after the workspace, set up like the person's most recent agent", async () => {
-    const account = await client.call<HarnessAccount>("POST", "/api/harness-accounts", { harnessId: "fake", key: "sk-recent-agent" });
-    await client.createAgent({ name: "earlier", start: false, harnessAccountId: account.id });
+    await client.createAgent({ name: "earlier", start: false });
 
     const group = await newWorkspace({ name: "R&D (EU)", welcomePage: true, firstAgent: true });
     expect(group.members).toHaveLength(1);
     const agent = await client.agent(group.members[0]!);
     expect(agent).toMatchObject({ name: "RD EU-agent", harness: { id: "fake" }, runtime: { type: "local" }, group: { id: group.id } });
-    expect(agent.account.saved?.id).toBe(account.id);
     // It is started, ready for its first conversation.
     expect(agent.state).toBe("running");
 
@@ -65,13 +63,12 @@ describe("a new workspace's agent and Welcome page", () => {
     expect(page.markdown).toContain("Catervas does not provide the AI");
   });
 
-  it("makes the agent on the program the person chose, with the sign-in of their latest agent on that program", async () => {
-    const account = await client.call<HarnessAccount>("POST", "/api/harness-accounts", { harnessId: "fake", key: "sk-chosen-program" });
-    await client.createAgent({ name: "chosen-earlier", start: false, harnessAccountId: account.id });
+  it("makes the agent on the program the person chose, which takes its model from the workspace's Model center", async () => {
+    await client.createAgent({ name: "chosen-earlier", start: false });
     const group = await newWorkspace({ name: "Chosen", welcomePage: true, firstAgent: true, agentHarness: "fake" });
     const agent = await client.agent(group.members[0]!);
     expect(agent).toMatchObject({ name: "Chosen-agent", harness: { id: "fake" }, group: { id: group.id } });
-    expect(agent.account.saved?.id).toBe(account.id);
+    expect(agent).not.toHaveProperty("account");
   });
 
   it("refuses a program that cannot be used, before it makes the workspace", async () => {

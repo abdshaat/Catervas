@@ -24,6 +24,23 @@ const env = { ...process.env };
 delete env.CATERVAS_GATE_URL;
 delete env.CATERVAS_GATE_SECRET;
 
+// A connector can name a command that readies what it needs, such as Playwright's browser, in
+// CATERVAS_CONNECTOR_PREPARE, as a JSON list of the program and its arguments. It runs beside the connector and does
+// not hold up its start, which a long download would do past the agent program's patience. Its output goes to
+// standard error, because standard output carries the connector's messages.
+const prepare = env.CATERVAS_CONNECTOR_PREPARE;
+delete env.CATERVAS_CONNECTOR_PREPARE;
+if (prepare) {
+  try {
+    const [run, ...rest] = JSON.parse(prepare);
+    const readying = spawn(run, rest, { stdio: ["ignore", 2, 2], env, shell: process.platform === "win32" });
+    readying.on("error", (error) => process.stderr.write(`connector-gate: could not start ${run}: ${error.message}\n`));
+    readying.unref();
+  } catch (error) {
+    process.stderr.write(`connector-gate: CATERVAS_CONNECTOR_PREPARE is not a JSON list: ${error.message}\n`);
+  }
+}
+
 const child = spawn(command, args, { stdio: ["pipe", "pipe", "inherit"], env, shell: process.platform === "win32" });
 child.on("error", (error) => {
   process.stderr.write(`connector-gate: could not start ${command}: ${error.message}\n`);

@@ -22,7 +22,6 @@ export function startReads(offers: HostOffers): Record<string, boolean> {
     "/api/github": offers.github,
     "/api/runtimes": offers.agents,
     "/api/discord": offers.discord,
-    "/api/harness-accounts": offers.agents,
     "/api/voice": offers.voice,
     "/api/jobs": offers.jobs,
     "/api/goals": true,

@@ -34,6 +34,18 @@ export type McpServerSpec =
  */
 export const CONVERSATION_PLACEHOLDER = "{{catervas-conversation}}";
 
+/**
+ * The parts of a connector's address that carry the agent's secret and the conversation's id for a harness whose
+ * headers do not reach the program that calls the connector. Goose 1.62.0 on a Claude subscription hands each
+ * connector to Claude Code with every header value replaced by a name such as `${GOOSE_CLIENT_SECRET_…}`, which
+ * Claude Code cannot fill in, so Catervas's own connectors refused it and Claude Code said they "failed to start".
+ * The address reaches Claude Code unchanged, and the daemon reads these parts before the headers.
+ */
+export const CONNECTOR_SECRET_PARAM = "catervas_key";
+export const CONNECTOR_CONVERSATION_PARAM = "catervas_conversation";
+/** The harnesses whose connectors also carry the secret and the conversation in their address. */
+export const HEADERS_IN_ADDRESS_HARNESSES: readonly string[] = ["goose"];
+
 /** Written by the daemon, read by the runner when it starts. */
 export interface RunnerLaunch {
   agentId: string;

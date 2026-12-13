@@ -101,6 +101,7 @@ const MANIFESTS: HarnessManifestInput[] = [
       anthropic: {
         env: "ANTHROPIC_API_KEY",
         extraEnv: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" },
+        proxy: { hostEnv: "ANTHROPIC_HOST", upstream: "https://api.anthropic.com", auth: "x-api-key", keyStart: "sk-ant-api03-" },
         models: [
           { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
           { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
@@ -110,6 +111,7 @@ const MANIFESTS: HarnessManifestInput[] = [
       openai: {
         env: "OPENAI_API_KEY",
         extraEnv: { GOOSE_PROVIDER: "openai", GOOSE_MODEL: "gpt-6.1-sol" },
+        proxy: { hostEnv: "OPENAI_HOST", upstream: "https://api.openai.com", auth: "bearer", keyStart: "sk-" },
         models: [
           { value: "gpt-6.1-sol", name: "GPT-6.1 Sol" },
           { value: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
@@ -119,6 +121,7 @@ const MANIFESTS: HarnessManifestInput[] = [
       google: {
         env: "GOOGLE_API_KEY",
         extraEnv: { GOOSE_PROVIDER: "google", GOOSE_MODEL: "gemini-2.5-flash" },
+        proxy: { hostEnv: "GOOGLE_HOST", upstream: "https://generativelanguage.googleapis.com", auth: "x-goog-api-key", keyStart: "AIza" },
         models: [
           { value: "gemini-2.5-flash", name: "Gemini 2.5 Flash" },
           { value: "gemini-2.5-pro", name: "Gemini 2.5 Pro" },
@@ -126,10 +129,17 @@ const MANIFESTS: HarnessManifestInput[] = [
           { value: "gemini-3-flash-preview", name: "Gemini 3 Flash (preview)" },
         ],
       },
-      xai: { env: "XAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "xai", GOOSE_MODEL: "grok-4-fast" }, models: [{ value: "grok-4-fast", name: "Grok 4 Fast" }] },
+      xai: {
+        env: "XAI_API_KEY",
+        extraEnv: { GOOSE_PROVIDER: "xai", GOOSE_MODEL: "grok-4-fast" },
+        // Goose adds /chat/completions to xAI's address, which therefore ends in /v1.
+        proxy: { hostEnv: "XAI_HOST", upstream: "https://api.x.ai/v1", auth: "bearer", keyStart: "xai-" },
+        models: [{ value: "grok-4-fast", name: "Grok 4 Fast" }],
+      },
       openrouter: {
         env: "OPENROUTER_API_KEY",
         extraEnv: { GOOSE_PROVIDER: "openrouter", GOOSE_MODEL: "anthropic/claude-sonnet-5.5" },
+        proxy: { hostEnv: "OPENROUTER_HOST", upstream: "https://openrouter.ai", auth: "bearer", keyStart: "sk-or-v1-" },
         models: [
           { value: "anthropic/claude-sonnet-5.5", name: "Claude Sonnet 5.5" },
           { value: "anthropic/claude-opus-5.5", name: "Claude Opus 5.5" },
@@ -142,6 +152,8 @@ const MANIFESTS: HarnessManifestInput[] = [
         helpers: [CLAUDE_CODE_FOR_CATO, CLAUDE_ACP_FOR_CATO],
         // Claude Code takes an Anthropic API key before the subscription token, so none is at hand beside it.
         notWith: ["anthropic"],
+        // Claude Code sends the subscription token as a bearer token to ANTHROPIC_BASE_URL.
+        proxy: { hostEnv: "ANTHROPIC_BASE_URL", upstream: "https://api.anthropic.com", auth: "bearer", keyStart: "sk-ant-oat01-" },
         models: [
           { value: "default", name: "Claude (its own choice)" },
           { value: "opus", name: "Claude Opus" },
@@ -313,7 +325,11 @@ const MANIFESTS: HarnessManifestInput[] = [
     // What "claude setup-token" prints is a long-lived sign-in, which goes in a variable of its own.
     keyEnvFor: [{ prefix: "sk-ant-oat", env: "CLAUDE_CODE_OAUTH_TOKEN" }],
     // From a workspace's Model center, Claude Code takes an Anthropic key or a Claude subscription token.
-    modelKinds: { anthropic: { env: "ANTHROPIC_API_KEY" }, claude: { env: "CLAUDE_CODE_OAUTH_TOKEN" } },
+    // Through Catervas, as Cato's: Claude Code calls ANTHROPIC_BASE_URL with the key or the subscription token.
+    modelKinds: {
+      anthropic: { env: "ANTHROPIC_API_KEY", proxy: { hostEnv: "ANTHROPIC_BASE_URL", upstream: "https://api.anthropic.com", auth: "x-api-key", keyStart: "sk-ant-api03-" } },
+      claude: { env: "CLAUDE_CODE_OAUTH_TOKEN", proxy: { hostEnv: "ANTHROPIC_BASE_URL", upstream: "https://api.anthropic.com", auth: "bearer", keyStart: "sk-ant-oat01-" } },
+    },
     keyHelp:
       "To use your Claude subscription: open this agent’s Terminal tab, type claude setup-token and press Enter, sign in on the page it opens, then copy the long code it prints and paste it here. To pay as you go instead, paste an API key from the Anthropic Console.",
     // Claude Code can decide by itself what is safe to do. In its "default" mode it asks.

@@ -97,6 +97,15 @@ export class StandInBox implements AgentBox {
   /** Set by a test to make each save take this long, and the saves going on now, so a test can act during a sleep. */
   saveDelayMs = 0;
   saving = 0;
+  /** Set by a test to make this many saves fail, as storage refusing them. */
+  saveFails = 0;
+  /** The calls to /work, in order: "pause", "resume" or "end", as the box program's room to save takes them. */
+  workCalls: string[] = [];
+  /** Commands the kernel stopped in the work group, and the memory of Catervas's own programs, as the box program reports them. */
+  workOomKills = 0;
+  catervasBytes: number | null = null;
+  /** The saves going on, by kind: a call for a kind already being saved waits for it, as the box program does. */
+  private savesGoing = new Map<string, Promise<unknown>>();
 
   async start(options: BoxStart): Promise<void> {
     if (this.running) return;
@@ -126,6 +135,9 @@ export class StandInBox implements AgentBox {
     // the container before looked like a new running out of memory, and the agent was moved up a size again: the
     // test "moves up a size … never answers" then found it "stopping" when the computer was busy (27 November).
     this.oomKills = 0;
+    this.workOomKills = 0;
+    this.catervasBytes = null;
+    this.workCalls = [];
     this.programsBytes = 5e8;
     // A new container answers, whatever the one before did.
     this.hangCalls = false;
@@ -178,8 +190,10 @@ export class StandInBox implements AgentBox {
       case "/stats":
         return Response.json({
           image: this.image,
-          memory: { usedBytes: 1e9, programsBytes: this.programsBytes, limitBytes: 4 * 2 ** 30 },
+          memory: { usedBytes: 1e9, programsBytes: this.programsBytes, catervasBytes: this.catervasBytes, limitBytes: 4 * 2 ** 30 },
           oomKills: this.oomKills,
+          workOomKills: this.workOomKills,
+          room: { groups: true, reserveBytes: 2 ** 29 * 1.2, workLimitBytes: 4 * 2 ** 30 - 2 ** 29 * 1.2, swapBytes: 2 * 2 ** 30, swapUsedBytes: 0, paused: false, problems: [] },
           disk: { usedBytes: 1e9, totalBytes: 8e9 },
           commands: this.commands,
           runner: this.runner !== null,
@@ -199,14 +213,35 @@ export class StandInBox implements AgentBox {
         this.runner = new StandInRunner(this, body.launch as RunnerLaunch);
         return Response.json({ pid: 2 });
       case "/save": {
-        this.saving += 1;
+        const kind = url.searchParams.get("kind") as SaveKind;
+        let going = this.savesGoing.get(kind);
+        if (!going) {
+          going = (async () => {
+            this.saving += 1;
+            try {
+              if (this.saveDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.saveDelayMs));
+              if (this.saveFails > 0) {
+                this.saveFails -= 1;
+                throw new Error("storage refused the save");
+              }
+              return await this.save(kind, url.searchParams.get("ifChanged") === "1");
+            } finally {
+              this.saving -= 1;
+              this.savesGoing.delete(kind);
+            }
+          })();
+          this.savesGoing.set(kind, going);
+        }
         try {
-          if (this.saveDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.saveDelayMs));
-          return Response.json(await this.save(url.searchParams.get("kind") as SaveKind, url.searchParams.get("ifChanged") === "1"));
-        } finally {
-          this.saving -= 1;
+          return Response.json(await going);
+        } catch (error) {
+          return Response.json({ error: `The ${kind} save failed: ${(error as Error).message}` }, { status: 500 });
         }
       }
+      case "/work":
+        this.workCalls.push(url.searchParams.get("do") ?? "");
+        if (url.searchParams.get("do") === "end") this.commands = [];
+        return Response.json(url.searchParams.get("do") === "end" ? { ended: true, swapOff: true } : { paused: url.searchParams.get("do") === "pause" });
       case "/restore": {
         const saves = this.saves();
         for (const name of body.names as string[]) {

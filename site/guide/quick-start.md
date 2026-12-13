@@ -50,19 +50,18 @@ If the checklist shows the step **Add an agent to it**, press **Add an agent**. 
 
 Read more in [Your first agent](/guide/first-agent) and [Where agents run](/guide/where-agents-run).
 
-## 3. Sign the agent in
+## 3. Give the workspace an AI model
 
-The agent program needs your own AI account or key.
+The agent needs your own AI key or plan. It goes in the workspace's Model center, so every agent of the workspace can use it.
 
-1. On the checklist, press **Sign it in** at the step **Sign the agent in to its AI account**. The agent's chat opens.
-2. In the box **Connect Cato to a model**, use one of the four ways:
+1. On the checklist, press **Add a model** at the step **Give the workspace an AI model**. The agent's chat opens.
+2. In the box **Connect Cato to a model**, use one of these ways:
    - Press **Sign in with ChatGPT** to use your ChatGPT plan.
-   - Press **Sign in with OpenRouter** to use an OpenRouter account.
-   - Paste an Anthropic API key or a Claude subscription token in the field, then press **Connect**.
+   - Paste an Anthropic API key, a Claude subscription token or an OpenRouter key in the field, then press **Connect**.
 
 **You see:** the box closes, and the message box takes its place. The step ticks itself on the checklist.
 
-Read more in [Signing an agent in](/guide/signing-in).
+Read more in [Giving agents a model](/guide/signing-in).
 
 ## 4. Give the agent its first task
 

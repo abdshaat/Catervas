@@ -1,6 +1,9 @@
 import type { Readable, Writable } from "node:stream";
 import {
+  CONNECTOR_CONVERSATION_PARAM,
+  CONNECTOR_SECRET_PARAM,
   CONVERSATION_PLACEHOLDER,
+  HEADERS_IN_ADDRESS_HARNESSES,
   onLines,
   withoutRecommendedTwin,
   writeLine,
@@ -204,6 +207,27 @@ export function readCommands(raw: unknown): SlashCommand[] {
 /** The harness itself answered a request by refusing it, as opposed to the request failing on the way. */
 export class HarnessRefusal extends Error {}
 
+/**
+ * A connector of Catervas's own with its secret and conversation id copied into its address, beside the headers.
+ * See CONNECTOR_SECRET_PARAM. The headers stay, for a harness that passes them on.
+ */
+export function withHeadersInAddress(server: McpServerSpec): McpServerSpec {
+  if (!("type" in server)) return server;
+  const value = (name: string) => server.headers.find((header) => header.name.toLowerCase() === name)?.value;
+  const secret = value("authorization")?.replace(/^Bearer\s+/i, "");
+  const conversation = value("x-catervas-conversation");
+  if (!secret && !conversation) return server;
+  let url: URL;
+  try {
+    url = new URL(server.url);
+  } catch {
+    return server;
+  }
+  if (secret) url.searchParams.set(CONNECTOR_SECRET_PARAM, secret);
+  if (conversation) url.searchParams.set(CONNECTOR_CONVERSATION_PARAM, conversation);
+  return { ...server, url: url.toString() };
+}
+
 /** How a harness says that it no longer holds a conversation. claude-agent-acp says "Resource not found". */
 const FORGOTTEN = /^(Resource|Session) not found\b/i;
 
@@ -332,7 +356,8 @@ export class AcpConnection implements HarnessConnection {
           header.value !== CONVERSATION_PLACEHOLDER ? [header] : conversation ? [{ name: header.name, value: conversation }] : [],
         );
         return { ...server, headers };
-      });
+      })
+      .map((server) => (HEADERS_IN_ADDRESS_HARNESSES.includes(this.harnessId) ? withHeadersInAddress(server) : server));
   }
 
   /**
@@ -488,11 +513,15 @@ export class AcpConnection implements HarnessConnection {
       const result = await this.promptOrPickUp(sessionId, text);
       this.prompting.delete(sessionId);
       this.waiting.cycleEnded(sessionId);
-      this.emit(sessionId, { type: "turn.end", reason: stopReason(result?.stopReason) });
+      // A turn Catervas ended because the usage limit refused it ends as a failure, not as the person's own stop.
+      const limited = this.limited.delete(sessionId);
+      this.emit(sessionId, { type: "turn.end", reason: limited ? "error" : stopReason(result?.stopReason) });
     } catch (error) {
       this.prompting.delete(sessionId);
+      // The limit was already said; Claude Code's own words for the same refusal would say it twice.
+      const limited = this.limited.delete(sessionId);
       this.waiting.cycleEnded(sessionId);
-      this.emit(sessionId, { type: "error", message: (error as Error).message });
+      if (!limited) this.emit(sessionId, { type: "error", message: (error as Error).message });
       this.emit(sessionId, { type: "turn.end", reason: "error" });
     }
   }
@@ -719,6 +748,7 @@ export class AcpConnection implements HarnessConnection {
       return;
     }
     if (sessionId !== null) this.noteWaiting(sessionId, update);
+    if (sessionId !== null) this.noteRateLimit(sessionId, update);
     const events = this.translate(update);
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
@@ -756,6 +786,29 @@ export class AcpConnection implements HarnessConnection {
       }
       if (!this.prompting.has(sessionId)) this.waiting.cycleEnded(sessionId);
     }
+  }
+
+  /** Conversations whose open turn Catervas cancelled because the usage limit refused it. */
+  private limited = new Set<string>();
+
+  /**
+   * Claude Code's bridge says in a usage update when the person's usage limit refuses the model's calls
+   * (`_meta["_claude/rateLimit"].status` "rejected"). The bridge keeps the turn open while a helper still works
+   * in the background, so the chat showed "working" when no model call could succeed (card kcard_713cfb9efa).
+   * Catervas says that the limit was reached, with when it resets, and cancels the turn, which then ends as a failure.
+   */
+  private noteRateLimit(sessionId: string, update: any): void {
+    if (update.sessionUpdate !== "usage_update") return;
+    const limit = update._meta?.["_claude/rateLimit"];
+    if (!limit || limit.status !== "rejected") return;
+    // An account that pays for extra usage goes on working past its plan's limit.
+    if (limit.isUsingOverage === true || limit.overageInUse === true || limit.overageStatus === "allowed" || limit.overageStatus === "allowed_warning") return;
+    if (!this.prompting.has(sessionId) || this.limited.has(sessionId)) return;
+    this.limited.add(sessionId);
+    const resets = typeof limit.resetsAt === "number" && Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
+    const when = resets && !Number.isNaN(resets.getTime()) ? ` It resets at ${resets.toISOString().slice(0, 16).replace("T", " ")} UTC.` : "";
+    this.emit(sessionId, { type: "error", message: `Usage limit reached: the model refuses more work for now.${when}` });
+    this.cancel(sessionId);
   }
 
   /** The input last passed on for each tool call still going, so that the same input is not passed on with every update. */

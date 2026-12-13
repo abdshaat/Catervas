@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { CONNECTOR_CONVERSATION_PARAM } from "@catervas/core";
 import type { ModelUse } from "./spending.js";
 import type { CloudEnv } from "./workspace-object.js";
 import { trace } from "./trace.js";
@@ -345,6 +346,10 @@ export class AgentProxy extends WorkerEntrypoint<CloudEnv, ProxyProps> {
       const value = request.headers.get(name);
       if (value !== null) headers[name] = value;
     }
+    // The address is read before the header, as on a person's own computer (connectorCaller in the daemon). Goose
+    // hands each header to Claude Code with its value replaced, so only the address still names the conversation.
+    const conversation = new URL(request.url).searchParams.get(CONNECTOR_CONVERSATION_PARAM);
+    if (conversation) headers["x-catervas-conversation"] = conversation;
     // A web connector: its sign-in is the agent's own, kept in the agent's object, which makes the call.
     const connector = /^mcp\/([a-z0-9-]+)$/.exec(tool);
     if (connector) {

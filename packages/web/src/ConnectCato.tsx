@@ -13,7 +13,7 @@ export function useNeedsModel(agent: AgentView | null): boolean {
   const { modelCenters, offers, firstUse } = useCatervas();
   const groupId = agent?.group?.id ?? null;
   const [unread, setUnread] = useState(false);
-  const candidate = agent !== null && agent.harness.id === "goose" && agent.modelAccount === undefined && !offers.hostedAgents;
+  const candidate = agent !== null && agent.harness.id === "goose" && groupId !== null && !offers.hostedAgents;
   // Read again each time the agent starts or stops, because a running agent takes a Model center key only at its
   // start, and the Model center then names the key it uses.
   useEffect(() => {
@@ -25,29 +25,25 @@ export function useNeedsModel(agent: AgentView | null): boolean {
     };
   }, [candidate, groupId, agent?.state]);
   if (!candidate || agent === null) return false;
-  // An agent that has answered once has a model from somewhere, such as its own settings file, so the box stays.
+  // An agent that has answered once had a model, so the box stays: a key that ran out is said in the chat instead.
   if (firstUse?.replies[agent.id] !== undefined) return false;
-  // An agent in no workspace has no Model center.
   const center = groupId === null || unread ? null : modelCenters[groupId];
   return needsModel(agent, center);
 }
 
 /**
- * The panel a new Cato agent's chat shows while it has no model (Cato build 3). ChatGPT and OpenRouter are buttons;
- * an Anthropic key and a Claude token share one field, which also takes an OpenRouter key. A key of any other kind is
- * refused here, because Cato would hand it to OpenRouter. Once a sign-in or a key is in place, the panel closes and
- * the message box takes its place.
+ * The panel a new Cato agent's chat shows while its workspace's Model center gives it no model (Cato build 3). ChatGPT
+ * is a button; an Anthropic key, a Claude token and an OpenRouter key share one field. Everything goes in the
+ * workspace's Model center, which all its agents share (owner, 13 December 2026). Once a key is there, the panel
+ * closes and the message box takes its place.
  */
 export function ConnectCato({
   agent,
   onBusy,
-  onSkip,
 }: {
   agent: AgentView;
   /** Told while a key is being connected, so that the chat keeps the panel open until the agent has started again. */
   onBusy: (busy: boolean) => void;
-  /** Shows the message box anyway, for an agent whose model was set another way, such as in its settings file. */
-  onSkip: () => void;
 }) {
   const [key, setKey] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -56,24 +52,16 @@ export function ConnectCato({
   const titleId = useId();
   const keyId = useId();
   const running = agent.state === "running";
-  // In a workspace, every model goes in the workspace's Model center, which all its agents share (owner, 12 December
-  // 2026). An agent in no workspace keeps its own account, as before.
+  // Every model goes in the workspace's Model center, which all its agents share (owner, 12 and 13 December 2026).
   const groupId = agent.group?.id ?? null;
   const center = useCatervas().modelCenters[groupId ?? ""];
-  const signingIn = groupId !== null ? (center?.signingIn ?? null) : agent.account.signingIn;
-  const chatgpt = agent.account.methods.find((method) => method.id === "chatgpt");
-  const openrouter = agent.account.methods.find((method) => method.via === "openrouter");
+  const signingIn = center?.signingIn ?? null;
 
   async function signInChatGpt() {
     setProblem(null);
     setBusy("chatgpt");
-    if (groupId !== null) {
-      // The plan joins the Model center; the agent takes it when it starts again.
-      if (await store.addChatGptPlan(groupId)) await store.lifecycle(agent.id, "restart");
-    } else {
-      // Catervas starts the agent again by itself once the sign-in is done.
-      await store.harnessSignIn(agent.id, "chatgpt");
-    }
+    // The plan joins the Model center; the agent takes it when it starts again.
+    if (groupId !== null && (await store.addChatGptPlan(groupId))) await store.lifecycle(agent.id, "restart");
     setBusy(null);
   }
 
@@ -87,17 +75,10 @@ export function ConnectCato({
     setBusy("key");
     onBusy(true);
     setWait(kind === "claude-token" ? WORDS.claudeWait : WORDS.starting);
-    // In a workspace the key joins its Model center. Elsewhere it is saved as an account, so that the person's next
-    // Cato agents can use it with one click. Either takes effect at the agent's next start, so it starts again here.
-    let saved: boolean;
-    if (groupId !== null) {
-      const refused = await store.addModelKey(groupId, key.trim());
-      if (refused) setProblem(refused);
-      saved = refused === null;
-    } else {
-      saved = await store.saveHarnessAccount(agent.id, agent.harness.id, key.trim());
-    }
-    if (saved) {
+    // The key joins the workspace's Model center, and takes effect at the agent's next start, so it starts again here.
+    const refused = groupId === null ? "This agent is in no workspace, so it has no Model center." : await store.addModelKey(groupId, key.trim());
+    if (refused) setProblem(refused);
+    if (refused === null) {
       setKey("");
       await store.lifecycle(agent.id, running ? "restart" : "start");
     }
@@ -115,14 +96,13 @@ export function ConnectCato({
             {WORDS.title}
           </h2>
           <p className="mt-0.5 text-[12px] text-pretty text-ink-2">
-            {WORDS.lead}
-            {groupId !== null && ` ${WORDS.shared}`}
+            {WORDS.lead} {WORDS.shared}
           </p>
         </div>
       </header>
 
       <div className="grid gap-2 px-4 pt-3 sm:grid-cols-2">
-        {chatgpt && (
+        {groupId !== null && (
           <div className="flex flex-col gap-1">
             <Button
               variant="primary"
@@ -134,14 +114,6 @@ export function ConnectCato({
               Sign in with ChatGPT
             </Button>
             <p className="text-[12px] text-pretty text-ink-3">{WORDS.chatgpt}</p>
-          </div>
-        )}
-        {openrouter && groupId === null && (
-          <div className="flex flex-col gap-1">
-            <Button disabled={busy !== null || signingIn !== null} onClick={() => void store.openRouterSignIn(agent.id)}>
-              Sign in with OpenRouter
-            </Button>
-            <p className="text-[12px] text-pretty text-ink-3">{WORDS.openrouter}</p>
           </div>
         )}
       </div>
@@ -210,11 +182,8 @@ export function ConnectCato({
         <ul id={`${keyId}-where`} className="mt-2 space-y-0.5 text-[12px] text-pretty text-ink-3">
           <li>{WORDS.anthropicWhere}</li>
           <li>{WORDS.claudeWhere}</li>
-          {groupId !== null && <li>{WORDS.openrouterWhere}</li>}
+          <li>{WORDS.openrouterWhere}</li>
         </ul>
-        <button type="button" className="mt-2 text-[12px] text-ink-3 underline underline-offset-2 hover:text-ink" onClick={onSkip}>
-          {WORDS.skip}
-        </button>
       </form>
     </section>
   );

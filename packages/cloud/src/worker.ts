@@ -502,7 +502,6 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
   // toolchains to choose and no saved accounts of an agent program.
   table.get("/api/runtimes", async () => ["docker"]);
   table.get("/api/toolchains", async () => []);
-  table.get("/api/harness-accounts", async () => []);
   table.get("/api/me", async () => ({
     personId: person.id,
     email: person.email ?? null,
@@ -767,21 +766,11 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
       await role(groupId, right);
       return agentStub(agentId);
     };
-    // The agent's model account: the workspace's key, or the chooser's own Claude subscription. Only someone who
-    // may open the agent's terminal chooses, because the sign-in to the subscription is done there.
-    table.put<{ Params: { id: string } }>("/api/agents/:id/model-account", async (call) => {
-      const stub = await agentIn(call.params.id, "terminal");
-      return unwrap(await stub.setModelAccount(call.body, { id: person.id, name: person.name, email: person.email }));
-    });
     // Whether the agent's container reaches the internet. An Owner locks it, with the addresses it may still reach.
     table.get<{ Params: { id: string } }>("/api/agents/:id/internet", async (call) => (await agentIn(call.params.id, "converse")).internet());
     table.put<{ Params: { id: string } }>("/api/agents/:id/internet", async (call) => {
       const chosen = internetFrom(call.body);
       const stub = await agentIn(call.params.id, "manage-agents");
-      // A Claude subscription is reached straight from the container, which a locked agent cannot do.
-      if (chosen.locked && (await stub.view()).modelAccount.uses === "subscription") {
-        throw new CatervasError(409, "This agent uses a person's own Claude subscription, which it reaches straight from its computer, so its internet cannot be locked. Switch it to the workspace's model key first.");
-      }
       return stub.setInternet(chosen);
     });
     // The agent's GitHub sign-in, kept in its vault, which the proxy adds to its calls to GitHub. Never given back,
@@ -869,40 +858,9 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
       if ("refused" in done) return page(done.refused.message.replace(/[<>&]/g, ""), done.refused.status);
       return page(`${done.value.connector.replace(/[<>&]/g, "")} is connected. You can close this page; the agent uses it from its next waking.`);
     });
-    // A person's own OpenRouter account for an agent on Goose (owner, 5 December 2026): the page to open, and the
-    // address OpenRouter sends the browser back to, with a one-time code that the agent's object trades for a key.
-    table.post<{ Params: { id: string } }>("/api/agents/:id/harness/openrouter", async (call) =>
-      unwrap(await (await agentIn(call.params.id, "manage-connections")).beginOpenRouterSignIn(new URL(request.url).origin)),
-    );
-    // A person's own ChatGPT plan for an agent on Goose: the sign-in starts inside the agent's container, and the
-    // address ChatGPT then sends the person's browser to (localhost:1455) is pasted back here and passed on.
-    table.post<{ Params: { id: string } }>("/api/agents/:id/harness/chatgpt", async (call) =>
-      unwrap(await (await agentIn(call.params.id, "manage-connections")).beginChatGptSignIn({ id: person.id, name: person.name, email: person.email })),
-    );
-    // The sign-in with a device code, run inside the agent's computer: no address is pasted back.
-    table.post<{ Params: { id: string } }>("/api/agents/:id/harness/chatgpt/device", async (call) =>
-      unwrap(await (await agentIn(call.params.id, "manage-connections")).beginChatGptDevice({ id: person.id, name: person.name, email: person.email })),
-    );
-    table.get<{ Params: { id: string } }>("/api/agents/:id/harness/chatgpt/device", async (call) =>
-      unwrap(await (await agentIn(call.params.id, "manage-connections")).chatGptDeviceStatus()),
-    );
-    // Cancel a ChatGPT sign-in under way, in either way, so that the person can choose another (owner, 7 December 2026).
-    table.delete<{ Params: { id: string } }>("/api/agents/:id/harness/chatgpt", async (call) =>
-      unwrap(await (await agentIn(call.params.id, "manage-connections")).cancelChatGptSignIn()),
-    );
-    table.post<{ Params: { id: string } }>("/api/agents/:id/harness/chatgpt/return", async (call) =>
-      unwrap(await (await agentIn(call.params.id, "manage-connections")).returnChatGptSignIn((call.body as { address?: unknown } | undefined)?.address)),
-    );
-    table.get<{ Params: { agent: string } }>("/api/openrouter/callback/:agent", async (call, reply) => {
-      const query = (call.query ?? {}) as Record<string, string>;
-      const page = (words: string, status = 200) =>
-        reply.code(status).header("content-type", "text/html; charset=utf-8").send(`<!doctype html><meta charset="utf-8"><title>Catervas</title><p style="font:16px system-ui;margin:3em">${words}</p>`);
-      if (!query.state || !query.code) return page("OpenRouter did not send Catervas a sign-in. Close this page and try again.", 400);
-      const stub = await agentIn(call.params.agent, "manage-connections");
-      const done = await stub.completeOpenRouterSignIn(query.state, query.code, { id: person.id, name: person.name, email: person.email });
-      if ("refused" in done) return page(done.refused.message.replace(/[<>&]/g, ""), done.refused.status);
-      return page(`Your OpenRouter account is now in the Model center of ${done.value.agent.replace(/[<>&]/g, "")}'s workspace, and every agent there can use it. You can close this page.`);
-    });
+    // An agent has no model account of its own (owner, 13 December 2026): its OpenRouter and ChatGPT sign-ins are gone.
+    // A ChatGPT plan joins the workspace's Model center from the Model center itself, which a Cato agent's container
+    // runs (`/api/groups/:id/model-center/chatgpt`).
     table.delete<{ Params: { id: string } }>("/api/agents/:id", async (call, reply) => {
       const groupId = await accounts.workspaceOfAgent(call.params.id);
       if (!groupId) throw new CatervasError(404, "There is no such agent.");

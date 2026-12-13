@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
-import { choicesNotYet, conversationNote, newAgentChoices, optionsWords, plainRefusal, repeatsRefusal, signInAddress, subscriptionRefusal, subscriptionWarning, terminalNote } from "../src/cloudWords";
+import { choicesNotYet, conversationNote, newAgentChoices, optionsWords, plainRefusal, repeatsRefusal, signInAddress, terminalNote } from "../src/cloudWords";
 import { stateOf } from "../src/Home";
 import { statusOf } from "../src/ui";
 import type { AgentView } from "@catervas/daemon";
@@ -44,9 +44,10 @@ describe("a conversation after a sleep (fault 3)", () => {
 
 describe("the terminal's line (fault 4)", () => {
   it("says in the cloud that nothing needs signing in, and keeps the old line elsewhere", () => {
-    expect(terminalNote(sleeper)).toMatch(/uses the workspace's model key, so nothing needs signing in here/);
-    expect(terminalNote(sleeper)).not.toMatch(/signs in or changes settings/);
-    expect(terminalNote(computer)).toMatch(/signs in or changes settings for this agent only/);
+    // Every model access is the workspace's (owner, 13 December 2026), so the terminal signs nothing in, anywhere.
+    expect(terminalNote(sleeper)).toMatch(/uses the workspace's Model center, so nothing needs signing in here/);
+    expect(terminalNote(computer)).toMatch(/uses the workspace's Model center, so nothing needs signing in here/);
+    expect(terminalNote(computer)).not.toMatch(/signs in/);
   });
 });
 
@@ -112,44 +113,7 @@ describe("the mode, the model and the effort in the cloud", () => {
   });
 });
 
-describe("an agent on a person's own Claude subscription", () => {
-  const onSubscription = {
-    name: "Sol",
-    asleep: false,
-    modelAccount: { uses: "subscription" as const, person: { id: "ada", name: "Ada" }, signedIn: true, email: null, waitingForSignIn: false, subscriptionsOffered: true },
-  };
-  const onKey = { ...onSubscription, modelAccount: { ...onSubscription.modelAccount, uses: "workspace-key" as const, person: null } };
-
-  it("says plainly that the sign-in ended or was withdrawn, and who signs it in again", () => {
-    for (const text of ["Not logged in · Please run /login", 'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}}']) {
-      const said = subscriptionRefusal(onSubscription, text);
-      expect(said?.kind).toBe("signed-out");
-      expect(said?.text).toContain("Ada signs it in again");
-    }
-  });
-
-  it("says plainly that the subscription reached its own usage limit, keeping Claude's words on when it resets", () => {
-    const said = subscriptionRefusal(onSubscription, "Claude AI usage limit reached|1795300000");
-    expect(said?.kind).toBe("limit");
-    expect(said?.text).toContain("Ada's Claude subscription has reached its usage limit");
-    expect(said?.text).toContain("usage limit reached|1795300000");
-  });
-
-  it("leaves other errors, and an agent on the workspace's key, as they were", () => {
-    expect(subscriptionRefusal(onSubscription, "The disk is nearly full.")).toBeNull();
-    expect(subscriptionRefusal(onKey, "Not logged in · Please run /login")).toBeNull();
-    expect(subscriptionRefusal({ name: "Sol", modelAccount: onSubscription.modelAccount }, "Not logged in · Please run /login")).toBeNull();
-  });
-
-  it("warns, before the switch, who the agent answers on the subscription and that the sign-in ends with each sleep", () => {
-    const words = subscriptionWarning("Sol", "Staging trial").join(" ");
-    expect(words).toContain("answer everyone in Staging trial on your own Claude subscription");
-    expect(words).toContain("ordinary use by one person");
-    expect(words).toContain("Spending is not counted");
-    expect(words).toContain("Catervas never sees or keeps it");
-    expect(terminalNote(onSubscription)).toContain("Sign in to Claude");
-  });
-
+describe("Claude Code's own sign-in page in a terminal", () => {
   it("offers Anthropic's sign-in page from what Claude Code prints, and no other address", () => {
     const page = "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c&response_type=code&state=abc";
     // As Claude Code prints it: a terminal link around the address, then the address again.

@@ -60,7 +60,7 @@ describe("an agent's terminal", () => {
     fs.mkdirSync(path.dirname(marker), { recursive: true });
     fs.writeFileSync(marker, "");
     const started = await client.call<AgentView>("POST", `/api/agents/${agent.id}/start`);
-    expect(started.account.methods).toContainEqual(
+    expect(started.setup).toContainEqual(
       expect.objectContaining({ id: "setup", terminal: ["--setup"] }),
     );
 

@@ -599,6 +599,16 @@ function PasteBox({
   );
 }
 
+/** The words of the ChatGPT sign-in with a device code in Catervas Cloud, kept together so that the tests can read them. */
+export const CHATGPT_DEVICE_WORDS = {
+  // OpenAI refuses the code until the person switched this on: the owner's sign-in in production failed this way on
+  // 7 December 2026, while the words sat in small grey text under the code. So it comes first.
+  switchOn:
+    "First time only: in ChatGPT, open Settings, then Security, and switch on device code sign-in. On a ChatGPT Business or Enterprise plan, an admin of the ChatGPT workspace switches it on in its permissions.",
+  notAllowed: "If OpenAI's page says that this sign-in is not allowed, this setting is still off.",
+  waiting: "This page notices by itself when OpenAI accepts the code. Then the plan appears below, and every agent here can use it. The code works for 15 minutes.",
+};
+
 /** A ChatGPT sign-in under way: the page to open, once Goose gave it. */
 function ChatGptSignIn({ groupId, page, code }: { groupId: string; page: string | null; code: string | null }) {
   // Catervas Cloud signs in with a device code: the person opens OpenAI's page and types the code there.
@@ -611,7 +621,8 @@ function ChatGptSignIn({ groupId, page, code }: { groupId: string; page: string 
             Open the OpenAI page
           </a>{" "}
           and type this code: <b className="font-mono text-[14px] tracking-wider">{code}</b>
-          <span className="block text-[12px] text-ink-3">The plan appears below when you finish. Every agent here can use it.</span>
+          <span className="block text-[12px] text-ink-2">{CHATGPT_DEVICE_WORDS.switchOn}</span>
+          <span className="block text-[12px] text-ink-3">{CHATGPT_DEVICE_WORDS.waiting} {CHATGPT_DEVICE_WORDS.notAllowed}</span>
         </span>
         <Button dense variant="quiet" onClick={() => void store.cancelChatGptPlan(groupId)}>
           Cancel

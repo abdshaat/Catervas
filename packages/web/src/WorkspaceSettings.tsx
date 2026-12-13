@@ -3,21 +3,27 @@ import { WORKSPACE_COLOURS, type WorkspaceColour } from "@catervas/core";
 import { useEffect, useRef, useState } from "react";
 import type { GroupView } from "@catervas/daemon";
 import { WorkspaceMark } from "./Rail";
-import { Section } from "./Settings";
+import { AgentProgramOptions, Section } from "./Settings";
 import { store, useCatervas } from "./store";
 import { ModelCenterSection } from "./ModelCenter";
 import { Button, FIELD } from "./ui";
 import { LOGO_ACCEPT, logoFromFile } from "./workspaceLogo";
 
 /**
- * A workspace's Settings tab: its Model center, name, colour and logo. Each setting is a section of its own, so that more can be added
+ * A workspace's Settings tab: its Model center, its agents' programs, name, colour and logo. Each setting is a section of its own, so that more can be added
  * below, such as the settings of a team in the cloud.
  */
 export function WorkspaceSettings({ group }: { group: GroupView }) {
-  const { offers } = useCatervas();
+  const { offers, agents } = useCatervas();
+  // The agent programs of the workspace's agents, with their options such as the mode (owner, 13 December 2026: the
+  // Agent program section left each agent's own settings). The model is the Model center's, above.
+  const programs = agents.filter((agent) => agent.group?.id === group.id && !agent.jobsOnly);
   return (
     <div className="max-w-3xl space-y-4">
       {offers.modelCenter && <ModelCenterSection group={group} />}
+      {programs.map((agent) => (
+        <AgentProgramOptions key={agent.id} agent={agent} />
+      ))}
       <WorkspaceNameSection group={group} />
       <WorkspaceColourSection group={group} />
       <WorkspaceLogoSection group={group} />

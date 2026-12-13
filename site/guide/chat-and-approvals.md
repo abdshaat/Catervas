@@ -188,7 +188,11 @@ When an agent waits for a result, its conversation shows the turning circle in t
 
 ### When too many agents are awake in the cloud
 
-In Catervas Cloud, an agent sleeps after 15 minutes without work, and your next message wakes it. If the agent's computer stops while the agent works, the reply ends with a line that says so, and your next message wakes the agent again. The same happens when the computer stops answering for some minutes. An agent also sleeps when nobody gave it a message for 4 hours, even if a program still runs inside it. That program then stops. An agent starts on a computer with half a processor and 4 GiB of memory. After the agent runs out of memory, or when its memory stays full for two minutes, Catervas gives it a larger computer, but only up to a limit. The cloud lets only a limited number of agents be awake at the same time. There is a limit for each workspace and one for the whole cloud.
+In Catervas Cloud, an agent sleeps after 15 minutes without work, and your next message wakes it. If the agent's computer stops while the agent works, the reply ends with a line that says so, and your next message wakes the agent again. The same happens when the computer stops answering for some minutes. A program that the agent started, such as a server, can keep the agent awake for 30 minutes after the last reply. Then the agent sleeps, and a line in the chat names the program. An agent also sleeps when nobody gave it a message for 4 hours, even if a program still runs inside it. In both cases the program stops.
+
+An agent starts on a computer with half a processor and 4 GiB of memory. Catervas always keeps part of that memory and the first claim on the processor for itself, so that it can save the agent's files and put the agent to sleep. The commands that the agent runs, such as builds and tests, use the rest. When they need more, the computer moves part of their memory to a file on its disk, so they become slower but go on. A command that still needs more stops, and a line in the chat says so. The agent itself keeps running.
+
+Before an agent sleeps, Catervas pauses its commands and saves its files. If the files cannot be saved, the agent sleeps anyway, and a line in the chat says so. Its earlier saves stay, and the project is saved every 10 minutes while it changes. When Catervas's own programs fill the memory, Catervas gives the agent a larger computer, but only up to a limit. The cloud lets only a limited number of agents be awake at the same time. There is a limit for each workspace and one for the whole cloud.
 
 If the limit is reached when you send a message, the agent stays asleep, and Catervas keeps your message. The conversation says one time that your message waits. When another agent goes to sleep, its place becomes free, and your agent wakes by itself. Then it answers each message that waited. You do not have to send the message again.
 
@@ -334,7 +338,7 @@ The list shows only servers inside the agent's own block. Development tools also
 
 ## Instructions and settings
 
-Every agent program has a file of standing instructions, which the agent reads at the start of every conversation. Each agent has its own copy, and you can change it in its Settings under **Agent program**. In this way, two agents on the same program can get different instructions. For example, one agent acts as a reviewer and one as a writer.
+Every agent program has a file of standing instructions, which the agent reads at the start of every conversation. Each agent has its own copy, and you can change it in its Settings under **Instructions**. In this way, two agents on the same program can get different instructions. For example, one agent acts as a reviewer and one as a writer.
 
 A new agent's instructions already ask it to write to you plainly. The agent puts the main point first, shows every step of its reasoning, and explains technical terms. You can change or remove that text like any other text.
 
@@ -370,7 +374,7 @@ While the agent sleeps, you see the file as it was when the agent went to sleep.
 
 ## The agent program's own options
 
-Each agent program has its own options, such as which model to use and which mode to work in. They show in the agent's Settings under **Agent program** after the agent opens its first conversation. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
+Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from the workspace's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
 
 A Cato agent on the workspace's Model center lists, at **Model**, every model of every key and subscription there, such as Claude, GPT and Gemini models. [Choose a model in the chat](./signing-in#choose-a-model-in-the-chat) explains it.
 
@@ -399,7 +403,7 @@ Beside Terminal, the **Customize** tab holds everything that you can change abou
 
 Each file belongs to this agent only, so a change to it changes nothing for any other agent. Added files work with Claude Code, which reads every file in its rules folder as more instructions. Codex, Cato and Hermes read only their one instructions file, so the tab offers no added files for them. For now, an agent in the cloud has only its one instructions file.
 
-Under **Safety**, in **Approvals**, you choose when the agent must ask you before it acts. The agent program's own settings file, with its other choices, is under **Agent program**.
+Under **Safety**, in **Approvals**, you choose when the agent must ask you before it acts. The agent program's own settings file is under **Instructions**.
 
 ## Stopping and deleting
 

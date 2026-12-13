@@ -1,7 +1,6 @@
-import { choicesNotYet, conversationNote, plainRefusal, repeatsRefusal, subscriptionRefusal } from "./cloudWords";
+import { choicesNotYet, conversationNote, plainRefusal, repeatsRefusal } from "./cloudWords";
 
 /** The cloud's sentence for a message kept until a person signs the agent in to their Claude subscription again. */
-const KEPT_FOR_SIGN_IN = /Claude subscription, and that sign-in ends each time/;
 import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, KeyRound, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
@@ -60,7 +59,7 @@ export function Chat({
   embedded?: boolean;
   /** Opens this agent's Settings tab. */
   /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access" | "harness") => void;
+  onOpenSettings: (section: "access") => void;
 }) {
   const transcript = useMemo(
     () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false }),
@@ -142,8 +141,7 @@ export function Chat({
   // A Cato agent on this computer with no model shows "Connect Cato to a model" in place of the message box.
   // The panel stays while a key is connected, through the agent's new start; "I set a model another way" closes it.
   const [connecting, setConnecting] = useState<string | null>(null);
-  const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
-  const needsModel = (useNeedsModel(agent) && !skipped.has(agent.id)) || connecting === agent.id;
+  const needsModel = useNeedsModel(agent) || connecting === agent.id;
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   /** Whether the reader has scrolled up from the newest message, which shows the Newest button. */
@@ -311,7 +309,6 @@ export function Chat({
               key={agent.id}
               agent={agent}
               onBusy={(busy) => setConnecting(busy ? agent.id : null)}
-              onSkip={() => setSkipped((before) => new Set(before).add(agent.id))}
             />
           )}
           {!needsModel && !(agent.jobsOnly && sessionId === null) && <Composer
@@ -380,10 +377,18 @@ function useMissingKey(agent: AgentView): ReturnType<typeof missingKeyNotice> {
   }, [offers.workspaceKeys, groupId]);
   // Until the workspace's people are read, whether the reader is an Owner is not known, so nothing is said yet.
   if (!offers.workspaceKeys || !agent.group || !groupId || !people[groupId]) return null;
-  // An agent on an account of its own (a Claude subscription, a ChatGPT plan or OpenRouter) needs no workspace key.
-  const uses = agent.modelAccount?.uses;
-  if (uses === "subscription" || uses === "chatgpt" || uses === "openrouter") return null;
   return missingKeyNotice(keys[groupId]?.key, agent.name, agent.group.name, mayManagePeople(people[groupId]), agent.harness.id === "goose");
+}
+
+/** The button that opens the Model center of the agent's workspace, where every model key of its agents is. */
+function OpenModelCenter({ agent }: { agent: AgentView }) {
+  const groupId = agent.group?.id;
+  if (!groupId) return null;
+  return (
+    <Button dense onClick={() => store.showGroup(groupId, "settings")}>
+      Open the Model center
+    </Button>
+  );
 }
 
 /** The one notice of a missing model key, with the way to fix it. */
@@ -394,7 +399,7 @@ function MissingKeyNotice({
 }: {
   agent: AgentView;
   notice: ReturnType<typeof missingKeyNotice>;
-  onOpenSettings: (section: "access" | "harness") => void;
+  onOpenSettings: (section: "access") => void;
 }) {
   const { offers } = useCatervas();
   const groupId = agent.group?.id;
@@ -403,14 +408,9 @@ function MissingKeyNotice({
     <div role="status" className="notice flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[13px]">
       <KeyRound size={15} aria-hidden className="shrink-0" />
       {/* The words keep their width: with two buttons, or on a phone, the buttons go to their own line. */}
-      <span className={`min-w-0 flex-1 ${notice.signIn ? "basis-[calc(100%-1.75rem)]" : "min-w-[14rem] max-sm:min-w-0 max-sm:basis-[calc(100%-1.75rem)]"}`}>
+      <span className="min-w-0 flex-1 min-w-[14rem] max-sm:min-w-0 max-sm:basis-[calc(100%-1.75rem)]">
         {notice.text}
       </span>
-      {notice.signIn && (
-        <Button dense variant="primary" onClick={() => onOpenSettings("harness")}>
-          Sign in with ChatGPT or OpenRouter
-        </Button>
-      )}
       {notice.action === "add" && (
         <Button dense onClick={() => store.showGroup(groupId, offers.modelCenter ? "settings" : "keys")}>
           Add the model key
@@ -427,7 +427,7 @@ function ConnectorNotices({
 }: {
   agent: AgentView;
   /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access" | "harness") => void;
+  onOpenSettings: (section: "access") => void;
 }) {
   const problems = agent.connectors.flatMap((connector) => {
     if (connector.signedIn === false) {
@@ -546,7 +546,7 @@ function Item({
   /** The id of the person reading, whose own messages stay on the right. */
   youId?: string | null;
   /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access" | "harness") => void;
+  onOpenSettings: (section: "access") => void;
   /** Whether the notice of a missing model key shows below, so that a refusal for it is not said again here. */
   keyMissing?: boolean;
 }) {
@@ -690,26 +690,8 @@ function Item({
           </p>
         );
       }
-      // On a person's own Claude subscription: an ended sign-in, the subscription's own limit, or a message kept
-      // until the person signs in again, each said plainly, with the way to the sign-in.
-      const subscription = subscriptionRefusal(agent, item.message);
-      if (subscription || (agent.modelAccount?.uses === "subscription" && KEPT_FOR_SIGN_IN.test(item.message))) {
-        return (
-          <p role="alert" className="flex items-start gap-2 rounded-md bg-fail-soft px-3 py-2 text-[13px] text-fail-ink">
-            <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
-            <span>
-              {subscription?.text ?? item.message}
-              <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <Button dense onClick={() => onOpenSettings("harness")}>
-                  {subscription?.kind === "limit" ? "Open Agent program" : "Sign in to Claude"}
-                </Button>
-              </span>
-            </span>
-          </p>
-        );
-      }
-      // In the cloud, a Goose agent with no account and no workspace key is refused by Catervas itself, not by Goose,
-      // so the refusal is not a sign-in one. The way to Goose's own sign-ins is offered beside it.
+      // In the cloud, a Cato agent whose workspace has no usable key is refused by Catervas itself, not by Goose, so
+      // the refusal is not a sign-in one. Every model goes in the workspace's Model center (owner, 13 December 2026).
       if (agent.harness.id === "goose" && NO_MODEL_KEY.test(item.message)) {
         return (
           <p role="alert" className="flex items-start gap-2 rounded-md bg-fail-soft px-3 py-2 text-[13px] text-fail-ink">
@@ -717,22 +699,9 @@ function Item({
             <span>
               {plainRefusal(agent, item.message)}
               <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ink-2">
-                {agent.name} can also think with your ChatGPT plan or your OpenRouter account.
-                <Button dense onClick={() => onOpenSettings("harness")}>
-                  Sign in with ChatGPT or OpenRouter
-                </Button>
+                A ChatGPT plan or an OpenRouter key in the workspace&rsquo;s Model center also works.
+                <OpenModelCenter agent={agent} />
               </span>
-            </span>
-          </p>
-        );
-      }
-      // A key or a saved account has been given since, but nothing has been sent to try it yet.
-      if (item.signIn && (agent.account.hasKey || agent.account.saved !== null)) {
-        return (
-          <p className="flex items-start gap-1.5 text-[13px] text-ink-2">
-            <Check size={14} aria-hidden className="mt-0.5 shrink-0" />
-            <span className="min-w-0">
-              Sign-in was needed here, and a sign-in has been added since. Send a message to check that it works.
             </span>
           </p>
         );
@@ -745,23 +714,23 @@ function Item({
             {item.signIn ? "Not signed in yet" : plainRefusal(agent, item.message)}
             {item.signIn ? (
               <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ink-2">
-                {agent.name} has no AI account to think with yet, so it cannot answer. Sign it in once, then send
-                your message again.
-                <Button dense onClick={() => onOpenSettings("harness")}>
-                  Sign it in
-                </Button>
+                {agent.name} has no AI account to think with yet, so it cannot answer. Add a key to the workspace&rsquo;s
+                Model center, then send your message again.
+                <OpenModelCenter agent={agent} />
               </span>
             ) : (
               // A harness that is set up in a terminal, as Hermes is, does not say that
               // it has no account or model yet. It answers only "Internal error".
               /internal error/i.test(item.message) &&
-              agent.account.methods.some((method) => method.terminal) && (
+              agent.harness.id === "hermes" && (
                 <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ink-2">
                   This is what the agent program answers when it has not been set up yet. If that is the
-                  case, set it up under Settings.
-                  <Button dense onClick={() => onOpenSettings("harness")}>
-                    Open Settings
-                  </Button>
+                  case, set it up in the workspace's Settings, under the agent's name.
+                  {agent.group && (
+                    <Button dense onClick={() => store.showGroup(agent.group!.id, "settings")}>
+                      Open the workspace's Settings
+                    </Button>
+                  )}
                 </span>
               )
             )}

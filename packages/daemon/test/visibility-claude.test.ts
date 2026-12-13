@@ -17,8 +17,11 @@ let client: Client;
 const view = (groupId: string) => client.call<VisibilityView>("GET", `/api/groups/${groupId}/visibility`);
 const ai = () => client.daemon.manager.visibility.ai!;
 
-async function workspace(name: string, questions: string[]): Promise<{ group: GroupView; agent: AgentView }> {
+// The agent thinks with what the workspace's Model center holds: by default a Claude subscription's token, which
+// the stand-in knows by its start "sk-ant-oat01-", as Claude Code does.
+async function workspace(name: string, questions: string[], key = "sk-ant-oat01-plan-token-PLAN"): Promise<{ group: GroupView; agent: AgentView }> {
   const group = await client.call<GroupView>("POST", "/api/groups", { name });
+  await client.call("POST", `/api/groups/${group.id}/model-center/keys`, { key });
   const agent = await client.createAgent({ name: `${name} agent`, groupId: group.id });
   await client.call("PUT", `/api/groups/${group.id}/visibility/brand`, { name: "Harbour Bakery", competitors: ["Dockside Bread"] });
   await client.call("PUT", `/api/groups/${group.id}/visibility/ai`, { models: [CLAUDE_AGENT] });
@@ -38,7 +41,7 @@ afterAll(async () => {
 });
 
 describe("asking Claude through the workspace's agent", () => {
-  it("is offered for an agent of Claude Code without a pay-as-you-go key, and asks without OpenRouter", async () => {
+  it("is offered for an agent of Claude Code on a Claude subscription from the Model center, and asks without OpenRouter", async () => {
     const { group, agent } = await workspace("Claude route", ["Is Harbour Bakery good for bread?", "Where is the best bakery?"]);
     const before = (await view(group.id)).ai!;
     expect(before.connected).toBe(false);
@@ -92,16 +95,17 @@ describe("asking Claude through the workspace's agent", () => {
     expect((await client.events(agent.id)).some((stored) => stored.event.type === "permission.request")).toBe(false);
   });
 
-  it("is not offered for an agent with a pay-as-you-go key, and says why", async () => {
-    const { group, agent } = await workspace("Paid key", ["Where is the best bakery?"]);
-    client.daemon.manager.setHarnessKey(agent.id, "pay-as-you-go-key");
+  it("is not offered when the Model center gives the agent a pay-as-you-go key, and says why", async () => {
+    const { group } = await workspace("Paid key", ["Where is the best bakery?"], "sk-ant-api03-pay-as-you-go-PAYG");
     const seen = (await view(group.id)).ai!;
     expect(seen.claude).toMatchObject({ available: false, reason: expect.stringContaining("pay-as-you-go") });
     expect(seen.canAsk).toBe(false);
     await expect(client.call("POST", `/api/groups/${group.id}/visibility/ask`)).rejects.toMatchObject({ status: 400, message: expect.stringContaining("pay-as-you-go") });
-    // A subscription's sign-in, which the stand-in knows by its prefix as Claude Code knows "sk-ant-oat", is offered.
-    client.daemon.manager.setHarnessKey(agent.id, "long-subscription-sign-in");
-    expect((await view(group.id)).ai!.claude.available).toBe(true);
+  });
+
+  it("is not offered when the Model center holds nothing the agent can use", async () => {
+    const { group } = await workspace("No model", ["Where is the best bakery?"], "xai-only-a-grok-key-XAIK");
+    expect((await view(group.id)).ai!.claude).toMatchObject({ available: false, reason: expect.stringContaining("no Claude subscription token") });
   });
 
   it("suggests questions through the agent when OpenRouter is not connected", async () => {

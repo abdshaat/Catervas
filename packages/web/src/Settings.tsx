@@ -43,7 +43,6 @@ import type {
   AgentUsage,
   AgentView,
   CatalogEntry,
-  HarnessAccount as SavedAccount,
   HarnessFileView,
   LibraryConnector,
   SkillCatalogEntry,
@@ -58,7 +57,6 @@ import { SkillLibrary } from "./Skills";
 import { parseSettings, preApproves, withSetting, type FormValue } from "./settingsForm";
 import { Terminal } from "./Terminal";
 import { addedFileName, addedFileProblem } from "./addedFiles";
-import { CloudModelAccount } from "./CloudModelAccount";
 import { ConnectorAccess } from "./ConnectorAccess";
 import { store, useCatervas, type SettingsSection, type State, type Toolchain } from "./store";
 import { sleepsWhenIdle } from "./wake";
@@ -103,7 +101,7 @@ type SectionId = SettingsSection;
 
 /** What an agent's Access settings say in the cloud, where its accounts are set from its Connectors tab. */
 export const CLOUD_ACCESS_WORDS =
-  "GitHub and connectors are on its Connectors tab. Its model account is under Agent program. Skills are added one at a time on its own Skills tab, or as a ready-made set from the Library.";
+  "GitHub and connectors are on its Connectors tab. Its model comes from the workspace's Model center, in the workspace's Settings. Skills are added one at a time on its own Skills tab, or as a ready-made set from the Library.";
 
 /** Settings are split into these few sections, so only one short set of cards shows at a time. */
 const SECTIONS: { id: SectionId; label: string; icon: React.ReactNode }[] = [
@@ -111,7 +109,6 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ReactNode }[] = [
   { id: "general", label: "General", icon: <GeneralSymbol size={17} /> },
   { id: "instructions", label: "Instructions", icon: <InstructionsSymbol size={17} /> },
   { id: "access", label: "Access", icon: <ConnectorsSymbol size={17} /> },
-  { id: "harness", label: "Agent program", icon: <AgentProgramSymbol size={17} /> },
   { id: "safety", label: "Safety", icon: <SafetySymbol size={17} /> },
   { id: "manage", label: "Manage", icon: <ManageSymbol size={17} /> },
 ];
@@ -124,7 +121,6 @@ export function Settings({
   skills,
   catalog,
   github,
-  accounts,
   restartWaiting,
   skillCatalog,
   onOpenSkills,
@@ -135,8 +131,6 @@ export function Settings({
   /** True when a change was made that takes effect only when the agent next starts. */
   restartWaiting: boolean;
   github: State["github"];
-  /** Keys and long-lived sign-ins saved for harnesses, which this agent may use. */
-  accounts: SavedAccount[];
   toolchains: Toolchain[];
   catalog: CatalogEntry[];
   connectors: LibraryConnector[];
@@ -223,6 +217,13 @@ export function Settings({
         {show("details") && <Details agent={agent} />}
 
         {show("general") && <>
+        <Section
+          title="Model"
+          icon={<KeyRound size={15} aria-hidden />}
+          info="Every key, Claude token and ChatGPT plan belongs to the workspace, in the Model center of its Settings. Every agent of the workspace uses them, and no agent has a model account of its own. Choose the model under the chat's message box."
+        >
+          <AgentModel agent={agent} />
+        </Section>
         <Section title="Name" icon={<Tag size={15} aria-hidden />}>
           <form
             className="flex gap-2"
@@ -292,7 +293,16 @@ export function Settings({
         </>}
 
         {show("instructions") && (
-          <InstructionFiles agent={agent} files={files} onSaved={setFiles} cloud={cloud} />
+          <>
+            <InstructionFiles agent={agent} files={files} onSaved={setFiles} cloud={cloud} />
+            {/* The program's own settings files, which were in the Agent program section until 13 December 2026. */}
+            <HarnessFiles
+              agent={agent}
+              files={files.filter((file) => file.format !== "text")}
+              onSaved={setFiles}
+              harnessName={harnessName(agent.harness.id)}
+            />
+          </>
         )}
 
         {show("access") && cloud && (
@@ -363,91 +373,6 @@ export function Settings({
         </Section>
         </>}
 
-        {show("harness") && <>
-
-        <Section
-          title={`${harnessName(agent.harness.id)} account`}
-          icon={<KeyRound size={15} aria-hidden />}
-          info={
-            cloud
-              ? agent.harness.id === "goose"
-                ? "In the cloud a Cato agent thinks with the keys and plans of the workspace's Model center, in the workspace's Settings. A ChatGPT plan or an OpenRouter account signed in here joins the Model center, and every agent of the workspace can use it."
-                : "In the cloud an agent thinks with the workspace's model key, which an Owner adds in the Model center of the workspace's Settings, or with one person's own Claude subscription. Catervas never sees or keeps a subscription's sign-in: it stays inside the agent's own computer."
-              : agent.group
-                ? "An agent in a workspace thinks with the keys and plans of the workspace's Model center, in the workspace's Settings. Every agent of the workspace shares them."
-                : "Each agent chooses its own account, and several agents may choose the same one. A key saved here is kept encrypted on this machine."
-          }
-        >
-          {cloud ? (
-            <CloudModelAccount agent={agent} />
-          ) : (
-            <HarnessAccount
-              agent={agent}
-              accounts={accounts.filter((account) => account.harnessId === agent.harness.id)}
-            />
-          )}
-        </Section>
-
-        {/* The instruction files have a section of their own; the program's settings files stay here. */}
-        <HarnessFiles
-          agent={agent}
-          files={files.filter((file) => file.format !== "text")}
-          onSaved={setFiles}
-          harnessName={harnessName(agent.harness.id)}
-        />
-
-        <Section
-          title={`${harnessName(agent.harness.id)} options`}
-          icon={<SlidersHorizontal size={15} aria-hidden />}
-          info={
-            optionsWords(agent)?.info ??
-            "A change applies at once, in conversations already open as well as new ones. The mode, the model and the effort can also be chosen under the message box in the chat. The mode decides when the agent program stops to ask you, and each program has its own modes. These are the choices the program itself reports, so they appear once a conversation has been opened."
-          }
-        >
-          {agent.options.length === 0 ? (
-            <p className="text-[13px] text-ink-3">
-              {optionsWords(agent)?.none ?? "Its options appear here once it has had a conversation. If it cannot start one, sign it in above first."}
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {optionsWords(agent)?.asleep && <p className="text-[13px] text-ink-3">{optionsWords(agent)!.asleep}</p>}
-              {agent.options.map((option) => (
-                <div key={option.id}>
-                  <label htmlFor={`option-${option.id}`} className="block text-[13px] font-medium">
-                    {option.name}
-                  </label>
-                  <select
-                    id={`option-${option.id}`}
-                    value={option.value}
-                    className={`${FIELD} mt-1 w-72 max-w-full`}
-                    onChange={(event) => void store.setOption(agent.id, option.id, event.target.value)}
-                  >
-                    {option.choices.map((choice) => (
-                      <option key={choice.value} value={choice.value}>
-                        {choice.name}
-                      </option>
-                    ))}
-                  </select>
-                  {option.choices.find((choice) => choice.value === option.value)?.description && (
-                    <p className="mt-1 text-[12px] text-ink-3">
-                      {option.choices.find((choice) => choice.value === option.value)!.description}
-                    </p>
-                  )}
-                  {option.choices.find((choice) => choice.value === option.value)?.neverAsks && (
-                    <p role="note" className="mt-1 text-[12px] text-wait-ink">
-                      In this mode the agent acts without asking you first, so the Approvals setting no longer
-                      applies. That is reasonable for an agent in a container with a limited GitHub account, and
-                      much less so for one on this computer.
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </Section>
-
-        </>}
-
         {show("safety") && <>
         <Section
           title="Approvals"
@@ -478,7 +403,7 @@ export function Settings({
                 Its {harnessName(agent.harness.id)} settings file allows some actions in advance. Those go
                 ahead without asking you here, whatever is chosen above.
               </span>
-              <Button dense onClick={() => setSection("harness")}>
+              <Button dense onClick={() => setSection("instructions")}>
                 Open the settings file
               </Button>
             </p>
@@ -630,171 +555,66 @@ export function Settings({
 }
 
 /**
- * Signing the harness itself in: with an account saved earlier, by a way the
- * harness offers, or with a key. A key is saved as an account, so that every
- * other agent on the same harness can use it with one click.
+ * Where this agent's model comes from: the workspace's Model center (owner, 13 December 2026). It names the key the
+ * agent uses or will use, says why when there is none, and opens the Model center.
  */
-function HarnessAccount({ agent, accounts }: { agent: AgentView; accounts: SavedAccount[] }) {
-  const [waiting, setWaiting] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-  const [key, setKey] = useState("");
-  // The harness's own setup, running in a terminal here, and whether one has finished.
+function AgentModel({ agent }: { agent: AgentView }) {
+  const { modelCenters } = useCatervas();
+  const groupId = agent.group?.id ?? null;
+  useEffect(() => {
+    if (groupId !== null) void store.loadModelCenter(groupId);
+  }, [groupId, agent.state]);
+  if (groupId === null) {
+    return <p className="text-[13px] text-ink-2">This agent is in no workspace, so it has no Model center and cannot use a model.</p>;
+  }
+  const center = modelCenters[groupId];
+  // Hermes cannot use the Model center yet: its setup is in the workspace's Settings, under the agent's name.
+  if ((agent.setup?.length ?? 0) > 0) {
+    return <p className="text-[13px] text-ink-2">{agent.name}'s program keeps its model in a setup of its own, in the workspace's Settings, under its name.</p>;
+  }
+  const mine = center?.agents.find((each) => each.id === agent.id);
+  const source = mine?.sourceId ? center?.sources.find((each) => each.id === mine.sourceId) : undefined;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="min-w-0 flex-1 text-[13px] text-ink-2">
+        {center === undefined
+          ? "Reading the workspace's Model center…"
+          : source
+            ? `It uses "${source.label}" from the workspace's Model center.`
+            : (mine?.why ?? "The workspace's Model center has no key that this agent's program can use. Add one there.")}
+      </p>
+      <Button dense onClick={() => store.showGroup(groupId, "settings")}>
+        Open the Model center
+      </Button>
+    </div>
+  );
+}
+
+function TerminalSetup({ agent }: { agent: AgentView }) {
   const [setup, setSetup] = useState<string | null>(null);
   const [setupDone, setSetupDone] = useState(false);
-  useEffect(() => {
-    setSetup(null);
-    setSetupDone(false);
-  }, [agent.id]);
-  // "Signed in." speaks of the run that signed in; once the agent stops or starts again it no longer applies.
-  useEffect(() => setDone(false), [agent.id, agent.state]);
   const running = agent.state === "running";
-  const saved = agent.account.saved;
-  // A key is entered below, so the harness's own "key" way of signing in is not offered twice. Sign-ins of
-  // Catervas's own (such as Goose's ChatGPT and OpenRouter) are shown apart, because some need no running agent.
-  const methods = agent.account.methods.filter((method) => !/key/i.test(method.id) && method.via === undefined);
-  const own = agent.account.methods.filter((method) => method.via !== undefined);
-  const signingIn = agent.account.signingIn;
-  const signedIn = agent.account.signedIn;
-  // An agent in a workspace takes its model from the workspace's Model center, which every agent there shares (owner,
-  // 12 December 2026). No new account of its own is offered; one it already has is shown, so that it can be left.
-  const groupId = agent.group?.id ?? null;
-  const inWorkspace = groupId !== null;
-
-  async function signIn(methodId: string) {
-    setDone(false);
-    setWaiting(methodId);
-    setDone(await store.harnessSignIn(agent.id, methodId));
-    setWaiting(null);
-  }
-
   return (
-    <div className="space-y-4">
-      {inWorkspace && (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="min-w-0 flex-1 text-[13px]">
-            {agent.name} uses the keys and plans of the workspace&apos;s Model center, which every agent here shares.
-            <span className="block text-[12px] text-ink-3">Add a key or a ChatGPT plan there, in the workspace&apos;s Settings.</span>
-          </p>
-          <Button onClick={() => store.showGroup(groupId, "settings")}>Open the Model center</Button>
-        </div>
-      )}
-      {saved && (
-        <div className="flex items-center gap-3">
-          <p className="flex-1 text-[13px]">
-            Signed in with <b className="font-medium">{saved.label}</b>.
-            <span className="block text-[12px] text-ink-3">
-              {running
-                ? "A change here takes effect the next time the agent starts."
-                : "It is used when the agent starts."}
-            </span>
-          </p>
-          <Button variant="quiet" onClick={() => void store.useHarnessAccount(agent.id, null)}>
-            Stop using it
+    <div className="flex flex-col gap-3">
+      <p className="text-[13px] text-ink-2">
+        {agent.name}'s program cannot use the workspace's Model center yet. It keeps its model in a
+        setup of its own.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {(agent.setup ?? []).map((method) => (
+          <Button
+            key={method.id}
+            dense
+            title={method.description ?? undefined}
+            onClick={() => {
+              setSetupDone(false);
+              setSetup(method.id);
+            }}
+          >
+            {method.name}
           </Button>
-        </div>
-      )}
-
-      {signedIn && (
-        <div className="flex items-center gap-3">
-          <p className="flex-1 text-[13px]">
-            Signed in with <b className="font-medium">{signedIn.name}</b>.
-            <span className="block text-[12px] text-ink-3">
-              {saved || agent.account.hasKey ? "A key or saved account is used before it." : "It is used when the agent starts."}
-            </span>
-          </p>
-          <ConfirmButton confirmLabel="Sign out" onConfirm={() => void store.signOutOfHarness(agent.id, signedIn.id)}>
-            Sign out
-          </ConfirmButton>
-        </div>
-      )}
-
-      {!inWorkspace && own.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {own.map((method) => (
-            <Button
-              key={method.id}
-              disabled={waiting !== null || signingIn !== null || (method.via === "harness" && !running)}
-              title={method.via === "harness" && !running ? "Start the agent first." : (method.description ?? undefined)}
-              onClick={() => {
-                if (method.via === "openrouter") void store.openRouterSignIn(agent.id);
-                else void signIn(method.id);
-              }}
-            >
-              Sign in with {method.name}
-            </Button>
-          ))}
-        </div>
-      )}
-      {signingIn && (
-        <div className="rounded-md border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
-          {signingIn.page ? (
-            <>
-              <a href={signingIn.page} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-                Open the sign-in page
-              </a>
-              <span className="block text-[12px] text-ink-3">
-                Sign in there. The page comes back to this computer, and the agent is then started again.
-              </span>
-            </>
-          ) : (
-            <span className="flex items-center gap-2 text-ink-2">
-              <LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
-              Getting the sign-in page from the agent program…
-            </span>
-          )}
-        </div>
-      )}
-
-      {!inWorkspace && accounts.filter((account) => account.id !== saved?.id).length > 0 && (
-        <div>
-          <p className="text-[13px] font-medium">{saved ? "Other saved accounts" : "Saved accounts"}</p>
-          <ul className="mt-1 divide-y divide-line">
-            {accounts
-              .filter((account) => account.id !== saved?.id)
-              .map((account) => (
-                <li key={account.id} className="flex items-center gap-2 py-2">
-                  <span className="min-w-0 flex-1 truncate text-[13px]">{account.label}</span>
-                  <Button onClick={() => void store.useHarnessAccount(agent.id, account.id)}>
-                    Use this
-                  </Button>
-                  <ConfirmButton
-                    title="Removes this account from every agent that uses it"
-                    confirmLabel="Forget it everywhere"
-                    onConfirm={() => void store.forgetHarnessAccount(account.id)}
-                  >
-                    Forget
-                  </ConfirmButton>
-                </li>
-              ))}
-          </ul>
-        </div>
-      )}
-
-      {!inWorkspace && running && methods.length === 0 && own.length === 0 && !agent.account.acceptsKey && (
-        <p className="text-[13px] text-ink-3">
-          This agent program offers no sign-in here. If it asks to be signed in, run it in the Terminal tab.
-        </p>
-      )}
-      {!inWorkspace && running && methods.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {methods.map((method) => (
-            <Button
-              key={method.id}
-                            disabled={waiting !== null}
-              title={method.description ?? undefined}
-              onClick={() => {
-                // A setup the harness runs in a terminal is shown right here.
-                if (method.terminal) {
-                  setSetupDone(false);
-                  setSetup(method.id);
-                } else void signIn(method.id);
-              }}
-            >
-              {method.terminal ? method.name : `Sign in with ${method.name}`}
-            </Button>
-          ))}
-        </div>
-      )}
+        ))}
+      </div>
       {setup && (
         <Terminal
           key={setup}
@@ -809,67 +629,9 @@ function HarnessAccount({ agent, accounts }: { agent: AgentView; accounts: Saved
       )}
       {setupDone && (
         <p className="text-[13px] text-ink-2" role="status">
-          The setup has ended{running ? `, and ${agent.name} is being started again so that it takes effect` : ""}.
-          Send a message to check that it works.
+          The setup ended{running ? `, and ${agent.name} starts again so that it uses the setup` : ""}. Send a message to
+          check that it works.
         </p>
-      )}
-      {!inWorkspace && !running && !saved && own.length === 0 && (
-        <p className="text-[13px] text-ink-3">
-          Start the agent to see the ways its agent program offers to sign in.
-        </p>
-      )}
-      {waiting && (
-        <p className="flex items-center gap-2 text-[13px] text-ink-2" aria-live="polite">
-          <span className="pulse inline-block size-2 rounded-full bg-wait" />
-          Waiting for you to finish signing in. A browser window may have opened.
-        </p>
-      )}
-      {done && <p className="text-[13px] text-run-ink" role="status">Signed in.</p>}
-
-      {agent.account.hasKey && (
-        <div className="flex items-center gap-3">
-          <p className="flex-1 text-[13px]">
-            A key is saved for this agent alone, and is used before any saved account.
-          </p>
-          <ConfirmButton confirmLabel="Remove the key" onConfirm={() => void store.setHarnessKey(agent.id, null)}>
-            Remove
-          </ConfirmButton>
-        </div>
-      )}
-
-      {!inWorkspace && agent.account.acceptsKey && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void store
-              .saveHarnessAccount(agent.id, agent.harness.id, key)
-              .then((ok) => ok && setKey(""));
-          }}
-        >
-          <label htmlFor="harness-key" className="block text-[13px] font-medium">
-            {saved || accounts.length > 0 ? "Add another key" : "Use a key"}
-          </label>
-          {agent.account.keyHelp && (
-            <p className="text-[12px] text-ink-3">{agent.account.keyHelp}</p>
-          )}
-          <div className="mt-1.5 flex items-center gap-2">
-            <input
-              id="harness-key"
-              type="password"
-              autoComplete="off"
-              value={key}
-              className={`${FIELD} flex-1`}
-              onChange={(event) => setKey(event.target.value)}
-            />
-            <Button type="submit" variant={lead(key.trim() !== "")} disabled={key.trim() === ""}>
-              Save
-            </Button>
-          </div>
-          <p className="mt-1.5 text-[12px] text-ink-3">
-            It is kept encrypted and saved as an account, so your other agents on this agent program can
-            use it with one click.
-          </p>
-        </form>
       )}
     </div>
   );
@@ -2379,11 +2141,6 @@ const DETAIL_SYMBOLS: Record<string, React.ReactNode> = {
 function Details({ agent }: { agent: AgentView }) {
   const { harnesses } = useCatervas();
   const harness = harnesses.find((each) => each.id === agent.harness.id);
-  const account = agent.account.saved
-    ? agent.account.saved.label
-    : agent.account.hasKey
-      ? "Its own key"
-      : "The agent program's own sign-in";
   const own = agent.connectors.filter((connector) => !connector.inherited);
   const shared = agent.connectors.filter((connector) => connector.inherited);
   const skills = [...agent.skills, ...agent.inheritedSkills];
@@ -2400,7 +2157,7 @@ function Details({ agent }: { agent: AgentView }) {
     ],
     ["Agent program", harness ? `${harness.name}${harness.version ? ` ${harness.version}` : ""}` : agent.harness.id],
     ["Runs", agent.runtime.type === "local" ? "On this computer" : "In a container"],
-    ["Model account", account],
+    ["Model", agent.group ? "The workspace's Model center" : "None, because it is in no workspace"],
     ["GitHub", agent.github ? `${agent.github.login}${agent.githubInherited ? ", from the workspace" : ""}` : "Not connected"],
     [
       "Connectors",
@@ -2735,5 +2492,72 @@ function SlackSection({ agent }: { agent: AgentView }) {
         <span className="text-[12px] text-ink-3">Catervas keeps both tokens encrypted on this machine.</span>
       </div>
     </form>
+  );
+}
+
+/**
+ * An agent's program options, such as its mode and effort, in the workspace's Settings (owner, 13 December 2026: the
+ * Agent program section left each agent's own settings for the workspace's). The model is never here: it comes from
+ * the workspace's Model center and is chosen under the chat's message box.
+ */
+export function AgentProgramOptions({ agent }: { agent: AgentView }) {
+  const harnessName = useHarnessName();
+  if ((agent.setup?.length ?? 0) > 0) {
+    return (
+      <Section title={`${agent.name} · ${harnessName(agent.harness.id)}`} icon={<AgentProgramSymbol size={17} />}>
+        <TerminalSetup agent={agent} />
+      </Section>
+    );
+  }
+  return (
+      <Section
+        title={`${agent.name} · ${harnessName(agent.harness.id)}`}
+        icon={<AgentProgramSymbol size={17} />}
+        info={
+          optionsWords(agent)?.info ??
+          "The agent program's own options for this agent. A change applies at once, in conversations already open as well as new ones. The mode and the effort can also be chosen under the message box in the chat. The model comes from the Model center above, and is chosen under the message box."
+        }
+      >
+        {agent.options.length === 0 ? (
+          <p className="text-[13px] text-ink-3">
+            {optionsWords(agent)?.none ?? `${agent.name}'s options, such as its mode, appear here once it has had a conversation.`}
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {optionsWords(agent)?.asleep && <p className="text-[13px] text-ink-3">{optionsWords(agent)!.asleep}</p>}
+            {agent.options.filter((option) => option.category !== "model" && option.id !== "model").map((option) => (
+              <div key={option.id}>
+                <label htmlFor={`option-${option.id}`} className="block text-[13px] font-medium">
+                  {option.name}
+                </label>
+                <select
+                  id={`option-${option.id}`}
+                  value={option.value}
+                  className={`${FIELD} mt-1 w-72 max-w-full`}
+                  onChange={(event) => void store.setOption(agent.id, option.id, event.target.value)}
+                >
+                  {option.choices.map((choice) => (
+                    <option key={choice.value} value={choice.value}>
+                      {choice.name}
+                    </option>
+                  ))}
+                </select>
+                {option.choices.find((choice) => choice.value === option.value)?.description && (
+                  <p className="mt-1 text-[12px] text-ink-3">
+                    {option.choices.find((choice) => choice.value === option.value)!.description}
+                  </p>
+                )}
+                {option.choices.find((choice) => choice.value === option.value)?.neverAsks && (
+                  <p role="note" className="mt-1 text-[12px] text-wait-ink">
+                    In this mode the agent acts without asking you first, so the Approvals setting no longer
+                    applies. That is reasonable for an agent in a container with a limited GitHub account, and
+                    much less so for one on this computer.
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
   );
 }

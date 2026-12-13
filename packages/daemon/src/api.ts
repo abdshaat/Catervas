@@ -55,6 +55,7 @@ import { MODEL_SOURCE_KINDS } from "@catervas/core";
 import type { WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
 import { registerConnectorProxy } from "./proxy.js";
+import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerVisibilityRoutes } from "./visibility-routes.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
@@ -146,7 +147,6 @@ const AddEcosystemBody = z.object({
 });
 const CloneBody = z.object({ fullName: z.string() });
 const KeysBody = z.object({ secrets: z.record(z.string(), z.string()) });
-const HarnessSignInBody = z.object({ methodId: z.string() });
 const DiscordBody = z.object({ token: z.string().min(1) });
 const NewItemBody = z.object({
   kind: z.enum(["page", "spreadsheet"]),
@@ -291,13 +291,7 @@ const FirstUseBody = z.object({
   hidden: z.boolean().optional(),
   ticked: z.array(z.string().max(40)).max(20).optional(),
 });
-const HarnessAccountBody = z.object({
-  harnessId: z.string(),
-  key: z.string().min(1),
-  label: z.string().max(80).optional(),
-});
 const HarnessFileBody = z.object({ content: z.string() });
-const HarnessKeyBody = z.object({ key: z.string().min(1).nullable() });
 const ModelKeyBody = z.object({ key: z.string().min(1).max(4000), kind: z.enum(MODEL_SOURCE_KINDS).optional(), label: z.string().max(60).optional() });
 const ModelPlanBody = z.object({ label: z.string().max(60).optional() });
 const ModelSourceBody = z.object({ label: z.string().min(1).max(60).optional(), tryAgain: z.literal(true).optional() });
@@ -380,6 +374,16 @@ function eventFrame(agentId: string, stored: StoredEvent): string {
   return frame;
 }
 
+/**
+ * An agent has no model account of its own (owner, 13 December 2026): every key, Claude token and ChatGPT plan is the
+ * workspace's, in its Model center. A request that still names a saved account is refused, not quietly ignored.
+ */
+function refuseOwnModelAccount(body: unknown): void {
+  if (body && typeof body === "object" && "harnessAccountId" in body && (body as { harnessAccountId?: unknown }).harnessAccountId != null) {
+    throw new CatervasError(400, "An agent has no model account of its own. Add the key to the workspace's Model center, in its Settings.");
+  }
+}
+
 export async function buildApi(options: ApiOptions): Promise<Api> {
   /**
    * Each board's first page of each column since its last change, worked out when the first dashboard is told of the
@@ -455,7 +459,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // protects it instead.
   const needsSignIn = (path: string) =>
     path.startsWith("/api/") &&
-    !["/api/health", "/api/auth", "/api/oauth/callback", "/api/openrouter/callback"].includes(path) &&
+    !["/api/health", "/api/auth", "/api/oauth/callback"].includes(path) &&
     !/^\/api\/visibility\/openrouter\/back\/[\w-]+$/.test(path) &&
     !/^\/api\/visibility\/wordpress\/back\/[\w-]+$/.test(path);
   // Who made a call. A person seen for the first time is kept, and their invitations become memberships.
@@ -569,16 +573,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
 
   // GitHub accounts. One sign-in can be given to any number of agents.
-  // Keys and long-lived sign-ins for harnesses, saved once and usable by any number of agents.
-  routes.get("/api/harness-accounts", async () => manager.harnessAccounts());
-  routes.post("/api/harness-accounts", async (request, reply) =>
-    reply.code(201).send(manager.addHarnessAccount(HarnessAccountBody.parse(request.body))),
-  );
-  routes.delete<{ Params: Params }>("/api/harness-accounts/:id", async (request, reply) => {
-    manager.removeHarnessAccount(request.params.id);
-    return reply.code(204).send();
-  });
-
   // Discord, as a second way to reach agents. The bot is the owner's own.
   routes.get("/api/discord", async () => options.discord.status());
   routes.put("/api/discord", async (request) =>
@@ -732,21 +726,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     try {
       await manager.visibility.ai.completeSignIn(request.params.state, request.query.code);
       return signInResultPage(reply, "Connected", "OpenRouter is connected to Visibility. You can close this tab.");
-    } catch (failure) {
-      return signInResultPage(reply, "Not connected", (failure as Error).message);
-    }
-  });
-
-  // Where OpenRouter sends the browser back to after the person approves (see openrouter.ts). Like the route above,
-  // it carries no cookie; the state, good once and for ten minutes, protects it, and the key is never shown.
-  routes.get<{ Querystring: { code?: string; state?: string } }>("/api/openrouter/callback", async (request, reply) => {
-    const { code, state } = request.query;
-    if (code === undefined || state === undefined) {
-      return signInResultPage(reply, "Not connected", "The sign-in was not completed. You can close this tab and try again.");
-    }
-    try {
-      const { agentName } = await manager.completeOpenRouterSignIn(state, code);
-      return signInResultPage(reply, "Connected", `${agentName} now uses your OpenRouter account. You can close this tab.`);
     } catch (failure) {
       return signInResultPage(reply, "Not connected", (failure as Error).message);
     }
@@ -1491,6 +1470,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get("/api/agents", async (request) => manager.list().filter((agent) => seesAgent(request, agent.id)));
 
   routes.post("/api/agents", async (request, reply) => {
+    refuseOwnModelAccount(request.body);
     const agent = await manager.create(CreateAgentInput.parse(request.body), { ownerId: personOf(request).id });
     return reply.code(201).send(agent);
   });
@@ -1528,6 +1508,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
         "An agent's workspace is chosen when the agent is made, and cannot be changed afterwards.",
       );
     }
+    refuseOwnModelAccount(request.body);
     return manager.update(request.params.id, UpdateAgentInput.parse(request.body));
   });
 
@@ -1549,20 +1530,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
   routes.post<{ Params: Params }>("/api/agents/:id/restart", async (request) =>
     manager.restart(request.params.id),
-  );
-
-  routes.post<{ Params: Params }>("/api/agents/:id/harness/sign-in", async (request) =>
-    manager.harnessSignIn(request.params.id, HarnessSignInBody.parse(request.body).methodId),
-  );
-  // Sign-ins of Catervas's own (HarnessAdapter.signIns): OpenRouter's page to open, and leaving a harness's own sign-in.
-  routes.post<{ Params: Params }>("/api/agents/:id/harness/openrouter", async (request) =>
-    manager.beginOpenRouterSignIn(request.params.id),
-  );
-  routes.delete<{ Params: Params & { method: string } }>("/api/agents/:id/harness/sign-in/:method", async (request) =>
-    manager.signOutOfHarness(request.params.id, request.params.method),
-  );
-  routes.put<{ Params: Params }>("/api/agents/:id/harness/key", async (request) =>
-    manager.setHarnessKey(request.params.id, HarnessKeyBody.parse(request.body).key),
   );
 
   // The harness's own instructions and settings for this agent, as text.
@@ -1905,6 +1872,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
 
   await registerConnectorProxy(app, manager);
+  await registerModelProxy(app, manager);
   await registerWorkspaceMcp(
     routes,
     manager.items,

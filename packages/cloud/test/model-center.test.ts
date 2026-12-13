@@ -213,6 +213,41 @@ describe("the proxy with a Model center", () => {
     expect(keyOf(internet.sent[0]!)).toBe(`Bearer ${TOKEN}`);
   });
 
+  it("lists every model of the Model center under Cato's message box, and starts Cato on the one a person chooses", async () => {
+    const { groupId, agentId, stub, proxy } = await workspace();
+    await add(groupId, MAIN);
+    const view = (await add(groupId, TOKEN)).body;
+    const [keyId, tokenId] = view.order as [string, string];
+    const agent = (await call("ada", "GET", `/api/agents/${agentId}`)).body;
+    // The harness's own model choice, which named only "Default model" for a Claude token, gives way to the list.
+    expect(agent.options.some((option: { id: string; category?: string }) => option.category === "model" || option.id === "model")).toBe(false);
+    expect(agent.modelPicks.value).toBe(`${keyId} claude-sonnet-5-5`);
+    expect(agent.modelPicks.choices.map((each: { value: string; description: string }) => [each.value, each.description])).toEqual([
+      [`${keyId} claude-sonnet-5-5`, "Anthropic key"],
+      [`${keyId} claude-opus-5-5`, "Anthropic key"],
+      [`${keyId} claude-haiku-5-5`, "Anthropic key"],
+      [`${tokenId} default`, "Claude subscription"],
+      [`${tokenId} opus`, "Claude subscription"],
+      [`${tokenId} sonnet`, "Claude subscription"],
+      [`${tokenId} haiku`, "Claude subscription"],
+    ]);
+    // A model that is not in the list is refused.
+    expect((await call("ada", "PUT", `/api/agents/${agentId}/model-pick`, { value: `${tokenId} no-such-model` })).status).toBe(400);
+    // The person chooses Claude Opus on the subscription, the second of the order.
+    const picked = await call("ada", "PUT", `/api/agents/${agentId}/model-pick`, { value: `${tokenId} opus` });
+    expect(picked.status, JSON.stringify(picked.body)).toBe(200);
+    expect(picked.body.modelPicks.value).toBe(`${tokenId} opus`);
+    // The program's own model setting is not kept, because its name fits one service only.
+    expect(picked.body.settings.model).toBeUndefined();
+    // The agent starts on the subscription, before the key that is first in the order, and its calls carry the token.
+    await runInDurableObject(stub, async (instance: WorkspaceObject) => expect(await instance.modelKeyKindFor(agentId)).toBe("subscription-token"));
+    internet.sent.length = 0;
+    expect((await modelCall(proxy)).status).toBe(200);
+    expect(keyOf(internet.sent[0]!)).toBe(`Bearer ${TOKEN}`);
+    // The Model center says so beside the agent.
+    expect((await call("ada", "GET", `/api/groups/${groupId}/model-center`)).body.agents[0].sourceId).toBe(tokenId);
+  });
+
   it("names a subscription that reached its usage limit in plain words when no key is left", async () => {
     const { groupId, proxy } = await workspace();
     await add(groupId, TOKEN);
@@ -252,7 +287,8 @@ describe("a ChatGPT plan and an OpenRouter key in the cloud Model center", () =>
     const box = boxOf(agentId);
     box.chatgptTokens = file;
     box.chatgptDevice = "done";
-    expect((await call("ada", "GET", `/api/agents/${agentId}/harness/chatgpt/device`)).body).toEqual({ status: "done" });
+    // The agent's own look at the code, which its alarm makes every half minute in the cloud.
+    expect(await env.AGENTS.get(env.AGENTS.idFromName(agentId)).chatGptDeviceStatus()).toEqual({ value: { status: "done" } });
     return until(async () => {
       const view = (await call("ada", "GET", `/api/groups/${groupId}/model-center`)).body;
       return view.sources.some((each: { kind: string }) => each.kind === "chatgpt") && view.signingIn === null && view;
@@ -275,8 +311,8 @@ describe("a ChatGPT plan and an OpenRouter key in the cloud Model center", () =>
     expect(view.sources).toMatchObject([{ kind: "chatgpt", end: null }]);
     expect(JSON.stringify(view)).not.toContain("access-1");
     const box = boxOf(agentId);
-    // The plan is the workspace's: the agent does not keep it, and the real file left its container.
-    expect((await call("ada", "GET", `/api/agents/${agentId}`)).body.modelAccount.uses).toBe("workspace-key");
+    // The plan is the workspace's: the agent has no model account of its own, and the real file left its container.
+    expect((await call("ada", "GET", `/api/agents/${agentId}`)).body.modelAccount).toBeUndefined();
     await until(async () => box.launches.length > 0 && box.starts.at(-1)?.env.GOOSE_PROVIDER === "chatgpt_codex");
     const file = JSON.parse(box.disk.home.get(".goose/config/chatgpt_codex/tokens.json") ?? "{}");
     expect(file).toMatchObject({ access_token: STAND_INS.chatgpt, refresh_token: "catervas-shared-plan", expires_at: "2099-01-01T00:00:00Z", account_id: "acct_team" });

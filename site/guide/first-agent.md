@@ -66,9 +66,9 @@ If you already use that agent program yourself, Catervas asks whether to copy yo
 
 Catervas makes the copy one time only. What the agent learns or changes after that stays with the agent, and nothing that it does changes your own setup.
 
-## 4. Sign it in
+## 4. Give it a model
 
-The agent program needs an account of its own, because Catervas provides no AI model. You pay the model's maker directly. A new Cato agent asks for the account in its chat, in the box **Connect Cato to a model**. The box offers four ways: an Anthropic API key, a Claude subscription token, a ChatGPT plan or an OpenRouter account. [Signing an agent in](/guide/signing-in#connect-cato-to-a-model) tells each way. For another program, open the agent's **Settings** and use its account section. One of the ways uses one sign-in for many agents.
+The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the workspace's Model center, and every agent of the workspace uses it. No agent has a key or account of its own. A new Cato agent asks for a model in its chat, in the box **Connect Cato to a model**. The box takes a ChatGPT plan, an Anthropic API key, a Claude subscription token or an OpenRouter key. [Giving agents a model](/guide/signing-in#connect-cato-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, in the Model center.
 
 ## 5. Talk to it
 

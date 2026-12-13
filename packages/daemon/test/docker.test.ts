@@ -9,7 +9,7 @@ import {
   startDaemon,
   type AgentUsage,
   type AgentView,
-  type HarnessAccount,
+  type GroupView,
   type LibraryConnector,
   type SignInAttempt,
 } from "../src/index.js";
@@ -133,17 +133,15 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     expect(Number(limit)).toBe(256 * 1024 * 1024);
   }, 600_000);
 
-  it("are signed in with a saved account, like any other agent", async () => {
-    const account = await client.call<HarnessAccount>("POST", "/api/harness-accounts", {
-      harnessId: "fake",
-      key: "sk-into-the-container",
-    });
-    const agent = await inContainer({ harnessAccountId: account.id });
-    expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("sk-into-the-container");
-    // The key is handed to the harness only. It is not written into the agent's folder.
+  it("take their model from the workspace's Model center, like any other agent", async () => {
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: `Container models ${Date.now()}` });
+    await client.call("POST", `/api/groups/${group.id}/model-center/keys`, { key: "sk-proj-into-the-container-CONT" });
+    const agent = await inContainer({ groupId: group.id });
+    // The agent holds only a stand-in. The real key stays with Catervas and is not written into the agent's folder.
+    expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-[0-9a-f]+$/);
     const search = spawnSync(
       "grep",
-      ["-rl", "sk-into-the-container", agentPaths(agent.id, home).home],
+      ["-rl", "sk-proj-into-the-container-CONT", agentPaths(agent.id, home).home],
       { encoding: "utf8" },
     );
     // grep answers 1 when it finds nothing.

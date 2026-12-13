@@ -298,7 +298,10 @@ export const AgentSpec = z.object({
   ports: z.object({ start: z.number().int(), count: z.number().int() }).nullable().default(null),
   /** The GitHub account this agent acts as, if it has been given one. */
   github: z.object({ accountId: z.string() }).nullable().default(null),
-  /** The saved account its harness is signed in with, if it uses one. */
+  /**
+   * Left from before 13 December 2026, when an agent could use a saved account of its own. Every model access is now
+   * the workspace's, so it is always null; Catervas moves an old one into the workspace's Model center at its start.
+   */
   harnessAccount: z.object({ accountId: z.string() }).nullable().default(null),
   /**
    * The group this agent was made in, if any. It is chosen when the agent is
@@ -460,8 +463,6 @@ export const CreateAgentInput = z.object({
   start: z.boolean().optional(),
   /** Give the new agent a copy of the user's existing setup of this harness. */
   importContext: z.boolean().optional(),
-  /** Sign the new agent's harness in with this saved account. */
-  harnessAccountId: z.string().optional(),
   /**
    * Make the agent inside this group. This is the only moment an agent can be
    * put in a group: afterwards it stays in that group, or in none, for good.
@@ -522,8 +523,6 @@ export const UpdateAgentInput = z.object({
   autostart: z.boolean().optional(),
   /** The GitHub account to act as, or null to act as none. */
   githubAccountId: z.string().nullable().optional(),
-  /** The saved account to sign the harness in with, or null to use none. */
-  harnessAccountId: z.string().nullable().optional(),
   /**
    * What the agent puts in each pull request it opens, or null to follow Catervas's
    * template. A change takes effect the next time it starts.
