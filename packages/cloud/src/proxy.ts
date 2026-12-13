@@ -3,6 +3,7 @@ import type { ModelUse } from "./spending.js";
 import type { CloudEnv } from "./workspace-object.js";
 import { trace } from "./trace.js";
 import { modelRefusedWords, refusedModel } from "./model-choices.js";
+import { restAfter } from "./model-center-cloud.js";
 
 /**
  * Where a container's outgoing call was handed to the proxy, as the agent's object said when it handed it:
@@ -54,7 +55,7 @@ export const OAUTH_BETA = "oauth-2025-04-20";
 
 /** The words for a subscription token that Anthropic refused, or for a subscription that reached its own usage limit. */
 export const TOKEN_WORDS = {
-  refused: "Anthropic refused this workspace's Claude subscription token: it has expired or was withdrawn. An Owner makes a new one with claude setup-token and pastes it on the workspace's Model and spending tab.",
+  refused: "Anthropic refused this workspace's Claude subscription token: it has expired or was withdrawn. An Owner makes a new one with claude setup-token and adds it in the Model center, in the workspace's Settings.",
   limit: "This workspace's Claude subscription has reached its own usage limit for now, so the agent cannot answer until Anthropic lets it again. Catervas sets no limit of its own on a subscription.",
 } as const;
 
@@ -171,43 +172,67 @@ export class AgentProxy extends WorkerEntrypoint<CloudEnv, ProxyProps> {
     return this.env.AGENTS ? this.env.AGENTS.get(this.env.AGENTS.idFromName(agentId)) : null;
   }
 
-  /** The model provider: the spending limit is checked, the workspace's key put in, and what the call used counted. */
+  /**
+   * The model provider: the spending limit is checked, a key from the workspace's Model center put in, and what the
+   * call used counted. When the maker refuses the call because the key reached a limit, the key rests and the same
+   * call goes again at once on the next key of the order, so that the agent does not notice the change.
+   */
   private async model(request: Request, { agentId, groupId }: ProxyProps): Promise<Response> {
     const workspace = this.workspace(groupId);
     if (!workspace) return providerError(400, "This agent is in no workspace, so it has no model key.");
     if (!countable(request.method, new URL(request.url).pathname)) return providerError(400, NOT_COUNTED);
     const verdict = await workspace.mayCallModel(agentId);
     if (!verdict.allowed) return providerError(400, verdict.reason);
-    const kept = await workspace.modelCredentialFor(agentId);
-    if (!kept) return providerError(400, "This workspace has no model key yet, so its agents cannot answer. An Owner of the workspace adds one on its Model and spending tab.");
-    const asked = request.method === "POST" ? request.clone() : null;
-    const answer = await this.send(new Request(request, { headers: modelHeaders(request.headers, kept.key, kept.kind) }));
-    // The provider refused the key itself: say so in words a person can act on, which the harness shows as they are,
-    // instead of its own "Invalid API key", which points at a setting the person does not have in the cloud.
-    if (answer.status === 401) {
-      if (kept.kind === "subscription-token") return providerError(400, TOKEN_WORDS.refused);
-      return providerError(400, "The model provider refused this workspace's model key: it may be mistyped, withdrawn or out of credit. An Owner of the workspace saves a new key on its Model and spending tab.");
-    }
-    // A model the key or subscription cannot use is named in a plain sentence that says what to do.
-    if (asked && (answer.status === 404 || answer.status === 403)) return this.modelRefusal(answer, asked);
-    if (kept.kind === "subscription-token") {
+    const skip: string[] = [];
+    let refusal: { answer: Response; text: string; kind: string } | null = null;
+    for (;;) {
+      const kept = await workspace.modelCallCredential(agentId, skip);
+      if (!("key" in kept)) {
+        if (refusal === null) return providerError(kept.why === "none" ? 400 : 429, kept.words);
+        // Every key reached a limit during this call: the maker's own refusal goes back, so that the harness waits as
+        // the maker asked, and for a subscription in words a person can act on.
+        const retry = refusal.answer.headers.get("retry-after");
+        if (refusal.kind === "subscription-token") return providerError(429, TOKEN_WORDS.limit, retry ? { "retry-after": retry } : undefined);
+        if (kept.why !== "resting") return providerError(refusal.answer.status, kept.words, retry ? { "retry-after": retry } : undefined);
+        return new Response(refusal.text, refusal.answer);
+      }
+      const asked = request.method === "POST" ? request.clone() : null;
+      const answer = await this.send(new Request(request.clone(), { headers: modelHeaders(request.headers, kept.key, kept.kind) }));
+      // The provider refused the key itself: say so in words a person can act on, which the harness shows as they are,
+      // instead of its own "Invalid API key", which points at a setting the person does not have in the cloud.
+      if (answer.status === 401) {
+        if (kept.kind === "subscription-token") return providerError(400, TOKEN_WORDS.refused);
+        return providerError(400, "The model provider refused this workspace's model key: it may be mistyped, withdrawn or out of credit. An Owner of the workspace saves a new key in the Model center, in the workspace's Settings.");
+      }
+      // A limit: too many calls or a subscription's usage (429), or an API key out of credit (400 that says so).
+      if (answer.status === 429 || answer.status === 400) {
+        const text = await answer.text();
+        if (answer.status === 429 || /credit balance/i.test(text)) {
+          const rest = answer.status === 429 ? restAfter(answer.headers.get("retry-after")) : restAfter(null);
+          await workspace.modelSourceLimited(agentId, kept.sourceId, limitWords(text), rest);
+          skip.push(kept.sourceId);
+          refusal = { answer, text, kind: kept.kind };
+          continue;
+        }
+        return new Response(text, answer);
+      }
+      // A model the key or subscription cannot use is named in a plain sentence that says what to do.
+      if (asked && (answer.status === 404 || answer.status === 403)) return this.modelRefusal(answer, asked);
       // A subscription is not counted: Anthropic keeps its usage, and Catervas has no price for it.
-      if (answer.status !== 429) return answer;
-      const retry = answer.headers.get("retry-after");
-      return providerError(429, TOKEN_WORDS.limit, retry ? { "retry-after": retry } : undefined);
+      if (kept.kind === "subscription-token") return answer;
+      const url = new URL(request.url);
+      if (request.method !== "POST" || !url.pathname.endsWith("/messages") || !answer.body || !answer.ok) return answer;
+      const [mine, theirs] = answer.body.tee();
+      const streamed = (answer.headers.get("content-type") ?? "").includes("event-stream");
+      this.ctx.waitUntil(
+        new Response(mine)
+          .text()
+          .then((text) => usageFrom(text, streamed))
+          .then((used) => (used ? workspace.countModelUse(agentId, used) : undefined))
+          .catch((error) => console.error(JSON.stringify({ proxy: "model-usage-not-counted", agentId, message: String(error) }))),
+      );
+      return new Response(theirs, answer);
     }
-    const url = new URL(request.url);
-    if (request.method !== "POST" || !url.pathname.endsWith("/messages") || !answer.body || !answer.ok) return answer;
-    const [mine, theirs] = answer.body.tee();
-    const streamed = (answer.headers.get("content-type") ?? "").includes("event-stream");
-    this.ctx.waitUntil(
-      new Response(mine)
-        .text()
-        .then((text) => usageFrom(text, streamed))
-        .then((used) => (used ? workspace.countModelUse(agentId, used) : undefined))
-        .catch((error) => console.error(JSON.stringify({ proxy: "model-usage-not-counted", agentId, message: String(error) }))),
-    );
-    return new Response(theirs, answer);
   }
 
   /**
@@ -329,4 +354,15 @@ export function countable(method: string, pathname: string): boolean {
 /** The stand-in a connector program is given for the key kept under this name in the agent's vault. */
 export function standInFor(secret: string): string {
   return `catervas-stand-in-${secret.replace(/[^A-Za-z0-9]+/g, "-")}`;
+}
+
+/** The maker's own words in a refusal, for the Model center to show beside the key that rests. */
+function limitWords(text: string): string {
+  try {
+    const said = (JSON.parse(text) as { error?: { message?: unknown } }).error?.message;
+    if (typeof said === "string" && said.trim() !== "") return said;
+  } catch {
+    // Not the maker's usual form of error.
+  }
+  return text.slice(0, 240) || "The model provider refused the call for a limit.";
 }

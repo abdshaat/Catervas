@@ -396,6 +396,7 @@ function MissingKeyNotice({
   notice: ReturnType<typeof missingKeyNotice>;
   onOpenSettings: (section: "access" | "harness") => void;
 }) {
+  const { offers } = useCatervas();
   const groupId = agent.group?.id;
   if (!notice || !groupId) return null;
   return (
@@ -411,7 +412,7 @@ function MissingKeyNotice({
         </Button>
       )}
       {notice.action === "add" && (
-        <Button dense onClick={() => store.showGroup(groupId, "keys")}>
+        <Button dense onClick={() => store.showGroup(groupId, offers.modelCenter ? "settings" : "keys")}>
           Add the model key
         </Button>
       )}

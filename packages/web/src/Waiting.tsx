@@ -335,7 +335,7 @@ function useAnswered(shared: boolean, waitingNow: number): Answered[] {
 
 /**
  * The notices about a workspace's spending, which the cloud host puts in each Owner's Waiting on you: at four fifths of the
- * monthly limit, and at the limit. Each opens the workspace's "Model and spending" tab, where the limit is changed.
+ * monthly limit, and at the limit. Each opens the workspace's Spending tab, where the limit is changed.
  */
 function Notices({ notices, groupName }: { notices: SpendingNotice[]; groupName: (groupId: string) => string }) {
   return (

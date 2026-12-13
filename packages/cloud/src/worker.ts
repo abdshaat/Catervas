@@ -38,7 +38,8 @@ import { asksYou, firstReader, withFirstReaders } from "./inbox.js";
 import { newTurnId, trace, TURN_HEADER } from "./trace.js";
 import { internetFrom, type Answer, type CloudAgentView } from "./agent-object.js";
 import { limitFrom } from "./spending.js";
-import { MAIL_PUSH_PREFIX, modelKeyFrom, PEOPLE_HEADER, PERSON_HEADER, type CloudEnv } from "./workspace-object.js";
+import { MAIL_PUSH_PREFIX, modelKeyFrom, PEOPLE_HEADER, PERSON_HEADER, type CloudEnv, type ModelCenterChange } from "./workspace-object.js";
+import { cloudModelKeyFrom } from "./model-center-cloud.js";
 
 /** The pieces a deployment plugs into the Worker. */
 export interface WorkerPieces {
@@ -122,7 +123,7 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     // Loops are kept and run by each workspace's object, beside its jobs. The limits every loop has unless it has its
     // own are not offered, as the rest of Settings is not: a loop has 20 rounds or 2 hours unless given its own.
     loops: Boolean(env.AGENTS),
-    // The cloud counts spending itself, through its proxy, on "Model and spending".
+    // The cloud counts spending itself, through its proxy, on the Spending tab.
     monthSpending: false,
     // The record of a workspace's agents' actions: each agent's object reads its own events and sends each entry to
     // the workspace's object, which keeps the record (card kcard_d62c7a2659). Without agents' objects, it stays empty.
@@ -153,8 +154,9 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     // Each workspace's object keeps the live connections of its own open dashboards (`workspace-object.ts`).
     workspaceLive: true,
     workspaceKeys: true,
-    // The cloud keeps one model key for each workspace on its Model and spending tab; the Model center comes later.
-    modelCenter: false,
+    // Each workspace's object keeps its Model center: Anthropic API keys and, where the deployment takes them, Claude
+    // tokens, in an order of use (card kcard_2acfb4c71f). The Spending tab keeps only the spending limit.
+    modelCenter: true,
     hostedAgents: true,
     // A deployment puts a sign-in in front of the host; its sign-out address is the dashboard's `SIGN_OUT_ADDRESS`.
     signOut: true,
@@ -931,6 +933,55 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     await role(call.params.id, "manage-connections");
     return stubOf(call.params.id).forgetModelKey();
   });
+  // The workspace's Model center (card kcard_2acfb4c71f): anyone in the workspace sees its keys' names and the last
+  // four characters; an Owner adds, orders and removes them. The keys themselves never leave the workspace's vault.
+  {
+    const center = (groupId: string, change: ModelCenterChange) => async () => {
+      await role(groupId, "manage-connections");
+      return unwrap(await stubOf(groupId).changeModelCenter(change, person.id));
+    };
+    const text = (value: unknown, words: string): string => {
+      if (typeof value !== "string" || value.trim() === "" || value.length > 200) throw new CatervasError(400, words);
+      return value;
+    };
+    table.get<{ Params: { id: string } }>("/api/groups/:id/model-center", async (call) => {
+      await role(call.params.id, "converse");
+      return stubOf(call.params.id).modelCenterView();
+    });
+    table.post<{ Params: { id: string } }>("/api/groups/:id/model-center/keys", async (call) => {
+      if (!env.VAULT_KEY) throw new CatervasError(503, "This deployment has no vault key, so it cannot keep a model key.");
+      const body = (call.body ?? {}) as { key?: unknown; kind?: unknown; label?: unknown };
+      const checked = cloudModelKeyFrom(body.key, env.CLAUDE_SUBSCRIPTION_TOKENS === "on");
+      if (body.kind !== undefined && body.kind !== checked.kind) {
+        throw new CatervasError(400, checked.kind === "claude" ? "That is a Claude subscription token, not an API key. Paste it in the box at the top, and Catervas puts it in its place." : "That is an Anthropic API key, not a Claude subscription token. Paste it in the box at the top, and Catervas puts it in its place.");
+      }
+      const label = typeof body.label === "string" && body.label.trim() !== "" ? body.label.slice(0, 60) : undefined;
+      return center(call.params.id, { do: "add", key: checked.key, kind: checked.kind, ...(label !== undefined && { label }) })();
+    });
+    table.post<{ Params: { id: string } }>("/api/groups/:id/model-center/chatgpt", async (call) => {
+      await role(call.params.id, "manage-connections");
+      throw new CatervasError(400, "Catervas Cloud does not take a ChatGPT plan in the Model center yet. Sign an agent in to ChatGPT in its settings.");
+    });
+    table.patch<{ Params: { id: string; source: string } }>("/api/groups/:id/model-center/sources/:source", async (call) => {
+      const body = (call.body ?? {}) as { label?: unknown; tryAgain?: unknown };
+      if (body.label !== undefined) await center(call.params.id, { do: "rename", source: call.params.source, label: text(body.label, "The name is empty.") })();
+      if (body.tryAgain === true) await center(call.params.id, { do: "try-again", source: call.params.source })();
+      return stubOf(call.params.id).modelCenterView();
+    });
+    table.delete<{ Params: { id: string; source: string } }>("/api/groups/:id/model-center/sources/:source", async (call) =>
+      center(call.params.id, { do: "remove", source: call.params.source })(),
+    );
+    table.put<{ Params: { id: string } }>("/api/groups/:id/model-center/order", async (call) => {
+      const order = (call.body as { order?: unknown } | undefined)?.order;
+      if (!Array.isArray(order) || order.length > 100 || order.some((id) => typeof id !== "string" || id.length > 100)) throw new CatervasError(400, "The order is a list of the ids of keys.");
+      return center(call.params.id, { do: "order", order: order as string[] })();
+    });
+    table.put<{ Params: { id: string } }>("/api/groups/:id/model-center/at-limit", async (call) => {
+      const atLimit = (call.body as { atLimit?: unknown } | undefined)?.atLimit;
+      if (atLimit !== "fallback" && atLimit !== "stop") throw new CatervasError(400, 'Say "fallback" or "stop".');
+      return center(call.params.id, { do: "at-limit", atLimit })();
+    });
+  }
   // The spending limit: anyone in the workspace sees the month's spending; an Owner sets the limit.
   table.get<{ Params: { id: string } }>("/api/groups/:id/spending", async (call) => {
     await role(call.params.id, "converse");

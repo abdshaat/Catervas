@@ -387,7 +387,8 @@ function Workspace({
     ...(items !== null ? [{ id: "items" as const, label: "All files", count: items.length }] : []),
     ...(offers.shelf ? [{ id: "access" as const, label: "Shared access" }] : []),
     // Only where the host keeps the workspace's own model key and spending limit, as in the cloud.
-    ...(offers.workspaceKeys ? [{ id: "keys" as const, label: "Model and spending" }] : []),
+    // Where the keys are in the Model center of Settings, this tab keeps only the spending.
+    ...(offers.workspaceKeys ? [{ id: "keys" as const, label: offers.modelCenter ? "Spending" : "Model and spending" }] : []),
     // Only where more than one person can be in a workspace: on one person's own machine nothing changes.
     ...(showsMembers(groupPeople, me) ? [{ id: "members" as const, label: "Members", count: groupPeople ? groupPeople.members.length + groupPeople.invitations.length : undefined }] : []),
     // Its name and logo; also opened from Settings in its "⋯" menu.

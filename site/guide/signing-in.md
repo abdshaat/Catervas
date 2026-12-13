@@ -49,7 +49,20 @@ A key at its limit rests for one hour, and then counts as ready again. **Try now
 
 An agent uses the Model center only when it has no key or sign-in of its own. Cato can use every kind. Claude Code can use Anthropic keys and Claude subscription tokens. **Agents** at the end of the Model center shows which key each agent uses now. A change reaches a running agent at its next start, or at its next limit.
 
-Catervas keeps the keys encrypted on your computer and shows only their last four characters. The Model center is not in Catervas Cloud yet.
+Catervas keeps the keys encrypted on your computer and shows only their last four characters.
+
+### The Model center in Catervas Cloud
+
+Catervas Cloud has the same Model center, in the workspace's **Settings**. It takes fewer kinds, because the cloud sends model calls only to Anthropic:
+
+- API keys from Anthropic.
+- Claude subscription tokens, on a copy of Catervas Cloud that takes them.
+
+Everyone in the workspace can see the Model center. Only an Owner can add, order or remove a key. Nobody can see a key again after it is saved, not even an Owner.
+
+In the cloud a change of key does not wait for the agent to start again. When a key reaches a limit, Catervas sends the same request again at once on the next key in the order. The agent does not stop, and you do not send your message again. A key rests for the time that Anthropic gives, at most one hour.
+
+An agent starts either on an API key or on a Claude token, and it stays on that kind until it starts again. If only keys of the other kind are left, the chat says so. Then the agent changes to the other kind the next time it starts.
 
 ## Connect Cato to a model
 
@@ -159,13 +172,13 @@ The workspace's spending limit does not apply to an agent on your own OpenRouter
 
 Catervas in the cloud is in testing, with invited people only. These sections tell how it works for them.
 
-In Catervas in the cloud, an agent thinks with its workspace's model key. An Owner adds this key on the workspace's **Model and spending** tab. While the workspace has no model key, one notice above the agent's message box says so, with **Add the model key**. The chat does not say it again under a refused reply or a failed run.
+In Catervas in the cloud, an agent thinks with a key from its workspace's Model center. An Owner adds keys there, in the workspace's **Settings**. While the workspace has no model key, one notice above the agent's message box says so, with **Add the model key**. The chat does not say it again under a refused reply or a failed run.
 
-An agent in the cloud cannot sign in to your Claude subscription inside its own computer. That sign-in belongs to Claude Code, and the cloud runs only Cato. An agent that used your subscription this way uses the workspace's model key after it becomes a Cato agent. To use a Claude subscription in the cloud, use a subscription token for the whole workspace, where the copy of Catervas offers it.
+An agent in the cloud cannot sign in to your Claude subscription inside its own computer. That sign-in belongs to Claude Code, and the cloud runs only Cato. An agent that used your subscription this way uses the workspace's Model center after it becomes a Cato agent. To use a Claude subscription in the cloud, use a subscription token for the whole workspace, where the copy of Catervas offers it.
 
 ### A subscription token for a whole workspace, on a test copy only
 
-Some copies of Catervas in the cloud exist for its makers' own testing. Such a copy can also take a Claude subscription token as the workspace's model key. You make the token on your own computer with the command `claude setup-token`. Then an Owner pastes it on the **Model and spending** tab, in the same field as an API key. The tab says which of the two kinds it keeps.
+Some copies of Catervas in the cloud exist for its makers' own testing. Such a copy can also take a Claude subscription token as the workspace's model key. You make the token on your own computer with the command `claude setup-token`. Then an Owner pastes it in the Model center, in the same box as an API key. The Model center shows it under **Claude subscription**.
 
 Every agent of the workspace then answers everyone on that one subscription. As a result, Catervas does not count spending, and the spending limit does not apply. If Anthropic refuses the token because it expired or somebody withdrew it, the chat says so. Then an Owner pastes a new token. A copy of Catervas that does not offer this feature refuses a token and asks for an API key.
 
