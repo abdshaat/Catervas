@@ -117,8 +117,8 @@ export const HarnessManifest = z.object({
               env: z.string().optional(),
             }),
           )
-          .optional(), models: MODEL_CHOICES }),
-        z.object({ signIn: z.string(), models: MODEL_CHOICES }),
+          .optional(), models: MODEL_CHOICES, notWith: z.array(z.enum(MODEL_SOURCE_KINDS)).optional() }),
+        z.object({ signIn: z.string(), models: MODEL_CHOICES, notWith: z.array(z.enum(MODEL_SOURCE_KINDS)).optional() }),
       ]),
     )
     .optional(),
@@ -126,6 +126,8 @@ export const HarnessManifest = z.object({
   modelEnv: z.string().optional(),
   /** The options a conversation moves with to another kind of access. See HarnessAdapter.reopenOptions. */
   reopenOptions: z.record(z.string(), z.string()).optional(),
+  /** Start variables when a fallback is ready. See HarnessAdapter.fallbackEnv. */
+  fallbackEnv: z.record(z.string(), z.string()).optional(),
   /** A sentence telling a person where to get a key for this harness. */
   keyHelp: z.string().optional(),
   /** Variables set beside a key. See HarnessAdapter.keyExtraEnv. */
@@ -289,6 +291,7 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     ...(manifest.modelKinds && { modelKinds: manifest.modelKinds }),
     ...(manifest.modelEnv && { modelEnv: manifest.modelEnv }),
     ...(manifest.reopenOptions && { reopenOptions: manifest.reopenOptions }),
+    ...(manifest.fallbackEnv && { fallbackEnv: manifest.fallbackEnv }),
     ...(manifest.keyExtraEnv && { keyExtraEnv: manifest.keyExtraEnv }),
     ...(manifest.signIns && { signIns: manifest.signIns }),
     ...(manifest.hideOptions && { hideOptions: manifest.hideOptions }),

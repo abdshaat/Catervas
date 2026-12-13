@@ -5,7 +5,7 @@ import { WorkspaceMail } from "./email-sources.js";
 import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
-import { isLimitRefusal, MODEL_PICK_SETTING, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSourceKind } from "@catervas/core";
+import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { VISIBILITY_SIGN_IN, type Visibility } from "./visibility.js";
 import type { DesignSystem } from "./design-system.js";
@@ -2197,7 +2197,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const models = way.models ?? [];
     const model = picked?.sourceId === chosen.source.id && models.some((each) => each.value === picked.model) ? picked.model : models[0]?.value;
     if (adapter.modelEnv && model !== undefined) launch.env[adapter.modelEnv] = model;
-    await this.giveOtherModelKeys(spec, adapter, launch, chosen.source.id);
+    await this.giveOtherModelKeys(spec, adapter, launch, chosen.source.id, view);
+    // With a next key to move to, the harness reports a limit at once instead of waiting it out.
+    if (adapter.fallbackEnv && this.modelCenter.read(spec.group.groupId).atLimit === "fallback") {
+      const kinds = this.modelKindsOf(adapter);
+      if (spec.runtime.type !== "local") kinds.delete("chatgpt");
+      const others = this.modelCenter.read(spec.group.groupId);
+      const next = pickModelSource(others, kinds, Date.now(), { skip: new Set([chosen.source.id]) });
+      if (next) Object.assign(launch.env, adapter.fallbackEnv);
+    }
     const reopen = adapter.reopenOptions
       ? Object.fromEntries(
           Object.entries(adapter.reopenOptions).flatMap(([option, variable]) => (launch.env[variable] !== undefined ? [[option, launch.env[variable]!]] : [])),
@@ -2224,10 +2232,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     adapter: HarnessAdapter,
     launch: Awaited<ReturnType<HarnessAdapter["materialize"]>>,
     inUse: string,
+    view: { home: string; workspace: string },
   ): Promise<void> {
     if (!spec.group || !adapter.reopenOptions) return;
     const groupId = spec.group.groupId;
     const saved = this.modelCenter.read(groupId);
+    const inUseKind = saved.sources.find((each) => each.id === inUse)?.kind;
+    const chosenWay = inUseKind ? adapter.modelKinds?.[inUseKind] : undefined;
     const done = new Set<ModelSourceKind>([saved.sources.find((each) => each.id === inUse)?.kind].filter((kind): kind is ModelSourceKind => kind !== undefined));
     for (const id of saved.order) {
       const source = saved.sources.find((each) => each.id === id);
@@ -2237,7 +2248,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (secret === undefined) continue;
       done.add(source.kind);
       if ("env" in way) {
+        // A key that the program in use would read in place of its own is left out: Claude Code takes
+        // ANTHROPIC_API_KEY before a Claude subscription token, so it would bill the key for the subscription.
+        if (chosenWay?.notWith?.includes(source.kind)) continue;
         launch.env[way.env] ??= secret;
+        // The rest of the kind's start, such as Claude Code's folder and helper programs, but not the variables that
+        // choose the service, which stay those of the key in use.
+        const choosing = new Set(Object.values(adapter.reopenOptions));
+        for (const [name, value] of Object.entries(way.extraEnv ?? {})) {
+          if (!choosing.has(name)) launch.env[name] ??= value.replaceAll("{{profile}}", view.home).replaceAll("{{workspace}}", view.workspace);
+        }
+        for (const helper of way.helpers ?? []) {
+          const program = await this.ensureHelper(this.catervasHome, helper);
+          launch.pathFirst = [...(launch.pathFirst ?? []), path.join(bridgeDir(this.catervasHome, helper), "node_modules", ".bin")];
+          if (helper.env) launch.env[helper.env] ??= program;
+          launch.mounts = [...new Set([...(launch.mounts ?? []), path.join(this.catervasHome, "bridges")])];
+        }
         continue;
       }
       if (spec.runtime.type !== "local") continue;
@@ -4691,6 +4717,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           {
             sessionId: session.harnessSessionId,
             settings: this.sessionSettings(record, session),
+            // The key and model in use now are given even where the harness does not list them.
+            ...(this.modelInUse.get(agentId)?.reopen && { force: Object.keys(this.modelInUse.get(agentId)!.reopen!) }),
             conversation: session.id,
             ...(this.runConnectors(agentId, session.id) && { extraServers: this.jobServers(record.spec, this.runConnectors(agentId, session.id)!) }),
           },

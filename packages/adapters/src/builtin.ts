@@ -140,6 +140,8 @@ const MANIFESTS: HarnessManifestInput[] = [
         env: "CLAUDE_CODE_OAUTH_TOKEN",
         extraEnv: { GOOSE_PROVIDER: "claude-acp", GOOSE_MODEL: "default", CLAUDE_CONFIG_DIR: "{{profile}}/.claude" },
         helpers: [CLAUDE_CODE_FOR_CATO, CLAUDE_ACP_FOR_CATO],
+        // Claude Code takes an Anthropic API key before the subscription token, so none is at hand beside it.
+        notWith: ["anthropic"],
         models: [
           { value: "default", name: "Claude (its own choice)" },
           { value: "opus", name: "Claude Opus" },
@@ -157,6 +159,10 @@ const MANIFESTS: HarnessManifestInput[] = [
     // service's key at hand (Goose 1.62.0: "Failed to get provider while loading ACP session"). So a conversation
     // that moved to another key or subscription is picked up on its first service and then moved to the new one.
     reopenOptions: { provider: "GOOSE_PROVIDER", model: "GOOSE_MODEL" },
+    // Goose 1.62.0 waits as long as a 429's retry-after says (an hour in a test) before it reports the limit, and
+    // with this variable reports it at once (0.3 seconds), so that Catervas moves to the next key without the wait.
+    // It also leaves out Goose's own short retries, so it is set only when there is a next key to move to.
+    fallbackEnv: { GOOSE_PROVIDER_SKIP_BACKOFF: "true" },
     // Goose 1.62.0 refuses to open a conversation without GOOSE_MODEL when the service comes from GOOSE_PROVIDER, and
     // its sign-ins save none, so each sign-in names Goose's own default model for its service. A model chosen in
     // the chat is still given to each conversation as it opens.

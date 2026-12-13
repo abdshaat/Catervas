@@ -151,6 +151,8 @@ describe("the Model center of a workspace", () => {
     const agent = await client.createAgent({ groupId: group.id });
     const said = await ask(agent.id, "limited-if FAKE_ANTHROPIC_KEY");
     expect(said).toContain("set to stop");
+    // Set to stop, the program keeps its own wait at a limit.
+    expect(await ask(agent.id, "env FAKE_SKIP_WAIT")).toBe("(unset)");
     expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("anthropic");
   });
 
@@ -170,6 +172,8 @@ describe("the Model center of a workspace", () => {
     ]);
     expect(view.modelPicks?.value).toBe(`${order[0]} fake-claude-large`);
     expect(await ask(agent.id, "env FAKE_MODEL")).toBe("fake-claude-large");
+    // With a next key to move to, the program is told to report a limit at once instead of waiting it out.
+    expect(await ask(agent.id, "env FAKE_SKIP_WAIT")).toBe("1");
     // The harness's own model choice gives way to the Model center's list.
     expect(view.options.some((option) => option.category === "model")).toBe(false);
 
@@ -185,6 +189,15 @@ describe("the Model center of a workspace", () => {
     expect(view.modelPicks?.choices.map((each) => each.name)).toContain("Fake Gemini");
 
     await expect(client.call("PUT", `/api/agents/${agent.id}/model-pick`, { value: `${order[1]} fake-claude-large` })).rejects.toMatchObject({ status: 400 });
+
+    // On a Claude subscription, the Anthropic key is not at hand, so that Claude Code does not bill it instead.
+    const plan = (await addKey(group.id, "sk-ant-oat01-picks-claude-plan-PLAN", undefined, "Claude plan")).sources.find((each) => each.label === "Claude plan")!;
+    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/model-pick`, { value: `${plan.id} fake-claude-plan` });
+    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("claude");
+    expect(await ask(agent.id, "env FAKE_LONG_SIGN_IN")).toBe("sk-ant-oat01-picks-claude-plan-PLAN");
+    expect(await ask(agent.id, "env FAKE_ANTHROPIC_KEY")).toBe("(unset)");
+    // Any other kind's key is at hand, for picking up conversations that began on it.
+    expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toBe("sk-proj-picks-openai-OPEN");
   });
 
   it("moves from the model chosen in the chat to the next key in the order at its limit, on that key's first model", async () => {

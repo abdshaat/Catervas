@@ -124,6 +124,11 @@ export type ModelKindLaunch = (
    * when none is chosen. Left out, the kind is listed as one entry, on the harness's own model.
    */
   models?: ModelChoice[];
+  /**
+   * Kinds whose keys must not be at hand while this kind is in use, because the program would read them in place of
+   * this kind's own. Claude Code takes ANTHROPIC_API_KEY before CLAUDE_CODE_OAUTH_TOKEN.
+   */
+  notWith?: ModelSourceKind[];
 };
 
 /** One model of a kind of model access, as the chat's model list shows it. */
@@ -193,6 +198,12 @@ export interface HarnessAdapter {
    * each conversation, so { provider: "GOOSE_PROVIDER", model: "GOOSE_MODEL" }.
    */
   reopenOptions?: Record<string, string>;
+  /**
+   * Start variables for an agent whose Model center has another key or subscription to move to at a limit. Goose
+   * waits as long as a refusal's retry-after says, up to an hour, before it reports the limit, so that the move would
+   * wait as long; GOOSE_PROVIDER_SKIP_BACKOFF makes it report the refusal at once.
+   */
+  fallbackEnv?: Record<string, string>;
   /** A sentence telling a person where to get a key for this harness. */
   keyHelp?: string;
   /**
@@ -299,6 +310,8 @@ export interface HarnessConnection {
     extraServers?: McpServerSpec[],
     plain?: boolean,
     plainMeta?: Record<string, unknown>,
+    /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */
+    force?: readonly string[],
   ): Promise<{ sessionId: string; options: HarnessOption[] }>;
   /** Change one option in an open conversation, from its next message on. */
   setOption(sessionId: string, configId: string, value: string): Promise<HarnessOption[]>;

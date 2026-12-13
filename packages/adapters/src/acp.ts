@@ -383,6 +383,7 @@ export class AcpConnection implements HarnessConnection {
     extraServers: McpServerSpec[] = [],
     plain = false,
     plainMeta?: Record<string, unknown>,
+    force: readonly string[] = [],
   ): Promise<{ sessionId: string; options: HarnessOption[] }> {
     if (!this.canLoad) throw new HarnessRefusal("This harness cannot pick a conversation up again.");
     this.replaying.add(sessionId);
@@ -401,7 +402,7 @@ export class AcpConnection implements HarnessConnection {
     this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }), extraServers, ...(plain && { plain, plainMeta }) });
     return {
       sessionId,
-      options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings)),
+      options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings, force)),
     };
   }
 
@@ -410,6 +411,7 @@ export class AcpConnection implements HarnessConnection {
     sessionId: string,
     reported: unknown,
     settings: Record<string, string>,
+    force: readonly string[] = [],
   ): Promise<HarnessOption[]> {
     let options = readOptions(reported, this.hidden, this.added);
     // Apply the agent's chosen options where the harness offers that choice. Each option is read again from the
@@ -420,7 +422,9 @@ export class AcpConnection implements HarnessConnection {
       if (!option) continue;
       const wanted = settings[option.id];
       if (wanted === undefined || wanted === option.value) continue;
-      if (!option.choices.some((choice) => choice.value === wanted)) continue;
+      // An option in `force` is given even a value it does not list: a conversation moved to another service takes
+      // that service's model, which Goose's fixed list may not hold, and Goose accepts any model name.
+      if (!option.choices.some((choice) => choice.value === wanted) && !force.includes(option.id)) continue;
       try {
         const changed = await this.request("session/set_config_option", {
           sessionId,
