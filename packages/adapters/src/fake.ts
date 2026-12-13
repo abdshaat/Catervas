@@ -53,16 +53,17 @@ export const fakeAdapter: HarnessAdapter = {
     anthropic: {
       env: "FAKE_ANTHROPIC_KEY",
       extraEnv: { FAKE_SERVICE: "anthropic" },
+      proxy: { hostEnv: "FAKE_ANTHROPIC_HOST", upstream: "https://api.anthropic.example", auth: "x-api-key", keyStart: "sk-ant-api03-" },
       models: [
         { value: "fake-claude-large", name: "Fake Claude Large" },
         { value: "fake-claude-small", name: "Fake Claude Small" },
       ],
     },
-    openai: { env: "FAKE_OPENAI_KEY", extraEnv: { FAKE_SERVICE: "openai" }, models: [{ value: "fake-gpt", name: "Fake GPT" }] },
-    google: { env: "FAKE_GOOGLE_KEY", extraEnv: { FAKE_SERVICE: "google" }, models: [{ value: "fake-gemini", name: "Fake Gemini" }] },
+    openai: { env: "FAKE_OPENAI_KEY", extraEnv: { FAKE_SERVICE: "openai" }, proxy: { hostEnv: "FAKE_OPENAI_HOST", upstream: "https://api.openai.example/v1", auth: "bearer", keyStart: "sk-" }, models: [{ value: "fake-gpt", name: "Fake GPT" }] },
+    google: { env: "FAKE_GOOGLE_KEY", extraEnv: { FAKE_SERVICE: "google" }, proxy: { hostEnv: "FAKE_GOOGLE_HOST", upstream: "https://google.example", auth: "x-goog-api-key", keyStart: "AIza" }, models: [{ value: "fake-gemini", name: "Fake Gemini" }] },
     xai: { env: "FAKE_XAI_KEY", extraEnv: { FAKE_SERVICE: "xai" } },
     openrouter: { env: "FAKE_OPENROUTER_KEY", extraEnv: { FAKE_SERVICE: "openrouter" } },
-    claude: { env: "FAKE_LONG_SIGN_IN", extraEnv: { FAKE_SERVICE: "claude" }, notWith: ["anthropic"], models: [{ value: "fake-claude-plan", name: "Fake Claude plan" }] },
+    claude: { env: "FAKE_LONG_SIGN_IN", extraEnv: { FAKE_SERVICE: "claude" }, proxy: { hostEnv: "FAKE_CLAUDE_HOST", upstream: "https://api.anthropic.example", auth: "bearer", keyStart: "sk-ant-oat01-" }, notWith: ["anthropic"], models: [{ value: "fake-claude-plan", name: "Fake Claude plan" }] },
   },
   // As Goose's GOOSE_MODEL: the model chosen in the chat's model list.
   modelEnv: "FAKE_MODEL",

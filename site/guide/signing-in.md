@@ -63,6 +63,8 @@ An agent uses the Model center only when it has no key or sign-in of its own. Ca
 
 Catervas keeps the keys encrypted on your computer and shows only their last four characters.
 
+No agent holds a real key from the Model center. An agent gets only a stand-in key, which works for that one agent and only through Catervas. Each call to a model goes through Catervas on your computer, which puts the real key on the call and passes it to the model's maker. As a result, no command that an agent runs can read a real key. This holds for API keys and Claude subscription tokens. A ChatGPT plan is different: the agent holds the plan's current pass, which ends after a short time, but never the sign-in that renews it.
+
 ### The Model center in Catervas Cloud
 
 Catervas Cloud has the same Model center, in the workspace's **Settings**. It takes these kinds:

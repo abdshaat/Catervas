@@ -129,7 +129,25 @@ export type ModelKindLaunch = (
    * this kind's own. Claude Code takes ANTHROPIC_API_KEY before CLAUDE_CODE_OAUTH_TOKEN.
    */
   notWith?: ModelSourceKind[];
+  /**
+   * How calls of this kind reach the maker through Catervas, so that the agent never holds the real key (owner,
+   * 13 December 2026). The agent gets a stand-in key in `env` and Catervas's address in `hostEnv`. Catervas checks
+   * the stand-in, puts the real key in the request and passes it on to `upstream`. Left out, the real key goes in `env`.
+   */
+  proxy?: ModelProxyWay;
 };
+
+/** See ModelKindLaunch.proxy. */
+export interface ModelProxyWay {
+  /** The variable that holds the address the program calls, such as Goose's ANTHROPIC_HOST. */
+  hostEnv: string;
+  /** The maker's own address, which the program's paths are added to, such as https://api.anthropic.com. */
+  upstream: string;
+  /** Where the key travels in a request: Anthropic's header, a bearer token, or Google's header. */
+  auth: "x-api-key" | "bearer" | "x-goog-api-key";
+  /** How the stand-in key begins, so that it looks like a key of the kind to the program, such as sk-ant-api03-. */
+  keyStart: string;
+}
 
 /** One model of a kind of model access, as the chat's model list shows it. */
 export interface ModelChoice {

@@ -55,6 +55,7 @@ import { MODEL_SOURCE_KINDS } from "@catervas/core";
 import type { WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
 import { registerConnectorProxy } from "./proxy.js";
+import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerVisibilityRoutes } from "./visibility-routes.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
@@ -1905,6 +1906,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
 
   await registerConnectorProxy(app, manager);
+  await registerModelProxy(app, manager);
   await registerWorkspaceMcp(
     routes,
     manager.items,
