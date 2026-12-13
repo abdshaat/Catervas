@@ -32,7 +32,7 @@ const TOKEN = "sk-ant-oat01-a-made-up-subscription-token-for-the-center-tests-04
 let made = 0;
 async function workspace() {
   const groupId = (await call("ada", "POST", "/api/groups", { name: `Center ${++made}` })).body.id as string;
-  const created = await call("ada", "POST", "/api/agents", { name: "Cy", harness: { id: "claude-code" }, groupId });
+  const created = await call("ada", "POST", "/api/agents", { name: "Cy", harness: { id: "goose" }, groupId });
   expect(created.status).toBe(201);
   const stub = env.WORKSPACES.get(env.WORKSPACES.idFromName(groupId));
   return { groupId, agentId: created.body.id as string, stub, proxy: proxyFor({ agentId: created.body.id, groupId, to: "model" }) };
