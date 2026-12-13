@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ModelCenterView, StoredEvent } from "@catervas/core";
@@ -90,7 +92,9 @@ describe("the Model center of a workspace", () => {
     await addKey(group.id, "sk-proj-start-openai-OPEN");
     await addKey(group.id, "sk-ant-api03-start-anthropic-ANTH");
     const agent = await client.createAgent({ groupId: group.id });
-    expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toBe("sk-proj-start-openai-OPEN");
+    // The agent holds only a stand-in and Catervas's address; the real key stays with Catervas.
+    expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-[0-9a-f]+$/);
+    expect(await ask(agent.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${agent.id}/model/openai`);
     expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("openai");
     expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("(unset)");
     expect((await center(group.id)).agents).toEqual([{ id: agent.id, name: agent.name, sourceId: (await center(group.id)).order[0], why: null }]);
@@ -194,10 +198,10 @@ describe("the Model center of a workspace", () => {
     const plan = (await addKey(group.id, "sk-ant-oat01-picks-claude-plan-PLAN", undefined, "Claude plan")).sources.find((each) => each.label === "Claude plan")!;
     await client.call<AgentView>("PUT", `/api/agents/${agent.id}/model-pick`, { value: `${plan.id} fake-claude-plan` });
     expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("claude");
-    expect(await ask(agent.id, "env FAKE_LONG_SIGN_IN")).toBe("sk-ant-oat01-picks-claude-plan-PLAN");
+    expect(await ask(agent.id, "env FAKE_LONG_SIGN_IN")).toMatch(/^sk-ant-oat01-catervas-standin-/);
     expect(await ask(agent.id, "env FAKE_ANTHROPIC_KEY")).toBe("(unset)");
     // Any other kind's key is at hand, for picking up conversations that began on it.
-    expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toBe("sk-proj-picks-openai-OPEN");
+    expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-/);
   });
 
   it("moves from the model chosen in the chat to the next key in the order at its limit, on that key's first model", async () => {
@@ -225,6 +229,58 @@ describe("the Model center of a workspace", () => {
     expect(await ask(agent.id, "env FAKE_MODEL")).toBe("(unset)");
     const view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
     expect(view.modelPicks?.choices.find((each) => each.value === `${order[1]} fake-claude-small`)?.description).toContain("at its limit");
+  });
+
+  it("sends model calls through Catervas, which puts the real key on them, and refuses a wrong stand-in", async () => {
+    // A stand-in for the maker, which notes what it was sent and streams a short answer.
+    const seen: { url: string; key: string | undefined; auth: string | undefined; body: string }[] = [];
+    const maker = http.createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk) => (body += chunk));
+      request.on("end", () => {
+        seen.push({ url: request.url ?? "", key: request.headers["x-api-key"] as string | undefined, auth: request.headers.authorization, body });
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write("data: one\n\n");
+        response.end("data: two\n\n");
+      });
+    });
+    await new Promise<void>((done) => maker.listen(0, "127.0.0.1", done));
+    process.env.CATERVAS_MODEL_UPSTREAM = `http://127.0.0.1:${(maker.address() as AddressInfo).port}`;
+    try {
+      const group = await newGroup("Proxy");
+      await addKey(group.id, "sk-ant-api03-real-anthropic-key-REAL", undefined, "Real key");
+      await addKey(group.id, "sk-proj-real-openai-key-OPNR", undefined, "OpenAI key");
+      const agent = await client.createAgent({ groupId: group.id });
+      const standIn = await ask(agent.id, "env FAKE_ANTHROPIC_KEY");
+      const address = await ask(agent.id, "env FAKE_ANTHROPIC_HOST");
+      expect(standIn).not.toContain("REAL");
+
+      const answer = await fetch(`${address}/v1/messages?beta=true`, {
+        method: "POST",
+        headers: { "x-api-key": standIn, "content-type": "application/json", "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({ model: "m", stream: true }),
+      });
+      expect(answer.status).toBe(200);
+      expect(await answer.text()).toBe("data: one\n\ndata: two\n\n");
+      expect(seen.at(-1)).toMatchObject({ url: "/v1/messages?beta=true", key: "sk-ant-api03-real-anthropic-key-REAL", body: JSON.stringify({ model: "m", stream: true }) });
+
+      // The OpenAI key goes as a bearer token, to the path under the maker's own /v1.
+      const openai = await ask(agent.id, "env FAKE_OPENAI_KEY");
+      const viaOpenai = await fetch(`${await ask(agent.id, "env FAKE_OPENAI_HOST")}/responses`, { method: "POST", headers: { authorization: `Bearer ${openai}` }, body: "{}" });
+      expect(viaOpenai.status).toBe(200);
+      expect(seen.at(-1)).toMatchObject({ url: "/v1/responses", auth: "Bearer sk-proj-real-openai-key-OPNR" });
+
+      // Another agent's secret, a made-up one, or none at all: refused, and nothing reaches the maker.
+      const before = seen.length;
+      for (const key of [undefined, "sk-ant-api03-catervas-standin-0000", "sk-ant-api03-real-anthropic-key-REAL"]) {
+        const refused = await fetch(`${address}/v1/messages`, { method: "POST", headers: { ...(key && { "x-api-key": key }) }, body: "{}" });
+        expect(refused.status).toBe(401);
+      }
+      expect(seen.length).toBe(before);
+    } finally {
+      delete process.env.CATERVAS_MODEL_UPSTREAM;
+      maker.close();
+    }
   });
 
   it("is forgotten with its workspace", async () => {

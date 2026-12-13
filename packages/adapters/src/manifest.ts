@@ -9,6 +9,10 @@ import { NODE_COMMAND, type HarnessAdapter, type MaterializeContext } from "./ty
 
 /** The models a kind of model access offers in the chat's model list. See ModelKindLaunch.models. */
 const MODEL_CHOICES = z.array(z.object({ value: z.string(), name: z.string() })).optional();
+/** How a kind's calls go through Catervas. See ModelKindLaunch.proxy. */
+const MODEL_PROXY = z
+  .object({ hostEnv: z.string(), upstream: z.string().url(), auth: z.enum(["x-api-key", "bearer", "x-goog-api-key"]), keyStart: z.string() })
+  .optional();
 
 /**
  * A description of a harness, enough for Catervas to find it, give it a separate
@@ -117,7 +121,7 @@ export const HarnessManifest = z.object({
               env: z.string().optional(),
             }),
           )
-          .optional(), models: MODEL_CHOICES, notWith: z.array(z.enum(MODEL_SOURCE_KINDS)).optional() }),
+          .optional(), models: MODEL_CHOICES, notWith: z.array(z.enum(MODEL_SOURCE_KINDS)).optional(), proxy: MODEL_PROXY }),
         z.object({ signIn: z.string(), models: MODEL_CHOICES, notWith: z.array(z.enum(MODEL_SOURCE_KINDS)).optional() }),
       ]),
     )

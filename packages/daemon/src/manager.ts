@@ -5,7 +5,7 @@ import { WorkspaceMail } from "./email-sources.js";
 import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
-import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSourceKind } from "@catervas/core";
+import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { VISIBILITY_SIGN_IN, type Visibility } from "./visibility.js";
 import type { DesignSystem } from "./design-system.js";
@@ -28,6 +28,8 @@ import {
   type FormField,
   type HarnessFile,
   type HarnessSignIn,
+  type ModelKindLaunch,
+  type ModelProxyWay,
 } from "@catervas/adapters";
 import {
   CONVERSATION_PLACEHOLDER,
@@ -301,6 +303,9 @@ const CHAT_QUESTION = "chatq-";
 function connectorTitle(name: string): string {
   return CATALOG.find((entry) => entry.name === name)?.title ?? name;
 }
+
+/** What a stand-in model key holds after its kind's start: it marks the key as Catervas's, before the agent's secret. */
+const MODEL_STAND_IN_MARK = "catervas-standin-";
 
 function proxySecretKey(agentId: string): string {
   return `agent/${agentId}/proxy-secret`;
@@ -2069,6 +2074,55 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   // ---- the workspace's Model center ----------------------------------------------
 
   /** The kinds of a Model center that this harness can think with. */
+  /**
+   * The Model center sources whose calls an agent's run sends through Catervas, by kind (see `model-proxy.ts`). Set at
+   * each start, so a source removed or a key renewed takes effect from the next call or start.
+   */
+  private readonly modelProxySources = new Map<string, Map<ModelSourceKind, string>>();
+
+  /**
+   * Put a Model center key into an agent's start. Where its kind says how, the agent gets only a stand-in, made from
+   * its own secret, and Catervas's address: Catervas puts the real key on each call (owner, 13 December 2026: no
+   * agent sees a real model key). Otherwise the real key goes in, as before.
+   */
+  private giveModelKey(
+    spec: AgentSpec,
+    source: ModelSource,
+    way: Extract<ModelKindLaunch, { env: string }>,
+    launch: Awaited<ReturnType<HarnessAdapter["materialize"]>>,
+    secret: string,
+  ): void {
+    if (!way.proxy) {
+      launch.env[way.env] = secret;
+      return;
+    }
+    launch.env[way.env] = `${way.proxy.keyStart}${MODEL_STAND_IN_MARK}${this.proxySecret(spec.id)}`;
+    launch.env[way.proxy.hostEnv] = `${this.daemonUrlFor(spec)}/agent/${spec.id}/model/${source.kind}`;
+    const kinds = this.modelProxySources.get(spec.id) ?? new Map<ModelSourceKind, string>();
+    kinds.set(source.kind, source.id);
+    this.modelProxySources.set(spec.id, kinds);
+  }
+
+  /**
+   * A model call that an agent sends through Catervas: the stand-in key is checked, and the answer says where the
+   * call goes and with which real key. Refused when the stand-in is not this agent's, or the agent's run was given no
+   * key of this kind.
+   */
+  modelProxyTarget(agentId: string, kind: string, presented: string | undefined): { upstream: string; auth: ModelProxyWay["auth"]; key: string } {
+    const record = this.store.getAgent(agentId);
+    const adapter = record ? getAdapter(record.spec.harness.id) : undefined;
+    const way = adapter?.modelKinds?.[kind as ModelSourceKind];
+    const proxy = way && "env" in way ? way.proxy : undefined;
+    if (!record || !proxy) throw new CatervasError(404, "This agent sends no model calls of that kind through Catervas.");
+    const mark = `${proxy.keyStart}${MODEL_STAND_IN_MARK}`;
+    const secret = presented?.startsWith(mark) ? presented.slice(mark.length) : undefined;
+    this.checkAgentSecret(agentId, secret);
+    const sourceId = this.modelProxySources.get(agentId)?.get(kind as ModelSourceKind);
+    const key = sourceId && record.spec.group ? this.vault.get(modelSecretKey(record.spec.group.groupId, sourceId)) : undefined;
+    if (key === undefined) throw new CatervasError(409, "The key this agent started with is no longer in the workspace's Model center. Restart the agent.");
+    return { upstream: proxy.upstream, auth: proxy.auth, key };
+  }
+
   private modelKindsOf(adapter: HarnessAdapter): Set<ModelSourceKind> {
     return new Set(Object.keys(adapter.modelKinds ?? {}) as ModelSourceKind[]);
   }
@@ -2183,7 +2237,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       fs.writeFileSync(`${file}.catervas-model-center`, chosen.source.id, { mode: 0o600 });
       Object.assign(launch.env, signIn.env ?? {});
     } else {
-      launch.env[way.env] = chosen.secret;
+      this.giveModelKey(spec, chosen.source, way, launch, chosen.secret);
       for (const [name, value] of Object.entries(way.extraEnv ?? {})) launch.env[name] = fill(value);
       for (const helper of way.helpers ?? []) {
         const program = await this.ensureHelper(this.catervasHome, helper);
@@ -2251,7 +2305,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // A key that the program in use would read in place of its own is left out: Claude Code takes
         // ANTHROPIC_API_KEY before a Claude subscription token, so it would bill the key for the subscription.
         if (chosenWay?.notWith?.includes(source.kind)) continue;
-        launch.env[way.env] ??= secret;
+        if (launch.env[way.env] === undefined) this.giveModelKey(spec, source, way, launch, secret);
         // The rest of the kind's start, such as Claude Code's folder and helper programs, but not the variables that
         // choose the service, which stay those of the key in use.
         const choosing = new Set(Object.values(adapter.reopenOptions));
