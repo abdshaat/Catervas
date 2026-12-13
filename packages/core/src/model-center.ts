@@ -70,6 +70,16 @@ export interface ModelCenterView {
   agents: { id: string; name: string; sourceId: string | null; why: string | null }[];
   /** A ChatGPT sign-in under way for this Model center, with the page to open once the harness gave it. */
   signingIn: { page: string | null } | null;
+  /**
+   * The kinds this Catervas takes, in place of all of them. Left out on a person's computer, which takes every kind.
+   * The cloud takes Anthropic keys, Claude tokens where its deployment allows them, and ChatGPT plans.
+   */
+  kinds?: ModelSourceKind[];
+  /**
+   * In the cloud, a ChatGPT plan joins the Model center from an agent of the workspace that a person signed in to
+   * ChatGPT: these are the agents whose plan can be shared. Left out on a person's computer.
+   */
+  chatgptAgents?: { id: string; name: string; person: string }[];
 }
 
 /** How long a source counts as at its limit after a refusal, when the maker does not say. */
@@ -83,4 +93,54 @@ export function isLimitRefusal(text: string): boolean {
   return /rate.?limit|too many requests|\b429\b|quota|usage limit|limit (reached|exceeded)|exceeded your|credit balance|insufficient.?(credit|funds|balance)|out of credits|resource.?exhausted|overloaded_error|hit your limit|try again (later|in)/i.test(
     text,
   );
+}
+
+/** The parts of a Model center that decide which source is used, without the secrets. */
+export interface ModelCenterOrder {
+  sources: ModelSource[];
+  order: string[];
+}
+
+/**
+ * The source an agent uses: the first in the order whose kind it takes and that is not resting at its limit, after
+ * the one given in `after` when there is one, and leaving out the ids in `skip`. Null when there is none. Both a
+ * person's computer and the cloud pick this way, so that the dashboard and the agent agree.
+ */
+export function pickModelSource(
+  center: ModelCenterOrder,
+  kinds: ReadonlySet<ModelSourceKind>,
+  now: number,
+  options: { after?: string; skip?: ReadonlySet<string> } = {},
+): ModelSource | null {
+  let order = center.order;
+  if (options.after !== undefined) {
+    const at = order.indexOf(options.after);
+    order = at === -1 ? order : order.slice(at + 1);
+  }
+  for (const id of order) {
+    if (options.skip?.has(id)) continue;
+    const source = center.sources.find((each) => each.id === id);
+    if (!source || !kinds.has(source.kind)) continue;
+    if (source.limitedUntil !== null && source.limitedUntil > now) continue;
+    return source;
+  }
+  return null;
+}
+
+/** The order of use as a person set it, checked: every id a saved source, each at most once. The problem, or null. */
+export function modelOrderProblem(center: ModelCenterOrder, order: readonly string[]): string | null {
+  if (new Set(order).size !== order.length) return "A key appears twice in the order.";
+  for (const id of order) if (!center.sources.some((each) => each.id === id)) return "That key or subscription is not in this workspace's Model center.";
+  return null;
+}
+
+/** The name a new source gets when the person gives none: its kind, numbered when the name is taken. */
+export function modelSourceLabel(center: ModelCenterOrder, kind: ModelSourceKind, given?: string): string {
+  const label = (given ?? "").trim().slice(0, 60);
+  if (label !== "") return label;
+  const info = MODEL_SOURCE_INFO[kind];
+  const base = info.subscription ? info.name : `${info.name} key`;
+  let name = base;
+  for (let n = 2; center.sources.some((each) => each.label === name); n++) name = `${base} (${n})`;
+  return name;
 }

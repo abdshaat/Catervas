@@ -448,6 +448,8 @@ function SourcesPart({
   preset: ModelSourceKind | null;
   onPreset: (kind: ModelSourceKind | null) => void;
 }) {
+  // Catervas Cloud names the kinds it takes; a person's computer takes every kind.
+  const cloud = view.kinds !== undefined;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -455,22 +457,30 @@ function SourcesPart({
         <span className="text-[12px] text-ink-3">{view.sources.length} saved</span>
         <Tip
           label="Keys and subscriptions"
-          steps={[
-            "Copy an API key from Anthropic, OpenAI, Google or xAI.",
-            "Paste it in the box. Catervas finds its maker by itself.",
-            "Add as many as you like, of any kind. Each new one joins the end of the order.",
-          ]}
+          steps={
+            cloud
+              ? [
+                  view.kinds?.includes("claude") ? "Copy an API key from Anthropic, or make a Claude token with claude setup-token." : "Copy an API key from Anthropic.",
+                  "Paste it in the box. Catervas finds its kind by itself.",
+                  "Add as many as you like. Each new one joins the end of the order.",
+                ]
+              : [
+                  "Copy an API key from Anthropic, OpenAI, Google or xAI.",
+                  "Paste it in the box. Catervas finds its maker by itself.",
+                  "Add as many as you like, of any kind. Each new one joins the end of the order.",
+                ]
+          }
         />
         <span className="flex-1" />
         <span className="inline-flex items-center gap-1 text-[12px] text-ink-3">
           <Lock size={12} aria-hidden />
-          Kept on this computer
+          {cloud ? "Kept sealed, never shown again" : "Kept on this computer"}
         </span>
       </div>
       <PasteBox groupId={group.id} inputRef={pasteRef} preset={preset} onPreset={onPreset} />
       {view.signingIn && <ChatGptSignIn page={view.signingIn.page} />}
       <div className="grid gap-3 sm:grid-cols-2">
-        {KINDS.map((kind) => (
+        {(view.kinds ?? KINDS).map((kind) => (
           <KindCard
             key={kind}
             kind={kind}

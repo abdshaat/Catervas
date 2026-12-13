@@ -40,6 +40,8 @@ export type WorkspaceNews =
   | { type: "cardWork"; groupId: string; cardId: string }
   /** An agent did something the workspace's record of its agents' actions keeps: an open Activity tab reads it again. */
   | { type: "activity"; groupId: string }
+  /** The workspace's Model center changed: an open Settings page reads it again. */
+  | { type: "modelCenter"; groupId: string }
   | { type: "goal"; goal: unknown }
   | { type: "jobs"; jobs: JobStatus[] }
   /** An agent of the workspace changed: awake or asleep, busy, or waiting for a person. */

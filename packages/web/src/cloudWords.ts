@@ -175,7 +175,7 @@ export function startWords(
 ): { lead: string; heading: string; body: string; installed: string } {
   if (offers.hostedAgents === true) {
     const model =
-      "Catervas provides no AI model: the agent thinks with your workspace's own model key, which an Owner adds on the workspace's Model and spending tab, or with your own sign-in to the agent program's maker.";
+      "Catervas provides no AI model: the agent thinks with your workspace's own model key, which an Owner adds in the Model center of the workspace's Settings, or with your own sign-in to the agent program's maker.";
     return {
       lead: "Catervas gives every project you work on its own workspace, with its own AI agent. Each workspace keeps its own connections, skills and files in the cloud, and nothing from one project reaches another.",
       heading: "Start your first agent",

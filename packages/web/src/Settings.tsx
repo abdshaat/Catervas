@@ -371,8 +371,8 @@ export function Settings({
           info={
             cloud
               ? agent.harness.id === "goose"
-                ? "In the cloud a Goose agent thinks with the workspace's model key, which an Owner adds on the workspace's Model and spending tab, or with one person's ChatGPT plan or OpenRouter account, signed in here."
-                : "In the cloud an agent thinks with the workspace's model key, which an Owner adds on the workspace's Model and spending tab, or with one person's own Claude subscription. Catervas never sees or keeps a subscription's sign-in: it stays inside the agent's own computer."
+                ? "In the cloud a Goose agent thinks with the workspace's model key, which an Owner adds in the Model center of the workspace's Settings, or with one person's ChatGPT plan or OpenRouter account, signed in here."
+                : "In the cloud an agent thinks with the workspace's model key, which an Owner adds in the Model center of the workspace's Settings, or with one person's own Claude subscription. Catervas never sees or keeps a subscription's sign-in: it stays inside the agent's own computer."
               : "Each agent chooses its own account, and several agents may choose the same one. A key saved here is kept encrypted on this machine."
           }
         >
