@@ -34,7 +34,7 @@ async function until<T>(check: () => Promise<T> | T, ms = 8_000): Promise<NonNul
 describe("the key of the program that holds an agent's container", () => {
   it("is new at each start, carried by every call of the object, and missing from a call that does not come from it", async () => {
     const group = await call("ada", "POST", "/api/groups", { name: "Box key" });
-    const made = await call("ada", "POST", "/api/agents", { name: "Kit", harness: { id: "claude-code" }, groupId: group.body.id });
+    const made = await call("ada", "POST", "/api/agents", { name: "Kit", harness: { id: "goose" }, groupId: group.body.id });
     const id = made.body.id as string;
     const session = (await call("ada", "POST", `/api/agents/${id}/sessions`)).body.id as string;
     expect((await call("ada", "POST", `/api/agents/${id}/sessions/${session}/prompt`, { text: "hello" })).status).toBe(202);

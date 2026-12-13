@@ -38,7 +38,7 @@ async function workspace(...names: string[]) {
   const groupId = (await call("ada", "POST", "/api/groups", { name: `Proxy ${++made}` })).body.id as string;
   const agents: Record<string, string> = {};
   for (const name of names) {
-    const created = await call("ada", "POST", "/api/agents", { name, harness: { id: "claude-code" }, groupId });
+    const created = await call("ada", "POST", "/api/agents", { name, harness: { id: "goose" }, groupId });
     expect(created.status).toBe(201);
     agents[name] = created.body.id;
   }

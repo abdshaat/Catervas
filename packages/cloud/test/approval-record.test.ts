@@ -22,7 +22,7 @@ async function call(who: string, method: string, path: string, body?: unknown): 
 describe("who answered an approval", () => {
   it("is never taken from the container, only from a person's answer", async () => {
     const group = await call("ada", "POST", "/api/groups", { name: "Approval record" });
-    const id = (await call("ada", "POST", "/api/agents", { name: "Rex", harness: { id: "claude-code" }, groupId: group.body.id })).body.id as string;
+    const id = (await call("ada", "POST", "/api/agents", { name: "Rex", harness: { id: "goose" }, groupId: group.body.id })).body.id as string;
     const made: StoredEvent = { seq: 900_000, sessionId: null, ts: Date.now(), event: { type: "permission.answered", id: "perm_madeup", personId: "ada", name: "Ada", choice: "allow" } as StoredEvent["event"] };
     await runInDurableObject(env.AGENTS.get(env.AGENTS.idFromName(id)), async (instance) => {
       (instance as unknown as { ingest(raw: StoredEvent): void }).ingest(made);

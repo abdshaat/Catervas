@@ -21,13 +21,15 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
 }
 
 describe("the deployment's model and effort", () => {
-  it("starts every Claude Code agent on the deployment's model and effort", async () => {
+  it("starts every Cato agent on the full name of the deployment's model", async () => {
     const group = (await call("POST", "/api/groups", { name: "Cheapest" })).body.id as string;
-    const made = await call("POST", "/api/agents", { name: "Hal", harness: { id: "claude-code" }, groupId: group });
+    const made = await call("POST", "/api/agents", { name: "Hal", harness: { id: "goose" }, groupId: group });
     expect(made.status).toBe(201);
     expect((await call("POST", `/api/agents/${made.body.id}/start`)).status).toBeLessThan(300);
     const started = boxOf(made.body.id).starts.at(-1)!.env;
-    expect(started.ANTHROPIC_MODEL).toBe("haiku");
-    expect(started.CLAUDE_CODE_EFFORT_LEVEL).toBe("low");
+    // Since 12 December 2026 the cloud runs Cato (Goose) only. Goose takes the model's full name, and has no effort
+    // setting of its own, so AGENT_EFFORT reaches only Claude Code agents, which the cloud no longer makes.
+    expect(started.GOOSE_MODEL).toBe("claude-haiku-5-5");
+    expect(started.ANTHROPIC_MODEL).toBeUndefined();
   });
 });

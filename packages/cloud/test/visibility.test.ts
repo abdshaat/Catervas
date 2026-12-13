@@ -148,7 +148,7 @@ describe("Visibility in the cloud", () => {
     services.relayApps = { google: true, cloudflare: false };
     try {
       const groupId = await workspace("Visibility end to end");
-      await call("ada", "POST", "/api/agents", { name: "Writer", harness: { id: "claude-code" }, groupId });
+      await call("ada", "POST", "/api/agents", { name: "Writer", harness: { id: "goose" }, groupId });
       await googleSignedIn(groupId);
 
       // The sites Google lists, chosen, then read: the numbers and the report come from the stand-in Search Console.

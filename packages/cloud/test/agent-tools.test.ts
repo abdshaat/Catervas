@@ -57,7 +57,7 @@ let made = 0;
 /** A workspace of Ada's with one agent, Ann, who asks before acting. */
 async function workspace() {
   const groupId = (await call("ada", "POST", "/api/groups", { name: `Tools ${++made}` })).body.id as string;
-  const created = await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "claude-code" }, groupId });
+  const created = await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "goose" }, groupId });
   expect(created.status).toBe(201);
   const agentId = created.body.id as string;
   workspaceOf.set(agentId, groupId);
@@ -184,7 +184,8 @@ describe("Catervas's own tools for a cloud agent", () => {
     expect(first).toMatch(/Draft the newsletter \(kcard_\w+, given to you\)/);
     expect(first.endsWith("</catervas-workspace>")).toBe(true);
     // The briefing sends the agent to Catervas's own tools and its knowledge pages, as on a person's own computer.
-    const briefed = boxOf()!.launches.at(-1)!.launch.systemPrompt ?? "";
+    // Cato takes no note when a conversation opens, so the note is in a file of its own.
+    const briefed = boxOf()!.disk.home.get(".goose/config/CATERVAS.md") ?? "";
     expect(briefed).toContain("## Catervas's own tools for the person's work");
     expect(briefed).toContain("a job, with create_job");
     expect(briefed).toContain('A knowledge page is one whose first line starts with "Use when:"');
@@ -365,7 +366,7 @@ describe("a new workspace on the cloud host", () => {
     const groupId = made.body.id as string;
     const names = (made.body.items as { name: string; kind: string }[]).filter((item) => item.kind === "page").map((item) => item.name).sort();
     expect(names).toEqual(["About this workspace", "Decisions", "Knowledge base", "Welcome", "Where things are"]);
-    const created = await call("ada", "POST", "/api/agents", { name: "Kay", harness: { id: "claude-code" }, groupId, approvals: "auto-all" });
+    const created = await call("ada", "POST", "/api/agents", { name: "Kay", harness: { id: "goose" }, groupId, approvals: "auto-all" });
     const agentId = created.body.id as string;
     workspaceOf.set(agentId, groupId);
     const tool = async (name: string, args: Record<string, unknown>) => {
@@ -398,7 +399,7 @@ describe("a new workspace on the cloud host", () => {
   it("gives the workspace's agent Visibility's tools: settings, AI checks and daily or weekly jobs", async () => {
     const made = await call("ada", "POST", "/api/groups", { name: `Seen ${++made_}` });
     const groupId = made.body.id as string;
-    const created = await call("ada", "POST", "/api/agents", { name: `Vee ${made_}`, harness: { id: "claude-code" }, groupId, approvals: "auto-all" });
+    const created = await call("ada", "POST", "/api/agents", { name: `Vee ${made_}`, harness: { id: "goose" }, groupId, approvals: "auto-all" });
     const agentId = created.body.id as string;
     workspaceOf.set(agentId, groupId);
     const tool = async (name: string, args: Record<string, unknown>) => {
@@ -446,7 +447,7 @@ describe("jobs on the cloud host", () => {
   it("refuses a job that wakes for a pull request comment, or for an Outlook mailbox, which the cloud does not have", async () => {
     const made = await call("ada", "POST", "/api/groups", { name: `No watches ${++made_}`, welcomePage: true });
     const groupId = made.body.id as string;
-    const created = await call("ada", "POST", "/api/agents", { name: "Ray", harness: { id: "claude-code" }, groupId, approvals: "auto-all" });
+    const created = await call("ada", "POST", "/api/agents", { name: "Ray", harness: { id: "goose" }, groupId, approvals: "auto-all" });
     const agentId = created.body.id as string;
     const steps = [{ key: "a", kind: "task", instructions: "Do it." }];
     const byComment = await call("ada", "POST", `/api/groups/${groupId}/jobs`, { name: "Comments", pullRequestComment: {}, runner: agentId, steps });
@@ -485,7 +486,7 @@ describe("jobs on the cloud host", () => {
 
       // An email that came before the job was switched on starts no run.
       await notice(`old-${made_}`);
-      const created = await call("ada", "POST", "/api/agents", { name: "Ray", harness: { id: "claude-code" }, groupId, approvals: "auto-all" });
+      const created = await call("ada", "POST", "/api/agents", { name: "Ray", harness: { id: "goose" }, groupId, approvals: "auto-all" });
       const agentId = created.body.id as string;
       workspaceOf.set(agentId, groupId);
       const job = await call("ada", "POST", `/api/groups/${groupId}/jobs`, {
@@ -530,7 +531,7 @@ describe("jobs on the cloud host", () => {
   it("tells a run that writes something down to say so in the step's summary, not in a reply", async () => {
     const made = await call("ada", "POST", "/api/groups", { name: `Run learns ${++made_}`, welcomePage: true });
     const groupId = made.body.id as string;
-    const created = await call("ada", "POST", "/api/agents", { name: "Ray", harness: { id: "claude-code" }, groupId, approvals: "auto-all" });
+    const created = await call("ada", "POST", "/api/agents", { name: "Ray", harness: { id: "goose" }, groupId, approvals: "auto-all" });
     const agentId = created.body.id as string;
     workspaceOf.set(agentId, groupId);
     const posted = await call("ada", "POST", `/api/groups/${groupId}/jobs`, job(agentId, [{ key: "learn", kind: "task", title: "Note it", instructions: "learn The nightly export takes an hour." }]));
@@ -785,7 +786,7 @@ describe("a job's own model, connectors and skills, and agents that only run job
     const { groupId, agentId } = await workspace();
     expect((await call("ada", "POST", `/api/agents/${agentId}/start`)).body.asleep).toBe(false);
     expect((await call("ada", "PATCH", `/api/agents/${agentId}`, { jobsOnly: true })).body.asleep).toBe(true);
-    const made = await call("ada", "POST", "/api/agents", { name: "Rex", harness: { id: "claude-code" }, groupId, jobsOnly: true });
+    const made = await call("ada", "POST", "/api/agents", { name: "Rex", harness: { id: "goose" }, groupId, jobsOnly: true });
     expect(made.status).toBe(201);
     expect(made.body).toMatchObject({ jobsOnly: true, asleep: true });
   });
@@ -793,12 +794,12 @@ describe("a job's own model, connectors and skills, and agents that only run job
   it("holds several agents the person talks to in a workspace, and keeps one to talk to after the first is deleted", async () => {
     const { groupId, agentId } = await workspace();
     // A second agent to talk to is made beside Ann (owner, 7 December 2026), and it is not made one that only runs jobs.
-    const bea = await call("ada", "POST", "/api/agents", { name: "Bea", harness: { id: "claude-code" }, groupId });
+    const bea = await call("ada", "POST", "/api/agents", { name: "Bea", harness: { id: "goose" }, groupId });
     expect(bea.status).toBe(201);
     expect(bea.body.jobsOnly).toBe(false);
     expect((await call("ada", "POST", `/api/agents/${bea.body.id}/sessions`)).status).toBe(201);
     // Agents that only run jobs may still be added beside them, and may start talking at any time.
-    const rex = await call("ada", "POST", "/api/agents", { name: "Rex", harness: { id: "claude-code" }, groupId, jobsOnly: true });
+    const rex = await call("ada", "POST", "/api/agents", { name: "Rex", harness: { id: "goose" }, groupId, jobsOnly: true });
     expect(rex.status).toBe(201);
     expect((await call("ada", "PATCH", `/api/agents/${rex.body.id}`, { jobsOnly: false })).body.jobsOnly).toBe(false);
     // The fault of 7 December 2026: the first agent is deleted, and the one made after it can still be talked to.

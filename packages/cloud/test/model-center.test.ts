@@ -7,6 +7,7 @@ import { STAND_INS, TOKEN_WORDS, type ProxyProps } from "../src/proxy.js";
 import type { WorkspaceObject } from "../src/workspace-object.js";
 import { StandInBox } from "./stand-in-box.js";
 import { internet } from "./worker.js";
+import { makeOldClaudeCodeAgent } from "./old-agent.js";
 
 // The Model center in Catervas Cloud (card kcard_2acfb4c71f): several Anthropic keys and Claude tokens in an order of
 // use, in place of the workspace's one model key. The tests' deployment takes Claude tokens.
@@ -33,7 +34,7 @@ const TOKEN = "sk-ant-oat01-a-made-up-subscription-token-for-the-center-tests-04
 let made = 0;
 async function workspace() {
   const groupId = (await call("ada", "POST", "/api/groups", { name: `Center ${++made}` })).body.id as string;
-  const created = await call("ada", "POST", "/api/agents", { name: "Cy", harness: { id: "claude-code" }, groupId });
+  const created = await call("ada", "POST", "/api/agents", { name: "Cy", harness: { id: "goose" }, groupId });
   expect(created.status).toBe(201);
   const stub = env.WORKSPACES.get(env.WORKSPACES.idFromName(groupId));
   return { groupId, agentId: created.body.id as string, stub, proxy: proxyFor({ agentId: created.body.id, groupId, to: "model" }) };
@@ -317,8 +318,10 @@ describe("a ChatGPT plan and an OpenRouter key in the cloud Model center", () =>
     const answer = await proxy.fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { authorization: `Bearer ${STAND_INS.openrouter}`, "content-type": "application/json" }, body: "{}" });
     expect(answer.status).toBe(200);
     expect(internet.sent.at(-1)!.headers.authorization).toBe(`Bearer ${key}`);
-    // Claude Code takes neither an OpenRouter key nor a ChatGPT plan.
-    const claude = await call("ada", "POST", "/api/agents", { name: "Cody", harness: { id: "claude-code" }, groupId });
+    // Claude Code takes neither an OpenRouter key nor a ChatGPT plan. The cloud makes no Claude Code agent since
+    // 12 December 2026, so this one is an agent made before that has not started since.
+    const claude = await call("ada", "POST", "/api/agents", { name: "Cody", harness: { id: "goose" }, groupId });
+    await makeOldClaudeCodeAgent(claude.body.id);
     const view = (await call("ada", "GET", `/api/groups/${groupId}/model-center`)).body;
     expect(view.agents.find((each: { id: string }) => each.id === claude.body.id)).toMatchObject({ sourceId: null });
     expect(view.agents.find((each: { id: string }) => each.id === agentId)).toMatchObject({ sourceId: view.order[0] });

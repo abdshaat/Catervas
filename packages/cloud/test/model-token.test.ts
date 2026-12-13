@@ -42,7 +42,7 @@ const TOKEN = "sk-ant-oat01-a-made-up-subscription-token-for-the-tests-0000";
 let made = 0;
 async function workspace() {
   const groupId = (await call("ada", "POST", "/api/groups", { name: `Token ${++made}` })).body.id as string;
-  const created = await call("ada", "POST", "/api/agents", { name: "Tia", harness: { id: "claude-code" }, groupId });
+  const created = await call("ada", "POST", "/api/agents", { name: "Tia", harness: { id: "goose" }, groupId });
   expect(created.status).toBe(201);
   return { groupId, agentId: created.body.id as string };
 }
