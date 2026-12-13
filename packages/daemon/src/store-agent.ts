@@ -188,23 +188,6 @@ export class AgentData {
       .run(agentId, epoch);
   }
 
-  /** The conversation in which one agent is asked about one design, if there is one yet. */
-  designConversation(itemId: string, agentId: string): string | null {
-    const row = this.db
-      .prepare(`SELECT session_id FROM design_conversations WHERE item_id = ? AND agent_id = ?`)
-      .get(itemId, agentId) as { session_id: string } | undefined;
-    return row?.session_id ?? null;
-  }
-
-  setDesignConversation(itemId: string, agentId: string, sessionId: string): void {
-    this.db
-      .prepare(
-        `INSERT INTO design_conversations (item_id, agent_id, session_id) VALUES (?, ?, ?)
-         ON CONFLICT(item_id, agent_id) DO UPDATE SET session_id = excluded.session_id`,
-      )
-      .run(itemId, agentId, sessionId);
-  }
-
   /** The Discord channel that belongs to each agent. */
   discordChannels(): Map<string, string> {
     const rows = this.db.prepare(`SELECT agent_id, channel_id FROM discord_channels`).all() as {

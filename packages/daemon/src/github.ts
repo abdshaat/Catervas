@@ -519,55 +519,6 @@ export class GitHub {
   }
 
   /** Ask GitHub, keeping its answer. The status is null when GitHub could not be reached at all. */
-  /**
-   * Open a pull request that adds one file to a repository, on a new branch made from `base` (the repository's own
-   * default branch when null), as Visibility's Publish does (Phase 3, part 3). It never merges. A refusal throws with
-   * GitHub's own words, so that the person reads why.
-   */
-  async openFilePullRequest(
-    accountId: string,
-    repo: string,
-    file: { base: string | null; branch: string; path: string; content: string; message: string; title: string; body: string },
-  ): Promise<{ number: number; url: string; base: string }> {
-    const token = await this.signedIn(accountId);
-    const refused = (what: string, answer: { status: number | null; body: any }): never => {
-      this.refuseLostSignIn(answer.status);
-      const said = typeof answer.body?.message === "string" ? ` GitHub said: ${answer.body.message}` : "";
-      throw new CatervasError(answer.status === 404 ? 404 : 502, `GitHub refused to ${what}.${said}`);
-    };
-    let base = file.base;
-    if (!base) {
-      const about = await this.get(`/repos/${repo}`, token);
-      if (about.status !== 200 || typeof about.body?.default_branch !== "string") refused(`show the repository ${repo}`, about);
-      base = about.body.default_branch as string;
-    }
-    const head = await this.get(`/repos/${repo}/git/ref/heads/${encodeURIComponent(base)}`, token);
-    if (head.status !== 200 || typeof head.body?.object?.sha !== "string") refused(`find the branch ${base} in ${repo}`, head);
-    const branch = await this.send("POST", `/repos/${repo}/git/refs`, token, { ref: `refs/heads/${file.branch}`, sha: head.body.object.sha });
-    if (branch.status !== 201) refused(`make the branch ${file.branch}`, branch);
-    const path = file.path.split("/").map(encodeURIComponent).join("/");
-    const put = await this.send("PUT", `/repos/${repo}/contents/${path}`, token, { message: file.message, content: Buffer.from(file.content, "utf8").toString("base64"), branch: file.branch });
-    if (put.status !== 201 && put.status !== 200) refused(`add the file ${file.path}`, put);
-    const pull = await this.send("POST", `/repos/${repo}/pulls`, token, { title: file.title, head: file.branch, base, body: file.body });
-    if (pull.status !== 201 || typeof pull.body?.number !== "number") refused("open the pull request", pull);
-    return { number: pull.body.number as number, url: String(pull.body.html_url), base };
-  }
-
-  private async send(method: string, route: string, token: string, payload: unknown): Promise<{ status: number | null; body: any }> {
-    try {
-      const response = await (this.config.fetch ?? fetch)(`${this.config.apiUrl}${route}`, {
-        method,
-        headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "user-agent": "catervas", "content-type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(20_000),
-      });
-      const body = await response.json().catch(() => null);
-      return { status: response.status, body };
-    } catch {
-      return { status: null, body: null };
-    }
-  }
-
   private async get(route: string, token: string): Promise<{ status: number | null; body: any }> {
     try {
       const response = await (this.config.fetch ?? fetch)(`${this.config.apiUrl}${route}`, {

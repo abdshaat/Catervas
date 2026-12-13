@@ -140,8 +140,8 @@ describe("moving cards to another workspace", () => {
       const tables = (db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'table'`).all() as { name: string; sql: string }[])
         .filter((table) => /REFERENCES kanban_cards\(id\)/.test(table.sql))
         .map((table) => table.name);
-      // Comments and files are packed on their own; a card with a waiting calendar change or email is never moved.
-      const handled = new Set<string>([...KANBAN_CARD_TABLES, "kanban_comments", "kanban_card_files", "calendar_pending_writes", "email_pending_sends"]);
+      // Comments and files are packed on their own; a card with a waiting email is never moved.
+      const handled = new Set<string>([...KANBAN_CARD_TABLES, "kanban_comments", "kanban_card_files", "email_pending_sends"]);
       expect(tables.filter((table) => !handled.has(table))).toEqual([]);
     } finally {
       db.close();

@@ -102,18 +102,18 @@ export function emailWakeProblem(
 ): string | null {
   if (!wake.address) {
     if (how.outlookConnected === null) return "Choose an address of the workspace's own domains. Catervas Cloud has no Outlook mailbox to watch.";
-    return how.outlookConnected(groupId) ? null : "Connect the workspace's Outlook mailbox on the Email place first, or choose an address of the workspace's own domains.";
+    return how.outlookConnected(groupId) ? null : "Connect the workspace's Outlook mailbox in the Email section of the workspace's Settings first, or choose an address of the workspace's own domains.";
   }
   const aliases = store.mailAliases(groupId);
   const alias = aliases.find((each) => each.address === wake.address);
   if (!alias) {
     return aliases.length === 0
-      ? `${wake.address} is not an address of the workspace's own domains. An Owner adds domains and addresses on the Email place.`
+      ? `${wake.address} is not an address of the workspace's own domains. An Owner adds domains and addresses in the Email section of the workspace's Settings.`
       : `${wake.address} is not an address of the workspace's own domains. Name one of these: ${aliases.map((each) => each.address).join(", ")}.`;
   }
   if (runnerId !== null && alias.readers !== null && !alias.readers.includes(runnerId)) {
     const name = how.agentName(runnerId) ?? "The agent that runs the job";
-    return `${name} may not read ${wake.address}. An Owner chooses which agents read each address, on the Email place.`;
+    return `${name} may not read ${wake.address}. An Owner chooses which agents read each address, in the Email section of the workspace's Settings.`;
   }
   return null;
 }
@@ -230,7 +230,7 @@ export class EmailJobs {
       try {
         await this.checkJob(job, job.groupId, wake);
       } catch (error) {
-        // A mailbox that cannot be read now is tried again in a minute; the Email place says why.
+        // A mailbox that cannot be read now is tried again in a minute; the Email section of Settings says why.
         console.warn(`Catervas could not check the mailbox for the job "${job.workflow.name}": ${(error as Error).message}`);
       }
     }

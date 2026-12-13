@@ -185,7 +185,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
    */
   z.object({ type: z.literal("card.asked"), groupId: z.string(), cardId: z.string() }),
   /**
-   * Catervas's own: the agent made or changed a page, spreadsheet, slides or creative of its workspace with the
+   * Catervas's own: the agent made or changed a page or spreadsheet of its workspace with the
    * workspace connection, from this conversation. The chat shows it under the reply as a card that opens it. The
    * name and kind are as they were then, so that the card still reads right after a rename or a deletion.
    */
@@ -194,6 +194,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
     groupId: z.string(),
     itemId: z.string(),
     name: z.string(),
+    // "slides" and "creative" only in events stored before they left Catervas on 13 December 2026.
     kind: z.enum(["page", "spreadsheet", "slides", "creative"]),
     /** True when the call made the item, false when it changed one that was there. */
     made: z.boolean(),
@@ -204,7 +205,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
     versionBefore: z.number().int().positive().optional(),
   }),
   /**
-   * Catervas's own: the agent showed the person a page, spreadsheet, slides or creative of its workspace in this
+   * Catervas's own: the agent showed the person a page or spreadsheet of its workspace in this
    * conversation with show_in_chat, without changing it, such as when the person asked to see it. The chat shows it
    * under the reply as a card that opens it. It is not something the conversation made or changed, so the panel beside
    * the chat leaves it out.

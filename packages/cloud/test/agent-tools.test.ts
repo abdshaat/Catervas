@@ -297,9 +297,9 @@ describe("loops on the cloud host", () => {
 });
 
 // Each workspace in the cloud had its own calendar from 2026-11-27. It left Catervas for its launch on 2026-11-29
-// (owner), with the Email place: both are coming soon.
+// (owner), and for good on 2026-12-13, with its tool names.
 describe("the calendar on the cloud host", () => {
-  it("is not offered, and an agent that asks for its tools is told it is coming soon", async () => {
+  it("is not offered, and its old tools are unknown", async () => {
     const { groupId, agentId } = await workspace();
     expect((await call("ada", "GET", `/api/groups/${groupId}/calendar`)).status).toBe(404);
     expect((await call("ada", "POST", `/api/groups/${groupId}/calendar/events`, { title: "Planning", start: "2026-12-01T10:00" })).status).toBe(404);
@@ -309,7 +309,7 @@ describe("the calendar on the cloud host", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_calendar_event", arguments: { title: "Send the report", start: "2026-12-02" } } }),
     });
     const text = ((await answer.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
-    expect(text).toContain("coming soon");
+    expect(text).toBe('There is no tool named "create_calendar_event".');
   });
 });
 
@@ -396,33 +396,26 @@ describe("a new workspace on the cloud host", () => {
     expect(JSON.parse(await tool("move_board_card", { card: card.id, column: "Done" })).next).toContain("add_knowledge");
   });
 
-  it("gives the workspace's agent Visibility's tools: settings, AI checks and daily or weekly jobs", async () => {
+  it("offers none of Visibility's tools, which left Catervas, and says what to use instead", async () => {
     const made = await call("ada", "POST", "/api/groups", { name: `Seen ${++made_}` });
     const groupId = made.body.id as string;
     const created = await call("ada", "POST", "/api/agents", { name: `Vee ${made_}`, harness: { id: "goose" }, groupId, approvals: "auto-all" });
     const agentId = created.body.id as string;
     workspaceOf.set(agentId, groupId);
-    const tool = async (name: string, args: Record<string, unknown>) => {
+    const rpc = async (method: string, params: Record<string, unknown> = {}) => {
       const answer = await proxyFor({ agentId, groupId, to: "tools" }).fetch("http://catervas.internal/workspace", {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
       });
-      return ((await answer.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+      return ((await answer.json()) as { result: any }).result;
     };
-    const changed = JSON.parse(await tool("change_visibility_settings", { brand: { name: "Acme Tea", competitors: ["Other Tea"] }, questions: [{ text: "Where can I buy green tea online?" }], read_every_day_at: "05:00" }));
-    expect(changed.changed).toEqual(["brand", "times", "ai"]);
-    expect(changed.settings).toMatchObject({ brand: { name: "Acme Tea", competitors: ["Other Tea"] }, readEveryDayAt: "05:00", ai: { openRouterConnected: false } });
-    expect(await tool("change_visibility_settings", { monthlyLimit: 900 })).toContain("the person's to change");
-    // Without the person's OpenRouter, nothing is asked, and the agent is told what to do instead.
-    expect(JSON.parse(await tool("ask_ai_assistants", {}))).toMatchObject({ asked: false });
-    const job = JSON.parse(await tool("create_visibility_job", { name: "Weekly AEO check", every: "friday", time: "08:00", steps: [{ key: "look", kind: "task", title: "Look", instructions: "Read read_visibility and fix the best open fix." }] }));
-    expect(job.message).toContain('The job "Weekly AEO check" was set up');
-    expect(await tool("publish_visibility_draft", { draft: "vdraft_none000001" })).toContain("Publishing without approval is off");
-    // Only an Owner switches on publishing without approval.
-    const on = await call("ada", "PUT", `/api/groups/${groupId}/visibility/publishing/auto`, { on: true });
-    expect(on.status).toBe(200);
-    expect(on.body.autoPublish).toMatchObject({ on: true });
+    const names = ((await rpc("tools/list")).tools as { name: string }[]).map((each) => each.name);
+    expect(names.filter((name) => name.includes("visibility") || name === "ask_ai_assistants")).toEqual([]);
+    const answer = await rpc("tools/call", { name: "create_visibility_job", arguments: {} });
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0].text).toContain("Visibility left Catervas");
+    expect((await call("ada", "GET", `/api/groups/${groupId}/visibility`)).status).toBe(404);
   });
 
   it("is made alone when asked, and refuses an agent program the cloud does not run", async () => {
@@ -935,7 +928,7 @@ describe("the terminal of a cloud agent", () => {
 });
 
 // File types, step 4 (22 November): on the cloud, files a person attached had no way into the agent's container,
-// and add_picture and give_file were refused, because code outside the container could not read its files.
+// and give_file was refused, because code outside the container could not read its files.
 describe("files into and out of an agent's container", () => {
   const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
   const PDF = Buffer.from("%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n", "latin1");
@@ -1079,15 +1072,18 @@ describe("files into and out of an agent's container", () => {
     expect(typeof card.event.cardId).toBe("string");
   });
 
-  it("adds a picture from the container to the workspace", async () => {
+  // Slides and creatives left Catervas on 13 December 2026, and add_picture with them.
+  it("tells an agent that calls add_picture to make a PowerPoint file with the pptx skill and give_file instead", async () => {
     const { groupId, agentId } = await workspace();
     await call("ada", "POST", `/api/agents/${agentId}/start`);
     await until(() => boxOf(agentId)?.running);
     boxOf(agentId).disk.project.set("dot.png", PNG.toString("latin1"));
     const added = await say(agentId, "picture dot.png", "add_picture");
-    expect(added.words).toMatch(/"width": ?1/);
-    const listed = (await call("ada", "GET", `/api/groups/${groupId}/files`)).body as { name: string; type: string }[];
-    expect(listed).toEqual(expect.arrayContaining([expect.objectContaining({ name: "dot.png", type: "image/png" })]));
+    expect(added.words).toContain("Slides and creatives left Catervas");
+    expect(added.words).toContain("pptx skill");
+    expect(added.words).toContain("give_file");
+    const listed = (await call("ada", "GET", `/api/groups/${groupId}/files`)).body as { name: string }[];
+    expect(listed).toEqual([]);
   });
 
   it("refuses a path outside the project folder, a link that leads out, and a file over 20 MB", async () => {

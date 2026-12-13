@@ -4,7 +4,7 @@ description: The tools that Catervas gives an agent in a workspace, grouped by t
 
 # Workspace tools
 
-Catervas gives each agent in a workspace a set of tools. With these tools, the agent makes and changes the pages, spreadsheets, slides, cards, jobs and drawings that the person sees in the dashboard. The tools come in three connections: `catervas-workspace`, `catervas-whiteboard` and `catervas-jobs`.
+Catervas gives each agent in a workspace a set of tools. With these tools, the agent makes and changes the pages, spreadsheets, cards, jobs and drawings that the person sees in the dashboard. The tools come in three connections: `catervas-workspace`, `catervas-whiteboard` and `catervas-jobs`.
 
 This page lists the tools, so that a person knows what an agent can do and an agent knows which tool fits a request. Each tool's own description, which the agent reads when it looks the tool up, gives the full details.
 
@@ -14,7 +14,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | --- | --- |
 | A doc, a report, notes, a plan or a summary | A page, with `create_page` |
 | A list of things to track in rows | A spreadsheet, with `create_spreadsheet` |
-| Slides, a deck, an advert or a social post | A design, with `create_design` |
+| Slides or a deck | A PowerPoint file, made with the `pptx` skill and given with `give_file` |
 | A file, or a changed copy of a file they sent | `give_file`, with the file from the project folder |
 | A task or work to track | A card, with `create_board_card` |
 | Work on a schedule | A job, with `create_job` |
@@ -67,33 +67,23 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `add_field` | Adds a field, which is a column, to a table. |
 | `change_field` | Renames a field, or changes its type or its choices. |
 
-### Slides and creatives
+### Slides
 
-| Tool | What it does |
-| --- | --- |
-| `create_design` | Makes slides or a creative, such as an advert or a social post. |
-| `read_design` | Reads slides or a creative, or one slide. |
-| `add_slide` | Adds a slide. |
-| `change_slide` | Changes a slide's background or place, or copies it. |
-| `delete_slide` | Deletes a slide. |
-| `add_pieces` | Adds pieces, such as text boxes and shapes, to a slide. |
-| `change_pieces` | Changes pieces on a slide. |
-| `delete_pieces` | Deletes pieces from a slide. |
-| `add_picture` | Copies a picture from the project folder into the workspace, for use on a slide. |
+Slides and creatives left Catervas on 13 December 2026, and their tools, such as `create_design` and `add_slide`, went with them. An agent that calls one of these tools gets an answer that tells it what to do instead. To make slides, the agent writes a PowerPoint file with the `pptx` skill and gives it to the person with `give_file`.
 
 ### Folders and items
 
 | Tool | What it does |
 | --- | --- |
-| `list_items` | Lists the pages, spreadsheets, slides and creatives of the workspace. |
+| `list_items` | Lists the pages and spreadsheets of the workspace. |
 | `list_folders` | Lists the folders. |
-| `create_folder` | Makes a folder for spreadsheets, slides and creatives. |
+| `create_folder` | Makes a folder for spreadsheets. |
 | `rename_folder` | Renames a folder. |
 | `move_folder` | Moves a folder into another folder. |
 | `delete_folder` | Deletes a folder. |
-| `move_item` | Moves a spreadsheet, slides or a creative into a folder. |
-| `rename_item` | Renames a page, spreadsheet, slides or a creative. |
-| `delete_item` | Deletes a page, spreadsheet, slides or a creative. |
+| `move_item` | Moves a spreadsheet into a folder. |
+| `rename_item` | Renames a page or a spreadsheet. |
+| `delete_item` | Deletes a page or a spreadsheet. |
 
 ### The board
 

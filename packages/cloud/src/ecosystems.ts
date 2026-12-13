@@ -46,6 +46,8 @@ const NOT_YET = {
 export function cloudConnectorOf(entry: CatalogEntry, keys?: Record<string, string>): { connector: CloudConnector; env?: Record<string, string> } | { why: string } {
   const config = entry.connector;
   if (config.kind === "http") {
+    // Google Search Console is answered by the workspace's object with the workspace's own sign-in (search-console.ts).
+    if (config.google?.service === "search-console") return { connector: { name: config.name, kind: "web", url: config.url, workspace: true } };
     if (config.google) return { why: NOT_YET.google };
     if (config.microsoft) return { why: NOT_YET.microsoft };
     if (config.slack) return { why: NOT_YET.slack };

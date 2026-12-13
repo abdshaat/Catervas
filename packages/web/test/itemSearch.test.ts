@@ -22,7 +22,7 @@ describe("the search box finding pages", () => {
       where: "Catervas › Board › Design",
       section: "Pages",
     });
-    expect(hits.find((hit) => hit.itemId === "s1")).toMatchObject({ section: "Spreadsheets, slides and creatives", where: "Catervas › Money" });
+    expect(hits.find((hit) => hit.itemId === "s1")).toMatchObject({ section: "Spreadsheets", where: "Catervas › Money" });
   });
 
   it("finds a page by its name, in any case, and by the pages it sits inside", () => {

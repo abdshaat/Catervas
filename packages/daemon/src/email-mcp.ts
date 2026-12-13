@@ -4,8 +4,8 @@ import type { McpTool } from "./mcp-server.js";
 import type { MailMessage, MailSummary } from "./outlook-mail.js";
 
 /*
- * The email tools of the workspace connection: the workspace's Outlook mailbox, as an Owner connected it on the
- * Email place, for the agents an Owner lets use it (email-sources.ts).
+ * The email tools of the workspace connection: the workspace's Outlook mailbox, as an Owner connected it in the
+ * Email section of the workspace's Settings, for the agents an Owner lets use it (email-sources.ts).
  */
 
 /**
@@ -26,7 +26,7 @@ export const EMAIL_TOOLS: readonly McpTool[] = [
   {
     name: "list_email_folders",
     description:
-      "List the folders of the workspace's mailbox that you may read, with each one's id, name, and how many emails it holds and how many are unread. The mailbox is an Outlook account an Owner connected on the workspace's Email place, which the person reads there. An Owner chooses which agents may use it, whether they may only read, write drafts, or also send, and which folders they read; a tool that is not allowed answers so, and says what the Owner can change. Do not try to reach the mailbox another way.",
+      "List the folders of the workspace's mailbox that you may read, with each one's id, name, and how many emails it holds and how many are unread. The mailbox is an Outlook account an Owner connected in the Email section of the workspace's Settings, which the person reads there. An Owner chooses which agents may use it, whether they may only read, write drafts, or also send, and which folders they read; a tool that is not allowed answers so, and says what the Owner can change. Do not try to reach the mailbox another way.",
     inputSchema: { type: "object", properties: {} },
   },
   {

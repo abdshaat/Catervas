@@ -24,7 +24,7 @@ export function setPagesList(list: PagesList): void {
   tell();
 }
 
-/** The Sheets and slides column has the same lists as the Pages column. */
+/** The Sheets column has the same lists as the Pages column. */
 export function setFilesList(list: PagesList): void {
   filesList = list;
   tell();
@@ -56,7 +56,7 @@ export function usePagesList(): PagesList {
   return useShared(readPages);
 }
 
-/** The list the Sheets and slides column has chosen. */
+/** The list the Sheets column has chosen. */
 export function useFilesList(): PagesList {
   return useShared(readFiles);
 }

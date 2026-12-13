@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { fitScale, previewOf } from "../src/filePreview";
+import { previewOf } from "../src/filePreview";
 
-// Since 2026-11-25 a card on the Sheets and slides screen shows what the file looks like from outside.
+// Since 2026-11-25 a card on the Sheets screen shows what the file looks like from outside.
 describe("what a file looks like from outside", () => {
   const fields = ["Name", "Email", "Status", "Paid", "Seats", "Notes", "Hidden"].map((name, index) => ({
     id: `f${index}`,
@@ -30,20 +30,10 @@ describe("what a file looks like from outside", () => {
     expect(preview.kind === "sheet" && preview.rows).toEqual(Array.from({ length: 4 }, () => ["", "", "", "", ""]));
   });
 
-  it("shows the first page of slides or a creative, and nothing for what it cannot read", () => {
+  it("shows nothing for what it cannot read, such as the slides that left Catervas on 13 December 2026", () => {
     const page = { id: "p1", background: "#FFFFFF", pieces: [] };
-    expect(previewOf({ as: "slides", size: { w: 1920, h: 1080 }, colours: [], pages: [page, { ...page, id: "p2" }] })).toEqual({
-      kind: "design",
-      page,
-      size: { w: 1920, h: 1080 },
-    });
+    expect(previewOf({ as: "slides", size: { w: 1920, h: 1080 }, colours: [], pages: [page] })).toEqual({ kind: "none" });
     expect(previewOf(null)).toEqual({ kind: "none" });
     expect(previewOf({ cells: {} })).toEqual({ kind: "none" });
-  });
-
-  it("fits a page whole inside its box", () => {
-    expect(fitScale({ w: 1920, h: 1080 }, { width: 192, height: 200 })).toBeCloseTo(0.1);
-    expect(fitScale({ w: 1080, h: 1920 }, { width: 400, height: 96 })).toBeCloseTo(0.05);
-    expect(fitScale({ w: 1080, h: 1080 }, { width: 0, height: 100 })).toBe(0);
   });
 });

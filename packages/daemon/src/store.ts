@@ -264,7 +264,7 @@ const MIGRATIONS: string[] = [
      message TEXT,
      PRIMARY KEY (agent_id, session_id)
    );`,
-  // The pictures a workspace keeps, for its slides and creatives. The bytes
+  // The files a workspace keeps: pictures, and the files agents give. The bytes
   // are on disk, in a folder for each workspace, because a database that holds
   // many large pictures is slow to back up and copy; this table says what each
   // file is. They belong to the workspace, so deleting it deletes the rows.
@@ -827,7 +827,7 @@ const MIGRATIONS: string[] = [
      plan TEXT NOT NULL,
      created_at INTEGER NOT NULL
    );`,
-  // What the agents of a workspace did with its Outlook mailbox, so that the Email place can say it: an email an
+  // What the agents of a workspace did with its Outlook mailbox, so that the Email section of Settings can say it: an email an
   // agent read, a draft it wrote (and the email the draft answers), a draft it sent or asked to send. `message_id`
   // is the email at Microsoft; `draft_id` the draft, for a draft. Only the newest few hundred of each workspace are
   // kept.
@@ -1610,7 +1610,65 @@ const MIGRATIONS: string[] = [
      by_name TEXT,
      at INTEGER NOT NULL
    );`,
+  // Visibility left Catervas (owner, 13 December 2026), and all it kept goes with it, with no copy. Its jobs stay: they
+  // are switched off here, and their ids wait in `jobs_from_visibility` until Catervas starts and gives each one to the
+  // workspace's first agent with a note (jobs-from-visibility.ts), which needs the list of agents that only code has.
+  // The step begins by making `visibility_jobs` as it was, so that it is safe to run twice.
+  `CREATE TABLE IF NOT EXISTS visibility_jobs (
+     job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     added_at INTEGER NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS jobs_from_visibility (
+     job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE
+   );
+   INSERT OR IGNORE INTO jobs_from_visibility (job_id, group_id)
+     SELECT job_id, group_id FROM visibility_jobs WHERE job_id IN (SELECT id FROM jobs);
+   UPDATE jobs SET enabled = 0 WHERE id IN (SELECT job_id FROM visibility_jobs);
+   DELETE FROM wakeups WHERE scope = 'visibility';
+   DROP TABLE IF EXISTS visibility_jobs;
+   DROP TABLE IF EXISTS visibility_agent_fixes;
+   DROP TABLE IF EXISTS visibility_draft_posts;
+   DROP TABLE IF EXISTS visibility_drafts;
+   DROP TABLE IF EXISTS visibility_auto_publish;
+   DROP TABLE IF EXISTS visibility_publish_ways;
+   DROP TABLE IF EXISTS visibility_publishing;
+   DROP TABLE IF EXISTS visibility_wordpress_people;
+   DROP TABLE IF EXISTS visibility_wordpress_sites;
+   DROP TABLE IF EXISTS visibility_fixes;
+   DROP TABLE IF EXISTS visibility_answers;
+   DROP TABLE IF EXISTS visibility_questions;
+   DROP TABLE IF EXISTS visibility_spend;
+   DROP TABLE IF EXISTS visibility_ai;
+   DROP TABLE IF EXISTS visibility_inspections;
+   DROP TABLE IF EXISTS visibility_weeks;
+   DROP TABLE IF EXISTS visibility_days;
+   DROP TABLE IF EXISTS visibility_sites;
+   DROP TABLE IF EXISTS visibility_report_times;
+   DROP TABLE IF EXISTS visibility_reports;
+   DROP TABLE IF EXISTS visibility_settings;`,
+  // The Calendar place left Catervas, so its own events and the calendar writes that waited for a yes go, with no
+  // copy. The calendar connectors read Outlook and Google themselves and keep nothing here.
+  `DROP TABLE IF EXISTS calendar_pending_writes;
+   DROP TABLE IF EXISTS calendar_events;`,
+  // Slides and creatives left Catervas (owner, 13 December 2026). The conversations in which a person asked an agent
+  // about one design go.
+  `DROP TABLE IF EXISTS design_conversations;`,
+  // The designs themselves go too, with no copy (owner, 13 December 2026: "Remove them completely"), and with them
+  // what belongs only to a design: who saved it last, the links to it and what the agents did with it. The rows are
+  // deleted one table at a time, because a database given to the store may not follow ON DELETE CASCADE. Pictures a
+  // design showed stay in the workspace's files, because nothing tells them apart from files given to the person.
+  `DELETE FROM item_people WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design');
+   DELETE FROM page_links WHERE target_id IN (SELECT id FROM workspace_items WHERE kind = 'design');
+   DELETE FROM workspace_activity_versions WHERE activity_id IN
+     (SELECT id FROM workspace_activity WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design'));
+   DELETE FROM workspace_activity WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design');
+   DELETE FROM workspace_items WHERE kind = 'design';`,
 ];
+
+/** The number of the step that deleted every design, for its test. */
+export const DESIGNS_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("DELETE FROM workspace_items WHERE kind = 'design';"));
 
 /** The number of the step that turned each workspace's one design system into the first of a library, for its test. */
 export const DESIGN_LIBRARY_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS design_systems ("));
@@ -1621,21 +1679,11 @@ export const SESSION_ACTIVITY_STEP = MIGRATIONS.findIndex((step) => step.include
 /** The number of the step after which the store repairs, once, the pages that hold code the editor refuses. */
 export const CODE_STYLES_STEP = MIGRATIONS.findIndex((step) => step.includes("-- Repair pages with code the editor refuses."));
 
+/** The number of the step that dropped Visibility's tables and kept its jobs for the hand-over, for its test. */
+export const VISIBILITY_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS jobs_from_visibility ("));
+
 /** The number of the step of the database's layout that made the people tables, for the tests of a home from before it. */
 export const PEOPLE_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS people ("));
-
-/** A write to an outside calendar an agent asked for, waiting for the person's answer on a board card. */
-export interface PendingCalendarWriteRecord {
-  cardId: string;
-  groupId: string;
-  agentId: string;
-  agentName: string;
-  /** The question as the person was asked it, which is the card's title until someone changes it. */
-  question: string;
-  /** The plan of the write, as JSON. */
-  plan: string;
-  createdAt: number;
-}
 
 /** Something an agent did with a workspace's mailbox. */
 export interface EmailActivityRecord {
@@ -1659,29 +1707,6 @@ export interface PendingEmailSendRecord {
   /** The email the draft answers, when it is a reply. */
   messageId: string | null;
   createdAt: number;
-}
-
-/** An event of a workspace's calendar, as it is kept. */
-export interface CalendarEventRecord {
-  id: string;
-  groupId: string;
-  title: string;
-  notes: string;
-  allDay: boolean;
-  /** For an all-day event its first day, "YYYY-MM-DD"; else its start, in ISO form in UTC. */
-  startsAt: string;
-  /** For an all-day event its last day, "YYYY-MM-DD"; else its end, in ISO form in UTC. */
-  endsAt: string;
-  /** null, "owner", or the id of one of the workspace's agents. */
-  forWhom: string | null;
-  /** The agent that made it, by name, or null for the person. */
-  madeBy: string | null;
-  /** Who changed it last: an agent's name, or null for the person. Read with `changeKind`. */
-  changedBy: string | null;
-  /** "moved" or "changed" once it has been changed, null before. */
-  changeKind: "moved" | "changed" | null;
-  createdAt: number;
-  updatedAt: number;
 }
 
 /** A column of a workspace's board of cards, as it is kept. */
@@ -1890,7 +1915,8 @@ export interface ItemRecord {
   groupId: string;
   /** The folder it is in, or null at the top of the workspace. */
   folderId: string | null;
-  kind: "page" | "spreadsheet" | "design";
+  /** Slides and creatives ("design") left on 13 December 2026, and a step of the database's layout deleted them. */
+  kind: "page" | "spreadsheet";
   name: string;
   /** The content as JSON text; its shape depends on the kind. */
   content: string;
@@ -2451,7 +2477,6 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   agent_counters: "agent",
   agent_stops: "agent",
   agent_team: "agent",
-  design_conversations: "agent",
   discord_channels: "agent",
   discord_threads: "agent",
   events: "agent",
@@ -2463,8 +2488,6 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   // Workspace data.
   boards: "workspace",
   discord_workspace_channels: "workspace",
-  calendar_events: "workspace",
-  calendar_pending_writes: "workspace",
   email_activity: "workspace",
   email_job_mail: "workspace",
   email_job_marks: "workspace",
@@ -2486,27 +2509,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   job_loops: "workspace",
   job_loop_choices: "workspace",
   job_access_asks: "workspace",
-  visibility_days: "workspace",
-  visibility_fixes: "workspace",
-  visibility_agent_fixes: "workspace",
-  visibility_jobs: "workspace",
-  visibility_drafts: "workspace",
-  visibility_publishing: "workspace",
-  visibility_publish_ways: "workspace",
-  visibility_auto_publish: "workspace",
-  visibility_draft_posts: "workspace",
-  visibility_wordpress_sites: "workspace",
-  visibility_wordpress_people: "workspace",
-  visibility_ai: "workspace",
-  visibility_answers: "workspace",
-  visibility_inspections: "workspace",
-  visibility_questions: "workspace",
-  visibility_spend: "workspace",
-  visibility_report_times: "workspace",
-  visibility_reports: "workspace",
-  visibility_settings: "workspace",
-  visibility_sites: "workspace",
-  visibility_weeks: "workspace",
+  jobs_from_visibility: "workspace",
   loop_templates: "workspace",
   // Catervas's own choices by name, such as the loop limits. Kept with the workspace data, as on one computer it
   // is one database; the cloud host does not offer loops, so its workspaces never read them.

@@ -6,7 +6,10 @@ const fine = { issuer: "https://auth.notes.example/", authorizationEndpoint: "ht
 
 describe("the permissions Catervas's own apps ask for", () => {
   it("takes those Catervas's own features use, and refuses any other", () => {
-    expect(() => checkScopes("microsoft", ["https://graph.microsoft.com/Calendars.ReadWrite", "https://graph.microsoft.com/User.Read"])).not.toThrow();
+    expect(() => checkScopes("microsoft", ["https://graph.microsoft.com/Calendars.Read", "https://graph.microsoft.com/User.Read"])).not.toThrow();
+    // The Calendar place, which wrote to outside calendars, left Catervas on 13 December 2026, and its permissions with it.
+    expect(() => checkScopes("microsoft", ["https://graph.microsoft.com/Calendars.ReadWrite"])).toThrow(/Calendars\.ReadWrite/);
+    expect(() => checkScopes("google", ["https://www.googleapis.com/auth/calendar.events"])).toThrow(/calendar\.events/);
     expect(() => checkScopes("slack", ["channels:read", "search:read"])).not.toThrow();
     expect(() => checkScopes("microsoft", ["https://graph.microsoft.com/Files.ReadWrite.All"])).toThrow(/Files\.ReadWrite\.All/);
     expect(() => checkScopes("slack", ["chat:write"])).toThrow(/does not ask for under its own name: chat:write/);

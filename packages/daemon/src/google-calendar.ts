@@ -90,23 +90,6 @@ export type CalendarRequest = (
   options?: { query?: Record<string, string>; body?: unknown; headers?: Record<string, string> },
 ) => Promise<any>;
 
-/**
- * What Catervas writes into an event of an outside calendar, with its times already worked out. Every field is
- * optional for a change; the times are always given together.
- */
-export interface OutsideEventFields {
-  title?: string;
-  allDay?: boolean;
-  /** For an all-day event its first day, "YYYY-MM-DD"; else a moment in ISO form in UTC. */
-  start?: string;
-  /** For an all-day event the day after its last, "YYYY-MM-DD", as Google and Microsoft keep it; else a moment. */
-  end?: string;
-  /** The description, in plain text. */
-  notes?: string;
-  /** Email addresses of the people to invite. */
-  guests?: string[];
-}
-
 const DEFAULT_SPAN_MS = 7 * 24 * 60 * 60_000;
 
 function text(value: unknown, name: string, required = false): string | undefined {
@@ -170,7 +153,7 @@ function fullEvent(event: any) {
 }
 
 /** The calendars the account can see, as Google lists them, with each one's "accessRole". */
-export async function googleCalendarList(request: CalendarRequest): Promise<any[]> {
+async function googleCalendarList(request: CalendarRequest): Promise<any[]> {
   const calendars: any[] = [];
   let page: string | undefined;
   // An account rarely has more than a page of calendars, but a few pages are read in case.
@@ -264,95 +247,4 @@ export async function callCalendarTool(request: CalendarRequest, name: string, a
     default:
       throw new CatervasError(404, `There is no tool named "${name}".`);
   }
-}
-
-/** The most pages of one calendar's events read for one span. */
-const SPAN_PAGES = 5;
-
-/**
- * The events of one calendar that overlap a span, for the workspace's Calendar, shaped as list_events gives them
- * and with each one's link in Google Calendar. Repeating events are given as each single occurrence.
- */
-export async function googleSpanEvents(
-  request: CalendarRequest,
-  calendar: string,
-  from: string,
-  until: string,
-): Promise<Array<ReturnType<typeof shortEvent> & { link?: string }>> {
-  const found: any[] = [];
-  let page: string | undefined;
-  for (let round = 0; round < SPAN_PAGES; round++) {
-    const answer = await request("GET", `/calendars/${encodeURIComponent(calendar)}/events`, {
-      query: { timeMin: from, timeMax: until, singleEvents: "true", orderBy: "startTime", maxResults: "250", ...(page && { pageToken: page }) },
-    });
-    found.push(...(answer?.items ?? []));
-    page = answer?.nextPageToken;
-    if (!page) break;
-  }
-  return found.map((event) => ({ ...shortEvent(event), ...(typeof event.htmlLink === "string" && { link: event.htmlLink }) }));
-}
-
-/* ---------- Writing, for the workspace's Calendar ---------- */
-
-/**
- * The permission a workspace's Google calendar sign-in asks for beside reading: making, changing and deleting
- * events in the calendars the account may edit. It does not let Catervas change the calendars themselves.
- */
-export const CALENDAR_EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events";
-
-/** Google's start or end of an event; the other form is cleared, so that a change between all-day and timed holds. */
-function googleWhen(allDay: boolean, value: string) {
-  return allDay ? { date: value, dateTime: null } : { dateTime: value, date: null };
-}
-
-function googleBody(fields: OutsideEventFields) {
-  const allDay = fields.allDay === true;
-  return {
-    ...(fields.title !== undefined && { summary: fields.title }),
-    ...(fields.notes !== undefined && { description: fields.notes }),
-    ...(fields.start !== undefined && { start: googleWhen(allDay, fields.start) }),
-    ...(fields.end !== undefined && { end: googleWhen(allDay, fields.end) }),
-    ...(fields.guests !== undefined && { attendees: fields.guests.map((email) => ({ email })) }),
-  };
-}
-
-function eventPath(calendar: string, event?: string): string {
-  return `/calendars/${encodeURIComponent(calendar)}/events${event === undefined ? "" : `/${encodeURIComponent(event)}`}`;
-}
-
-type WrittenEvent = ReturnType<typeof shortEvent> & { link?: string; guests: number };
-
-function written(event: any): WrittenEvent {
-  return { ...shortEvent(event), ...(typeof event?.htmlLink === "string" && { link: event.htmlLink }), guests: Array.isArray(event?.attendees) ? event.attendees.length : 0 };
-}
-
-/** One event of a calendar as it is now, or null when Google no longer has it, as when it was deleted there. */
-export async function googleEvent(request: CalendarRequest, calendar: string, event: string): Promise<WrittenEvent | null> {
-  try {
-    const found = await request("GET", eventPath(calendar, event));
-    // Google still gives a deleted event for a while, marked as cancelled.
-    return found?.status === "cancelled" ? null : written(found);
-  } catch (error) {
-    if (error instanceof CatervasError && (error.status === 404 || error.status === 410)) return null;
-    throw error;
-  }
-}
-
-/** Make an event. Guests are sent Google's invitation. */
-export async function googleCreateEvent(request: CalendarRequest, calendar: string, fields: OutsideEventFields): Promise<WrittenEvent> {
-  const sendUpdates = (fields.guests?.length ?? 0) > 0 ? "all" : "none";
-  return written(await request("POST", eventPath(calendar), { query: { sendUpdates }, body: googleBody(fields) }));
-}
-
-/**
- * Change an event; the fields left out stay as they are. An id from a span, with repeating events given as each
- * occurrence, names one occurrence, so only that occurrence changes. Its guests are sent Google's update.
- */
-export async function googleChangeEvent(request: CalendarRequest, calendar: string, event: string, fields: OutsideEventFields): Promise<WrittenEvent> {
-  return written(await request("PATCH", eventPath(calendar, event), { query: { sendUpdates: "all" }, body: googleBody(fields) }));
-}
-
-/** Delete an event, or one occurrence of a repeating one. Its guests are told by Google. */
-export async function googleDeleteEvent(request: CalendarRequest, calendar: string, event: string): Promise<void> {
-  await request("DELETE", eventPath(calendar, event), { query: { sendUpdates: "all" } });
 }

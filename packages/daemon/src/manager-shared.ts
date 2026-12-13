@@ -76,9 +76,9 @@ export interface GroupView {
   members: string[];
   /** The workspace's whiteboards, oldest first. A workspace can have none. */
   boards: GroupBoard[];
-  /** The workspace's pages, spreadsheets and designs, by name. */
+  /** The workspace's pages and spreadsheets, by name. */
   items: WorkspaceItemSummary[];
-  /** The workspace's folders for its spreadsheets, slides and creatives, sorted by path. */
+  /** The workspace's folders for its spreadsheets, sorted by path. */
   folders: FolderSummary[];
   /** The workspace's Deleted list: the pages deleted, newest first, then those that went with them (stage 4). */
   deletedPages: DeletedPage[];

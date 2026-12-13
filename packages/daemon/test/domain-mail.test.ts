@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
-import type { DomainEmailList, DomainEmailView, DomainMailView } from "../src/domain-mail.js";
+import type { DomainEmailList, DomainMailView } from "../src/domain-mail.js";
 import { CLOUDFLARE_SCOPES } from "../src/cloudflare-api.js";
 import WebSocket from "ws";
 import { FakeCloudflare, FakeCloudflareRelay, FakeMailWorker, plainEmail } from "./mail-fakes.js";
@@ -26,7 +26,9 @@ let bo: AgentView;
 
 const base = (groupId: string) => `/api/groups/${groupId}/email`;
 const view = (groupId: string) => client.call<DomainMailView>("GET", `${base(groupId)}/domains`);
-const messages = (groupId: string, alias: string) => client.call<DomainEmailList>("GET", `${base(groupId)}/aliases/${alias}/messages`);
+// A person reads no mail in Catervas since 13 December 2026 (the Email tab left), so the tests look at what the
+// workspace kept directly.
+const messages = async (groupId: string, alias: string): Promise<DomainEmailList> => client.daemon.manager.domainMail.list(groupId, alias);
 
 /** A call Catervas refuses: its status, and what it said. */
 async function refusal(method: string, route: string, body?: unknown): Promise<{ status: number; text: () => Promise<string> }> {
@@ -149,7 +151,7 @@ describe("email with the workspace's own domains", () => {
     expect([...cloudflare.destinations.values()].map((each) => [each.email, each.verified])).toEqual([[address, null]]);
     // No program is placed in the person's account.
     expect(cloudflare.calls.some((call) => call.includes("/workers/"))).toBe(false);
-    // Cloudflare's confirmation email arrives in the mailbox, and its link shows on the Email place, not as an email.
+    // Cloudflare's confirmation email arrives in the mailbox, and its link shows in the Email section of Settings, not as an email.
     const token = [...cloudflare.destinations.values()][0]!.token;
     const shown = await until(() => view(group.id), (each) => each.domains[0]!.confirm?.link !== null, "the confirmation link");
     expect(shown.domains[0]!.confirm).toEqual({ address, link: `https://dash.cloudflare.com/email_fwdr/verify?token=${token}` });
@@ -192,14 +194,6 @@ describe("email with the workspace's own domains", () => {
     // The confirmation email and this one left the mailbox.
     expect(mailWorker.seen.filter((each) => each.startsWith("DELETE /m/"))).toHaveLength(2);
     expect((await view(group.id)).domains[0]!.aliases.find((each) => each.id === support.id)).toMatchObject({ total: 1, unread: 1 });
-  });
-
-  it("opens an email whole, which marks it read for the person", async () => {
-    const support = (await view(group.id)).domains[0]!.aliases.find((each) => each.address.startsWith("support"))!;
-    const [first] = (await messages(group.id, support.id)).emails;
-    const opened = await client.call<DomainEmailView>("GET", `${base(group.id)}/domain-messages/${first!.id}`);
-    expect(opened).toMatchObject({ text: "Hello, the invoice has not arrived yet.", to: [{ name: null, email: "support@agents.acme.com" }], unread: false });
-    expect((await view(group.id)).domains[0]!.aliases.find((each) => each.id === support.id)).toMatchObject({ unread: 0 });
   });
 
   it("keeps an email it cannot read, so that the emails behind it still arrive", async () => {

@@ -37,8 +37,8 @@ describe("reading the formatting inside a line", () => {
   });
 
   it("follows a link to a place in the dashboard inside the dashboard, and no other address without a scheme", () => {
-    expect(parseInline("[Open Visibility](/workspaces/grp_1/visibility)")).toEqual([
-      { kind: "link", href: "/workspaces/grp_1/visibility", children: [{ kind: "text", text: "Open Visibility" }], inside: true },
+    expect(parseInline("[Open the board](/workspaces/grp_1/board)")).toEqual([
+      { kind: "link", href: "/workspaces/grp_1/board", children: [{ kind: "text", text: "Open the board" }], inside: true },
     ]);
     expect(parseInline("[x](//evil.example/workspaces/grp_1)")[0]).toMatchObject({ kind: "text" });
     expect(parseInline("[x](/no-such-place/at-all)")[0]).toMatchObject({ kind: "text" });

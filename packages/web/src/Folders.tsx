@@ -2,8 +2,6 @@ import {
   ArrowUpRight,
   Check,
   ChevronRight,
-  GalleryVerticalEnd,
-  Image as ImageIcon,
   Folder,
   FolderInput,
   FolderOpen,
@@ -32,14 +30,13 @@ import {
   trailTo,
   type FolderSummary,
   type Makeable,
-  CREATIVE_SIZES,
   itemWord,
   MAKE_PLACEHOLDER,
   type WorkspaceItemSummary,
 } from "./workspaceItems";
 
 /*
- * Folders for a workspace's spreadsheets, slides and creatives: the folder rows of the
+ * Folders for a workspace's spreadsheets: the folder rows of the
  * sidebar tree, the "⋯" menus of folders and of pages and files, and the small forms
  * inside those menus. A folder can sit inside another. Deleting one keeps
  * what it held and moves it up one level.
@@ -105,7 +102,7 @@ export function NameForm({
   label?: string;
   action?: string;
   maxLength?: number;
-  /** More to choose below the name, such as a creative's size. */
+  /** More to choose below the name. */
   children?: ReactNode;
 }) {
   return (
@@ -384,7 +381,7 @@ function contentsInWords(folders: number, items: number): string {
 
 /**
  * The "⋯" on a folder's row, also opened by right-clicking it: make a
- * spreadsheet, slides, creative or folder inside it, rename it, move it, or delete it.
+ * spreadsheet or folder inside it, rename it, move it, or delete it.
  * `onOpen` is called when something is made inside, so the folder unfolds to
  * show it.
  */
@@ -415,7 +412,6 @@ export function FolderMenu({
     setMode("menu");
     if (refocus) opener.current?.focus();
   };
-  const [creativeSize, setCreativeSize] = useState("square");
   const begin = (next: FolderMode) => {
     setName(next === "rename" ? folder.name : "");
     setMode(next);
@@ -449,12 +445,6 @@ export function FolderMenu({
               <MenuItem icon={<Sheet size={14} className={MAKE_TONE.spreadsheet} />} onSelect={() => begin("spreadsheet")}>
                 New spreadsheet here
               </MenuItem>
-              <MenuItem icon={<GalleryVerticalEnd size={14} className={MAKE_TONE.slides} />} onSelect={() => begin("slides")}>
-                New slides here
-              </MenuItem>
-              <MenuItem icon={<ImageIcon size={14} className={MAKE_TONE.creative} />} onSelect={() => begin("creative")}>
-                New creative here
-              </MenuItem>
               <MenuItem icon={<FolderPlus size={14} className={FOLDER_TONE} />} onSelect={() => begin("new-folder")}>
                 New folder inside
               </MenuItem>
@@ -471,7 +461,7 @@ export function FolderMenu({
               </MenuItem>
             </>
           )}
-          {(mode === "spreadsheet" || mode === "slides" || mode === "creative") && (
+          {mode === "spreadsheet" && (
             <NameForm
               id={`new-${mode}-${folder.id}`}
               label={`Name the ${mode}`}
@@ -483,18 +473,9 @@ export function FolderMenu({
               onSave={() => {
                 close(false);
                 onOpen?.();
-                void store.createItem(groupId, mode, name.trim(), folder.id, creativeSize);
+                void store.createItem(groupId, mode, name.trim(), folder.id);
               }}
             >
-              {mode === "creative" && (
-                <select aria-label="Its size" className={FIELD} value={creativeSize} onChange={(event) => setCreativeSize(event.target.value)}>
-                  {CREATIVE_SIZES.map((size) => (
-                    <option key={size.id} value={size.id}>
-                      {size.label}
-                    </option>
-                  ))}
-                </select>
-              )}
             </NameForm>
           )}
           {mode === "new-folder" && (
@@ -576,7 +557,7 @@ export function FolderMenu({
 /** Each level of the tree sits this much further in. */
 const STEP = 14;
 
-/** A spreadsheet, slides or a creative in the sidebar tree. `depth` is how many folders deep it sits. */
+/** A spreadsheet in the sidebar tree. `depth` is how many folders deep it sits. */
 export function ItemRow({
   groupId,
   item,
@@ -690,7 +671,7 @@ function FolderRow({
 
 /**
  * The folders and files at one level of a workspace's tree in the
- * sidebar: folders first, by name, then spreadsheets, slides and creatives. At the
+ * sidebar: folders first, by name, then spreadsheets. At the
  * top level, give `parentId` null.
  */
 export function FolderTree({

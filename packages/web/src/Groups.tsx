@@ -1,6 +1,6 @@
 import { GitHubConnectPanel } from "./GitHubConnect";
 import { GitHubMark } from "./WorkspaceGitHub";
-import { Archive, ArrowLeft, ShieldCheck, Bot, Check, ChevronRight, FileText, Folder, FolderPlus, GalleryVerticalEnd, Image as ImageIcon, Layers, MessageSquare, Plus, Share2, Sheet, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, ShieldCheck, Bot, Check, ChevronRight, FileText, Folder, FolderPlus, Layers, MessageSquare, Plus, Share2, Sheet, Trash2 } from "lucide-react";
 import { PagesDashboard } from "./PagesDashboard";
 import { FilesDashboard } from "./FilesDashboard";
 import { WhiteboardsDashboard } from "./WhiteboardsDashboard";
@@ -37,7 +37,6 @@ import {
   foldersOf,
   itemsIn,
   itemsOf,
-  CREATIVE_SIZES,
   itemLabel,
   type Makeable,
   recentItems,
@@ -50,7 +49,6 @@ import { store, useCatervas, type State, type WorkspaceTab } from "./store";
 import { KanbanView } from "./Kanban";
 import { JobsComingUp, JobsView, useListedJobs } from "./JobsView";
 import { MonthSpending } from "./MonthSpending";
-import { EmailView } from "./Email";
 import { ActivityView } from "./Activity";
 import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
 import { Checklist } from "./FirstUse";
@@ -58,7 +56,6 @@ import { CustomiseCards, homeCardsFor, PinnedCard, useHiddenCards, WaitingCard }
 import { MembersView } from "./Members";
 import { WorkspaceKeysView } from "./WorkspaceKeys";
 import { WorkspaceExport } from "./WorkspaceExport";
-import { VisibilityApp, VisibilityInvite } from "./Visibility";
 import { DesignSystemApp } from "./DesignSystem";
 import { WorkspaceNameSection, WorkspaceSettings } from "./WorkspaceSettings";
 import { WorkspaceHandover } from "./WorkspaceHandover";
@@ -272,15 +269,6 @@ function MoreTabs({
               ))}
             </>
           )}
-          {/* The owner's decision of 29 November 2026: the Calendar comes after the launch, greyed out until then. Email came back on 5 December 2026. */}
-          <MenuSeparator />
-          <p className="px-2.5 pt-1.5 pb-1 text-[12px] font-medium text-ink-3">Coming soon</p>
-          {["Calendar"].map((label) => (
-            <button key={label} role="menuitem" tabIndex={-1} disabled aria-disabled title="Coming soon" className={MENU_ITEM}>
-              <Plus size={15} aria-hidden className="text-ink-3 opacity-50" />
-              <span className="min-w-0 flex-1 truncate">{label}</span>
-            </button>
-          ))}
           {inRow.length > 0 && (
             <>
               <MenuSeparator />
@@ -368,14 +356,12 @@ function Workspace({
     { id: "overview", label: "Overview" },
     { id: "list", label: "List" },
     { id: "board", label: "Board" },
-    ...(offers.email ? [{ id: "email" as const, label: "Email" }] : []),
     ...(offers.jobs ? [{ id: "jobs" as const, label: "Schedule", count: jobCount }] : []),
     ...(offers.agents ? [{ id: "goal" as const, label: "Goal" }] : []),
     ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity" }] : []),
     ...(items !== null ? [{ id: "pages" as const, label: "Pages", count: items.filter((item) => item.kind === "page").length }] : []),
-    ...(items !== null ? [{ id: "files" as const, label: "Sheets and slides", count: items.filter((item) => item.kind !== "page").length }] : []),
+    ...(items !== null ? [{ id: "files" as const, label: "Sheets", count: items.filter((item) => item.kind !== "page").length }] : []),
     { id: "whiteboards" as const, label: "Whiteboards", count: group.boards.length },
-    ...(offers.visibility ? [{ id: "visibility" as const, label: "Visibility" }] : []),
     ...(offers.designSystem ? [{ id: "design-system" as const, label: "Design System" }] : []),
     ...(items !== null ? [{ id: "items" as const, label: "All files", count: items.length }] : []),
     ...(offers.shelf ? [{ id: "access" as const, label: "Shared access" }] : []),
@@ -522,7 +508,6 @@ function Workspace({
         )}
         {tab === "board" && <KanbanView group={group} agents={agents} />}
         {tab === "list" && <KanbanView group={group} agents={agents} layout="list" />}
-        {tab === "email" && offers.email && <EmailView group={group} agents={agents} />}
         {tab === "jobs" && <JobsView group={group} agents={agents} />}
         {tab === "activity" && offers.activity && <ActivityView group={group} />}
         {tab === "overview" && (
@@ -545,12 +530,6 @@ function Workspace({
                 onOpenWorkspaceAccess={() => setTab("access")}
               />
             </div>
-            {/* The card that leads to Visibility, until a site is chosen or the person closes it. */}
-            {offers.visibility && (
-              <div className="mb-4 empty:hidden">
-                <VisibilityInvite group={group} />
-              </div>
-            )}
             <div className="mb-3 flex items-center justify-end gap-1">
               <CustomiseCards offered={offeredCards} hidden={hiddenCards} onChange={setHiddenCards} />
             </div>
@@ -610,7 +589,7 @@ function Workspace({
                     )}
                     {card === "pages" && items !== null && (
                   <Panel
-                    title="Pages, sheets and slides"
+                    title="Pages and sheets"
                     icon={<PagesSymbol size={16} />}
                     action={
                       <Button variant="quiet" dense onClick={() => setTab("items")}>
@@ -620,7 +599,7 @@ function Workspace({
                   >
                     {items.length === 0 ? (
                       <PanelEmpty>
-                        No pages, sheets or slides yet.
+                        No pages or sheets yet.
                       </PanelEmpty>
                     ) : (
                       <RecentFiles group={group} items={recentItems(items, 5)} />
@@ -684,7 +663,6 @@ function Workspace({
         {tab === "pages" && items !== null && <PagesDashboard group={group} items={items} />}
         {tab === "files" && items !== null && <FilesDashboard group={group} items={items} />}
         {tab === "whiteboards" && <WhiteboardsDashboard group={group} />}
-        {tab === "visibility" && offers.visibility && <VisibilityApp group={group} people={groupPeople} members={members} />}
         {tab === "design-system" && offers.designSystem && <DesignSystemApp group={group} />}
         {tab === "items" && items !== null && <ItemList group={group} items={items} />}
         {tab === "members" && (
@@ -788,7 +766,6 @@ function ItemList({ group, items }: { group: GroupView; items: WorkspaceItemSumm
   const folders = foldersOf(group);
   const [at, setAt] = useState<string | null>(null);
   const [making, setMaking] = useState<Makeable | "folder" | null>(null);
-  const [creativeSize, setCreativeSize] = useState("square");
   const [name, setName] = useState("");
   const current = at === null ? undefined : folders.find((folder) => folder.id === at);
   // The folder being looked at can be deleted or moved away by an agent. Then
@@ -824,12 +801,6 @@ function ItemList({ group, items }: { group: GroupView; items: WorkspaceItemSumm
         </Button>
         <Button icon={<Sheet size={14} aria-hidden className={MAKE_TONE.spreadsheet} />} onClick={() => start("spreadsheet")}>
           New spreadsheet
-        </Button>
-        <Button icon={<GalleryVerticalEnd size={14} aria-hidden className={MAKE_TONE.slides} />} onClick={() => start("slides")}>
-          New slides
-        </Button>
-        <Button icon={<ImageIcon size={14} aria-hidden className={MAKE_TONE.creative} />} onClick={() => start("creative")}>
-          New creative
         </Button>
       </div>
       {(trail.length > 0 || folders.length > 0) && (
@@ -869,7 +840,7 @@ function ItemList({ group, items }: { group: GroupView; items: WorkspaceItemSumm
             const made =
               making === "folder"
                 ? (await store.createFolder(group.id, name.trim(), here)) !== null
-                : await store.createItem(group.id, making, name.trim(), here, creativeSize);
+                : await store.createItem(group.id, making, name.trim(), here);
             if (made) setMaking(null);
           }}
           onKeyDown={(event) => {
@@ -889,15 +860,6 @@ function ItemList({ group, items }: { group: GroupView; items: WorkspaceItemSumm
             className={`${FIELD} max-w-80 min-w-0 flex-1`}
             onChange={(event) => setName(event.target.value)}
           />
-          {making === "creative" && (
-            <select aria-label="Its size" className={`${FIELD} w-auto`} value={creativeSize} onChange={(event) => setCreativeSize(event.target.value)}>
-              {CREATIVE_SIZES.map((size) => (
-                <option key={size.id} value={size.id}>
-                  {size.label}
-                </option>
-              ))}
-            </select>
-          )}
           <Button variant="quiet" onClick={() => setMaking(null)}>
             Cancel
           </Button>
@@ -1195,7 +1157,7 @@ function Group({
           title="Delete this workspace"
           icon={<Trash2 size={15} aria-hidden />}
           tone="danger"
-          hint="Only possible once it has no agents. Its pages, spreadsheets, slides, creatives, whiteboards, connectors, keys, sign-ins and skills go for good."
+          hint="Only possible once it has no agents. Its pages, spreadsheets, whiteboards, connectors, keys, sign-ins and skills go for good."
         >
           {!confirming ? (
             <Button variant="danger" onClick={() => setConfirming(true)}>

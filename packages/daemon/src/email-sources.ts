@@ -14,11 +14,8 @@ import {
   mailDelete,
   mailFolders,
   mailList,
-  mailMark,
   mailMessage,
-  mailMove,
   mailSendDraft,
-  mailSummary,
   type DraftFields,
   type MailFolder,
   type MailMessage,
@@ -32,21 +29,20 @@ import type { EmailActivityRecord, Store } from "./store.js";
 import type { Secrets } from "./vault.js";
 
 /*
- * The mailbox of a workspace: one Outlook account an Owner signs in to on the workspace's Email place (owner,
- * 26 November 2026; Outlook only for now). The sign-in belongs to the workspace, as the Calendar's Outlook sign-in
- * does: it is kept by ConnectorSignIn with the workspace's id as its holder, under the connector name
+ * The mailbox of a workspace: one Outlook account an Owner signs in to in the Email section of the workspace's Settings (owner,
+ * 26 November 2026; Outlook only for now). The sign-in belongs to the workspace: it is kept by ConnectorSignIn with the workspace's id as its holder, under the connector name
  * "email-outlook", which no agent has. So it never shows on an agent's Connectors tab, and signing in restarts no
  * agent.
  *
- * The person reads and writes email on the Email place, and what they do there is done at once. The workspace's
- * agents reach the same mailbox through the email tools of the workspace connection (email-mcp.ts), within what an
- * Owner allows on the Mailbox panel: which agents, whether they only read, write drafts, or send on their own, and
+ * Since 13 December 2026 a person reads and writes no email in Catervas: the Email tab is gone, and they use Outlook
+ * itself. The workspace's agents reach the mailbox through the email tools of the workspace connection
+ * (email-mcp.ts), within what an Owner allows in the Email section of Settings: which agents, whether they only read, write drafts, or send on their own, and
  * which folders they read. An agent's drafts are real Outlook drafts. When an agent asks to send and may not send on
- * its own, the email is not sent: the person is asked a yes-or-no question on Waiting on you, as for an agent's
- * calendar write with guests (calendar-writes.ts), and the draft is sent only on their yes.
+ * its own, the email is not sent: the person is asked a yes-or-no question on Waiting on you, and the draft is sent only on their yes.
  *
- * What agents did with the mailbox (read an email, wrote a draft, sent or asked to send) is noted in email_activity,
- * so that the Email place can say it beside each email.
+ * What agents did with the mailbox (read an email, wrote a draft, sent or asked to send) is noted in email_activity.
+ * It decides which drafts an agent may change, delete or send (only drafts agents wrote), and which emails an
+ * agent's list marks as handled.
  */
 
 /** The connector name the workspace's Outlook mail sign-in is kept under. */
@@ -68,10 +64,6 @@ export const DEFAULT_MAILBOX_SETTINGS: MailboxSettings = { off: [], level: "draf
 /** The folders agents read when an Owner keeps them to the main ones. */
 const MAIN_FOLDERS: readonly WellKnownFolder[] = ["inbox", "drafts", "sentitems", "archive"];
 
-/** The lists of the Email place that are not folders of Outlook. */
-export type MailBox = "agent-drafts" | "waiting" | "flagged";
-export const MAIL_BOXES: readonly MailBox[] = ["agent-drafts", "waiting", "flagged"];
-
 /** What agents did with one email, as a small label beside it in the list. */
 export interface MailTag {
   kind: "read" | "drafted" | "waiting" | "sent";
@@ -81,33 +73,6 @@ export interface MailTag {
 
 export interface MailListItem extends MailSummary {
   tag: MailTag | null;
-}
-
-export interface MailListView {
-  box: string;
-  emails: MailListItem[];
-  next: string | null;
-}
-
-/** A draft an agent wrote, as the Email place shows it under the email it answers. */
-export interface AgentDraftView {
-  id: string;
-  agentName: string;
-  at: number;
-  to: Array<{ name: string | null; email: string }>;
-  cc: Array<{ name: string | null; email: string }>;
-  subject: string;
-  text: string;
-  /** The question on Waiting on you, when the agent asked to send it. */
-  waiting: { cardId: string; question: string } | null;
-}
-
-export interface MailMessageView extends MailMessage {
-  tag: MailTag | null;
-  /** The newest time an agent read this email, for the line above it. */
-  readBy: { agentName: string; at: number } | null;
-  /** The newest draft an agent wrote that answers this email, or this email itself when it is such a draft. */
-  agentDraft: AgentDraftView | null;
 }
 
 export interface MailboxView {
@@ -277,138 +242,6 @@ export class WorkspaceMail extends EventEmitter<{ changed: [groupId: string] }> 
     this.options.vault.set(this.settingsKey(groupId), JSON.stringify(next));
     this.emit("changed", groupId);
     return this.view(groupId);
-  }
-
-  /* ---------- What the person reads ---------- */
-
-  /**
-   * One list of the Email place: a folder of Outlook by its id, or one of its own lists: the drafts agents wrote,
-   * the emails waiting for the person's yes, and the flagged emails of the Inbox.
-   */
-  async list(groupId: string, box: string, options: { unread?: boolean; agents?: boolean; search?: string; page?: string | null } = {}): Promise<MailListView> {
-    this.mustBeSignedIn(groupId);
-    const request = this.request(groupId);
-    let emails: MailSummary[];
-    let next: string | null = null;
-    if (box === "agent-drafts") {
-      const ids = await this.agentDraftIds(groupId);
-      const drafts = await mailList(request, "drafts", { limit: 100 });
-      emails = drafts.emails.filter((each) => ids.has(each.id));
-    } else if (box === "waiting") {
-      const pending = this.options.store.listPendingEmailSends(groupId);
-      const found = await Promise.all(pending.map((each) => mailSummary(request, each.draftId)));
-      emails = found.filter((each): each is MailSummary => each !== null);
-    } else {
-      const folder = box === "flagged" ? "inbox" : box;
-      const read = await mailList(request, folder, {
-        unread: options.unread,
-        flagged: box === "flagged",
-        search: options.search?.trim() || undefined,
-        // Graph cannot tell which emails agents handled, so a bigger page is read and kept to those.
-        limit: options.agents ? 100 : 30,
-        page: options.page ?? null,
-      });
-      emails = read.emails;
-      next = options.agents ? null : read.next;
-    }
-    const tags = this.tags(groupId);
-    let items = emails.map((each) => ({ ...each, tag: tags.get(each.id) ?? null }));
-    if (options.agents) items = items.filter((each) => each.tag !== null);
-    return { box, emails: items, next };
-  }
-
-  /** One email in full for the person, marked read, with what agents did with it and the newest draft one wrote for it. */
-  async message(groupId: string, id: string): Promise<MailMessageView> {
-    this.mustBeSignedIn(groupId);
-    const request = this.request(groupId);
-    const message = await mailMessage(request, id);
-    if (!message.read && !message.draft) {
-      await mailMark(request, id, { read: true }).catch(() => undefined);
-      message.read = true;
-      // The list and the unread counts show it read at once.
-      this.changed(groupId);
-    }
-    const activity = this.options.store.listEmailActivity(groupId);
-    const read = activity.find((each) => each.messageId === id && each.action === "read");
-    const drafted = activity.find((each) => each.action === "drafted" && (each.messageId === id || each.draftId === id));
-    let agentDraft: AgentDraftView | null = null;
-    if (drafted?.draftId) {
-      const draft = drafted.draftId === id ? message : await mailMessage(request, drafted.draftId).catch(() => null);
-      if (draft && draft.draft) agentDraft = this.draftView(groupId, drafted, draft);
-    }
-    return { ...message, tag: this.tags(groupId).get(id) ?? null, readBy: read ? { agentName: read.agentName, at: read.createdAt } : null, agentDraft };
-  }
-
-  /* ---------- What the person does, at once ---------- */
-
-  /** Write and send an email: a new one, a reply or a forward. With `send` false it is kept as a draft instead. */
-  async compose(
-    groupId: string,
-    input: { to: string[]; cc?: string[]; subject?: string; body: string; replyTo?: string | null; replyAll?: boolean; forward?: string | null; send: boolean },
-  ): Promise<MailSummary> {
-    this.mustBeSignedIn(groupId);
-    const request = this.request(groupId);
-    const fields = checkedDraft({ to: input.to, cc: input.cc, subject: input.subject, body: input.body }, false);
-    let draft: MailSummary;
-    if (input.replyTo) {
-      draft = await mailCreateReply(request, input.replyTo, fields.body ?? "", input.replyAll === true);
-      // The person may have changed who it goes to.
-      if (fields.to?.length || fields.cc?.length) draft = await mailChangeDraft(request, draft.id, { ...(fields.to?.length && { to: fields.to }), ...(fields.cc?.length && { cc: fields.cc }) });
-    } else if (input.forward) {
-      if (!fields.to?.length) throw new CatervasError(400, "Say whom to forward the email to.");
-      draft = await mailCreateForward(request, input.forward, fields.to, fields.body ?? "");
-      if (fields.cc?.length) draft = await mailChangeDraft(request, draft.id, { cc: fields.cc });
-    } else {
-      if (input.send && !fields.to?.length) throw new CatervasError(400, "Say whom the email is for.");
-      draft = await mailCreateDraft(request, fields);
-    }
-    if (input.send) await this.sendNow(groupId, draft.id);
-    this.changed(groupId);
-    return draft;
-  }
-
-  /** The person changes a draft, an agent's or their own. */
-  async changeDraft(groupId: string, id: string, change: DraftFields): Promise<MailSummary> {
-    this.mustBeSignedIn(groupId);
-    const request = this.request(groupId);
-    await this.mustBeDraft(request, id);
-    const draft = await mailChangeDraft(request, id, checkedDraft(change, true));
-    this.changed(groupId);
-    return draft;
-  }
-
-  /**
-   * The person sends a draft. A draft an agent asked to send is answered on its question instead, so that the
-   * agent hears how it went.
-   */
-  async sendDraft(groupId: string, id: string): Promise<void> {
-    this.mustBeSignedIn(groupId);
-    if (this.options.store.listPendingEmailSends(groupId).some((each) => each.draftId === id)) {
-      throw new CatervasError(409, "An agent asked to send this email, so it waits for your answer. Answer yes on its question to send it.");
-    }
-    await this.mustBeDraft(this.request(groupId), id);
-    await this.sendNow(groupId, id);
-    this.changed(groupId);
-  }
-
-  async deleteDraft(groupId: string, id: string): Promise<void> {
-    this.mustBeSignedIn(groupId);
-    const request = this.request(groupId);
-    await this.mustBeDraft(request, id);
-    await mailDelete(request, id);
-    this.changed(groupId);
-  }
-
-  async archive(groupId: string, id: string): Promise<void> {
-    this.mustBeSignedIn(groupId);
-    await mailMove(this.request(groupId), id, "archive");
-    this.changed(groupId);
-  }
-
-  async mark(groupId: string, id: string, change: { read?: boolean; flagged?: boolean }): Promise<void> {
-    this.mustBeSignedIn(groupId);
-    await mailMark(this.request(groupId), id, change);
-    this.changed(groupId);
   }
 
   /* ---------- What agents do ---------- */
@@ -617,7 +450,7 @@ export class WorkspaceMail extends EventEmitter<{ changed: [groupId: string] }> 
 
   private async sendNow(groupId: string, id: string): Promise<void> {
     if (!this.grants(groupId, "mail.send")) {
-      throw new CatervasError(403, "The workspace's Outlook sign-in may not send email. Open Mailbox on the Email place and sign in with Microsoft again.");
+      throw new CatervasError(403, "The workspace's Outlook sign-in may not send email. An Owner can sign in with Microsoft again in the Email section of the workspace's Settings.");
     }
     await mailSendDraft(this.request(groupId), id);
     this.folderCache.delete(groupId);
@@ -631,11 +464,11 @@ export class WorkspaceMail extends EventEmitter<{ changed: [groupId: string] }> 
   /** The settings, when the agent may use the mailbox, or a plain refusal that says why not. */
   private mayUse(agent: MailAgent): MailboxSettings {
     if (!this.signedIn(agent.groupId)) {
-      throw new CatervasError(400, "This workspace has no mailbox connected. An Owner can connect Outlook on the workspace's Email place.");
+      throw new CatervasError(400, "This workspace has no mailbox connected. An Owner can connect Outlook in the Email section of the workspace's Settings.");
     }
     const settings = this.settings(agent.groupId);
     if (settings.off.includes(agent.agentId)) {
-      throw new CatervasError(403, "An Owner has not let you use this workspace's mailbox. They can allow it under Mailbox on the Email place.");
+      throw new CatervasError(403, "An Owner has not let you use this workspace's mailbox. They can allow it in the Email section of the workspace's Settings.");
     }
     return settings;
   }
@@ -643,7 +476,7 @@ export class WorkspaceMail extends EventEmitter<{ changed: [groupId: string] }> 
   private mayWrite(agent: MailAgent): MailboxSettings {
     const settings = this.mayUse(agent);
     if (settings.level === "read") {
-      throw new CatervasError(403, "An Owner lets agents only read this workspace's mailbox, not write. They can change it under Mailbox on the Email place.");
+      throw new CatervasError(403, "An Owner lets agents only read this workspace's mailbox, not write. They can change it in the Email section of the workspace's Settings.");
     }
     return settings;
   }
@@ -689,12 +522,6 @@ export class WorkspaceMail extends EventEmitter<{ changed: [groupId: string] }> 
     }
   }
 
-  private async mustBeDraft(request: CalendarRequest, id: string): Promise<void> {
-    const found = await mailSummary(request, id);
-    if (!found) throw new CatervasError(404, "Outlook no longer has that draft.");
-    if (!found.draft) throw new CatervasError(400, "That email is not a draft.");
-  }
-
   private note(agent: MailAgent, entry: { messageId: string | null; draftId: string | null; action: EmailActivityRecord["action"] }): void {
     this.options.store.addEmailActivity({ groupId: agent.groupId, agentId: agent.agentId, agentName: agent.agentName, ...entry });
     this.changed(agent.groupId);
@@ -735,20 +562,6 @@ export class WorkspaceMail extends EventEmitter<{ changed: [groupId: string] }> 
     return new Set(activity.filter((each) => each.action === "drafted" && each.draftId && !sent.has(each.draftId) && !waiting.has(each.draftId)).map((each) => each.draftId!));
   }
 
-  private draftView(groupId: string, drafted: EmailActivityRecord, draft: MailMessage): AgentDraftView {
-    const waiting = this.options.store.listPendingEmailSends(groupId).find((each) => each.draftId === draft.id);
-    return {
-      id: draft.id,
-      agentName: drafted.agentName,
-      at: drafted.createdAt,
-      to: draft.to,
-      cc: draft.cc,
-      subject: draft.subject,
-      text: draft.text,
-      waiting: waiting ? { cardId: waiting.cardId, question: waiting.question } : null,
-    };
-  }
-
   private folders(groupId: string): Promise<MailFolder[]> {
     return this.kept(this.folderCache, groupId, () => mailFolders(this.request(groupId)));
   }
@@ -765,10 +578,6 @@ export class WorkspaceMail extends EventEmitter<{ changed: [groupId: string] }> 
     entry.read.catch(() => cache.delete(key));
     cache.set(key, entry);
     return entry.read;
-  }
-
-  private mustBeSignedIn(groupId: string): void {
-    if (!this.signedIn(groupId)) throw new CatervasError(400, "This workspace has no mailbox connected. An Owner can connect Outlook on the Email place.");
   }
 
   private signedIn(groupId: string): boolean {
@@ -821,7 +630,7 @@ export class WorkspaceMail extends EventEmitter<{ changed: [groupId: string] }> 
   }
 }
 
-const ENDED = "Microsoft no longer accepts this workspace's Outlook sign-in, so its email cannot be read. An Owner can sign in with Microsoft again on the Email place.";
+const ENDED = "Microsoft no longer accepts this workspace's Outlook sign-in, so its email cannot be read. An Owner can sign in with Microsoft again in the Email section of the workspace's Settings.";
 
 /** A draft's fields, checked. With `partial`, only what is given is checked; otherwise empty lists are left out. */
 export function checkedDraft(input: DraftFields, partial: boolean): DraftFields {

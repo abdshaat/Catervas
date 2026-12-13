@@ -14,9 +14,9 @@ import {
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { ComingSoonTag, NewTag } from "./comingSoon";
+import { NewTag } from "./comingSoon";
 import { FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, anchorBelow, useContextMenu } from "./Menu";
-import { AppsSymbol, BoardSymbol, CalendarSymbol, EmailSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SheetsAndSlidesSymbol, WaitingSymbol, WhiteboardsSymbol, VisibilitySymbol, DesignSystemSymbol } from "./placeSymbols";
+import { AppsSymbol, BoardSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SheetsSymbol, WaitingSymbol, WhiteboardsSymbol, DesignSystemSymbol } from "./placeSymbols";
 import { RAIL_APPS, movePlace, useNewPlaces, useRailLayout, type RailApp, type RailLayout } from "./railApps";
 import { COMMAND_KEY, WorkspaceMark } from "./Rail";
 import { LOOSE_SPACE, store, useCatervas } from "./store";
@@ -55,15 +55,11 @@ export function openPlace(place: Place, space: string | null): void {
       if (group) store.showGroup(group.id, "pages");
       return;
     case "files":
-      // Every spreadsheet, slides and creative of the workspace, with the folders that hold them.
+      // Every spreadsheet of the workspace, with the folders that hold them.
       if (group) store.showGroup(group.id, "files");
       return;
     case "board":
       if (group) store.showGroup(group.id, "board");
-      return;
-    case "email":
-      // The workspace's Outlook mailbox, which an Owner connects and the workspace's agents use as an Owner allows.
-      if (group) store.showGroup(group.id, "email");
       return;
     case "jobs":
       if (group) store.showGroup(group.id, "jobs");
@@ -71,10 +67,6 @@ export function openPlace(place: Place, space: string | null): void {
     case "whiteboards":
       // The Whiteboards dashboard of the workspace: every whiteboard as a card with a picture of what is on it.
       if (group) store.showGroup(group.id, "whiteboards");
-      return;
-    case "visibility":
-      // Visibility: how Google finds the workspace's site.
-      if (group) store.showGroup(group.id, "visibility");
       return;
     case "design-system":
       // The Design System: the look and the voice of the workspace's project.
@@ -94,21 +86,13 @@ const PLACES: RailEntry[] = [
   { place: "home", label: "Home", icon: <HomeSymbol size={20} /> },
   { place: "waiting", label: "Waiting on you", icon: <WaitingSymbol size={20} /> },
   { place: "pages", label: "Pages", icon: <PagesSymbol size={20} />, workspaceOnly: true },
-  { place: "files", label: "Sheets and slides", icon: <SheetsAndSlidesSymbol size={20} />, workspaceOnly: true },
+  { place: "files", label: "Sheets", icon: <SheetsSymbol size={20} />, workspaceOnly: true },
   { place: "board", label: "Board", icon: <BoardSymbol size={20} />, workspaceOnly: true },
-  { place: "email", label: "Email", icon: <EmailSymbol size={20} />, workspaceOnly: true },
   { place: "jobs", label: "Schedule", icon: <ScheduleSymbol size={20} />, workspaceOnly: true },
   { place: "whiteboards", label: "Whiteboards", icon: <WhiteboardsSymbol size={20} />, workspaceOnly: true },
-  { place: "visibility", label: "Visibility", icon: <VisibilitySymbol size={20} />, workspaceOnly: true },
   { place: "design-system", label: "Design System", icon: <DesignSystemSymbol size={20} />, workspaceOnly: true },
   { place: "library", label: "Library", icon: <LibrarySymbol size={20} /> },
 ];
-
-/**
- * Places that are coming later. The owner's decision of 29 November 2026: Catervas launches without its Calendar,
- * which is shown behind Apps, greyed out with "Coming soon", and cannot be opened. Email came back on 5 December 2026.
- */
-const COMING_SOON: { label: string; icon: ReactNode }[] = [{ label: "Calendar", icon: <CalendarSymbol size={20} /> }];
 
 /** What a place of the rail carries while it is dragged, so that only rail places can land on the rail or Apps. */
 const RAIL_DRAG_TYPE = "application/x-catervas-rail-place";
@@ -142,8 +126,6 @@ export function placeOffered(each: RailEntry, offers: HostOffers, inWorkspace: b
     (!each.workspaceOnly || inWorkspace) &&
     (each.place !== "waiting" || offers.agents) &&
     (each.place !== "jobs" || offers.jobs) &&
-    (each.place !== "email" || offers.email) &&
-    (each.place !== "visibility" || offers.visibility) &&
     (each.place !== "design-system" || offers.designSystem) &&
     (each.place !== "library" || offers.shelf || offers.agents)
   );
@@ -485,24 +467,6 @@ function AppsPlaces({
                   </div>
                 );
               })}
-              {inWorkspace && (
-                <>
-                  {places.length > 0 && <MenuSeparator />}
-                  {COMING_SOON.map((each) => (
-                    <MenuItem
-                      key={each.label}
-                      icon={<span className="flex opacity-50 grayscale [&_svg]:size-4">{each.icon}</span>}
-                      disabled
-                      title="Coming soon"
-                      onSelect={() => undefined}
-                    >
-                      {each.label}
-                      <ComingSoonTag />
-                    </MenuItem>
-                  ))}
-                  <MenuSeparator />
-                </>
-              )}
               {places.length === 0 && <p className="px-2.5 py-1.5 text-[12px] text-ink-3">Nothing here. Drag a place from the dark bar onto Apps.</p>}
               {places.length > 0 && (
                 <p className="px-2.5 pt-1.5 pb-1 text-[11px] leading-snug text-ink-3">Drag a place onto the dark bar to keep it there.</p>
@@ -755,20 +719,6 @@ export function PhonePlaces({ space, waiting, onShown }: { space: string | null;
           </button>
         </li>
       ))}
-      {inWorkspace &&
-        COMING_SOON.map((each) => (
-          <li key={each.label}>
-            <span
-              aria-disabled="true"
-              title="Coming soon"
-              className="flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-center text-[11px] text-ink-3"
-            >
-              <span className="flex opacity-50 grayscale">{each.icon}</span>
-              {each.label}
-              <span className="text-[9px] leading-none">Coming soon</span>
-            </span>
-          </li>
-        ))}
     </ul>
   );
 }

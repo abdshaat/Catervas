@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
 /**
- * What a person pinned to a workspace's Home (the owner's design of 2026-11-22): a page, spreadsheet, slides or
- * creative of the workspace, or a link to anywhere. Pins are kept in this browser, one list per workspace.
+ * What a person pinned to a workspace's Home (the owner's design of 2026-11-22): a page or spreadsheet of the
+ * workspace, or a link to anywhere. Pins are kept in this browser, one list per workspace.
  */
 export type Pin = { kind: "item"; id: string } | { kind: "link"; url: string; label: string };
 

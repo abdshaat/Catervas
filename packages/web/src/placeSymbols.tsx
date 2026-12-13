@@ -122,24 +122,14 @@ export function PagesSymbol(props: SymbolProps) {
   );
 }
 
-/** Sheets and slides: a green sheet with its grid cut out, in front of a pale green slide. */
-export function SheetsAndSlidesSymbol(props: SymbolProps) {
+/** Sheets: a green sheet with its grid cut out. */
+export function SheetsSymbol(props: SymbolProps) {
   return (
     <CutSymbol
       {...props}
-      keep={
-        <>
-          <rect x="7.5" y="2.5" width="14" height="11" rx="2" />
-          <rect x="2.5" y="9" width="14" height="12.5" rx="2" stroke="#000" strokeWidth="1.6" />
-        </>
-      }
-      cut={<path d="M2.5 14.2h14M8.2 14.2v7.3" strokeWidth="1.6" />}
-      body={
-        <>
-          <rect x="7.5" y="2.5" width="14" height="11" rx="2" fill={COLOURS.greenLight} />
-          <rect x="2" y="8.5" width="15" height="13.5" rx="2.4" fill={COLOURS.green} />
-        </>
-      }
+      keep={<rect x="3" y="3" width="18" height="18" rx="2.4" />}
+      cut={<path d="M3 9h18M3 15h18M9.5 9v12" strokeWidth="1.6" />}
+      body={<rect x="3" y="3" width="18" height="18" rx="2.4" fill={COLOURS.green} />}
     />
   );
 }
@@ -202,33 +192,6 @@ export function BoardSymbol(props: SymbolProps) {
   );
 }
 
-/** Calendar: a calendar page with a red top and its two rings, and the days cut out of its pale body. */
-export function CalendarSymbol(props: SymbolProps) {
-  return (
-    <CutSymbol
-      {...props}
-      keep={
-        <>
-          <rect x="3" y="4.5" width="18" height="17" rx="2.6" />
-          <path d="M8 2.2v4M16 2.2v4" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
-        </>
-      }
-      cut={
-        <>
-          <path d="M3 10h18" strokeWidth="1.2" />
-          <path d="M7.5 13.5h.01M12 13.5h.01M16.5 13.5h.01M7.5 17.5h.01M12 17.5h.01" strokeWidth="2.4" />
-        </>
-      }
-      body={
-        <>
-          <rect x="2" y="1" width="20" height="9.5" fill={COLOURS.red} />
-          <rect x="2" y="10" width="20" height="13" fill={COLOURS.redLight} />
-        </>
-      }
-    />
-  );
-}
-
 /** Email: an indigo envelope with a pale flap, the fold of the flap cut out. */
 export function EmailSymbol(props: SymbolProps) {
   return (
@@ -267,41 +230,6 @@ export function ScheduleSymbol(props: SymbolProps) {
     />
   );
 }
-
-/**
- * Visibility: a magnifying glass in Google's four colours, for how Google search finds the site (owner, 7 December
- * 2026: "a Google search symbol drawn in our style"). The lens is cut out of the solid ring, as the places' details are.
- * Until then it was a cyan tile with rising bars, the colour of Board as well.
- */
-export function VisibilitySymbol(props: SymbolProps) {
-  const c = 9.6;
-  const r = 8.4;
-  const wedge = (from: [number, number], to: [number, number]) => `M${c} ${c}L${from[0]} ${from[1]}A${r} ${r} 0 0 1 ${to[0]} ${to[1]}Z`;
-  return (
-    <CutSymbol
-      {...props}
-      keep={
-        <>
-          <circle cx={c} cy={c} r={r} />
-          <path d="M14.8 17.6l2.8-2.8 5.2 5.2a2 2 0 0 1-2.8 2.8z" />
-        </>
-      }
-      cut={<circle cx={c} cy={c} r="4.6" fill="#000" stroke="none" />}
-      body={
-        <>
-          <path d={wedge([c - r, c], [c, c - r])} fill={GOOGLE.red} />
-          <path d={wedge([c, c - r], [c + r, c])} fill={GOOGLE.yellow} />
-          <path d={wedge([c + r, c], [c, c + r])} fill={GOOGLE.green} />
-          <path d={wedge([c, c + r], [c - r, c])} fill={GOOGLE.blue} />
-          <path d="M14.8 17.6l2.8-2.8 5.2 5.2a2 2 0 0 1-2.8 2.8z" fill={GOOGLE.blue} />
-        </>
-      }
-    />
-  );
-}
-
-/** Google's four colours, used only by the Visibility symbol, which stands for Google search. */
-const GOOGLE = { blue: "#4285f4", red: "#ea4335", yellow: "#fbbc05", green: "#34a853" } as const;
 
 /** Design System: a violet tile with three swatches fanned like a colour card, for a project's look and voice. */
 export function DesignSystemSymbol({ size = 20, className }: SymbolProps) {

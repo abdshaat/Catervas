@@ -49,20 +49,17 @@ In the sidebar, a workspace keeps each kind of thing in a list of its own:
 - its agents
 - **Pages**, with the **Deleted** list under them
 - **Whiteboards**
-- **Sheets and slides**, with the folders that hold them.
+- **Sheets**, with the folders that hold them.
 
-When you open a page, a spreadsheet or slides from this sidebar, the sidebar stays as it is. Your agents stay in the list beside the page. To go back to an agent, press its name. A page that you open from a chat, a card or Waiting on you also keeps the sidebar that you had. The **Deleted** list does the same. A page that you open from a bookmark or in a new tab shows the workspace's sidebar, with your agents. Only **Pages** and **Sheets and slides** on the dark bar open their own screens and lists.
+When you open a page or a spreadsheet from this sidebar, the sidebar stays as it is. Your agents stay in the list beside the page. To go back to an agent, press its name. A page that you open from a chat, a card or Waiting on you also keeps the sidebar that you had. The **Deleted** list does the same. A page that you open from a bookmark or in a new tab shows the workspace's sidebar, with your agents. Only **Pages** and **Sheets** on the dark bar open their own screens and lists.
 
-**Sheets and slides** is on the dark bar on the left, just under **Pages**. It keeps the workspace's spreadsheets, slides and creatives apart from its pages, on a screen laid out like the Pages screen. At the top are the ones that you pinned, then the six changed most recently. Then all of them follow, newest change first. Each one shows its folder, who changed it last and when.
+**Sheets** is on the dark bar on the left, just under **Pages**. It keeps the workspace's spreadsheets apart from its pages, on a screen laid out like the Pages screen. At the top are the ones that you pinned, then the six changed most recently. Then all of them follow, newest change first. Each one shows its folder, who changed it last and when.
 
-Each card shows what the file looks like from outside:
+Each card shows the top left corner of the spreadsheet's first table. That corner holds up to five columns with their names, and the first four rows.
 
-- For a spreadsheet, the card shows the top left corner of its first table. That corner holds up to five columns with their names, and the first four rows.
-- For slides or a creative, the card shows a small picture of the first page.
+Type in the search box to find one by its name, its folder or who changed it last. **New** makes a spreadsheet or a folder. In the list beside the dark bar, **All sheets**, **Mine**, **Pinned** and **Recent** choose what the screen shows. Below them are the folders and everything in them.
 
-Type in the search box to find one by its name, its folder or who changed it last. Choose **Sheets**, **Slides** or **Creatives** to see only that kind. **New** makes a spreadsheet, slides, a creative or a folder. In the list beside the dark bar, **All sheets and slides**, **Mine**, **Pinned** and **Recent** choose what the screen shows. Below them are the folders and everything in them.
-
-When you open a spreadsheet, slides or a creative from anywhere, Catervas highlights **Sheets and slides**. As a result, the item that you opened is always in the list beside it. The workspace's page has the same screen as its **Sheets and slides** tab.
+When you open a spreadsheet from anywhere, Catervas highlights **Sheets**. As a result, the item that you opened is always in the list beside it. The workspace's page has the same screen as its **Sheets** tab.
 
 ### Pages inside pages
 
@@ -153,13 +150,13 @@ The pages stay useful when they stay short. The loop template **Tidy the knowled
 
 ## Folders
 
-Folders keep a workspace's spreadsheets, slides and creatives in order. Pages do not go in folders. Instead, pages sit inside each other. You and the workspace's agents can both make folders, and a folder can sit inside another.
+Folders keep a workspace's spreadsheets in order. Pages do not go in folders. Instead, pages sit inside each other. You and the workspace's agents can both make folders, and a folder can sit inside another.
 
 - **To make a folder**, use the **+** beside the workspace in the sidebar and choose **New folder**. Or press **New folder** on the workspace's **All files** tab.
-- **To make something inside a folder**, open the folder's **⋯** menu. Then choose **New spreadsheet here**, **New slides here**, **New creative here** or **New folder inside**. On the **All files** tab, open the folder first. Then the **New** buttons make things inside it.
-- **To move a spreadsheet, slides or a creative**, open its **⋯** menu and choose **Move to…**. Then pick a folder or **Top of the workspace**. A folder's own **⋯** menu moves the folder, with everything in it.
+- **To make something inside a folder**, open the folder's **⋯** menu. Then choose **New spreadsheet here** or **New folder inside**. On the **All files** tab, open the folder first. Then the **New** buttons make things inside it.
+- **To move a spreadsheet**, open its **⋯** menu and choose **Move to…**. Then pick a folder or **Top of the workspace**. A folder's own **⋯** menu moves the folder, with everything in it.
 - **To rename a folder**, choose **Rename** in its **⋯** menu.
-- **Deleting a folder keeps what was in it.** Its spreadsheets, slides, creatives and folders move up into the folder that it was in. A folder that moves up can have the same name as one already there. Then Catervas adds a number to its name, such as "Notes (2)".
+- **Deleting a folder keeps what was in it.** Its spreadsheets and folders move up into the folder that it was in. A folder that moves up can have the same name as one already there. Then Catervas adds a number to its name, such as "Notes (2)".
 
 In the sidebar, a folder opens and closes when you click it. Catervas remembers which folders you left open.
 
@@ -249,7 +246,7 @@ In **Deleted pages**, each row says where the page was, who deleted it and when.
 
 **Bring back** returns a page to where it was, with the pages inside it. If the page that it sat inside is gone, the page returns at the top level. **Remove for good** asks first, and only you can do it. Until then, a link to a deleted page is grey and dashed, and opens the page read only.
 
-**A spreadsheet, slides or a creative** keeps no versions, so Catervas asks before it deletes one. An agent can delete one too. But Catervas asks you first, in the chat and under Waiting on you, unless you set that agent's approvals to allow everything.
+**A spreadsheet** keeps no versions, so Catervas asks before it deletes one. An agent can delete one too. But Catervas asks you first, in the chat and under Waiting on you, unless you set that agent's approvals to allow everything.
 
 When you delete a workspace, Catervas deletes its pages and spreadsheets with it.
 

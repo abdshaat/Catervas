@@ -80,7 +80,7 @@ export type { PageChange, VersionInfo } from "./page-store.js";
 export type { KanbanAssignee, KanbanBoard, KanbanCardDetail, KanbanCardView, KanbanColumnView, KanbanComment, KanbanPlace } from "./kanban.js";
 export type { PageTextHit } from "./page-search.js";
 export { KANBAN_PAGE_SIZE } from "./kanban.js";
-export type { AgentDraftView, MailboxSettings, MailboxView, MailLevel, MailListItem, MailListView, MailMessageView, MailTag } from "./email-sources.js";
+export type { MailboxSettings, MailboxView, MailLevel, MailListItem, MailTag } from "./email-sources.js";
 export type { DomainAliasView, DomainEmailList, DomainEmailSummary, DomainEmailView, DomainMailView, MailDomainView } from "./domain-mail.js";
 export type { CloudflareZone } from "./cloudflare-api.js";
 export type { MailAddress, MailAttachment, MailFolder, MailMessage, MailSummary } from "./outlook-mail.js";
@@ -170,8 +170,6 @@ export interface DaemonOptions {
   github?: { clientId?: string; webUrl?: string; apiUrl?: string; cloneUrl?: string };
   /** A stand-in for Google's sign-in and the app that signs in there, for tests. */
   google?: Partial<GoogleEndpoints> & { app?: GoogleClient | null };
-  /** A stand-in for OpenRouter, which Visibility asks AI questions through, for tests. */
-  openRouterUrl?: string;
   /** A stand-in for Microsoft's sign-in and the app that signs in there, for tests. */
   microsoft?: Partial<MicrosoftEndpoints> & { app?: MicrosoftClient | null };
   /**
@@ -377,7 +375,6 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     jobs: options.jobs,
     notices: options.notices,
     ...(googleEndpoints.serviceOrigin && { searchConsoleUrl: `${googleEndpoints.serviceOrigin}/webmasters/v3` }),
-    ...(options.openRouterUrl && { openRouterUrl: options.openRouterUrl }),
     limits: options.sockets?.limits,
     usage: options.sockets?.usage,
   });
@@ -458,8 +455,6 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   manager.jobs.boot();
   // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.
   manager.exports.start(options.exportCheckMs);
-  // Visibility reads each workspace's Search Console numbers again once a day, at the workspace's refresh time.
-  manager.visibility.start(options.exportCheckMs);
   // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments (card kcard_716c18fa97).
   manager.workspaces.pullRequestComments.start(options.pullRequestCheckMs);
   // Jobs that wake for each email: at once for the workspace's own domains, and once a minute for Outlook.

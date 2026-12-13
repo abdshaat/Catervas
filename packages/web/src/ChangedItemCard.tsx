@@ -1,4 +1,4 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, FileX, type LucideIcon } from "lucide-react";
 import type { OutsideLink } from "@catervas/core";
 import { ServiceLogo } from "./Catalog";
 import { MAKE_ICON, MAKE_TONE } from "./itemIcon";
@@ -6,7 +6,28 @@ import { store, useCatervas } from "./store";
 import { Button, buttonClass } from "./ui";
 import { itemsOf, type Makeable } from "./workspaceItems";
 
-const KIND_WORD: Record<Makeable, string> = { page: "Page", spreadsheet: "Spreadsheet", slides: "Slides", creative: "Creative" };
+/**
+ * What a card in a conversation can be. Slides and creatives left Catervas on 13 December 2026, but an older
+ * conversation still names them.
+ */
+export type ItemCardKind = Makeable | "slides" | "creative";
+
+export const KIND_WORD: Record<ItemCardKind, string> = { page: "Page", spreadsheet: "Spreadsheet", slides: "Slides", creative: "Creative" };
+
+/** True for slides or a creative, which left Catervas. */
+export function leftCatervas(kind: ItemCardKind): kind is "slides" | "creative" {
+  return kind === "slides" || kind === "creative";
+}
+
+/** A card's symbol and its colour. Slides and creatives that left show a grey symbol of a file that is gone. */
+export function itemCardLook(kind: ItemCardKind): { Icon: LucideIcon; tone: string } {
+  return leftCatervas(kind) ? { Icon: FileX, tone: "text-ink-3" } : { Icon: MAKE_ICON[kind], tone: MAKE_TONE[kind] };
+}
+
+/** What a card says of an item that is no longer there. */
+export function goneWords(kind: ItemCardKind, what: string, since: boolean): string {
+  return leftCatervas(kind) ? `${what}, left Catervas` : since ? `${what}, deleted since` : `${what}, deleted`;
+}
 
 /** What a changed item is now: its current name and emoji, or that it has been deleted since. */
 export function useItemNow(groupId: string, itemId: string, name: string): { name: string; emoji: string | null; gone: boolean } {
@@ -19,7 +40,7 @@ export function useItemNow(groupId: string, itemId: string, name: string): { nam
 }
 
 /**
- * A page, spreadsheet, slides or creative the agent made or changed during its reply, as a card under the reply
+ * A page or spreadsheet the agent made or changed during its reply, as a card under the reply
  * with a button that opens it (owner, 26 November 2026).
  */
 export function ChangedItemCard({
@@ -33,17 +54,18 @@ export function ChangedItemCard({
   groupId: string;
   itemId: string;
   name: string;
-  kind: Makeable;
+  kind: ItemCardKind;
   made: boolean;
   /** True for an item the agent only showed with show_in_chat, which it did not make or change. */
   shown?: boolean;
 }) {
   const now = useItemNow(groupId, itemId, name);
-  const Icon = MAKE_ICON[kind];
+  const { Icon, tone } = itemCardLook(kind);
   const what = KIND_WORD[kind];
+  const gone = now.gone || leftCatervas(kind);
   return (
     <div className="panel flex max-w-full items-center gap-2.5 px-2.5 py-1.5 sm:max-w-[24rem]" role="group" aria-label={`${what} from the agent: ${now.name}`}>
-      <span className={`flex size-6 shrink-0 items-center justify-center rounded-md bg-sunken ${MAKE_TONE[kind]}`} aria-hidden>
+      <span className={`flex size-6 shrink-0 items-center justify-center rounded-md bg-sunken ${tone}`} aria-hidden>
         {now.emoji ? <span className="text-[13px] leading-none">{now.emoji}</span> : <Icon size={14} />}
       </span>
       <div className="min-w-0 flex-1">
@@ -51,10 +73,10 @@ export function ChangedItemCard({
           {now.name}
         </p>
         <p className="text-[11.5px] leading-tight text-ink-3">
-          {now.gone ? `${what}, deleted since` : shown ? `${what} in Catervas` : `${what} ${made ? "made" : "changed"} in Catervas`}
+          {gone ? goneWords(kind, what, true) : shown ? `${what} in Catervas` : `${what} ${made ? "made" : "changed"} in Catervas`}
         </p>
       </div>
-      {!now.gone && (
+      {!gone && (
         <Button dense className="shrink-0" icon={<ArrowUpRight size={13} aria-hidden />} onClick={() => store.showItem(groupId, itemId)}>
           Open
         </Button>

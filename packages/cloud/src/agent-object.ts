@@ -18,7 +18,7 @@ import type { SessionRecord } from "../../daemon/src/store.js";
 import { Store } from "../../daemon/src/store.js";
 import { turnNews } from "../../daemon/src/notices.js";
 import { isFinishStep, JOBS_CONNECTOR } from "../../daemon/src/job-runs.js";
-import { DESIGN_SYSTEM_TOOL_NAMES, VISIBILITY_TOOL_NAMES, WORKSPACE_CONNECTOR } from "../../daemon/src/workspace-mcp.js";
+import { DESIGN_SYSTEM_TOOL_NAMES, WORKSPACE_CONNECTOR } from "../../daemon/src/workspace-mcp.js";
 import { WHITEBOARD_CONNECTOR } from "../../daemon/src/whiteboard-mcp.js";
 import { BOX_KEY_ENV, CloudflareBox, nextSize, SIZES, START_SIZE, type AgentBox, type BoxSize } from "./agent-box.js";
 import { AgentSaves, type SaveKind } from "./agent-files.js";
@@ -35,7 +35,7 @@ import { isModelOption, MODELS_LIST, modelIdsFrom, onlyUsableModels, PROVIDER_VE
 import { CATO_MODEL_LISTS, cloudModelPicks } from "./model-picks.js";
 import { readModelPick, type ModelPicks } from "@catervas/core";
 import { ObjectVault, vaultKeyBytes, type VaultEntry } from "./vault.js";
-import { AgentConnections, type CloudConnector, type ConnectorView, type GitHubSignInConfig } from "./agent-connections.js";
+import { AgentConnections, type CloudConnector, type ConnectorView, type GitHubSignInConfig, type WorkspaceConnectors } from "./agent-connections.js";
 import type { CloudEnv } from "./workspace-object.js";
 import { answeredFrom, withFirstReaders, type AnsweredApproval } from "./inbox.js";
 import { newTurnId, trace, TURN_HEADER, turnIdFrom } from "./trace.js";
@@ -773,13 +773,12 @@ export function standInEnv(): Record<string, string> {
 
 /**
  * Whether a tool's own name, as the harness gives it, is read_goal or report_goal of the workspace connection, as
- * `isGoalToolName` on the daemon says: Claude Code writes "mcp__catervas-workspace__report_goal". Visibility's tools
- * count too, as `isSaveDraftToolName` on the daemon (owner, 7 December 2026), and so do the Design System's, as
- * `isDesignSystemToolName` on the daemon: they only read and change the design the person sees in the app.
+ * `isGoalToolName` on the daemon says: Claude Code writes "mcp__catervas-workspace__report_goal". The Design System's
+ * tools count too, as `isDesignSystemToolName` on the daemon: they only read and change the design the person sees.
  */
 function isGoalTool(name: string | undefined): boolean {
   const match = typeof name === "string" ? /^(?:mcp__)?([a-z0-9-]+)(?:__|[.:/])([a-z_]+)$/.exec(name) : null;
-  return match !== null && match[1] === WORKSPACE_CONNECTOR && (match[2] === "read_goal" || match[2] === "report_goal" || VISIBILITY_TOOL_NAMES.has(match[2]!) || DESIGN_SYSTEM_TOOL_NAMES.has(match[2]!));
+  return match !== null && match[1] === WORKSPACE_CONNECTOR && (match[2] === "read_goal" || match[2] === "report_goal" || DESIGN_SYSTEM_TOOL_NAMES.has(match[2]!));
 }
 
 /** A fingerprint of a tool's name and exactly what it was given. */
@@ -852,7 +851,29 @@ export class AgentObject extends DurableObject<CloudEnv> {
     this.vault = new ObjectVault(ctx.storage.kv, () => env.VAULT_KEY);
     const send = this.made.send ?? ((input, init) => fetch(input, init));
     this.sendOut = send;
-    this.connections = new AgentConnections(ctx.storage.kv, this.vault, () => vaultKeyBytes(env.VAULT_KEY), () => this.agentId(), send);
+    // A connector answered with the workspace's own sign-in, Google Search Console, is passed to the workspace's object.
+    const workspaceConnectors: WorkspaceConnectors = {
+      signedIn: async (name) => (await this.workspace()?.workspaceConnectorSignedIn(name)) ?? false,
+      beginSignIn: async (name, origin) => {
+        const stub = this.workspace();
+        if (!stub) throw new CatervasError(409, `${name} signs in for a whole workspace, and this agent is in none.`);
+        const answer = await stub.beginWorkspaceConnectorSignIn(name, origin);
+        if ("refused" in answer) throw new CatervasError(answer.refused.status, answer.refused.message);
+        return answer.value.url;
+      },
+      signOut: async (name) => {
+        const stub = this.workspace();
+        if (!stub) throw new CatervasError(409, `${name} signs in for a whole workspace, and this agent is in none.`);
+        const answer = await stub.signOutWorkspaceConnector(name);
+        if ("refused" in answer) throw new CatervasError(answer.refused.status, answer.refused.message);
+      },
+      call: async (name, method, headers, body) => {
+        const stub = this.workspace();
+        if (!stub) return Response.json({ error: `${name} signs in for a whole workspace, and this agent is in none.` }, { status: 409 });
+        return stub.workspaceConnectorCall(this.agentId(), name, method, headers, body);
+      },
+    };
+    this.connections = new AgentConnections(ctx.storage.kv, this.vault, () => vaultKeyBytes(env.VAULT_KEY), () => this.agentId(), send, workspaceConnectors);
     // An object started again while its container runs, as after a release, connects to the runner again and
     // asks it for every event after the last one kept. It hands the container's calls to the proxy again, so that
     // they reach this release's proxy.
@@ -1239,7 +1260,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
   // ---- Files into and out of the agent's container ----------------------
   //
   // The agent's project folder is inside its container, which code outside it cannot reach. These carry a file's
-  // bytes in and out through the box program, for attachments, give_file and add_picture.
+  // bytes in and out through the box program, for attachments and give_file.
 
   /** Check a file a person attached and keep it, in the storage bucket, for the message that will name it. */
   private async takeUpload(name: string, bytes: Uint8Array): Promise<UploadView> {
@@ -1300,7 +1321,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /**
-   * A file the agent named in its project folder, for give_file and add_picture, which the agent calls while it
+   * A file the agent named in its project folder, for give_file, which the agent calls while it
    * is awake. Refused in the daemon's words when the file cannot be given; a sleeping agent's files cannot be read.
    * With a container for each conversation, the file is read in the container of the conversation the call came
    * from, which the runner names; a call that names none cannot be read.
@@ -1391,7 +1412,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /**
-   * Show in a conversation a card for a page, spreadsheet, slides or creative the agent made or changed there with
+   * Show in a conversation a card for a page or spreadsheet the agent made or changed there with
    * the workspace's tools, called by the workspace's object, which checked the conversation, as on a person's computer.
    */
   async itemChanged(sessionId: string | null, change: ItemChange): Promise<Answer<{ ok: true }>> {
@@ -1405,7 +1426,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
     });
   }
 
-  /** Show in a conversation a page, spreadsheet, slides or creative the agent showed the person with show_in_chat. */
+  /** Show in a conversation a page or spreadsheet the agent showed the person with show_in_chat. */
   async itemShown(sessionId: string, item: ShownItem): Promise<Answer<{ ok: true }>> {
     return guarded(async () => {
       if (!this.store.getSession(this.agentId(), sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
@@ -1560,6 +1581,10 @@ export class AgentObject extends DurableObject<CloudEnv> {
     const done = await guarded(() => this.connections.remove(name));
     if (!("refused" in done)) this.tellIfAtAskChanged();
     return done;
+  }
+
+  async signOutConnector(name: string): Promise<Answer<ConnectorView[]>> {
+    return guarded(() => this.connections.signOut(name));
   }
 
   async beginConnectorSignIn(name: string, origin: string): Promise<Answer<{ url: string }>> {

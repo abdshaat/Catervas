@@ -331,7 +331,7 @@ describe("the email wake-up", () => {
       steps: [{ key: "a", kind: "task", instructions: "Do it." }],
     });
     expect(refused.status).toBe(400);
-    expect(refused.message).toContain("Connect the workspace's Outlook mailbox on the Email place first");
+    expect(refused.message).toContain("Connect the workspace's Outlook mailbox in the Email section of the workspace's Settings first");
   });
 
   it("is refused with a schedule as well", async () => {

@@ -2,12 +2,12 @@ import { pageTrail } from "./pageTree";
 import type { FolderSummary, WorkspaceItemSummary } from "./workspaceItems";
 
 /*
- * What the search box (the command bar) offers of a workspace's pages, spreadsheets, slides and creatives. A page
- * is found by its name, and also by the names of the pages it sits inside; a spreadsheet, slides or a creative by
+ * What the search box (the command bar) offers of a workspace's pages and spreadsheets. A page
+ * is found by its name, and also by the names of the pages it sits inside; a spreadsheet by
  * its name and its folder's path.
  */
 
-export type ItemSection = "Pages" | "Spreadsheets, slides and creatives";
+export type ItemSection = "Pages" | "Spreadsheets";
 
 export interface ItemHit {
   itemId: string;
@@ -38,7 +38,7 @@ export function itemHits(workspace: string, items: WorkspaceItemSummary[], folde
       label: item.name,
       also: path ? `${workspace} ${path}` : workspace,
       where: path ? `${workspace} › ${path.split("/").join(" › ")}` : workspace,
-      section: "Spreadsheets, slides and creatives",
+      section: "Spreadsheets",
     };
   });
 }

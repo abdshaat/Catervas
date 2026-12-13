@@ -126,7 +126,7 @@ describe("Slack in the library", () => {
     });
     expect(catalogOffered(true, true, false).some((entry) => entry.name === "slack")).toBe(false);
     expect(catalogOffered(true, true, true).some((entry) => entry.name === "slack")).toBe(true);
-    // Google's and Microsoft's calendars are connected on a workspace's Calendar, not offered to agents.
+    // Google's and Microsoft's calendars are not offered to agents any more.
     expect(offered.some((entry) => entry.name === "google-calendar")).toBe(false);
     expect(offered.some((entry) => entry.name === "outlook-calendar")).toBe(false);
   });

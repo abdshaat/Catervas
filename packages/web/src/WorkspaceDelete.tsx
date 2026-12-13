@@ -6,8 +6,8 @@ import { Button, FIELD } from "./ui";
 
 /**
  * The question asked before a workspace with no agents is deleted. It says
- * what will be lost, and, when the workspace holds pages, spreadsheets,
- * designs or whiteboards, asks for the workspace's name to be typed, because
+ * what will be lost, and, when the workspace holds pages, spreadsheets or
+ * whiteboards, asks for the workspace's name to be typed, because
  * that work cannot be got back.
  */
 export function WorkspaceDeleteQuestion({

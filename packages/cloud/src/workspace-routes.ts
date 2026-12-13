@@ -2,16 +2,12 @@ import { z } from "zod";
 import {
   BoardScope,
   CreateBoardInput,
-  DesignError,
   MAX_ATTACHMENT_BYTES,
   RenameBoardInput,
   SaveBoardInput,
   UpdateGroupInput,
-  newDesign,
-  sizeFrom,
   type CardWork,
   type CardWorkState,
-  type DesignChange,
 } from "@catervas/core";
 import { CatervasError } from "../../daemon/src/errors.js";
 import { kanbanPageQuery, type KanbanCardDetail } from "../../daemon/src/kanban.js";
@@ -105,19 +101,10 @@ const KanbanCommentBody = z.object({ body: z.string().max(20_000) });
 const KanbanFileBody = z.object({ fileId: z.string().min(1).max(100) });
 /** The person's answer to a card's question, or the note with which they mark an ordinary card done. */
 const KanbanAnswerBody = z.object({ choices: z.array(z.string().max(200)).max(20).optional(), text: z.string().max(20_000).optional() });
-const NewDesignBody = z.object({
-  name: z.string().min(1).max(200),
-  as: z.enum(["slides", "creative"]),
-  size: z.string().max(40).optional(),
-  width: z.number().optional(),
-  height: z.number().optional(),
-  folderId: z.string().max(100).nullable().optional(),
-});
 const JobSwitchBody = z.object({ on: z.boolean() });
 /** Making a job: the whole job (see JobSave), and optionally the whiteboard to draw it on. */
 const JobCreateBody = z.object({ drawOn: z.string().min(1).nullable().optional() }).passthrough();
 const JobDrawBody = z.object({ board: z.string().min(1) });
-const DesignChangeBody = z.object({ change: z.looseObject({ op: z.string() }) });
 
 type Params = { id: string; column?: string; card?: string; number?: string; fileId?: string; message?: string };
 
@@ -275,7 +262,7 @@ export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoute
       .send(stream);
   });
 
-  // Pages, spreadsheets and designs.
+  // Pages and spreadsheets.
   routes.post<{ Params: Params }>("/api/groups/:id/items", async (request, reply) => {
     const body = NewItemBody.parse(request.body);
     const groupId = mine(request.params.id);
@@ -284,22 +271,6 @@ export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoute
     }
     return reply.code(201).send(items.create(groupId, body.kind, body.name, null, "", undefined, undefined, body.folderId ?? null));
   });
-  routes.post<{ Params: Params }>("/api/groups/:id/designs", async (request, reply) => {
-    const body = NewDesignBody.parse(request.body);
-    const groupId = mine(request.params.id);
-    let design;
-    try {
-      design = newDesign(body.as, sizeFrom(body, body.as === "slides" ? "slide" : "square"));
-    } catch (error) {
-      throw error instanceof DesignError ? new CatervasError(400, error.message) : error;
-    }
-    return reply.code(201).send(items.createDesign(groupId, body.name, null, design, body.folderId ?? null));
-  });
-  routes.post<{ Params: Params }>("/api/items/:id/changes", async (request) =>
-    items.changeDesignFromDashboard(workspace.item(request.params.id), DesignChangeBody.parse(request.body).change as DesignChange),
-  );
-  routes.post<{ Params: Params }>("/api/items/:id/agent-change/undo", async (request) => items.undoAgentChange(workspace.item(request.params.id)));
-  routes.delete<{ Params: Params }>("/api/items/:id/agent-change", async (request) => items.keepAgentChange(workspace.item(request.params.id)));
   routes.get<{ Params: Params }>("/api/items/:id", async (request) => items.get(workspace.item(request.params.id)));
   // Who has the page open: the agents that read it lately. Which people have it open is not told in the cloud yet,
   // because the workspace's live connections do not say what each person is looking at.

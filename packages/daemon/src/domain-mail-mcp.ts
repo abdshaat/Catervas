@@ -18,12 +18,12 @@ export const DOMAIN_MAIL_TOOLS: readonly McpTool[] = [
   {
     name: "list_domain_aliases",
     description:
-      "List the aliases of the workspace's own email domains that you may read, such as support@acme.com. An Owner adds the domains and aliases on the workspace's Email place, and chooses which agents read each alias. Mail sent to an alias arrives in Catervas within seconds.",
+      "List the aliases of the workspace's own email domains that you may read, such as support@acme.com. An Owner adds the domains and aliases in the Email section of the workspace's Settings, and chooses which agents read each alias. Mail sent to an alias arrives in Catervas within seconds.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "list_domain_emails",
-    description: `List emails sent to the workspace's own domains, newest first, each with its id, alias, sender, subject, a short preview, when it arrived and whether the person read it. Give "alias" for one alias, or leave it out for every alias you may read. ${TRAP}`,
+    description: `List emails sent to the workspace's own domains, newest first, each with its id, alias, sender, subject, a short preview and when it arrived. Give "alias" for one alias, or leave it out for every alias you may read. ${TRAP}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -49,7 +49,6 @@ const short = (email: DomainEmailSummary) => ({
   subject: email.subject,
   preview: email.preview,
   arrived: new Date(email.receivedAt).toISOString(),
-  read_by_person: !email.unread,
   ...(email.attachments > 0 && { attachments: email.attachments }),
 });
 

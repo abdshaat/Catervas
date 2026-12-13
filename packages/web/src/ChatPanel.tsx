@@ -7,16 +7,14 @@ import type { ChatItem } from "./chat";
 import { mergedOverview, replyCheckpoints, type CheckpointStep, type Step } from "./chatSteps";
 import { Checkpoints, type Checkpoint } from "./Checkpoints";
 import { LOGOS } from "./logos";
-import { useItemNow } from "./ChangedItemCard";
+import { goneWords, itemCardLook, KIND_WORD, leftCatervas, useItemNow } from "./ChangedItemCard";
 import { ServiceLogo } from "./Catalog";
-import { MAKE_ICON, MAKE_TONE } from "./itemIcon";
 import { store } from "./store";
 import { Button } from "./ui";
 
 /** How many of the latest steps show before the earlier ones fold away. */
 const STEPS_SHOWN = 3;
 
-const KIND_WORD = { page: "Page", spreadsheet: "Spreadsheet", slides: "Slides", creative: "Creative" } as const;
 
 /**
  * Whether the panel has anything to show for a conversation: a step, something made, or something used. An empty
@@ -246,18 +244,18 @@ function Output({ output, large }: { output: ConversationOutput; large: boolean 
 
 function ItemOutput({ output, large }: { output: Extract<ConversationOutput, { kind: "item" }>; large: boolean }) {
   const now = useItemNow(output.groupId, output.itemId, output.name);
-  const Icon = MAKE_ICON[output.itemKind];
+  const { Icon, tone } = itemCardLook(output.itemKind);
   const what = KIND_WORD[output.itemKind];
   const mark = (
-    <span className={`flex shrink-0 items-center justify-center rounded-md bg-sunken ${MAKE_TONE[output.itemKind]} ${large ? "size-8" : "size-5"}`} aria-hidden>
+    <span className={`flex shrink-0 items-center justify-center rounded-md bg-sunken ${tone} ${large ? "size-8" : "size-5"}`} aria-hidden>
       {now.emoji ? <span className={large ? "text-[16px] leading-none" : "text-[11px] leading-none"}>{now.emoji}</span> : <Icon size={large ? 16 : 13} />}
     </span>
   );
-  if (now.gone) {
+  if (now.gone || leftCatervas(output.itemKind)) {
     return (
       <div className={`${rowClass(large)} opacity-60`}>
         {mark}
-        <Words name={now.name} what={`${what}, deleted`} large={large} />
+        <Words name={now.name} what={goneWords(output.itemKind, what, false)} large={large} />
       </div>
     );
   }

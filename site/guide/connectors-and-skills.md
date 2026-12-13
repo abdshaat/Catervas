@@ -85,7 +85,7 @@ The agent can only ask about a connector that it already holds. For a new servic
 
 ### Calendars
 
-The workspace's own **Calendar** is coming soon. On that Calendar, you connect Outlook and Google calendars for the whole workspace. Catervas still offers the Cal.com connector here to agents, so that an agent can book, move and cancel meetings in Cal.com. An agent that was connected to Google Calendar or Outlook Calendar here before keeps that connection.
+Catervas offers the Cal.com connector here to agents, so that an agent can book, move and cancel meetings in Cal.com. An agent that was connected to Google Calendar or Outlook Calendar here before keeps that connection. That connection only reads the calendar.
 
 ### Slack
 
@@ -101,6 +101,52 @@ It only reads. It cannot post, reply, react or delete anything.
 Slack lets this kind of app read only a few messages at a time, about one page of 15 messages a minute. So the agent searches first and then reads the threads that matter.
 
 The sign-in goes through catervas.com, or through an app of your own with Slack. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps). Catervas does not offer Slack to agents in the cloud yet. This connector is separate from a talk with an agent through Slack. That talk uses a Slack app of your own, and it has its own page in this guide, **Slack**.
+
+### Google Search Console
+
+The **Google Search Console** connector lets your agents read how your sites show in Google Search. An agent can read these items:
+
+- the sites that your Google account can see in Search Console
+- the searches, pages, countries and devices that brought people to a site, with clicks, impressions, click rate and position, for any days
+- the sitemaps of a site, and when Google last read each one
+- Google's check of one page: whether the page is in Google's index, and why not.
+
+The agent can ask for every number that Search Console has. Catervas sets no limit of its own. The connector only reads. It cannot change anything in Search Console.
+
+Add the connector to the workspace, not to one agent. Then press **Connect** on the workspace's screen and sign in with your Google account. Every agent of the workspace uses this one sign-in. The sign-in goes through catervas.com, or through an app of your own with Google. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+
+If your workspace was connected to Google Search Console for the Visibility app, which left Catervas on 13 December 2026, you do not sign in again. When Catervas starts, it gives the workspace the connector with that sign-in. The jobs that belonged to Visibility stay on the **Schedule**, switched off and given to the workspace's first agent, with a note. Check their steps before you switch one on.
+
+In the cloud, add the connector to an agent from the Library or from the agent's **Connectors** tab, and press **Connect** there. The sign-in belongs to the workspace, so it counts for every agent of the workspace that has the connector. Only an Owner of the workspace can sign in, and only an Owner can press **Sign out**, which signs out every agent of the workspace. A workspace in the cloud that was connected for Visibility keeps that sign-in too: each of its agents is given the connector, already signed in.
+
+### The workspace's email
+
+A workspace's agents can read and answer its email, and a job can start when an email arrives. You set this up in the **Email** section of the workspace's **Settings**. Only an Owner of the workspace sees the setup and can change it. The mail belongs to the workspace, not to one person. Nobody reads the mail in Catervas: open it in Outlook, or where the mail of your domain goes. The Email tab left Catervas on 13 December 2026. An old link to it opens the workspace's **Settings**.
+
+The section has two parts.
+
+**The Outlook mailbox.** Press **Sign in with Microsoft** and approve on Microsoft's page. Catervas asks Microsoft for permission to read the email, write drafts and send email from the account. Then choose these items:
+
+- **Which agents can use this mailbox.** At first, every agent of the workspace can.
+- **What they may do.** **Read only**, **Read and write drafts**, or **Read, write and send on their own**. With **Read and write drafts**, an email that an agent asks to send waits for your yes on **Waiting on you**, which shows the whole email. Then Outlook sends it.
+- **Folders agents can read.** At first, only **Inbox**, **Drafts**, **Sent** and **Archive**.
+
+**Disconnect** makes Catervas forget the sign-in. The email stays in Outlook. Catervas Cloud has no Outlook mailbox, so this part does not show there.
+
+**The workspace's own domains.** Mail to addresses such as support@acme.com reaches Catervas within seconds, and the agents that you choose read it. Your domain must use Cloudflare for its DNS, in your own Cloudflare account.
+
+1. Press **Sign in to Cloudflare**, and approve on Cloudflare's page.
+2. Press **Add** beside a domain, or type a subdomain such as agents.acme.com and press **Add**.
+3. In the box **Confirm the Catervas address in Cloudflare**, press **Open the confirmation link**, then press **I opened the link**.
+4. Under **New alias**, type a name such as support, choose which agents read it, and press **Add alias**.
+
+Warning: Use a subdomain, such as agents.acme.com, for a domain that already receives mail through Google Workspace, Microsoft 365 or another mail service. Cloudflare's email service replaces the mail records of the domain, and the old mailboxes stop receiving mail.
+
+Each alias forwards its mail to the workspace's Catervas address. Catervas's mail service at mail.catervas.com keeps each email until your Catervas collects it, for 30 days at most. Agents only read this mail, and each email reaches them marked as text from outside the workspace. To change which agents read an alias, press **Agents** beside it. **Remove domain** removes the domain's aliases and their mail.
+
+Caution: Remove the domains before you delete a workspace. Deleting the workspace does not reach Cloudflare, so its alias rules stay there.
+
+For a job that starts for each email, see [A job that wakes when an email arrives](/guide/workspaces#a-job-that-wakes-when-an-email-arrives).
 
 ## The list of well-known services
 
@@ -163,7 +209,7 @@ On the **Library** page, press **Add** and choose **A connector by its address**
 | A service on the internet | The address the service gives for its MCP server, and whether it signs in with the browser or needs a key |
 | A program on your computer | The command that starts it, and the names of any settings that carry a key |
 
-A connector of your own signs in with its service's own sign-in, never with Catervas's. Catervas's sign-in with Microsoft, Google and Slack asks only for the permissions that Catervas's own features use. An example is to read and change an Outlook calendar. So if a connector of your own asks one of those services for more, the sign-in is refused.
+A connector of your own signs in with its service's own sign-in, never with Catervas's. Catervas's sign-in with Microsoft, Google and Slack asks only for the permissions that Catervas's own features use. An example is to read an Outlook calendar. So if a connector of your own asks one of those services for more, the sign-in is refused.
 
 Catervas also refuses to sign in to a connector whose service sends the sign-in somewhere unusual:
 

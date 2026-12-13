@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { GroupView } from "@catervas/daemon";
 import { EVERYTHING_OFFERED, type HostOffers } from "@catervas/core";
+import { placeAt } from "../src/address";
+import { placeOf } from "../src/space";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Whereabouts } from "../src/place";
 
 // A reload opens the place that was open, on every host (decided 21 November 2026), and Home when that place is gone.
@@ -33,6 +35,16 @@ describe("a reload opens the place that was open", () => {
   it("opens the same workspace on the same tab", () => {
     const place = shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "keys" }));
     expect(placeToOpen(place, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "keys" });
+  });
+
+  it("opens the workspace's Home from an old address to the Visibility tab", () => {
+    // Visibility left Catervas on 13 December 2026, and its tab with it.
+    const named = placeAt("/workspaces/grp_1/visibility");
+    expect(named).toEqual({ page: "groups", groupId: "grp_1", tab: "visibility" });
+    const opened = placeToOpen(named, known);
+    expect(opened).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
+    // The overview tab is the workspace's Home on the rail.
+    expect(placeOf({ page: "groups", workspaceTab: opened!.workspaceTab! })).toBe("home");
   });
 
   it("opens the goal from an address kept when it was on the tab of the team", () => {

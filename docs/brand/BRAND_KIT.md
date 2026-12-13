@@ -45,7 +45,7 @@ Never call Catervas a "secure sandbox", never promise a perfect wall (where a wa
 
 **Cato's tuft wears the workspace's colour** (see Workspace colours below). Until workspace colours were chosen, the tuft showed one of five agent colours: Mint `#2ECF9A`, Sky `#3FB6FF`, Lilac `#9C7BFF`, Moss `#5E8C1F` and Plum `#8E3B8F` (lightened to `#B76BB8` on dark pages).
 
-**How colour is used.** Places and kinds of things have colours: each place on the rail has its coloured symbol, each kind of thing a workspace keeps (pages, spreadsheets, whiteboards, slides and creatives, folders) has a symbol in its own colour, and each workspace has its own colour. States keep their own colours, and a state always comes with a word. Catervas yellow belongs to Catervas alone. The main button of a view stays the strongest contrast on the page, Ink on light and Paper on dark, never a bright colour.
+**How colour is used.** Places and kinds of things have colours: each place on the rail has its coloured symbol, each kind of thing a workspace keeps (pages, spreadsheets, whiteboards, folders) has a symbol in its own colour, and each workspace has its own colour. States keep their own colours, and a state always comes with a word. Catervas yellow belongs to Catervas alone. The main button of a view stays the strongest contrast on the page, Ink on light and Paper on dark, never a bright colour.
 
 **Never colour alone.** Wherever a Cato marks an agent, the agent program's name is written beside it at least once, or is its label for the pointer and for screen readers. A workspace's colour always sits beside the workspace's name. The names tell things apart; the colours are a quick extra hint.
 
@@ -91,7 +91,7 @@ In the dashboard, Cato is each agent's seal: it stands beside the agent's name e
 | Interface | Geist, 400 to 600 | Everything people read |
 | Technical | Geist Mono, 400 to 500 | Agent ids, commands, versions, logs and small capital labels |
 
-Schibsted Grotesk replaced Space Grotesk on 2026-12-01: it is sturdy and plain, close to a newspaper's headings, and does not read as a developer tool. It comes from the npm package `@fontsource-variable/schibsted-grotesk`. Space Grotesk stays only as one of the typefaces people can choose for their own slides and creatives.
+Schibsted Grotesk replaced Space Grotesk on 2026-12-01: it is sturdy and plain, close to a newspaper's headings, and does not read as a developer tool. It comes from the npm package `@fontsource-variable/schibsted-grotesk`. Catervas no longer carries Space Grotesk.
 
 All three are open-source fonts under the SIL Open Font License that Catervas ships with itself, so nothing is fetched from the internet when the dashboard opens.
 
