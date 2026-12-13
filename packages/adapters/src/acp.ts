@@ -488,11 +488,15 @@ export class AcpConnection implements HarnessConnection {
       const result = await this.promptOrPickUp(sessionId, text);
       this.prompting.delete(sessionId);
       this.waiting.cycleEnded(sessionId);
-      this.emit(sessionId, { type: "turn.end", reason: stopReason(result?.stopReason) });
+      // A turn Catervas ended because the usage limit refused it ends as a failure, not as the person's own stop.
+      const limited = this.limited.delete(sessionId);
+      this.emit(sessionId, { type: "turn.end", reason: limited ? "error" : stopReason(result?.stopReason) });
     } catch (error) {
       this.prompting.delete(sessionId);
+      // The limit was already said; Claude Code's own words for the same refusal would say it twice.
+      const limited = this.limited.delete(sessionId);
       this.waiting.cycleEnded(sessionId);
-      this.emit(sessionId, { type: "error", message: (error as Error).message });
+      if (!limited) this.emit(sessionId, { type: "error", message: (error as Error).message });
       this.emit(sessionId, { type: "turn.end", reason: "error" });
     }
   }
@@ -719,6 +723,7 @@ export class AcpConnection implements HarnessConnection {
       return;
     }
     if (sessionId !== null) this.noteWaiting(sessionId, update);
+    if (sessionId !== null) this.noteRateLimit(sessionId, update);
     const events = this.translate(update);
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
@@ -756,6 +761,29 @@ export class AcpConnection implements HarnessConnection {
       }
       if (!this.prompting.has(sessionId)) this.waiting.cycleEnded(sessionId);
     }
+  }
+
+  /** Conversations whose open turn Catervas cancelled because the usage limit refused it. */
+  private limited = new Set<string>();
+
+  /**
+   * Claude Code's bridge says in a usage update when the person's usage limit refuses the model's calls
+   * (`_meta["_claude/rateLimit"].status` "rejected"). The bridge keeps the turn open while a helper still works
+   * in the background, so the chat showed "working" when no model call could succeed (card kcard_713cfb9efa).
+   * Catervas says that the limit was reached, with when it resets, and cancels the turn, which then ends as a failure.
+   */
+  private noteRateLimit(sessionId: string, update: any): void {
+    if (update.sessionUpdate !== "usage_update") return;
+    const limit = update._meta?.["_claude/rateLimit"];
+    if (!limit || limit.status !== "rejected") return;
+    // An account that pays for extra usage goes on working past its plan's limit.
+    if (limit.isUsingOverage === true || limit.overageInUse === true || limit.overageStatus === "allowed" || limit.overageStatus === "allowed_warning") return;
+    if (!this.prompting.has(sessionId) || this.limited.has(sessionId)) return;
+    this.limited.add(sessionId);
+    const resets = typeof limit.resetsAt === "number" && Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
+    const when = resets && !Number.isNaN(resets.getTime()) ? ` It resets at ${resets.toISOString().slice(0, 16).replace("T", " ")} UTC.` : "";
+    this.emit(sessionId, { type: "error", message: `Usage limit reached: the model refuses more work for now.${when}` });
+    this.cancel(sessionId);
   }
 
   /** The input last passed on for each tool call still going, so that the same input is not passed on with every update. */
