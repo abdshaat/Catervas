@@ -28,6 +28,7 @@ import { RunnerLink, RunnerRefused } from "./runner-link.js";
 import { applyOutbound, chatContainersOn, conversationContainerId, RemoteBox, type ConversationLook, type ConversationWake, type OutboundRoute } from "./conversation-box.js";
 import type { CloudLimits } from "./sockets.js";
 import { modelHeaders, PROXIED, STAND_INS, standInFor, TOOLS_HOST, type ProxyProps } from "./proxy.js";
+import { agentChatGptFile } from "../../daemon/src/chatgpt-pass.js";
 import { objectSql } from "./sql-object.js";
 import { isModelOption, MODELS_LIST, modelIdsFrom, onlyUsableModels, PROVIDER_VERSION } from "./model-choices.js";
 import { ObjectVault, vaultKeyBytes, type VaultEntry } from "./vault.js";
@@ -137,6 +138,9 @@ export const CATO_GUIDE_SKILL = "catervas-guide";
 /** Where an agent's OpenRouter key is kept in its vault, and the address the proxy puts it in for. */
 const OPENROUTER_SECRET = "openrouter-key";
 const OPENROUTER_HOST = "openrouter.ai";
+/** Where Goose's ChatGPT plan sends its calls, and where Goose keeps its sign-in in the container. */
+const CHATGPT_HOST = "chatgpt.com";
+const CHATGPT_TOKENS_FILE = `${IN_BOX.home}/.goose/config/chatgpt_codex/tokens.json`;
 /** How long an OpenRouter sign-in may take, from its start to the browser coming back. */
 const OPENROUTER_SIGN_IN_MS = 10 * 60_000;
 /** Goose's own request for its ChatGPT sign-in (goose-acp 1.62.0), and the only address its page may have. */
@@ -3812,6 +3816,10 @@ export class AgentObject extends DurableObject<CloudEnv> {
       for (const host of PROXIED.github) routes.push({ host, scheme: "https", to: to("github") });
       // A person's OpenRouter account: its key goes in on the way out, as a connector program's does.
       if (this.openRouter()) routes.push({ host: OPENROUTER_HOST, scheme: "https", to: to("keyed", OPENROUTER_SECRET) });
+      // The workspace's Model center: an OpenRouter key, or a shared ChatGPT plan, put in on the way out. An agent
+      // signed in to ChatGPT on its own calls OpenAI straight from its container, as before.
+      else routes.push({ host: OPENROUTER_HOST, scheme: "https", to: to("openrouter") });
+      if (!this.chatgpt()) routes.push({ host: CHATGPT_HOST, scheme: "https", to: to("chatgpt") });
       routes.push({ host: TOOLS_HOST, scheme: "http", to: to("tools") });
       // A connector program's service: its stand-in key is swapped for the real one on the way out.
       for (const { host, secret } of this.connections.keyed()) routes.push({ host, scheme: "https", to: to("keyed", secret) });
@@ -3884,6 +3892,15 @@ export class AgentObject extends DurableObject<CloudEnv> {
       // A harness that takes no note when a conversation opens reads it from its own file, written fresh each start.
       ...(harness.briefingFile ? [{ path: harness.briefingFile, content: this.briefing(record.spec) }] : []),
     ];
+    // Goose on the workspace's shared ChatGPT plan reads a sign-in file whose access token is a stand-in and whose
+    // expiry lies far off, so that it never renews the plan itself (`chatgpt-pass.ts`).
+    if (record.spec.harness.id === GOOSE_IN_BOX.id) {
+      const start = await this.centerStart();
+      if (start?.way === "chatgpt") {
+        const file = agentChatGptFile({ access_token: STAND_INS.chatgpt, refresh_token: "", expires_at: "", account_id: start.account }, STAND_INS.chatgpt);
+        files.push({ path: CHATGPT_TOKENS_FILE, content: file });
+      }
+    }
     return { harness, servers, waiting, files };
   }
 
@@ -4248,7 +4265,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
       delete env.ANTHROPIC_API_KEY;
       delete env.ANTHROPIC_AUTH_TOKEN;
       delete env.CLAUDE_CODE_OAUTH_TOKEN;
-    } else if ("ANTHROPIC_API_KEY" in env && (await this.workspaceKeyKind()) === "subscription-token") {
+    }
+    // The way the workspace's Model center starts the agent on, written down there so that each call takes a source
+    // of that way: an API key, a Claude token, an OpenRouter key or a shared ChatGPT plan.
+    const start = !this.subscription() && "ANTHROPIC_API_KEY" in env ? await this.centerStart() : null;
+    if (start?.way === "subscription-token") {
       delete env.ANTHROPIC_API_KEY;
       env.CLAUDE_CODE_OAUTH_TOKEN = STAND_INS.token;
     }
@@ -4272,6 +4293,20 @@ export class AgentObject extends DurableObject<CloudEnv> {
       env.GOOSE_PROVIDER = "openrouter";
       env.OPENROUTER_API_KEY = standInFor(OPENROUTER_SECRET);
       env.GOOSE_MODEL = GOOSE_DEFAULT_MODELS.openrouter;
+    } else if (spec.harness.id === GOOSE_IN_BOX.id && start?.way === "chatgpt") {
+      // Goose on the workspace's shared ChatGPT plan: its sign-in file holds a stand-in (`launchSettings`), and the
+      // proxy puts the plan's real access token on each call to chatgpt.com.
+      delete env.ANTHROPIC_API_KEY;
+      delete env.CLAUDE_CODE_OAUTH_TOKEN;
+      env.GOOSE_PROVIDER = "chatgpt_codex";
+      env.GOOSE_MODEL = GOOSE_DEFAULT_MODELS.chatgpt_codex;
+    } else if (spec.harness.id === GOOSE_IN_BOX.id && start?.way === "openrouter") {
+      // Goose on an OpenRouter key of the workspace's Model center: a stand-in key, swapped by the proxy.
+      delete env.ANTHROPIC_API_KEY;
+      delete env.CLAUDE_CODE_OAUTH_TOKEN;
+      env.GOOSE_PROVIDER = "openrouter";
+      env.OPENROUTER_API_KEY = STAND_INS.openrouter;
+      env.GOOSE_MODEL = GOOSE_DEFAULT_MODELS.openrouter;
     } else if (spec.harness.id === GOOSE_IN_BOX.id && "CLAUDE_CODE_OAUTH_TOKEN" in env) {
       // Cato on the workspace's Claude token: Goose hands the work to Claude Code, which sends the stand-in token the
       // proxy swaps for the real one, as Claude Code on its own does. The deployment's short model name, or the
@@ -4288,10 +4323,15 @@ export class AgentObject extends DurableObject<CloudEnv> {
     return env;
   }
 
-  /** The kind of the workspace's model key, or null where there is none or it cannot be read. */
-  private async workspaceKeyKind(): Promise<string | null> {
+  /**
+   * The way the workspace's Model center starts this agent on, or null where the agent uses an account of its own,
+   * is in no workspace, or the workspace has no source its program takes.
+   */
+  private async centerStart(): Promise<{ way: string; account: string | null } | null> {
+    if (this.subscription() || this.chatgpt() || this.openRouter()) return null;
     const workspace = this.get<string | null>(K.groupId) ? this.workspace() : null;
-    return workspace ? ((await workspace.modelKeyKindFor(this.agentId()).catch(() => null)) as string | null) : null;
+    if (!workspace) return null;
+    return ((await workspace.modelStartFor(this.agentId()).catch(() => null)) as { way: string; account: string | null } | null) ?? null;
   }
 
   /**
@@ -4317,7 +4357,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
       const same = uses === "workspace-key" ? before === null && router === null && chat === null : before?.personId === person.id;
       if (same) return this.view();
       // Leaving a ChatGPT plan forgets Goose's sign-in in the container, where it is awake.
-      if (chat && this.box?.running) await this.boxCall("/run", { command: "rm", args: ["-f", `${IN_BOX.home}/.goose/config/chatgpt_codex/tokens.json`] }).catch(() => undefined);
+      if (chat && this.box?.running) await this.boxCall("/run", { command: "rm", args: ["-f", CHATGPT_TOKENS_FILE] }).catch(() => undefined);
       // Leaving an OpenRouter account forgets its key.
       if (router) this.vault.remove(OPENROUTER_SECRET);
       if (this.box?.running) {
@@ -4376,10 +4416,14 @@ export class AgentObject extends DurableObject<CloudEnv> {
         });
         const body = (await answer.json().catch(() => null)) as { key?: unknown } | null;
         if (!answer.ok || typeof body?.key !== "string" || body.key === "") throw new CatervasError(502, `OpenRouter did not give a key (it answered ${answer.status}).`);
-        await this.vault.set(OPENROUTER_SECRET, body.key, person.id);
         await this.endChatGptAttempts();
+        // In a workspace the key joins its Model center, which every agent there shares (owner, 12 December 2026).
+        const workspace = this.get<string | null>(K.groupId) ? this.workspace() : null;
+        const shared = workspace ? await workspace.addSharedAccount(this.agentId(), "openrouter", body.key, person.id) : null;
+        if (shared && "refused" in shared) throw new CatervasError(shared.refused.status, shared.refused.message);
+        if (!shared) await this.vault.set(OPENROUTER_SECRET, body.key, person.id);
         if (this.box?.running) await this.sleep("its model account was changed");
-        this.kv<ModelAccount>(K.modelAccount, { uses: "openrouter", personId: person.id, name: person.name ?? person.email ?? "Someone", since: Date.now() });
+        this.kv<ModelAccount>(K.modelAccount, shared ? null : { uses: "openrouter", personId: person.id, name: person.name ?? person.email ?? "Someone", since: Date.now() });
         await this.tellWorkspace();
         return { agent: this.record().spec.name };
       }),
@@ -4475,10 +4519,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
         if (!now || now.userCode !== kept.userCode) return { status: "none" as const };
         if (answer.status === "done") {
           this.kv(K.chatgptDevice, null);
-          this.kv<ModelAccount>(K.modelAccount, { uses: "chatgpt", personId: kept.person.id, name: kept.person.name, since: Date.now() });
-          // As after the browser sign-in: the agent sleeps and wakes again on Goose's new sign-in, kept in its home folder.
+          // As after the browser sign-in: the plan joins the workspace's Model center, and the agent sleeps and wakes
+          // again so that it starts on the order of the Model center.
           this.ctx.waitUntil(
             this.serial(async () => {
+              await this.keepChatGpt(kept.person);
               await this.sleep("signed in to a ChatGPT plan");
               await this.wake("signed in to a ChatGPT plan");
               await this.tellWorkspace();
@@ -4488,6 +4533,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
         }
         if (answer.status === "failed" || answer.status === "none" || Date.now() > kept.expiresAt) {
           this.kv(K.chatgptDevice, null);
+          await this.workspace()?.centerSignIn(null, this.agentId()).catch(() => undefined);
           const why = answer.status === "none" ? "The agent's computer lost the code, because it restarted." : (answer.error ?? "The code expired.");
           this.note("error", { message: `The ChatGPT sign-in with a code did not finish: ${why}` });
           await this.tellWorkspace();
@@ -4498,11 +4544,35 @@ export class AgentObject extends DurableObject<CloudEnv> {
     });
   }
 
+  /**
+   * A ChatGPT sign-in that ended well. In a workspace, Goose's sign-in file goes to the workspace's Model center, which
+   * every agent there shares (owner, 12 December 2026), and leaves the container: from then on only the workspace's
+   * object holds and renews it, and agents get a stand-in. An agent in no workspace keeps the plan for itself, as
+   * before. Called inside serial.
+   */
+  private async keepChatGpt(person: { id: string; name: string }): Promise<void> {
+    const workspace = this.get<string | null>(K.groupId) ? this.workspace() : null;
+    if (workspace && this.box?.running) {
+      const read = (await this.boxCall("/run", { command: "cat", args: [CHATGPT_TOKENS_FILE] }).catch(() => null)) as { code?: number; output?: string } | null;
+      if (read?.code === 0 && read.output) {
+        const shared = await workspace.addSharedAccount(this.agentId(), "chatgpt", read.output.trim(), person.id);
+        if (!("refused" in shared)) {
+          await this.boxCall("/run", { command: "rm", args: ["-f", CHATGPT_TOKENS_FILE] }).catch(() => undefined);
+          this.kv<ModelAccount>(K.modelAccount, null);
+          return;
+        }
+        this.note("error", { message: `The ChatGPT plan did not join the workspace's Model center: ${shared.refused.message}` });
+      }
+    }
+    this.kv<ModelAccount>(K.modelAccount, { uses: "chatgpt", personId: person.id, name: person.name, since: Date.now() });
+  }
+
   /** The person cancelled a ChatGPT sign-in under way, in either way. The agent keeps the account it had. */
   async cancelChatGptSignIn(): Promise<Answer<{ cancelled: boolean }>> {
     return guarded(async () =>
       this.serial(async () => {
         const cancelled = await this.endChatGptAttempts();
+        await this.workspace()?.centerSignIn(null, this.agentId()).catch(() => undefined);
         if (cancelled) await this.tellWorkspace();
         return { cancelled };
       }),
@@ -4571,7 +4641,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
       if (!current()) return;
       this.kv(K.chatgptOutcome, { ok: true, at: Date.now() });
       await this.serial(async () => {
-        this.kv<ModelAccount>(K.modelAccount, { uses: "chatgpt", personId: person.id, name: person.name ?? person.email ?? "Someone", since: Date.now() });
+        await this.keepChatGpt({ id: person.id, name: person.name ?? person.email ?? "Someone" });
         this.kv(K.chatgptSignIn, null);
         // The container is started with its service, so it sleeps and wakes again. Its home folder, which holds
         // Goose's new sign-in, is saved at the sleep and brought back at the wake.

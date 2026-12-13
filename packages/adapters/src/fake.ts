@@ -54,6 +54,7 @@ export const fakeAdapter: HarnessAdapter = {
     openai: { env: "FAKE_OPENAI_KEY", extraEnv: { FAKE_SERVICE: "openai" } },
     google: { env: "FAKE_GOOGLE_KEY", extraEnv: { FAKE_SERVICE: "google" } },
     xai: { env: "FAKE_XAI_KEY", extraEnv: { FAKE_SERVICE: "xai" } },
+    openrouter: { env: "FAKE_OPENROUTER_KEY", extraEnv: { FAKE_SERVICE: "openrouter" } },
     claude: { env: "FAKE_LONG_SIGN_IN", extraEnv: { FAKE_SERVICE: "claude" } },
   },
   // As Goose's GOOSE_PROVIDER for an OpenRouter key: set beside any key that no kind above takes.

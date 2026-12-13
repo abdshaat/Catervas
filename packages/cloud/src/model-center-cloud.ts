@@ -11,18 +11,20 @@ import {
 } from "@catervas/core";
 import { CatervasError } from "../../daemon/src/errors.js";
 import type { ObjectVault, VaultEntry } from "./vault.js";
+import { parseChatGptTokens } from "../../daemon/src/chatgpt-pass.js";
 
 /**
- * The Model center of a workspace in Catervas Cloud (card kcard_2acfb4c71f): the Anthropic API keys and Claude
- * subscription tokens its agents think with, in an order of use. The first in the order is the main one, and each
+ * The Model center of a workspace in Catervas Cloud (card kcard_2acfb4c71f): the Anthropic API keys, Claude
+ * subscription tokens, OpenRouter keys and ChatGPT plans its agents think with, in an order of use. Every model access
+ * is the workspace's, shared by all its agents (owner, 12 December 2026). Claude Code takes only the first two. The first in the order is the main one, and each
  * one after it a fallback for when those before it reach their limit, unless the workspace says to stop instead.
  *
  * It takes the place of the workspace's one model key. A key kept the old way becomes the first of the order the
  * first time the Model center is read, so that agents keep their model across the release.
  *
  * The proxy outside each container puts the key in on every model call, so the choice of key is made per call, not
- * at the agent's start. Only the way in is fixed at the start: Claude Code and Cato start differently for an API key
- * than for a subscription token. So each call takes the first usable source of the kind the agent started on, and an
+ * at the agent's start. Only the way in is fixed at the start: Claude Code and Cato start differently for an API key,
+ * a subscription token, an OpenRouter key and a ChatGPT plan. So each call takes the first usable source of the kind the agent started on, and an
  * agent goes back to the main key by itself once that key's rest is over.
  */
 
@@ -36,8 +38,18 @@ interface Saved {
 /** The two ways a model key reaches Anthropic, as the proxy and the start of a container name them. */
 export type ModelKeyKind = "api-key" | "subscription-token";
 
-/** The kinds a cloud workspace takes, as the Model center names them, with the way each reaches Anthropic. */
-const WAY_IN: Partial<Record<ModelSourceKind, ModelKeyKind>> = { anthropic: "api-key", claude: "subscription-token" };
+/** Every way an agent starts on: the two ways to Anthropic, OpenRouter, and a ChatGPT plan. */
+export type ModelWay = ModelKeyKind | "openrouter" | "chatgpt";
+
+/** The kinds a cloud workspace takes, as the Model center names them, with the way each reaches its maker. */
+const WAY_IN: Partial<Record<ModelSourceKind, ModelWay>> = { anthropic: "api-key", claude: "subscription-token", openrouter: "openrouter", chatgpt: "chatgpt" };
+
+/** The proxy's routes to a maker, and the ways each carries. */
+export type CenterRoute = "model" | "chatgpt" | "openrouter";
+const ROUTE_WAYS: Record<CenterRoute, readonly ModelWay[]> = { model: ["api-key", "subscription-token"], chatgpt: ["chatgpt"], openrouter: ["openrouter"] };
+
+/** The agent programs that take an OpenRouter key and a ChatGPT plan: Cato only. */
+const GOOSE = "goose";
 
 const CENTER_KEY = "catervas.model-center";
 /** The way in each agent started on, followed by the agent's id. */
@@ -47,6 +59,16 @@ const secretName = (sourceId: string) => `model-center/${sourceId}`;
 /** The workspace's one model key, as it was kept before the Model center, and its kind. */
 const OLD_KEY = "model-key";
 const OLD_KIND = "catervas.model-key-kind";
+/** A ChatGPT sign-in under way for the Model center. */
+const SIGN_IN_KEY = "catervas.model-center-sign-in";
+
+/** A ChatGPT sign-in under way for the Model center: the agent whose container runs it, and the code to type. */
+export interface CenterSignIn {
+  agentId: string;
+  userCode: string;
+  verificationUrl: string;
+  expiresAt: number;
+}
 
 /** The longest a source rests at its limit, and the shortest, whatever the maker says. */
 const LONGEST_REST_MS = MODEL_LIMIT_PAUSE_MS;
@@ -63,7 +85,7 @@ export interface CenterStorage {
 export interface ModelCredential {
   sourceId: string;
   key: string;
-  kind: ModelKeyKind;
+  kind: ModelWay;
 }
 
 /** Why no source can be given for a call: none at all, all resting, or only ones the agent did not start on. */
@@ -79,8 +101,9 @@ export const CENTER_WORDS = {
     "The main key of this workspace reached its limit, and its Model center is set to stop at a limit. An Owner can set it to use the next key, in the Model center in the workspace's Settings.",
   tokensOff: "That is a Claude subscription token, and this Catervas takes only Anthropic API keys. Paste an API key from platform.claude.com instead.",
   otherMaker:
-    "Catervas Cloud takes Anthropic API keys and Claude subscription tokens for now. Keys from OpenAI, Google and xAI work in Catervas on your own computer.",
-  unknown: "That does not look like an Anthropic API key (sk-ant-) or a Claude subscription token (sk-ant-oat). Paste the whole key, with no spaces.",
+    "Catervas Cloud takes Anthropic API keys, Claude subscription tokens, OpenRouter keys and ChatGPT plans. Keys from OpenAI, Google and xAI work in Catervas on your own computer.",
+  unknown: "That does not look like an Anthropic API key (sk-ant-), a Claude subscription token (sk-ant-oat) or an OpenRouter key (sk-or-). Paste the whole key, with no spaces.",
+  chatgptEnded: "The ChatGPT sign-in of this plan ended. An Owner removes the plan in the Model center and adds it again.",
   notThere: "That key or subscription is not in this workspace's Model center.",
 } as const;
 
@@ -88,7 +111,7 @@ export const CENTER_WORDS = {
  * A key as a person pasted it, checked, with its kind. The Worker checks it before passing it on, because a refusal
  * thrown inside an object reaches the Worker only as a failure, without its words.
  */
-export function cloudModelKeyFrom(key: unknown, tokens: boolean): { key: string; kind: "anthropic" | "claude" } {
+export function cloudModelKeyFrom(key: unknown, tokens: boolean): { key: string; kind: "anthropic" | "claude" | "openrouter" } {
   const clean = typeof key === "string" ? key.trim() : "";
   if (clean.length < 20 || clean.length > 400 || /\s/.test(clean)) throw new CatervasError(400, CENTER_WORDS.unknown);
   const kind = modelKindOfKey(clean);
@@ -96,7 +119,7 @@ export function cloudModelKeyFrom(key: unknown, tokens: boolean): { key: string;
     if (!tokens) throw new CatervasError(400, CENTER_WORDS.tokensOff);
     return { key: clean, kind };
   }
-  if (kind === "anthropic") return { key: clean, kind };
+  if (kind === "anthropic" || kind === "openrouter") return { key: clean, kind };
   if (kind === "openai" || kind === "google" || kind === "xai") throw new CatervasError(400, CENTER_WORDS.otherMaker);
   throw new CatervasError(400, CENTER_WORDS.unknown);
 }
@@ -116,9 +139,18 @@ export class CloudModelCenter {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** The kinds this deployment takes. A Claude token is left out where the deployment stopped taking them. */
-  kinds(): Set<ModelSourceKind> {
-    return new Set<ModelSourceKind>(this.takesTokens() ? ["anthropic", "claude"] : ["anthropic"]);
+  /**
+   * The kinds an agent program takes here, or with no program every kind the workspace offers. A Claude token is
+   * left out where the deployment stopped taking them; an OpenRouter key and a ChatGPT plan reach Cato only.
+   */
+  kinds(harnessId: string | null = null): Set<ModelSourceKind> {
+    const kinds = new Set<ModelSourceKind>(["anthropic"]);
+    if (this.takesTokens()) kinds.add("claude");
+    if (harnessId === null || harnessId === GOOSE) {
+      kinds.add("openrouter");
+      kinds.add("chatgpt");
+    }
+    return kinds;
   }
 
   /** The Model center, with a key kept the old way moved in as the first of the order. */
@@ -160,11 +192,43 @@ export class CloudModelCenter {
   /** The Model center as the dashboard sees it: names and the last four characters, never a key. */
   async view(agents: ModelCenterView["agents"]): Promise<ModelCenterView> {
     const saved = await this.read();
-    return { sources: saved.sources, order: saved.order, atLimit: saved.atLimit, agents, signingIn: null, kinds: [...this.kinds()] };
+    const signIn = this.signIn();
+    const signingIn = signIn ? { page: signIn.verificationUrl, code: signIn.userCode, expiresAt: signIn.expiresAt } : null;
+    return { sources: saved.sources, order: saved.order, atLimit: saved.atLimit, agents, signingIn, kinds: [...this.kinds()] };
+  }
+
+  /** A ChatGPT sign-in under way for the Model center, run by one Cato agent's container, or null. */
+  signIn(): CenterSignIn | null {
+    const kept = this.kv.get<CenterSignIn>(SIGN_IN_KEY);
+    return kept && kept.expiresAt > this.now() ? kept : null;
+  }
+
+  setSignIn(signIn: CenterSignIn | null): void {
+    if (signIn) this.kv.put(SIGN_IN_KEY, signIn);
+    else this.kv.delete(SIGN_IN_KEY);
+  }
+
+  /**
+   * Save a ChatGPT plan that an agent's container signed in to. A plan of an account already saved takes the new
+   * sign-in in place of the old one, so that signing in again repairs a plan whose sign-in ended.
+   */
+  async addChatGpt(file: string, personId: string, label: string | null): Promise<ModelSource> {
+    const tokens = parseChatGptTokens(file);
+    if (!tokens) throw new CatervasError(502, "The ChatGPT sign-in file could not be read.");
+    const saved = await this.read();
+    for (const source of saved.sources.filter((each) => each.kind === "chatgpt")) {
+      const kept = parseChatGptTokens((await this.vault.get(secretName(source.id))) ?? "");
+      if (kept?.account_id && kept.account_id === tokens.account_id) {
+        await this.vault.set(secretName(source.id), JSON.stringify(tokens), personId);
+        this.write({ ...saved, sources: saved.sources.map((each) => (each.id === source.id ? { ...each, limitedUntil: null, lastProblem: null } : each)) });
+        return source;
+      }
+    }
+    return this.addKey({ key: JSON.stringify(tokens), kind: "chatgpt", ...(label && { label }) }, personId);
   }
 
   /** Save a checked key at the end of the order, or at its start when `first`. The same key twice is refused. */
-  async addKey(input: { key: string; kind: "anthropic" | "claude"; label?: string; first?: boolean }, personId: string): Promise<ModelSource> {
+  async addKey(input: { key: string; kind: "anthropic" | "claude" | "openrouter" | "chatgpt"; label?: string; first?: boolean }, personId: string): Promise<ModelSource> {
     const saved = await this.read();
     for (const source of saved.sources) {
       if ((await this.vault.get(secretName(source.id))) === input.key) {
@@ -177,7 +241,7 @@ export class CloudModelCenter {
       id: newSourceId(),
       kind: input.kind,
       label: modelSourceLabel(saved, input.kind, input.label),
-      end: input.key.length > 12 ? input.key.slice(-4) : null,
+      end: input.kind !== "chatgpt" && input.key.length > 12 ? input.key.slice(-4) : null,
       addedAt: this.now(),
       limitedUntil: null,
       lastProblem: null,
@@ -230,24 +294,36 @@ export class CloudModelCenter {
     this.write({ ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: until, lastProblem: words } : each)) });
   }
 
+  /** A source's secret: a key, or for a ChatGPT plan the sign-in file. */
+  secretOf(sourceId: string): Promise<string | undefined> {
+    return this.vault.get(secretName(sourceId));
+  }
+
+  /** Keep a ChatGPT plan's renewed sign-in file. */
+  async updateSecret(sourceId: string, secret: string): Promise<void> {
+    if (!(await this.read()).sources.some((each) => each.id === sourceId)) return;
+    await this.vault.set(secretName(sourceId), secret, this.vault.entry(secretName(sourceId))?.savedBy ?? null);
+  }
+
   /**
    * An agent is about to start: the way in of the source it will use first, written down for it, so that every call
-   * it makes after takes a key of that way in. Null when the workspace has no usable source.
+   * it makes after takes a key of that way in. Null when the workspace has no usable source for its program.
    */
-  async startFor(agentId: string): Promise<ModelKeyKind | null> {
-    const first = await this.first();
+  async startFor(agentId: string, harnessId: string | null = null): Promise<{ way: ModelWay; source: ModelSource } | null> {
+    const first = await this.inUse(null, harnessId);
     if (!first) {
       this.kv.delete(STARTED_KEY + agentId);
       return null;
     }
-    const kind = WAY_IN[first.kind] ?? null;
-    if (kind) this.kv.put(STARTED_KEY + agentId, kind);
-    return kind;
+    const way = WAY_IN[first.kind] ?? null;
+    if (!way) return null;
+    this.kv.put(STARTED_KEY + agentId, way);
+    return { way, source: first };
   }
 
   /** The way in an agent started on, or null for an agent that started before the Model center. */
-  startedOn(agentId: string): ModelKeyKind | null {
-    return this.kv.get<ModelKeyKind>(STARTED_KEY + agentId) ?? null;
+  startedOn(agentId: string): ModelWay | null {
+    return this.kv.get<ModelWay>(STARTED_KEY + agentId) ?? null;
   }
 
   /** Forget what was kept for an agent that was deleted. */
@@ -260,9 +336,10 @@ export class CloudModelCenter {
    * the ids in `skip`. An agent that started before the Model center started on the old key, which is now the first
    * of the order, so it takes the first usable source of any kind.
    */
-  async credentialFor(agentId: string, skip: ReadonlySet<string> = new Set()): Promise<ModelCredential | NoCredential> {
+  async credentialFor(agentId: string, skip: ReadonlySet<string> = new Set(), harnessId: string | null = null, route: CenterRoute = "model"): Promise<ModelCredential | NoCredential> {
     const saved = await this.read();
-    const kinds = this.kinds();
+    const kinds = this.kinds(harnessId);
+    const ways = ROUTE_WAYS[route];
     const usable = saved.order.map((id) => saved.sources.find((each) => each.id === id)).filter((each): each is ModelSource => each !== undefined && kinds.has(each.kind));
     if (usable.length === 0) return { why: "none", words: CENTER_WORDS.none };
     const started = this.startedOn(agentId);
@@ -275,7 +352,7 @@ export class CloudModelCenter {
       if (source.limitedUntil !== null && source.limitedUntil > now) continue;
       const way = WAY_IN[source.kind];
       if (!way) continue;
-      if (started !== null && way !== started) {
+      if (!ways.includes(way) || (started !== null && way !== started)) {
         other = true;
         continue;
       }
@@ -292,15 +369,15 @@ export class CloudModelCenter {
     return { why: "resting", words: CENTER_WORDS.resting };
   }
 
-  /** The first usable source with a secret kept, or null. */
+  /** The first usable source with a secret kept, of any kind an Anthropic way takes, or null. */
   private async first(): Promise<ModelSource | null> {
     return this.inUse(null);
   }
 
-  /** The source an agent of the given way in uses now, for the dashboard, or null for none. */
-  async inUse(started: ModelKeyKind | null): Promise<ModelSource | null> {
+  /** The source an agent of the given way in and program uses now, for the dashboard, or null for none. */
+  async inUse(started: ModelWay | null, harnessId: string | null = null): Promise<ModelSource | null> {
     const saved = await this.read();
-    const kinds = this.kinds();
+    const kinds = this.kinds(harnessId);
     const usable = saved.order.map((id) => saved.sources.find((each) => each.id === id)).filter((each): each is ModelSource => each !== undefined && kinds.has(each.kind));
     // At "stop" only the main source counts, as for a call.
     const center = { sources: usable, order: (saved.atLimit === "stop" ? usable.slice(0, 1) : usable).map((each) => each.id) };
@@ -322,7 +399,8 @@ export class CloudModelCenter {
     const main = await this.first();
     if (!main) return { saved: false };
     const entry = this.vault.entry(secretName(main.id));
-    return { saved: true, kind: WAY_IN[main.kind] ?? "api-key", ...(entry ?? {}) };
+    const way = WAY_IN[main.kind];
+    return { saved: true, kind: way === "subscription-token" ? "subscription-token" : "api-key", ...(entry ?? {}) };
   }
 
   /** Remove the main source, for the old route that forgot the workspace's one key. */

@@ -126,7 +126,8 @@ import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-s
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
 import { workspaceNote } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
-import { ModelCenter } from "./model-center.js";
+import { ModelCenter, modelSecretKey } from "./model-center.js";
+import { agentChatGptFile, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
 import type { ConnectorSignIn } from "./oauth.js";
 import { RequestRefused, RunnerClient } from "./runner-client.js";
 import { WorkspaceManager } from "./manager-workspaces.js";
@@ -482,6 +483,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Each workspace's keys and subscriptions, and the order its agents use them in. See ModelCenter. */
   readonly modelCenter: ModelCenter;
   /** The Model center source each running agent was started with, by agent. */
+  /** The look every few minutes at the shared ChatGPT plans in use. */
+  private readonly planRenewal: ReturnType<typeof setInterval>;
   private readonly modelInUse = new Map<string, { groupId: string; sourceId: string; kind: ModelSourceKind; label: string }>();
   /** Agents that are being moved to the next source, so that one refusal moves them once. */
   private readonly modelMoving = new Set<string>();
@@ -532,6 +535,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.baseUrl = options.baseUrl;
     this.openRouter = options.openRouter ?? new OpenRouterSignIn({ returnTo: () => `${this.baseUrl()}/api/openrouter/callback` });
     this.modelCenter = new ModelCenter(this.store, this.vault);
+    this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
+    this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
     this.loadTimeoutMs = options.loadTimeoutMs;
     this.views = new ManagerViews({
@@ -2086,7 +2091,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (signIn?.via !== "harness") return;
       const file = this.signedInFile(spec.id, signIn);
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, chosen.secret, { mode: 0o600 });
+      // A ChatGPT plan is shared: the agent gets the current access token with an expiry far off, and Catervas alone
+      // renews the plan's sign-in (`chatgpt-pass.ts`), so that no agent signs another out.
+      const tokens = chosen.source.kind === "chatgpt" ? await this.freshChatGpt(spec.group.groupId, chosen.source.id, chosen.secret) : null;
+      fs.writeFileSync(file, tokens ? agentChatGptFile(tokens) : chosen.secret, { mode: 0o600 });
       // Marks the file as the Model center's, so that the next start gives it back instead of keeping it.
       fs.writeFileSync(`${file}.catervas-model-center`, chosen.source.id, { mode: 0o600 });
       Object.assign(launch.env, signIn.env ?? {});
@@ -2114,9 +2122,70 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const mark = `${file}.catervas-model-center`;
       if (!fs.existsSync(mark)) continue;
       const sourceId = fs.readFileSync(mark, "utf8").trim();
-      if (spec.group && fs.existsSync(file)) this.modelCenter.updateSecret(spec.group.groupId, sourceId, fs.readFileSync(file, "utf8"));
+      // A copy Catervas gave holds nothing new. A file from before the plan was shared may hold tokens Goose renewed.
+      const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+      const read = text === null ? null : parseChatGptTokens(text);
+      if (spec.group && text !== null && !(read && isAgentCopy(read))) this.modelCenter.updateSecret(spec.group.groupId, sourceId, text);
       fs.rmSync(file, { force: true });
       fs.rmSync(mark, { force: true });
+    }
+  }
+
+  /** Renewals of shared ChatGPT plans under way, by source, so that a plan is renewed once at a time. */
+  private readonly chatgptRenewals = new Map<string, Promise<ChatGptTokens | null>>();
+
+  /**
+   * A shared ChatGPT plan's sign-in, renewed first when it expires soon. After a renewal, every running agent on the
+   * plan gets the new access token in its file, which Goose reads before each call. Null when the saved sign-in cannot
+   * be read or OpenAI refused to renew it; the plan then rests, and the Model center says why.
+   */
+  private freshChatGpt(groupId: string, sourceId: string, secret: string): Promise<ChatGptTokens | null> {
+    const tokens = parseChatGptTokens(secret);
+    if (!tokens) return Promise.resolve(null);
+    if (!needsRenewal(tokens, Date.now())) return Promise.resolve(tokens);
+    const under = this.chatgptRenewals.get(sourceId);
+    if (under) return under;
+    const work = (async () => {
+      try {
+        const renewed = await renewChatGpt(tokens);
+        this.modelCenter.updateSecret(groupId, sourceId, JSON.stringify(renewed));
+        this.giveRenewedChatGpt(sourceId, renewed);
+        return renewed;
+      } catch (error) {
+        const words = error instanceof ChatGptRenewalError && error.signedOut ? "The ChatGPT sign-in ended. Remove this plan and add it again." : (error as Error).message;
+        this.modelCenter.markLimited(groupId, sourceId, words);
+        this.emit("model-center", groupId);
+        return null;
+      } finally {
+        this.chatgptRenewals.delete(sourceId);
+      }
+    })();
+    this.chatgptRenewals.set(sourceId, work);
+    return work;
+  }
+
+  /** Write a renewed plan's access token into the file of every running agent on that plan. */
+  private giveRenewedChatGpt(sourceId: string, tokens: ChatGptTokens): void {
+    for (const [agentId, inUse] of this.modelInUse) {
+      if (inUse.sourceId !== sourceId) continue;
+      const record = this.store.getAgent(agentId);
+      const adapter = record ? getAdapter(record.spec.harness.id) : undefined;
+      const way = adapter?.modelKinds?.chatgpt;
+      const signIn = way && "signIn" in way ? adapter?.signIns?.find((each) => each.id === way.signIn) : undefined;
+      if (signIn?.via !== "harness") continue;
+      const file = this.signedInFile(agentId, signIn);
+      if (fs.existsSync(`${file}.catervas-model-center`)) fs.writeFileSync(file, agentChatGptFile(tokens), { mode: 0o600 });
+    }
+  }
+
+  /** Every few minutes, the shared ChatGPT plans that running agents use are renewed before they expire. */
+  private renewSharedPlans(): void {
+    const seen = new Set<string>();
+    for (const inUse of this.modelInUse.values()) {
+      if (inUse.kind !== "chatgpt" || seen.has(inUse.sourceId)) continue;
+      seen.add(inUse.sourceId);
+      const secret = this.vault.get(modelSecretKey(inUse.groupId, inUse.sourceId));
+      if (secret !== undefined) void this.freshChatGpt(inUse.groupId, inUse.sourceId, secret);
     }
   }
 
@@ -4255,6 +4324,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Called when the daemon stops. Disconnects from every agent and leaves them running. */
   shutdown(): void {
+    clearInterval(this.planRenewal);
     this.uploads.close();
     this.jobs.close();
     this.exports.close();
@@ -5558,18 +5628,3 @@ export interface WorkspaceSpending {
 const ACTIVITY_PAGE = 100;
 
 
-/**
- * The e-mail address of a ChatGPT account, read from the sign-in file Goose wrote, to name the plan in the Model
- * center. The file holds OpenAI's tokens; the ID token's middle part names the account. Null when it cannot be read.
- */
-function chatGptAccountName(file: string): string | null {
-  for (const part of file.match(/eyJ[\w-]+\.([\w-]+)\.[\w-]*/g) ?? []) {
-    try {
-      const body = JSON.parse(Buffer.from(part.split(".")[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
-      if (typeof body.email === "string") return `ChatGPT ${body.email}`;
-    } catch {
-      // Not a token with a readable body; the next one may be.
-    }
-  }
-  return null;
-}
