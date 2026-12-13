@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StoredEvent } from "@catervas/core";
 import { startDaemon, type AgentView, type GroupView } from "../src/index.js";
 import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
-import { isAskInChatToolName, isSaveDraftToolName } from "../src/manager.js";
+import { isAskInChatToolName } from "../src/manager.js";
 import { Client, tempHome } from "./helpers.js";
 
 let home: string;
@@ -66,10 +66,6 @@ describe("ask_in_chat", () => {
     expect(isAskInChatToolName("mcp__other__ask_in_chat")).toBe(false);
     expect(isAskInChatToolName("echo mcp__catervas-workspace__ask_in_chat")).toBe(false);
     expect(isAskInChatToolName(undefined)).toBe(false);
-    // Visibility's draft tool asks nobody either: the person asked for the draft and reads it after.
-    expect(isSaveDraftToolName("mcp__catervas-workspace__save_visibility_draft")).toBe(true);
-    expect(isSaveDraftToolName("mcp__catervas-workspace__create_page")).toBe(false);
-    expect(isSaveDraftToolName("mcp__other__save_visibility_draft")).toBe(false);
   });
 
   it("shows a card in the conversation, and sends the answers back as the person's next message there", async () => {

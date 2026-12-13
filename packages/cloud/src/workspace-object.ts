@@ -42,12 +42,11 @@ import { workspaceRoutes } from "./workspace-routes.js";
 import { cardsTouched, cloudCardWork, cloudCardWorkMarks, type CardWorkSource, type KeptEnd } from "./card-work-cloud.js";
 import { ConnectorSignIn, type PendingSignIn, type PendingSignIns } from "../../daemon/src/oauth.js";
 import { respond } from "../../daemon/src/mcp-server.js";
-import { SEARCH_CONSOLE, SEARCH_CONSOLE_INSTRUCTIONS, SEARCH_CONSOLE_TOOLS, SEARCH_CONSOLE_URL, callSearchConsoleTool, keepVisibilitySignIn, searchConsoleRequest } from "../../daemon/src/search-console.js";
+import { SEARCH_CONSOLE, SEARCH_CONSOLE_INSTRUCTIONS, SEARCH_CONSOLE_TOOLS, SEARCH_CONSOLE_URL, VISIBILITY_SIGN_IN, callSearchConsoleTool, keepVisibilitySignIn, searchConsoleRequest } from "../../daemon/src/search-console.js";
+import { handOverJobsFromVisibility } from "../../daemon/src/jobs-from-visibility.js";
 import { SEARCH_CONSOLE_SCOPE } from "../../daemon/src/sign-in-limits.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "../../daemon/src/sign-in-relay.js";
 import { GoogleApp } from "../../daemon/src/google.js";
-import { VISIBILITY_SIGN_IN, type Visibility } from "../../daemon/src/visibility.js";
-import { registerVisibilityRoutes } from "../../daemon/src/visibility-routes.js";
 import { DomainMail } from "../../daemon/src/domain-mail.js";
 import { registerDomainMailRoutes } from "../../daemon/src/domain-mail-routes.js";
 import { DesignSystem } from "../../daemon/src/design-system.js";
@@ -55,7 +54,6 @@ import { registerDesignSystemRoutes } from "../../daemon/src/design-system-route
 import { chatAgentOf } from "../../daemon/src/notices.js";
 import type { Wakeups } from "../../daemon/src/wakeups.js";
 import { ObjectSecrets, vaultKeyBytes } from "./vault.js";
-import { cloudVisibility, usesVisibility, VISIBILITY_TICK_MS } from "./visibility-cloud.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "../../daemon/src/welcome-page.js";
 import { createKnowledgeBase } from "../../daemon/src/knowledge-base.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpaceId } from "../../daemon/src/ready-made-spaces.js";
@@ -119,8 +117,6 @@ export interface CloudEnv {
    */
   AGENT_MODEL?: string;
   AGENT_EFFORT?: string;
-  /** OpenRouter's address, where a person signs in for Goose and for Visibility's AI answers; a stand-in in the tests. */
-  OPENROUTER_SITE?: string;
   /** Catervas's sign-in relay, through which a workspace signs in to Google and Cloudflare. Left out, auth.catervas.com. */
   SIGN_IN_RELAY_URL?: string;
   /** The Catervas mail Worker, which keeps the email of a workspace's own domains. Left out, mail.catervas.com. */
@@ -198,6 +194,8 @@ async function guarded<T>(work: () => Promise<T>): Promise<Answer<T>> {
 
 /** The repositories every agent of the workspace may work on, set on the workspace's GitHub panel. */
 const GITHUB_REPOSITORIES = "github.repositories";
+/** When the agents of a workspace that was signed in for Visibility were given the Search Console connector. */
+const SEARCH_CONSOLE_GIVEN_KEY = "search-console.given";
 
 /** The key under which the time of each agent's last finished reply is kept, followed by the agent's id. */
 const REPLIED = "onboarding.replied.";
@@ -347,12 +345,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   private signInMade: ConnectorSignIn | null = null;
   /** The Design System app: the workspace's library of design systems, which people and agents read and change. */
   private readonly designSystem: DesignSystem;
-  /** Visibility, the workspace's SEO and AEO app, made the first time it is asked for. */
-  private visibilityMade: Promise<Visibility> | null = null;
   /** The mail of the workspace's own domains, made the first time it is asked for, once the vault opens. */
   private domainMailMade: Promise<DomainMail> | null = null;
-  /** The alarm's wake-up that looks whether a Visibility reading, report or question is due. */
-  private readonly visibilityWakeups: Wakeups;
   /** The alarm's wake-up that looks again when the hourly limit of a job that wakes for each email frees a place. */
   private readonly emailJobWakeups: Wakeups;
 
@@ -419,21 +413,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       const agent = chatAgentOf(pieces.agents.members(groupId));
       return agent ? { id: agent.id, name: agent.name } : null;
     });
-    // Visibility's routes, the same as a person's own computer serves (visibility-routes.ts).
-    registerVisibilityRoutes(this.routes, {
-      visibility: async (id) => {
-        this.workspace.mustBe(id);
-        const visibility = await this.visibility();
-        this.wakeForVisibility();
-        return visibility;
-      },
-      whoAsks: (request) => {
-        const id = request.person?.id;
-        if (!id) throw new CatervasError(401, "Not signed in.");
-        const known = (ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? []).find((person) => person.id === id);
-        return { id, name: known?.name ?? "Owner" };
-      },
-    });
     // The Design System's routes, the same as a person's own computer serves (design-system-routes.ts), with the same
     // closed frame and its own protective headers for each mockup (card kcard_aa0d84a057).
     registerDesignSystemRoutes(this.routes, {
@@ -468,8 +447,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       folders: [],
       counts: { agentDrafts: 0, waiting: 0 },
     }));
-    this.visibilityWakeups = this.wakeups.wakeupsFor("visibility", () => this.visibilityTick(), Date.now);
-    this.visibilityWakeups.start();
     this.emailJobWakeups = this.wakeups.wakeupsFor("email-jobs", () => void this.lookForEmailJobs(), Date.now);
     this.emailJobWakeups.start();
     // When a run ends, the next email that waits for the job starts its run, as the minute look does on a computer.
@@ -477,6 +454,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       if (this.holdsWorkspace() && this.workspace.emailJobs.waiting()) void this.lookForEmailJobs();
     });
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    if (this.workspace.specOrNull()) this.afterVisibilityLeft();
     // An object woken for any reason carries on with what its notices and jobs were doing.
     if (this.workspace.specOrNull()) this.workspace.boot();
   }
@@ -757,7 +735,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     } catch {
       // Emptied already by an earlier forget, in this same run of the object.
     }
-    this.visibilityWakeups.close();
     this.emailJobWakeups.close();
     this.workspace.close();
     for (const socket of this.ctx.getWebSockets()) socket.close(1000, "This workspace was deleted.");
@@ -1496,7 +1473,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     this.ctx.storage.kv.put(ACCEPTED_KEY, all);
   }
 
-  // The workspace's own sign-ins, and Visibility (owner, 6 December 2026: "take them to production").
+  // The workspace's own sign-ins (owner, 6 December 2026: "take them to production").
 
   /** The workspace's sealed vault, read and written at once, as the daemon's code that keeps sign-ins needs. */
   private async secrets(): Promise<ObjectSecrets> {
@@ -1513,7 +1490,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   }
 
   /**
-   * The workspace's own sign-ins to services, such as Google's Search Console for Visibility, made through Catervas's
+   * The workspace's own sign-ins to services, such as Google's Search Console, made through Catervas's
    * sign-in relay: the cloud offers no apps of a person's own. The browser comes back to an address inside the
    * workspace, which the Worker passes here. Sign-ins under way are kept sealed, because the object may be put away
    * before the browser is back.
@@ -1544,11 +1521,59 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       relay,
       google: new GoogleApp(null),
     });
-    // A workspace signed in to Search Console for Visibility keeps that sign-in for its Search Console connector, so
-    // that nobody signs in again when Visibility goes (card kcard_0366a13b5e). Copied once, never over a newer one.
-    const groupId = this.workspace.specOrNull()?.id;
-    if (groupId) keepVisibilitySignIn(secrets, groupId);
     return this.signInMade;
+  }
+
+  /**
+   * What is left to do after Visibility left Catervas (card kcard_ae315e4a67), each time the object wakes, before any
+   * job can run: the jobs that belonged to it go to the workspace's first agent, switched off, with a note; and the
+   * agents of a workspace that was signed in for Visibility get the Search Console connector with that sign-in.
+   */
+  private afterVisibilityLeft(): void {
+    const groupId = this.workspace.spec().id;
+    handOverJobsFromVisibility(this.workspace.store, this.workspace.jobBook, () => this.pieces().agents.members(groupId));
+    this.ctx.waitUntil(this.giveSearchConsoleAfterVisibility().catch((error) => console.error(`Catervas could not give the Search Console connector after Visibility: ${(error as Error).message}`)));
+  }
+
+  /**
+   * A workspace signed in to Search Console for Visibility, which left Catervas, keeps that sign-in for its Search
+   * Console connector, so that nobody loses access (cards kcard_0366a13b5e and kcard_ae315e4a67). The sign-in is
+   * copied once, never over a newer one, and each agent of the workspace then is given the connector. It is done
+   * once: the mark is set only after every agent has it, so an agent that could not be reached is tried at the next
+   * waking. An agent made later is given the connector by an Owner, from the library.
+   */
+  private async giveSearchConsoleAfterVisibility(): Promise<void> {
+    if (this.ctx.storage.kv.get<number>(SEARCH_CONSOLE_GIVEN_KEY) !== undefined || !this.env.VAULT_KEY) return;
+    const groupId = this.workspace.spec().id;
+    const secrets = await this.secrets();
+    if (!secrets.has(`agent/${groupId}/connector/${VISIBILITY_SIGN_IN}/oauth`)) {
+      this.ctx.storage.kv.put(SEARCH_CONSOLE_GIVEN_KEY, Date.now());
+      return;
+    }
+    keepVisibilitySignIn(secrets, groupId);
+    const agents = this.env.AGENTS;
+    if (!agents) return;
+    for (const member of this.pieces().agents.members(groupId)) {
+      const answer = await agents.get(agents.idFromName(member.id)).addLibraryConnector({ name: SEARCH_CONSOLE }, "catervas");
+      // An agent that has the connector already is left as it is.
+      if ("refused" in answer && answer.refused.status !== 409) throw new CatervasError(answer.refused.status, `${member.name}: ${answer.refused.message}`);
+    }
+    this.ctx.storage.kv.put(SEARCH_CONSOLE_GIVEN_KEY, Date.now());
+  }
+
+  /**
+   * Sign the workspace out of one of the connectors it answers, which signs out every agent of the workspace that
+   * holds it. Google is asked to end the sign-in, and the old copy Visibility kept goes too, so that it is never
+   * copied again.
+   */
+  async signOutWorkspaceConnector(name: string): Promise<Answer<{ done: true }>> {
+    return guarded(async () => {
+      if (name !== SEARCH_CONSOLE) throw new CatervasError(404, `The workspace answers no connector named "${name}".`);
+      const groupId = this.workspace.spec().id;
+      await (await this.workspaceSignIn()).signOut(groupId, SEARCH_CONSOLE);
+      (await this.secrets()).removePrefix(`agent/${groupId}/connector/${VISIBILITY_SIGN_IN}/`);
+      return { done: true as const };
+    });
   }
 
   // Connectors answered with the workspace's own sign-in, which every agent of the workspace shares: Google Search
@@ -1616,11 +1641,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   async completeWorkspaceSignIn(state: string, code: string, iss?: string): Promise<Answer<{ connector: string }>> {
     return guarded(async () => {
       const done = await (await this.workspaceSignIn()).complete(state, code, iss);
-      if (done.connector === VISIBILITY_SIGN_IN) {
-        (await this.visibility()).connected(this.workspace.spec().id);
-        this.wakeForVisibility();
-        return { connector: "Google Search Console" };
-      }
       if (done.connector === SEARCH_CONSOLE) return { connector: "Google Search Console" };
       if (DomainMail.isConnector(done.connector)) {
         (await this.domainMail()).completed(this.workspace.spec().id);
@@ -1632,32 +1652,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
 
   private send(): typeof fetch {
     return (this.pieces().send ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init))) as typeof fetch;
-  }
-
-  /** The workspace's Visibility, made the first time it is asked for, once the vault opens. */
-  private visibility(): Promise<Visibility> {
-    this.visibilityMade ??= (async () => {
-      const secrets = await this.secrets();
-      const signIn = await this.workspaceSignIn();
-      const config = await gitHubConfigOf(this.env);
-      return cloudVisibility({
-        workspace: this.workspace,
-        members: () => this.pieces().agents.members(this.workspace.spec().id),
-        secrets,
-        signIn,
-        origin: () => this.origin(),
-        gitHubAccount: () => ({ signedIn: this.vault.entry("github-token") !== null, repositories: this.ctx.storage.kv.get<string[]>(GITHUB_REPOSITORIES) ?? [] }),
-        gitHubToken: async () => this.gitHubSignIn().gitHubToken(await gitHubConfigOf(this.env)),
-        githubApi: config.apiUrl,
-        githubWeb: config.webUrl,
-        ...(this.env.OPENROUTER_SITE && { openRouterUrl: this.env.OPENROUTER_SITE }),
-        send: this.send(),
-      });
-    })();
-    this.visibilityMade.catch(() => {
-      this.visibilityMade = null;
-    });
-    return this.visibilityMade;
   }
 
   /**
@@ -1723,37 +1717,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     });
     this.ctx.waitUntil(look);
     return look;
-  }
-
-  /** Wake the workspace now and then while it uses Visibility, to look whether something is due. */
-  private wakeForVisibility(): void {
-    if (!this.visibilityWakeups.has("tick") && usesVisibility(this.workspace)) this.visibilityWakeups.set("tick", Date.now() + VISIBILITY_TICK_MS);
-  }
-
-  /**
-   * The alarm's look at Visibility: the daily reading from Google, the weekly page, the week's AI questions and the
-   * pull requests of posts that wait for a merge are each due at their own time, which Visibility checks itself, as
-   * a person's own computer does once a minute.
-   */
-  private visibilityTick(): void {
-    if (!usesVisibility(this.workspace)) return;
-    this.visibilityWakeups.set("tick", Date.now() + VISIBILITY_TICK_MS);
-    this.ctx.waitUntil(
-      this.visibility()
-        .then((visibility) => visibility.tick())
-        .catch((error) => console.error(`Visibility's look at what is due met an error: ${(error as Error).message}`)),
-    );
-  }
-
-  /** OpenRouter sent the browser back: trade the code for the workspace's key. */
-  async completeVisibilityOpenRouter(state: string, code: string): Promise<Answer<{ done: true }>> {
-    return guarded(async () => {
-      const ai = (await this.visibility()).ai;
-      if (!ai) throw new CatervasError(404, "This Catervas does not ask AI assistants for Visibility.");
-      await ai.completeSignIn(state, code);
-      this.wakeForVisibility();
-      return { done: true as const };
-    });
   }
 
   // Called by Cloudflare.
@@ -1956,9 +1919,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
               }
             : "Catervas cannot tell which conversation this call came from, so it cannot show a card in the chat. Name the item in your reply instead.",
       };
-      // read_visibility and save_visibility_draft, where the deployment can open the vault that Visibility needs.
       // The Design System's tools need no vault, so every workspace has them.
-    }, this.workspace.notices, await this.visibility().catch(() => undefined), undefined, await this.domainMail().catch(() => undefined), this.designSystem);
+    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem);
     await registerWhiteboardMcp(table, this.whiteboardHost(), (agentId) => {
       const found = mirror(agentId);
       return { agentId, agentName: found.name, groupId: groupId(), fullAccess: found.approvals === "auto-all", ask: (question, kind) => this.askOwner(agentId, question, kind) };

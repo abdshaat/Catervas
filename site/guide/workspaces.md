@@ -62,7 +62,7 @@ Catervas shows one workspace at a time. To move to another workspace, open the s
 
 ### Arranging the dark bar
 
-At first the dark bar shows **Home**, **Waiting on you**, **Pages**, **Sheets and slides** and **Library**. The other places, **Board**, **[Email](/guide/email)**, **Schedule**, **Whiteboards** and **[Visibility](/guide/visibility)**, are behind **Apps**. **Apps** is the button under these places, with four small shapes in yellow, pink, blue and green. Press it and choose one.
+At first the dark bar shows **Home**, **Waiting on you**, **Pages**, **Sheets and slides** and **Library**. The other places, **Board**, **[Email](/guide/email)**, **Schedule**, **Whiteboards** and **[Design System](/guide/design-system)**, are behind **Apps**. **Apps** is the button under these places, with four small shapes in yellow, pink, blue and green. Press it and choose one.
 
 Each place has a symbol in a colour of its own, so you can find it at a glance. The symbol of **Home** is a yellow house, and the symbol of **Waiting on you** is a pink clock. The symbol of **Pages** is a blue page. **Apps** stays lit while one of its places is open, so you can still see where you are.
 

@@ -1705,23 +1705,6 @@ export class WorkspaceItems extends EventEmitter<{
     return searchPages(pages, query);
   }
 
-  /**
-   * Every page of a workspace with its path, its Markdown and when it last changed, for a reader that needs the
-   * workspace's documents as text, such as Visibility describing the brand. Pages in the Deleted list are left out.
-   */
-  pageTexts(groupId: string): (SearchablePage & { changedAt: number })[] {
-    const records = this.store.listItems(groupId).filter((record) => record.kind === "page");
-    const tree = this.pageTree(groupId, records);
-    const links = linkLabels(this.store, groupId);
-    return records.map((record) => ({
-      id: record.id,
-      name: record.name,
-      path: tree.facts(record.id)?.path ?? record.name,
-      markdown: blocksToMarkdown(this.store.pages.blocks(record.id), innerLabels(this.store, record.id), links),
-      changedAt: record.updatedAt,
-    }));
-  }
-
   writePage(groupId: string, idOrName: string, markdown: string, by: string, revision?: number): WorkspaceItem {
     const record = this.resolve(groupId, idOrName, "page");
     return this.saveMarkdown(record, markdown, by, revision);

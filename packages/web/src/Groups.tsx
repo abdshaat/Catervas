@@ -58,7 +58,6 @@ import { CustomiseCards, homeCardsFor, PinnedCard, useHiddenCards, WaitingCard }
 import { MembersView } from "./Members";
 import { WorkspaceKeysView } from "./WorkspaceKeys";
 import { WorkspaceExport } from "./WorkspaceExport";
-import { VisibilityApp, VisibilityInvite } from "./Visibility";
 import { DesignSystemApp } from "./DesignSystem";
 import { WorkspaceNameSection, WorkspaceSettings } from "./WorkspaceSettings";
 import { WorkspaceHandover } from "./WorkspaceHandover";
@@ -375,7 +374,6 @@ function Workspace({
     ...(items !== null ? [{ id: "pages" as const, label: "Pages", count: items.filter((item) => item.kind === "page").length }] : []),
     ...(items !== null ? [{ id: "files" as const, label: "Sheets and slides", count: items.filter((item) => item.kind !== "page").length }] : []),
     { id: "whiteboards" as const, label: "Whiteboards", count: group.boards.length },
-    ...(offers.visibility ? [{ id: "visibility" as const, label: "Visibility" }] : []),
     ...(offers.designSystem ? [{ id: "design-system" as const, label: "Design System" }] : []),
     ...(items !== null ? [{ id: "items" as const, label: "All files", count: items.length }] : []),
     ...(offers.shelf ? [{ id: "access" as const, label: "Shared access" }] : []),
@@ -545,12 +543,6 @@ function Workspace({
                 onOpenWorkspaceAccess={() => setTab("access")}
               />
             </div>
-            {/* The card that leads to Visibility, until a site is chosen or the person closes it. */}
-            {offers.visibility && (
-              <div className="mb-4 empty:hidden">
-                <VisibilityInvite group={group} />
-              </div>
-            )}
             <div className="mb-3 flex items-center justify-end gap-1">
               <CustomiseCards offered={offeredCards} hidden={hiddenCards} onChange={setHiddenCards} />
             </div>
@@ -684,7 +676,6 @@ function Workspace({
         {tab === "pages" && items !== null && <PagesDashboard group={group} items={items} />}
         {tab === "files" && items !== null && <FilesDashboard group={group} items={items} />}
         {tab === "whiteboards" && <WhiteboardsDashboard group={group} />}
-        {tab === "visibility" && offers.visibility && <VisibilityApp group={group} people={groupPeople} members={members} />}
         {tab === "design-system" && offers.designSystem && <DesignSystemApp group={group} />}
         {tab === "items" && items !== null && <ItemList group={group} items={items} />}
         {tab === "members" && (

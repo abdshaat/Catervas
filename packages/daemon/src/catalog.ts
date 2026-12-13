@@ -315,7 +315,8 @@ export const CATALOG: CatalogEntry[] = [
 
   // Catervas's own connector for Google Search Console (card kcard_0366a13b5e), answered by Catervas itself
   // (search-console.ts) because Google runs no connector of its own. Added to a workspace, every agent there uses
-  // the workspace's one sign-in; a workspace signed in for Visibility is given it with that sign-in at Catervas's start.
+  // the workspace's one sign-in; a workspace that was signed in for the Visibility app, which left on 13 December 2026,
+  // is given it with that sign-in at Catervas's start.
   {
     name: SEARCH_CONSOLE,
     title: "Google Search Console",

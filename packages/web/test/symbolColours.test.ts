@@ -40,7 +40,6 @@ const KIND_SYMBOLS: Record<string, string[]> = {
  */
 const NEUTRAL: { file: string; symbol: string; uses: number; why: string }[] = [
   { file: "Settings.tsx", symbol: "FileText", uses: 1, why: "an agent's instruction files, not workspace pages" },
-  { file: "VisibilityFixes.tsx", symbol: "FileText", uses: 1, why: "on a main button, where the button's own text colour must stay" },
   { file: "Email.tsx", symbol: "Folder", uses: 2, why: "folders of a mailbox, not workspace folders" },
   { file: "Checkpoints.tsx", symbol: "Folder", uses: 1, why: "the files a checkpoint changed, not a workspace folder" },
   { file: "WorkspaceSettings.tsx", symbol: "ImageIcon", uses: 1, why: "a workspace's logo, not a creative" },
@@ -93,7 +92,7 @@ describe("one colour for one thing", () => {
     // The tables of itemIcon.ts give the colour beside the symbol. FileChip.tsx draws attached files, Directory.tsx
     // and loopSymbols.ts draw pictures a person chooses, and ChatPanel.tsx marks a file an agent read.
     const bare = /[:?]\s*(FileText|Sheet|GalleryVerticalEnd|Presentation|ImageIcon|SquareKanban|KanbanSquare|Timer|Blocks)\b(?![.=<(\w])/;
-    const kept = ["itemIcon.ts", "FileChip.tsx", "Directory.tsx", "loopSymbols.ts", "ChatPanel.tsx", "Visibility.tsx"];
+    const kept = ["itemIcon.ts", "FileChip.tsx", "Directory.tsx", "loopSymbols.ts", "ChatPanel.tsx"];
     const found = FILES.filter(({ file, text }) => !kept.includes(file) && text.split("\n").some((line) => !/^\s*(import|\})/.test(line) && bare.test(line))).map(({ file }) => file);
     expect(found).toEqual([]);
   });

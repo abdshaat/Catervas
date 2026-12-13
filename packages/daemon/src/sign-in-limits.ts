@@ -12,7 +12,7 @@ import { CLOUDFLARE_SCOPES } from "./cloudflare-api.js";
  * and token address that borrowed Catervas's own app and sent the finished sign-in to itself.
  */
 
-/** The one permission Search Console is read with, by the Search Console connector and by Visibility. */
+/** The one permission the Search Console connector reads Search Console with. */
 export const SEARCH_CONSOLE_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
 
 type Provider = "google" | "microsoft" | "slack" | "cloudflare";

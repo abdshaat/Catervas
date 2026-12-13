@@ -11,7 +11,7 @@ export type Inline =
   | { kind: "code"; text: string }
   | { kind: "bold"; children: Inline[] }
   | { kind: "italic"; children: Inline[] }
-  /** A link to a place in the dashboard itself, such as /workspaces/grp_1/visibility, has `inside`. */
+  /** A link to a place in the dashboard itself, such as /workspaces/grp_1/board, has `inside`. */
   | { kind: "link"; href: string; children: Inline[]; inside?: true };
 
 export interface ListItem {
@@ -39,8 +39,8 @@ function safeLink(href: string): boolean {
 }
 
 /**
- * A link to a place in the dashboard, which an agent gives to lead the person there, such as read_visibility's link
- * to Visibility. Only an address that names a dashboard place counts, never one to another site.
+ * A link to a place in the dashboard, which an agent gives to lead the person there, such as a link to the
+ * workspace's board. Only an address that names a dashboard place counts, never one to another site.
  */
 export function dashboardLink(href: string): boolean {
   if (!href.startsWith("/") || href.startsWith("//") || href.includes("\\")) return false;

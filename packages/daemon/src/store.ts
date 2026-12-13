@@ -1610,6 +1610,44 @@ const MIGRATIONS: string[] = [
      by_name TEXT,
      at INTEGER NOT NULL
    );`,
+  // Visibility left Catervas (owner, 13 December 2026), and all it kept goes with it, with no copy. Its jobs stay: they
+  // are switched off here, and their ids wait in `jobs_from_visibility` until Catervas starts and gives each one to the
+  // workspace's first agent with a note (jobs-from-visibility.ts), which needs the list of agents that only code has.
+  // The step begins by making `visibility_jobs` as it was, so that it is safe to run twice.
+  `CREATE TABLE IF NOT EXISTS visibility_jobs (
+     job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     added_at INTEGER NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS jobs_from_visibility (
+     job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE
+   );
+   INSERT OR IGNORE INTO jobs_from_visibility (job_id, group_id)
+     SELECT job_id, group_id FROM visibility_jobs WHERE job_id IN (SELECT id FROM jobs);
+   UPDATE jobs SET enabled = 0 WHERE id IN (SELECT job_id FROM visibility_jobs);
+   DELETE FROM wakeups WHERE scope = 'visibility';
+   DROP TABLE IF EXISTS visibility_jobs;
+   DROP TABLE IF EXISTS visibility_agent_fixes;
+   DROP TABLE IF EXISTS visibility_draft_posts;
+   DROP TABLE IF EXISTS visibility_drafts;
+   DROP TABLE IF EXISTS visibility_auto_publish;
+   DROP TABLE IF EXISTS visibility_publish_ways;
+   DROP TABLE IF EXISTS visibility_publishing;
+   DROP TABLE IF EXISTS visibility_wordpress_people;
+   DROP TABLE IF EXISTS visibility_wordpress_sites;
+   DROP TABLE IF EXISTS visibility_fixes;
+   DROP TABLE IF EXISTS visibility_answers;
+   DROP TABLE IF EXISTS visibility_questions;
+   DROP TABLE IF EXISTS visibility_spend;
+   DROP TABLE IF EXISTS visibility_ai;
+   DROP TABLE IF EXISTS visibility_inspections;
+   DROP TABLE IF EXISTS visibility_weeks;
+   DROP TABLE IF EXISTS visibility_days;
+   DROP TABLE IF EXISTS visibility_sites;
+   DROP TABLE IF EXISTS visibility_report_times;
+   DROP TABLE IF EXISTS visibility_reports;
+   DROP TABLE IF EXISTS visibility_settings;`,
 ];
 
 /** The number of the step that turned each workspace's one design system into the first of a library, for its test. */
@@ -1620,6 +1658,9 @@ export const SESSION_ACTIVITY_STEP = MIGRATIONS.findIndex((step) => step.include
 
 /** The number of the step after which the store repairs, once, the pages that hold code the editor refuses. */
 export const CODE_STYLES_STEP = MIGRATIONS.findIndex((step) => step.includes("-- Repair pages with code the editor refuses."));
+
+/** The number of the step that dropped Visibility's tables and kept its jobs for the hand-over, for its test. */
+export const VISIBILITY_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS jobs_from_visibility ("));
 
 /** The number of the step of the database's layout that made the people tables, for the tests of a home from before it. */
 export const PEOPLE_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS people ("));
@@ -2486,27 +2527,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   job_loops: "workspace",
   job_loop_choices: "workspace",
   job_access_asks: "workspace",
-  visibility_days: "workspace",
-  visibility_fixes: "workspace",
-  visibility_agent_fixes: "workspace",
-  visibility_jobs: "workspace",
-  visibility_drafts: "workspace",
-  visibility_publishing: "workspace",
-  visibility_publish_ways: "workspace",
-  visibility_auto_publish: "workspace",
-  visibility_draft_posts: "workspace",
-  visibility_wordpress_sites: "workspace",
-  visibility_wordpress_people: "workspace",
-  visibility_ai: "workspace",
-  visibility_answers: "workspace",
-  visibility_inspections: "workspace",
-  visibility_questions: "workspace",
-  visibility_spend: "workspace",
-  visibility_report_times: "workspace",
-  visibility_reports: "workspace",
-  visibility_settings: "workspace",
-  visibility_sites: "workspace",
-  visibility_weeks: "workspace",
+  jobs_from_visibility: "workspace",
   loop_templates: "workspace",
   // Catervas's own choices by name, such as the loop limits. Kept with the workspace data, as on one computer it
   // is one database; the cloud host does not offer loops, so its workspaces never read them.

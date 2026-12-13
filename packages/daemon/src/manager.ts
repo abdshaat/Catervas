@@ -7,8 +7,8 @@ import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
 import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
-import { VISIBILITY_SIGN_IN, type Visibility } from "./visibility.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
+import { handOverJobsFromVisibility } from "./jobs-from-visibility.js";
 import type { DesignSystem } from "./design-system.js";
 import { EventEmitter } from "node:events";
 import { tomlProblem, yamlProblem } from "./settings-text.js";
@@ -113,7 +113,7 @@ import { WorkspaceItems, type DeletedPage, type FolderSummary, type WorkspaceIte
 import { Kanban, type KanbanCardView, type KanbanComment } from "./kanban.js";
 import type { GoogleApp } from "./google.js";
 import type { MicrosoftApp } from "./microsoft.js";
-import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, VISIBILITY_TOOL_NAMES, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
+import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { DiskProjectFolder } from "./project-folder.js";
 import { WHITEBOARD_CONNECTOR, type WhiteboardCaller, type WhiteboardHost } from "./whiteboard-mcp.js";
 import type { LoopBook } from "./loop-book.js";
@@ -270,19 +270,6 @@ export function isDesignSystemToolName(name: string | undefined): boolean {
 }
 
 /**
- * Whether a tool's own name is one of Visibility's tools of the workspace connection, which ask nobody (owner,
- * 7 December 2026): in ask mode and in full access alike, the agent may change Visibility's brand, questions, models
- * and times, ask the AI assistants, mark fixes, write drafts and set up daily or weekly Visibility jobs. Publishing a
- * post asks nobody either, because the tool itself refuses unless a person switched on publishing without approval.
- * The monthly limit and the connections have no tool at all.
- */
-export function isSaveDraftToolName(name: string | undefined): boolean {
-  if (typeof name !== "string") return false;
-  const match = /^(?:mcp__)?([a-z0-9-]+)(?:__|[.:/])([a-z_]+)$/.exec(name);
-  return match !== null && match[1] === WORKSPACE_CONNECTOR && VISIBILITY_TOOL_NAMES.has(match[2]!);
-}
-
-/**
  * Whether a tool's own name is ask_in_chat, ask_to_sign_in or show_in_chat of the workspace connection, which ask nobody
  * either: they only show the agent's questions, a Sign in button or a card that opens an item, to the person in the
  * agent's own chat. Asking first would put an approval on Waiting on you,
@@ -354,10 +341,8 @@ export interface ManagerOptions {
   domainMail?: Pick<DomainMailOptions, "cloudflare" | "fetch" | "socket" | "mailUrl">;
   /** Catervas's own app with Microsoft, which a workspace's Email place signs in to Outlook with. */
   microsoft?: MicrosoftApp;
-  /** Google's Search Console service, which Visibility reads; a stand-in in the tests. */
+  /** Google's Search Console service, which the Search Console connector reaches; a stand-in in the tests. */
   searchConsoleUrl?: string;
-  /** OpenRouter, which Visibility asks AI questions through; a stand-in in the tests. */
-  openRouterUrl?: string;
   store: Store;
   runtimes: Partial<Record<AgentSpec["runtime"]["type"], RuntimeDriver>>;
   /** The first port of the first block given to an agent. Tests give each run its own, apart from a real Catervas's. */
@@ -581,15 +566,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       jobs: options.jobs,
       notices: options.notices,
       sockets: { limits: this.limits, usage: this.costs },
-      searchConsoleUrl: options.searchConsoleUrl,
-      openRouterUrl: options.openRouterUrl,
-      baseUrl: options.baseUrl,
-      claudeAgents: {
-        route: (groupId) => this.claudeRoute(groupId),
-        ask: (agentId, text, timeoutMs) => this.askPlain(agentId, text, timeoutMs),
-        wake: (agentId) => this.wakeForPlain(agentId),
-        rest: (agentId) => this.restAfterPlain(agentId),
-      },
       host: {
         emit: (event: "groups" | "board", view: GroupView[] | BoardView) => this.emit(event as "groups", view as GroupView[]),
         record: (agentId) => this.record(agentId),
@@ -644,7 +620,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.files = this.workspaces.files;
     this.cardMoves = this.workspaces.cardMoves;
     this.exports = this.workspaces.exports;
-    this.visibility = this.workspaces.visibility;
     this.designSystem = this.workspaces.designSystem;
     this.historyTrim = new HistoryTrim(this.store);
     this.designAsks = this.workspaces.designAsks;
@@ -750,8 +725,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly cardMoves: CardMoves;
   /** Each workspace's export on a schedule into storage the company owns. */
   readonly exports: WorkspaceExports;
-  /** Each workspace's Visibility: how Google finds its site. */
-  readonly visibility: Visibility;
   /** Each workspace's Design System: the look and the voice of its project, under Apps. */
   readonly designSystem: DesignSystem;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
@@ -2498,8 +2471,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * A workspace signed in to Search Console for Visibility keeps that sign-in for its Search Console connector, so
-   * that nobody signs in again when Visibility goes (card kcard_0366a13b5e). At each start, once for each workspace,
+   * A workspace signed in to Search Console for Visibility, which left Catervas, keeps that sign-in for its Search
+   * Console connector, so that nobody signs in again (card kcard_0366a13b5e). At each start, once for each workspace,
    * the sign-in is copied and the workspace is given the connector, which every agent of the workspace then has. It
    * runs before any agent starts, so no agent is restarted for it.
    */
@@ -3071,11 +3044,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The browser came back from the service: finish the sign-in, for the agent or group that began it. */
   async completeSignIn(state: string, code: string, iss?: string): Promise<AgentView | GroupView> {
     const { agentId: holderId, connector } = await this.signIn.complete(state, code, iss);
-    // A workspace's Search Console sign-in is Visibility's own, and no agent uses it, so no agent is restarted.
-    if (connector === VISIBILITY_SIGN_IN && isGroupId(holderId)) {
-      this.visibility.connected(holderId);
-      return this.workspaces.groupChanged(holderId);
-    }
     // The same for a workspace's mailbox, signed in to on its Email place: it is no connector of any agent.
     if (isGroupId(holderId) && WorkspaceMail.isMailConnector(connector)) {
       this.mail.completed(holderId);
@@ -4368,6 +4336,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.uploads.start();
     this.moveOwnModelAccess();
     this.keepSearchConsoleSignIns();
+    // Jobs that belonged to Visibility, which left Catervas, go to their workspace's first agent, switched off, with a note.
+    const handed = handOverJobsFromVisibility(this.store, this.jobBook, (groupId) => this.workspaces.members(groupId));
+    if (handed > 0) console.log(`Catervas gave ${handed === 1 ? "1 job" : `${handed} jobs`} that belonged to Visibility to their workspace's first agent, switched off.`);
     // Agents made before Catervas gave every agent the skills for attached files get them now, once.
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
     // Agents on Cato made before the guide existed get it now, once.
@@ -4436,7 +4407,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.uploads.close();
     this.jobs.close();
     this.exports.close();
-    this.visibility.close();
     this.workspaces.pullRequestComments.close();
     this.emailJobs.close();
     this.historyTrim.close();
@@ -4502,11 +4472,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** The connectors a job gave each of its run's conversations, by Catervas's id for it, to give them again on pick-up. */
   private readonly sessionConnectors = new Map<string, { jobId: string; names: string[] }>();
-  /** Plain conversations of this run of Catervas, by Catervas's id, and the tool requests refused in them. */
-  private readonly plainSessions = new Set<string>();
-  /** The model each plain conversation opened with, as the harness named it, such as "haiku". */
-  private readonly plainModels = new Map<string, string>();
-  private readonly plainRefused = new Set<string>();
 
   /**
    * The connectors a job gave one of its run's conversations: from memory, or, after Catervas was restarted, from
@@ -4536,25 +4501,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   async newSession(agentId: string, choices: SessionChoices = {}): Promise<SessionView> {
     const record = this.record(agentId);
     const client = this.client(agentId);
-    // A plain conversation reads pages of the web without anyone watching, so it is opened only where the harness can
-    // be limited to its web tools (the adapter's plainMeta). Elsewhere a page could make it run a command unseen.
-    if (choices.plain && !getAdapter(record.spec.harness.id)?.plainMeta) {
-      throw new CatervasError(400, `${getAdapter(record.spec.harness.id)?.displayName ?? record.spec.harness.id} cannot open a plain conversation, because it cannot be limited to web tools.`);
-    }
     const settings = this.sessionSettings(record);
-    // A plain conversation reads pages of the web without anyone watching, so its harness is told to ask, whatever
-    // the agent's own mode, and the runner answers each request itself: web searches yes, anything else no.
-    const askMode = getAdapter(record.spec.harness.id)?.askMode;
-    if (choices.plain && askMode) settings[askMode.option] = askMode.value;
     // The options are learnt from the harness, so the very first conversation may not know them yet.
     const effortKnown = choices.effort !== undefined && this.withEffort(record, settings, choices.effort);
     const modelKnown = choices.model !== undefined && this.withChoice(record, settings, "model", choices.model);
     let opened: { sessionId: string; options?: HarnessOption[] };
     // The id is chosen first, so that the conversation's connectors are told it when it opens.
     const id = newId("ses");
-    const extraServers = choices.connectors && !choices.plain ? this.jobServers(record.spec, choices.connectors) : [];
+    const extraServers = choices.connectors ? this.jobServers(record.spec, choices.connectors) : [];
     try {
-      opened = await client.request("session.new", { settings, conversation: id, ...(extraServers.length > 0 && { extraServers }), ...(choices.plain && { plain: true, ...(getAdapter(record.spec.harness.id)?.plainMeta && { plainMeta: getAdapter(record.spec.harness.id)!.plainMeta }) }) });
+      opened = await client.request("session.new", { settings, conversation: id, ...(extraServers.length > 0 && { extraServers }) });
     } catch (error) {
       const harness = getAdapter(record.spec.harness.id)?.displayName ?? "The harness";
       const said = (error as Error).message;
@@ -4580,11 +4536,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       throw error;
     }
     const harnessSessionId = opened.sessionId;
-    if (choices.plain && (opened as { plain?: unknown }).plain !== true) {
-      // A runner from before plain conversations opened an ordinary one, with the workspace in it. It is dropped.
-      this.liveState(agentId).deleted.add(harnessSessionId);
-      throw new CatervasError(409, `${record.spec.name} runs an older part of Catervas, which cannot open a plain conversation. Restart the agent, then try again.`);
-    }
     let options = opened.options;
     if (choices.model !== undefined && !modelKnown && Array.isArray(options)) {
       const model = options.find((each) => each.category === "model" && each.choices.some((choice) => choice.value === choices.model));
@@ -4611,7 +4562,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // an effort of its own leaves the options shown for the agent as they were,
     // so that the agent does not seem to have been set to that effort.
     this.liveState(agentId).changedByHarness.clear();
-    if (Array.isArray(options) && options.length > 0 && !choices.plain && ((choices.effort === undefined && choices.model === undefined) || record.options.length === 0)) {
+    if (Array.isArray(options) && options.length > 0 && ((choices.effort === undefined && choices.model === undefined) || record.options.length === 0)) {
       this.store.setOptions(agentId, options);
       this.changed(agentId);
     }
@@ -4625,11 +4576,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
     this.store.insertSession(session, record.spec.ownerId);
     this.liveState(agentId).sessions.set(harnessSessionId, session.id);
-    if (choices.plain) {
-      this.plainSessions.add(session.id);
-      const model = Array.isArray(options) ? options.find((option) => option.category === "model")?.value : undefined;
-      if (typeof model === "string" && model !== "") this.plainModels.set(session.id, model);
-    }
     return this.views.sessionView(record, session);
   }
 
@@ -4735,7 +4681,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // the workspace's knowledge, so that the agent does not start blind. A run of a job or a loop is left as it is
     // (owner, 29 November 2026): its steps say what to do, and it must go on doing exactly that.
     // A command to the agent's program, such as /compact, is left as it is too: what follows its name are its arguments.
-    if (first && record.spec.group && takesWorkspaceNote(text) && !this.store.runSessions(agentId).has(sessionId) && !this.plainSessions.has(sessionId)) {
+    if (first && record.spec.group && takesWorkspaceNote(text) && !this.store.runSessions(agentId).has(sessionId)) {
       sent = withWorkspaceNote(sent, this.workspaceNoteFor(record.spec));
     }
     await this.client(agentId).request("session.prompt", {
@@ -4810,92 +4756,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     await this.prompt(agentId, sessionId, text);
     this.store.acceptTeamMessages(agentId, messageIds, sessionId, Date.now());
     return "accepted";
-  }
-
-  /**
-   * Visibility's route to Claude (owner, 5 December 2026): the workspace's agent, when it runs Claude Code on a
-   * Claude subscription token from the workspace's Model center. An agent that would start on a pay-as-you-go
-   * Anthropic key is not offered, because each question would cost money outside Visibility's limit.
-   */
-  claudeRoute(groupId: string): { agentId: string; name: string } | { reason: string } {
-    const agent = chatAgentOf(this.workspaces.members(groupId));
-    if (!agent) return { reason: "This workspace has no agent to ask." };
-    const adapter = getAdapter(agent.harness.id);
-    if (!adapter?.answersAsClaude || !adapter.plainMeta) {
-      return { reason: `${agent.name} runs ${adapter?.displayName ?? agent.harness.id}, not Claude Code.` };
-    }
-    const source = this.modelCenterSource(agent, adapter)?.source;
-    if (source?.kind === "anthropic") {
-      return { reason: `${agent.name} uses a pay-as-you-go Anthropic key, not a Claude subscription, so each question would cost money.` };
-    }
-    if (source?.kind !== "claude") {
-      return { reason: `The workspace's Model center has no Claude subscription token that ${agent.name} can use.` };
-    }
-    return { agentId: agent.id, name: agent.name };
-  }
-
-  /**
-   * Ask an agent one question in a plain conversation of its own, and give back its whole reply. A stopped agent is
-   * started first. A reply that fails, ends early or is empty is refused, never given as an answer, because a
-   * usage limit or a lost sign-in makes Claude Code's bridge fail the reply (claude-agent-acp 0.102.0). At the time
-   * limit, the reply is stopped and refused too.
-   */
-  async askPlain(agentId: string, text: string, timeoutMs: number): Promise<{ text: string; model: string | null }> {
-    if (this.get(agentId).state !== "running") await this.start(agentId);
-    const session = await this.newSession(agentId, { plain: true, effort: "low" });
-    const model = this.plainModels.get(session.id) ?? null;
-    try {
-      const reply = await new Promise<string>((resolve, reject) => {
-        let words = "";
-        let failure: string | null = null;
-        const done = (error: Error | null, answer?: string) => {
-          clearTimeout(timer);
-          this.off("event", listen);
-          if (error) reject(error);
-          else resolve(answer!);
-        };
-        const listen = (eventAgent: string, stored: StoredEvent) => {
-          if (eventAgent !== agentId || stored.sessionId !== session.id) return;
-          const { event } = stored;
-          if (event.type === "message.delta" && event.role === "assistant") words += event.text;
-          else if (event.type === "error") failure = event.message;
-          else if (event.type === "turn.end") {
-            if (failure !== null || event.reason !== "done") done(new CatervasError(502, `The agent did not answer: ${(failure ?? event.reason).slice(0, 300)}`));
-            else if (words.trim() === "") done(new CatervasError(502, "The agent gave an empty answer."));
-            else done(null, words);
-          }
-        };
-        const timer = setTimeout(() => {
-          done(new CatervasError(504, `The agent did not answer within ${Math.round(timeoutMs / 60_000)} minutes, so its reply was stopped.`));
-        }, timeoutMs);
-        this.on("event", listen);
-        this.prompt(agentId, session.id, text).catch((error: Error) => done(error));
-      });
-      return { text: reply, model };
-    } finally {
-      // The answer is kept where it was asked for, such as Visibility. The conversation itself goes, so that one
-      // conversation for each question does not fill the agent's list and push the person's own chats down.
-      this.plainModels.delete(session.id);
-      await this.deleteSession(agentId, session.id).catch(() => undefined);
-      this.plainSessions.delete(session.id);
-    }
-  }
-
-  /** Start an agent for a series of plain questions. True when it was stopped, so that it is stopped again after. */
-  async wakeForPlain(agentId: string): Promise<boolean> {
-    if (this.get(agentId).state === "running") return false;
-    await this.start(agentId);
-    return true;
-  }
-
-  /**
-   * Stop an agent that was started only for plain questions, once they are done, unless something else uses it
-   * now: a reply under way in another conversation, or a job's run.
-   */
-  async restAfterPlain(agentId: string): Promise<void> {
-    const live = this.live.get(agentId);
-    if (!live || live.busy.size > 0 || this.jobs.runsFor(agentId)) return;
-    await this.stop(agentId).catch(() => undefined);
   }
 
   /** Stop a reply because the person asked. The turn is theirs to start again, so it is never carried on. */
@@ -5422,7 +5282,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
       sessionId = live.sessions.get(raw.sessionId) ?? null;
     }
-    if (sessionId !== null && this.plainSessions.has(sessionId) && this.refusedInPlain(agentId, raw)) return;
     // The runner numbers its events by itself. Each one is moved up by the
     // number of events Catervas has added to the history since the runner
     // started, so that the two never claim the same number.
@@ -5439,27 +5298,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         .join("");
       void this.onModelRefusal(agentId, sessionId, `${said} ${raw.event.message}`);
     }
-  }
-
-  /**
-   * In a plain conversation nobody is asked. The runner answers each tool request itself; should one still arrive
-   * here, it is answered the same way: a web search or page read (the kind "fetch") is allowed once, anything else
-   * refused, before it reaches Waiting on you, and its answer is dropped too. True when the event was such a request
-   * or answer.
-   */
-  private refusedInPlain(agentId: string, raw: StoredEvent): boolean {
-    const { event } = raw;
-    if (event.type === "permission.resolved") return this.plainRefused.delete(event.id);
-    if (event.type !== "permission.request") return false;
-    const choice =
-      event.toolKind === "fetch"
-        ? event.options.find((option) => option.kind === "allow_once")
-        : (event.options.find((option) => option.kind === "reject_once") ?? event.options.find((option) => option.kind === "reject_always"));
-    this.plainRefused.add(event.id);
-    void this.client(agentId)
-      .request("permission.resolve", { id: event.id, optionId: choice?.id ?? null })
-      .catch(() => undefined);
-    return true;
   }
 
   /** The number of the last event the agent's runner sent, in the runner's own numbering. */
@@ -5481,8 +5319,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!this.store.insertEvent(agentId, stored)) return;
     // The harness changed an option by itself. The agent's own choice stays what
     // new conversations open with; the dashboard shows what is in effect now.
-    // A plain conversation's options, such as its forced ask mode, are its own and never shown as the agent's.
-    if (stored.event.type === "options.update" && stored.sessionId !== null && !this.plainSessions.has(stored.sessionId)) {
+    if (stored.event.type === "options.update" && stored.sessionId !== null) {
       const record = this.store.getAgent(agentId);
       if (record) {
         this.store.setOptions(agentId, stored.event.options);
@@ -5523,7 +5360,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /**
    * A harness that is set to ask does so before it uses one of Catervas's own
    * tools that change nothing outside Catervas, such as report_goal, give_file,
-   * ask_in_chat and Visibility's tools. Catervas answers yes itself, as it does for a job's
+   * ask_in_chat and the Design System's tools. Catervas answers yes itself, as it does for a job's
    * finish_step, or each would wait on Waiting on you for the person. A harness
    * that does not give a tool's own name gets no such answer, and the person is
    * asked, which is the safe side to err on.
@@ -5536,7 +5373,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // Only the tool's own name counts, which the harness gives apart from the words it shows.
     // The words shown are no proof: for a shell command they are the command itself, so a
     // command that merely contained the tool's name would otherwise be allowed without the person.
-    if (!isGoalToolName(event.toolName) && !isGiveFileToolName(event.toolName) && !isAskInChatToolName(event.toolName) && !isSaveDraftToolName(event.toolName) && !isDesignSystemToolName(event.toolName)) return;
+    if (!isGoalToolName(event.toolName) && !isGiveFileToolName(event.toolName) && !isAskInChatToolName(event.toolName) && !isDesignSystemToolName(event.toolName)) return;
     // Such a tool changes no file and runs no command, so a request of such a kind is not one.
     if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return;
     // Once only: an answer that holds for good is the person's to give.

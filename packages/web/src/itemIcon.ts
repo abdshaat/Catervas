@@ -14,7 +14,7 @@ import { itemWord, type Makeable, type WorkspaceItemSummary } from "./workspaceI
  *   a folder                  Folder in FOLDER_TONE (amber)
  *   a card on the board       BoardSymbol
  *   a job, or the schedule    ScheduleSymbol
- *   Home, Waiting on you, Pages, Sheets and slides, Whiteboards, Library, Visibility, Apps: the place's own symbol
+ *   Home, Waiting on you, Pages, Sheets and slides, Whiteboards, Library, Apps: the place's own symbol
  *
  *   a connector               ConnectorsSymbol (a magenta plug; owner 2026-12-07)
  *   a skill                   SkillsSymbol (a teal open book; owner 2026-12-07)

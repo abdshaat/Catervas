@@ -10,7 +10,7 @@ import { services } from "./worker.js";
 /*
  * The Search Console connector in the cloud (card kcard_0366a13b5e). An agent holds the connector, but its sign-in is
  * the workspace's: the workspace's object begins it through Catervas's sign-in relay, keeps it, and answers the
- * tools itself, so every agent of the workspace shares one sign-in, as Visibility's.
+ * tools itself, so every agent of the workspace shares one sign-in.
  */
 
 const worker = (exports as unknown as { default: Fetcher }).default;
@@ -138,28 +138,75 @@ describe("Google Search Console for agents in the cloud", () => {
     }
   });
 
-  it("keeps a workspace's Search Console sign-in for Visibility, so nobody signs in again", async () => {
+  it("gives every agent of a workspace that Visibility signed in the connector with that sign-in, and an Owner signs it out", async () => {
     services.relayApps = { google: true, cloudflare: false };
     try {
       const groupId = await workspace();
-      const begun = await call("ada", "POST", `/api/groups/${groupId}/visibility/connect`);
-      const start = new URL(begun.body.url);
-      const back = new URL(start.searchParams.get("return")!);
-      expect((await call("ada", "GET", `${back.pathname}?state=${start.searchParams.get("state")}&code=relay-code`)).text).toContain("is now signed in");
-
-      // The workspace's object is made again, as after a release, and copies the sign-in when it opens its sign-ins.
-      await runInDurableObject(stubOf(groupId), async (instance) => {
-        (instance as unknown as { signInMade: unknown }).signInMade = null;
+      const ann = await agentIn(groupId, "Ann");
+      const ben = await agentIn(groupId, "Ben");
+      // A real sign-in through the relay, then kept only under Visibility's old name, as before Visibility left.
+      await call("ada", "POST", `/api/agents/${ann}/connectors/from-library`, { name: "search-console" });
+      await signIn(ann, groupId);
+      await call("ada", "DELETE", `/api/agents/${ann}/connectors/search-console`);
+      type Inside = { secrets(): Promise<{ get(name: string): string | undefined; set(name: string, value: string): void; has(name: string): boolean; removePrefix(prefix: string): void }>; giveSearchConsoleAfterVisibility(): Promise<void> };
+      await runInDurableObject(stubOf(groupId), async (instance, state) => {
+        const secrets = await (instance as unknown as Inside).secrets();
+        const signedIn = secrets.get(`agent/${groupId}/connector/search-console/oauth`)!;
+        expect(signedIn).toBeDefined();
+        secrets.removePrefix(`agent/${groupId}/connector/search-console/`);
+        secrets.set(`agent/${groupId}/connector/visibility-search-console/oauth`, signedIn);
+        state.storage.kv.delete("search-console.given");
+        // What the workspace's object does when it wakes after the release.
+        await (instance as unknown as Inside).giveSearchConsoleAfterVisibility();
       });
-      const agentId = await agentIn(groupId);
-      const added = await call("ada", "POST", `/api/agents/${agentId}/connectors/from-library`, { name: "search-console" });
-      expect(added.body.connectors.find((each: { name: string }) => each.name === "search-console")).toMatchObject({ signedIn: true });
-      await listTools(agentId, groupId);
-      expect((await tool(agentId, groupId, "list_sites")).sites).toEqual([{ site: "https://acme.example/", permission: "siteOwner" }]);
-      // Visibility keeps its own sign-in.
-      expect((await call("ada", "GET", `/api/groups/${groupId}/visibility`)).body.google).toMatchObject({ connected: true });
+      for (const agentId of [ann, ben]) {
+        const views = (await call("bo", "GET", `/api/agents/${agentId}/connectors`)).body as { name: string; signedIn?: boolean }[];
+        expect(views.find((each) => each.name === "search-console")).toMatchObject({ signedIn: true });
+        await listTools(agentId, groupId);
+        expect((await tool(agentId, groupId, "list_sites")).sites).toEqual([{ site: "https://acme.example/", permission: "siteOwner" }]);
+      }
+
+      // Only an Owner signs the workspace out, and then no agent of the workspace is signed in, and the old copy is gone.
+      expect((await call("bo", "DELETE", `/api/agents/${ann}/connectors/search-console/sign-in`)).status).toBe(403);
+      const out = await call("ada", "DELETE", `/api/agents/${ann}/connectors/search-console/sign-in`);
+      expect(out.status).toBe(200);
+      expect(out.body.find((each: { name: string }) => each.name === "search-console")).toMatchObject({ signedIn: false });
+      expect((await call("ada", "GET", `/api/agents/${ben}/connectors`)).body.find((each: { name: string }) => each.name === "search-console")).toMatchObject({ signedIn: false });
+      expect((await tool(ben, groupId, "list_sites")).error).toMatch(/not signed in to Google Search Console/);
+      await runInDurableObject(stubOf(groupId), async (instance) => {
+        const secrets = await (instance as unknown as Inside).secrets();
+        expect(secrets.has(`agent/${groupId}/connector/visibility-search-console/oauth`)).toBe(false);
+      });
     } finally {
       services.relayApps = { google: false, cloudflare: false };
     }
+  });
+});
+
+describe("the jobs Visibility owned in the cloud, after it left", () => {
+  it("go to the workspace's first agent, switched off, with a note, when the workspace's object wakes", async () => {
+    const groupId = await workspace();
+    const ann = await agentIn(groupId, "Ann");
+    const ben = await agentIn(groupId, "Ben");
+    const job = await call("ada", "POST", `/api/groups/${groupId}/jobs`, {
+      name: "Daily SEO",
+      schedule: { days: "every day", time: "07:00" },
+      runner: ben,
+      steps: [{ key: "look", kind: "task", title: "Look", instructions: "Call read_visibility and write what you find." }],
+    });
+    expect(job.status, JSON.stringify(job.body)).toBe(201);
+    expect((await call("ada", "PUT", `/api/jobs/${job.body.id}/switch`, { on: true })).status).toBe(200);
+    // As the step of the database's layout leaves it: the job switched off and waiting in jobs_from_visibility.
+    await runInDurableObject(stubOf(groupId), async (instance) => {
+      const inside = instance as unknown as { workspace: { store: { inTransaction<T>(work: () => T): T } & Record<string, any> }; afterVisibilityLeft(): void };
+      const db = (inside.workspace.store as unknown as { db: { prepare(sql: string): { run(...values: unknown[]): unknown } } }).db;
+      db.prepare(`INSERT INTO jobs_from_visibility (job_id, group_id) VALUES (?, ?)`).run(job.body.id, groupId);
+      db.prepare(`UPDATE jobs SET enabled = 0 WHERE id = ?`).run(job.body.id);
+      inside.afterVisibilityLeft();
+    });
+    const handed = (await call("ada", "GET", `/api/jobs/${job.body.id}`)).body as { on: boolean; agent: { id: string } | null; steps: { kind: string; instructions?: string }[] };
+    expect(handed.on).toBe(false);
+    expect(handed.agent?.id).toBe(ann);
+    expect(handed.steps.find((step) => step.kind === "note")?.instructions).toBe("Visibility left Catervas. Check the steps before you switch this job on.");
   });
 });

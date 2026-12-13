@@ -115,9 +115,9 @@ The agent can ask for every number that Search Console has. Catervas sets no lim
 
 Add the connector to the workspace, not to one agent. Then press **Connect** on the workspace's screen and sign in with your Google account. Every agent of the workspace uses this one sign-in. The sign-in goes through catervas.com, or through an app of your own with Google. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
 
-If your workspace was connected to Google Search Console for **Visibility**, you do not sign in again. When Catervas starts, it gives the workspace the connector with that sign-in.
+If your workspace was connected to Google Search Console for the Visibility app, which left Catervas on 13 December 2026, you do not sign in again. When Catervas starts, it gives the workspace the connector with that sign-in. The jobs that belonged to Visibility stay on the **Schedule**, switched off and given to the workspace's first agent, with a note. Check their steps before you switch one on.
 
-In the cloud, add the connector to an agent from the Library or from the agent's **Connectors** tab, and press **Connect** there. The sign-in belongs to the workspace, so it counts for every agent of the workspace that has the connector. Only an Owner of the workspace can sign in. A workspace in the cloud that was connected for **Visibility** keeps that sign-in too.
+In the cloud, add the connector to an agent from the Library or from the agent's **Connectors** tab, and press **Connect** there. The sign-in belongs to the workspace, so it counts for every agent of the workspace that has the connector. Only an Owner of the workspace can sign in, and only an Owner can press **Sign out**, which signs out every agent of the workspace. A workspace in the cloud that was connected for Visibility keeps that sign-in too: each of its agents is given the connector, already signed in.
 
 ## The list of well-known services
 

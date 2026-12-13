@@ -173,6 +173,8 @@ export interface WorkspaceConnectors {
   signedIn(name: string): Promise<boolean>;
   /** Begin the workspace's sign-in, with the browser coming back to `origin`. */
   beginSignIn(name: string, origin: string): Promise<string>;
+  /** Sign the whole workspace out, which signs out every agent of the workspace that holds the connector. */
+  signOut(name: string): Promise<void>;
   call(name: string, method: string, headers: Record<string, string>, body: string | null): Promise<Response>;
 }
 
@@ -306,6 +308,22 @@ export class AgentConnections {
   }
 
   // ---- Browser sign-in for a web connector ----------------------------
+
+  /**
+   * Sign a web connector out. For a connector marked `workspace` that is the workspace's sign-in, which the
+   * workspace's other agents share: they are signed out too.
+   */
+  async signOut(name: string): Promise<ConnectorView[]> {
+    const connector = this.list().find((each) => each.name === name);
+    if (!connector || connector.kind !== "web") throw new CatervasError(404, "This agent has no web connector of that name.");
+    if (connector.workspace) {
+      if (!this.workspace) throw new CatervasError(409, `${connector.name} signs in for a whole workspace, and this agent is in none.`);
+      await this.workspace.signOut(name);
+    } else {
+      await (await this.signInsOrNull())?.signOut(this.agentId(), name);
+    }
+    return this.views();
+  }
 
   /** Start a connector's sign-in. Gives the page to open in the browser, which comes back to `origin`. */
   async beginSignIn(name: string, origin: string): Promise<string> {

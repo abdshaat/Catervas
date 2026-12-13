@@ -81,9 +81,6 @@ export const fakeAdapter: HarnessAdapter = {
     { value: "high", label: "High" },
   ],
   askMode: { option: "mode", value: "ask", neverAsks: ["auto"] },
-  // It stands in for Claude Code in Visibility's route to Claude.
-  answersAsClaude: true,
-  plainMeta: { claudeCode: { options: { tools: ["WebSearch", "WebFetch"], settingSources: [] } } },
   briefing: "session",
   async detect() {
     return { path: fakeAgentPath, version: "test" };

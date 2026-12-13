@@ -60,8 +60,6 @@ export interface HostOffers {
   handover: boolean;
   /** Levels of access to connectors: Denied, Ask or Always allow for each category of a connector's tools. */
   connectorAccess: boolean;
-  /** Visibility under Apps: how Google finds a workspace's site, read from the workspace's Google Search Console. */
-  visibility: boolean;
   /**
    * The Design System under Apps: the look and the voice of a workspace's project, with live previews of what its
    * agent makes. Only a person's own computer has it for now; the cloud follows on card kcard_aa0d84a057.
@@ -129,7 +127,6 @@ export const EVERYTHING_OFFERED: HostOffers = {
   exports: true,
   handover: true,
   connectorAccess: true,
-  visibility: true,
   designSystem: true,
   firstUse: true,
   settings: true,

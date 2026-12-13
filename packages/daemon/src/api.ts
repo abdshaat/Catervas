@@ -57,7 +57,6 @@ import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./file
 import { registerConnectorProxy } from "./proxy.js";
 import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
-import { registerVisibilityRoutes } from "./visibility-routes.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
 import { registerDomainMailRoutes } from "./domain-mail-routes.js";
 import { registerWhiteboardMcp } from "./whiteboard-mcp.js";
@@ -459,9 +458,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // protects it instead.
   const needsSignIn = (path: string) =>
     path.startsWith("/api/") &&
-    !["/api/health", "/api/auth", "/api/oauth/callback"].includes(path) &&
-    !/^\/api\/visibility\/openrouter\/back\/[\w-]+$/.test(path) &&
-    !/^\/api\/visibility\/wordpress\/back\/[\w-]+$/.test(path);
+    !["/api/health", "/api/auth", "/api/oauth/callback"].includes(path);
   // Who made a call. A person seen for the first time is kept, and their invitations become memberships.
   const caller = async (headers: Record<string, string | string[] | undefined>): Promise<Person | null> => {
     const person = await identity.who(callOf(headers));
@@ -687,49 +684,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       }
     },
   );
-
-  // Where OpenRouter sends the browser back after the person approves Visibility's key (visibility-ai.ts). Like the
-  // routes above, it carries no cookie; the one-time value in the path, made for one workspace, protects it.
-  // Where WordPress sends the browser back after the person approves Visibility (visibility-wordpress.ts), with the
-  // account's name and its new application password in the address. Like the route below, it carries no cookie; the
-  // state, good once and for ten minutes, protects it. The route keeps the result and sends the browser on to the same
-  // address without the password at once, so that the password stays in neither the address bar nor the history.
-  const wordpressResults = new Map<string, { title: string; detail: string }>();
-  routes.get<{ Params: { state: string }; Querystring: { user_login?: string; password?: string; site_url?: string; rejected?: string } }>(
-    "/api/visibility/wordpress/back/:state",
-    async (request, reply) => {
-      reply.header("cache-control", "no-store").header("referrer-policy", "no-referrer");
-      const { state } = request.params;
-      if (request.query.user_login === undefined && request.query.password === undefined && request.query.rejected === undefined) {
-        const result = wordpressResults.get(state) ?? { title: "Not connected", detail: "WordPress did not finish the sign-in. You can close this tab and press Connect WordPress again." };
-        wordpressResults.delete(state);
-        return signInResultPage(reply, result.title, result.detail);
-      }
-      const wordpressNow = manager.visibility.drafts?.wordpressOf();
-      try {
-        if (!wordpressNow) throw new CatervasError(404, "This Catervas does not publish to WordPress.");
-        const person = await wordpressNow.completeSignIn(state, request.query);
-        wordpressResults.set(state, { title: "Connected", detail: `WordPress is connected as ${person.name}. Posts you publish from Visibility name you as the author. You can close this tab.` });
-      } catch (failure) {
-        wordpressResults.set(state, { title: "Not connected", detail: (failure as Error).message });
-      }
-      // Kept for a minute at most, for the page the browser asks for next.
-      setTimeout(() => wordpressResults.delete(state), 60_000).unref?.();
-      return reply.code(303).header("location", `/api/visibility/wordpress/back/${encodeURIComponent(state)}`).send("");
-    },
-  );
-
-  routes.get<{ Params: { state: string }; Querystring: { code?: string } }>("/api/visibility/openrouter/back/:state", async (request, reply) => {
-    if (!manager.visibility.ai || !request.query.code) {
-      return signInResultPage(reply, "Not connected", "OpenRouter did not finish the sign-in. You can close this tab and press Connect OpenRouter again.");
-    }
-    try {
-      await manager.visibility.ai.completeSignIn(request.params.state, request.query.code);
-      return signInResultPage(reply, "Connected", "OpenRouter is connected to Visibility. You can close this tab.");
-    } catch (failure) {
-      return signInResultPage(reply, "Not connected", (failure as Error).message);
-    }
-  });
 
   // What one agent has been given. Each attachment is the agent's own copy.
   routes.post<{ Params: Params }>("/api/agents/:id/connectors", async (request, reply) => {
@@ -1272,18 +1226,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.group(id);
     return manager.kanban.changeCard(id, card, change, null, revision, null, personOf(request).id);
   });
-  // Visibility (visibility.ts): how Google finds the workspace's site, and what AI assistants say about it. The same
-  // routes serve the cloud's workspace objects (visibility-routes.ts).
-  registerVisibilityRoutes(routes, {
-    visibility: (groupId) => {
-      manager.group(groupId);
-      return manager.visibility;
-    },
-    whoAsks: (request) => {
-      const person = manager.people.person(personOf(request).id);
-      return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
-    },
-  });
   // The Design System (design-system.ts): the look and the voice of the workspace's project, under Apps.
   registerDesignSystemRoutes(routes, {
     designSystem: (groupId) => {
@@ -1558,9 +1500,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   routes.post<{ Params: Params }>("/api/agents/:id/sessions", async (request, reply) => {
     manager.refuseChatOfJobsOnly(request.params.id, null);
-    // { plain: true } opens a plain conversation, with nothing of the workspace in it (see SessionChoices.plain).
-    const plain = (request.body as { plain?: unknown } | undefined)?.plain === true;
-    const session = await manager.newSession(request.params.id, plain ? { plain: true } : {});
+    const session = await manager.newSession(request.params.id, {});
     return reply.code(201).send(session);
   });
 
@@ -1880,7 +1820,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.kanban,
     (agentId, secret, conversation) => manager.workspaceCaller(agentId, secret, conversation),
     manager.notices,
-    manager.visibility,
     manager.mail,
     manager.domainMail,
     manager.designSystem,

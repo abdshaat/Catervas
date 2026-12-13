@@ -16,7 +16,7 @@ import type { HostOffers } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { ComingSoonTag, NewTag } from "./comingSoon";
 import { FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, anchorBelow, useContextMenu } from "./Menu";
-import { AppsSymbol, BoardSymbol, CalendarSymbol, EmailSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SheetsAndSlidesSymbol, WaitingSymbol, WhiteboardsSymbol, VisibilitySymbol, DesignSystemSymbol } from "./placeSymbols";
+import { AppsSymbol, BoardSymbol, CalendarSymbol, EmailSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SheetsAndSlidesSymbol, WaitingSymbol, WhiteboardsSymbol, DesignSystemSymbol } from "./placeSymbols";
 import { RAIL_APPS, movePlace, useNewPlaces, useRailLayout, type RailApp, type RailLayout } from "./railApps";
 import { COMMAND_KEY, WorkspaceMark } from "./Rail";
 import { LOOSE_SPACE, store, useCatervas } from "./store";
@@ -72,10 +72,6 @@ export function openPlace(place: Place, space: string | null): void {
       // The Whiteboards dashboard of the workspace: every whiteboard as a card with a picture of what is on it.
       if (group) store.showGroup(group.id, "whiteboards");
       return;
-    case "visibility":
-      // Visibility: how Google finds the workspace's site.
-      if (group) store.showGroup(group.id, "visibility");
-      return;
     case "design-system":
       // The Design System: the look and the voice of the workspace's project.
       if (group) store.showGroup(group.id, "design-system");
@@ -99,7 +95,6 @@ const PLACES: RailEntry[] = [
   { place: "email", label: "Email", icon: <EmailSymbol size={20} />, workspaceOnly: true },
   { place: "jobs", label: "Schedule", icon: <ScheduleSymbol size={20} />, workspaceOnly: true },
   { place: "whiteboards", label: "Whiteboards", icon: <WhiteboardsSymbol size={20} />, workspaceOnly: true },
-  { place: "visibility", label: "Visibility", icon: <VisibilitySymbol size={20} />, workspaceOnly: true },
   { place: "design-system", label: "Design System", icon: <DesignSystemSymbol size={20} />, workspaceOnly: true },
   { place: "library", label: "Library", icon: <LibrarySymbol size={20} /> },
 ];
@@ -143,7 +138,6 @@ export function placeOffered(each: RailEntry, offers: HostOffers, inWorkspace: b
     (each.place !== "waiting" || offers.agents) &&
     (each.place !== "jobs" || offers.jobs) &&
     (each.place !== "email" || offers.email) &&
-    (each.place !== "visibility" || offers.visibility) &&
     (each.place !== "design-system" || offers.designSystem) &&
     (each.place !== "library" || offers.shelf || offers.agents)
   );

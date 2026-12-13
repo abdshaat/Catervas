@@ -337,11 +337,6 @@ const MANIFESTS: HarnessManifestInput[] = [
     // Accept edits, Plan, Auto (Claude decides what to ask) and Bypass permissions,
     // which never asks.
     askMode: { option: "mode", value: "default", neverAsks: ["bypassPermissions"] },
-    answersAsClaude: true,
-    // A plain conversation gets only Claude Code's web tools, and no setting sources, so no CLAUDE.md, rules, output
-    // style or allow rules of the agent's profile: claude-agent-acp 0.102.0 takes `tools` and `settingSources` from
-    // `_meta.claudeCode.options` and passes them to the Agent SDK after its own defaults.
-    plainMeta: { claudeCode: { options: { tools: ["WebSearch", "WebFetch"], settingSources: [] } } },
     // Its helper accepts a system prompt when a conversation opens or is picked up again.
     briefing: "session",
     docker: {

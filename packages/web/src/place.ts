@@ -52,7 +52,7 @@ export interface Whereabouts {
 }
 
 /** Every tab a workspace's page can have, as `WorkspaceTab` in `store.ts` lists them. */
-const WORKSPACE_TABS = ["overview", "list", "goal", "board", "email", "jobs", "activity", "pages", "files", "whiteboards", "visibility", "design-system", "items", "access", "members", "keys", "settings"];
+const WORKSPACE_TABS = ["overview", "list", "goal", "board", "email", "jobs", "activity", "pages", "files", "whiteboards", "design-system", "items", "access", "members", "keys", "settings"];
 
 const PAGES_ALONE = new Set(["home", "waiting", "library", "discord", "voice"]);
 
@@ -135,7 +135,7 @@ export function placeToOpen(
       if (!known.groups.some((group) => group.id === place.groupId)) return null;
       // A tab that is not one, as in a mistyped address, opens the workspace's overview, and so does a tab of a part
       // the host does not offer, such as the goal on a host without agents or Email in the cloud. The Calendar tab left
-      // on 29 November 2026, so an old address to it opens the overview too.
+      // on 29 November 2026, and the Visibility tab on 13 December 2026, so an old address to either opens the overview too.
       // The goal had its place on the tab "team" until workspaces held one agent (26 November 2026); an old address opens it.
       const tab = place.tab === "team" ? "goal" : place.tab;
       const offeredTab =

@@ -141,9 +141,6 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     handover: true,
     // Levels of access to connectors: the agent's object checks each connector tool call, as the daemon does.
     connectorAccess: true,
-    // Visibility runs in each workspace's object (visibility-cloud.ts). Google's Search Console is signed in through
-    // Catervas's sign-in relay, and the route to Claude through the workspace's agent is not offered.
-    visibility: true,
     // The Design System runs in each workspace's object, with the same routes, tools and closed frame as on a person's
     // own computer (card kcard_aa0d84a057).
     designSystem: true,
@@ -844,6 +841,11 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     table.delete<{ Params: { id: string; name: string } }>("/api/agents/:id/connectors/:name", async (call) =>
       unwrap(await (await agentIn(call.params.id, "manage-connections")).removeConnector(call.params.name)),
     );
+    // Signing out needs the same right as signing in. A connector the workspace answers, Google Search Console, is
+    // signed out for the whole workspace, so every agent that holds it loses it at once.
+    table.delete<{ Params: { id: string; name: string } }>("/api/agents/:id/connectors/:name/sign-in", async (call) =>
+      unwrap(await (await agentIn(call.params.id, "manage-connections")).signOutConnector(call.params.name)),
+    );
     table.post<{ Params: { id: string; name: string } }>("/api/agents/:id/connectors/:name/sign-in", async (call) =>
       unwrap(await (await agentIn(call.params.id, "manage-connections")).beginConnectorSignIn(call.params.name, new URL(request.url).origin)),
     );
@@ -978,7 +980,7 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     return reply.code(204).send();
   });
   // The pages other sites send the browser back to after a workspace signs in to them: Google or Cloudflare through
-  // Catervas's sign-in relay, and OpenRouter for Visibility. Each address names its workspace, so that
+  // Catervas's sign-in relay. Each address names its workspace, so that
   // the right object is woken; the person is signed in to Catervas as for any other page, and the one-time state that
   // the workspace's object keeps protects each one.
   const backPage = (reply: RouteReply, title: string, detail: string, status = 200) => {
@@ -1012,14 +1014,6 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     const done = await env.AGENTS!.get(env.AGENTS!.idFromName(agentId)).completeConnectorSignIn(query.state!, query.code, query.iss);
     if ("refused" in done) return backPage(reply, "Not connected", done.refused.message, done.refused.status);
     return backPage(reply, "Connected", `${done.value.connector} is connected. The agent uses it from its next waking.`);
-  });
-  table.get<{ Params: { id: string; state: string } }>("/api/groups/:id/visibility/openrouter/back/:state", async (call, reply) => {
-    await role(call.params.id, "manage-connections");
-    const code = ((call.query ?? {}) as Record<string, string>).code;
-    if (!code) return backPage(reply, "Not connected", "OpenRouter did not finish the sign-in. You can close this tab and press Connect OpenRouter again.", 400);
-    const done = await stubOf(call.params.id).completeVisibilityOpenRouter(call.params.state, code);
-    if ("refused" in done) return backPage(reply, "Not connected", done.refused.message, done.refused.status);
-    return backPage(reply, "Connected", "OpenRouter is connected to Visibility. You can close this tab.");
   });
   // The workspace's own GitHub sign-in, which its agents use when they have none of their own (owner, 6 December
   // 2026). Everyone in the workspace sees the account; an Owner signs it in, chooses the repositories or signs it out.

@@ -5,7 +5,7 @@ import { itemsOf } from "./workspaceItems";
 export const LOOSE_SPACE = "loose";
 
 /** The places on the dark rail, top to bottom, as the owner settled them on 2026-11-22; Sheets and slides ("files") since 2026-11-25. */
-export type Place = "home" | "waiting" | "agents" | "pages" | "files" | "board" | "email" | "jobs" | "whiteboards" | "visibility" | "design-system" | "library" | "voice" | "settings";
+export type Place = "home" | "waiting" | "agents" | "pages" | "files" | "board" | "email" | "jobs" | "whiteboards" | "design-system" | "library" | "voice" | "settings";
 
 /** What these choices read of the dashboard's state. */
 interface SpaceState {
@@ -126,11 +126,9 @@ export function placeOf(state: PageState): Place | null {
               ? "files"
             : state.workspaceTab === "whiteboards"
               ? "whiteboards"
-              : state.workspaceTab === "visibility"
-                ? "visibility"
-                : state.workspaceTab === "design-system"
-                  ? "design-system"
-                  : "home";
+              : state.workspaceTab === "design-system"
+                ? "design-system"
+                : "home";
     default:
       return null;
   }

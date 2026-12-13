@@ -334,12 +334,6 @@ export class FakeGitHub {
     );
   }
 
-  /** Files added and pull requests opened by Visibility's Publish, in order. */
-  readonly files: { repo: string; path: string; branch: string; message: string; content: string }[] = [];
-  readonly opened: { repo: string; number: number; title: string; head: string; base: string; body: string }[] = [];
-  /** Set to make GitHub refuse the new branch with this message, as when the account may not push. */
-  publishRefusal: string | null = null;
-
   /** Pull requests as GitHub describes them, by "owner/name#number". */
   private readonly pulls = new Map<string, { state: string; draft: boolean; merged: boolean }>();
 
@@ -433,26 +427,6 @@ export class FakeGitHub {
     // A renewed sign-in carries a number after the login, as "ghu_name.3".
     const login = request.headers.authorization?.replace(/^Bearer gh[ou]_/, "").replace(/\.\d+$/, "");
     if (login && this.expired.has(login)) return json({ message: "Bad credentials", status: "401" }, 401);
-    // Visibility's Publish (Phase 3, part 3): a branch from the default branch, one file on it, and a pull request.
-    const ref = /^\/repos\/([^/]+\/[^/]+)\/git\/ref\/heads\/(.+)$/.exec(request.url ?? "");
-    if (ref && request.method === "GET") return json({ ref: `refs/heads/${decodeURIComponent(ref[2]!)}`, object: { sha: "base-sha" } });
-    const refs = /^\/repos\/([^/]+\/[^/]+)\/git\/refs$/.exec(request.url ?? "");
-    if (refs && request.method === "POST") {
-      if (this.publishRefusal) return json({ message: this.publishRefusal }, 403);
-      return json({ ref: body.ref, object: { sha: body.sha } }, 201);
-    }
-    const contents = /^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/.exec(request.url ?? "");
-    if (contents && request.method === "PUT") {
-      this.files.push({ repo: contents[1]!, path: decodeURIComponent(contents[2]!), branch: body.branch!, message: body.message!, content: Buffer.from(body.content!, "base64").toString("utf8") });
-      return json({ content: { path: decodeURIComponent(contents[2]!) } }, 201);
-    }
-    const opened = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(request.url ?? "");
-    if (opened && request.method === "POST") {
-      const number = 100 + this.opened.length;
-      this.opened.push({ repo: opened[1]!, number, title: body.title!, head: body.head!, base: body.base!, body: body.body! });
-      this.setPull(opened[1]!, number, "open");
-      return json({ number, html_url: `${this.origin}/${opened[1]}/pull/${number}` }, 201);
-    }
     const pull = /^\/repos\/(.+)\/pulls\/(\d+)$/.exec(request.url ?? "");
     if (pull) {
       const state = this.pulls.get(`${pull[1]}#${pull[2]}`);

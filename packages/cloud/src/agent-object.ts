@@ -18,7 +18,7 @@ import type { SessionRecord } from "../../daemon/src/store.js";
 import { Store } from "../../daemon/src/store.js";
 import { turnNews } from "../../daemon/src/notices.js";
 import { isFinishStep, JOBS_CONNECTOR } from "../../daemon/src/job-runs.js";
-import { DESIGN_SYSTEM_TOOL_NAMES, VISIBILITY_TOOL_NAMES, WORKSPACE_CONNECTOR } from "../../daemon/src/workspace-mcp.js";
+import { DESIGN_SYSTEM_TOOL_NAMES, WORKSPACE_CONNECTOR } from "../../daemon/src/workspace-mcp.js";
 import { WHITEBOARD_CONNECTOR } from "../../daemon/src/whiteboard-mcp.js";
 import { BOX_KEY_ENV, CloudflareBox, nextSize, SIZES, START_SIZE, type AgentBox, type BoxSize } from "./agent-box.js";
 import { AgentSaves, type SaveKind } from "./agent-files.js";
@@ -773,13 +773,12 @@ export function standInEnv(): Record<string, string> {
 
 /**
  * Whether a tool's own name, as the harness gives it, is read_goal or report_goal of the workspace connection, as
- * `isGoalToolName` on the daemon says: Claude Code writes "mcp__catervas-workspace__report_goal". Visibility's tools
- * count too, as `isSaveDraftToolName` on the daemon (owner, 7 December 2026), and so do the Design System's, as
- * `isDesignSystemToolName` on the daemon: they only read and change the design the person sees in the app.
+ * `isGoalToolName` on the daemon says: Claude Code writes "mcp__catervas-workspace__report_goal". The Design System's
+ * tools count too, as `isDesignSystemToolName` on the daemon: they only read and change the design the person sees.
  */
 function isGoalTool(name: string | undefined): boolean {
   const match = typeof name === "string" ? /^(?:mcp__)?([a-z0-9-]+)(?:__|[.:/])([a-z_]+)$/.exec(name) : null;
-  return match !== null && match[1] === WORKSPACE_CONNECTOR && (match[2] === "read_goal" || match[2] === "report_goal" || VISIBILITY_TOOL_NAMES.has(match[2]!) || DESIGN_SYSTEM_TOOL_NAMES.has(match[2]!));
+  return match !== null && match[1] === WORKSPACE_CONNECTOR && (match[2] === "read_goal" || match[2] === "report_goal" || DESIGN_SYSTEM_TOOL_NAMES.has(match[2]!));
 }
 
 /** A fingerprint of a tool's name and exactly what it was given. */
@@ -861,6 +860,12 @@ export class AgentObject extends DurableObject<CloudEnv> {
         const answer = await stub.beginWorkspaceConnectorSignIn(name, origin);
         if ("refused" in answer) throw new CatervasError(answer.refused.status, answer.refused.message);
         return answer.value.url;
+      },
+      signOut: async (name) => {
+        const stub = this.workspace();
+        if (!stub) throw new CatervasError(409, `${name} signs in for a whole workspace, and this agent is in none.`);
+        const answer = await stub.signOutWorkspaceConnector(name);
+        if ("refused" in answer) throw new CatervasError(answer.refused.status, answer.refused.message);
       },
       call: async (name, method, headers, body) => {
         const stub = this.workspace();
@@ -1576,6 +1581,10 @@ export class AgentObject extends DurableObject<CloudEnv> {
     const done = await guarded(() => this.connections.remove(name));
     if (!("refused" in done)) this.tellIfAtAskChanged();
     return done;
+  }
+
+  async signOutConnector(name: string): Promise<Answer<ConnectorView[]>> {
+    return guarded(() => this.connections.signOut(name));
   }
 
   async beginConnectorSignIn(name: string, origin: string): Promise<Answer<{ url: string }>> {

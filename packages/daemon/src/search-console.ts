@@ -24,10 +24,10 @@ export const SEARCH_CONSOLE = "search-console";
 export const SEARCH_CONSOLE_URL = "https://www.googleapis.com/webmasters/v3";
 /** Google's address for URL Inspection, which sits on another host than the rest of Search Console. */
 export const URL_INSPECTION_URL = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect";
-/** The name a workspace's Search Console sign-in for Visibility was kept under, until the connector took it over. */
+/** The name a workspace's Search Console sign-in was kept under by the Visibility app, which left on 13 December 2026. */
 export const VISIBILITY_SIGN_IN = "visibility-search-console";
 
-/** The connector as the library gives it and as a workspace is given it when its Visibility sign-in is copied. */
+/** The connector as the library gives it and as a workspace is given it when its old Visibility sign-in is copied. */
 export const SEARCH_CONSOLE_CONNECTOR: ConnectorConfig = {
   kind: "http",
   name: SEARCH_CONSOLE,
@@ -310,8 +310,8 @@ export async function callSearchConsoleTool(request: SearchConsoleRequest, name:
 
 /**
  * Keep a workspace's Search Console sign-in for Visibility as the sign-in of its Search Console connector, so that
- * nobody signs in again when Visibility goes (card kcard_0366a13b5e). Runs at each start; it copies once for each
- * workspace and never over a sign-in the connector already has. The copy is a copy: Visibility keeps its own. Gives
+ * nobody signs in again now that Visibility is gone (card kcard_0366a13b5e). Runs at each start; it copies once for
+ * each workspace and never over a sign-in the connector already has. Gives
  * true when it copied.
  */
 export function keepVisibilitySignIn(secrets: Secrets, holderId: string): boolean {

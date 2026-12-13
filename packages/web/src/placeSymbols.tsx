@@ -268,41 +268,6 @@ export function ScheduleSymbol(props: SymbolProps) {
   );
 }
 
-/**
- * Visibility: a magnifying glass in Google's four colours, for how Google search finds the site (owner, 7 December
- * 2026: "a Google search symbol drawn in our style"). The lens is cut out of the solid ring, as the places' details are.
- * Until then it was a cyan tile with rising bars, the colour of Board as well.
- */
-export function VisibilitySymbol(props: SymbolProps) {
-  const c = 9.6;
-  const r = 8.4;
-  const wedge = (from: [number, number], to: [number, number]) => `M${c} ${c}L${from[0]} ${from[1]}A${r} ${r} 0 0 1 ${to[0]} ${to[1]}Z`;
-  return (
-    <CutSymbol
-      {...props}
-      keep={
-        <>
-          <circle cx={c} cy={c} r={r} />
-          <path d="M14.8 17.6l2.8-2.8 5.2 5.2a2 2 0 0 1-2.8 2.8z" />
-        </>
-      }
-      cut={<circle cx={c} cy={c} r="4.6" fill="#000" stroke="none" />}
-      body={
-        <>
-          <path d={wedge([c - r, c], [c, c - r])} fill={GOOGLE.red} />
-          <path d={wedge([c, c - r], [c + r, c])} fill={GOOGLE.yellow} />
-          <path d={wedge([c + r, c], [c, c + r])} fill={GOOGLE.green} />
-          <path d={wedge([c, c + r], [c - r, c])} fill={GOOGLE.blue} />
-          <path d="M14.8 17.6l2.8-2.8 5.2 5.2a2 2 0 0 1-2.8 2.8z" fill={GOOGLE.blue} />
-        </>
-      }
-    />
-  );
-}
-
-/** Google's four colours, used only by the Visibility symbol, which stands for Google search. */
-const GOOGLE = { blue: "#4285f4", red: "#ea4335", yellow: "#fbbc05", green: "#34a853" } as const;
-
 /** Design System: a violet tile with three swatches fanned like a colour card, for a project's look and voice. */
 export function DesignSystemSymbol({ size = 20, className }: SymbolProps) {
   return (

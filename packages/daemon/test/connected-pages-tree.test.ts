@@ -222,7 +222,13 @@ describe("the agents' tools, as the requirements name them", () => {
     const email = ["list_email_folders", "list_emails", "read_email", "write_email", "reply_to_email", "change_email_draft", "delete_email_draft", "send_email"];
     // The mail of a workspace's own domains came on 5 December 2026 too, offered where the mailbox is.
     const domainEmail = ["list_domain_aliases", "list_domain_emails", "read_domain_email"];
-    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...comingSoon, ...email, ...domainEmail].sort());
+    // Visibility's tools left with it on 13 December 2026.
+    const visibilityLeft = ["read_visibility", "save_visibility_draft", "change_visibility_settings", "ask_ai_assistants", "read_visibility_answers", "choose_visibility_fix", "start_visibility_draft", "add_visibility_fix", "publish_visibility_draft", "create_visibility_job", "give_job_to_visibility"];
+    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...comingSoon, ...email, ...domainEmail, ...visibilityLeft].sort());
+    for (const name of visibilityLeft) {
+      expect(names).not.toContain(name);
+      expect((await mcp.call(name, {})).error, name).toMatch(/Visibility left Catervas/);
+    }
     for (const name of domainEmail) {
       expect(names).toContain(name);
       expect(REMOVED_TOOLS[name]).toMatch(/offers no email with the workspace's own domains/);

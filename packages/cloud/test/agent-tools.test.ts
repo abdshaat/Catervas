@@ -396,33 +396,26 @@ describe("a new workspace on the cloud host", () => {
     expect(JSON.parse(await tool("move_board_card", { card: card.id, column: "Done" })).next).toContain("add_knowledge");
   });
 
-  it("gives the workspace's agent Visibility's tools: settings, AI checks and daily or weekly jobs", async () => {
+  it("offers none of Visibility's tools, which left Catervas, and says what to use instead", async () => {
     const made = await call("ada", "POST", "/api/groups", { name: `Seen ${++made_}` });
     const groupId = made.body.id as string;
     const created = await call("ada", "POST", "/api/agents", { name: `Vee ${made_}`, harness: { id: "goose" }, groupId, approvals: "auto-all" });
     const agentId = created.body.id as string;
     workspaceOf.set(agentId, groupId);
-    const tool = async (name: string, args: Record<string, unknown>) => {
+    const rpc = async (method: string, params: Record<string, unknown> = {}) => {
       const answer = await proxyFor({ agentId, groupId, to: "tools" }).fetch("http://catervas.internal/workspace", {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
       });
-      return ((await answer.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+      return ((await answer.json()) as { result: any }).result;
     };
-    const changed = JSON.parse(await tool("change_visibility_settings", { brand: { name: "Acme Tea", competitors: ["Other Tea"] }, questions: [{ text: "Where can I buy green tea online?" }], read_every_day_at: "05:00" }));
-    expect(changed.changed).toEqual(["brand", "times", "ai"]);
-    expect(changed.settings).toMatchObject({ brand: { name: "Acme Tea", competitors: ["Other Tea"] }, readEveryDayAt: "05:00", ai: { openRouterConnected: false } });
-    expect(await tool("change_visibility_settings", { monthlyLimit: 900 })).toContain("the person's to change");
-    // Without the person's OpenRouter, nothing is asked, and the agent is told what to do instead.
-    expect(JSON.parse(await tool("ask_ai_assistants", {}))).toMatchObject({ asked: false });
-    const job = JSON.parse(await tool("create_visibility_job", { name: "Weekly AEO check", every: "friday", time: "08:00", steps: [{ key: "look", kind: "task", title: "Look", instructions: "Read read_visibility and fix the best open fix." }] }));
-    expect(job.message).toContain('The job "Weekly AEO check" was set up');
-    expect(await tool("publish_visibility_draft", { draft: "vdraft_none000001" })).toContain("Publishing without approval is off");
-    // Only an Owner switches on publishing without approval.
-    const on = await call("ada", "PUT", `/api/groups/${groupId}/visibility/publishing/auto`, { on: true });
-    expect(on.status).toBe(200);
-    expect(on.body.autoPublish).toMatchObject({ on: true });
+    const names = ((await rpc("tools/list")).tools as { name: string }[]).map((each) => each.name);
+    expect(names.filter((name) => name.includes("visibility") || name === "ask_ai_assistants")).toEqual([]);
+    const answer = await rpc("tools/call", { name: "create_visibility_job", arguments: {} });
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0].text).toContain("Visibility left Catervas");
+    expect((await call("ada", "GET", `/api/groups/${groupId}/visibility`)).status).toBe(404);
   });
 
   it("is made alone when asked, and refuses an agent program the cloud does not run", async () => {

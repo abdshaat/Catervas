@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AgentView, GroupView, LibraryConnector } from "../src/index.js";
 import { catalogOffered } from "../src/catalog.js";
-import { SEARCH_CONSOLE_CONNECTOR, keepVisibilitySignIn } from "../src/search-console.js";
+import { SEARCH_CONSOLE_CONNECTOR, VISIBILITY_SIGN_IN, keepVisibilitySignIn } from "../src/search-console.js";
 import { SEARCH_CONSOLE_SCOPE } from "../src/sign-in-limits.js";
 import type { Secrets } from "../src/vault.js";
 import { FakeGoogle } from "./fakes.js";
@@ -223,15 +223,24 @@ describe("Google Search Console, answered by Catervas with the workspace's sign-
   });
 });
 
-describe("a workspace's Search Console sign-in for Visibility", () => {
+describe("a workspace's Search Console sign-in from Visibility, which left Catervas", () => {
   it("becomes the sign-in of the workspace's Search Console connector at the next start, so nobody signs in again", async () => {
     const restartHome = tempHome();
     const options = { ...googleOptions(), searchConsoleUrl: `${google.origin}/webmasters/v3` };
     let daemon = await boot(restartHome, undefined, options);
+    const vault = () => (daemon.daemon.manager as unknown as { vault: Secrets }).vault;
     try {
+      // A workspace that Visibility signed in to Search Console, as it was before Visibility left: a real Google
+      // sign-in, kept only under Visibility's old name, and no connector.
       const group = await daemon.call<GroupView>("POST", "/api/groups", { name: "Visibility first" });
-      const { url } = await daemon.call<{ url: string }>("POST", `/api/groups/${group.id}/visibility/connect`);
-      expect(await approve(url, "alice")).toContain("Connected");
+      const shelved = await daemon.call<LibraryConnector>("POST", "/api/connectors", { ...SEARCH_CONSOLE_CONNECTOR, url: `${google.origin}/webmasters/v3` });
+      await daemon.call("POST", `/api/groups/${group.id}/connectors`, { connectorId: shelved.id });
+      await signInWorkspace(daemon, group.id, "alice");
+      const signedIn = vault().get(`agent/${group.id}/connector/search-console/oauth`)!;
+      expect(signedIn).toBeDefined();
+      await daemon.call("DELETE", `/api/groups/${group.id}/connectors/search-console`);
+      vault().removePrefix(`agent/${group.id}/connector/search-console/`);
+      vault().set(`agent/${group.id}/connector/${VISIBILITY_SIGN_IN}/oauth`, signedIn);
       await daemon.daemon.close();
 
       daemon = await boot(restartHome, undefined, options);
@@ -243,8 +252,11 @@ describe("a workspace's Search Console sign-in for Visibility", () => {
       const asked = google.searchRequests.length;
       expect((await tool(await given(daemon, made.id), "list_sites")).sites).toHaveLength(2);
       expect(google.searchRequests.length).toBe(asked + 1);
-      // Visibility keeps its own sign-in.
-      expect((await daemon.call<{ google: { connected: boolean } }>("GET", `/api/groups/${group.id}/visibility`)).google.connected).toBe(true);
+
+      // Signing the workspace out ends the sign-in and the old copy Visibility kept, so nothing can copy it back.
+      await daemon.call("DELETE", `/api/groups/${group.id}/connectors/search-console/sign-in`);
+      expect(vault().has(`agent/${group.id}/connector/search-console/oauth`)).toBe(false);
+      expect(vault().has(`agent/${group.id}/connector/${VISIBILITY_SIGN_IN}/oauth`)).toBe(false);
 
       // A third start changes nothing: the workspace keeps one connector.
       await daemon.destroyAll();
