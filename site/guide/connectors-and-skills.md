@@ -110,6 +110,8 @@ Some examples: Notion, Linear, Jira and Confluence, Basecamp, Vercel, Cloudflare
 
 Each program comes from its publisher the first time that an agent uses it. Most programs run with `npx`, which comes with Node.js. A few run with `uvx`, which needs [uv](https://docs.astral.sh/uv/) installed.
 
+Playwright brings its own browser. You do not need Google Chrome. The first time that an agent starts Playwright, Catervas downloads the browser in the background. This download is about 130 MB and takes about a minute. If the agent tries to open a page during the download, Playwright says that the browser is not installed. A second try after the download works.
+
 ## Connectors that need a key
 
 Some services only give keys. For those services, Catervas asks for the key when you add the connector to an agent. Catervas keeps keys encrypted and never shows a key again after you save it. For a service on the internet, the agent never gets the key. Catervas adds the key to each call that the agent makes. For a program on your computer, Catervas gives the key only to the program of the agent that it belongs to.

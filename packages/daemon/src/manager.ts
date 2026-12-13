@@ -121,7 +121,7 @@ import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type JobLimits
 import { Notices, chatAgentOf, turnNews, type NoticeCaller, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobAccessNeed, type JobOwner } from "./job-book.js";
 import { syncSkills, type Library } from "./library.js";
-import { CATALOG, addableBySignIn } from "./catalog.js";
+import { CATALOG, addableBySignIn, currentConnector } from "./catalog.js";
 import { ConnectorGate, type GateAnswer, type GateQuestion } from "./connector-gate.js";
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
@@ -3869,7 +3869,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * each call. The conversation's own id goes with each request, so that a question shows in the conversation
    * that asked it.
    */
-  private serverFor(spec: AgentSpec, connector: ConnectorConfig, holderId: string): McpServerSpec {
+  private serverFor(spec: AgentSpec, saved: ConnectorConfig, holderId: string): McpServerSpec {
+    const connector = currentConnector(saved);
     if (connector.kind === "http") {
       return {
         type: "http",

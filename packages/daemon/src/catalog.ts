@@ -186,6 +186,13 @@ const program = (
   };
 };
 
+/**
+ * The Playwright MCP release that opened a page with `--browser chromium --headless` on 2026-12-13. Its browser build
+ * (chromium 1259) is installed in the background by the connector gate, from CATERVAS_CONNECTOR_PREPARE, each time
+ * the connector starts: the first time takes about a minute, later times under a second.
+ */
+const PLAYWRIGHT_MCP = "@playwright/mcp@0.0.87";
+
 const MCP_SERVERS = "https://github.com/modelcontextprotocol/servers";
 /** The commit of Intuit's QuickBooks Online server that was started and listed its tools on 2026-11-26. */
 const QUICKBOOKS_COMMIT = "31a1dd5c3e170e368dbff651abbaf61aabde6ed9";
@@ -387,7 +394,11 @@ export const CATALOG: CatalogEntry[] = [
   entry("AI and machine learning", "replicate", "Replicate", "https://mcp.replicate.com", "Find and run AI models."),
   entry("AI and machine learning", "braintrust", "Braintrust", "https://api.braintrust.dev/mcp", "Test AI features and read their logs and experiments."),
 
-  program("Browser and local tools", "playwright", "Playwright (a browser)", "npx -y @playwright/mcp@latest", "Open web pages in a real browser, click, type and read what is shown.", "Apache-2.0", "https://github.com/microsoft/playwright-mcp"),
+  // A fixed version, with Playwright's own Chromium: started with no options, Playwright MCP looks for Google Chrome,
+  // which many computers lack, and each new release of @latest needs a newer browser build than the one installed.
+  program("Browser and local tools", "playwright", "Playwright (a browser)", `npx -y ${PLAYWRIGHT_MCP} --browser chromium --headless`, "Open web pages in a real browser, click, type and read what is shown.", "Apache-2.0", "https://github.com/microsoft/playwright-mcp", undefined, {
+    CATERVAS_CONNECTOR_PREPARE: JSON.stringify(["npx", "-y", PLAYWRIGHT_MCP, "install-browser", "chrome-for-testing"]),
+  }),
   program("Browser and local tools", "chrome-devtools", "Chrome DevTools", "npx -y chrome-devtools-mcp@latest", "Drive Chrome and read its console, network requests and speed measurements.", "Apache-2.0", "https://github.com/ChromeDevTools/chrome-devtools-mcp"),
   program("Browser and local tools", "memory", "Memory", "npx -y @modelcontextprotocol/server-memory", "Keep facts between conversations in a small store of the agent's own.", MCP_LICENSE, `${MCP_SERVERS}/tree/main/src/memory`),
   program("Browser and local tools", "sequential-thinking", "Sequential thinking", "npx -y @modelcontextprotocol/server-sequential-thinking", "Work through a hard problem as a chain of thoughts that can be revised.", MCP_LICENSE, `${MCP_SERVERS}/tree/main/src/sequentialthinking`),
@@ -434,4 +445,23 @@ export function skillCatalogEntries(): SkillCatalogEntry[] {
     fs.readFileSync(`${skillCatalogDir()}/catalog.json`, "utf8"),
   ) as SkillCatalogEntry[];
   return skillCatalog;
+}
+
+/** Commands the catalog once gave a connector, by its name, which saved connectors still hold and must not keep. */
+const OUTDATED_COMMANDS: Record<string, string[]> = {
+  playwright: ["npx -y @playwright/mcp@latest"],
+};
+
+/**
+ * The connector as it must start today. A connector keeps the command it was added with, so one added from the
+ * catalog before the catalog changed its command gets the catalog's current command and settings here. A command the
+ * person wrote themselves is never touched.
+ */
+export function currentConnector(connector: ConnectorConfig): ConnectorConfig {
+  if (connector.kind !== "stdio") return connector;
+  const outdated = OUTDATED_COMMANDS[connector.name];
+  if (!outdated?.includes([connector.command, ...connector.args].join(" "))) return connector;
+  const now = CATALOG.find((entry) => entry.name === connector.name)?.connector;
+  if (now?.kind !== "stdio") return connector;
+  return { ...connector, command: now.command, args: now.args, env: { ...connector.env, ...now.env } };
 }
