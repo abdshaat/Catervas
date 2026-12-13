@@ -7,7 +7,11 @@ import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
 import { CLAUDE_CODE_IN_BOX, wakeRefusal } from "../src/agent-object.js";
 import { CAP_WORDS } from "../src/workspace-object.js";
 import { cloudConnectorOf } from "../src/ecosystems.js";
-import { INSTRUCTIONS_FILE, StandInBox } from "./stand-in-box.js";
+import { StandInBox } from "./stand-in-box.js";
+
+/** Cato's instructions file and the file Catervas writes its note into, in the agent's home folder. */
+const INSTRUCTIONS_FILE = ".goose/config/AGENTS.md";
+const BRIEFING_FILE = ".goose/config/CATERVAS.md";
 
 type Answer = { status: number; body: any };
 const worker = (exports as unknown as { default: Fetcher }).default;
@@ -29,7 +33,7 @@ let made = 0;
 /** A workspace of Ada's with one agent in it that has not woken yet. */
 async function sleepingAgent() {
   const group = await call("ada", "POST", "/api/groups", { name: `Ecosystems ${++made}` });
-  const created = await call("ada", "POST", "/api/agents", { name: "Rae", harness: { id: "claude-code" }, groupId: group.body.id });
+  const created = await call("ada", "POST", "/api/agents", { name: "Rae", harness: { id: "goose" }, groupId: group.body.id });
   expect(created.status).toBe(201);
   return { id: created.body.id as string, groupId: group.body.id as string };
 }
@@ -75,7 +79,8 @@ describe("ecosystems in the cloud", () => {
     expect(added.status).toBe(201);
     expect(added.body).toMatchObject({ connectors: RESEARCH.connectors, skills: ["research"], instructions: "written" });
     expect(added.body.nextWaking).toBeUndefined();
-    expect(added.body.agent.skills).toEqual(["research"]);
+    // A Cato agent also holds the Catervas guide skill, given when it was made.
+    expect(added.body.agent.skills).toEqual(["catervas-guide", "research"]);
     // The agent's view says which ecosystems it was given, and how many connectors it has, for the Agents page.
     expect(added.body.agent).toMatchObject({ ecosystems: ["research"], connectorCount: RESEARCH.connectors.length });
 
@@ -87,12 +92,14 @@ describe("ecosystems in the cloud", () => {
     // Its first conversation wakes it: the box copies in the skill, and the program is told what the agent is for.
     expect((await call("ada", "POST", `/api/agents/${id}/sessions`)).status).toBe(201);
     const started = boxOf(id).launches.at(-1)!;
-    expect(started.skills).toEqual(["research"]);
-    expect(started.launch.systemPrompt).toContain("## Research (from the Research ecosystem)");
+    expect(started.skills).toEqual(["catervas-guide", "research"]);
+    // Cato takes no note when a conversation opens, so Catervas's note is in a file of its own.
+    const briefing = boxOf(id).disk.home.get(BRIEFING_FILE) ?? "";
+    expect(briefing).toContain("## Research (from the Research ecosystem)");
     // Every pull request it opens ends with Catervas's signature, as on a person's own computer.
-    expect(started.launch.systemPrompt).toContain(PR_SIGNATURE);
+    expect(briefing).toContain(PR_SIGNATURE);
     // The soul every agent is given, as on a person's own computer.
-    expect(started.launch.systemPrompt).toContain(SOUL);
+    expect(briefing).toContain(SOUL);
     expect(started.launch.mcpServers.map((each) => each.name)).toEqual(expect.arrayContaining(["exa", "deepwiki", "sequential-thinking"]));
     // On staging, 2026-11-22: Tavily, not signed in yet, was handed to Claude Code, which then wrote in every reply
     // that the connector "failed to start". One that is not signed in is left out until it is.
@@ -129,19 +136,19 @@ describe("ecosystems in the cloud", () => {
     const { id, groupId } = await sleepingAgent();
     const added = await call("ada", "POST", `/api/agents/${id}/skills`, { name: "research" });
     expect(added.status).toBe(201);
-    expect(added.body.agent.skills).toEqual(["research"]);
+    expect(added.body.agent.skills).toEqual(["catervas-guide", "research"]);
     expect(added.body.nextWaking).toBeUndefined();
     // Given twice, it is there once.
-    expect((await call("ada", "POST", `/api/agents/${id}/skills`, { name: "research" })).body.agent.skills).toEqual(["research"]);
+    expect((await call("ada", "POST", `/api/agents/${id}/skills`, { name: "research" })).body.agent.skills).toEqual(["catervas-guide", "research"]);
     expect((await call("ada", "POST", `/api/agents/${id}/skills`, { name: "no-such-skill" })).status).toBe(404);
 
     expect((await call("ada", "POST", `/api/agents/${id}/sessions`)).status).toBe(201);
-    expect(boxOf(id).launches.at(-1)!.skills).toEqual(["research"]);
+    expect(boxOf(id).launches.at(-1)!.skills).toEqual(["catervas-guide", "research"]);
 
     // Taken away while awake: it says the change holds from the next waking.
     const removed = await call("ada", "DELETE", `/api/agents/${id}/skills/research`);
     expect(removed.status).toBe(200);
-    expect(removed.body).toMatchObject({ agent: { skills: [] }, nextWaking: true });
+    expect(removed.body).toMatchObject({ agent: { skills: ["catervas-guide"] }, nextWaking: true });
     expect((await call("ada", "DELETE", `/api/agents/${id}/skills/research`)).status).toBe(404);
 
     await call("ada", "POST", `/api/groups/${groupId}/invitations`, { email: "cy@example.com", role: "member" });

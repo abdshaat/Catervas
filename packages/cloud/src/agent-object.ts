@@ -257,6 +257,9 @@ export interface ModelAccountView {
 /** Only an agent that runs Claude Code can use a person's Claude subscription. */
 const SUBSCRIPTION_HARNESS = "claude-code";
 
+/** What a conversation from before an agent moved to Cato says when someone writes in it (owner, 12 December 2026). */
+export const MOVED_TO_CATO_WORDS = "This conversation was with Claude Code, which Catervas Cloud no longer runs. Your agent now runs Cato. Start a new conversation.";
+
 /** The plain sentences an agent on a person's Claude subscription says. */
 export const SUBSCRIPTION_WORDS = {
   signInAgain: (agent: string, person: string) =>
@@ -265,7 +268,7 @@ export const SUBSCRIPTION_WORDS = {
   onlyThePerson: (person: string) => `This agent uses ${person}'s own Claude subscription, so only ${person} can sign it in. To use your own subscription instead, choose it under Agent program first.`,
   locked: "A locked agent reaches only the addresses an Owner lets it reach, and a Claude subscription needs Anthropic's own addresses. Open the agent's internet first, then choose the subscription.",
   notClaudeCode: "Only an agent that runs Claude Code can use a Claude subscription.",
-  notOffered: "This Catervas in the cloud does not offer Claude subscriptions yet, so its agents use the workspace's model key.",
+  notOffered: "Agents in Catervas Cloud run Cato, which cannot sign in to Claude itself. To use a Claude subscription, save its token as the workspace's model key.",
   noSignInHere: "This agent uses the workspace's model key, so there is nothing to sign in to here. To use your own Claude subscription instead, choose it under Agent program.",
 } as const;
 
@@ -543,6 +546,11 @@ const K = {
   stats: "agent.stats",
   /** Set once the Catervas guide skill was given to this Cato agent, so that switching it off holds. */
   catoGuide: "agent.cato-guide",
+  /**
+   * When an agent made on another program (Claude Code) was moved to Cato at its first start after the cloud began to
+   * hold Cato agents only (owner, 12 December 2026). Its conversations from before cannot be picked up again.
+   */
+  movedToCato: "agent.moved-to-cato",
   /** Since when the container has not said how it stands, while it runs. */
   unanswered: "agent.unanswered",
   /** Since when the container's programs have held nearly all its memory. */
@@ -921,12 +929,12 @@ export class AgentObject extends DurableObject<CloudEnv> {
     return this.box?.running === true;
   }
 
-  /** The pieces plugged in. The built-in ones run Claude Code in the object's own container, with nothing added. */
+  /** The pieces plugged in. The built-in ones run Cato (Goose) in the object's own container, with nothing added. */
   protected pieces(): AgentPieces {
     const container = this.ctx.container;
     return {
       box: container ? new CloudflareBox(container) : null,
-      harness: CLAUDE_CODE_IN_BOX,
+      harness: GOOSE_IN_BOX,
       env: () => (this.proxy() ? standInEnv() : {}),
       outbound: async () => undefined,
       limits: { check: async () => ({ allowed: true }) },
@@ -954,11 +962,32 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /**
+   * The cloud holds Cato agents only (owner, 12 December 2026). An agent made earlier on another program (Claude
+   * Code) runs Cato from its next start: its program becomes Goose, its program's own choices are cleared, and the
+   * instructions last kept for it are written into Cato's instructions file. Its conversations from before stay
+   * readable, but Cato cannot pick them up again (`resume`).
+   */
+  private moveToCato(): void {
+    const record = this.record();
+    if (record.spec.harness.id === GOOSE_IN_BOX.id) return;
+    this.store.updateSpec({ ...record.spec, harness: { id: GOOSE_IN_BOX.id }, settings: {} });
+    // Claude Code's model, effort and mode choices are not Cato's; Cato lists its own when a conversation opens.
+    this.store.setOptions(record.spec.id, []);
+    const kept = this.get<KeptInstructions>(K.instructions);
+    if (kept !== undefined) this.kv(K.instructions, { content: kept.content, pending: true });
+    // Claude Code's own sign-in inside the container means nothing to Cato, which uses the workspace's model access.
+    if (this.get<ModelAccount>(K.modelAccount)?.uses === "subscription") this.kv<ModelAccount>(K.modelAccount, null);
+    this.kv(K.movedToCato, Date.now());
+    console.log(JSON.stringify({ agent: "moved-to-cato", agentId: record.spec.id, from: record.spec.harness.id }));
+  }
+
+  /**
    * Give a Cato agent (an agent on Goose) the Catervas guide skill, once: when it is made, or at its first start after
    * Catervas gave it, for an agent made before. The image copies it into the agent's skills folder at each start, with
    * Catervas's current words. Agents on other programs never get it.
    */
   private giveCatoGuide(): void {
+    this.moveToCato();
     const record = this.record();
     if (record.spec.harness.id !== GOOSE_IN_BOX.id || this.get<boolean>(K.catoGuide) === true) return;
     const had = record.spec.skills ?? [];
@@ -1910,6 +1939,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
   private async wakeChat(sessionId: string, why: string, wait = false): Promise<Chat> {
     let chat = this.chats.get(sessionId);
     if (chat?.link && !chat.link.isClosed) return chat;
+    this.moveToCato();
     if (!chat) {
       const stub = this.conversationBoxOf(this.agentId(), sessionId)!;
       const box = new RemoteBox(stub, () => this.wakeConversation(sessionId));
@@ -2887,6 +2917,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
     const perConversation = this.perConversation();
     // Each conversation's epoch, as `epochOf` gives it, read once for the whole list.
     const chats = perConversation ? (this.get<Record<string, ChatState>>(K.chats) ?? {}) : {};
+    // Conversations from before the agent moved to Cato stay readable, but cannot go on (`moveToCato`).
+    const moved = this.get<number>(K.movedToCato);
     return this.store.listSessions(record.spec.id).map((session) => {
       const current = session.epoch === (perConversation ? (chats[session.id]?.epoch ?? -1) : record.epoch);
       // With a container for each conversation, awake means that conversation's own runner is connected.
@@ -2903,7 +2935,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
         // is written in, where the harness can. Until 2026-11-21 a sleeping agent's latest conversation was
         // neither live nor resumable, so the dashboard said it had ended.
         live: up && current,
-        resumable: (!current || !up) && this.get<boolean>(K.canResume) !== false,
+        resumable: (!current || !up) && this.get<boolean>(K.canResume) !== false && !(moved !== undefined && session.createdAt < moved),
         pushed: false,
         pullRequest: null,
         job: null,
@@ -3408,6 +3440,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
     // Claude Code answers "Resource not found". It is opened afresh in the harness, under the same id. With a
     // container for each conversation, every new conversation is opened this way, so it needs no picking up.
     const said = this.store.recentEventsOfType(record.spec.id, "turn.start", 2_000).some((each) => each.sessionId === session.id);
+    const moved = this.get<number>(K.movedToCato);
+    if (said && moved !== undefined && session.createdAt < moved) throw new CatervasError(409, MOVED_TO_CATO_WORDS);
     if (!this.get<boolean>(K.canResume) && (said || !this.perConversation())) {
       throw new CatervasError(409, "This conversation ended when the agent went to sleep, and its harness cannot pick it up again. Start a new one.");
     }
@@ -3685,14 +3719,17 @@ export class AgentObject extends DurableObject<CloudEnv> {
   private async wake(why: string, wait = false): Promise<void> {
     if (this.box?.running && this.link && !this.link.isClosed) return;
     if (!this.box) throw new CatervasError(503, "Agents cannot be woken here: this deployment gives them no containers.");
-    const record = this.record();
-    const agentId = record.spec.id;
     if (this.box.running) {
       // The container runs, but the link to its runner was lost.
       await this.reach();
       this.watch();
       return;
     }
+    // Before anything about its start is chosen, such as where its calls go, an agent made on Claude Code becomes Cato.
+    // A container that still runs Claude Code keeps it until it sleeps.
+    this.moveToCato();
+    const record = this.record();
+    const agentId = record.spec.id;
     // A new container runs no reply yet, so a reply the record still holds as going belongs to one that is gone,
     // as when a terminal woke the agent after its container stopped where nobody saw it (production, 9 December 2026).
     this.endTurnsOfGoneBox();
@@ -3826,8 +3863,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /**
-   * How this agent's harness runs in the container: Goose for an agent on Goose, otherwise the deployment's own
-   * harness (Claude Code), so that agents made before Goose keep running as they did.
+   * How this agent's harness runs in the container: Goose for an agent on Goose, otherwise the pieces' own harness.
+   * Every agent runs Goose since the cloud holds Cato agents only (`moveToCato`); tests plug in a stand-in.
    */
   private harness(): CloudHarness & { instructionsFile: string } {
     const harness = this.record().spec.harness.id === GOOSE_IN_BOX.id ? GOOSE_IN_BOX : this.made.harness;
@@ -4233,8 +4270,13 @@ export class AgentObject extends DurableObject<CloudEnv> {
     };
   }
 
+  /**
+   * Whether a person may sign an agent in to their own Claude subscription inside its container. Never since the cloud
+   * holds Cato agents only (owner, 12 December 2026): that sign-in is Claude Code's own. A Claude subscription reaches
+   * Cato as a token saved for the workspace instead (`CLAUDE_SUBSCRIPTION_TOKENS`).
+   */
   private subscriptionsOffered(): boolean {
-    return this.made.subscriptions ?? (this.env as { CLAUDE_SUBSCRIPTIONS?: string }).CLAUDE_SUBSCRIPTIONS === "on";
+    return false;
   }
 
   /**

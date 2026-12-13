@@ -169,12 +169,11 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
 }
 
 /**
- * The agent programs an agent in the cloud can run, in the form of the daemon's `HarnessView`. The shared image holds
- * both, so each is always installed and never installed by a person. Which ones new agents may run is the
- * deployment's choice (`CLOUD_PROGRAMS`): Goose only, unless it says otherwise (owner, 5 December 2026). Staging also
- * offers Claude Code since the owner's word of 6 December 2026; production offers it only after Anthropic's Commercial Terms.
+ * The agent programs an agent in the cloud can run, in the form of the daemon's `HarnessView`: Cato, built on Goose,
+ * and nothing else (owner, 12 December 2026: "The cloud will only be allowed to hold goose agent only from now on").
+ * The image still holds Claude Code, because Cato hands its work to Claude Code on a Claude subscription token.
  */
-const ALL_CLOUD_HARNESSES: HarnessView[] = [
+const CLOUD_HARNESSES: HarnessView[] = [
   {
     id: "goose",
     // Cato, Catervas's own agent, built on Goose, with the same name and words as on a person's own computer.
@@ -191,24 +190,11 @@ const ALL_CLOUD_HARNESSES: HarnessView[] = [
     effort: null,
     extraFiles: false,
   },
-  {
-    id: "claude-code",
-    name: "Claude Code",
-    installed: true,
-    version: null,
-    supported: true,
-    reason: null,
-    container: true,
-    context: [],
-    install: null,
-    effort: null,
-  },
 ];
 
-/** The programs new agents of this deployment may run, Goose first. */
-export function cloudHarnesses(env: { CLOUD_PROGRAMS?: string }): HarnessView[] {
-  const allowed = (env.CLOUD_PROGRAMS ?? "goose").split(",").map((each) => each.trim());
-  return ALL_CLOUD_HARNESSES.filter((harness) => allowed.includes(harness.id));
+/** The programs new agents in the cloud may run: Cato only, whatever the deployment's settings say. */
+export function cloudHarnesses(): HarnessView[] {
+  return CLOUD_HARNESSES;
 }
 
 /** How many agents one workspace may have when the deployment sets no number of its own. */
@@ -220,9 +206,9 @@ export function agentsPerWorkspace(env: Pick<CloudEnv, "AGENTS_PER_WORKSPACE">):
   return Number.isInteger(set) && set > 0 ? set : AGENTS_PER_WORKSPACE;
 }
 
-/** The refusal of a program the deployment does not offer, naming those it does. */
-function notOffered(env: { CLOUD_PROGRAMS?: string }): CatervasError {
-  return new CatervasError(400, `Agents in the cloud run ${cloudHarnesses(env).map((harness) => harness.name).join(" or ")} for now.`);
+/** The refusal of a program other than Cato. */
+function notOffered(): CatervasError {
+  return new CatervasError(400, "Agents in Catervas Cloud run Cato only.");
 }
 
 const SIGNED_OUT = { error: "Not signed in.", signedOut: true };
@@ -539,11 +525,11 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
   table.get("/api/goals", async () =>
     (await Promise.all((await accounts.workspacesFor(person.id)).map((entry) => stubOf(entry.spec.id).listedGoal()))).filter((goal) => goal !== null),
   );
-  /** Make an agent in a workspace, for a caller already checked: Claude Code, in a container of its own. */
+  /** Make an agent in a workspace, for a caller already checked: Cato, in a container of its own. */
   const makeAgent = env.AGENTS
     ? async (groupId: string, input: Pick<CreateAgentInput, "name" | "harness" | "settings" | "approvals" | "jobsOnly">): Promise<CloudAgentView> => {
         const agents = env.AGENTS!;
-        if (!cloudHarnesses(env).some((harness) => harness.id === input.harness.id)) throw notOffered(env);
+        if (!cloudHarnesses().some((harness) => harness.id === input.harness.id)) throw notOffered();
         const taken = new Set((await accounts.agentsOf(groupId)).map((agent) => agent.name.toLowerCase()));
         let name = input.name ?? "Agent";
         for (let count = 2; input.name === undefined && taken.has(name.toLowerCase()); count++) name = `Agent ${count}`;
@@ -591,8 +577,8 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
   table.post("/api/groups", async (call: RouteRequest, reply) => {
     const input = CreateGroupInput.parse(call.body);
     // Refused before anything is made, so that no workspace is left without the agent that was asked for.
-    if (input.firstAgent && input.agentHarness !== undefined && !cloudHarnesses(env).some((harness) => harness.id === input.agentHarness)) {
-      throw notOffered(env);
+    if (input.firstAgent && input.agentHarness !== undefined && !cloudHarnesses().some((harness) => harness.id === input.agentHarness)) {
+      throw notOffered();
     }
     const spec = GroupSpec.parse({
       id: newId("grp"),
@@ -615,7 +601,7 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     let agentId: string | null = null;
     if (input.firstAgent && makeAgent) {
       try {
-        const program = input.agentHarness ?? cloudHarnesses(env)[0]?.id ?? "goose";
+        const program = input.agentHarness ?? cloudHarnesses()[0]?.id ?? "goose";
         const made = await makeAgent(spec.id, { name: workspaceAgentName(spec.name), harness: { id: program } });
         agentName = made.name;
         agentId = made.id;
@@ -685,7 +671,7 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
   if (env.AGENTS) {
     const agents = env.AGENTS;
     const agentStub = (agentId: string) => agents.get(agents.idFromName(agentId));
-    table.get("/api/harnesses", async () => cloudHarnesses(env));
+    table.get("/api/harnesses", async () => cloudHarnesses());
     // The ready-made lists, read by the Ecosystems section for each part's name and description, and the bundles,
     // with the parts an agent in the cloud cannot be given yet and why.
     table.get("/api/catalog", async () => CATALOG);

@@ -39,7 +39,7 @@ async function until<T>(check: () => Promise<T> | T, ms = 8_000): Promise<NonNul
 let made = 0;
 async function agentWithConversations(count: number) {
   const group = await call("ada", "POST", "/api/groups", { name: `Chat boxes ${++made}` });
-  const id = (await call("ada", "POST", "/api/agents", { name: "Max", harness: { id: "claude-code" }, groupId: group.body.id })).body.id as string;
+  const id = (await call("ada", "POST", "/api/agents", { name: "Max", harness: { id: "goose" }, groupId: group.body.id })).body.id as string;
   const sessions: string[] = [];
   for (let at = 0; at < count; at++) sessions.push((await call("ada", "POST", `/api/agents/${id}/sessions`)).body.id as string);
   const agent = env.AGENTS.get(env.AGENTS.idFromName(id));

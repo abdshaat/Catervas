@@ -98,11 +98,6 @@ export interface CloudEnv {
   GITHUB_API_URL?: string;
   /** "on" where a person may use their own Claude subscription, signed in inside an agent's container. */
   CLAUDE_SUBSCRIPTIONS?: string;
-  /**
-   * The agent programs new agents of the deployment may run, as harness ids separated by commas. Left out, Goose
-   * only (owner, 5 December 2026: "the cloud version can only have Goose for now"). Agents made earlier keep theirs.
-   */
-  CLOUD_PROGRAMS?: string;
   /** The most invitations one person may send in a day, in every workspace. Left out, 20 (production plan, gap 2). */
   INVITATIONS_PER_DAY?: string;
   /**

@@ -41,7 +41,7 @@ let made = 0;
 async function agentWithConversations(count: number) {
   const group = await call("ada", "POST", "/api/groups", { name: `Chat queues ${++made}` });
   const groupId = group.body.id as string;
-  const id = (await call("ada", "POST", "/api/agents", { name: "Max", harness: { id: "claude-code" }, groupId })).body.id as string;
+  const id = (await call("ada", "POST", "/api/agents", { name: "Max", harness: { id: "goose" }, groupId })).body.id as string;
   const sessions: string[] = [];
   for (let at = 0; at < count; at++) sessions.push((await call("ada", "POST", `/api/agents/${id}/sessions`)).body.id as string);
   return { id, sessions, agent: env.AGENTS.get(env.AGENTS.idFromName(id)) };

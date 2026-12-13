@@ -3,15 +3,27 @@ import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
 import { standInFor } from "../src/proxy.js";
+import { MOVED_TO_CATO_WORDS } from "../src/agent-object.js";
 import { cloudHarnesses } from "../src/worker.js";
+import { makeOldClaudeCodeAgent } from "./old-agent.js";
 import { services } from "./worker.js";
 import { StandInBox } from "./stand-in-box.js";
 
-// Goose, the default agent program, in the cloud (owner, 5 December 2026: "the cloud version can only have Goose
-// for now"). The tests' deployment offers Claude Code as well, so that the older tests keep their agents.
+// Goose, the only agent program in the cloud (owner, 12 December 2026: "The cloud will only be allowed to hold goose
+// agent only from now on").
 
 const worker = (exports as unknown as { default: Fetcher }).default;
 const boxOf = (agentId: string) => StandInBox.all.get(env.AGENTS.idFromName(agentId).toString())!;
+
+async function until<T>(check: () => Promise<T> | T, ms = 8_000): Promise<NonNullable<T>> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value) return value as NonNullable<T>;
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
 
 async function call(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
   const response = await worker.fetch(`https://catervas.test${path}`, {
@@ -30,17 +42,20 @@ async function open(path: string): Promise<{ status: number; text: string }> {
 }
 
 describe("Goose in the cloud", () => {
-  it("is the only program a deployment offers unless it says otherwise", () => {
-    expect(cloudHarnesses({}).map((harness) => harness.id)).toEqual(["goose"]);
-    expect(cloudHarnesses({ CLOUD_PROGRAMS: "goose,claude-code" }).map((harness) => harness.id)).toEqual(["goose", "claude-code"]);
-    expect(cloudHarnesses({ CLOUD_PROGRAMS: "claude-code" }).map((harness) => harness.id)).toEqual(["claude-code"]);
+  it("is the only program the cloud offers", () => {
+    expect(cloudHarnesses().map((harness) => harness.id)).toEqual(["goose"]);
   });
 
-  it("refuses a program the deployment does not offer", async () => {
+  it("refuses every other program, Claude Code included, for an agent and for a workspace's first agent", async () => {
     const group = (await call("POST", "/api/groups", { name: "No Codex" })).body.id as string;
-    const made = await call("POST", "/api/agents", { name: "Cody", harness: { id: "codex" }, groupId: group });
-    expect(made.status).toBe(400);
-    expect(made.body.error).toBe("Agents in the cloud run Cato or Claude Code for now.");
+    for (const program of ["codex", "claude-code", "hermes"]) {
+      const made = await call("POST", "/api/agents", { name: `Cody ${program}`, harness: { id: program }, groupId: group });
+      expect(made.status).toBe(400);
+      expect(made.body.error).toBe("Agents in Catervas Cloud run Cato only.");
+    }
+    const first = await call("POST", "/api/groups", { name: "No Claude first", firstAgent: true, agentHarness: "claude-code" });
+    expect(first.status).toBe(400);
+    expect(first.body.error).toBe("Agents in Catervas Cloud run Cato only.");
   });
 
   it("gives a new workspace a Goose agent when no program is asked for", async () => {
@@ -124,7 +139,9 @@ describe("Goose in the cloud", () => {
 
   it("refuses an OpenRouter sign-in for an agent that does not run Goose", async () => {
     const group = (await call("POST", "/api/groups", { name: "Claude router" })).body.id as string;
-    const made = await call("POST", "/api/agents", { name: "Cleo", harness: { id: "claude-code" }, groupId: group });
+    const made = await call("POST", "/api/agents", { name: "Cleo", harness: { id: "goose" }, groupId: group });
+    // An agent made on Claude Code before 12 December 2026, which has not started since.
+    await makeOldClaudeCodeAgent(made.body.id);
     const begun = await call("POST", `/api/agents/${made.body.id}/harness/openrouter`);
     expect(begun.status).toBe(400);
   });
@@ -307,5 +324,46 @@ describe("Goose in the cloud", () => {
     const { chatGptFailureWords } = await import("../src/agent-object.js");
     expect(chatGptFailureWords("OAuth flow failed: timed out waiting for callback")).toContain("waits only 5 minutes");
   });
-});
 
+  // Since 12 December 2026 the cloud holds Cato agents only (owner). An agent made earlier on Claude Code moves to Cato
+  // at its next start, with the instructions last kept for it, and its old conversations stay readable but end.
+  it("moves an old Claude Code agent to Cato at its next start, keeps its instructions, and ends its old conversations", async () => {
+    const group = (await call("POST", "/api/groups", { name: "Moved to Cato" })).body.id as string;
+    const id = (await call("POST", "/api/agents", { name: "Milo", harness: { id: "goose" }, groupId: group })).body.id as string;
+    const old = (await call("POST", `/api/agents/${id}/sessions`)).body.id as string;
+    expect((await call("POST", `/api/agents/${id}/sessions/${old}/prompt`, { text: "hello" })).status).toBe(202);
+    const events = async (session: string) => ((await call("GET", `/api/agents/${id}/events?session=${session}&limit=2000`)).body as { event: { type: string; text?: string; message?: string } }[]).map((each) => each.event);
+    await until(async () => (await events(old)).some((each) => each.type === "turn.end"));
+    expect((await call("POST", `/api/agents/${id}/stop`)).status).toBe(200);
+    await makeOldClaudeCodeAgent(id, (object) => {
+      object.kv("agent.instructions", { content: "Answer in French.", pending: false });
+      object.store.updateSpec({ ...object.record().spec, settings: { model: "sonnet" } });
+    });
+    const before = (await call("GET", "/api/agents")).body as { id: string; harness: { id: string } }[];
+    expect(before.find((agent) => agent.id === id)?.harness.id).toBe("claude-code");
+
+    expect((await call("POST", `/api/agents/${id}/start`)).status).toBeLessThan(300);
+    const box = boxOf(id);
+    expect(box.launches.at(-1)!.launch.command).toBe("/usr/local/bin/goose-acp");
+    expect(box.disk.home.get(".goose/config/AGENTS.md")).toBe("Answer in French.");
+    expect(box.disk.home.get(".goose/config/CATERVAS.md")).toContain("Your name is Cato.");
+    const view = (await call("GET", `/api/agents/${id}`)).body;
+    expect(view.harness.id).toBe("goose");
+    expect(view.settings).toEqual({});
+    expect(view.skills).toContain("catervas-guide");
+    // The workspace's list was told, so the dashboard shows Cato.
+    const listed = (await call("GET", "/api/agents")).body as { id: string; harness: { id: string } }[];
+    expect(listed.find((agent) => agent.id === id)?.harness.id).toBe("goose");
+
+    // The old conversation is still there to read, offers no going on, and says why when someone writes in it.
+    const sessions = (await call("GET", `/api/agents/${id}/sessions`)).body as { id: string; resumable: boolean; live: boolean }[];
+    expect(sessions.find((each) => each.id === old)).toMatchObject({ resumable: false, live: false });
+    expect((await call("POST", `/api/agents/${id}/sessions/${old}/prompt`, { text: "still there?" })).status).toBe(202);
+    await until(async () => (await events(old)).some((each) => each.type === "error" && each.message?.includes(MOVED_TO_CATO_WORDS)));
+
+    // A new conversation works.
+    const fresh = (await call("POST", `/api/agents/${id}/sessions`)).body.id as string;
+    expect((await call("POST", `/api/agents/${id}/sessions/${fresh}/prompt`, { text: "bonjour" })).status).toBe(202);
+    await until(async () => (await events(fresh)).some((each) => each.type === "message.delta" && each.text === "echo: bonjour"));
+  });
+});

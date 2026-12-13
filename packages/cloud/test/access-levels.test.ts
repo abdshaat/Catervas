@@ -35,7 +35,7 @@ async function agentWithMemory() {
   const groupId = (await call("ada", "POST", "/api/groups", { name: `Levels ${++made}` })).body.id as string;
   await call("ada", "POST", `/api/groups/${groupId}/invitations`, { email: "bo@example.com", role: "member" });
   await call("bo", "GET", "/api/me");
-  const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "claude-code" }, groupId })).body.id as string;
+  const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "goose" }, groupId })).body.id as string;
   expect((await call("ada", "POST", `/api/agents/${id}/connectors`, { name: "memory", kind: "web", url: "https://levels.test/mcp", open: true })).status).toBe(201);
   const proxy = proxyFor({ agentId: id, groupId, to: "tools" });
   let next = 0;

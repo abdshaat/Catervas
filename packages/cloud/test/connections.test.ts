@@ -29,7 +29,7 @@ async function agent() {
   const groupId = (await call("ada", "POST", "/api/groups", { name: `Connections ${++made}` })).body.id as string;
   await call("ada", "POST", `/api/groups/${groupId}/invitations`, { email: "bo@example.com", role: "member" });
   await call("bo", "GET", "/api/me");
-  const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "claude-code" }, groupId })).body.id as string;
+  const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "goose" }, groupId })).body.id as string;
   return { id, groupId };
 }
 
