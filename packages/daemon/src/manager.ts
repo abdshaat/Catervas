@@ -2026,6 +2026,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.modelCenter.pick(spec.group.groupId, kinds, undefined, chosen?.sourceId);
   }
 
+  /**
+   * Note the Model center source an agent starts with, in memory and in its run folder. The runner keeps going when
+   * Catervas stops, so a Catervas started again reads the file for the agents it picks up again. Without it, the
+   * Model center said such an agent had no key, and the chat asked for a model again (found on 13 December 2026).
+   */
+  private rememberModelInUse(agentId: string, inUse: NonNullable<ReturnType<AgentManager["modelInUse"]["get"]>>): void {
+    this.modelInUse.set(agentId, inUse);
+    try {
+      fs.writeFileSync(path.join(agentPaths(agentId, this.catervasHome).run, "model-in-use.json"), JSON.stringify(inUse), { mode: 0o600 });
+    } catch {
+      // Only what is shown after a restart of Catervas depends on it.
+    }
+  }
+
+  /** Read back the source a running agent was started with, when Catervas picks the agent up again. */
+  private recallModelInUse(agentId: string): void {
+    try {
+      const kept = JSON.parse(fs.readFileSync(path.join(agentPaths(agentId, this.catervasHome).run, "model-in-use.json"), "utf8"));
+      if (kept && typeof kept.sourceId === "string" && typeof kept.groupId === "string") this.modelInUse.set(agentId, kept);
+    } catch {
+      // Started before this file was written, or without a key from the Model center.
+    }
+  }
+
   /** Whether an agent chooses its model from its workspace's Model center: it is in a workspace and its harness takes some kind. */
   private usesModelCenter(spec: AgentSpec, adapter: HarnessAdapter | undefined): adapter is HarnessAdapter {
     return spec.group !== null && adapter?.modelKinds !== undefined && adapter.modelEnv !== undefined;
@@ -2149,7 +2173,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           Object.entries(adapter.reopenOptions).flatMap(([option, variable]) => (launch.env[variable] !== undefined ? [[option, launch.env[variable]!]] : [])),
         )
       : undefined;
-    this.modelInUse.set(spec.id, {
+    this.rememberModelInUse(spec.id, {
       groupId: spec.group.groupId,
       sourceId: chosen.source.id,
       kind: chosen.source.kind,
@@ -4057,7 +4081,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.takeBackModelSignIn(spec, adapter);
         const fromCenter = this.modelCenterSource(spec, adapter);
         if (fromCenter) await this.launchWithModelSource(spec, adapter, launch, view, fromCenter);
-        else this.modelInUse.delete(id);
+        else {
+          this.modelInUse.delete(id);
+          fs.rmSync(path.join(agentPaths(id, this.catervasHome).run, "model-in-use.json"), { force: true });
+        }
         // A harness that only picks a key up when its "key" way of signing in is chosen is told so below.
         const keyGiven = fromCenter !== null && fromCenter.source.kind !== "chatgpt";
         // A harness that runs a sign-in itself opens its page through this program, which hands it to the dashboard.
@@ -4336,6 +4363,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             : [];
           this.liveState(spec.id).canResume = status.canResume === true;
           this.liveState(spec.id).canSteer = status.canSteer === true;
+          // The key it was started with, which a Catervas that went down meanwhile no longer held in memory.
+          this.recallModelInUse(spec.id);
           this.setState(spec.id, "running");
           // A message Catervas still owed when it went down, in the middle of a restart.
           this.carryOn(spec.id);

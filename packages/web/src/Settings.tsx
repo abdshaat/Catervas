@@ -2511,11 +2511,11 @@ export function AgentProgramOptions({ agent }: { agent: AgentView }) {
   }
   return (
       <Section
-        title={`${harnessName(agent.harness.id)} options`}
-        icon={<SlidersHorizontal size={15} aria-hidden />}
+        title={`${agent.name} · ${harnessName(agent.harness.id)}`}
+        icon={<AgentProgramSymbol size={17} />}
         info={
           optionsWords(agent)?.info ??
-          "A change applies at once, in conversations already open as well as new ones. The mode, the model and the effort can also be chosen under the message box in the chat. The mode decides when the agent program stops to ask you, and each program has its own modes. These are the choices the program itself reports, so they appear once a conversation has been opened."
+          "The agent program's own options for this agent. A change applies at once, in conversations already open as well as new ones. The mode and the effort can also be chosen under the message box in the chat. The model comes from the Model center above, and is chosen under the message box."
         }
       >
         {agent.options.length === 0 ? (

@@ -132,6 +132,19 @@ describe("the move of old keys into the workspace's Model center", () => {
     expect(inside().vault.get(`agent/${odd.id}/harness-key`)).toBe("a-key-of-no-known-kind");
   });
 
+  it("still knows which key a running agent uses after Catervas starts again", async () => {
+    const group = await newGroup("Kept running");
+    await client.call("POST", `/api/groups/${group.id}/model-center/keys`, { key: "sk-proj-kept-running-openai-KEPT" });
+    const agent = await client.createAgent({ groupId: group.id });
+    const source = (await center(group.id)).sources[0]!.id;
+    expect((await center(group.id)).agents).toMatchObject([{ id: agent.id, sourceId: source, why: null }]);
+    await restartCatervas();
+    // The agent's runner kept going, and the Model center still names its key, so the chat does not ask for a model.
+    expect((await client.agent(agent.id)).state).toBe("running");
+    expect((await center(group.id)).agents).toMatchObject([{ id: agent.id, sourceId: source, why: null }]);
+    expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-/);
+  });
+
   it("leaves the key of an agent in no workspace where it was, because there is no Model center to take it", async () => {
     const loose = await client.createAgent({ start: false });
     inside().vault.set(`agent/${loose.id}/harness-key`, "sk-ant-api03-loose-key-LOOS");

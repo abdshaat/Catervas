@@ -6,7 +6,7 @@ import { modelPickValue, readModelPick, type ModelPicks, type ModelSourceKind } 
  * first of each kind is the one Cato starts on. The names are Goose's own for each service, as on a person's own
  * computer (packages/adapters/src/builtin.ts); a Claude token runs through Claude Code, which takes its short names.
  */
-export const CLOUD_MODELS: Partial<Record<ModelSourceKind, { value: string; name: string }[]>> = {
+export const CATO_MODEL_LISTS: Partial<Record<ModelSourceKind, { value: string; name: string }[]>> = {
   anthropic: [
     { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
     { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
@@ -52,7 +52,7 @@ export interface PickSource {
 export function cloudModelPicks(sources: PickSource[], picked: string | null, inUse: string | null): ModelPicks | undefined {
   const choices: ModelPicks["choices"] = [];
   for (const source of sources) {
-    for (const model of CLOUD_MODELS[source.kind] ?? []) {
+    for (const model of CATO_MODEL_LISTS[source.kind] ?? []) {
       choices.push({ value: modelPickValue(source.id, model.value), name: model.name, description: source.resting ? `${source.label}, at its limit for now` : source.label });
     }
   }
@@ -61,7 +61,7 @@ export function cloudModelPicks(sources: PickSource[], picked: string | null, in
   let value = chosen && choices.some((each) => each.value === picked) && (inUse === null || chosen.sourceId === inUse) ? picked! : "";
   if (!value) {
     const source = sources.find((each) => each.id === inUse) ?? sources.find((each) => !each.resting) ?? sources[0];
-    const first = source ? CLOUD_MODELS[source.kind]?.[0] : undefined;
+    const first = source ? CATO_MODEL_LISTS[source.kind]?.[0] : undefined;
     value = source && first ? modelPickValue(source.id, first.value) : "";
   }
   return { value, choices };

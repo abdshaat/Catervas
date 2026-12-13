@@ -31,7 +31,7 @@ import { modelHeaders, PROXIED, STAND_INS, standInFor, TOOLS_HOST, type ProxyPro
 import { agentChatGptFile } from "../../daemon/src/chatgpt-pass.js";
 import { objectSql } from "./sql-object.js";
 import { isModelOption, MODELS_LIST, modelIdsFrom, onlyUsableModels, PROVIDER_VERSION } from "./model-choices.js";
-import { CLOUD_MODELS, cloudModelPicks } from "./model-picks.js";
+import { CATO_MODEL_LISTS, cloudModelPicks } from "./model-picks.js";
 import { readModelPick, type ModelPicks } from "@catervas/core";
 import { ObjectVault, vaultKeyBytes, type VaultEntry } from "./vault.js";
 import { AgentConnections, type CloudConnector, type ConnectorView, type GitHubSignInConfig } from "./agent-connections.js";
@@ -3017,7 +3017,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
     if (!picked || !way) return null;
     const kinds = { "api-key": "anthropic", "subscription-token": "claude", openrouter: "openrouter", chatgpt: "chatgpt" } as const;
     const kind = kinds[way as keyof typeof kinds];
-    return kind && CLOUD_MODELS[kind]?.some((each) => each.value === picked.model) ? picked.model : null;
+    return kind && CATO_MODEL_LISTS[kind]?.some((each) => each.value === picked.model) ? picked.model : null;
   }
 
   private async choicesBeforeWake(): Promise<HarnessOption[]> {
