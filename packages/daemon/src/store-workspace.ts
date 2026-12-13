@@ -2400,34 +2400,20 @@ export class WorkspaceData {
    * nothing finds a deleted page by its name or path by chance.
    */
   listItems(groupId?: string, withDeleted = false): ItemRecord[] {
-    // A design that could not become a PowerPoint file yet (designs-into-files.ts) is never listed.
-    const live = `${NOT_A_DESIGN}${withDeleted ? "" : " AND id NOT IN (SELECT page_id FROM page_deleted)"}`;
+    const live = withDeleted ? "" : `${groupId === undefined ? "WHERE" : "AND"} id NOT IN (SELECT page_id FROM page_deleted)`;
     const rows = (
       groupId === undefined
-        ? this.db.prepare(`SELECT * FROM workspace_items WHERE ${live} ORDER BY name COLLATE NOCASE`).all()
+        ? this.db.prepare(`SELECT * FROM workspace_items ${live} ORDER BY name COLLATE NOCASE`).all()
         : this.db
-            .prepare(`SELECT * FROM workspace_items WHERE group_id = ? AND ${live} ORDER BY name COLLATE NOCASE`)
+            .prepare(`SELECT * FROM workspace_items WHERE group_id = ? ${live} ORDER BY name COLLATE NOCASE`)
             .all(groupId)
     ) as ItemRow[];
     return rows.map(toItem);
   }
 
   getItem(id: string): ItemRecord | undefined {
-    const row = this.db.prepare(`SELECT * FROM workspace_items WHERE id = ? AND ${NOT_A_DESIGN}`).get(id) as ItemRow | undefined;
+    const row = this.db.prepare(`SELECT * FROM workspace_items WHERE id = ?`).get(id) as ItemRow | undefined;
     return row && toItem(row);
-  }
-
-  /**
-   * The designs still kept, of one workspace or of every one: slides and creatives, which left Catervas on
-   * 13 December 2026. Only the change of each into a PowerPoint file reads them (designs-into-files.ts).
-   */
-  designRows(groupId?: string): { id: string; groupId: string; name: string; content: string }[] {
-    const rows = (
-      groupId === undefined
-        ? this.db.prepare(`SELECT id, group_id, name, content FROM workspace_items WHERE kind = 'design' ORDER BY created_at`).all()
-        : this.db.prepare(`SELECT id, group_id, name, content FROM workspace_items WHERE kind = 'design' AND group_id = ? ORDER BY created_at`).all(groupId)
-    ) as { id: string; group_id: string; name: string; content: string }[];
-    return rows.map((row) => ({ id: row.id, groupId: row.group_id, name: row.name, content: row.content }));
   }
 
   insertItem(item: Omit<ItemRecord, "revision" | "createdAt" | "updatedAt">, ownerId: string): ItemRecord {
@@ -3060,5 +3046,3 @@ const toDomainEmail = (row: DomainEmailSql): DomainEmailRow => ({
   unread: Number(row.unread) === 1,
 });
 
-/** The part of a query on workspace_items that leaves out designs still waiting to become PowerPoint files. */
-const NOT_A_DESIGN = "kind != 'design'";

@@ -23,8 +23,7 @@ import {
 
 /**
  * What a workspace holds besides its whiteboards and board: pages and spreadsheets. Slides and creatives (kind
- * "design") left Catervas on 13 December 2026; each became a PowerPoint file in the workspace's files
- * (designs-into-files.ts), and the store never lists one that waits for that.
+ * "design") left Catervas on 13 December 2026, and a step of the database's layout deleted every one, with no copy.
  */
 export type ItemKind = "page" | "spreadsheet";
 

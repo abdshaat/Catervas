@@ -102,7 +102,7 @@ An agent in the cloud shows these cards in the same way, for its workspace's pag
 
 An agent in the cloud takes and gives files in the same way. A file that you attach waits in Catervas until the agent is awake. Then Catervas puts the file in the agent's project folder, in the agent's own computer in the cloud. As a result, a message with files to a sleeping agent wakes it, as any message does.
 
-The agent's computer already has what it needs to read and change PDF, Word, Excel and PowerPoint files, and also the older Office kinds. So nobody needs to install anything during a conversation. A picture that the agent adds to a slide from its own files works in the cloud too.
+The agent's computer already has what it needs to read and change PDF, Word, Excel and PowerPoint files, and also the older Office kinds. So nobody needs to install anything during a conversation.
 
 ### Finding a conversation
 

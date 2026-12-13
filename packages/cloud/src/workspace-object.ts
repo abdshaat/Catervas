@@ -10,7 +10,6 @@ import { RouteTable } from "../../daemon/src/routes.js";
 import { overviewSources, registerWorkspaceMcp } from "../../daemon/src/workspace-mcp.js";
 import { workspaceNote } from "../../daemon/src/workspace-context.js";
 import { clientExport, exportSourceOf } from "../../daemon/src/workspace-export.js";
-import { designsIntoFiles } from "../../daemon/src/designs-into-files.js";
 import { registerWhiteboardMcp, type WhiteboardHost } from "../../daemon/src/whiteboard-mcp.js";
 import { registerJobsMcp } from "../../daemon/src/jobs-mcp.js";
 import { JOB_QUESTION, type JobStatus } from "../../daemon/src/job-runs.js";
@@ -456,7 +455,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     });
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     if (this.workspace.specOrNull()) this.afterVisibilityLeft();
-    if (this.workspace.specOrNull()) void this.afterDesignsLeft();
     // An object woken for any reason carries on with what its notices and jobs were doing.
     if (this.workspace.specOrNull()) this.workspace.boot();
   }
@@ -1533,21 +1531,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     const groupId = this.workspace.spec().id;
     handOverJobsFromVisibility(this.workspace.store, this.workspace.jobBook, () => this.pieces().agents.members(groupId));
     this.ctx.waitUntil(this.giveSearchConsoleAfterVisibility().catch((error) => console.error(`Catervas could not give the Search Console connector after Visibility: ${(error as Error).message}`)));
-  }
-
-  /**
-   * Slides and creatives left Catervas (owner, 13 December 2026). Each time the object wakes, every design the
-   * workspace still keeps becomes a PowerPoint file in its files, and the design is deleted only after its file is
-   * kept. A design that cannot be made into a file stays, with the error in the log, and the next waking tries again.
-   */
-  private afterDesignsLeft(): Promise<void> {
-    const groupId = this.workspace.spec().id;
-    const done = designsIntoFiles(this.workspace.store, this.workspace.files, groupId).then(
-      () => undefined,
-      (error) => console.error(`Catervas could not make the designs of the workspace ${groupId} into files: ${(error as Error).message}`),
-    );
-    this.ctx.waitUntil(done);
-    return done;
   }
 
   /**

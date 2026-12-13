@@ -1653,10 +1653,22 @@ const MIGRATIONS: string[] = [
   `DROP TABLE IF EXISTS calendar_pending_writes;
    DROP TABLE IF EXISTS calendar_events;`,
   // Slides and creatives left Catervas (owner, 13 December 2026). The conversations in which a person asked an agent
-  // about one design go. The designs themselves stay until each has become a PowerPoint file in the workspace's
-  // files, which code does at each start (designs-into-files.ts), because only code writes files.
+  // about one design go.
   `DROP TABLE IF EXISTS design_conversations;`,
+  // The designs themselves go too, with no copy (owner, 13 December 2026: "Remove them completely"), and with them
+  // what belongs only to a design: who saved it last, the links to it and what the agents did with it. The rows are
+  // deleted one table at a time, because a database given to the store may not follow ON DELETE CASCADE. Pictures a
+  // design showed stay in the workspace's files, because nothing tells them apart from files given to the person.
+  `DELETE FROM item_people WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design');
+   DELETE FROM page_links WHERE target_id IN (SELECT id FROM workspace_items WHERE kind = 'design');
+   DELETE FROM workspace_activity_versions WHERE activity_id IN
+     (SELECT id FROM workspace_activity WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design'));
+   DELETE FROM workspace_activity WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design');
+   DELETE FROM workspace_items WHERE kind = 'design';`,
 ];
+
+/** The number of the step that deleted every design, for its test. */
+export const DESIGNS_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("DELETE FROM workspace_items WHERE kind = 'design';"));
 
 /** The number of the step that turned each workspace's one design system into the first of a library, for its test. */
 export const DESIGN_LIBRARY_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS design_systems ("));
@@ -1903,7 +1915,7 @@ export interface ItemRecord {
   groupId: string;
   /** The folder it is in, or null at the top of the workspace. */
   folderId: string | null;
-  /** Slides and creatives ("design") left on 13 December 2026; the store never gives one as an item (designs-into-files.ts). */
+  /** Slides and creatives ("design") left on 13 December 2026, and a step of the database's layout deleted them. */
   kind: "page" | "spreadsheet";
   name: string;
   /** The content as JSON text; its shape depends on the kind. */

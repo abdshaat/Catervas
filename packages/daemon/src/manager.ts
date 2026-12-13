@@ -9,7 +9,6 @@ import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO,
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
-import { designsIntoFiles } from "./designs-into-files.js";
 import type { DesignSystem } from "./design-system.js";
 import { EventEmitter } from "node:events";
 import { tomlProblem, yamlProblem } from "./settings-text.js";
@@ -4333,9 +4332,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const handed = handOverJobsFromVisibility(this.store, this.jobBook, (groupId) => this.workspaces.members(groupId));
     if (handed > 0) console.log(`Catervas gave ${handed === 1 ? "1 job" : `${handed} jobs`} that belonged to Visibility to their workspace's first agent, switched off.`);
     for (const { spec } of this.store.listGroups()) forgetVisibilitySecrets(this.vault, spec.id);
-    // Slides and creatives left Catervas: each design still kept becomes a PowerPoint file in its workspace's files,
-    // and goes only once its file exists. One that fails stays, with the error in the log, for the next start.
-    await designsIntoFiles(this.store, this.files);
     // Agents made before Catervas gave every agent the skills for attached files get them now, once.
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
     // Agents on Cato made before the guide existed get it now, once.
