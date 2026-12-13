@@ -88,8 +88,8 @@ jobs:
   # for a pull request, so code from outside is published only after a maintainer merged it. It signs in to npm
   # through npm's trusted publishing, so the repository holds no npm key.
   # It runs only when the repository variable PUBLISH_NEXT is "true" (Settings, Secrets and variables, Actions,
-  # Variables). Catervas is installed from GitHub for now, and npm's trusted publishing for the package is not set up,
-  # so without the switch every run on development failed at this job.
+  # Variables). On npm, the package's trusted publisher names this file, ci.yml, so this job and release-package
+  # below share one.
   next-package:
     needs: [no-png, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/development' && github.repository == 'ashaat-catervas/Catervas' && vars.PUBLISH_NEXT == 'true'
@@ -121,3 +121,82 @@ jobs:
       # The path starts with "./", because npm reads "release/catervas-….tgz" as a GitHub address (user/repository)
       # and refuses to fetch it ("EALLOWGIT"). Every run on development failed this way from 3 December 2026.
       - run: npm publish "./release/catervas-$VERSION.tgz" --tag next --access public
+  # After a push to main, once the tests above passed, publish the released version to npm under the tag "latest",
+  # so that people can install it with `npm install -g catervas`. It publishes the version that package.json on main
+  # names, and only when npm does not have that version yet, so a hotfix that kept the version publishes nothing.
+  # The package is built from the tag v<version>, which release.yml makes on the commit that first brought the
+  # version to main, so the package on npm is the same code as the GitHub Release of that version. When the tag is
+  # not there yet, the job waits a few minutes for release.yml to make it.
+  # It lives in this file, and not in release.yml, so that it can wait for the tests. It does not start from the
+  # GitHub Release either: release.yml makes that with GitHub's built-in token, and what that token makes starts no
+  # other workflow. It signs in through trusted publishing, so the repository holds no npm key.
+  # To run it again by hand: `gh workflow run CI --ref main`.
+  release-package:
+    needs: [no-png, test]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.repository == 'ashaat-catervas/Catervas'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: release-package
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Read the version, and whether npm has it
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if npm view "catervas@$version" version > /dev/null 2>&1; then
+            echo "npm has catervas $version already, so nothing is published."
+            echo "publish=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out the release's tag
+        if: steps.version.outputs.publish == 'yes'
+        run: |
+          for attempt in $(seq 1 20); do
+            git fetch --tags --force origin > /dev/null 2>&1 || true
+            if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then break; fi
+            echo "The tag v$VERSION is not there yet; waiting for release.yml to make it."
+            sleep 30
+          done
+          if ! git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then
+            echo "::error::The tag v$VERSION does not exist, so there is no release to publish. Check the Release workflow."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "v$VERSION" origin/main; then
+            echo "::error::The tag v$VERSION is not on main, so it is not published."
+            exit 1
+          fi
+          git checkout -q "v$VERSION"
+          tagged=$(node -p "require('./package.json').version")
+          if [ "$tagged" != "$VERSION" ]; then
+            echo "::error::The tag v$VERSION holds version $tagged in package.json, so it is not published."
+            exit 1
+          fi
+      - uses: pnpm/action-setup@v4
+        if: steps.version.outputs.publish == 'yes'
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - if: steps.version.outputs.publish == 'yes'
+        run: npm install -g npm@latest
+      - if: steps.version.outputs.publish == 'yes'
+        run: pnpm install --frozen-lockfile
+      - if: steps.version.outputs.publish == 'yes'
+        run: pnpm build
+      # Installs the package built from the tag into an empty folder and runs an agent from it, before anyone else can.
+      - if: steps.version.outputs.publish == 'yes'
+        run: node scripts/check-package.mjs
+      - if: steps.version.outputs.publish == 'yes'
+        run: node scripts/pack.mjs "$VERSION"
+      # The path starts with "./" for the reason given in next-package above.
+      - if: steps.version.outputs.publish == 'yes'
+        run: npm publish "./release/catervas-$VERSION.tgz" --tag latest --access public
