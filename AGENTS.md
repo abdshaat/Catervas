@@ -2,12 +2,12 @@
 
 This file is for AI agents and people contributing to Catervas. Read `README.md` and `CONTRIBUTING.md` before changing anything; they describe what the product is and how to work on it.
 
-## How changes reach `development`, `main` and `production`
+## How changes reach `development` and `main`
 
-Every change goes on its own branch and reaches `development` through a pull request. Nobody pushes to `development`, `main` or `production` directly, and GitHub's rules refuse it. The rules are in `.github/rulesets/`.
+Every change goes on its own branch and reaches `development` through a pull request. Nobody pushes to `development` or `main` directly, and GitHub's rules refuse it. The rules are in `.github/rulesets/`.
 
 - Start from an up-to-date `development`: `git fetch origin development`, then make your branch from `origin/development`.
-- Open the pull request against `development`, never against `main` or `production`.
+- Open the pull request against `development`, never against `main`.
 - Keep a pull request about one thing, and keep its commits small, each with a message that says what changed and why. Several agents may be working at once, and small pull requests are what keep their work from colliding.
 - Run `pnpm test` before you push, and `pnpm check-package` when you change how Catervas is built or what it depends on. Do not open a pull request for something you know is broken.
 - Say in the pull request what changed, why, what was tried by running it and what was not.
@@ -15,7 +15,7 @@ Every change goes on its own branch and reaches `development` through a pull req
 - Do not merge your own pull request unless a maintainer has said you may. Never force-push a shared branch and never rewrite its history.
 - Never commit secrets: no tokens, keys, credential files or `.env` files.
 
-A release is a pull request from `development` into `main`, merged with a merge commit. An urgent fix is a `hotfix/` branch made from `origin/main`, with its pull request into `main`; after it is merged, a pull request merges `main` back into `development`. `production` takes no pull requests: only a maintainer moves it, to a released commit of `main`. When the repository variable `PUBLISH_NEXT` is `true`, each merge into `development` also publishes a test package to npm under the tag `next`.
+A release is a pull request from `development` into `main`, merged with a merge commit. An urgent fix is a `hotfix/` branch made from `origin/main`, with its pull request into `main`; after it is merged, a pull request merges `main` back into `development`. `main` is also the code the hosted service runs. When the repository variable `PUBLISH_NEXT` is `true`, each merge into `development` also publishes a test package to npm under the tag `next`.
 
 ## Checking your work
 
