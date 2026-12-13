@@ -4139,8 +4139,10 @@ export class AgentObject extends DurableObject<CloudEnv> {
     if (problem) this.note("error", { message: sleepProblemWords("The agent's", problem) });
     let snapshot: { id: string; image: string } | null = null;
     // A snapshot is the whole disk, so an agent that may hold a sign-in to Claude takes none.
-    const snapshotMs = Math.min(this.made.timings.boxSaveMs ?? BOX_SAVE_MS, deadline + 60_000 - Date.now());
-    if (this.made.snapshots && !this.subscription() && snapshotMs > 10_000) {
+    // The snapshot gets what is left of the saves' time and one minute more, so that the whole sleep stays inside a look.
+    const leftMs = deadline + 60_000 - Date.now();
+    const snapshotMs = Math.min(this.made.timings.boxSaveMs ?? BOX_SAVE_MS, leftMs);
+    if (this.made.snapshots && !this.subscription() && leftMs > 5_000) {
       try {
         const taken = await withLimit(this.box.snapshot(`${agentId}-${Date.now()}`), snapshotMs, "while its snapshot was taken");
         if (taken) snapshot = { id: taken.id, image: this.get<string>(K.startedOn) ?? this.made.imageVersion };
