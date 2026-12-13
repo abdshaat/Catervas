@@ -21,7 +21,6 @@ function agent(id: string, groupId: string | null, overrides: Record<string, unk
     id,
     name: id,
     group: groupId ? { id: groupId, name: groupId } : null,
-    account: { saved: null, hasKey: false },
     connectors: [],
     repositories: [],
     ...overrides,
@@ -101,16 +100,16 @@ describe("the checklist", () => {
     expect(doneIds(steps)).toEqual(["workspace"]);
   });
 
-  it("counts an agent as signed in with a saved account, its own key, a ChatGPT sign-in, or once it has replied", () => {
+  // Every model access is the workspace's (owner, 13 December 2026): the step ticks when the workspace's Model center
+  // gives the agent a key, or once the agent has replied. A key of the agent's own counts for nothing.
+  it("counts an agent as having a model once the Model center gives it a key, or once it has replied", () => {
     const g = group("g", ["a"]);
-    const saved = agent("a", "g", { account: { saved: { id: "acc" }, hasKey: false } });
-    expect(doneIds(stepsFor("other", seen({ agents: [saved], groups: [g] })))).toContain("sign-in");
-    const keyed = agent("a", "g", { account: { saved: null, hasKey: true } });
-    expect(doneIds(stepsFor("other", seen({ agents: [keyed], groups: [g] })))).toContain("sign-in");
-    // A Cato agent signed in to a ChatGPT plan keeps that sign-in itself (Cato build 3).
-    const chatgpt = agent("a", "g", { account: { saved: null, hasKey: false, signedIn: { id: "chatgpt", name: "ChatGPT" } } });
-    expect(doneIds(stepsFor("other", seen({ agents: [chatgpt], groups: [g] })))).toContain("sign-in");
     const plain = agent("a", "g");
+    const center = (sourceId: string | null) => ({ g: { sources: [], order: [], atLimit: "fallback", signingIn: null, agents: [{ id: "a", name: "a", sourceId, why: null }] } }) as never;
+    expect(doneIds(stepsFor("other", seen({ agents: [plain], groups: [g], modelCenters: center("msrc_1") })))).toContain("sign-in");
+    expect(doneIds(stepsFor("other", seen({ agents: [plain], groups: [g], modelCenters: center(null) })))).not.toContain("sign-in");
+    const own = agent("a", "g", { account: { saved: { id: "acc" }, hasKey: true } });
+    expect(doneIds(stepsFor("other", seen({ agents: [own], groups: [g] })))).not.toContain("sign-in");
     expect(doneIds(stepsFor("other", seen({ agents: [plain], groups: [g] })))).not.toContain("sign-in");
     const replied = seen({ agents: [plain], groups: [g], firstUse: firstUse({ replies: { a: 5 } }) });
     expect(doneIds(stepsFor("other", replied))).toEqual(["workspace", "agent", "sign-in", "hello"]);
@@ -128,9 +127,9 @@ describe("the checklist", () => {
       done: false,
       button: { label: "Add an agent", action: { kind: "add-agent", groupId: "g" } },
     });
-    const signed = { account: { saved: { id: "acc" }, hasKey: false } };
+    const center = { g: { sources: [], order: [], atLimit: "fallback", signingIn: null, agents: [{ id: "a", name: "a", sourceId: "msrc_1", why: null }] } } as never;
     for (const choice of CHOICES) {
-      const steps = stepsFor(choice.id, seen({ agents: [agent("a", "g", signed)], groups: [group("g", ["a"])] }));
+      const steps = stepsFor(choice.id, seen({ agents: [agent("a", "g")], groups: [group("g", ["a"])], modelCenters: center }));
       expect(steps.find((step) => step.id === "agent")).toMatchObject({ done: true, button: null });
       expect(doneIds(steps)).toContain("sign-in");
     }
@@ -138,7 +137,7 @@ describe("the checklist", () => {
 
   it("counts only a reply after the account was connected as the first task with it", () => {
     const g = group("g", ["a"]);
-    const connected = agent("a", "g", { connectors: [{ name: "gmail", kind: "http", secrets: [], headers: {}, signIn: true }], account: { saved: { id: "acc" }, hasKey: false } });
+    const connected = agent("a", "g", { connectors: [{ name: "gmail", kind: "http", secrets: [], headers: {}, signIn: true }] });
     const before = seen({ agents: [connected], groups: [g], firstUse: firstUse({ use: "finance", ticks: { connect: 100 }, replies: { a: 50 } }) });
     expect(doneIds(stepsFor("finance", before))).not.toContain("first-task");
     const after = seen({ agents: [connected], groups: [g], firstUse: firstUse({ use: "finance", ticks: { connect: 100 }, replies: { a: 150 } }) });

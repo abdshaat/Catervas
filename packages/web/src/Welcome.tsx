@@ -1,7 +1,7 @@
 import { newAgentChoices, startWords } from "./cloudWords";
 import { ExternalLink, Info, LoaderCircle, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { useId, useState } from "react";
-import type { HarnessAccount, HarnessView } from "@catervas/daemon";
+import type { HarnessView } from "@catervas/daemon";
 import { workspaceAgentName } from "@catervas/core";
 import { LOGOS } from "./logos";
 import { store, useCatervas } from "./store";
@@ -253,56 +253,14 @@ export function WhereQuestion({
   );
 }
 
-/**
- * Which saved account new agents on each harness are signed in with. Shown
- * only once an account has been saved, so a first-time user never meets it.
- */
-export function AccountChoice({
-  harnesses,
-  accounts,
-}: {
-  harnesses: HarnessView[];
-  accounts: HarnessAccount[];
-}) {
-  const withAccounts = harnesses.filter((harness) =>
-    accounts.some((account) => account.harnessId === harness.id),
-  );
-  if (withAccounts.length === 0) return null;
-  return (
-    <div className="space-y-2">
-      {withAccounts.map((harness) => (
-        <label key={harness.id} className="block text-[13px]">
-          <span className="block font-medium">Sign new {harness.name} agents in with</span>
-          <select
-            className={`${FIELD} mt-1`}
-            value={store.accountForNew(harness.id)?.id ?? ""}
-            onChange={(event) => store.setAccountForNew(harness.id, event.target.value || null)}
-          >
-            {accounts
-              .filter((account) => account.harnessId === harness.id)
-              .map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.label}
-                </option>
-              ))}
-            <option value="">Nothing. I will sign each one in myself.</option>
-          </select>
-        </label>
-      ))}
-    </div>
-  );
-}
-
 /** The first thing a new user sees: what Catervas found on the machine, and one button to begin. */
 export function Welcome({
   harnesses,
   containers,
-  accounts,
   onPage,
 }: {
   harnesses: HarnessView[];
   containers: boolean;
-  accounts: HarnessAccount[];
   /** Opens a page that does not need an agent. */
   onPage: (page: "groups" | "library" | "discord" | "settings") => void;
 }) {
@@ -490,12 +448,6 @@ export function Welcome({
                 ))}
               </ul>
             </section>
-          )}
-
-          {found.some((harness) => accounts.some((account) => account.harnessId === harness.id)) && (
-            <div className="border-t border-line px-4 py-3">
-              <AccountChoice harnesses={found} accounts={accounts} />
-            </div>
           )}
 
           {choices.fromFile && (

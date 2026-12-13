@@ -243,7 +243,6 @@ export function App() {
           agents={state.agents}
           harnesses={state.harnesses}
           containers={state.containers}
-          accounts={state.harnessAccounts}
           groups={state.groups}
           selectedId={state.selectedAgentId}
           selectedGroupId={state.page === "groups" ? (state.selectedGroupId ?? state.groups[0]?.id ?? null) : null}
@@ -353,7 +352,6 @@ export function App() {
           <Groups
             harnesses={state.harnesses}
             containers={state.containers}
-            accounts={state.harnessAccounts}
             alwaysBack={noRail}
             groups={state.groups}
             selectedId={state.selectedGroupId}
@@ -386,7 +384,6 @@ export function App() {
             agents={state.agents}
             groups={state.groups}
             harnesses={state.harnesses}
-            accounts={state.harnessAccounts}
             github={state.github}
             alwaysBack={noRail}
             onBack={() => (noRail ? store.showPage("agents") : setNarrow("list"))}
@@ -416,7 +413,6 @@ export function App() {
             agents={state.agents}
             harnesses={state.harnesses}
             containers={state.containers}
-            accounts={state.harnessAccounts}
             groups={state.groups}
             boards={state.boards}
             sessions={state.sessions}
@@ -429,7 +425,6 @@ export function App() {
           <Welcome
             harnesses={state.harnesses}
             containers={state.containers}
-            accounts={state.harnessAccounts}
             onPage={(page) => store.showPage(page)}
           />
         )}
@@ -450,7 +445,6 @@ export function App() {
             skillCatalog={state.skillCatalog}
             catalog={state.catalog}
             github={state.github}
-            accounts={state.harnessAccounts}
             restartWaiting={state.restartWaiting[panelAgent.id] === true}
             onOpenSkills={() => {
               // "Browse the library" in Settings leads to the agent's own Skills tab.
@@ -732,11 +726,13 @@ function ProblemNotice({ state, className = "" }: { state: ReturnType<typeof use
           dense
           onClick={() => {
             const { agentId } = state.problemSignIn!;
+            const groupId = state.agents.find((agent) => agent.id === agentId)?.group?.id;
             store.dismissProblem();
-            store.openSettings(agentId, "harness");
+            if (groupId) store.showGroup(groupId, "settings");
+            else store.openSettings(agentId, "harness");
           }}
         >
-          Sign in
+          Open the Model center
         </Button>
       )}
       <Button variant="quiet" iconOnly aria-label="Dismiss" title="Dismiss" onClick={() => store.dismissProblem()}>
@@ -883,8 +879,8 @@ function AgentPage({
   const tabPanel = useFadeOnChange<HTMLDivElement>(tab);
   // An agent whose program refused a message for want of a sign-in says so, instead of a plain "Ready".
   const status: Status =
-    agent.state === "running" && agent.activity === "idle" && needsSignIn(events, agent.account)
-      ? { label: "Needs signing in", tone: "wait", pulse: false }
+    agent.state === "running" && agent.activity === "idle" && needsSignIn(events)
+      ? { label: "Needs a model", tone: "wait", pulse: false }
       : statusOf(agent);
   const running = agent.state === "running";
   const changing = isChanging(agent);
@@ -1083,7 +1079,6 @@ function CustomizePage({
       skillCatalog={state.skillCatalog}
       catalog={state.catalog}
       github={state.github}
-      accounts={state.harnessAccounts}
       restartWaiting={restartWaiting}
       onOpenSkills={onOpenSkills}
     />

@@ -53,7 +53,6 @@ import type {
   Finding,
   GitHubAccount,
   GroupView,
-  HarnessAccount,
   HarnessFileView,
   HarnessView,
   LibraryConnector,
@@ -129,8 +128,6 @@ export interface State {
   update: UpdateNews | null;
   /** The service whose numbered steps for registering an app are shown, or null. */
   appSetup: { provider: AppProvider; signsIn: boolean } | null;
-  /** Keys and long-lived sign-ins for harnesses, saved once and usable by any number of agents. */
-  harnessAccounts: HarnessAccount[];
   /** The owner's Discord bot, as a second way to reach agents. */
   discord: DiscordStatus;
   /** Voice typing: which speech service turns the owner's recordings into text. */
@@ -390,7 +387,6 @@ class Store {
     ownApps: null,
     update: null,
     appSetup: null,
-    harnessAccounts: [],
     groups: [],
     selectedGroupId: null,
     space: readSpace(),
@@ -738,7 +734,6 @@ class Store {
       github,
       runtimes,
       discord,
-      harnessAccounts,
       voice,
       jobStatuses,
       firstUse,
@@ -754,7 +749,6 @@ class Store {
       ask<State["github"]>("/api/github", { available: false, accounts: [] }),
       ask<string[]>("/api/runtimes", []),
       ask<DiscordStatus>("/api/discord", { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null } as DiscordStatus),
-      ask<HarnessAccount[]>("/api/harness-accounts", []),
       ask<VoiceStatus>("/api/voice", null as unknown as VoiceStatus),
       ask<JobStatus[]>("/api/jobs", []),
       ask<FirstUseView>("/api/first-use", null as unknown as FirstUseView),
@@ -764,7 +758,7 @@ class Store {
     // that one failing part does not make the whole dashboard say Catervas is
     // not answering.
     const begun = startWith(
-      { agents, harnesses, groups, toolchains, connectors, skills, catalog, skillCatalog, github, runtimes, discord, harnessAccounts, voice, jobStatuses, firstUse },
+      { agents, harnesses, groups, toolchains, connectors, skills, catalog, skillCatalog, github, runtimes, discord, voice, jobStatuses, firstUse },
       {
         toolchains: [] as Toolchain[],
         connectors: [] as LibraryConnector[],
@@ -774,7 +768,6 @@ class Store {
         github: { available: false, accounts: [] } as State["github"],
         runtimes: [] as string[],
         discord: { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null } as DiscordStatus,
-        harnessAccounts: [] as HarnessAccount[],
         voice: null as unknown as VoiceStatus,
         jobStatuses: [] as JobStatus[],
         firstUse: null as unknown as FirstUseView,
@@ -785,7 +778,7 @@ class Store {
       return;
     }
     // A part that was refused because this browser is not signed in means none of it can be trusted.
-    const all = [agents, harnesses, groups, toolchains, connectors, skills, catalog, skillCatalog, github, runtimes, discord, harnessAccounts, voice, jobStatuses, firstUse];
+    const all = [agents, harnesses, groups, toolchains, connectors, skills, catalog, skillCatalog, github, runtimes, discord, voice, jobStatuses, firstUse];
     if (all.some((each) => !each.ok && isSignedOut(each.error))) {
       this.set({ phase: "signed-out" });
       return;
@@ -803,7 +796,6 @@ class Store {
       skillCatalog: got.skillCatalog,
       github: got.github,
       discord: got.discord,
-      harnessAccounts: got.harnessAccounts,
       groups: got.groups,
       voice: got.voice,
       firstUse: got.firstUse,
@@ -1162,7 +1154,6 @@ class Store {
       quietly<JobStatus[]>("/api/jobs", (jobStatuses) => this.set({ jobStatuses })),
       quietly<GoalView[]>("/api/goals", (goals) => this.set({ goals: Object.fromEntries(goals.map((goal) => [goal.groupId, goal])) })),
       quietly<State["github"]>("/api/github", (github) => this.set({ github })),
-      quietly<HarnessAccount[]>("/api/harness-accounts", (harnessAccounts) => this.set({ harnessAccounts })),
       quietly<LibraryConnector[]>("/api/connectors", (connectors) => this.set({ connectors })),
       quietly<SkillInfo[]>("/api/skills", (skills) => this.set({ skills })),
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
@@ -1482,53 +1473,6 @@ class Store {
     }
   }
 
-  /**
-   * The saved account new agents on a harness are signed in with. Unless the
-   * person has chosen otherwise, it is the account saved most recently.
-   */
-  accountForNew(harnessId: string): HarnessAccount | null {
-    const saved = this.state.harnessAccounts.filter((account) => account.harnessId === harnessId);
-    const chosen = localStorage.getItem(`catervas.account.${harnessId}`);
-    if (chosen === "none") return null;
-    return saved.find((account) => account.id === chosen) ?? saved[saved.length - 1] ?? null;
-  }
-
-  setAccountForNew(harnessId: string, accountId: string | null): void {
-    localStorage.setItem(`catervas.account.${harnessId}`, accountId ?? "none");
-    this.set({});
-  }
-
-  /** Save a key as an account, and sign this agent's harness in with it. */
-  async saveHarnessAccount(agentId: string, harnessId: string, key: string): Promise<boolean> {
-    const account = await this.attempt(() =>
-      call<HarnessAccount>("POST", "/api/harness-accounts", { harnessId, key }),
-    );
-    if (!account) return false;
-    this.set({ harnessAccounts: [...this.state.harnessAccounts, account] });
-    await this.useHarnessAccount(agentId, account.id);
-    return true;
-  }
-
-  /** Sign an agent's harness in with a saved account, or with none. */
-  async useHarnessAccount(agentId: string, accountId: string | null): Promise<void> {
-    await this.attemptChange(agentId, () =>
-      call("PATCH", `/api/agents/${agentId}`, { harnessAccountId: accountId }),
-    );
-  }
-
-  /** Forget a saved account. Every agent that used it goes back to having none. */
-  async forgetHarnessAccount(accountId: string): Promise<void> {
-    const done = await this.attempt(async () => {
-      await call("DELETE", `/api/harness-accounts/${accountId}`);
-      return true;
-    });
-    if (done) {
-      this.set({
-        harnessAccounts: this.state.harnessAccounts.filter((account) => account.id !== accountId),
-      });
-    }
-  }
-
   async createAgent(
     harnessId: string,
     where: "local" | "docker",
@@ -1540,7 +1484,6 @@ class Store {
     /** Make an agent that only runs jobs: it is not started now, and has no chat of its own. */
     jobsOnly = false,
   ): Promise<void> {
-    const account = this.accountForNew(harnessId);
     localStorage.setItem("catervas.where", where);
     // The first agent on a harness can take several seconds while Catervas fetches
     // what it needs, so the person is told it is under way.
@@ -1551,7 +1494,6 @@ class Store {
         harness: { id: harnessId },
         start: true,
         importContext,
-        ...(account && { harnessAccountId: account.id }),
         ...(groupId !== null && { groupId }),
         ...(agentName && { name: agentName }),
         ...(jobsOnly && { jobsOnly: true }),
@@ -1627,18 +1569,6 @@ class Store {
   }
 
   /** Change one of the harness's options, such as the model, at once and for new conversations too. */
-  /**
-   * In the cloud: think with the workspace's model key, or with the caller's own Claude subscription, which they
-   * then sign in to inside the agent's computer. The agent's new view is kept at once, so that its sign-in shows
-   * before the next update from the stream. True when it was changed.
-   */
-  async chooseModelAccount(agentId: string, uses: "subscription" | "workspace-key"): Promise<boolean> {
-    const view = await this.attempt(() => call<AgentView>("PUT", `/api/agents/${agentId}/model-account`, { uses }));
-    if (!view) return false;
-    this.set({ agents: this.state.agents.map((other) => (other.id === agentId ? { ...other, ...view } : other)) });
-    return true;
-  }
-
   /** Choose a model from the Model center's list under the chat's message box. A running agent starts again on it. */
   async pickModel(agentId: string, value: string): Promise<void> {
     const view = await this.attempt(() => call<AgentView>("PUT", `/api/agents/${agentId}/model-pick`, { value }));
@@ -1655,7 +1585,6 @@ class Store {
       input.approvals !== undefined ||
       input.toolchains !== undefined ||
       input.limits !== undefined ||
-      input.harnessAccountId !== undefined ||
       input.prTemplate !== undefined;
     if (atNextStart) return this.attemptChange(agentId, () => call("PATCH", `/api/agents/${agentId}`, input));
     const done = await this.attempt(async () => {
@@ -2218,68 +2147,6 @@ class Store {
   ): Promise<void> {
     // The daemon restarts the running agents itself, so no change is left waiting.
     await this.attempt(() => call("PUT", `${base(agentId)}/connectors/${name}/keys`, { secrets }));
-  }
-
-  /** Sign an agent's harness in by one of the ways it offers. Waits while the person finishes. */
-  async harnessSignIn(agentId: string, methodId: string): Promise<boolean> {
-    const done = await this.attempt(() =>
-      call("POST", `/api/agents/${agentId}/harness/sign-in`, { methodId }),
-    );
-    return done !== undefined;
-  }
-
-  /**
-   * Start OpenRouter's sign-in for an agent: the page opens in a new tab, and OpenRouter sends the browser back to
-   * Catervas, which saves the key as an account. A tab opened before the address is known keeps the browser from
-   * blocking it as a popup.
-   */
-  async openRouterSignIn(agentId: string): Promise<void> {
-    const tab = window.open("", "_blank");
-    const answer = await this.attempt(() => call<{ url: string }>("POST", `/api/agents/${agentId}/harness/openrouter`));
-    if (answer && tab) tab.location.href = answer.url;
-    else tab?.close();
-  }
-
-  /** In the cloud: start a ChatGPT sign-in inside a Goose agent's container. Gives the sign-in page, once known. */
-  async cloudChatGptSignIn(agentId: string): Promise<string | null> {
-    const answer = await this.attempt(() => call<{ page: string | null }>("POST", `/api/agents/${agentId}/harness/chatgpt`));
-    return answer?.page ?? null;
-  }
-
-  /** In the cloud: start a ChatGPT sign-in with a device code, run inside the agent's computer. */
-  async cloudChatGptDevice(agentId: string): Promise<{ userCode: string; verificationUrl: string; expiresAt: number } | undefined> {
-    return this.attempt(() => call<{ userCode: string; verificationUrl: string; expiresAt: number }>("POST", `/api/agents/${agentId}/harness/chatgpt/device`), "chatgpt-device");
-  }
-
-  /** How a ChatGPT sign-in with a device code stands. Nothing when it cannot be read just now. */
-  async cloudChatGptDeviceStatus(agentId: string): Promise<{ status: "none" | "waiting" | "done" | "failed"; error?: string } | undefined> {
-    try {
-      return await call<{ status: "none" | "waiting" | "done" | "failed"; error?: string }>("GET", `/api/agents/${agentId}/harness/chatgpt/device`);
-    } catch {
-      return undefined;
-    }
-  }
-
-  /** In the cloud: cancel a ChatGPT sign-in under way, in either way, so that another can be chosen. */
-  async cloudChatGptCancel(agentId: string): Promise<boolean> {
-    const answer = await this.attempt(() => call("DELETE", `/api/agents/${agentId}/harness/chatgpt`));
-    return answer !== undefined;
-  }
-
-  /** In the cloud: pass on the address ChatGPT sent the browser to (localhost:1455) to the agent's container. */
-  async returnChatGptSignIn(agentId: string, address: string): Promise<boolean> {
-    const answer = await this.attempt(() => call("POST", `/api/agents/${agentId}/harness/chatgpt/return`, { address }));
-    return answer !== undefined;
-  }
-
-  /** Leave a sign-in that the agent's harness keeps itself, such as ChatGPT for Goose. */
-  async signOutOfHarness(agentId: string, methodId: string): Promise<void> {
-    await this.attemptChange(agentId, () => call("DELETE", `/api/agents/${agentId}/harness/sign-in/${methodId}`));
-  }
-
-  /** Give an agent's harness a key, or take it away with null. */
-  async setHarnessKey(agentId: string, key: string | null): Promise<void> {
-    await this.attemptChange(agentId, () => call("PUT", `/api/agents/${agentId}/harness/key`, { key }));
   }
 
   /** The harness's own instructions and settings files for an agent, with their text. */

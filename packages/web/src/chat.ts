@@ -110,12 +110,10 @@ export function isSignInError(message: string): boolean {
 }
 
 /**
- * Whether the agent's program last refused a message because it is not signed
- * in, and no key or saved account has been given since. A reply after the
- * refusal means it has been signed in another way, such as in its Terminal tab.
+ * Whether the agent's program last refused a message because it is not signed in, that is, its workspace's Model
+ * center gave it no key it could use. A reply after the refusal means it has a model again.
  */
-export function needsSignIn(events: StoredEvent[], account: { hasKey: boolean; saved: unknown }): boolean {
-  if (account.hasKey || account.saved !== null) return false;
+export function needsSignIn(events: StoredEvent[]): boolean {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const { event } = events[index]!;
     if (event.type === "message.delta" && event.role === "assistant") return false;

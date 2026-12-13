@@ -21,14 +21,11 @@ export function conversationNote(agent: Pick<AgentView, "name" | "asleep">, sess
     : "This conversation ended when the agent was stopped. Your next message starts a new one.";
 }
 
-/** The line above an agent's terminal. In the cloud, the agent signs in to nothing here; a subscription's sign-in has its own button. */
-export function terminalNote(agent: Pick<AgentView, "name" | "asleep" | "modelAccount">): string {
-  if (sleepsWhenIdle(agent) && agent.modelAccount?.uses === "subscription") {
-    return `A command line inside ${agent.name}'s own computer in the cloud. To sign ${agent.name} in to Claude, use "Sign in to Claude" in its Settings, under Agent program.`;
-  }
+/** The line above an agent's terminal. Its model comes from the workspace's Model center, so nothing is signed in here. */
+export function terminalNote(agent: Pick<AgentView, "name" | "asleep">): string {
   return sleepsWhenIdle(agent)
-    ? `A command line inside ${agent.name}'s own computer in the cloud. ${agent.name} uses the workspace's model key, so nothing needs signing in here.`
-    : `A command line inside ${agent.name}'s own environment. Running its agent program here signs in or changes settings for this agent only.`;
+    ? `A command line inside ${agent.name}'s own computer in the cloud. ${agent.name} uses the workspace's Model center, so nothing needs signing in here.`
+    : `A command line inside ${agent.name}'s own environment. ${agent.name} uses the workspace's Model center, so nothing needs signing in here. A change made here is for this agent only.`;
 }
 
 // The agent program may put its own "Internal error:" in front of the code, as Claude Code does in its error line.
@@ -89,47 +86,12 @@ export function optionsWords(agent: Pick<AgentView, "name" | "asleep" | "options
   };
 }
 
-/**
- * What is said before an Owner switches an agent to their own Claude subscription, so that they know what it means
- * before they go on: who it answers, what Anthropic's plans assume, and that the sign-in ends with each sleep.
- */
-export function subscriptionWarning(agentName: string, workspaceName: string | null): string[] {
-  return [
-    `${agentName} will answer ${workspaceName ? `everyone in ${workspaceName}` : "everyone who writes to it"} on your own Claude subscription. Anthropic's plans assume ordinary use by one person, so a busy shared agent may reach your plan's limits.`,
-    `Spending is not counted for a subscription, and the workspace's spending limit does not apply to ${agentName}.`,
-    `You sign in on Anthropic's own page. The sign-in stays inside ${agentName}'s own computer, and Catervas never sees or keeps it. Because of that, it ends each time ${agentName} goes to sleep, and you sign in again when it wakes.`,
-  ];
-}
-
 /** The steps shown beside Claude Code's own sign-in, for someone who has never used a terminal. */
 export const CLAUDE_SIGN_IN_STEPS = [
   "Press “Open Anthropic's sign-in page”. It opens in a new tab.",
   "Sign in to Claude there and allow access. The page then shows a code.",
   "Copy the whole code, with the # in the middle, paste it into the box below, and press “Send the code”.",
 ];
-
-/**
- * A refusal from Claude Code on a person's subscription, said plainly: the sign-in ended or was withdrawn, or the
- * subscription reached its own usage limit. Null for any other text, and for an agent on the workspace's key.
- */
-export function subscriptionRefusal(agent: Pick<AgentView, "name" | "asleep" | "modelAccount">, text: string): { kind: "signed-out" | "limit"; text: string } | null {
-  const account = agent.modelAccount;
-  if (!sleepsWhenIdle(agent) || account?.uses !== "subscription") return null;
-  const person = account.person?.name ?? "The person";
-  if (/usage limit|hit your limit|limit reached|rate_limit|resets? (at|in)\b/i.test(text)) {
-    return {
-      kind: "limit",
-      text: `${person}'s Claude subscription has reached its usage limit for now, so ${agent.name} cannot answer until the limit resets. Claude said: “${text.trim().slice(0, 200)}” An Owner can switch ${agent.name} to the workspace's model key meanwhile, in its Settings under Agent program.`,
-    };
-  }
-  if (/not logged in|run \/login|oauth token (has )?expired|token (was )?revoked|invalid (bearer|api|oauth)|authentication_error|\b401\b/i.test(text)) {
-    return {
-      kind: "signed-out",
-      text: `${agent.name}'s sign-in to ${person}'s Claude subscription has ended or was withdrawn, so it cannot answer. ${person} signs it in again in its Settings, under Agent program, with “Sign in to Claude”.`,
-    };
-  }
-  return null;
-}
 
 /** The sign-in that runs Claude Code's own `claude auth login` in a cloud agent's computer. */
 export const CLAUDE_SUBSCRIPTION = "claude-subscription";

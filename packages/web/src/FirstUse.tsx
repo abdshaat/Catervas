@@ -318,9 +318,10 @@ export function useFirstUseTicks(): void {
             jobStatuses: state.jobStatuses,
             firstUse,
             workspaceGitHub: gitHubWay(state.offers) === "cloud",
+            modelCenters: state.modelCenters,
           })
         : [],
-    [firstUse, state.agents, state.groups, state.jobStatuses, state.offers],
+    [firstUse, state.agents, state.groups, state.jobStatuses, state.offers, state.modelCenters],
   );
   const fresh = firstUse ? newlyDone(steps, firstUse) : [];
   // Opening the page an agent wrote is seen here, wherever the person opened it from.
@@ -371,6 +372,7 @@ export function Checklist({ groupId }: { groupId: string }) {
     jobStatuses: state.jobStatuses,
     firstUse,
     workspaceGitHub: gitHubWay(state.offers) === "cloud",
+    modelCenters: state.modelCenters,
   });
   const done = steps.filter((step) => step.done).length;
   const next = steps.find((step) => !step.done) ?? null;
@@ -600,10 +602,12 @@ function tickGitHub(): void {
 function go(action: StepAction): void {
   switch (action.kind) {
     case "sign-in": {
-      // A Cato agent on this computer is signed in from its chat, where "Connect Cato to a model" waits (Cato build 3).
-      const agent = store.snapshot().agents.find((each) => each.id === action.agentId);
-      if (agent?.harness.id === "goose" && agent.modelAccount === undefined) void store.selectAgent(action.agentId);
-      else store.openSettings(action.agentId, "harness");
+      // A Cato agent on this computer gets its model from its chat, where "Connect Cato to a model" waits (Cato build
+      // 3). Anywhere else the key goes straight in the workspace's Model center.
+      const { agents, offers } = store.snapshot();
+      const agent = agents.find((each) => each.id === action.agentId);
+      if (agent?.harness.id === "goose" && !offers.hostedAgents) void store.selectAgent(action.agentId);
+      else if (agent?.group) store.showGroup(agent.group.id, "settings");
       return;
     }
     case "chat":
@@ -646,6 +650,7 @@ export function FirstStepsRow({ className, onShown }: { className: string; onSho
     jobStatuses: state.jobStatuses,
     firstUse,
     workspaceGitHub: gitHubWay(state.offers) === "cloud",
+    modelCenters: state.modelCenters,
   });
   const done = steps.filter((step) => step.done).length;
   const group = checklistWorkspace(state);

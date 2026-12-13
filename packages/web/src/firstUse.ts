@@ -1,4 +1,4 @@
-import type { ConnectorConfig, ReadyMadeSpaceId } from "@catervas/core";
+import type { ConnectorConfig, ModelCenterView, ReadyMadeSpaceId } from "@catervas/core";
 import type { AgentView, FirstUseChoice, FirstUseView, GroupView, JobStatus } from "@catervas/daemon";
 import { itemsOf } from "./workspaceItems";
 
@@ -110,6 +110,8 @@ export interface Seen {
    * an agent reports no repositories of its own (`offers.hostedAgents` without `offers.github`).
    */
   workspaceGitHub?: boolean;
+  /** The workspaces' Model centers that have been read, which say which key each agent uses. */
+  modelCenters?: Record<string, ModelCenterView>;
 }
 
 /**
@@ -141,8 +143,11 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
   const group = workspaceOf(seen);
   const members = group ? seen.agents.filter((agent) => agent.group?.id === group.id) : [];
   const agent = members[0] ?? null;
+  // Every model access is the workspace's (owner, 13 December 2026): an agent has a model when its workspace's Model
+  // center gives it a key, or once it has replied.
+  const center = group ? seen.modelCenters?.[group.id] : undefined;
   const signedIn = (each: AgentView) =>
-    each.account.saved !== null || each.account.hasKey || (each.account.signedIn ?? null) !== null || seen.firstUse.replies[each.id] !== undefined;
+    seen.firstUse.replies[each.id] !== undefined || center?.agents.some((one) => one.id === each.id && one.sourceId !== null) === true;
   const items = group ? (itemsOf(group) ?? []) : [];
   const jobs = group ? seen.jobStatuses.filter((job) => job.groupId === group.id) : [];
   const needsSignIn = members.find((each) => !signedIn(each)) ?? null;
@@ -177,13 +182,11 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
     },
     {
       id: "sign-in",
-      title: "Sign the agent in to its AI account",
+      title: "Give the workspace an AI model",
       // The owner's rule: Catervas provides no AI model, so the words say so where an account or a key is asked for.
-      explain: seen.workspaceGitHub
-        ? "Catervas provides no AI model. Use your own ChatGPT or OpenRouter sign-in, or the workspace's model key."
-        : "Catervas provides no AI model. Use your own Claude, ChatGPT or other AI account.",
+      explain: "Catervas provides no AI model. Add your own key, Claude token or ChatGPT plan to the workspace's Model center. Every agent here uses it.",
       done: members.length > 0 && members.every(signedIn),
-      button: needsSignIn ? { label: "Sign it in", action: { kind: "sign-in", agentId: needsSignIn.id } } : null,
+      button: needsSignIn ? { label: "Add a model", action: { kind: "sign-in", agentId: needsSignIn.id } } : null,
     },
   );
   // The new layout of 2026-11-22 put the questions agents ask in a place of their own on the rail. This step shows

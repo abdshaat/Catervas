@@ -128,16 +128,16 @@ export function missingKeyNotice(
   agentName: string,
   workspace: string,
   owner: boolean,
-  /** True for an agent that can also think with an account of its own, as Goose can with ChatGPT or OpenRouter. */
-  ownAccount = false,
-): { text: string; action: "add" | null; signIn?: boolean } | null {
+  /** True for an agent on Cato, which can also think with a ChatGPT plan or an OpenRouter key from the Model center. */
+  cato = false,
+): { text: string; action: "add" | null } | null {
   if (!key || key.saved) return null;
-  // Goose can sign in to a ChatGPT plan or to OpenRouter by itself, so the way to that sign-in is offered first. The
-  // owner found no "Sign in with ChatGPT" on staging on 6 December 2026: it sat only in Settings, under Agent program.
-  if (ownAccount) {
+  // Every model access is the workspace's (owner, 13 December 2026): a ChatGPT plan or an OpenRouter key goes in the
+  // Model center too, and no agent signs in on its own.
+  if (cato) {
     return owner
-      ? { text: `${agentName} has no AI account to think with yet. Sign it in with your ChatGPT plan or your OpenRouter account, or add a model key for all of ${workspace} in the Model center of its Settings.`, action: "add", signIn: true }
-      : { text: `${agentName} has no AI account to think with yet. Only an Owner of ${workspace} can sign it in or add a model key, so ask an Owner.`, action: null };
+      ? { text: `${agentName} has no AI account to think with yet. Add a ChatGPT plan, an OpenRouter key or an Anthropic key for all of ${workspace} in the Model center of its Settings.`, action: "add" }
+      : { text: `${agentName} has no AI account to think with yet. Only an Owner of ${workspace} can add one, in the Model center of its Settings, so ask an Owner.`, action: null };
   }
   return owner
     ? { text: `${agentName} cannot answer yet, because ${workspace} has no model key. Add the key from your model provider's account in the Model center of the workspace's Settings, and every agent here can answer.`, action: "add" }

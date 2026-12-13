@@ -30,7 +30,7 @@ import {
 import { groupJobCount } from "./overview";
 import { FirstStepsRow } from "./FirstUse";
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import type { AgentView, GroupBoard, GroupView, HarnessAccount, HarnessView, WorkspaceItemSummary } from "@catervas/daemon";
+import type { AgentView, GroupBoard, GroupView, HarnessView, WorkspaceItemSummary } from "@catervas/daemon";
 import {
   AgentContextMenu,
   AgentMenuButton,
@@ -49,7 +49,7 @@ import { FOLDER_TONE, MAKE_TONE, WHITEBOARD_TONE } from "./itemIcon";
 import { BoardSymbol, ScheduleSymbol } from "./placeSymbols";
 import { SIGN_OUT_ADDRESS } from "./cloudWords";
 import { Button, Cato, FIELD, Logo, ROW, rowTone, Seal, StatusDot, statusOf, ThemeChoiceControl } from "./ui";
-import { AccountChoice, HarnessLogo, ImportQuestion, WhereQuestion, type Where } from "./Welcome";
+import { HarnessLogo, ImportQuestion, WhereQuestion, type Where } from "./Welcome";
 import { FolderTree, NameForm as RenameForm } from "./Folders";
 import { PageTree, setPageOpen, SidebarHeading } from "./PageTree";
 import { pageTrail } from "./pageTree";
@@ -85,7 +85,6 @@ export function Rail({
   onShowPage,
   onHide,
   containers,
-  accounts,
   groups,
   space,
   waiting,
@@ -96,7 +95,6 @@ export function Rail({
   /** How many questions wait in the workspace on screen. */
   waiting: number;
   containers: boolean;
-  accounts: HarnessAccount[];
   /** The workspaces (groups, in the code). */
   groups: GroupView[];
   /** Which page is open, and how to open another. */
@@ -196,7 +194,6 @@ export function Rail({
             onPick={onPick}
             harnesses={harnesses}
             containers={containers}
-            accounts={accounts}
           />
         )}
         {space === LOOSE_SPACE &&
@@ -548,7 +545,6 @@ function WorkspaceBranch({
   onPick,
   harnesses,
   containers,
-  accounts,
 }: {
   group: GroupView;
   members: AgentView[];
@@ -572,7 +568,6 @@ function WorkspaceBranch({
   onPick: (agentId: string) => void;
   harnesses: HarnessView[];
   containers: boolean;
-  accounts: HarnessAccount[];
 }) {
   const items = itemsOf(group);
   const folders = foldersOf(group);
@@ -656,7 +651,6 @@ function WorkspaceBranch({
             group={group}
             harnesses={harnesses}
             containers={containers}
-            accounts={accounts}
           />
         </span>
       </div>
@@ -1069,14 +1063,12 @@ export function opensToLeft(button: { left: number; right: number } | null, wind
 export function NewAgent({
   harnesses,
   containers,
-  accounts,
   variant,
   groups = [],
   group,
 }: {
   harnesses: HarnessView[];
   containers: boolean;
-  accounts: HarnessAccount[];
   /**
    * "button" is the main button on Home; "group" is the button on a workspace's
    * page and "row" the small "+" on a workspace's row in the sidebar, both of
@@ -1351,11 +1343,6 @@ export function NewAgent({
                 <p className="px-3 pt-2 pb-1 text-[12px] text-ink-3">
                   It stays in “{group.name}”.
                 </p>
-              )}
-              {!refusedHere && usable.some((harness) => accounts.some((account) => account.harnessId === harness.id)) && (
-                <div className="my-1 border-y border-line px-3 py-2">
-                  <AccountChoice harnesses={usable} accounts={accounts} />
-                </div>
               )}
               {!group && choices.fromFile && (
               <label className="flex w-full cursor-pointer rounded-md px-3 py-2 text-[13px] text-ink-2 hover:bg-hover hover:text-ink focus-within:bg-hover">

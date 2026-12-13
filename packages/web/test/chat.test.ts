@@ -296,14 +296,12 @@ describe("turns in a conversation", () => {
 
 describe("needsSignIn", () => {
   const at = (seq: number, event: Record<string, unknown>) => ({ seq, sessionId: "s", at: seq, event }) as unknown as StoredEvent;
-  const none = { hasKey: false, saved: null };
-  it("is true after a sign-in refusal, until a reply or a sign-in is given", () => {
+  it("is true after a sign-in refusal, until a reply", () => {
     const refused = [at(1, { type: "message.delta", role: "user", text: "hi" }), at(2, { type: "error", message: "Authentication required" })];
-    expect(needsSignIn(refused, none)).toBe(true);
-    expect(needsSignIn(refused, { hasKey: true, saved: null })).toBe(false);
-    expect(needsSignIn([...refused, at(3, { type: "message.delta", role: "assistant", text: "Hello" })], none)).toBe(false);
-    expect(needsSignIn([at(1, { type: "error", message: "The network is down" })], none)).toBe(false);
-    expect(needsSignIn([], none)).toBe(false);
+    expect(needsSignIn(refused)).toBe(true);
+    expect(needsSignIn([...refused, at(3, { type: "message.delta", role: "assistant", text: "Hello" })])).toBe(false);
+    expect(needsSignIn([at(1, { type: "error", message: "The network is down" })])).toBe(false);
+    expect(needsSignIn([])).toBe(false);
   });
 });
 

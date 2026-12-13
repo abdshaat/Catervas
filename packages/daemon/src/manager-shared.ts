@@ -5,7 +5,6 @@ import type { GitHubAccount } from "./github.js";
 import type { DeletedPage, FolderSummary, WorkspaceItemSummary } from "./items.js";
 import type { RemoteCommand, PullRequestState } from "./remote.js";
 import type { RunnerClient } from "./runner-client.js";
-import type { HarnessAccount } from "./store.js";
 
 // What the three parts of the manager share: the agent part in manager.ts, the workspace part in
 // manager-workspaces.ts and the views that web calls are sent, in manager-views.ts.
@@ -192,48 +191,9 @@ export interface AgentView {
    * stopping. Known while it runs; missing where a host does not offer it, as the cloud does not yet.
    */
   canSteer?: boolean;
-  /** How the account behind the harness can be signed in to for this agent. */
-  account: {
-    /**
-     * Ways the harness itself offers, while the agent is running; or, for a harness with sign-ins of Catervas's own
-     * (HarnessAdapter.signIns, such as Goose's ChatGPT and OpenRouter), those, at any time.
-     */
-    methods: SignInMethod[];
-    /** A sign-in of Catervas's own that is under way: which, and the page to open once the harness has given it. */
-    signingIn: { id: string; page: string | null } | null;
-    /** A sign-in that the harness keeps itself and this agent has, such as ChatGPT for Goose. */
-    signedIn: { id: string; name: string } | null;
-    /** Whether the harness accepts a key, and whether this agent has been given one of its own. */
-    acceptsKey: boolean;
-    hasKey: boolean;
-    /** Where a person gets a key for this harness, in a sentence. */
-    keyHelp: string | null;
-    /** The saved account this agent's harness is signed in with, if it uses one. */
-    saved: HarnessAccount | null;
-  };
   state: AgentState;
   /** Only where agents sleep, as in the cloud: true while its container sleeps, until its next message wakes it. */
   asleep?: boolean;
-  /**
-   * Only in the cloud: whether the agent thinks with the workspace's model key or with one person's own Claude
-   * subscription, which that person signs in to inside the agent's computer. Never the sign-in itself.
-   */
-  modelAccount?: {
-    /** The workspace's key, a person's Claude subscription, or, for an agent on Goose, a person's OpenRouter or ChatGPT. */
-    uses: "workspace-key" | "subscription" | "openrouter" | "chatgpt";
-    person: { id: string; name: string } | null;
-    /** A ChatGPT sign-in under way inside the agent's container: the page to open once Goose has given it. */
-    chatgptSignIn?: { page: string | null } | null;
-    /** In the cloud: a ChatGPT sign-in with a device code under way, with the code the person types on OpenAI's page. */
-    chatgptDevice?: { userCode: string; verificationUrl: string; expiresAt: number } | null;
-    /** Whether it is signed in now; null while it sleeps or when it is not known. */
-    signedIn: boolean | null;
-    email: string | null;
-    /** True while messages are kept until the person signs it in again. */
-    waitingForSignIn: boolean;
-    /** Whether this Catervas in the cloud offers a person's own Claude subscription at all. */
-    subscriptionsOffered: boolean;
-  };
   /** Only where agents sleep: messages saved for an agent that is still waking up. */
   waiting?: number;
   /** Only where agents sleep: the number of the agent's newest event, which a dashboard without a live connection reads. */

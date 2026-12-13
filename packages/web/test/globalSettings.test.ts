@@ -4,7 +4,6 @@ import {
   findingSummary,
   forgetQuestion,
   gitHubAccountUsers,
-  modelAccountUsers,
   namesInWords,
   restoreCommand,
   sizeWords,
@@ -41,18 +40,6 @@ describe("namesInWords", () => {
 });
 
 describe("who uses an account", () => {
-  const key = { id: "acc1", harnessId: "claude-code", label: "Work key", createdAt: 0 };
-  const agents = [
-    agent("Ada", { account: { saved: key } }),
-    agent("Bo", { account: { saved: null } }),
-    agent("Cy", { account: { saved: key } }),
-  ];
-
-  it("lists the agents signed in with a saved model account", () => {
-    expect(modelAccountUsers("acc1", agents)).toEqual(["Ada", "Cy"]);
-    expect(modelAccountUsers("other", agents)).toEqual([]);
-  });
-
   it("counts an agent that only has the GitHub account from its workspace through the workspace", () => {
     const members = [
       agent("Ada", { github: octo, githubInherited: true }),
