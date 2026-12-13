@@ -567,6 +567,8 @@ const K = {
   modelAccount: "agent.model-account",
   /** The entry a person chose in the chat's model list: a source of the Model center and a model, "sourceId model". */
   modelPick: "agent.model-pick",
+  /** The way in to a model the agent's containers last started on, so that a conversation gets only a model of it. */
+  modelWay: "agent.model-way",
   claudeSignIn: "agent.claude-sign-in",
   /** The key the program holding the running container asks for (gap 12 of the cloud audit). */
   boxKey: "agent.box-key",
@@ -2965,7 +2967,17 @@ export class AgentObject extends DurableObject<CloudEnv> {
     if (record.spec.harness.id !== GOOSE_IN_BOX.id || !this.get<string | null>(K.groupId)) return undefined;
     const found = await this.workspace()?.modelPickSources(this.agentId()).catch(() => null);
     if (!found) return undefined;
-    return cloudModelPicks(found.sources, this.get<string>(K.modelPick) ?? null, found.inUse);
+    const picks = cloudModelPicks(found.sources, this.get<string>(K.modelPick) ?? null, found.inUse);
+    // The Anthropic key in use offers only the models Anthropic lists for it, as Goose's own choice did. The list is
+    // kept for a few hours; when Anthropic cannot be asked, nothing is taken away.
+    const inUse = found.sources.find((each) => each.id === found.inUse);
+    if (!picks || inUse?.kind !== "anthropic") return picks;
+    const usable = await this.usableModels().catch(() => null);
+    if (!usable) return picks;
+    const choices = picks.choices.filter((each) => !each.value.startsWith(`${inUse.id} `) || usable.includes(each.value.slice(inUse.id.length + 1)));
+    if (choices.length === 0) return picks;
+    const value = choices.some((each) => each.value === picks.value) ? picks.value : (choices[0]?.value ?? "");
+    return { value, choices };
   }
 
   /**
@@ -2989,22 +3001,35 @@ export class AgentObject extends DurableObject<CloudEnv> {
       if (!answer) throw new CatervasError(400, "That model is not one of this workspace's Model center.");
       this.kv(K.modelPick, value);
       const optionId = record.options.find(isModelOption)?.id ?? "model";
-      // Each conversation opened from now on is given the model too.
-      this.store.updateSpec({ ...record.spec, settings: { ...record.spec.settings, [optionId]: chosen.model } });
-      if (answer.started !== null && answer.started !== answer.way) {
+      // The program's own model choice names one service's model, which would not fit another service: each
+      // conversation is given the chosen model as it opens instead (`opening`), while it belongs to the way in.
+      const settings = { ...record.spec.settings };
+      delete settings[optionId];
+      this.store.updateSpec({ ...record.spec, settings });
+      const restart = async () => {
         if (this.perConversation()) await this.sleepChats();
         else await this.sleep("another model was chosen");
+      };
+      if (answer.started !== null && answer.started !== answer.way) {
+        await restart();
       } else {
         const open = this.perConversation()
           ? this.store.listSessions(record.spec.id).filter((each) => this.chatLinked(each.id) && each.epoch === this.epochOf(each.id))
           : this.link
             ? this.store.listSessions(record.spec.id).filter((each) => each.epoch === record.epoch)
             : [];
+        let refused = false;
         for (const session of open) {
           await this.linkFor(session.id)
             ?.request("session.setOption", { sessionId: session.harnessSessionId, configId: optionId, value: chosen.model })
-            .catch((error: Error) => console.log(JSON.stringify({ agent: "model-pick-not-set", agentId: this.agentId(), why: error.message })));
+            .catch((error: Error) => {
+              refused = true;
+              console.log(JSON.stringify({ agent: "model-pick-not-set", agentId: this.agentId(), why: error.message }));
+            });
         }
+        // A conversation that did not take the model starts again on it, so that the list never shows a model the
+        // conversation does not use.
+        if (refused) await restart();
       }
       await this.tellWorkspace();
       return this.view();
@@ -3012,7 +3037,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /** The model a person chose in the chat, when it belongs to the way in the agent starts on. */
-  private pickedModelFor(way: string | undefined): string | null {
+  private pickedModelFor(way: string | null | undefined): string | null {
     const picked = readModelPick(this.get<string>(K.modelPick));
     if (!picked || !way) return null;
     const kinds = { "api-key": "anthropic", "subscription-token": "claude", openrouter: "openrouter", chatgpt: "chatgpt" } as const;
@@ -4402,6 +4427,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
     const way = start?.way ?? ("CLAUDE_CODE_OAUTH_TOKEN" in env ? "subscription-token" : "ANTHROPIC_API_KEY" in env ? "api-key" : undefined);
     const picked = spec.harness.id === GOOSE_IN_BOX.id ? this.pickedModelFor(way) : null;
     if (picked) env.GOOSE_MODEL = picked;
+    this.kv(K.modelWay, way ?? null);
     return env;
   }
 
@@ -4759,6 +4785,9 @@ export class AgentObject extends DurableObject<CloudEnv> {
   private async opening(sessionId: string): Promise<{ cwd: string; settings: Record<string, string>; conversation: string; extraServers?: McpServerSpec[] }> {
     const settings = this.settings();
     const lent = this.lentOf(sessionId);
+    // The model chosen in the chat's list, when it belongs to the way in the containers started on.
+    const picked = this.record().spec.harness.id === GOOSE_IN_BOX.id ? this.pickedModelFor(this.get<string>(K.modelWay)) : null;
+    if (picked && !lent?.model) settings[this.record().options.find(isModelOption)?.id ?? "model"] = picked;
     if (lent?.model) {
       const option = this.record().options.find((each) => isModelOption(each) && each.choices.some((choice) => choice.value === lent.model));
       if (option) settings[option.id] = lent.model;

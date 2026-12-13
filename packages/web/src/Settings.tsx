@@ -568,9 +568,9 @@ function AgentModel({ agent }: { agent: AgentView }) {
     return <p className="text-[13px] text-ink-2">This agent is in no workspace, so it has no Model center and cannot use a model.</p>;
   }
   const center = modelCenters[groupId];
-  // Hermes cannot use the Model center yet: its setup is in the workspace's Settings, under Agent programs.
+  // Hermes cannot use the Model center yet: its setup is in the workspace's Settings, under the agent's name.
   if ((agent.setup?.length ?? 0) > 0) {
-    return <p className="text-[13px] text-ink-2">{agent.name}'s program keeps its model in a setup of its own, in the workspace's Settings under Agent programs.</p>;
+    return <p className="text-[13px] text-ink-2">{agent.name}'s program keeps its model in a setup of its own, in the workspace's Settings, under its name.</p>;
   }
   const mine = center?.agents.find((each) => each.id === agent.id);
   const source = mine?.sourceId ? center?.sources.find((each) => each.id === mine.sourceId) : undefined;

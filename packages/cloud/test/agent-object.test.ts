@@ -819,7 +819,7 @@ describe("an agent's object", () => {
     expect(values((await call("ada", "GET", `/api/agents/${first}`)).body.options)).toMatchObject({ model: "claude-sonnet-5-5", effort: "medium" });
   });
 
-  it("shows Cato the Model center's model list in place of the program's own model choice, which still takes only usable models", async () => {
+  it("shows Cato the Model center's model list in place of the program's own model choice, with only the models the key can use", async () => {
     // The agent sleeps only when the test puts it to sleep, not by itself between two calls.
     agentSettings.idleMs = 60_000;
     const group = await call("ada", "POST", "/api/groups", { name: `Agents ${++made}` });
@@ -832,7 +832,8 @@ describe("an agent's object", () => {
     // Since 13 December 2026 (owner) the model is chosen from the Model center's list under the message box. The
     // program's own model choice named only "Default model" in production, so it is not shown.
     expect(view.options.some((each: { id: string }) => each.id === "model")).toBe(false);
-    expect(view.modelPicks.choices.map((each: { name: string }) => each.name)).toEqual(["Claude Sonnet 5.5", "Claude Opus 5.5", "Claude Haiku 5.5"]);
+    // The key can use Sonnet and Haiku only, as Anthropic lists them for it, so Opus is not offered.
+    expect(view.modelPicks.choices.map((each: { name: string }) => each.name)).toEqual(["Claude Sonnet 5.5", "Claude Haiku 5.5"]);
     // The provider was asked with the workspace's own key, from outside the container, and a model the key cannot
     // use cannot be set through the program's own choice either.
     expect(services.modelKeysAsked).toContain(key);

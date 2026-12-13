@@ -237,7 +237,8 @@ describe("the proxy with a Model center", () => {
     const picked = await call("ada", "PUT", `/api/agents/${agentId}/model-pick`, { value: `${tokenId} opus` });
     expect(picked.status, JSON.stringify(picked.body)).toBe(200);
     expect(picked.body.modelPicks.value).toBe(`${tokenId} opus`);
-    expect(picked.body.settings.model).toBe("opus");
+    // The program's own model setting is not kept, because its name fits one service only.
+    expect(picked.body.settings.model).toBeUndefined();
     // The agent starts on the subscription, before the key that is first in the order, and its calls carry the token.
     await runInDurableObject(stub, async (instance: WorkspaceObject) => expect(await instance.modelKeyKindFor(agentId)).toBe("subscription-token"));
     internet.sent.length = 0;

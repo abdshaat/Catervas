@@ -725,7 +725,7 @@ function Item({
               agent.harness.id === "hermes" && (
                 <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ink-2">
                   This is what the agent program answers when it has not been set up yet. If that is the
-                  case, set it up in the workspace's Settings, under Agent programs.
+                  case, set it up in the workspace's Settings, under the agent's name.
                   {agent.group && (
                     <Button dense onClick={() => store.showGroup(agent.group!.id, "settings")}>
                       Open the workspace's Settings
