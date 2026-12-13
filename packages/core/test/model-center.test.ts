@@ -12,7 +12,7 @@ describe("the kind of a pasted key", () => {
   });
 
   it("never takes an OpenRouter key or an unknown one for another maker's", () => {
-    expect(modelKindOfKey("sk-or-v1-abc")).toBeNull();
+    expect(modelKindOfKey("sk-or-v1-abc")).toBe("openrouter");
     expect(modelKindOfKey("ghp_abc")).toBeNull();
     expect(modelKindOfKey("")).toBeNull();
   });

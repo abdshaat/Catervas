@@ -901,7 +901,7 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
       const stub = await agentIn(call.params.agent, "manage-connections");
       const done = await stub.completeOpenRouterSignIn(query.state, query.code, { id: person.id, name: person.name, email: person.email });
       if ("refused" in done) return page(done.refused.message.replace(/[<>&]/g, ""), done.refused.status);
-      return page(`${done.value.agent.replace(/[<>&]/g, "")} now uses your OpenRouter account. You can close this page.`);
+      return page(`Your OpenRouter account is now in the Model center of ${done.value.agent.replace(/[<>&]/g, "")}'s workspace, and every agent there can use it. You can close this page.`);
     });
     table.delete<{ Params: { id: string } }>("/api/agents/:id", async (call, reply) => {
       const groupId = await accounts.workspaceOfAgent(call.params.id);
@@ -958,9 +958,24 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
       const label = typeof body.label === "string" && body.label.trim() !== "" ? body.label.slice(0, 60) : undefined;
       return center(call.params.id, { do: "add", key: checked.key, kind: checked.kind, ...(label !== undefined && { label }) })();
     });
+    // A ChatGPT plan joins the Model center through a sign-in with a device code, which a Cato agent's container runs.
     table.post<{ Params: { id: string } }>("/api/groups/:id/model-center/chatgpt", async (call) => {
       await role(call.params.id, "manage-connections");
-      throw new CatervasError(400, "Catervas Cloud does not take a ChatGPT plan in the Model center yet. Sign an agent in to ChatGPT in its settings.");
+      const stub = stubOf(call.params.id);
+      const helper = await stub.chatGptHelper();
+      if (!helper || !env.AGENTS) throw new CatervasError(409, "A Cato agent runs the ChatGPT sign-in. Make a Cato agent in this workspace, then try again.");
+      const agent = env.AGENTS.get(env.AGENTS.idFromName(helper));
+      const code = unwrap(await agent.beginChatGptDevice({ id: person.id, name: person.name, email: person.email })) as { userCode: string; verificationUrl: string; expiresAt: number };
+      await stub.centerSignIn({ agentId: helper, userCode: code.userCode, verificationUrl: code.verificationUrl, expiresAt: code.expiresAt });
+      return stub.modelCenterView();
+    });
+    table.delete<{ Params: { id: string } }>("/api/groups/:id/model-center/chatgpt", async (call) => {
+      await role(call.params.id, "manage-connections");
+      const stub = stubOf(call.params.id);
+      const helper = await stub.chatGptHelper();
+      if (helper && env.AGENTS) await env.AGENTS.get(env.AGENTS.idFromName(helper)).cancelChatGptSignIn();
+      await stub.centerSignIn(null);
+      return stub.modelCenterView();
     });
     table.patch<{ Params: { id: string; source: string } }>("/api/groups/:id/model-center/sources/:source", async (call) => {
       const body = (call.body ?? {}) as { label?: unknown; tryAgain?: unknown };

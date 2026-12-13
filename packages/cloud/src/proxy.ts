@@ -3,7 +3,7 @@ import type { ModelUse } from "./spending.js";
 import type { CloudEnv } from "./workspace-object.js";
 import { trace } from "./trace.js";
 import { modelRefusedWords, refusedModel } from "./model-choices.js";
-import { restAfter } from "./model-center-cloud.js";
+import { CENTER_WORDS, restAfter } from "./model-center-cloud.js";
 
 /**
  * Where a container's outgoing call was handed to the proxy, as the agent's object said when it handed it:
@@ -11,9 +11,11 @@ import { restAfter } from "./model-center-cloud.js";
  * - `github`: GitHub, where the agent's GitHub token is put in;
  * - `tools`: Catervas's own tools for agents, at `http://catervas.internal`, passed to the workspace's object;
  * - `keyed`: a service a connector program calls, whose stand-in key is swapped for the one kept in the vault;
- * - `open`: an address an Owner let a locked agent reach, passed on untouched.
+ * - `open`: an address an Owner let a locked agent reach, passed on untouched;
+ * - `chatgpt` and `openrouter`: a ChatGPT plan or an OpenRouter key of the workspace's Model center, put in on each call
+ *   in place of the stand-in the container holds.
  */
-export type ProxyRoute = "model" | "github" | "tools" | "keyed" | "open";
+export type ProxyRoute = "model" | "github" | "tools" | "keyed" | "open" | "chatgpt" | "openrouter";
 
 export interface ProxyProps {
   agentId: string;
@@ -35,6 +37,10 @@ export const STAND_INS = {
   /** In place of a Claude subscription token, which Claude Code is given as CLAUDE_CODE_OAUTH_TOKEN. */
   token: "sk-ant-oat01-catervas-stand-in-not-a-real-token-00000000000000000000000000000000000000000000000000000000-AAAAAA",
   github: "ghp_catervasStandInNotARealToken0000000",
+  /** In place of a shared ChatGPT plan's access token, in Goose's sign-in file. */
+  chatgpt: "catervas-stand-in-not-a-real-chatgpt-sign-in",
+  /** In place of an OpenRouter key of the Model center, which Goose is given as OPENROUTER_API_KEY. */
+  openrouter: "sk-or-v1-catervas-stand-in-not-a-real-key-0000000000000000000000000000000000000000000000",
 } as const;
 
 /** The addresses of each kind that a container's calls are handed to the proxy for, beside a deployment's own. */
@@ -154,6 +160,9 @@ export class AgentProxy extends WorkerEntrypoint<CloudEnv, ProxyProps> {
         return this.keyed(request, props);
       case "open":
         return this.send(request);
+      case "chatgpt":
+      case "openrouter":
+        return this.centerCall(request, props, props.to);
       default:
         return new Response("Catervas does not pass this call on.", { status: 403 });
     }
@@ -184,16 +193,19 @@ export class AgentProxy extends WorkerEntrypoint<CloudEnv, ProxyProps> {
     const verdict = await workspace.mayCallModel(agentId);
     if (!verdict.allowed) return providerError(400, verdict.reason);
     const skip: string[] = [];
+    // The route to Anthropic carries only Anthropic's two ways.
     let refusal: { answer: Response; text: string; kind: string } | null = null;
     for (;;) {
-      const kept = await workspace.modelCallCredential(agentId, skip);
-      if (!("key" in kept)) {
-        if (refusal === null) return providerError(kept.why === "none" ? 400 : 429, kept.words);
+      const found = await workspace.modelCallCredential(agentId, skip, "model");
+      const kept = "key" in found && (found.kind === "api-key" || found.kind === "subscription-token") ? { ...found, kind: found.kind } : null;
+      if (!kept) {
+        const why = "why" in found ? found : { why: "none" as const, words: "This workspace has no model key yet." };
+        if (refusal === null) return providerError(why.why === "none" ? 400 : 429, why.words);
         // Every key reached a limit during this call: the maker's own refusal goes back, so that the harness waits as
         // the maker asked, and for a subscription in words a person can act on.
         const retry = refusal.answer.headers.get("retry-after");
         if (refusal.kind === "subscription-token") return providerError(429, TOKEN_WORDS.limit, retry ? { "retry-after": retry } : undefined);
-        if (kept.why !== "resting") return providerError(refusal.answer.status, kept.words, retry ? { "retry-after": retry } : undefined);
+        if (why.why !== "resting") return providerError(refusal.answer.status, why.words, retry ? { "retry-after": retry } : undefined);
         return new Response(refusal.text, refusal.answer);
       }
       const asked = request.method === "POST" ? request.clone() : null;
@@ -232,6 +244,49 @@ export class AgentProxy extends WorkerEntrypoint<CloudEnv, ProxyProps> {
           .catch((error) => console.error(JSON.stringify({ proxy: "model-usage-not-counted", agentId, message: String(error) }))),
       );
       return new Response(theirs, answer);
+    }
+  }
+
+  /**
+   * A ChatGPT plan or an OpenRouter key of the workspace's Model center. The container holds only a stand-in; the
+   * real access token or key goes in here, on each call. A ChatGPT plan is renewed by the workspace's object alone,
+   * so that agents sharing it never sign each other out. At a limit the source rests, and the same call goes again
+   * at once on the next source of the same way, as on the route to Anthropic. Nothing is counted: the maker limits it.
+   */
+  private async centerCall(request: Request, { agentId, groupId }: ProxyProps, route: "chatgpt" | "openrouter"): Promise<Response> {
+    const workspace = this.workspace(groupId);
+    if (!workspace) return providerError(400, "This agent is in no workspace, so it has no Model center.");
+    const skip: string[] = [];
+    let refusal: { answer: Response; text: string } | null = null;
+    for (;;) {
+      const kept = await workspace.modelCallCredential(agentId, skip, route);
+      if (!("key" in kept)) {
+        if (refusal === null) return providerError(kept.why === "none" ? 400 : 429, kept.words);
+        const retry = refusal.answer.headers.get("retry-after");
+        if (kept.why !== "resting") return providerError(refusal.answer.status, kept.words, retry ? { "retry-after": retry } : undefined);
+        return new Response(refusal.text, refusal.answer);
+      }
+      const headers = new Headers(request.headers);
+      headers.set("authorization", `Bearer ${kept.key}`);
+      if (route === "chatgpt" && kept.account) headers.set("chatgpt-account-id", kept.account);
+      const answer = await this.send(new Request(request.clone(), { headers }));
+      // OpenAI refused the plan's sign-in itself: it rests until an Owner adds it again, and the next source is tried.
+      if (route === "chatgpt" && answer.status === 401) {
+        const text = await answer.text();
+        await workspace.modelSourceLimited(agentId, kept.sourceId, CENTER_WORDS.chatgptEnded, 365 * 24 * 3_600_000);
+        skip.push(kept.sourceId);
+        refusal = { answer, text };
+        continue;
+      }
+      // A limit: too many calls or a plan's usage (429), or an OpenRouter account out of credit (402).
+      if (answer.status === 429 || (route === "openrouter" && answer.status === 402)) {
+        const text = await answer.text();
+        await workspace.modelSourceLimited(agentId, kept.sourceId, limitWords(text), restAfter(answer.headers.get("retry-after")));
+        skip.push(kept.sourceId);
+        refusal = { answer, text };
+        continue;
+      }
+      return answer;
     }
   }
 

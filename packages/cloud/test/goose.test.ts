@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
-import { standInFor } from "../src/proxy.js";
+import { STAND_INS } from "../src/proxy.js";
 import { MOVED_TO_CATO_WORDS } from "../src/agent-object.js";
 import { cloudHarnesses } from "../src/worker.js";
 import { makeOldClaudeCodeAgent } from "./old-agent.js";
@@ -113,7 +113,7 @@ describe("Goose in the cloud", () => {
     back.searchParams.set("code", "good-code");
     const returned = await open(back.pathname + back.search);
     expect(returned.status, returned.text).toBe(200);
-    expect(returned.text).toContain("now uses your OpenRouter account");
+    expect(returned.text).toContain("is now in the Model center");
     expect(returned.text).not.toContain("sk-or-v1-stand-in-openrouter-key");
     // The secret sent with the code is the one behind the challenge.
     const asked = services.openRouterAsks.at(-1)!;
@@ -121,13 +121,15 @@ describe("Goose in the cloud", () => {
     const challenge = btoa(String.fromCharCode(...digest)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
     expect(challenge).toBe(page.searchParams.get("code_challenge"));
 
+    // Since 12 December 2026 the key joins the workspace's Model center, which every agent there shares.
     const view = (await call("GET", `/api/agents/${made.body.id}`)).body;
-    expect(view.modelAccount.uses).toBe("openrouter");
+    expect(view.modelAccount.uses).toBe("workspace-key");
+    expect((await call("GET", `/api/groups/${group}/model-center`)).body.sources).toMatchObject([{ kind: "openrouter" }]);
     expect((await call("POST", `/api/agents/${made.body.id}/start`)).status).toBeLessThan(300);
     const started = boxOf(made.body.id).starts.at(-1)!.env;
     expect(started.GOOSE_PROVIDER).toBe("openrouter");
     expect(started.GOOSE_MODEL).toBe("anthropic/claude-sonnet-5.5");
-    expect(started.OPENROUTER_API_KEY).toBe(standInFor("openrouter-key"));
+    expect(started.OPENROUTER_API_KEY).toBe(STAND_INS.openrouter);
     expect(started.ANTHROPIC_API_KEY).toBeUndefined();
     expect(JSON.stringify(started)).not.toContain("sk-or-v1-stand-in-openrouter-key");
 

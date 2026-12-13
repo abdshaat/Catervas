@@ -194,7 +194,7 @@ export class StandInBox implements AgentBox {
         return Response.json({ ok: true });
       }
       case "/launch":
-        for (const file of (body.files as { path: string; content: string }[] | undefined) ?? []) this.disk.home.set(file.path.replace(/^~\//, ""), file.content);
+        for (const file of (body.files as { path: string; content: string }[] | undefined) ?? []) this.disk.home.set(inHome(file.path), file.content);
         this.launches.push({ skills: (body.skills as string[] | undefined) ?? null, launch: body.launch as RunnerLaunch });
         this.runner = new StandInRunner(this, body.launch as RunnerLaunch);
         return Response.json({ pid: 2 });
@@ -241,7 +241,7 @@ export class StandInBox implements AgentBox {
           this.chatgptDevice = "waiting";
           return Response.json({ userCode: "WXYZ-1234", verificationUrl: "https://auth.openai.com/codex/device", expiresAt: Date.now() + 900_000 });
         }
-        if (this.chatgptDevice === "done") this.disk.home.set(".goose/config/chatgpt_codex/tokens.json", "{}");
+        if (this.chatgptDevice === "done" && !this.disk.home.has(".goose/config/chatgpt_codex/tokens.json")) this.disk.home.set(".goose/config/chatgpt_codex/tokens.json", this.chatgptTokens);
         return Response.json({ status: this.chatgptDevice ?? "none" });
       }
       case "/chatgpt-device-cancel": {
@@ -262,8 +262,16 @@ export class StandInBox implements AgentBox {
         this.runner = null;
         return Response.json({ stopped });
       }
-      case "/run":
+      case "/run": {
+        // As a shell would for the two commands Catervas runs on files of the home folder: read one, or remove them.
+        const args = ((body.args as string[] | undefined) ?? []).filter((each) => !each.startsWith("-"));
+        if (body.command === "cat") {
+          const text = this.disk.home.get(inHome(args[0] ?? ""));
+          return Response.json(text === undefined ? { code: 1, output: "No such file or directory" } : { code: 0, output: text });
+        }
+        if (body.command === "rm") for (const each of args) this.disk.home.delete(inHome(each));
         return Response.json({ code: 0, output: `ran ${body.command}` });
+      }
       case "/turn":
         // As the box program does: the turn given, for its lines in the container's log.
         this.turns.push(body.turn);
@@ -274,6 +282,8 @@ export class StandInBox implements AgentBox {
 
   /** The turn ids the agent's object gave the box program, in order. */
   turns: string[] = [];
+  /** What the stand-in sign-in with a device code writes as Goose's sign-in file. */
+  chatgptTokens = "{}";
   /** The pages the harness asked its BROWSER program to open, and the sign-in return addresses passed on to it. */
   browserPages: string[] = [];
   signInReturns: string[] = [];
@@ -871,4 +881,9 @@ export class StandInRunner {
     this.emit(sessionId, { type: "message.delta", role: "assistant", text: choice === null ? "stopped" : `did not write ${file}` });
     return choice === null ? "cancelled" : "done";
   }
+}
+
+/** A path of the home folder as the disk keeps it: without "~/" or the home folder's own path in front. */
+function inHome(file: string): string {
+  return file.replace(/^~\//, "").replace(/^\/home\/agent\//, "");
 }

@@ -56,15 +56,24 @@ export function ConnectCato({
   const titleId = useId();
   const keyId = useId();
   const running = agent.state === "running";
-  const signingIn = agent.account.signingIn;
+  // In a workspace, every model goes in the workspace's Model center, which all its agents share (owner, 12 December
+  // 2026). An agent in no workspace keeps its own account, as before.
+  const groupId = agent.group?.id ?? null;
+  const center = useCatervas().modelCenters[groupId ?? ""];
+  const signingIn = groupId !== null ? (center?.signingIn ?? null) : agent.account.signingIn;
   const chatgpt = agent.account.methods.find((method) => method.id === "chatgpt");
   const openrouter = agent.account.methods.find((method) => method.via === "openrouter");
 
   async function signInChatGpt() {
     setProblem(null);
     setBusy("chatgpt");
-    // Catervas starts the agent again by itself once the sign-in is done.
-    await store.harnessSignIn(agent.id, "chatgpt");
+    if (groupId !== null) {
+      // The plan joins the Model center; the agent takes it when it starts again.
+      if (await store.addChatGptPlan(groupId)) await store.lifecycle(agent.id, "restart");
+    } else {
+      // Catervas starts the agent again by itself once the sign-in is done.
+      await store.harnessSignIn(agent.id, "chatgpt");
+    }
     setBusy(null);
   }
 
@@ -78,9 +87,16 @@ export function ConnectCato({
     setBusy("key");
     onBusy(true);
     setWait(kind === "claude-token" ? WORDS.claudeWait : WORDS.starting);
-    // The key is saved as an account, so that the person's next Cato agents can use it with one click. A saved
-    // account takes effect at the agent's next start, so the agent is started again here.
-    const saved = await store.saveHarnessAccount(agent.id, agent.harness.id, key.trim());
+    // In a workspace the key joins its Model center. Elsewhere it is saved as an account, so that the person's next
+    // Cato agents can use it with one click. Either takes effect at the agent's next start, so it starts again here.
+    let saved: boolean;
+    if (groupId !== null) {
+      const refused = await store.addModelKey(groupId, key.trim());
+      if (refused) setProblem(refused);
+      saved = refused === null;
+    } else {
+      saved = await store.saveHarnessAccount(agent.id, agent.harness.id, key.trim());
+    }
     if (saved) {
       setKey("");
       await store.lifecycle(agent.id, running ? "restart" : "start");
@@ -98,7 +114,10 @@ export function ConnectCato({
           <h2 id={titleId} className="text-[14px] font-semibold">
             {WORDS.title}
           </h2>
-          <p className="mt-0.5 text-[12px] text-pretty text-ink-2">{WORDS.lead}</p>
+          <p className="mt-0.5 text-[12px] text-pretty text-ink-2">
+            {WORDS.lead}
+            {groupId !== null && ` ${WORDS.shared}`}
+          </p>
         </div>
       </header>
 
@@ -117,7 +136,7 @@ export function ConnectCato({
             <p className="text-[12px] text-pretty text-ink-3">{WORDS.chatgpt}</p>
           </div>
         )}
-        {openrouter && (
+        {openrouter && groupId === null && (
           <div className="flex flex-col gap-1">
             <Button disabled={busy !== null || signingIn !== null} onClick={() => void store.openRouterSignIn(agent.id)}>
               Sign in with OpenRouter
@@ -191,6 +210,7 @@ export function ConnectCato({
         <ul id={`${keyId}-where`} className="mt-2 space-y-0.5 text-[12px] text-pretty text-ink-3">
           <li>{WORDS.anthropicWhere}</li>
           <li>{WORDS.claudeWhere}</li>
+          {groupId !== null && <li>{WORDS.openrouterWhere}</li>}
         </ul>
         <button type="button" className="mt-2 text-[12px] text-ink-3 underline underline-offset-2 hover:text-ink" onClick={onSkip}>
           {WORDS.skip}

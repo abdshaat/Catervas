@@ -5,7 +5,9 @@ import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
 import { CENTER_WORDS, restAfter } from "../src/model-center-cloud.js";
 import { STAND_INS, TOKEN_WORDS, type ProxyProps } from "../src/proxy.js";
 import type { WorkspaceObject } from "../src/workspace-object.js";
+import { StandInBox } from "./stand-in-box.js";
 import { internet } from "./worker.js";
+import { makeOldClaudeCodeAgent } from "./old-agent.js";
 
 // The Model center in Catervas Cloud (card kcard_2acfb4c71f): several Anthropic keys and Claude tokens in an order of
 // use, in place of the workspace's one model key. The tests' deployment takes Claude tokens.
@@ -58,7 +60,7 @@ beforeEach(() => {
 describe("the Model center's keys", () => {
   it("keeps any number of keys in an order, shows only names and ends, and lets only an Owner change them", async () => {
     const { groupId } = await workspace();
-    expect((await call("ada", "GET", `/api/groups/${groupId}/model-center`)).body).toMatchObject({ sources: [], order: [], atLimit: "fallback", kinds: ["anthropic", "claude"] });
+    expect((await call("ada", "GET", `/api/groups/${groupId}/model-center`)).body).toMatchObject({ sources: [], order: [], atLimit: "fallback", kinds: ["anthropic", "claude", "openrouter", "chatgpt"] });
     expect((await add(groupId, MAIN)).status).toBe(200);
     expect((await add(groupId, USER_KEY)).status).toBe(200);
     const view = (await add(groupId, TOKEN)).body;
@@ -226,5 +228,102 @@ describe("the proxy with a Model center", () => {
     expect(restAfter(null)).toBe(3_600_000);
     expect(restAfter("999999")).toBe(3_600_000);
     expect(restAfter("soon")).toBe(3_600_000);
+  });
+});
+
+// Every model access is the workspace's (owner, 12 December 2026). A ChatGPT plan is held and renewed only by the
+// workspace's object; Cato agents get a sign-in file with a stand-in, and the proxy puts the real one on each call.
+describe("a ChatGPT plan and an OpenRouter key in the cloud Model center", () => {
+  const boxOf = (agentId: string) => StandInBox.all.get(env.AGENTS.idFromName(agentId).toString())!;
+  const plan = (expiresInMs: number, access = "access-1", refresh = "refresh-1") =>
+    JSON.stringify({ access_token: access, refresh_token: refresh, id_token: null, expires_at: new Date(Date.now() + expiresInMs).toISOString(), account_id: "acct_team" });
+
+  async function cato() {
+    const groupId = (await call("ada", "POST", "/api/groups", { name: `Plan ${++made}` })).body.id as string;
+    const created = await call("ada", "POST", "/api/agents", { name: "Cato", harness: { id: "goose" }, groupId });
+    expect(created.status).toBe(201);
+    return { groupId, agentId: created.body.id as string, stub: env.WORKSPACES.get(env.WORKSPACES.idFromName(groupId)) };
+  }
+
+  async function signInPlan(groupId: string, agentId: string, file: string) {
+    const begun = await call("ada", "POST", `/api/groups/${groupId}/model-center/chatgpt`);
+    expect(begun.status, JSON.stringify(begun.body)).toBe(200);
+    expect(begun.body.signingIn).toMatchObject({ page: "https://auth.openai.com/codex/device", code: "WXYZ-1234" });
+    const box = boxOf(agentId);
+    box.chatgptTokens = file;
+    box.chatgptDevice = "done";
+    expect((await call("ada", "GET", `/api/agents/${agentId}/harness/chatgpt/device`)).body).toEqual({ status: "done" });
+    return until(async () => {
+      const view = (await call("ada", "GET", `/api/groups/${groupId}/model-center`)).body;
+      return view.sources.some((each: { kind: string }) => each.kind === "chatgpt") && view.signingIn === null && view;
+    });
+  }
+
+  async function until<T>(check: () => Promise<T>, ms = 10_000): Promise<NonNullable<T>> {
+    const end = Date.now() + ms;
+    for (;;) {
+      const value = await check();
+      if (value) return value as NonNullable<T>;
+      if (Date.now() > end) throw new Error("timed out");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  it("takes a plan a Cato agent signed in to, starts agents on a stand-in, and puts the real sign-in on each call", async () => {
+    const { groupId, agentId } = await cato();
+    const view = await signInPlan(groupId, agentId, plan(10 * 24 * 3_600_000));
+    expect(view.sources).toMatchObject([{ kind: "chatgpt", end: null }]);
+    expect(JSON.stringify(view)).not.toContain("access-1");
+    const box = boxOf(agentId);
+    // The plan is the workspace's: the agent does not keep it, and the real file left its container.
+    expect((await call("ada", "GET", `/api/agents/${agentId}`)).body.modelAccount.uses).toBe("workspace-key");
+    await until(async () => box.launches.length > 0 && box.starts.at(-1)?.env.GOOSE_PROVIDER === "chatgpt_codex");
+    const file = JSON.parse(box.disk.home.get(".goose/config/chatgpt_codex/tokens.json") ?? "{}");
+    expect(file).toMatchObject({ access_token: STAND_INS.chatgpt, refresh_token: "catervas-shared-plan", expires_at: "2099-01-01T00:00:00Z", account_id: "acct_team" });
+    // A call to ChatGPT carries the plan's real access token and account, in place of the stand-in.
+    const proxy = proxyFor({ agentId, groupId, to: "chatgpt" });
+    const answer = await proxy.fetch("https://chatgpt.com/backend-api/codex/responses", { method: "POST", headers: { authorization: `Bearer ${STAND_INS.chatgpt}`, "content-type": "application/json" }, body: "{}" });
+    expect(answer.status).toBe(200);
+    expect(internet.sent.at(-1)!.headers.authorization).toBe("Bearer access-1");
+    expect(internet.sent.at(-1)!.headers["chatgpt-account-id"]).toBe("acct_team");
+  });
+
+  it("renews the plan once, in the workspace's object, when it expires soon", async () => {
+    const { groupId, agentId, stub } = await cato();
+    await signInPlan(groupId, agentId, plan(5 * 60_000));
+    const renewals: string[] = [];
+    await runInDurableObject(stub, async (instance: WorkspaceObject) => {
+      instance.chatGptSend = async (_url, init) => {
+        renewals.push(String(init.body));
+        return Response.json({ access_token: "access-2", refresh_token: "refresh-2", expires_in: 864_000 });
+      };
+      const [one, two] = await Promise.all([instance.modelCallCredential(agentId, [], "chatgpt"), instance.modelCallCredential(agentId, [], "chatgpt")]);
+      expect(one).toMatchObject({ key: "access-2", kind: "chatgpt", account: "acct_team" });
+      expect(two).toMatchObject({ key: "access-2" });
+      // Renewed once, with the renewal token only the workspace holds; the next call needs no renewal.
+      expect(renewals).toHaveLength(1);
+      expect(renewals[0]).toContain("refresh_token=refresh-1");
+      expect(await instance.modelCallCredential(agentId, [], "chatgpt")).toMatchObject({ key: "access-2" });
+      expect(renewals).toHaveLength(1);
+    });
+  });
+
+  it("puts an OpenRouter key of the Model center on each call to OpenRouter, in place of the stand-in", async () => {
+    const { groupId, agentId } = await cato();
+    const key = "sk-or-v1-a-made-up-openrouter-key-for-the-center-tests-000000";
+    const added = await add(groupId, key);
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    expect(added.body.sources).toMatchObject([{ kind: "openrouter", label: "OpenRouter key" }]);
+    const proxy = proxyFor({ agentId, groupId, to: "openrouter" });
+    const answer = await proxy.fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { authorization: `Bearer ${STAND_INS.openrouter}`, "content-type": "application/json" }, body: "{}" });
+    expect(answer.status).toBe(200);
+    expect(internet.sent.at(-1)!.headers.authorization).toBe(`Bearer ${key}`);
+    // Claude Code takes neither an OpenRouter key nor a ChatGPT plan. The cloud makes no Claude Code agent since
+    // 12 December 2026, so this one is an agent made before that has not started since.
+    const claude = await call("ada", "POST", "/api/agents", { name: "Cody", harness: { id: "goose" }, groupId });
+    await makeOldClaudeCodeAgent(claude.body.id);
+    const view = (await call("ada", "GET", `/api/groups/${groupId}/model-center`)).body;
+    expect(view.agents.find((each: { id: string }) => each.id === claude.body.id)).toMatchObject({ sourceId: null });
+    expect(view.agents.find((each: { id: string }) => each.id === agentId)).toMatchObject({ sourceId: view.order[0] });
   });
 });
