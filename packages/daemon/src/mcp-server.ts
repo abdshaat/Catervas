@@ -1,4 +1,5 @@
 import type { RouteTable } from "./routes.js";
+import { CONNECTOR_CONVERSATION_PARAM, CONNECTOR_SECRET_PARAM } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 
 /**
@@ -109,12 +110,36 @@ export async function respond<Caller>(
   return result === null ? { status: 202 } : { status: 200, answer: result };
 }
 
+/** One value of a request's query, when it was given once. */
+function queryValue(query: unknown, name: string): string | undefined {
+  const value = typeof query === "object" && query !== null ? (query as Record<string, unknown>)[name] : undefined;
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/**
+ * The agent's secret and the conversation a request to one of its connectors comes from. The address is read
+ * before the headers: a harness that passes headers on with their values replaced, as Goose does for Claude Code,
+ * still passes the address unchanged (see CONNECTOR_SECRET_PARAM).
+ */
+export function connectorCaller(request: { headers: Record<string, string | string[] | undefined>; query?: unknown }): {
+  secret: string | undefined;
+  conversation: string | undefined;
+} {
+  const header = (name: string) => {
+    const value = request.headers[name];
+    return typeof value === "string" ? value : undefined;
+  };
+  return {
+    secret: queryValue(request.query, CONNECTOR_SECRET_PARAM) ?? header("authorization")?.replace(/^Bearer\s+/i, ""),
+    conversation: queryValue(request.query, CONNECTOR_CONVERSATION_PARAM) ?? header(CONVERSATION_HEADER),
+  };
+}
+
 /** Serve one of Catervas's own connections. Each request carries the agent's own secret. */
 export async function registerMcpServer<Caller>(app: RouteTable, setup: McpServerSetup<Caller>): Promise<void> {
   app.all<{ Params: { agentId: string } }>(setup.path, async (request, reply) => {
-    const secret = request.headers.authorization?.replace(/^Bearer\s+/i, "");
-    const conversation = request.headers[CONVERSATION_HEADER];
-    const caller = setup.authorise(request.params.agentId, secret, typeof conversation === "string" ? conversation : undefined);
+    const { secret, conversation } = connectorCaller(request);
+    const caller = setup.authorise(request.params.agentId, secret, conversation);
     // This server sends nothing of its own accord, so there is no stream to open.
     if (request.method !== "POST") return reply.code(405).header("allow", "POST").send();
     const { status, answer: result } = await respond(setup, caller, request.body);
