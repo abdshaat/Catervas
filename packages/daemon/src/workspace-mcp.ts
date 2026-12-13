@@ -1494,7 +1494,9 @@ async function callTool(
       };
     }
     case "read_page": {
-      const version = number(args, "version");
+      // Versions start at 1, so a 0 is a version left out, as some agents fill every field (12 December 2026).
+      const asked = args.version === null ? undefined : number(args, "version");
+      const version = asked === 0 ? undefined : asked;
       const sectionArg = args.section === undefined || args.section === null || args.section === "" ? undefined : args.section;
       if (sectionArg !== undefined && typeof sectionArg !== "string" && typeof sectionArg !== "number") throw new CatervasError(400, '"section" must be a heading or a number.');
       const read = items.readPage(groupId, text(args, "page")!, version, agentName);

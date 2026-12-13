@@ -85,6 +85,14 @@ describe("pages inside pages, through the agents' tools", () => {
     expect(entry).not.toHaveProperty("folder");
   });
 
+  it("reads a page whose id comes with invisible characters, a version 0 and an empty section, as a Cato agent sent them", async () => {
+    const page = await mcp.call("create_page", { name: "Invisible", markdown: "Seen." });
+    const read = await mcp.call("read_page", { page: `${page.id} \u200b\u200b`, version: 0, section: "", whole: true });
+    expect(read).toMatchObject({ id: page.id, version: 1, markdown: "Seen." });
+    expect(await mcp.call("read_page", { page: "\ufeffInvisible\u2060 " })).toMatchObject({ id: page.id });
+    expect(await mcp.call("read_page", { page: page.id, version: -1 })).toEqual({ error: "A version is a whole number from 1." });
+  });
+
   it("keeps an inner page whose line a rewrite leaves out, at the end, and moves it where its line is moved", async () => {
     const parent = await mcp.call("create_page", { name: "Plan", markdown: "First.\n\nSecond." });
     const inner = await mcp.call("create_page", { name: "Costs", inside: parent.id });
