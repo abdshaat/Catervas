@@ -94,7 +94,8 @@ describe("the Model center of a workspace", () => {
     const agent = await client.createAgent({ groupId: group.id });
     // The agent holds only a stand-in and Catervas's address; the real key stays with Catervas.
     expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-[0-9a-f]+$/);
-    expect(await ask(agent.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${agent.id}/model/openai`);
+    const openaiSource = (await center(group.id)).sources.find((each) => each.kind === "openai")!.id;
+    expect(await ask(agent.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${agent.id}/model/openai/${openaiSource}`);
     expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("openai");
     expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("(unset)");
     expect((await center(group.id)).agents).toEqual([{ id: agent.id, name: agent.name, sourceId: (await center(group.id)).order[0], why: null }]);
@@ -276,6 +277,13 @@ describe("the Model center of a workspace", () => {
         const refused = await fetch(`${address}/v1/messages`, { method: "POST", headers: { ...(key && { "x-api-key": key }) }, body: "{}" });
         expect(refused.status).toBe(401);
       }
+      expect(seen.length).toBe(before);
+
+      // A source taken out of the Model center can no longer be called, even by an agent that started on it.
+      const real = (await center(group.id)).sources.find((each) => each.label === "Real key")!;
+      await client.call("DELETE", `/api/groups/${group.id}/model-center/sources/${real.id}`);
+      const gone = await fetch(`${address}/v1/messages`, { method: "POST", headers: { "x-api-key": standIn }, body: "{}" });
+      expect(gone.status).toBe(409);
       expect(seen.length).toBe(before);
     } finally {
       delete process.env.CATERVAS_MODEL_UPSTREAM;

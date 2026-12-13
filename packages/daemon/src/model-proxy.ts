@@ -4,7 +4,7 @@ import type { AgentManager } from "./manager.js";
 import { CatervasError } from "./errors.js";
 
 /** The largest request Catervas passes on to a model's maker. */
-const MODEL_BODY_LIMIT = 256 * 1024 * 1024;
+const MODEL_BODY_LIMIT = 64 * 1024 * 1024;
 
 /** Request headers that stay behind: the stand-in key, and those that belong to the hop from the agent to Catervas. */
 const DROPPED = new Set(["host", "connection", "content-length", "transfer-encoding", "authorization", "x-api-key", "x-goog-api-key", "accept-encoding"]);
@@ -20,6 +20,10 @@ function upstreamOf(upstream: string): string {
   if (!instead) return upstream;
   const real = new URL(upstream);
   const local = new URL(instead);
+  // Real keys go there, so only an address on this computer is taken.
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(local.hostname)) {
+    throw new CatervasError(500, "CATERVAS_MODEL_UPSTREAM must be an address on this computer, such as http://127.0.0.1:8080.");
+  }
   return `${local.origin}${real.pathname.replace(/\/$/, "")}`;
 }
 
@@ -42,11 +46,11 @@ export async function registerModelProxy(app: FastifyInstance, manager: AgentMan
     scope.addContentTypeParser("*", { parseAs: "buffer" }, (_request, body, done) => done(null, body));
 
     // A long conversation with pictures can be many megabytes; the maker sets its own limit.
-    scope.all<{ Params: { agentId: string; kind: string; "*": string } }>("/agent/:agentId/model/:kind/*", { bodyLimit: MODEL_BODY_LIMIT }, async (request, reply) => {
-      const { agentId, kind } = request.params;
+    scope.all<{ Params: { agentId: string; kind: string; source: string; "*": string } }>("/agent/:agentId/model/:kind/:source/*", { bodyLimit: MODEL_BODY_LIMIT }, async (request, reply) => {
+      const { agentId, kind, source } = request.params;
       const url = new URL(request.url, "http://catervas.local");
       const query = new URLSearchParams(url.search);
-      const target = manager.modelProxyTarget(agentId, kind, presentedKey(request.headers, query));
+      const target = manager.modelProxyTarget(agentId, kind, source, presentedKey(request.headers, query));
       // Google takes the key in the address too; the stand-in never goes on.
       query.delete("key");
       const search = query.toString();

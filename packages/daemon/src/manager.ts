@@ -2075,15 +2075,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** The kinds of a Model center that this harness can think with. */
   /**
-   * The Model center sources whose calls an agent's run sends through Catervas, by kind (see `model-proxy.ts`). Set at
-   * each start, so a source removed or a key renewed takes effect from the next call or start.
-   */
-  private readonly modelProxySources = new Map<string, Map<ModelSourceKind, string>>();
-
-  /**
    * Put a Model center key into an agent's start. Where its kind says how, the agent gets only a stand-in, made from
-   * its own secret, and Catervas's address: Catervas puts the real key on each call (owner, 13 December 2026: no
-   * agent sees a real model key). Otherwise the real key goes in, as before.
+   * its own secret, and Catervas's address, which names the source: Catervas puts the real key on each call (owner,
+   * 13 December 2026: no agent sees a real model key). Nothing is kept in memory, so the agents that run on when
+   * Catervas restarts go on calling. Otherwise the real key goes in, as before.
    */
   private giveModelKey(
     spec: AgentSpec,
@@ -2097,18 +2092,20 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       return;
     }
     launch.env[way.env] = `${way.proxy.keyStart}${MODEL_STAND_IN_MARK}${this.proxySecret(spec.id)}`;
-    launch.env[way.proxy.hostEnv] = `${this.daemonUrlFor(spec)}/agent/${spec.id}/model/${source.kind}`;
-    const kinds = this.modelProxySources.get(spec.id) ?? new Map<ModelSourceKind, string>();
-    kinds.set(source.kind, source.id);
-    this.modelProxySources.set(spec.id, kinds);
+    launch.env[way.proxy.hostEnv] = `${this.daemonUrlFor(spec)}/agent/${spec.id}/model/${source.kind}/${source.id}`;
   }
 
   /**
    * A model call that an agent sends through Catervas: the stand-in key is checked, and the answer says where the
-   * call goes and with which real key. Refused when the stand-in is not this agent's, or the agent's run was given no
-   * key of this kind.
+   * call goes and with which real key. Refused when the stand-in is not this agent's, or the source is not one of the
+   * kind in its workspace's Model center.
    */
-  modelProxyTarget(agentId: string, kind: string, presented: string | undefined): { upstream: string; auth: ModelProxyWay["auth"]; key: string } {
+  modelProxyTarget(
+    agentId: string,
+    kind: string,
+    sourceId: string,
+    presented: string | undefined,
+  ): { upstream: string; auth: ModelProxyWay["auth"]; key: string } {
     const record = this.store.getAgent(agentId);
     const adapter = record ? getAdapter(record.spec.harness.id) : undefined;
     const way = adapter?.modelKinds?.[kind as ModelSourceKind];
@@ -2117,9 +2114,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const mark = `${proxy.keyStart}${MODEL_STAND_IN_MARK}`;
     const secret = presented?.startsWith(mark) ? presented.slice(mark.length) : undefined;
     this.checkAgentSecret(agentId, secret);
-    const sourceId = this.modelProxySources.get(agentId)?.get(kind as ModelSourceKind);
-    const key = sourceId && record.spec.group ? this.vault.get(modelSecretKey(record.spec.group.groupId, sourceId)) : undefined;
-    if (key === undefined) throw new CatervasError(409, "The key this agent started with is no longer in the workspace's Model center. Restart the agent.");
+    const groupId = record.spec.group?.groupId;
+    const source = groupId ? this.modelCenter.read(groupId).sources.find((each) => each.id === sourceId) : undefined;
+    const key = source?.kind === kind && groupId ? this.vault.get(modelSecretKey(groupId, sourceId)) : undefined;
+    if (key === undefined) throw new CatervasError(409, "That key is no longer in the workspace's Model center. Restart the agent.");
     return { upstream: proxy.upstream, auth: proxy.auth, key };
   }
 
@@ -2325,9 +2323,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (signIn?.via !== "harness") continue;
       const file = this.signedInFile(spec.id, signIn);
       if (fs.existsSync(file)) continue;
+      // A plan that is not in use is needed only to pick up a conversation that began on it, which reads the file
+      // and calls nothing. So the agent gets a file with a made-up pass, never the plan's real one.
       const tokens = source.kind === "chatgpt" ? parseChatGptTokens(secret) : null;
+      if (!tokens) continue;
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, tokens ? agentChatGptFile(tokens) : secret, { mode: 0o600 });
+      fs.writeFileSync(file, agentChatGptFile(tokens, `catervas-standin-${randomBytes(12).toString("hex")}`), { mode: 0o600 });
       fs.writeFileSync(`${file}.catervas-model-center`, source.id, { mode: 0o600 });
     }
   }
