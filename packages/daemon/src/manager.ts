@@ -5,7 +5,7 @@ import { WorkspaceMail } from "./email-sources.js";
 import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
-import { isLimitRefusal, MODEL_SOURCE_INFO, type ModelCenterView, type ModelSourceKind } from "@catervas/core";
+import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { VISIBILITY_SIGN_IN, type Visibility } from "./visibility.js";
 import type { DesignSystem } from "./design-system.js";
@@ -485,7 +485,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The Model center source each running agent was started with, by agent. */
   /** The look every few minutes at the shared ChatGPT plans in use. */
   private readonly planRenewal: ReturnType<typeof setInterval>;
-  private readonly modelInUse = new Map<string, { groupId: string; sourceId: string; kind: ModelSourceKind; label: string }>();
+  private readonly modelInUse = new Map<
+    string,
+    { groupId: string; sourceId: string; kind: ModelSourceKind; label: string; model?: string; reopen?: Record<string, string> }
+  >();
   /** Agents that are being moved to the next source, so that one refusal moves them once. */
   private readonly modelMoving = new Set<string>();
   /** The last message a person sent in each conversation, by "agent conversation", to send again after a move. */
@@ -553,12 +556,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         jobQuestions: (agentId) => this.jobQuestions(agentId),
         chatQuestions: (agentId) => this.chatQuestions(agentId),
         ownSignIns: (spec) => this.ownSignIns(spec),
+        modelPicks: (spec) => this.modelPicks(spec),
         get workspaces() {
           return workspaces();
         },
       },
     });
     const workspaces = (): WorkspaceManager => this.workspaces;
+    // The chat's model list comes from the Model center, so every agent of the workspace is shown again when it changes.
+    this.on("model-center", (groupId: string) => {
+      for (const record of this.store.listAgents()) if (record.spec.group?.groupId === groupId) this.changed(record.spec.id);
+    });
     this.workspaces = new WorkspaceManager({
       store: this.store,
       catervasHome: this.catervasHome,
@@ -1918,7 +1926,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The sign-in this agent's harness keeps itself, found by its file. A key, when given, is used before it. */
   private harnessSignedIn(agentId: string, adapter: HarnessAdapter): Extract<HarnessSignIn, { via: "harness" }> | null {
     for (const signIn of adapter.signIns ?? []) {
-      if (signIn.via === "harness" && fs.existsSync(this.signedInFile(agentId, signIn))) return signIn;
+      if (signIn.via !== "harness") continue;
+      const file = this.signedInFile(agentId, signIn);
+      // A file the Model center wrote in for this run is the workspace's, not a sign-in of the agent's own.
+      if (fs.existsSync(file) && !fs.existsSync(`${file}.catervas-model-center`)) return signIn;
     }
     return null;
   }
@@ -2072,7 +2083,80 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // Goose's ChatGPT sign-in file is read inside the agent's own folder, which only an agent on this computer has
     // as a plain folder.
     if (spec.runtime.type !== "local") kinds.delete("chatgpt");
-    return this.modelCenter.pick(spec.group.groupId, kinds);
+    const chosen = readModelPick(spec.settings[MODEL_PICK_SETTING]);
+    return this.modelCenter.pick(spec.group.groupId, kinds, undefined, chosen?.sourceId);
+  }
+
+  /** Whether an agent thinks with its workspace's Model center: its harness takes some kind, and it has no key or sign-in of its own. */
+  private usesModelCenter(spec: AgentSpec, adapter: HarnessAdapter | undefined): adapter is HarnessAdapter {
+    if (!spec.group || !adapter?.modelKinds || !adapter.modelEnv) return false;
+    return this.harnessKey(spec) === undefined && this.harnessSignedIn(spec.id, adapter) === null;
+  }
+
+  /**
+   * The chat's model list for an agent on the Model center: each model of each source its harness can use, in the
+   * Model center's order, named with the source. Undefined for an agent that does not use the Model center or has no
+   * source it can use.
+   */
+  modelPicks(spec: AgentSpec): ModelPicks | undefined {
+    const adapter = getAdapter(spec.harness.id);
+    if (!this.usesModelCenter(spec, adapter) || !spec.group) return undefined;
+    const kinds = this.modelKindsOf(adapter);
+    if (spec.runtime.type !== "local") kinds.delete("chatgpt");
+    const saved = this.modelCenter.read(spec.group.groupId);
+    const now = Date.now();
+    const choices: ModelPicks["choices"] = [];
+    for (const id of saved.order) {
+      const source = saved.sources.find((each) => each.id === id);
+      if (!source || !kinds.has(source.kind)) continue;
+      const resting = source.limitedUntil !== null && source.limitedUntil > now;
+      for (const model of adapter.modelKinds?.[source.kind]?.models ?? []) {
+        choices.push({
+          value: modelPickValue(source.id, model.value),
+          name: model.name,
+          description: resting ? `${source.label}, at its limit for now` : source.label,
+        });
+      }
+    }
+    if (choices.length === 0) return undefined;
+    const inUse = this.modelInUse.get(spec.id);
+    const running = this.store.getAgent(spec.id)?.state === "running";
+    const chosen = readModelPick(spec.settings[MODEL_PICK_SETTING]);
+    let value = "";
+    if (running && inUse?.model !== undefined) value = modelPickValue(inUse.sourceId, inUse.model);
+    else if (chosen) value = modelPickValue(chosen.sourceId, chosen.model);
+    if (!choices.some((each) => each.value === value)) {
+      // Not running, or on a source with no list: the entry it starts on next.
+      const next = this.modelCenterSource(spec, adapter);
+      const first = next ? adapter.modelKinds?.[next.source.kind]?.models?.[0] : undefined;
+      value = next && first ? modelPickValue(next.source.id, first.value) : "";
+    }
+    return { value, choices };
+  }
+
+  /**
+   * A person chose a model from the chat's model list. The choice is saved for the agent. A running agent starts
+   * again on the chosen source and model, and its open conversations go on after the restart; one whose reply is
+   * still being written is refused, so that the reply is not cut.
+   */
+  async pickModel(id: string, value: string): Promise<AgentView> {
+    const record = this.record(id);
+    const picks = this.modelPicks(record.spec);
+    const chosen = readModelPick(value);
+    if (!picks || !chosen || !picks.choices.some((each) => each.value === value)) {
+      throw new CatervasError(400, "That model is not one of this workspace's Model center.");
+    }
+    if (picks.value === value && record.state === "running") return this.get(id);
+    const settings: Record<string, unknown> = { ...record.spec.settings, [MODEL_PICK_SETTING]: value };
+    // The harness's own model choice belongs to the access it ran on, and would not fit another.
+    delete settings.model;
+    const running = record.state === "running";
+    if (running && (this.live.get(id)?.busy.size ?? 0) > 0) {
+      throw new CatervasError(409, `${record.spec.name} is still writing a reply. Choose the model again when it has finished.`);
+    }
+    this.store.updateSpec({ ...record.spec, settings: settings as AgentSpec["settings"] });
+    if (running) return this.restart(id);
+    return this.changed(id);
   }
 
   /** Put a Model center source into the harness's start, as its harness says that kind goes in. */
@@ -2108,7 +2192,90 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         launch.mounts = [...new Set([...(launch.mounts ?? []), path.join(this.catervasHome, "bridges")])];
       }
     }
-    this.modelInUse.set(spec.id, { groupId: spec.group.groupId, sourceId: chosen.source.id, kind: chosen.source.kind, label: chosen.source.label });
+    // The model a person chose in the chat, when it belongs to this source. Another source starts on its first model.
+    const picked = readModelPick(spec.settings[MODEL_PICK_SETTING]);
+    const models = way.models ?? [];
+    const model = picked?.sourceId === chosen.source.id && models.some((each) => each.value === picked.model) ? picked.model : models[0]?.value;
+    if (adapter.modelEnv && model !== undefined) launch.env[adapter.modelEnv] = model;
+    await this.giveOtherModelKeys(spec, adapter, launch, chosen.source.id, view);
+    // With a next key to move to, the harness reports a limit at once instead of waiting it out.
+    if (adapter.fallbackEnv && this.modelCenter.read(spec.group.groupId).atLimit === "fallback") {
+      const kinds = this.modelKindsOf(adapter);
+      if (spec.runtime.type !== "local") kinds.delete("chatgpt");
+      const others = this.modelCenter.read(spec.group.groupId);
+      const next = pickModelSource(others, kinds, Date.now(), { skip: new Set([chosen.source.id]) });
+      if (next) Object.assign(launch.env, adapter.fallbackEnv);
+    }
+    const reopen = adapter.reopenOptions
+      ? Object.fromEntries(
+          Object.entries(adapter.reopenOptions).flatMap(([option, variable]) => (launch.env[variable] !== undefined ? [[option, launch.env[variable]!]] : [])),
+        )
+      : undefined;
+    this.modelInUse.set(spec.id, {
+      groupId: spec.group.groupId,
+      sourceId: chosen.source.id,
+      kind: chosen.source.kind,
+      label: chosen.source.label,
+      ...(model !== undefined && { model }),
+      ...(reopen && Object.keys(reopen).length > 0 && { reopen }),
+    });
+  }
+
+  /**
+   * The keys of the workspace's other kinds of model access, one of each kind, in their own variables but without
+   * the variables that choose the service. A harness that keeps the service in each conversation, as Goose does,
+   * needs that service's key to pick a conversation up again after a move to another key; it is then moved to the
+   * one in use (`reopenOptions`). A ChatGPT plan goes in as the agent's copy of its sign-in file.
+   */
+  private async giveOtherModelKeys(
+    spec: AgentSpec,
+    adapter: HarnessAdapter,
+    launch: Awaited<ReturnType<HarnessAdapter["materialize"]>>,
+    inUse: string,
+    view: { home: string; workspace: string },
+  ): Promise<void> {
+    if (!spec.group || !adapter.reopenOptions) return;
+    const groupId = spec.group.groupId;
+    const saved = this.modelCenter.read(groupId);
+    const inUseKind = saved.sources.find((each) => each.id === inUse)?.kind;
+    const chosenWay = inUseKind ? adapter.modelKinds?.[inUseKind] : undefined;
+    const done = new Set<ModelSourceKind>([saved.sources.find((each) => each.id === inUse)?.kind].filter((kind): kind is ModelSourceKind => kind !== undefined));
+    for (const id of saved.order) {
+      const source = saved.sources.find((each) => each.id === id);
+      const way = source ? adapter.modelKinds?.[source.kind] : undefined;
+      if (!source || !way || done.has(source.kind)) continue;
+      const secret = this.vault.get(modelSecretKey(groupId, source.id));
+      if (secret === undefined) continue;
+      done.add(source.kind);
+      if ("env" in way) {
+        // A key that the program in use would read in place of its own is left out: Claude Code takes
+        // ANTHROPIC_API_KEY before a Claude subscription token, so it would bill the key for the subscription.
+        if (chosenWay?.notWith?.includes(source.kind)) continue;
+        launch.env[way.env] ??= secret;
+        // The rest of the kind's start, such as Claude Code's folder and helper programs, but not the variables that
+        // choose the service, which stay those of the key in use.
+        const choosing = new Set(Object.values(adapter.reopenOptions));
+        for (const [name, value] of Object.entries(way.extraEnv ?? {})) {
+          if (!choosing.has(name)) launch.env[name] ??= value.replaceAll("{{profile}}", view.home).replaceAll("{{workspace}}", view.workspace);
+        }
+        for (const helper of way.helpers ?? []) {
+          const program = await this.ensureHelper(this.catervasHome, helper);
+          launch.pathFirst = [...(launch.pathFirst ?? []), path.join(bridgeDir(this.catervasHome, helper), "node_modules", ".bin")];
+          if (helper.env) launch.env[helper.env] ??= program;
+          launch.mounts = [...new Set([...(launch.mounts ?? []), path.join(this.catervasHome, "bridges")])];
+        }
+        continue;
+      }
+      if (spec.runtime.type !== "local") continue;
+      const signIn = adapter.signIns?.find((each) => each.id === way.signIn);
+      if (signIn?.via !== "harness") continue;
+      const file = this.signedInFile(spec.id, signIn);
+      if (fs.existsSync(file)) continue;
+      const tokens = source.kind === "chatgpt" ? parseChatGptTokens(secret) : null;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, tokens ? agentChatGptFile(tokens) : secret, { mode: 0o600 });
+      fs.writeFileSync(`${file}.catervas-model-center`, source.id, { mode: 0o600 });
+    }
   }
 
   /**
@@ -2257,7 +2424,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         else if (running && inUse) {
           sourceId = inUse.sourceId;
           const first = this.modelCenterSource(record.spec, adapter);
-          if (first && first.source.id !== inUse.sourceId) why = "Started on this key. A restart moves it to the first ready key in the order.";
+          if (first && first.source.id !== inUse.sourceId) why = "Started on this key. A restart moves it to the key chosen in its chat, or else the first ready key in the order.";
         }
         else if (running) why = "Started without a key from here. Restart it to use one.";
         else {
@@ -2303,6 +2470,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const last = sessionId !== null ? this.lastPrompts.get(`${agentId} ${sessionId}`) : undefined;
       const lastText = last?.text.trim() ? last.text : null;
       say(`\n\n${inUse.label} reached its limit. ${record.spec.name} moves to ${next.source.label}${lastText ? " and sends your message again" : ""}.`);
+      // The refused reply has ended. Left marked as being written, the restart would note it as cut short and send
+      // the general note that the agent was restarted in place of the person's own message, which goes next.
+      if (sessionId !== null && lastText) this.liveState(agentId).busy.delete(sessionId);
       await this.restart(agentId);
       if (sessionId !== null && last && lastText) await this.prompt(agentId, sessionId, last.text, last.author);
     } catch (error) {
@@ -4374,6 +4544,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const effort = ofRun.effort === undefined ? JOB_RUN_EFFORT : ofRun.effort;
       if (effort !== null) this.withEffort(record, settings, effort);
     }
+    // A conversation picked up again on the Model center moves to the key and model the agent runs on now, which may
+    // not be those it started on (a fallback at a limit, or a model chosen in the chat).
+    const reopen = session ? this.modelInUse.get(record.spec.id)?.reopen : undefined;
+    if (reopen) Object.assign(settings, reopen);
     return settings;
   }
 
@@ -4543,6 +4717,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           {
             sessionId: session.harnessSessionId,
             settings: this.sessionSettings(record, session),
+            // The key and model in use now are given even where the harness does not list them.
+            ...(this.modelInUse.get(agentId)?.reopen && { force: Object.keys(this.modelInUse.get(agentId)!.reopen!) }),
             conversation: session.id,
             ...(this.runConnectors(agentId, session.id) && { extraServers: this.jobServers(record.spec, this.runConnectors(agentId, session.id)!) }),
           },

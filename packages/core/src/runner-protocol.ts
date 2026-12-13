@@ -73,7 +73,7 @@ export type RunnerRequest =
        * Pick up a conversation the harness holds from before it was restarted. `extraServers`, here and when a
        * conversation opens, are connectors this conversation alone is given, on top of the agent's: a job's own.
        */
-      params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; extraServers?: McpServerSpec[] };
+      params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; extraServers?: McpServerSpec[]; /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */ force?: string[] };
     }
   | { method: "session.prompt"; params: { sessionId: string; text: string } }
   /**

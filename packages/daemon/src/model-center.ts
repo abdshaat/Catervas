@@ -174,14 +174,15 @@ export class ModelCenter {
 
   /**
    * The source an agent uses: the first in the order that its harness can take and that is not resting at its limit,
-   * after the one given in `after` when there is one. Null when there is none.
+   * after the one given in `after` when there is one. The one given in `prefer`, which a person chose in the chat,
+   * comes first while it is ready. Null when there is none.
    */
-  pick(groupId: string, kinds: ReadonlySet<ModelSourceKind>, after?: string): { source: ModelSource; secret: string } | null {
+  pick(groupId: string, kinds: ReadonlySet<ModelSourceKind>, after?: string, prefer?: string): { source: ModelSource; secret: string } | null {
     const saved = this.read(groupId);
     const now = this.now();
     const skip = new Set<string>();
     for (;;) {
-      const source = pickModelSource(saved, kinds, now, { ...(after !== undefined && { after }), skip });
+      const source = pickModelSource(saved, kinds, now, { ...(after !== undefined && { after }), ...(prefer !== undefined && { prefer }), skip });
       if (!source) return null;
       const secret = this.vault.get(modelSecretKey(groupId, source.id));
       if (secret !== undefined) return { source, secret };

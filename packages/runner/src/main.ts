@@ -280,6 +280,9 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         frame.params.settings ?? {},
         frame.params.conversation,
         frame.params.extraServers ?? [],
+        false,
+        undefined,
+        Array.isArray(frame.params.force) ? frame.params.force : [],
       );
     }
     case "session.prompt": {

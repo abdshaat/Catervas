@@ -1510,6 +1510,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return options.slack.disconnect(request.params.id);
   });
 
+  // The chat's model list from the workspace's Model center: a key or subscription and one of its models.
+  routes.put<{ Params: Params }>("/api/agents/:id/model-pick", async (request) => {
+    const { value } = OptionBody.parse(request.body);
+    return manager.pickModel(request.params.id, value);
+  });
+
   routes.put<{ Params: Params & { option: string } }>("/api/agents/:id/options/:option", async (request) => {
     const { value } = OptionBody.parse(request.body);
     return manager.setOption(request.params.id, request.params.option, value);
