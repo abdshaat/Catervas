@@ -1,4 +1,4 @@
-import type { ChatQuestion, FirstReader, WorkspaceColour } from "@catervas/core";
+import type { ChatQuestion, FirstReader, ModelPicks, WorkspaceColour } from "@catervas/core";
 import type { WaitingItem, AgentSpec, BoardDoc, BoardScope, ConnectorConfig, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption, McpServerSpec } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
@@ -176,6 +176,12 @@ export interface AgentView {
   prTemplate: string | null;
   /** The harness's own options and their choices, known once a conversation has been opened. */
   options: HarnessOption[];
+  /**
+   * For an agent that thinks with its workspace's Model center: every model of every key and subscription there that
+   * its harness can use, chosen under the chat's message box in place of the harness's own model choice. Missing for
+   * any other agent, and in the cloud.
+   */
+  modelPicks?: ModelPicks;
   /**
    * The commands the harness understands when typed at the start of a message,
    * as it last listed them. Empty while the agent is stopped.

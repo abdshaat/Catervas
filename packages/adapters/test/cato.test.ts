@@ -53,7 +53,13 @@ describe("Cato, the built-in program goose", () => {
     expect(kinds.xai).toMatchObject({ env: "XAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "xai" } });
     expect(kinds.anthropic).toMatchObject({ env: "ANTHROPIC_API_KEY", extraEnv: { GOOSE_PROVIDER: "anthropic" } });
     expect(kinds.claude).toMatchObject({ env: "CLAUDE_CODE_OAUTH_TOKEN", extraEnv: { GOOSE_PROVIDER: "claude-acp" } });
-    expect(kinds.chatgpt).toEqual({ signIn: "chatgpt" });
+    expect(kinds.chatgpt).toMatchObject({ signIn: "chatgpt" });
+    // Each kind lists the models the chat offers, the first being the one Goose starts on.
+    expect(kinds.chatgpt?.models?.[0]?.value).toBe("gpt-6.2-sol");
+    expect(kinds.anthropic?.models?.[0]?.value).toBe("claude-sonnet-5-5");
+    expect(kinds.google?.models?.map((each) => each.value)).toContain("gemini-2.5-pro");
+    // On a Claude subscription, Claude Code would read an Anthropic key first, so none is at hand.
+    expect(kinds.claude?.notWith).toEqual(["anthropic"]);
     // Claude Code takes only Anthropic's two kinds.
     expect(Object.keys(getAdapter("claude-code")!.modelKinds!).sort()).toEqual(["anthropic", "claude"]);
   });

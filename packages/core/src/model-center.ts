@@ -115,8 +115,13 @@ export function pickModelSource(
   center: ModelCenterOrder,
   kinds: ReadonlySet<ModelSourceKind>,
   now: number,
-  options: { after?: string; skip?: ReadonlySet<string> } = {},
+  options: { after?: string; skip?: ReadonlySet<string>; prefer?: string } = {},
 ): ModelSource | null {
+  // The source the agent's person chose in the chat comes first while it is ready. At its limit the order decides.
+  if (options.prefer !== undefined && options.after === undefined && !options.skip?.has(options.prefer) && center.order.includes(options.prefer)) {
+    const chosen = center.sources.find((each) => each.id === options.prefer);
+    if (chosen && kinds.has(chosen.kind) && (chosen.limitedUntil === null || chosen.limitedUntil <= now)) return chosen;
+  }
   let order = center.order;
   if (options.after !== undefined) {
     const at = order.indexOf(options.after);
@@ -130,6 +135,32 @@ export function pickModelSource(
     return source;
   }
   return null;
+}
+
+/**
+ * The agent setting that keeps the model a person chose in the chat's model list: a Model center source and one of
+ * its models (owner, 12 December 2026: one Cato runs every model of the Model center).
+ */
+export const MODEL_PICK_SETTING = "catervas.model";
+
+/** The value of one entry of the chat's model list: a source and a model, which has no space in its name. */
+export function modelPickValue(sourceId: string, model: string): string {
+  return `${sourceId} ${model}`;
+}
+
+/** The source and the model of a value of the chat's model list, or null when it is not one. */
+export function readModelPick(value: unknown): { sourceId: string; model: string } | null {
+  if (typeof value !== "string") return null;
+  const at = value.indexOf(" ");
+  if (at <= 0 || at === value.length - 1) return null;
+  return { sourceId: value.slice(0, at), model: value.slice(at + 1) };
+}
+
+/** The chat's model list for an agent that thinks with the Model center: every model of every source it can use. */
+export interface ModelPicks {
+  /** The entry in use now, or chosen for the next start. Empty when there is none. */
+  value: string;
+  choices: { value: string; name: string; description: string | null }[];
 }
 
 /** The order of use as a person set it, checked: every id a saved source, each at most once. The problem, or null. */

@@ -372,6 +372,8 @@ While the agent sleeps, you see the file as it was when the agent went to sleep.
 
 Each agent program has its own options, such as which model to use and which mode to work in. They show in the agent's Settings under **Agent program** after the agent opens its first conversation. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
 
+A Cato agent on the workspace's Model center lists, at **Model**, every model of every key and subscription there, such as Claude, GPT and Gemini models. [Choose a model in the chat](./signing-in#choose-a-model-in-the-chat) explains it.
+
 The list shows Claude Code's recommended model one time, under its own name, and not also as "Default (recommended)". A choice belongs to one agent, so two agents on the same program can use two different models.
 
 ### For an agent in the cloud
