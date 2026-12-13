@@ -66,9 +66,9 @@ export class CardMoves {
   ) {}
 
   /**
-   * Pack cards of a workspace: the cards named and every sub-card of theirs, or the whole board. A card with a
-   * change to an outside calendar or an email waiting for the person's yes is not moved: that change belongs to
-   * the agent that asked for it, in this workspace.
+   * Pack cards of a workspace: the cards named and every sub-card of theirs, or the whole board. A card with an
+   * email waiting for the person's yes is not moved: that email belongs to the agent that asked for it, in this
+   * workspace.
    */
   pack(groupId: string, fromName: string, cardIds: string[], wholeBoard = false, forExport = false): CardPack {
     const all = this.store.kanbanCardIds(groupId);
@@ -94,7 +94,7 @@ export class CardMoves {
       const titles = waiting.map((id) => `"${this.store.getKanbanCard(id)?.title ?? id}"`).join(", ");
       throw new CatervasError(
         409,
-        `${titles} ${waiting.length === 1 ? "has" : "have"} a change to a calendar or an email waiting for your yes, which belongs to the agent of this workspace. Answer it first, then move the card.`,
+        `${titles} ${waiting.length === 1 ? "has" : "have"} an email waiting for your yes, which belongs to the agent of this workspace. Answer it first, then move the card.`,
       );
     }
     const columns = this.store.listKanbanColumns(groupId);

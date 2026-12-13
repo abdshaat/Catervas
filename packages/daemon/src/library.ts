@@ -110,7 +110,7 @@ export class Library {
     if (config.name === WORKSPACE_CONNECTOR) {
       throw new CatervasError(
         409,
-        `The name "${WORKSPACE_CONNECTOR}" is kept for the connector that reaches a workspace's pages, spreadsheets and designs. Choose another name.`,
+        `The name "${WORKSPACE_CONNECTOR}" is kept for the connector that reaches a workspace's pages, spreadsheets, board and jobs. Choose another name.`,
       );
     }
     if (config.name === JOBS_CONNECTOR) {

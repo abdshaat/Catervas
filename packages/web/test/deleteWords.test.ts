@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { asksForName, workspaceLoss } from "../src/deleteWords.js";
 
 const empty = { items: [], boards: [], folders: [], connectors: [], skills: [], github: null };
-const item = (kind: string, madeAs?: string) => ({ id: kind, kind, name: kind, folderId: null, createdAt: 0, updatedAt: 0, updatedBy: null, ...(madeAs && { madeAs }) });
+const item = (kind: string) => ({ id: kind, kind, name: kind, folderId: null, createdAt: 0, updatedAt: 0, updatedBy: null });
 
 describe("what deleting a workspace removes", () => {
-  it("names its pages, spreadsheets, designs and whiteboards, not only its connectors", () => {
+  it("names its pages, spreadsheets and whiteboards, not only its connectors", () => {
     const group = {
       ...empty,
-      items: [item("page"), item("page"), item("spreadsheet"), item("design", "slides"), item("design", "creative")],
+      items: [item("page"), item("page"), item("spreadsheet")],
       boards: [{ id: "b", name: "Plans", workflows: 0 }],
       folders: [{ id: "f", name: "Notes", parentId: null, path: "Notes" }],
       connectors: [{ name: "notion" }],
@@ -16,7 +16,7 @@ describe("what deleting a workspace removes", () => {
       github: { id: "g", login: "acme-bot", name: "", email: "" },
     } as never;
     expect(workspaceLoss(group)).toBe(
-      "This deletes for good 2 pages, 1 spreadsheet, 1 set of slides, 1 creative, 1 whiteboard, 1 folder, 1 connector with its keys and sign-ins, 2 skills and its link to the GitHub account acme-bot.",
+      "This deletes for good 2 pages, 1 spreadsheet, 1 whiteboard, 1 folder, 1 connector with its keys and sign-ins, 2 skills and its link to the GitHub account acme-bot.",
     );
     expect(asksForName(group)).toBe(true);
   });

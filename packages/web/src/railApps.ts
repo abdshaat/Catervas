@@ -5,15 +5,17 @@ import { useEffect, useState } from "react";
  * Home and Waiting on you always stay at the top of the rail, and Voice and Settings at its foot, so only these move.
  * The owner's wish of 2026-11-27: a short rail, with the Board, Email and Schedule behind Apps, that the person can
  * rearrange by dragging. The Calendar was among them until 29 November 2026, when it left for the launch; a saved
- * layout that still names it is read without it. Email came back on 5 December 2026.
+ * layout that still names it is read without it. Email came back on 5 December 2026. Visibility left Catervas on
+ * 13 December 2026, and a saved layout that still names it is read without it too. Email left again on the same
+ * day, when its setup moved to the workspace's Settings; a saved layout that names it is read without it as well.
  */
-export type RailApp = "pages" | "files" | "board" | "email" | "jobs" | "whiteboards" | "visibility" | "design-system" | "library";
+export type RailApp = "pages" | "files" | "board" | "jobs" | "whiteboards" | "design-system" | "library";
 
 /** Every place that can move, in the order a new browser shows them. */
-export const RAIL_APPS: RailApp[] = ["pages", "files", "board", "email", "jobs", "whiteboards", "visibility", "design-system", "library"];
+export const RAIL_APPS: RailApp[] = ["pages", "files", "board", "jobs", "whiteboards", "design-system", "library"];
 
 /** What a new browser keeps behind Apps. */
-export const IN_APPS_AT_FIRST: RailApp[] = ["board", "email", "jobs", "whiteboards", "visibility", "design-system"];
+export const IN_APPS_AT_FIRST: RailApp[] = ["board", "jobs", "whiteboards", "design-system"];
 
 export interface RailLayout {
   /** The places on the rail, from top to bottom. */
@@ -73,8 +75,8 @@ export function movePlace(layout: RailLayout, place: RailApp, to: keyof RailLayo
   return { rail, apps };
 }
 
-/** Places that came to Catervas lately, which show a "New" tag in the Apps menu for two weeks (slide 4 of Visibility's design). */
-export const NEW_PLACES: RailApp[] = ["visibility", "design-system"];
+/** Places that came to Catervas lately, which show a "New" tag in the Apps menu for two weeks. */
+export const NEW_PLACES: RailApp[] = ["design-system"];
 export const NEW_FOR_MS = 14 * 24 * 60 * 60_000;
 export const NEW_SEEN_KEY = "catervas.rail.new";
 

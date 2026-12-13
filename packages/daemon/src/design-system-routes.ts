@@ -2,8 +2,8 @@ import { FRAME_POLICY, type DesignAuthor, type DesignSystem } from "./design-sys
 import type { RouteRequest, RouteTable } from "./routes.js";
 
 /*
- * The Design System's routes, under each workspace (design-system.ts). They are kept apart from api.ts, as
- * Visibility's are, so that the cloud can serve the same ones later (card kcard_aa0d84a057). The rights each one
+ * The Design System's routes, under each workspace (design-system.ts). They are kept apart from api.ts, so that
+ * the cloud can serve the same ones (card kcard_aa0d84a057). The rights each one
  * needs are in ROUTE_ACCESS (access.ts), checked before a route is reached.
  *
  * A workspace holds a library of design systems (card kcard_9687894a43): `/design-systems` lists and makes them, and

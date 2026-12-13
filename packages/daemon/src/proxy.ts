@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { CatervasError } from "./errors.js";
 import { CALENDAR_INSTRUCTIONS, CALENDAR_TOOLS, callCalendarTool, type CalendarRequest } from "./google-calendar.js";
 import { OUTLOOK_INSTRUCTIONS, OUTLOOK_TOOLS, callOutlookTool } from "./outlook-calendar.js";
+import { SEARCH_CONSOLE_INSTRUCTIONS, SEARCH_CONSOLE_TOOLS, callSearchConsoleTool, searchConsoleRequest } from "./search-console.js";
 import { SLACK_INSTRUCTIONS, SLACK_TOOLS, callSlackTool, type SlackRequest } from "./slack-messages.js";
 import type { AgentManager } from "./manager.js";
 import { signedInRequest } from "./signed-in-request.js";
@@ -59,7 +60,7 @@ export async function registerConnectorProxy(
           } catch {
             message = undefined;
           }
-          const served = ownService(own.provider, manager, agentId, connector, secret);
+          const served = ownService(own, manager, agentId, connector, secret);
           const signal = givenUp(reply);
           const { status, answer } = await respond(
             {
@@ -170,14 +171,21 @@ export async function registerConnectorProxy(
 
 /** The tools Catervas answers itself for one service, with the agent's own sign-in there. */
 function ownService(
-  provider: "google" | "microsoft" | "slack",
+  own: NonNullable<ReturnType<AgentManager["ownServiceOf"]>>,
   manager: AgentManager,
   agentId: string,
   connector: string,
   secret: string | undefined,
 ): { title: string; instructions: string; tools: readonly McpTool[]; call: (name: string, args: Record<string, unknown>) => Promise<unknown> } {
-  switch (provider) {
+  switch (own.provider) {
     case "google": {
+      if (own.service === "search-console") {
+        const request = searchConsoleRequest({
+          target: (forceRenew) => manager.upstream(agentId, connector, secret, forceRenew),
+          signedOut: `Google no longer accepts the sign-in to ${connector}. Press Connect for it in the dashboard.`,
+        });
+        return { title: "Google Search Console", instructions: SEARCH_CONSOLE_INSTRUCTIONS, tools: SEARCH_CONSOLE_TOOLS, call: (name, args) => callSearchConsoleTool(request, name, args) };
+      }
       const service = serviceRequest(manager, agentId, connector, secret, "Google");
       return { title: "Google Calendar", instructions: CALENDAR_INSTRUCTIONS, tools: CALENDAR_TOOLS, call: (name, args) => callCalendarTool(service, name, args) };
     }

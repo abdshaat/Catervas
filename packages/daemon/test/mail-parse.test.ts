@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addresses, decodeWords, parseMail } from "../src/mail-parse.js";
 
-/* Reading raw emails of a workspace's own domains into what the Email place and the agents show. */
+/* Reading raw emails of a workspace's own domains into what the agents read. */
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 

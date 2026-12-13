@@ -197,18 +197,6 @@ describe("give_file", () => {
     expect(given(await client.events(agent.id), session.id)).toHaveLength(0);
     expect(await client.call<unknown[]>("GET", `/api/groups/${launch.id}/files`)).toHaveLength(before);
   });
-
-  it("gives a file that a design cannot show as a picture", async () => {
-    const session = await client.newSession(agent.id);
-    const server = await serverOf(session.id);
-    fs.writeFileSync(path.join(folder, "plan.pdf"), samples.pdf());
-    await call(server, "give_file", { path: "plan.pdf" });
-    const card = given(await client.events(agent.id), session.id)[0]!;
-    const design = await call(server, "create_design", { name: "Poster", as: "creative", size: "square" });
-    expect(design.error).toBeUndefined();
-    const placed = await call(server, "add_pieces", { design: "Poster", slide: "1", pieces: [{ kind: "picture", x: 0, y: 0, w: 9, h: 9, file: card.fileId }] });
-    expect(placed.error).toMatch(/keeps no picture/);
-  });
 });
 
 describe("the note under a message that carried files", () => {

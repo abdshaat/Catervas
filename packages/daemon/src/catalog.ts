@@ -1,3 +1,4 @@
+import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL } from "./search-console.js";
 import { SLACK_READ_SCOPES, SLACK_SERVICE_URL } from "./slack-messages.js";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -56,7 +57,8 @@ import type { ConnectorConfig } from "@catervas/core";
 /**
  * The library as this copy of Catervas offers it. Google's, Microsoft's and Slack's connectors are each left out
  * until Catervas's own app there is registered, because until then their Connect button could only refuse. Only
- * Slack's is in the library now; Google's and Microsoft's calendars are connected on a workspace's Calendar.
+ * Slack's and Google Search Console are in the library now. Google's and Microsoft's calendars are not offered; an
+ * agent that has one from before keeps it.
  */
 export function catalogOffered(googleReady: boolean, microsoftReady = false, slackReady = false): CatalogEntry[] {
   return CATALOG.filter((entry) => {
@@ -246,9 +248,9 @@ export const CATALOG: CatalogEntry[] = [
   entry("Meetings and calendar", "fireflies", "Fireflies", "https://api.fireflies.ai/mcp", "Meeting transcripts and summaries."),
   entry("Meetings and calendar", "otter", "Otter", "https://mcp.otter.ai/mcp", "Meeting transcripts and summaries."),
   entry("Meetings and calendar", "calendly", "Calendly", "https://mcp.calendly.com", "Event types and booked meetings."),
-  // Google Calendar and Outlook Calendar were offered here to agents from 2026-11-25 to 2026-11-26. Since then they are
-  // connected once for a whole workspace, on its Calendar (calendar-sources.ts), and every agent of the workspace reads
-  // them there. An agent that has one from before keeps it: its connector is on the shelf and still answered.
+  // Google Calendar and Outlook Calendar were offered here to agents from 2026-11-25 to 2026-11-26. The workspace's
+  // Calendar place that took them over left Catervas on 13 December 2026. An agent that has one from before keeps it:
+  // its connector is on the shelf and still answered, and it only reads.
   entry("Meetings and calendar", "cal", "Cal.com", "https://mcp.cal.com/mcp?toolsets=bookings,availability,event-types", "Find free times, and book, move and cancel meetings."),
 
   entry("Hosting and websites", "vercel", "Vercel", "https://mcp.vercel.com/", "Projects, deployments and their logs."),
@@ -311,6 +313,20 @@ export const CATALOG: CatalogEntry[] = [
   entry("Payments", "paddle", "Paddle", "https://mcp.paddle.com/mcp", "Products, prices, subscriptions and revenue reports."),
   entry("Payments", "revenuecat", "RevenueCat", "https://mcp.revenuecat.ai/mcp", "In-app subscriptions, products and offerings."),
 
+  // Catervas's own connector for Google Search Console (card kcard_0366a13b5e), answered by Catervas itself
+  // (search-console.ts) because Google runs no connector of its own. Added to a workspace, every agent there uses
+  // the workspace's one sign-in; a workspace that was signed in for the Visibility app, which left on 13 December 2026,
+  // is given it with that sign-in at Catervas's start.
+  {
+    name: SEARCH_CONSOLE,
+    title: "Google Search Console",
+    url: SEARCH_CONSOLE_URL,
+    category: "Monitoring and analytics",
+    description: "Read how your sites show in Google Search: searches, pages, clicks, positions, sitemaps and page checks.",
+    connector: SEARCH_CONSOLE_CONNECTOR,
+    license: null,
+    note: "Reads only. Signs in with your Google account. Add it to the workspace so that every agent there shares one sign-in.",
+  },
   entry("Monitoring and analytics", "sentry", "Sentry", "https://mcp.sentry.dev/mcp", "Errors, issues and their traces."),
   entry("Monitoring and analytics", "posthog", "PostHog", "https://mcp.posthog.com/mcp", "Product analytics, feature flags and errors."),
   entry("Monitoring and analytics", "similarweb", "Similarweb", "https://mcp.similarweb.com/mcp", "Website traffic, audiences and competitors from Similarweb data."),

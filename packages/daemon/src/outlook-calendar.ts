@@ -1,5 +1,5 @@
 import { CatervasError } from "./errors.js";
-import type { CalendarRequest, OutsideEventFields } from "./google-calendar.js";
+import type { CalendarRequest } from "./google-calendar.js";
 import type { McpTool } from "./mcp-server.js";
 
 /**
@@ -278,107 +278,11 @@ export async function callOutlookTool(request: CalendarRequest, name: string, ar
   }
 }
 
-/** The permission to read the signed-in person's own name and address, which the workspace's Calendar shows. */
+/** The permission to read the signed-in person's own name and address, which the mailbox shows. */
 export const OUTLOOK_PROFILE_SCOPE = "https://graph.microsoft.com/User.Read";
-
-/** The most pages of one calendar's events read for one span. */
-const SPAN_PAGES = 5;
-
-/**
- * The events of one calendar that overlap a span, for the workspace's Calendar, shaped as list_events gives them
- * and with each one's link in Outlook on the web. Repeating events are given as each single occurrence.
- */
-export async function outlookSpanEvents(
-  request: CalendarRequest,
-  calendar: string,
-  from: string,
-  until: string,
-): Promise<Array<ReturnType<typeof shortEvent> & { link?: string }>> {
-  const found: any[] = [];
-  let skip: string | undefined;
-  for (let round = 0; round < SPAN_PAGES; round++) {
-    const answer = await request("GET", eventsPath(calendar), {
-      query: {
-        startDateTime: from,
-        endDateTime: until,
-        $orderby: "start/dateTime",
-        $top: "250",
-        $select: `${EVENT_FIELDS},webLink`,
-        ...(skip && { $skip: skip }),
-      },
-      headers: PREFER,
-    });
-    found.push(...(answer?.value ?? []));
-    skip = nextSkip(answer);
-    if (!skip) break;
-  }
-  return found.map((event) => ({ ...shortEvent(event), ...(typeof event.webLink === "string" && { link: event.webLink }) }));
-}
 
 /** The signed-in person's own name and address, from Microsoft Graph. */
 export async function outlookAccount(request: CalendarRequest): Promise<{ name: string | null; email: string | null }> {
   const me = await request("GET", "/me", { query: { $select: "displayName,mail,userPrincipalName" } });
   return { name: typeof me?.displayName === "string" ? me.displayName : null, email: me?.mail ?? me?.userPrincipalName ?? null };
-}
-
-/* ---------- Writing, for the workspace's Calendar ---------- */
-
-/**
- * The permission a workspace's Outlook sign-in asks for since 26 November 2026: reading, and making, changing and
- * deleting events in the calendars the account may edit. A sign-in made before then has only OUTLOOK_READ_SCOPE.
- */
-export const OUTLOOK_WRITE_SCOPE = "https://graph.microsoft.com/Calendars.ReadWrite";
-
-/**
- * Graph's start or end of an event. A time is given in UTC, beside the zone's name. An all-day event's start and
- * end must be midnight in one time zone: its first day, and the day after its last, at midnight UTC.
- */
-function graphWhen(allDay: boolean, value: string) {
-  return { dateTime: allDay ? `${value}T00:00:00` : new Date(value).toISOString().replace(/\.\d+Z$/, "").replace(/Z$/, ""), timeZone: "UTC" };
-}
-
-function graphBody(fields: OutsideEventFields) {
-  const allDay = fields.allDay === true;
-  return {
-    ...(fields.title !== undefined && { subject: fields.title }),
-    ...(fields.notes !== undefined && { body: { contentType: "text", content: fields.notes } }),
-    ...(fields.allDay !== undefined && { isAllDay: allDay }),
-    ...(fields.start !== undefined && { start: graphWhen(allDay, fields.start) }),
-    ...(fields.end !== undefined && { end: graphWhen(allDay, fields.end) }),
-    ...(fields.guests !== undefined && { attendees: fields.guests.map((address) => ({ emailAddress: { address }, type: "required" })) }),
-  };
-}
-
-type WrittenEvent = ReturnType<typeof shortEvent> & { link?: string; guests: number };
-
-function written(event: any): WrittenEvent {
-  return { ...shortEvent(event), ...(typeof event?.webLink === "string" && { link: event.webLink }), guests: Array.isArray(event?.attendees) ? event.attendees.length : 0 };
-}
-
-/** One event as it is now, or null when Outlook no longer has it, as when it was deleted there. */
-export async function outlookEvent(request: CalendarRequest, event: string): Promise<WrittenEvent | null> {
-  try {
-    return written(await request("GET", `/me/events/${encodeURIComponent(event)}`, { query: { $select: `${EVENT_FIELDS},webLink,attendees` }, headers: PREFER }));
-  } catch (error) {
-    if (error instanceof CatervasError && (error.status === 404 || error.status === 410)) return null;
-    throw error;
-  }
-}
-
-/** Make an event in one calendar. Outlook sends the guests its invitation. */
-export async function outlookCreateEvent(request: CalendarRequest, calendar: string, fields: OutsideEventFields): Promise<WrittenEvent> {
-  return written(await request("POST", `/me/calendars/${encodeURIComponent(calendar)}/events`, { body: graphBody(fields), headers: PREFER }));
-}
-
-/**
- * Change an event; the fields left out stay as they are. An id from a span names one occurrence of a repeating
- * event, so only that occurrence changes. Outlook sends the guests its update.
- */
-export async function outlookChangeEvent(request: CalendarRequest, event: string, fields: OutsideEventFields): Promise<WrittenEvent> {
-  return written(await request("PATCH", `/me/events/${encodeURIComponent(event)}`, { body: graphBody(fields), headers: PREFER }));
-}
-
-/** Delete an event, or one occurrence of a repeating one. */
-export async function outlookDeleteEvent(request: CalendarRequest, event: string): Promise<void> {
-  await request("DELETE", `/me/events/${encodeURIComponent(event)}`);
 }

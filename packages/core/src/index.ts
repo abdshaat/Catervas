@@ -11,8 +11,6 @@ export * from "./table.js";
 export * from "./drawing.js";
 export * from "./logos.js";
 export * from "./job.js";
-export * from "./design.js";
-export * from "./designSlides.js";
 export * from "./refusal.js";
 export * from "./goal.js";
 export * from "./people.js";

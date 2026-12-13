@@ -80,7 +80,6 @@ Each export is a folder. The name of the folder is the moment that Catervas made
 
 - each page as a text file in Markdown, and every earlier version in `pages/history.json`
 - each spreadsheet as an Excel file
-- each slide set and creative as a PowerPoint file. In these files, pictures with rounded corners have square corners.
 - the board in `board.md`, with its cards, sub-cards and comments
 - the whiteboards and the jobs
 - the pictures and attached files without changes, and the people of the workspace in `people.csv`

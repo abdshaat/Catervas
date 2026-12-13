@@ -38,7 +38,7 @@ Each workspace keeps these things for its own project:
 - Talk to each agent in a chat window that looks the same for every agent program.
 - Approve each file change or command before the agent does it, or let the agent work without asking.
 - Answer your agents from Discord or Slack when you are away from your computer.
-- Keep pages, spreadsheets, slides, whiteboards and a board of cards that you and the agent both read and change.
+- Keep pages, spreadsheets, whiteboards and a board of cards that you and the agent both read and change.
 - Make jobs: work that starts by itself on a schedule and asks you where it needs an answer.
 - Run an agent as a normal program on your computer, or inside its own Docker container.
 

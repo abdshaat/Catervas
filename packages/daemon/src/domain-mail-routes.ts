@@ -6,7 +6,9 @@ import type { RouteTable } from "./routes.js";
  * The routes of email with a workspace's own domains (domain-mail.ts): the same methods, paths and bodies on a
  * person's own computer (api.ts) and in the cloud, where each workspace's object answers them
  * (packages/cloud/src/workspace-object.ts). The rights each one needs are in ROUTE_ACCESS (access.ts): everything but
- * the short view needs an Owner.
+ * the short view needs an Owner. They set up the domains and aliases, in the Email section of the workspace's
+ * Settings. Since 13 December 2026 a person reads no mail of an alias in Catervas: the agents an Owner chooses read
+ * it with their tools (domain-mail-mcp.ts).
  */
 
 export interface DomainMailRoutesHost {
@@ -18,7 +20,6 @@ const MailDomainBody = z.object({ name: z.string().min(1).max(253) });
 const AgentIds = z.array(z.string().min(1).max(100)).max(500);
 const MailAliasBody = z.object({ name: z.string().min(1).max(64), readers: AgentIds.nullable().optional() });
 const MailReadersBody = z.object({ readers: AgentIds.nullable() });
-const MailUnreadBody = z.object({ unread: z.boolean() });
 
 type Params = { id: string };
 
@@ -47,23 +48,4 @@ export function registerDomainMailRoutes(routes: RouteTable, host: DomainMailRou
   routes.delete<{ Params: Params & { alias: string } }>("/api/groups/:id/email/aliases/:alias", async (request) =>
     (await mail(request.params.id)).removeAlias(request.params.id, request.params.alias),
   );
-  routes.get<{ Params: Params & { alias: string }; Querystring: { before?: string; search?: string } }>("/api/groups/:id/email/aliases/:alias/messages", async (request) => {
-    const found = await mail(request.params.id);
-    const before = Number(request.query?.before);
-    return found.list(request.params.id, request.params.alias, {
-      ...(Number.isFinite(before) && before > 0 && { before }),
-      ...(request.query?.search && { search: request.query.search.slice(0, 200) }),
-    });
-  });
-  routes.get<{ Params: Params & { message: string } }>("/api/groups/:id/email/domain-messages/:message", async (request) =>
-    (await mail(request.params.id)).message(request.params.id, request.params.message),
-  );
-  routes.patch<{ Params: Params & { message: string } }>("/api/groups/:id/email/domain-messages/:message", async (request) => {
-    (await mail(request.params.id)).mark(request.params.id, request.params.message, MailUnreadBody.parse(request.body).unread);
-    return { marked: true };
-  });
-  routes.delete<{ Params: Params & { message: string } }>("/api/groups/:id/email/domain-messages/:message", async (request) => {
-    (await mail(request.params.id)).delete(request.params.id, request.params.message);
-    return { deleted: true };
-  });
 }

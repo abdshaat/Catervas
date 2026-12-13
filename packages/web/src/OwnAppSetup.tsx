@@ -135,8 +135,9 @@ export function setupSteps(provider: AppProvider, app: Pick<OwnAppView, "returnA
             <B>Enable</B>. If Google asks which project, choose the one it just made.
           </>,
           <>
-            For Visibility, also open <Link href="https://console.cloud.google.com/apis/library/searchconsole.googleapis.com">the Google Search Console API</Link>{" "}
-            and press <B>Enable</B>, in the same project.
+            If you use the Google Search Console connector, also open{" "}
+            <Link href="https://console.cloud.google.com/apis/library/searchconsole.googleapis.com">the Google Search Console API</Link> and press <B>Enable</B>, in the
+            same project.
           </>,
         ],
         note: <>Only the Google account that made the app can sign in with it, so use the same account in step 1 and when you sign in.</>,

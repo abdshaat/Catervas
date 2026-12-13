@@ -46,9 +46,9 @@ You give an agent work in a **chat**, which is a conversation with that agent. E
 
 The **board** of a workspace has columns, such as To do, Doing and Done. A **card** is one piece of work on the board. You can give a card to the workspace's agent, and the agent starts on it in a new chat. Read more in [The board](/guide/board).
 
-### Page, spreadsheet, slides and whiteboard
+### Page, spreadsheet and whiteboard
 
-A **page** is a written page in the workspace, such as notes, a plan or a report. A **spreadsheet** keeps rows and columns. **Slides** are a deck to present, and a **creative** is one picture, such as an advert. A **whiteboard** holds shapes, notes and arrows, such as a drawing of a plan. You and the agent both read and change all of these. Read more in [Pages and spreadsheets](/guide/pages-and-spreadsheets).
+A **page** is a written page in the workspace, such as notes, a plan or a report. A **spreadsheet** keeps rows and columns. A **whiteboard** holds shapes, notes and arrows, such as a drawing of a plan. You and the agent both read and change all of these. Read more in [Pages and spreadsheets](/guide/pages-and-spreadsheets).
 
 ### Job
 

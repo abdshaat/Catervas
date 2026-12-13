@@ -1,10 +1,7 @@
 import type { EmailWake } from "@catervas/core";
+import { SEARCH_CONSOLE, VISIBILITY_SIGN_IN } from "./search-console.js";
 import { WorkspaceExports } from "./workspace-exports.js";
-import { Visibility } from "./visibility.js";
 import { DesignSystem } from "./design-system.js";
-import { VisibilityAi, type ClaudeAgentRoute } from "./visibility-ai.js";
-import { VisibilityDrafts } from "./visibility-drafts.js";
-import { VisibilityWordPress } from "./visibility-wordpress.js";
 import { exportSourceOf, type ExportSource } from "./workspace-export.js";
 import { CardMoves } from "./kanban-moves.js";
 import fs from "node:fs";
@@ -29,10 +26,8 @@ import {
   type ReorderGroupsInput,
   type UpdateGroupInput,
   describeWorkflow,
-  type Design,
   type TableBook,
 } from "@catervas/core";
-import { DesignAsks, type AskHost } from "./design-asks.js";
 import { CatervasError } from "./errors.js";
 import { DiskFileBytes, WorkspaceFiles } from "./files.js";
 import type { Sockets } from "./sockets.js";
@@ -87,7 +82,7 @@ export interface WorkspaceAgents {
   runJobCode?(agentId: string, code: string, options: { timeoutMs: number; outputLimit: number; signal: AbortSignal }): Promise<CodeResult>;
   /** Forget every key a deleted job held for its connectors. */
   forgetJobKeys?(jobId: string): void;
-  /** Why a workspace's job cannot wake for this mailbox with this agent; left out where there is no Email place. */
+  /** Why a workspace's job cannot wake for this mailbox with this agent; left out where Catervas offers no email. */
   emailWakeProblem?(groupId: string, wake: EmailWake, runnerId: string | null): string | null;
   prompt(agentId: string, sessionId: string, text: string): Promise<void>;
   /**
@@ -135,20 +130,10 @@ export interface WorkspaceManagerOptions {
   github: GitHub;
   host: WorkspaceHost;
   agents: WorkspaceAgents;
-  /** Who a design's requests are sent through. */
-  askHost: AskHost;
   jobs?: ManagerOptions["jobs"];
   notices?: ManagerOptions["notices"];
   /** Whether a workspace may do something, and what happened that costs money. */
   sockets: Pick<Sockets, "limits" | "usage">;
-  /** Google's Search Console service, which Visibility reads; a stand-in in the tests. */
-  searchConsoleUrl?: string;
-  /** OpenRouter, which Visibility asks AI questions through; a stand-in in the tests. */
-  openRouterUrl?: string;
-  /** This Catervas's own address, where OpenRouter's sign-in sends the browser back. Without it, no AI part. */
-  baseUrl?: () => string;
-  /** Visibility's route to Claude through a workspace's own agent. Without it, the route is not offered. */
-  claudeAgents?: ClaudeAgentRoute;
 }
 
 /**
@@ -172,7 +157,7 @@ export class WorkspaceManager {
   readonly loops: LoopBook;
   /** What Catervas tells each workspace's agent: the cards it is given, and the goal the person set. */
   readonly notices: Notices;
-  /** The pages, spreadsheets and designs of every workspace. */
+  /** The pages and spreadsheets of every workspace. */
   readonly items: WorkspaceItems;
   /** The board of cards of every workspace, which people see as "Board". */
   readonly kanban: Kanban;
@@ -180,16 +165,12 @@ export class WorkspaceManager {
   readonly cardMoves: CardMoves;
   /** Each workspace's export on a schedule into storage the company owns. */
   readonly exports: WorkspaceExports;
-  /** Each workspace's Visibility: how Google finds its site. */
-  readonly visibility: Visibility;
   /** Each workspace's Design System: the look and the voice of its project, under Apps. */
   readonly designSystem: DesignSystem;
   /** Looks once a minute for pull request comments that wake a job (card kcard_716c18fa97). */
   readonly pullRequestComments: PullRequestCommentWatch;
   /** The pictures of every workspace. */
   readonly files: WorkspaceFiles;
-  /** Requests to agents about a design, sent from the design's own page. */
-  readonly designAsks: DesignAsks;
 
   constructor(options: WorkspaceManagerOptions) {
     this.store = options.store;
@@ -201,9 +182,8 @@ export class WorkspaceManager {
     const agents = options.agents;
     this.saveMissingColours();
     this.files = new WorkspaceFiles(this.store, new DiskFileBytes(daemonPaths(this.catervasHome).files), options.sockets);
-    this.items = new WorkspaceItems(this.store, (groupId, fileId) => this.files.has(fileId, groupId));
-    this.designAsks = new DesignAsks(options.askHost, this.items, this.store);
-    // The sidebar lists each workspace's pages, spreadsheets and designs.
+    this.items = new WorkspaceItems(this.store);
+    // The sidebar lists each workspace's pages and spreadsheets.
     this.items.on("list", () => this.host.emit("groups", this.host.views.groups()));
     // Each workspace's board of cards. Its cards can be given to the workspace's agent, which is
     // told about them through the notices. Those are made further down, so they are looked up when
@@ -218,45 +198,6 @@ export class WorkspaceManager {
       const agent = chatAgentOf(this.members(groupId));
       return agent ? { id: agent.id, name: agent.name } : null;
     });
-    this.visibility = new Visibility(this.store, this.signIn, this.kanban, this.items, options.searchConsoleUrl);
-    {
-      const visibility = this.visibility;
-      visibility.drafts = new VisibilityDrafts(
-        this.store,
-        this.items,
-        this.kanban,
-        (groupId) => visibility.fixes(groupId),
-        (groupId) => {
-          const agent = chatAgentOf(this.members(groupId));
-          return agent ? { id: agent.id, name: agent.name } : null;
-        },
-        undefined,
-        {
-          github: this.github,
-          accountOf: (groupId) => {
-            const spec = this.store.listGroups().find((group) => group.spec.id === groupId)?.spec;
-            return spec?.github ? { accountId: spec.github.accountId, repositories: spec.repositories ?? null } : null;
-          },
-        },
-        // WordPress sends the browser back to Catervas, so it is offered only where Catervas knows its own address.
-        options.baseUrl ? new VisibilityWordPress(this.store, this.vault, options.baseUrl) : null,
-      );
-    }
-    if (options.baseUrl) {
-      const visibility = this.visibility;
-      visibility.ai = new VisibilityAi(
-        this.store,
-        this.vault,
-        this.kanban,
-        options.baseUrl,
-        (groupId) => visibility.brandOf(groupId),
-        options.openRouterUrl,
-        undefined,
-        undefined,
-        options.claudeAgents ?? null,
-        (groupId) => visibility.brandDocuments(groupId),
-      );
-    }
     this.cardMoves = new CardMoves(
       this.store,
       this.kanban,
@@ -775,6 +716,8 @@ export class WorkspaceManager {
   async groupSignOut(id: string, name: string): Promise<GroupView> {
     this.host.signInConnectorOf(this.groupHolder(this.groupSpec(id)), name);
     await this.signIn.signOut(id, name);
+    // The old copy Visibility kept of a Search Console sign-in goes too, so that nothing can copy it back.
+    if (name === SEARCH_CONSOLE) this.vault.removePrefix(`agent/${id}/connector/${VISIBILITY_SIGN_IN}/`);
     return this.groupChanged(id);
   }
 

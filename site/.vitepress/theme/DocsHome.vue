@@ -44,14 +44,13 @@ const sections = [
   },
   {
     title: "Plan and track work",
-    text: "Cards on a board, loops, pages, spreadsheets and slides.",
+    text: "Cards on a board, loops, pages and spreadsheets.",
     symbol: "plan",
     tint: "#2ec4e6",
     links: [
       ["The board", "/guide/board"],
       ["Loops", "/guide/loops"],
       ["Pages and spreadsheets", "/guide/pages-and-spreadsheets"],
-      ["Slides and creatives", "/guide/slides-and-creatives"],
     ],
   },
   {

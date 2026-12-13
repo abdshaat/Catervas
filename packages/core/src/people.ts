@@ -74,8 +74,8 @@ export function sameEmail(email: string): string {
 export const RIGHTS = {
   /** Read and write in every conversation of the workspace's agents. */
   converse: "Read and write in every conversation of the workspace's agents",
-  /** Read, change and create pages, spreadsheets, designs, whiteboards, cards and jobs. */
-  write: "Read, change and create pages, spreadsheets, designs, whiteboards and cards",
+  /** Read, change and create pages, spreadsheets, whiteboards, cards and jobs. */
+  write: "Read, change and create pages, spreadsheets, whiteboards and cards",
   /** Start and stop an agent. */
   run: "Start and stop an agent",
   /** Answer an agent's request for approval. */

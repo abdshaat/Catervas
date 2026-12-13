@@ -242,13 +242,13 @@ export const ConnectorConfig = z.discriminatedUnion("kind", [
      * so Catervas signs in with the Google app the person registered, asking for
      * these permissions (Google calls them scopes). Google runs no connector of
      * its own that Catervas may pass requests to, so for a named service, such
-     * as "calendar", Catervas answers the agent's tools itself and turns each
+     * as "calendar" or "search-console", Catervas answers the agent's tools itself and turns each
      * into a request to Google at the connector's address.
      */
     google: z
       .object({
         scopes: z.array(z.string().min(1)).min(1),
-        service: z.enum(["calendar"]).optional(),
+        service: z.enum(["calendar", "search-console"]).optional(),
       })
       .optional(),
     /**

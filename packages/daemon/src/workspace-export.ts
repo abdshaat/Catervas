@@ -1,7 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, scryptSync, type KeyObject } from "node:crypto";
-import { addDesignSlides, describeWorkflow, excelParts, zipFiles, zipStream, type Design, type SlideFile, type SlidePicture, type TableBook } from "@catervas/core";
-import { imageSize } from "image-size";
-import pptxgenjs from "pptxgenjs";
+import { describeWorkflow, excelParts, zipFiles, zipStream, type TableBook } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import type { WorkspaceFiles } from "./files.js";
 import type { WorkspaceItems } from "./items.js";
@@ -20,7 +18,6 @@ import type { Store } from "./store.js";
  * What it holds, each in a form people open without Catervas:
  *   pages/            each page as Markdown, named by its path, and history.json with every version
  *   spreadsheets/     each spreadsheet as an Excel file
- *   designs/          each slide set or creative as a PowerPoint file
  *   board.md          the board, with sub-cards and comments, as a list to read
  *   whiteboards/      each whiteboard, as JSON
  *   jobs/             each job and loop: when it wakes, its steps and settings
@@ -41,7 +38,6 @@ export interface ExportSource {
   workspace: { id: string; name: string };
   pages: { id: string; name: string; path: string; emoji: string | null; parentId: string | null; markdown: string; versions: { number: number; madeAt: number; madeBy: string | null; name: string; markdown: string }[] }[];
   spreadsheets: { id: string; name: string; book: TableBook | null }[];
-  designs: { id: string; name: string; design: Design }[];
   board: KanbanBoard;
   /** The board's cards with everything kept about them, packed as for a move. Null for a board with no cards. */
   pack: CardPack | null;
@@ -91,7 +87,6 @@ export function exportSourceOf(parts: ExportParts, groupId: string, name: string
       const content = items.get(item.id, groupId).content as TableBook;
       return { id: item.id, name: item.name, book: content && Array.isArray((content as TableBook).tables) ? content : null };
     });
-  const designs = summaries.filter((item) => item.kind === "design").map((item) => ({ id: item.id, name: item.name, design: items.get(item.id, groupId).content as Design }));
   const board = kanban.board(groupId);
   const pack = board.cards.length > 0 ? cardMoves.pack(groupId, name, [], true, true) : null;
   const whiteboards = store.listBoards(groupId).map((entry) => ({ id: entry.id, name: entry.name, doc: store.getBoard({ kind: "board", id: entry.id })?.doc ?? null }));
@@ -131,7 +126,7 @@ export function exportSourceOf(parts: ExportParts, groupId: string, name: string
       return new Uint8Array(Buffer.concat(chunks));
     },
   }));
-  return { workspace: { id: groupId, name }, pages, spreadsheets, designs, board, pack, whiteboards, jobs, files, people };
+  return { workspace: { id: groupId, name }, pages, spreadsheets, board, pack, whiteboards, jobs, files, people };
 }
 
 /** One file of an export, by its path inside the export's folder. */
@@ -152,11 +147,6 @@ export interface ExportLock {
   salt: string;
   publicKey: string;
 }
-
-// pptxgenjs's types are written for require(), so depending on how a package resolves modules TypeScript takes its
-// default to be the class or the whole module. Imported, the default is the class itself; either way, this finds the
-// class, and core's SlideFile says what is used of it.
-const PptxGenJS = ((pptxgenjs as unknown as { default?: unknown }).default ?? pptxgenjs) as new () => SlideFile & { write(options: { outputType: "nodebuffer" }): Promise<unknown> };
 
 const encoder = new TextEncoder();
 const text = (value: string) => encoder.encode(value);
@@ -212,32 +202,6 @@ export function boardText(board: KanbanBoard, pack: CardPack | null): string {
 }
 
 /**
- * A design as a PowerPoint file, written the same way as the dashboard's download. Each picture is handed over as
- * its file with its own size, and PowerPoint cuts or shrinks it into its box; rounded corners are left square, as
- * the daemon has no canvas to cut them. A picture whose file is gone is left out.
- */
-export async function powerPoint(design: { name: string; design: Design }, files: ExportSource["files"]): Promise<Uint8Array> {
-  const byId = new Map(files.map((file) => [file.id, file]));
-  const file = new PptxGenJS();
-  await addDesignSlides(file, design.design, design.name, async (piece): Promise<SlidePicture | null> => {
-    const found = byId.get(piece.file);
-    if (!found) return null;
-    const bytes = await found.bytes();
-    let size: { width?: number; height?: number; type?: string } = {};
-    try {
-      size = imageSize(bytes);
-    } catch {
-      return null;
-    }
-    const type = size.type === "svg" ? "svg+xml" : size.type === "jpg" ? "jpeg" : size.type;
-    if (!type) return null;
-    const natural = size.width && size.height ? { w: size.width, h: size.height } : undefined;
-    return { data: `image/${type};base64,${Buffer.from(bytes).toString("base64")}`, natural };
-  });
-  return new Uint8Array((await file.write({ outputType: "nodebuffer" })) as Buffer);
-}
-
-/**
  * Build every file of an export, in memory, with its manifest last. With `filesApart`, the workspace's own files are
  * left out of `files` and of the manifest, for `clientExport`, which sends them one at a time.
  */
@@ -253,7 +217,6 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
         "",
         "pages/ holds each page as a Markdown text file, named by the pages it sits inside, and history.json every version.",
         "spreadsheets/ holds each spreadsheet as an Excel file.",
-        "designs/ holds each slide set and creative as a PowerPoint file.",
         "board.md is the board, with its cards, sub-cards and comments.",
         "whiteboards/ and jobs/ hold the whiteboards and the jobs.",
         "files/ holds the pictures and attached files as they are, and people.csv the people of the workspace.",
@@ -279,8 +242,6 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
     put(`spreadsheets/${sheetName(fileSafe(sheet.name, "Spreadsheet"))}.xlsx`, zipFiles(excelParts(sheet.book)));
   }
 
-  const designName = uniqueNames();
-  for (const design of source.designs) put(`designs/${designName(fileSafe(design.name, "Design"))}.pptx`, await powerPoint(design, source.files));
 
   put("board.md", text(boardText(source.board, source.pack)));
 
@@ -305,7 +266,6 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
       madeAt: madeAt.toISOString(),
       pages: source.pages.map(({ versions: _versions, ...page }) => page),
       spreadsheets: source.spreadsheets,
-      designs: source.designs,
       board: { columns: source.board.columns.map((column) => column.name), pack: source.pack },
       whiteboards: source.whiteboards,
       jobs: source.jobs,
@@ -338,7 +298,7 @@ function textSize(source: ExportSource): number {
     size += page.markdown.length * 2;
     for (const version of page.versions) size += version.markdown.length;
   }
-  size += JSON.stringify(source.spreadsheets).length * 2 + JSON.stringify(source.designs).length * 2;
+  size += JSON.stringify(source.spreadsheets).length * 2;
   size += JSON.stringify(source.pack ?? null).length * 2 + JSON.stringify(source.whiteboards).length * 2 + JSON.stringify(source.jobs).length;
   return size;
 }
@@ -355,7 +315,7 @@ export async function clientExport(source: ExportSource, madeAt: Date, textLimit
     throw new CatervasError(413, "This workspace holds too much text to download as one file. Delete pages it no longer needs, and try again.");
   }
   const fileBytes = source.files.reduce((sum, file) => sum + file.size, 0);
-  if (fileBytes + textSize(source) > ZIP_MOST_BYTES || source.files.length + source.pages.length + source.spreadsheets.length + source.designs.length > ZIP_MOST_FILES) {
+  if (fileBytes + textSize(source) > ZIP_MOST_BYTES || source.files.length + source.pages.length + source.spreadsheets.length > ZIP_MOST_FILES) {
     throw new CatervasError(413, "This workspace holds more files than one zip file can hold. Delete files it no longer needs, and try again.");
   }
   const built = await buildExport(source, madeAt, { filesApart: true });

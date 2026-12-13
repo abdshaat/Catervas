@@ -134,7 +134,7 @@ afterAll(async () => {
 });
 
 describe("Google Calendar in the library", () => {
-  it("is no longer offered to agents, even with a Google app, because it is connected on a workspace's Calendar", async () => {
+  it("is no longer offered to agents, even with a Google app, because the calendars left the library", async () => {
     const offered = await client.call<Array<{ name: string }>>("GET", "/api/catalog");
     expect(offered.some((entry) => entry.name === "google-calendar")).toBe(false);
     expect(catalogOffered(true, true, true).some((entry) => entry.name === "google-calendar")).toBe(false);

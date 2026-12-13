@@ -96,7 +96,7 @@ export interface JobExtrasHost {
 
 /**
  * One workspace, as its object keeps it: the workspace part of the store over the object's own database, and
- * over it the daemon's own pages, spreadsheets and designs, board of cards, pictures, whiteboards, notices and goal.
+ * over it the daemon's own pages and spreadsheets, board of cards, pictures, whiteboards, notices and goal.
  * There is one workspace in each store, so a call naming a page, a folder or a whiteboard of another workspace
  * finds nothing here.
  */
@@ -132,7 +132,7 @@ export class Workspace {
     this.agents = options.agents;
     this.bytes = options.bytes;
     this.files = new WorkspaceFiles(this.store, options.bytes, { limits: options.limits, usage: options.usage });
-    this.items = new WorkspaceItems(this.store, (groupId, fileId) => this.files.has(fileId, groupId));
+    this.items = new WorkspaceItems(this.store);
     this.notices = new Notices(
       this.store,
       { ...options.agents, groups: () => this.store.listGroups().map((group) => group.spec) },
@@ -281,10 +281,10 @@ export class Workspace {
     return groupId;
   }
 
-  /** A page, spreadsheet or design of this workspace, by its id. */
+  /** A page or spreadsheet of this workspace, by its id. */
   item(id: string): string {
     const item = this.store.workspaces.getItem(id);
-    if (!item || item.groupId !== this.specOrNull()?.id) throw new CatervasError(404, "There is no such page, spreadsheet or design.");
+    if (!item || item.groupId !== this.specOrNull()?.id) throw new CatervasError(404, "There is no such page or spreadsheet.");
     return id;
   }
 

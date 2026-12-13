@@ -63,7 +63,7 @@ afterAll(async () => {
   await client.daemon.close();
 });
 
-describe("an agent deleting a spreadsheet, slides or a creative", () => {
+describe("an agent deleting a spreadsheet", () => {
   // A page is put in the Deleted list without a question (connected pages, stage 4; connected-pages-versions.test.ts).
   it("asks the owner first, and deletes only when the owner says yes", async () => {
     const doc = await newItem(billing, "Old notes", "spreadsheet");

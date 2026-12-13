@@ -1,7 +1,6 @@
 import type { WorkspaceItemSummary } from "@catervas/daemon";
 import type { Pin } from "./pins";
 import { RECENT_DAYS, type PagesList } from "./placeLists";
-import { itemWord } from "./workspaceItems";
 
 /** A page as the Pages dashboard lists it: the page, and who changed it last in words. */
 export interface DashboardPage {
@@ -10,7 +9,7 @@ export interface DashboardPage {
   changedBy: string;
   /** Whether an agent changed it last, so that the list can be narrowed to agents' work. */
   byAgent: boolean;
-  /** For a spreadsheet, slides or a creative: the path of the folder it is in, such as "Finance/2027". */
+  /** For a spreadsheet: the path of the folder it is in, such as "Finance/2027". */
   folder?: string;
 }
 
@@ -72,8 +71,8 @@ function entryOf(item: WorkspaceItemSummary, agentNames: Map<string, string>, my
 
 /**
  * What the Pages dashboard shows for a workspace: the pinned pages in the order they were pinned, the pages
- * changed most recently, and every page, newest change first. Spreadsheets, slides and creatives are left out:
- * they have a dashboard of their own, Sheets and slides.
+ * changed most recently, and every page, newest change first. Spreadsheets are left out:
+ * they have a dashboard of their own, Sheets.
  */
 export function pagesDashboard(
   items: WorkspaceItemSummary[],
@@ -97,12 +96,9 @@ export function pagesDashboard(
   });
 }
 
-/** Which kind the Sheets and slides dashboard shows: all of them, or only spreadsheets, slides or creatives. */
-export type FilesKind = "all" | "spreadsheet" | "slides" | "creative";
-
 /**
- * What the Sheets and slides dashboard shows, laid out as the Pages dashboard is: the pinned spreadsheets, slides
- * and creatives, the ones changed most recently, and all of them, newest change first. Pages are left out.
+ * What the Sheets dashboard shows, laid out as the Pages dashboard is: the pinned spreadsheets, the ones changed most
+ * recently, and all of them, newest change first. Pages are left out.
  */
 export function filesDashboard(
   items: WorkspaceItemSummary[],
@@ -113,8 +109,7 @@ export function filesDashboard(
     /** The path of each folder by its id, so that a file can say where it is and be found by it. */
     folderPaths: Map<string, string>;
     query: string;
-    kind: FilesKind;
-    /** The list chosen in the Sheets and slides column; every one when left out. */
+    /** The list chosen in the Sheets column; every one when left out. */
     list?: PagesList;
     now?: number;
   },
@@ -125,5 +120,5 @@ export function filesDashboard(
       const folder = item.folderId === null ? undefined : options.folderPaths.get(item.folderId);
       return { ...entryOf(item, options.agentNames, options.myPersonId), ...(folder !== undefined && { folder }) };
     });
-  return dashboardOf(entries, { ...options, narrowed: (entry) => options.kind === "all" || itemWord(entry.page) === options.kind, filtering: options.kind !== "all" });
+  return dashboardOf(entries, { ...options, narrowed: () => true, filtering: false });
 }

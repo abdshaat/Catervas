@@ -26,8 +26,6 @@ const FILES = sources(SRC).map((path) => ({ file: relative(SRC, path).replaceAll
 const KIND_SYMBOLS: Record<string, string[]> = {
   FileText: ["MAKE_TONE.page", "toneFor("],
   Sheet: ["MAKE_TONE.spreadsheet", "toneFor("],
-  GalleryVerticalEnd: ["MAKE_TONE.slides", "toneFor("],
-  ImageIcon: ["MAKE_TONE.creative", "toneFor("],
   Presentation: ["WHITEBOARD_TONE"],
   Folder: ["FOLDER_TONE"],
   FolderPlus: ["FOLDER_TONE"],
@@ -40,11 +38,7 @@ const KIND_SYMBOLS: Record<string, string[]> = {
  */
 const NEUTRAL: { file: string; symbol: string; uses: number; why: string }[] = [
   { file: "Settings.tsx", symbol: "FileText", uses: 1, why: "an agent's instruction files, not workspace pages" },
-  { file: "VisibilityFixes.tsx", symbol: "FileText", uses: 1, why: "on a main button, where the button's own text colour must stay" },
-  { file: "Email.tsx", symbol: "Folder", uses: 2, why: "folders of a mailbox, not workspace folders" },
   { file: "Checkpoints.tsx", symbol: "Folder", uses: 1, why: "the files a checkpoint changed, not a workspace folder" },
-  { file: "WorkspaceSettings.tsx", symbol: "ImageIcon", uses: 1, why: "a workspace's logo, not a creative" },
-  { file: "DesignEditor.tsx", symbol: "ImageIcon", uses: 3, why: "a picture to add and picture files to save, not a creative" },
 ];
 
 /** Every `<Symbol … />` in a file, across lines, with the text of its attributes. */
@@ -53,7 +47,7 @@ function uses(text: string, symbol: string): string[] {
 }
 
 describe("one colour for one thing", () => {
-  it("colours every symbol of a page, spreadsheet, slides, creative, whiteboard or folder with its shared colour", () => {
+  it("colours every symbol of a page, spreadsheet, whiteboard or folder with its shared colour", () => {
     const grey: string[] = [];
     for (const { file, text } of FILES) {
       for (const [symbol, tones] of Object.entries(KIND_SYMBOLS)) {
@@ -93,14 +87,15 @@ describe("one colour for one thing", () => {
     // The tables of itemIcon.ts give the colour beside the symbol. FileChip.tsx draws attached files, Directory.tsx
     // and loopSymbols.ts draw pictures a person chooses, and ChatPanel.tsx marks a file an agent read.
     const bare = /[:?]\s*(FileText|Sheet|GalleryVerticalEnd|Presentation|ImageIcon|SquareKanban|KanbanSquare|Timer|Blocks)\b(?![.=<(\w])/;
-    const kept = ["itemIcon.ts", "FileChip.tsx", "Directory.tsx", "loopSymbols.ts", "ChatPanel.tsx", "Visibility.tsx"];
+    const kept = ["itemIcon.ts", "FileChip.tsx", "Directory.tsx", "loopSymbols.ts", "ChatPanel.tsx"];
     const found = FILES.filter(({ file, text }) => !kept.includes(file) && text.split("\n").some((line) => !/^\s*(import|\})/.test(line) && bare.test(line))).map(({ file }) => file);
     expect(found).toEqual([]);
   });
 
-  it("shows the Email symbol on the empty Email place", () => {
-    const email = FILES.find(({ file }) => file === "Email.tsx")!.text;
+  it("shows the Email symbol on the Email section of Settings", () => {
+    const email = FILES.find(({ file }) => file === "EmailSettings.tsx")!.text;
     expect(email).not.toMatch(/<Mail\b/);
+    expect(email).toMatch(/<EmailSymbol\b/);
   });
 
   it("marks a job with the Schedule symbol, and keeps the plain clock only for times", () => {

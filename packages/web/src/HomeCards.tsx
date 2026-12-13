@@ -20,7 +20,7 @@ import { Button, buttonClass, orderedAnswers, Seal } from "./ui";
  */
 export const HOME_CARDS = [
   { id: "waiting", label: "Waiting on you" },
-  { id: "pages", label: "Pages, sheets and slides" },
+  { id: "pages", label: "Pages and sheets" },
   { id: "jobs", label: "Coming up on the schedule" },
   { id: "agents", label: "Agents" },
   { id: "recent", label: "Recent chats" },

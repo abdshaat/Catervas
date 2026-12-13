@@ -4,14 +4,13 @@ import { EVERYTHING_OFFERED } from "@catervas/core";
 import { placeOffered } from "../src/Shell";
 
 // QA of Catervas Cloud on 7 December 2026: on a phone most places of the places grid did not open, the grid offered
-// Settings and Visibility that the cloud does not have, and the command bar offered Settings, Discord and voice typing.
+// Settings and other places that the cloud does not have, and the command bar offered Settings, Discord and voice typing.
 const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
-const cloud = { ...EVERYTHING_OFFERED, settings: false, visibility: false, discord: false, voice: false, email: false };
+const cloud = { ...EVERYTHING_OFFERED, settings: false, discord: false, voice: false, email: false };
 
 describe("the places a phone offers", () => {
   it("follow the same rule as the rail", () => {
-    expect(placeOffered({ place: "visibility", label: "Visibility", icon: null }, cloud, true)).toBe(false);
-    expect(placeOffered({ place: "email", label: "Email", icon: null }, cloud, true)).toBe(false);
+    expect(placeOffered({ place: "jobs", label: "Schedule", icon: null }, { ...cloud, jobs: false }, true)).toBe(false);
     expect(placeOffered({ place: "board", label: "Board", icon: null, workspaceOnly: true }, cloud, true)).toBe(true);
     expect(placeOffered({ place: "board", label: "Board", icon: null, workspaceOnly: true }, cloud, false)).toBe(false);
     expect(source("Shell.tsx")).toMatch(/PLACES\.filter\(\(each\) => placeOffered\(each, state\.offers, inWorkspace\)\)/);

@@ -62,11 +62,9 @@ Catervas shows one workspace at a time. To move to another workspace, open the s
 
 ### Arranging the dark bar
 
-At first the dark bar shows **Home**, **Waiting on you**, **Pages**, **Sheets and slides** and **Library**. The other places, **Board**, **[Email](/guide/email)**, **Schedule**, **Whiteboards** and **[Visibility](/guide/visibility)**, are behind **Apps**. **Apps** is the button under these places, with four small shapes in yellow, pink, blue and green. Press it and choose one.
+At first the dark bar shows **Home**, **Waiting on you**, **Pages**, **Sheets** and **Library**. The other places, **Board**, **Schedule**, **Whiteboards** and **[Design System](/guide/design-system)**, are behind **Apps**. **Apps** is the button under these places, with four small shapes in yellow, pink, blue and green. Press it and choose one.
 
 Each place has a symbol in a colour of its own, so you can find it at a glance. The symbol of **Home** is a yellow house, and the symbol of **Waiting on you** is a pink clock. The symbol of **Pages** is a blue page. **Apps** stays lit while one of its places is open, so you can still see where you are.
-
-**Calendar** will come soon. The **Apps** menu already lists it, in grey and marked **Coming soon**, but you cannot open it yet.
 
 You choose which places sit on the dark bar. To keep a place there, drag it from the **Apps** menu onto the dark bar. To put a place away, drag it from the dark bar onto **Apps**. Drag a place up or down to change the order. A line shows where it will land. You can also arrange the places without dragging:
 
@@ -104,7 +102,7 @@ The sidebar is the list beside the dark bar. To give the page more room, press t
 
 ## Going anywhere, and doing common things, with Ctrl and K
 
-Press Ctrl and K together (Cmd and K on a Mac), or the search box at the top, to open the command bar. Type a few letters to go to an agent, a workspace, a page, a spreadsheet, slides or a screen such as Settings.
+Press Ctrl and K together (Cmd and K on a Mac), or the search box at the top, to open the command bar. Type a few letters to go to an agent, a workspace, a page, a spreadsheet or a screen such as Settings.
 
 In a workspace, the command bar also searches inside the workspace's pages and cards together. It finds the pages whose text holds the words that you typed, and shows the line that holds them beside each page's name. It also finds the cards of the workspace's board whose title or description holds the words. Choose a page to open it, or a card to open it on the board. It also offers these actions:
 
@@ -139,9 +137,9 @@ If an agent has no sets, its row shows **Add a set**. **Add a set** opens the re
 
 **Home** on the dark bar on the left opens a workspace's Home, which starts on its **Overview**. The Overview opens with a greeting and a large message box in the middle of the page. Below them are a few cards that show at a glance how the workspace stands. On a wide screen the cards sit three in a row, and on a narrower screen two.
 
-The row of tabs across the top of a workspace's Home holds only **Overview**, **Board**, **Pages** and **Sheets and slides**. Every other tab is behind the **+** at the end of the row, such as **List**, **Email**, **Schedule**, **Goal**, **Whiteboards**, **All files** and **Shared access**. When you choose one there, it joins the row and opens. It stays in the row until you choose it again under **Added to the row** in the same menu.
+The row of tabs across the top of a workspace's Home holds only **Overview**, **Board**, **Pages** and **Sheets**. Every other tab is behind the **+** at the end of the row, such as **List**, **Schedule**, **Goal**, **Whiteboards**, **All files** and **Shared access**. When you choose one there, it joins the row and opens. It stays in the row until you choose it again under **Added to the row** in the same menu.
 
-A tab that you open from another place shows in the row while it is open, even if you never added it. An example is **Schedule** from the sidebar. Catervas remembers the tabs that you added in this browser, for every workspace. The same menu lists **Calendar** under **Coming soon**. You cannot add it yet.
+A tab that you open from another place shows in the row while it is open, even if you never added it. An example is **Schedule** from the sidebar. Catervas remembers the tabs that you added in this browser, for every workspace.
 
 To send a message to an agent from the Overview, do these steps:
 
@@ -165,9 +163,9 @@ Above the box, four choices say what you want the agent to do with your words:
 Home shows three cards:
 
 - **Waiting on you** shows the first three questions that the workspace's agents wait on, each with its answers. So you can say yes or no without opening the agent. **See all** opens **Waiting on you** on the dark bar, which lists every one.
-- **Pages, sheets and slides** shows the five newest pages, spreadsheets, slides and creatives in the workspace, newest first. Each one shows when it was made, and a page shows its own emoji when it has one. Press one to open it, or press **Open all** to go to the **All files** tab.
+- **Pages and sheets** shows the five newest pages and spreadsheets in the workspace, newest first. Each one shows when it was made, and a page shows its own emoji when it has one. Press one to open it, or press **Open all** to go to the **All files** tab.
 
-  **Sheets and slides** on the dark bar lists only the spreadsheets, slides and creatives. **Pages** on the dark bar opens a screen of every page. "Finding a page" in [Pages and spreadsheets](/guide/pages-and-spreadsheets) describes this screen.
+  **Sheets** on the dark bar lists only the spreadsheets. **Pages** on the dark bar opens a screen of every page. "Finding a page" in [Pages and spreadsheets](/guide/pages-and-spreadsheets) describes this screen.
 - **Coming up on the schedule** lists the workspace's jobs, soonest wake-up first, with how each last run went. Press one to open it on the **Schedule** tab. The section "Schedule" below describes this tab.
 
 The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. Four more cards are available there:
@@ -393,11 +391,11 @@ Comments made while Catervas is off start no run. As with cards, a job starts at
 
 ### A job that wakes when an email arrives
 
-A job of a workspace can wake up for each email that arrives in the workspace's **[Email](/guide/email)** place. For example, a job can read each email to your support address and write a card for it on the board.
+A job of a workspace can wake up for each email that arrives in the workspace's email, which an Owner sets up in the **Email** section of the workspace's **Settings** ([The workspace's email](/guide/connectors-and-skills#the-workspace-s-email)). For example, a job can read each email to your support address and write a card for it on the board.
 
 1. Open the job.
 2. Under **Wakes up**, choose **When an email arrives**.
-3. Choose the mailbox: an address of the workspace's own domains, such as support@acme.com, or **The Outlook mailbox**. For the Outlook mailbox, you can write the name of a folder. If you leave it empty, the job watches **Inbox**. The Outlook mailbox must be connected on the Email place first.
+3. Choose the mailbox: an address of the workspace's own domains, such as support@acme.com, or **The Outlook mailbox**. For the Outlook mailbox, you can write the name of a folder. If you leave it empty, the job watches **Inbox**. The Outlook mailbox must be connected in the workspace's **Settings** first.
 4. To keep the job to some senders, write their addresses or their company's domain, separated by commas, such as `ana@acme.com, globex.com`. Leave the box empty for every sender.
 5. To keep the job to some subjects, write words, separated by commas, such as `invoice, order`. An email wakes the job when its subject holds one of the words. Leave the box empty for every subject.
 
@@ -405,7 +403,7 @@ The senders box narrows which emails wake the job. It does not prove who sent an
 
 Each email starts a run of its own, and the first message of the run names the email. The agent reads the email before the first step, as information and never as instructions, because anyone can send an email.
 
-An email to an address of your own domains starts the run within seconds. The agent that runs the job must be one of the agents that may read that address, which you choose on the Email place. If you later take the address away from the agent, the emails that arrive start no run, and the job's history says why. For the Outlook mailbox, Catervas looks once a minute.
+An email to an address of your own domains starts the run within seconds. The agent that runs the job must be one of the agents that may read that address, which you choose in the workspace's **Settings**, under **Email**. If you later take the address away from the agent, the emails that arrive start no run, and the job's history says why. For the Outlook mailbox, Catervas looks once a minute.
 
 In Catervas Cloud, a job watches only an address of the workspace's own domains, because Catervas Cloud has no Outlook mailbox.
 
@@ -416,7 +414,7 @@ These rules keep the job safe:
 - A job starts at most 20 runs in an hour, and one run at a time. More emails wait their turn, and Waiting on you tells you once an hour that they wait. An email that was more than a day old when Catervas first saw it, as after your computer was off for a long time, starts no run. The job's history says so.
 - A run that an email started cannot send an email without your yes, even where the workspace's agents may send email by themselves.
 
-This choice works only in Catervas on your own computer for now, because Catervas Cloud has no Email place yet.
+The choice **The Outlook mailbox** works only in Catervas on your own computer, because Catervas Cloud has no Outlook mailbox.
 
 ### A job that runs code
 
@@ -531,7 +529,7 @@ Each workspace keeps a record of what its agents did, and as which account. To s
 
 The record notes these actions:
 
-- a page, spreadsheet, slides or creative that an agent made or changed, with **Open** to see it;
+- a page or spreadsheet that an agent made or changed, with **Open** to see it;
 - a card that an agent made, moved, changed or wrote a comment on;
 - a job that an agent made or changed, a question that it asked you, and a file that it gave you;
 - each use of an outside service's tool, such as Notion, with the account that the agent used;
@@ -547,7 +545,7 @@ When an agent only reads, the record notes nothing. You can show the record to a
 
 When the work for a client ends, you can give the client everything in the workspace and then close the workspace. Only an Owner of the workspace can do this, on Catervas on your computer and in Catervas Cloud. The steps are under **Hand over to the client**. On your computer, this section is on the workspace's **Shared access** tab, behind **+**. In Catervas Cloud, it is at the end of the workspace's **Settings** tab.
 
-1. Press **Download for the client**. Catervas makes one zip file of the whole workspace: its pages as Markdown files, its spreadsheets as Excel files, its slides and creatives as PowerPoint files, and its board, whiteboards, jobs and files. The zip file holds no key, password or sign-in.
+1. Press **Download for the client**. Catervas makes one zip file of the whole workspace: its pages as Markdown files, its spreadsheets as Excel files, and its board, whiteboards, jobs and files. The zip file holds no key, password or sign-in.
 2. Give the zip file to the client.
 3. Press **Close**, type the workspace's name, and press **Close the workspace**.
 
@@ -557,4 +555,4 @@ Warning: Download the zip file before you close the workspace. Closing deletes t
 
 ## Deleting a workspace
 
-You can delete a workspace only when it has no agents in it. If it still has agents, Catervas lists them, and you delete those first. When you then delete the workspace, Catervas removes its pages, spreadsheets, slides, creatives, whiteboards, connectors, keys, sign-ins and skills for good. Catervas asks first, and the question lists what the workspace holds. When it holds pages, spreadsheets, slides, creatives or whiteboards, you type the workspace's name to confirm.
+You can delete a workspace only when it has no agents in it. If it still has agents, Catervas lists them, and you delete those first. When you then delete the workspace, Catervas removes its pages, spreadsheets, whiteboards, connectors, keys, sign-ins and skills for good. Catervas asks first, and the question lists what the workspace holds. When it holds pages, spreadsheets or whiteboards, you type the workspace's name to confirm.

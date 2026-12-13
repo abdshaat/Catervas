@@ -39,7 +39,7 @@ import type { Secrets } from "./vault.js";
  *
  * Catervas Cloud has no part that runs all the time, so it keeps no connection open. There the mailbox sends a notice
  * of each new email to an address of the cloud instead (`push`), and the cloud collects the email then. It also
- * collects what waits when a domain is added and, at most once a minute, when the Email place is opened, in case a
+ * collects what waits when a domain is added and, at most once a minute, when the Email section of Settings is opened, in case a
  * notice did not arrive.
  */
 
@@ -168,13 +168,13 @@ export interface DomainMailOptions {
   now?: () => number;
 }
 
-/** In push mode, how long after one look at the waiting mail the Email place's opening looks again. */
+/** In push mode, how long after one look at the waiting mail the Email section of Settings's opening looks again. */
 const LOOK_AGAIN_MS = 60_000;
-/** How long after one look at an unconfirmed forward address the Email place's opening looks again. */
+/** How long after one look at an unconfirmed forward address the Email section of Settings's opening looks again. */
 const CONFIRM_AGAIN_MS = 20_000;
 
 /**
- * "changed" for anything the Email place shows, and "arrived" only when new mail was kept, which wakes the jobs that
+ * "changed" for anything the Email section of Settings shows, and "arrived" only when new mail was kept, which wakes the jobs that
  * watch an address (email-jobs.ts).
  */
 export class DomainMail extends EventEmitter<{ changed: [groupId: string]; arrived: [groupId: string] }> {
@@ -366,7 +366,7 @@ export class DomainMail extends EventEmitter<{ changed: [groupId: string]; arriv
     return changed;
   }
 
-  /** While a forward address waits for its confirmation, look in Cloudflare at most every 20 seconds, as the Email place shows. */
+  /** While a forward address waits for its confirmation, look in Cloudflare at most every 20 seconds, as the Email section of Settings shows. */
   private confirmSoon(groupId: string): void {
     if (!this.options.store.mailDestinations(groupId).some((each) => !each.verifiedAt)) return;
     const now = this.now();
@@ -441,7 +441,7 @@ export class DomainMail extends EventEmitter<{ changed: [groupId: string]; arriv
     if (!box || !destination) throw new CatervasError(409, "This domain uses Catervas's earlier way of receiving email. Remove it and add it again.");
     const api = this.api(groupId);
     if (!destination.verifiedAt && !(await this.checkConfirmed(groupId, api))) {
-      throw new CatervasError(409, `Open Cloudflare's confirmation link for ${box.address} first, on the Email place. Then add the alias.`);
+      throw new CatervasError(409, `Open Cloudflare's confirmation link for ${box.address} first, in the Email section of the workspace's Settings. Then add the alias.`);
     }
     // An address the person already routes in Cloudflare, such as to their own mailbox, is never taken over.
     if ((await api.ruleAddresses(domain.zoneId)).some((rule) => rule.address === address)) {
@@ -495,32 +495,13 @@ export class DomainMail extends EventEmitter<{ changed: [groupId: string]; arriv
 
   /* ---------- Reading mail ---------- */
 
-  /** The emails of one alias, or of every alias with "all", newest first. */
+  /**
+   * The emails of one alias, or of every alias with "all", newest first. Since 13 December 2026 a person reads no
+   * mail in Catervas; this stays for Catervas's own checks and tests.
+   */
   list(groupId: string, alias: string, options: { before?: number; search?: string } = {}): DomainEmailList {
     const addresses = alias === "all" ? this.options.store.mailAliases(groupId).map((each) => each.address) : [this.aliasOf(groupId, alias).address];
     return this.page(groupId, addresses, options);
-  }
-
-  /** One email, whole. Reading it on the Email place marks it read. */
-  message(groupId: string, id: string): DomainEmailView {
-    const row = this.options.store.domainEmail(groupId, id);
-    if (!row) throw new CatervasError(404, "This email is not here any more.");
-    if (row.unread) {
-      this.options.store.markDomainEmail(groupId, id, false);
-      this.emit("changed", groupId);
-    }
-    return whole({ ...row, unread: false });
-  }
-
-  mark(groupId: string, id: string, unread: boolean): void {
-    if (!this.options.store.domainEmail(groupId, id)) throw new CatervasError(404, "This email is not here any more.");
-    this.options.store.markDomainEmail(groupId, id, unread);
-    this.emit("changed", groupId);
-  }
-
-  delete(groupId: string, id: string): void {
-    this.options.store.deleteDomainEmail(groupId, id);
-    this.emit("changed", groupId);
   }
 
   /* ---------- What agents read ---------- */
@@ -535,7 +516,7 @@ export class DomainMail extends EventEmitter<{ changed: [groupId: string]; arriv
 
   agentList(groupId: string, agentId: string, address: string | null, options: { before?: number; search?: string } = {}): DomainEmailList {
     const allowed = this.agentAliases(groupId, agentId);
-    if (allowed.length === 0) throw new CatervasError(403, "No alias of this workspace's own domains is open to you. An Owner chooses which agents read each alias, on the Email place.");
+    if (allowed.length === 0) throw new CatervasError(403, "No alias of this workspace's own domains is open to you. An Owner chooses which agents read each alias, in the Email section of the workspace's Settings.");
     const wanted = address === null ? allowed : [address.trim().toLowerCase()];
     if (wanted.some((each) => !allowed.includes(each))) {
       throw new CatervasError(403, `You may read only these aliases: ${allowed.join(", ")}.`);
@@ -803,7 +784,7 @@ export class DomainMail extends EventEmitter<{ changed: [groupId: string]; arriv
       const address = (answer.headers.get("x-to") ?? (typeof entry.to === "string" ? entry.to : "")).toLowerCase();
       const parsed = readSafely(raw);
       if (address === "cloudflare") {
-        // Cloudflare's own email: the confirmation of a forward address. Its link is shown on the Email place, not kept
+        // Cloudflare's own email: the confirmation of a forward address. Its link is shown on the Email section of Settings, not kept
         // as an email. It can arrive before Catervas saved the address it confirms; then it waits in the mailbox, and
         // the next look takes it.
         const taken = this.keepConfirmLink(groupId, parsed.text);
@@ -823,7 +804,7 @@ export class DomainMail extends EventEmitter<{ changed: [groupId: string]; arriv
 
   /**
    * Keep the link of Cloudflare's confirmation email for the forward addresses still waiting for it. The link must be
-   * Cloudflare's own, so that nobody else's email can put another link on the Email place, and it is shown only while
+   * Cloudflare's own, so that nobody else's email can put another link on the Email section of Settings, and it is shown only while
    * Cloudflare still says the address is not confirmed.
    */
   private keepConfirmLink(groupId: string, text: string): "kept" | "early" | "none" {
@@ -865,7 +846,7 @@ export class DomainMail extends EventEmitter<{ changed: [groupId: string]; arriv
 
   private api(groupId: string): CloudflareApi {
     if (!this.options.signIn.isSignedIn(groupId, CLOUDFLARE_CONNECTOR)) {
-      throw new CatervasError(409, "Sign in to Cloudflare first, on the Email place.");
+      throw new CatervasError(409, "Sign in to Cloudflare first, in the Email section of the workspace's Settings.");
     }
     const send =
       this.options.cloudflare?.(groupId) ??
@@ -873,7 +854,7 @@ export class DomainMail extends EventEmitter<{ changed: [groupId: string]; arriv
         const token = await this.options.signIn.accessToken(groupId, CLOUDFLARE_CONNECTOR, forceRenew);
         if (!token) {
           this.emit("changed", groupId);
-          throw new CatervasError(401, "Cloudflare no longer accepts this workspace's sign-in. Sign in to Cloudflare again, on the Email place.");
+          throw new CatervasError(401, "Cloudflare no longer accepts this workspace's sign-in. Sign in to Cloudflare again, in the Email section of the workspace's Settings.");
         }
         return token;
       }, this.fetch);

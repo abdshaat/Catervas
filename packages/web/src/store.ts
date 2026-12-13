@@ -1,6 +1,6 @@
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
-import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type BoardDoc, type ConversationOverview, type ChatAnswer, type BoardScope, type CardWorkState, type ConnectorConfig, type DesignChange, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
+import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type BoardDoc, type ConversationOverview, type ChatAnswer, type BoardScope, type CardWorkState, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { itemsOf, type FolderSummary, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { movedWords, placeOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
@@ -34,11 +34,7 @@ import type {
   WorkspaceSpending,
   MailboxSettings,
   MailboxView,
-  MailListView,
-  MailMessageView,
   CloudflareZone,
-  DomainEmailList,
-  DomainEmailView,
   DomainMailView,
 } from "@catervas/daemon";
 import { moveCardLocally, placeToSend, type ShownPlace } from "./kanbanBoard";
@@ -82,7 +78,6 @@ import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from ".
 import { anyLost, liveEventStep, mergeGroups, NO_LONGER_A_MEMBER, PING_MS, streamsToChange, TRIES_BEFORE_CHECK } from "./workspaceStreams";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { sleepsWhenIdle, withWakes, type Wake } from "./wake";
-import { MAIL_CHECK_EVERY, MailKeeper, failedRead, isFolder, joinFirstPage, listKey, type MailRefresh } from "./emailView";
 import { previewAddress } from "./previewAddress";
 import { checkedSignInPage } from "./signInPage";
 
@@ -181,13 +176,8 @@ export interface State {
    * finished column, are listed.
    */
   cardWorkMarks: Record<string, Record<string, CardWorkState>>;
-  /** How many times each workspace's mailbox changed, so that the Email place reads it again. */
+  /** How many times each workspace's mail setup changed, so that the Email section of Settings reads it again. */
   emailChanges: Record<string, number>;
-  /**
-   * How many times the store read each workspace's kept mail in the background, so that an open Email place shows
-   * what was read. Unlike emailChanges, a move of this count asks the place to read nothing.
-   */
-  mailChecks: Record<string, number>;
   /** A card to open on its board as soon as the board is shown, as Waiting on you asks; null when none. */
   cardToOpen: { groupId: string; cardId: string } | null;
   /** The card open in its window on a board now, for the command bar's "Give this card to …"; null when none is. */
@@ -212,7 +202,7 @@ export interface State {
   /**
    * The place on the rail the open item was opened from, such as an agent, Home or the board. The item stays in that
    * place, with its sidebar, instead of moving the person to Pages (owner, 9 December 2026). Null counts the item as
-   * Pages or as Sheets and slides by its kind.
+   * Pages or as Sheets by its kind.
    */
   itemPlace: RailPlace | null;
   /** An agent's settings, open in a panel over the page, and the section they open on. */
@@ -323,8 +313,6 @@ function base(id: string): string {
   return id.startsWith("grp_") ? `/api/groups/${id}` : `/api/agents/${id}`;
 }
 
-/** How often the store looks whether a kept mailbox is due to be checked for new email, in milliseconds. */
-const MAIL_TICK = 5_000;
 
 
 async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
@@ -401,7 +389,6 @@ class Store {
     cardWorkChanges: {},
     cardWorkMarks: {},
     emailChanges: {},
-    mailChecks: {},
     cardToOpen: null,
     openCard: null,
     selectedBoardId: null,
@@ -1159,7 +1146,7 @@ class Store {
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
     ]);
     // The conversations of every agent whose list has been opened, and the open
-    // page, spreadsheet, design or whiteboard.
+    // page, spreadsheet or whiteboard.
     for (const agentId of Object.keys(this.state.sessions)) {
       if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
     }
@@ -1174,8 +1161,7 @@ class Store {
     if (this.state.page === "board" && boardId !== null) {
       await quietly<BoardView>(boardPath({ kind: "board", id: boardId } as BoardScope), (board) => this.keepBoard(board));
     }
-    // The Email place keeps what it read between visits, so every workspace's kept mail is marked out of date: an
-    // open place reads again now, and another reads again when it is next opened. Nothing is read for a closed one.
+    // Mail may have changed while the connection was lost: an open Email section of Settings reads it again.
     for (const group of this.state.groups) this.emailChanged(group.id);
     // Where each workspace has its own connection, the board of cards, the people and the notices come only on it.
     if (this.state.offers.workspaceLive) {
@@ -2535,94 +2521,9 @@ class Store {
     else this.set({ openDesignSystem: systemId });
   }
 
-  /** A workspace's mailbox changed: the Email place reads what it shows again. */
+  /** A workspace's mailbox changed: the Email section of Settings reads what it shows again. */
   emailChanged(groupId: string): void {
     this.set({ emailChanges: { ...this.state.emailChanges, [groupId]: (this.state.emailChanges[groupId] ?? 0) + 1 } });
-    // Mail kept for a place that is not open is read again now, so that coming back to the place reads nothing.
-    if (groupId !== this.mailOpen) this.checkKeptMail(groupId);
-  }
-
-  /** What the Email place read, kept while the dashboard is open, so that coming back to it shows the mailbox at once. */
-  readonly mail = new MailKeeper();
-
-  /** The workspace whose Email place is open, which reads what it shows itself, or null. */
-  private mailOpen: string | null = null;
-  private mailTimer: ReturnType<typeof setInterval> | null = null;
-  /** Workspaces whose kept mail is being read in the background. */
-  private readonly mailReading = new Set<string>();
-  /** When a background read of each workspace's mail last failed, so that it is tried again a minute later. */
-  private readonly mailFailed = new Map<string, number>();
-
-  /**
-   * The Email place of a workspace opened, or closed with null. From its first opening, every kept mailbox is
-   * checked for new email once a minute in the background, until the dashboard closes.
-   */
-  showingMail(groupId: string | null): void {
-    this.mailOpen = groupId;
-    if (this.mailTimer === null) this.mailTimer = setInterval(() => this.checkAllKeptMail(), MAIL_TICK);
-  }
-
-  private checkAllKeptMail(): void {
-    for (const groupId of this.mail.groups()) this.checkKeptMail(groupId);
-  }
-
-  /** Read a workspace's kept mail again in the background, when a minute has passed or it changed while away. */
-  private checkKeptMail(groupId: string): void {
-    if (!this.state.offers.email || this.state.phase !== "ready" || this.state.connection === "lost" || this.mailReading.has(groupId)) return;
-    const now = Date.now();
-    const failed = this.mailFailed.get(groupId);
-    if (failed !== undefined && now - failed < MAIL_CHECK_EVERY) return;
-    const changes = this.state.emailChanges[groupId] ?? 0;
-    const due = this.mail.due(groupId, changes, now, this.mailOpen === groupId);
-    if (!due) return;
-    this.mailReading.add(groupId);
-    void this.readKeptMail(groupId, changes, now, due).finally(() => this.mailReading.delete(groupId));
-  }
-
-  /**
-   * Read the folders, the list the place shows or would show on coming back, and when it changed, the email open.
-   * This happens without the person asking, so a failure shows nothing and is tried again a minute later, and
-   * nothing here ever starts a sign-in.
-   */
-  private async readKeptMail(groupId: string, changes: number, now: number, due: MailRefresh): Promise<void> {
-    const quietly = <T>(read: () => Promise<T>): Promise<T | undefined> => read().catch(() => undefined);
-    // What was read for a later change of the mailbox is never replaced by this older read.
-    const newer = (kept: { at: number } | null) => kept !== null && kept.at > changes;
-    const view = await quietly(() => call<MailboxView>("GET", `/api/groups/${groupId}/email${due.fresh ? "?fresh=1" : ""}`));
-    // A mailbox still signed in that Microsoft did not answer for comes with a note and no folders: the kept one
-    // stays, rather than an empty place. A sign-in Microsoft ended is kept, so that the place says so.
-    if (!view || failedRead(view)) {
-      this.mailFailed.set(groupId, now);
-      return;
-    }
-    this.mailFailed.delete(groupId);
-    if (!newer(this.mail.view(groupId))) this.mail.keepView(groupId, changes, view, now);
-    if (view.signedIn) {
-      let done = true;
-      const place = this.mail.place(groupId);
-      if (place.box !== null) {
-        const folder = isFolder(place.box);
-        const filter = folder ? place.filter : "all";
-        const search = folder ? place.search : "";
-        const key = listKey(place.box, filter, search);
-        const read = await quietly(() => this.readMailList(groupId, place.box as string, folder ? { unread: filter === "unread", agents: filter === "agents", search } : {}));
-        const kept = this.mail.list(groupId, key);
-        if (read && !newer(kept)) this.mail.keepList(groupId, key, changes, joinFirstPage(read, kept, changes), now);
-        // A list that could not be read stays older than the check, so the check is not counted as done.
-        if (!read) {
-          this.mailFailed.set(groupId, now);
-          done = false;
-        }
-      }
-      if (due.message && place.openId !== null) {
-        const openId = place.openId;
-        const read = await quietly(() => call<MailMessageView>("POST", `/api/groups/${groupId}/email/message`, { id: openId }));
-        if (read && !newer(this.mail.message(groupId, openId))) this.mail.keepMessage(groupId, openId, changes, read, now);
-        if (!read) this.mailFailed.set(groupId, now);
-      }
-      if (due.fresh && done) this.mail.keepChecked(groupId, now);
-    }
-    this.set({ mailChecks: { ...this.state.mailChecks, [groupId]: (this.state.mailChecks[groupId] ?? 0) + 1 } });
   }
 
   /** The workspace's mailbox: whether one is connected, its account, folders and what agents may do. */
@@ -2631,23 +2532,6 @@ class Store {
     return this.attempt(() => call<MailboxView>("GET", `/api/groups/${groupId}/email`), "loadMailbox");
   }
 
-  private readMailList(groupId: string, box: string, options: { unread?: boolean; agents?: boolean; search?: string; page?: string | null }): Promise<MailListView> {
-    const query = new URLSearchParams({ box });
-    if (options.unread) query.set("unread", "1");
-    if (options.agents) query.set("agents", "1");
-    if (options.search) query.set("search", options.search);
-    if (options.page) query.set("page", options.page);
-    return call<MailListView>("GET", `/api/groups/${groupId}/email/messages?${query}`);
-  }
-
-  /** One list of the Email place: a folder, the agents' drafts, the emails waiting to send, or the flagged ones. */
-  loadMailList(groupId: string, box: string, options: { unread?: boolean; agents?: boolean; search?: string; page?: string | null } = {}): Promise<MailListView | undefined> {
-    return this.attempt(() => this.readMailList(groupId, box, options), "loadMailList");
-  }
-
-  loadMailMessage(groupId: string, id: string): Promise<MailMessageView | undefined> {
-    return this.attempt(() => call<MailMessageView>("POST", `/api/groups/${groupId}/email/message`, { id }), "loadMailMessage");
-  }
 
   /* ---------- The person's own apps with each service ---------- */
 
@@ -2715,11 +2599,6 @@ class Store {
   async removeOwnApp(provider: AppProvider): Promise<void> {
     const removed = await this.attempt(() => call("DELETE", `/api/own-apps/${provider}`), "removeOwnApp");
     if (removed !== undefined) await this.loadOwnApps();
-  }
-
-  /** The tab for a Google sign-in that belongs to a workspace rather than a connector, such as Visibility's. */
-  googleSignInTab(): Promise<Window | null | undefined> {
-    return this.signInTab("google");
   }
 
   /**
@@ -2832,26 +2711,6 @@ class Store {
     return this.attempt(() => call<DomainMailView>("DELETE", `/api/groups/${groupId}/email/aliases/${aliasId}`), "removeAlias");
   }
 
-  loadAliasMail(groupId: string, aliasId: string, options: { before?: number; search?: string } = {}): Promise<DomainEmailList | undefined> {
-    const query = new URLSearchParams({
-      ...(options.before !== undefined && { before: String(options.before) }),
-      ...(options.search && { search: options.search }),
-    }).toString();
-    return this.attempt(() => call<DomainEmailList>("GET", `/api/groups/${groupId}/email/aliases/${aliasId}/messages${query ? `?${query}` : ""}`), "loadAliasMail");
-  }
-
-  openDomainEmail(groupId: string, id: string): Promise<DomainEmailView | undefined> {
-    return this.attempt(() => call<DomainEmailView>("GET", `/api/groups/${groupId}/email/domain-messages/${id}`), "openDomainEmail");
-  }
-
-  markDomainEmail(groupId: string, id: string, unread: boolean): Promise<unknown> {
-    return this.attempt(() => call("PATCH", `/api/groups/${groupId}/email/domain-messages/${id}`, { unread }), "markDomainEmail");
-  }
-
-  deleteDomainEmail(groupId: string, id: string): Promise<unknown> {
-    return this.attempt(() => call("DELETE", `/api/groups/${groupId}/email/domain-messages/${id}`), "deleteDomainEmail");
-  }
-
   async signOutMailbox(groupId: string): Promise<MailboxView | undefined> {
     const view = await this.attempt(() => call<MailboxView>("DELETE", `/api/groups/${groupId}/email/sign-in`), "signOutMailbox");
     if (view) this.emailChanged(groupId);
@@ -2862,34 +2721,6 @@ class Store {
     return this.attempt(() => call<MailboxView>("PUT", `/api/groups/${groupId}/email/settings`, change), "setMailboxSettings");
   }
 
-  /** Write an email: a new one, a reply or a forward, sent at once or kept as a draft. */
-  async composeMail(
-    groupId: string,
-    email: { to: string[]; cc?: string[]; subject?: string; body: string; replyTo?: string | null; replyAll?: boolean; forward?: string | null; send: boolean },
-  ): Promise<boolean> {
-    const made = await this.attempt(() => call("POST", `/api/groups/${groupId}/email/compose`, email), "composeMail");
-    return made !== undefined;
-  }
-
-  async changeMailDraft(groupId: string, change: { id: string; to?: string[]; cc?: string[]; subject?: string; body?: string }): Promise<boolean> {
-    return (await this.attempt(() => call("PATCH", `/api/groups/${groupId}/email/drafts`, change), "changeMailDraft")) !== undefined;
-  }
-
-  async sendMailDraft(groupId: string, id: string): Promise<boolean> {
-    return (await this.attempt(() => call("POST", `/api/groups/${groupId}/email/drafts/send`, { id }), "sendMailDraft")) !== undefined;
-  }
-
-  async deleteMailDraft(groupId: string, id: string): Promise<boolean> {
-    return (await this.attempt(() => call("POST", `/api/groups/${groupId}/email/drafts/delete`, { id }), "deleteMailDraft")) !== undefined;
-  }
-
-  async archiveMail(groupId: string, id: string): Promise<boolean> {
-    return (await this.attempt(() => call("POST", `/api/groups/${groupId}/email/archive`, { id }), "archiveMail")) !== undefined;
-  }
-
-  async markMail(groupId: string, id: string, change: { read?: boolean; flagged?: boolean }): Promise<boolean> {
-    return (await this.attempt(() => call("POST", `/api/groups/${groupId}/email/mark`, { id, ...change }), "markMail")) !== undefined;
-  }
   /* ---------- A workspace's board of cards ("Board"; "kanban" in the code) ---------- */
 
   /** Read who is using this dashboard and the people of these workspaces. A part that cannot be read stays as it was. */
@@ -3522,7 +3353,7 @@ class Store {
     this.set({ settingsPanel: null });
   }
 
-  /** Open a page, spreadsheet or design of a workspace. */
+  /** Open a page or spreadsheet of a workspace. */
   showItem(groupId: string, itemId: string): void {
     this.set({ page: "item", selectedItem: { groupId, itemId }, itemPlace: itemPlaceFor(this.state, { groupId, itemId }), selectedGroupId: groupId, settingsPanel: null, viewingVersion: null });
   }
@@ -3531,13 +3362,10 @@ class Store {
    * Make a page or spreadsheet in a workspace, at its top or inside a
    * folder, and open it. True when it worked.
    */
-  async createItem(groupId: string, kind: Makeable, name: string, folderId: string | null = null, size?: string): Promise<boolean> {
-    // Slides and a creative are designs, which are made at their own address with a page size.
+  async createItem(groupId: string, kind: Makeable, name: string, folderId: string | null = null): Promise<boolean> {
+    // Pages do not go in folders, so a page is made at the top level.
     const item = await this.attempt(() =>
-      kind === "slides" || kind === "creative"
-        ? call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/designs`, { as: kind, name, folderId, size: kind === "creative" ? (size ?? "square") : undefined })
-        : // Pages do not go in folders, so a page is made at the top level.
-          call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, folderId: kind === "page" ? null : folderId }),
+      call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, folderId: kind === "page" ? null : folderId }),
     );
     if (!item) return false;
     this.set({
@@ -3555,7 +3383,7 @@ class Store {
     await this.attempt(() => call("PATCH", `/api/items/${itemId}`, { name }));
   }
 
-  /** Put a spreadsheet, slides or a creative in a folder, or at the top of its workspace with null. */
+  /** Put a spreadsheet in a folder, or at the top of its workspace with null. */
   async moveItem(itemId: string, folderId: string | null): Promise<void> {
     await this.attempt(() => call("PATCH", `/api/items/${itemId}`, { folderId }));
   }
@@ -3793,7 +3621,7 @@ class Store {
   }
 
   /**
-   * Be told whenever the content of one open page, spreadsheet or design changes. While something listens, the
+   * Be told whenever the content of one open page or spreadsheet changes. While something listens, the
    * dashboard reads the item again when Catervas says it changed. Returns a way to stop.
    */
   onItem(itemId: string, listener: (item: WorkspaceItem) => void): () => void {
@@ -3808,26 +3636,6 @@ class Store {
 
   private readonly itemWatchers = new Map<string, Set<(item: WorkspaceItem) => void>>();
   private readonly itemRevisions = new Map<string, number>();
-
-  /** Make one small change to a design, on its newest version. */
-  changeDesign(itemId: string, change: DesignChange): Promise<WorkspaceItem> {
-    return call<WorkspaceItem>("POST", `/api/items/${itemId}/changes`, { change });
-  }
-
-  /** Ask an agent of the workspace to change a design: a piece of a page, or the whole page with no piece. */
-  askAboutDesign(itemId: string, ask: { agentId: string; pageId: string; pieceId: string | null; text: string }): Promise<{ sessionId: string; waiting: boolean }> {
-    return call("POST", `/api/items/${itemId}/ask`, ask);
-  }
-
-  /** Put back what an agent last changed in a design. */
-  undoAgentChange(itemId: string): Promise<WorkspaceItem> {
-    return call<WorkspaceItem>("POST", `/api/items/${itemId}/agent-change/undo`);
-  }
-
-  /** Keep what an agent last changed, and stop pointing at it. */
-  keepAgentChange(itemId: string): Promise<WorkspaceItem> {
-    return call<WorkspaceItem>("DELETE", `/api/items/${itemId}/agent-change`);
-  }
 
   /** Open one of an agent's conversations. */
   openConversation(agentId: string, sessionId: string): void {
@@ -4340,7 +4148,7 @@ const MOVES: (keyof State)[] = [
 ];
 
 /** The tabs of a workspace's page. */
-export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "email" | "jobs" | "activity" | "pages" | "files" | "whiteboards" | "visibility" | "design-system" | "items" | "access" | "members" | "keys" | "settings";
+export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "jobs" | "activity" | "pages" | "files" | "whiteboards" | "design-system" | "items" | "access" | "members" | "keys" | "settings";
 
 export const store = new Store();
 

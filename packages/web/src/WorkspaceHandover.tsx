@@ -18,7 +18,7 @@ export function WorkspaceHandover({ group }: { group: GroupView }) {
     <ol className="max-w-prose list-decimal space-y-4 pl-5 text-[13px]">
       <li className="space-y-2">
         <p>
-          One zip file of the whole workspace, in Markdown, Excel and PowerPoint files. It holds no key, password or sign-in.
+          One zip file of the whole workspace, in Markdown and Excel files. It holds no key, password or sign-in.
         </p>
         <a
           href={`/api/groups/${group.id}/export/download`}
