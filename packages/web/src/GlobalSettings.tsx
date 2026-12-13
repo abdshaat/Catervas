@@ -17,12 +17,11 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { OwnAppsList } from "./OwnAppSetup";
-import type { AgentView, BackupInfo, Finding, GroupView, HarnessAccount, HarnessView } from "@catervas/daemon";
+import type { AgentView, BackupInfo, Finding, GroupView, HarnessView } from "@catervas/daemon";
 import {
   findingSummary,
   forgetQuestion,
   gitHubAccountUsers,
-  modelAccountUsers,
   restoreCommand,
   sizeWords,
   sortFindings,
@@ -36,7 +35,7 @@ import { choiceOf } from "./firstUse";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { Button, buttonClass, ConfirmButton, FIELD, PageHeader, ROW, rowTone } from "./ui";
 import { hoursText, limitsOf } from "./loops";
-import { AccountChoice, HarnessLogo } from "./Welcome";
+import { HarnessLogo } from "./Welcome";
 
 const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden className="max-sm:hidden" /> },
@@ -59,7 +58,6 @@ export function GlobalSettings({
   agents,
   groups,
   harnesses,
-  accounts,
   github,
   onBack,
   alwaysBack = false,
@@ -68,7 +66,6 @@ export function GlobalSettings({
   agents: AgentView[];
   groups: GroupView[];
   harnesses: HarnessView[];
-  accounts: HarnessAccount[];
   github: State["github"];
   onBack: () => void;
   alwaysBack?: boolean;
@@ -136,7 +133,7 @@ export function GlobalSettings({
               </>
             )}
             {section === "accounts" && (
-              <Accounts agents={agents} groups={groups} harnesses={harnesses} accounts={accounts} github={github} />
+              <Accounts agents={agents} groups={groups} github={github} />
             )}
             {section === "loops" && offers.loops && <LoopLimits />}
             {section === "backups" && <Backups loaded={backups} onReload={() => void listBackups()} />}
@@ -388,70 +385,15 @@ function Appearance() {
 function Accounts({
   agents,
   groups,
-  harnesses,
-  accounts,
   github,
 }: {
   agents: AgentView[];
   groups: GroupView[];
-  harnesses: HarnessView[];
-  accounts: HarnessAccount[];
   github: State["github"];
 }) {
   const { offers } = useCatervas();
-  // An account can outlive its harness; it is then named plainly rather than by its id.
-  const harnessOf = (id: string) =>
-    harnesses.find((harness) => harness.id === id) ?? {
-      id,
-      name: `${id.charAt(0).toUpperCase()}${id.slice(1).replace(/-/g, " ")} (not installed)`,
-    };
   return (
     <>
-      <Section
-        title="Model accounts"
-        icon={<KeyRound size={15} aria-hidden />}
-        hint="Keys and sign-ins saved for an agent program, which any agent on that program can use."
-        info="A model account is how an agent program such as Claude Code or Codex is signed in to its maker's service. When you save a key in an agent's Settings, under Agent program, Catervas keeps it encrypted on this computer and lists it here, so the other agents on that program can use it with one click. Forgetting one here takes it away from every agent that uses it."
-      >
-        {accounts.length === 0 ? (
-          <p className="max-w-prose text-[13px] text-ink-2">
-            No model accounts are saved yet. Saving a key in an agent&rsquo;s Settings, under Agent program, keeps it here for
-            every agent on that harness.
-          </p>
-        ) : (
-          <ul className="divide-y divide-line" aria-label="Saved model accounts">
-            {accounts.map((account) => {
-              const users = { agents: modelAccountUsers(account.id, agents) };
-              const harness = harnessOf(account.harnessId);
-              return (
-                <li key={account.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
-                  <HarnessLogo harness={harness} size={28} />
-                  <span className="min-w-0 flex-1 basis-56">
-                    <span className="block truncate text-[13px] font-medium">{account.label}</span>
-                    <span className="block text-[12px] text-ink-3">
-                      {harness.name}. {usedByWords(users)}
-                    </span>
-                  </span>
-                  <ConfirmButton
-                    aria-label={`Forget ${account.label}`}
-                    confirmLabel="Forget it everywhere"
-                    question={forgetQuestion(users, "model")}
-                    onConfirm={() => void store.forgetHarnessAccount(account.id)}
-                  >
-                    Forget…
-                  </ConfirmButton>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {harnesses.some((harness) => accounts.some((account) => account.harnessId === harness.id)) && (
-          <div className="mt-4 border-t border-line pt-4">
-            <AccountChoice harnesses={harnesses} accounts={accounts} />
-          </div>
-        )}
-      </Section>
-
       <Section
         title="GitHub accounts"
         icon={<GitHubMark size={15} />}

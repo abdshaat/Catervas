@@ -14,7 +14,6 @@ import type {
   CatalogEntry,
   GroupView,
   SessionView,
-  HarnessAccount,
   HarnessView,
   LibraryConnector,
   SkillCatalogEntry,
@@ -85,7 +84,6 @@ export function Groups({
   agents,
   harnesses,
   containers,
-  accounts,
   connectors,
   skills,
   skillCatalog,
@@ -104,7 +102,6 @@ export function Groups({
   /** What is needed to make a new agent inside a group. */
   harnesses: HarnessView[];
   containers: boolean;
-  accounts: HarnessAccount[];
   connectors: LibraryConnector[];
   skills: SkillInfo[];
   /** The ready-made skills that ship with Catervas. */
@@ -133,7 +130,6 @@ export function Groups({
         waiting={waiting}
         harnesses={harnesses}
         containers={containers}
-        accounts={accounts}
         connectors={connectors}
         skills={skills}
         skillCatalog={skillCatalog}
@@ -203,7 +199,6 @@ export function Groups({
               agents={agents}
               harnesses={harnesses}
               containers={containers}
-              accounts={accounts}
               connectors={connectors}
               skills={skills}
               skillCatalog={skillCatalog}
@@ -325,7 +320,6 @@ function Workspace({
   waiting,
   harnesses,
   containers,
-  accounts,
   connectors,
   skills,
   skillCatalog,
@@ -343,7 +337,6 @@ function Workspace({
   sessions: Record<string, SessionView[]>;
   harnesses: HarnessView[];
   containers: boolean;
-  accounts: HarnessAccount[];
   connectors: LibraryConnector[];
   skills: SkillInfo[];
   skillCatalog: SkillCatalogEntry[];
@@ -450,7 +443,7 @@ function Workspace({
           </div>
           {/* On a phone the actions move under the name, so the facts are not squeezed. */}
           <span className="ml-auto flex items-center gap-1">
-            <NewAgent variant="group" group={group} harnesses={harnesses} containers={containers} accounts={accounts} />
+            <NewAgent variant="group" group={group} harnesses={harnesses} containers={containers} />
             <WorkspaceMenu group={group} memberCount={members.length} size="header" />
           </span>
         </div>
@@ -589,7 +582,7 @@ function Workspace({
                     </PanelEmpty>
                   ) : members.length === 0 ? (
                     <PanelEmpty
-                      action={<NewAgent variant="group" group={group} harnesses={harnesses} containers={containers} accounts={accounts} />}
+                      action={<NewAgent variant="group" group={group} harnesses={harnesses} containers={containers} />}
                     >
                       No agent yet.
                     </PanelEmpty>
@@ -1089,7 +1082,6 @@ function Group({
   agents,
   harnesses,
   containers,
-  accounts,
   connectors,
   skills,
   skillCatalog,
@@ -1100,7 +1092,6 @@ function Group({
   agents: AgentView[];
   harnesses: HarnessView[];
   containers: boolean;
-  accounts: HarnessAccount[];
   connectors: LibraryConnector[];
   skills: SkillInfo[];
   /** The ready-made skills that ship with Catervas. */
@@ -1148,7 +1139,6 @@ function Group({
           group={group}
           harnesses={harnesses}
           containers={containers}
-          accounts={accounts}
         />
       </Section>
 

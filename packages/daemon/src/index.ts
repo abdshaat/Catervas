@@ -6,7 +6,6 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadManifests, registerAdapter } from "@catervas/adapters";
-import { OpenRouterSignIn } from "./openrouter.js";
 import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
@@ -180,8 +179,6 @@ export interface DaemonOptions {
    * Slack chat bridge, which is `slack`.
    */
   slackSignIn?: Partial<SlackEndpoints> & { app?: SlackClient | null };
-  /** A stand-in for OpenRouter's site, for tests of its sign-in. */
-  openRouterSite?: string;
   /** A stand-in for Discord, for tests. */
   discord?: SurfaceFactory;
   /** How each agent reaches its own Slack app. Tests pass a stand-in. */
@@ -376,9 +373,6 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     credentialHelper,
     containerBaseUrl: () => containerBaseUrl,
     baseUrl,
-    ...(options.openRouterSite !== undefined && {
-      openRouter: new OpenRouterSignIn({ returnTo: () => `${baseUrl()}/api/openrouter/callback`, site: options.openRouterSite }),
-    }),
     loadTimeoutMs: options.loadTimeoutMs,
     jobs: options.jobs,
     notices: options.notices,

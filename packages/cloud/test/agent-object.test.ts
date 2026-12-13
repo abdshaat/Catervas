@@ -197,14 +197,14 @@ describe("an agent's object", () => {
       workspacePath: "/workspace",
       options: expect.arrayContaining([expect.objectContaining({ id: "model" })]),
       commands: expect.any(Array),
-      account: { methods: [], acceptsKey: false, hasKey: false, saved: null },
     });
+    // An agent has no model account of its own (owner, 13 December 2026), so the view carries none.
+    expect((await call("ada", "GET", `/api/agents/${id}`)).body.account).toBeUndefined();
     const sessions = (await call("ada", "GET", `/api/agents/${id}/sessions`)).body;
     expect(sessions).toEqual([expect.objectContaining({ id: sessionId, live: true, status: null, pushed: false, pullRequest: null, job: null, fromCatervas: false })]);
     // What the dashboard reads at start, so that nothing reads as failed: every agent runs in a container.
     expect((await call("ada", "GET", "/api/runtimes")).body).toEqual(["docker"]);
     expect((await call("ada", "GET", "/api/toolchains")).body).toEqual([]);
-    expect((await call("ada", "GET", "/api/harness-accounts")).body).toEqual([]);
     expect((await call("ada", "GET", `/api/agents/${id}/previews`)).body).toEqual([]);
     const harnesses = await call("ada", "GET", "/api/harnesses");
     expect(harnesses.status).toBe(200);
@@ -819,7 +819,7 @@ describe("an agent's object", () => {
     expect(values((await call("ada", "GET", `/api/agents/${first}`)).body.options)).toMatchObject({ model: "claude-sonnet-5-5", effort: "medium" });
   });
 
-  it("offers only the models the workspace's model key can use, and offers them all when the provider cannot be asked", async () => {
+  it("shows Cato the Model center's model list in place of the program's own model choice, with only the models the key can use", async () => {
     // The agent sleeps only when the test puts it to sleep, not by itself between two calls.
     agentSettings.idleMs = 60_000;
     const group = await call("ada", "POST", "/api/groups", { name: `Agents ${++made}` });
@@ -828,20 +828,16 @@ describe("an agent's object", () => {
     services.models[key] = ["claude-sonnet-5-5", "claude-haiku-5-5"];
     const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "goose" }, groupId: group.body.id })).body.id as string;
     expect((await call("ada", "POST", `/api/agents/${id}/sessions`)).status).toBe(201);
-    const model = () => call("ada", "GET", `/api/agents/${id}`).then((got) => (got.body.options as { id: string; choices: { value: string }[] }[]).find((each) => each.id === "model")!);
-    expect((await model()).choices.map((each) => each.value)).toEqual(["claude-sonnet-5-5"]);
-    // The provider was asked with the workspace's own key, from outside the container.
+    const view = (await call("ada", "GET", `/api/agents/${id}`)).body;
+    // Since 13 December 2026 (owner) the model is chosen from the Model center's list under the message box. The
+    // program's own model choice named only "Default model" in production, so it is not shown.
+    expect(view.options.some((each: { id: string }) => each.id === "model")).toBe(false);
+    // The key can use Sonnet and Haiku only, as Anthropic lists them for it, so Opus is not offered.
+    expect(view.modelPicks.choices.map((each: { name: string }) => each.name)).toEqual(["Claude Sonnet 5.5", "Claude Haiku 5.5"]);
+    // The provider was asked with the workspace's own key, from outside the container, and a model the key cannot
+    // use cannot be set through the program's own choice either.
     expect(services.modelKeysAsked).toContain(key);
-    // A model the key cannot use cannot be chosen either.
     expect((await call("ada", "PUT", `/api/agents/${id}/options/model`, { value: "claude-opus-5-5" })).status).toBe(400);
-
-    // With a key the provider does not answer for, nothing is taken away.
-    const other = await call("ada", "POST", "/api/groups", { name: `Agents ${++made}` });
-    await call("ada", "PUT", `/api/groups/${other.body.id}/model-key`, { key: `sk-ant-api03-a-key-the-provider-refuses-${made}-000000000` });
-    const second = (await call("ada", "POST", "/api/agents", { name: "Bea", harness: { id: "goose" }, groupId: other.body.id })).body.id as string;
-    expect((await call("ada", "POST", `/api/agents/${second}/sessions`)).status).toBe(201);
-    const all = (await call("ada", "GET", `/api/agents/${second}`)).body.options.find((each: { id: string }) => each.id === "model");
-    expect(all.choices.map((each: { value: string }) => each.value)).toEqual(["claude-sonnet-5-5", "claude-opus-5-5"]);
   });
 
   it("lists the agents from the views their workspace keeps, in one call to the workspace, and reads an agent it lacks once", async () => {

@@ -12,11 +12,6 @@ export function namesInWords(names: string[], shown = 3): string {
   return `${head.join(", ")} and ${names.length - head.length} more`;
 }
 
-/** The agents whose harness signs in with a saved model account. */
-export function modelAccountUsers(accountId: string, agents: AgentView[]): string[] {
-  return agents.filter((agent) => agent.account.saved?.id === accountId).map((agent) => agent.name);
-}
-
 /**
  * Who acts as a GitHub account: workspaces that have it, and agents that have it
  * as their own. An agent that only has it from its workspace is counted through

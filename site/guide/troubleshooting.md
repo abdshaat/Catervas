@@ -44,11 +44,11 @@ Since 27 November 2026, the browser keeps a sign-in of its own in place of Cater
 
 Catervas shows only the agent programs that it found on your computer. Check that the program is installed and works in a terminal. Then run `catervas doctor`.
 
-### An agent says it is not signed in
+### An agent says that it has no model
 
-Open the agent's Settings and sign the agent in. Signing in to the program on your own computer does not sign in an agent, because each agent keeps its own sign-in. See [Signing an agent in](/guide/signing-in).
+Add a key or a plan in the Model center of the agent's workspace, in the workspace's **Settings**. Every agent takes its model from there, so a sign-in to the program on your own computer does not give an agent a model. See [Giving agents a model](/guide/signing-in).
 
-Catervas puts the message that you sent back in the message box. When the agent is signed in, you can send the message again without typing it.
+Catervas puts the message that you sent back in the message box. When the workspace has a model, you can send the message again without typing it.
 
 ### "This conversation was cut off, because the program behind it stopped"
 

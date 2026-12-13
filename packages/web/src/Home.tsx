@@ -2,7 +2,7 @@ import { isChanging, wakeButtons } from "./wake";
 import { Bot, ChevronRight, Layers, LoaderCircle, MessageSquare, Play, Search, Square } from "lucide-react";
 import { useRef, useState } from "react";
 import { useSlidingPill } from "./motion";
-import type { AgentView, BoardView, GroupView, HarnessAccount, HarnessView, SessionView } from "@catervas/daemon";
+import type { AgentView, BoardView, GroupView, HarnessView, SessionView } from "@catervas/daemon";
 import { JobsHowTheyRun, NeedsYou, Panel, PanelEmpty, RecentList, StateBar, WorkspaceList } from "./Dashboard";
 import { groupJobCount, recentConversations, runningCount } from "./overview";
 import { JobsComingUp, useListedJobs } from "./JobsView";
@@ -81,7 +81,6 @@ export function Home({
   agents,
   harnesses,
   containers,
-  accounts,
   groups,
   boards,
   sessions,
@@ -92,7 +91,6 @@ export function Home({
   agents: AgentView[];
   harnesses: HarnessView[];
   containers: boolean;
-  accounts: HarnessAccount[];
   boards: Record<string, BoardView>;
   sessions: Record<string, SessionView[]>;
   onOpen: (agentId: string) => void;
@@ -171,7 +169,7 @@ export function Home({
                 Library
               </Button>
             )}
-            <NewAgent variant="button" harnesses={harnesses} containers={containers} accounts={accounts} groups={groups} />
+            <NewAgent variant="button" harnesses={harnesses} containers={containers} groups={groups} />
           </div>
         }
       />

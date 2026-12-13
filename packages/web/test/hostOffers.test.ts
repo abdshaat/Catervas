@@ -7,7 +7,7 @@ const nothing: HostOffers = Object.fromEntries(Object.keys(EVERYTHING_OFFERED).m
 describe("what the dashboard reads, by what this Catervas offers", () => {
   it("reads every address where everything is offered, as on a person's own machine", () => {
     expect(Object.values(startReads(EVERYTHING_OFFERED)).every(Boolean)).toBe(true);
-    expect(Object.keys(startReads(EVERYTHING_OFFERED))).toHaveLength(16);
+    expect(Object.keys(startReads(EVERYTHING_OFFERED))).toHaveLength(15);
   });
 
   it("reads only the workspaces and their goals where nothing else is offered", () => {

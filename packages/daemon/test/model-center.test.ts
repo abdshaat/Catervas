@@ -101,14 +101,17 @@ describe("the Model center of a workspace", () => {
     expect((await center(group.id)).agents).toEqual([{ id: agent.id, name: agent.name, sourceId: (await center(group.id)).order[0], why: null }]);
   });
 
-  it("leaves an agent with a key of its own on that key", async () => {
-    const group = await newGroup("Own key");
-    await addKey(group.id, "sk-proj-own-openai-OWNK");
-    const agent = await client.createAgent({ groupId: group.id, start: false });
-    await client.call("PUT", `/api/agents/${agent.id}/harness/key`, { key: "its-own-key" });
-    await client.call("POST", `/api/agents/${agent.id}/start`);
-    expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("its-own-key");
-    expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toBe("(unset)");
+  it("gives every agent of the workspace the Model center's key, and no agent a key of its own", async () => {
+    const group = await newGroup("Shared key");
+    await addKey(group.id, "sk-proj-shared-openai-SHRD");
+    const first = await client.createAgent({ groupId: group.id });
+    const second = await client.createAgent({ groupId: group.id });
+    for (const agent of [first, second]) {
+      expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-[0-9a-f]+$/);
+      expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("(unset)");
+    }
+    const source = (await center(group.id)).sources[0]!.id;
+    expect((await center(group.id)).agents.map((each) => each.sourceId)).toEqual([source, source]);
   });
 
   it("moves to the next in the order at a limit, and sends the message again in the same conversation", async () => {
