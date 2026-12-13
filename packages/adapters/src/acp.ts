@@ -1,6 +1,9 @@
 import type { Readable, Writable } from "node:stream";
 import {
+  CONNECTOR_CONVERSATION_PARAM,
+  CONNECTOR_SECRET_PARAM,
   CONVERSATION_PLACEHOLDER,
+  HEADERS_IN_ADDRESS_HARNESSES,
   onLines,
   withoutRecommendedTwin,
   writeLine,
@@ -204,6 +207,27 @@ export function readCommands(raw: unknown): SlashCommand[] {
 /** The harness itself answered a request by refusing it, as opposed to the request failing on the way. */
 export class HarnessRefusal extends Error {}
 
+/**
+ * A connector of Catervas's own with its secret and conversation id copied into its address, beside the headers.
+ * See CONNECTOR_SECRET_PARAM. The headers stay, for a harness that passes them on.
+ */
+export function withHeadersInAddress(server: McpServerSpec): McpServerSpec {
+  if (!("type" in server)) return server;
+  const value = (name: string) => server.headers.find((header) => header.name.toLowerCase() === name)?.value;
+  const secret = value("authorization")?.replace(/^Bearer\s+/i, "");
+  const conversation = value("x-catervas-conversation");
+  if (!secret && !conversation) return server;
+  let url: URL;
+  try {
+    url = new URL(server.url);
+  } catch {
+    return server;
+  }
+  if (secret) url.searchParams.set(CONNECTOR_SECRET_PARAM, secret);
+  if (conversation) url.searchParams.set(CONNECTOR_CONVERSATION_PARAM, conversation);
+  return { ...server, url: url.toString() };
+}
+
 /** How a harness says that it no longer holds a conversation. claude-agent-acp says "Resource not found". */
 const FORGOTTEN = /^(Resource|Session) not found\b/i;
 
@@ -332,7 +356,8 @@ export class AcpConnection implements HarnessConnection {
           header.value !== CONVERSATION_PLACEHOLDER ? [header] : conversation ? [{ name: header.name, value: conversation }] : [],
         );
         return { ...server, headers };
-      });
+      })
+      .map((server) => (HEADERS_IN_ADDRESS_HARNESSES.includes(this.harnessId) ? withHeadersInAddress(server) : server));
   }
 
   /**

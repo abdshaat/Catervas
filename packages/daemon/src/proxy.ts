@@ -6,11 +6,8 @@ import { OUTLOOK_INSTRUCTIONS, OUTLOOK_TOOLS, callOutlookTool } from "./outlook-
 import { SLACK_INSTRUCTIONS, SLACK_TOOLS, callSlackTool, type SlackRequest } from "./slack-messages.js";
 import type { AgentManager } from "./manager.js";
 import { signedInRequest } from "./signed-in-request.js";
-import { respond, type McpTool } from "./mcp-server.js";
+import { connectorCaller, respond, type McpTool } from "./mcp-server.js";
 import { refusalAnswer, rpcMessages, toolCallOf, withTools, withToolsInStream, type ListedTool } from "./connector-gate.js";
-
-/** The header in which an agent program gives the conversation a request comes from. */
-const CONVERSATION_HEADER = "x-catervas-conversation";
 
 /** A signal that fires when the agent program gives up on a request before Catervas has answered it. */
 function givenUp(reply: { raw: { on(event: "close", listener: () => void): unknown; writableFinished: boolean } }): AbortSignal {
@@ -44,7 +41,7 @@ export async function registerConnectorProxy(
       "/mcp/:agentId/:connector",
       async (request, reply) => {
         const { agentId, connector } = request.params;
-        const secret = request.headers.authorization?.replace(/^Bearer\s+/i, "");
+        const { secret, conversation } = connectorCaller(request);
         const headers: Record<string, string> = {};
         for (const name of FORWARDED) {
           const value = request.headers[name];
@@ -63,7 +60,6 @@ export async function registerConnectorProxy(
             message = undefined;
           }
           const served = ownService(own.provider, manager, agentId, connector, secret);
-          const conversation = request.headers[CONVERSATION_HEADER];
           const signal = givenUp(reply);
           const { status, answer } = await respond(
             {
@@ -79,7 +75,7 @@ export async function registerConnectorProxy(
                 ) as unknown as McpTool[],
               call: async (_caller: null, name, args) => {
                 const checked = await manager.connectorGate.call(agentId, connector, name, args, {
-                  conversation: typeof conversation === "string" ? conversation : undefined,
+                  conversation,
                   signal,
                 });
                 if (!checked.allowed) throw new CatervasError(403, checked.message);
@@ -103,9 +99,8 @@ export async function registerConnectorProxy(
               .send({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Catervas passes on one tool call at a time." } });
           }
           const call = calls[0]!;
-          const conversation = request.headers[CONVERSATION_HEADER];
           const checked = await manager.connectorGate.call(agentId, connector, call.name, call.args, {
-            conversation: typeof conversation === "string" ? conversation : undefined,
+            conversation,
             signal: givenUp(reply),
           });
           if (!checked.allowed) return reply.code(200).send(refusalAnswer(call.id, checked.message));
