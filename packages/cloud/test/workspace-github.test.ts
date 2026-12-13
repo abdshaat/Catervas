@@ -27,7 +27,7 @@ describe("a workspace's own GitHub sign-in in the cloud", () => {
     const groupId = (await call("ada", "POST", "/api/groups", { name: "Workspace GitHub" })).body.id as string;
     await call("ada", "POST", `/api/groups/${groupId}/invitations`, { email: "bo@example.com", role: "member" });
     await call("bo", "GET", "/api/me");
-    const agentId = (await call("ada", "POST", "/api/agents", { name: "Gil", harness: { id: "claude-code" }, groupId })).body.id as string;
+    const agentId = (await call("ada", "POST", "/api/agents", { name: "Gil", harness: { id: "goose" }, groupId })).body.id as string;
     const stub = env.AGENTS.get(env.AGENTS.idFromName(agentId));
     expect(await stub.gitHubToken()).toBeUndefined();
     expect((await call("bo", "GET", `/api/groups/${groupId}/github`)).body).toMatchObject({ signedIn: false, login: null, repositories: [] });
@@ -63,7 +63,7 @@ describe("a workspace's own GitHub sign-in in the cloud", () => {
 /** A workspace of Ada's with one agent, signed in to GitHub as the stand-in account. */
 async function signedInWorkspace(name: string): Promise<{ groupId: string; agentId: string }> {
   const groupId = (await call("ada", "POST", "/api/groups", { name })).body.id as string;
-  const agentId = (await call("ada", "POST", "/api/agents", { name: `${name} agent`, harness: { id: "claude-code" }, groupId })).body.id as string;
+  const agentId = (await call("ada", "POST", "/api/agents", { name: `${name} agent`, harness: { id: "goose" }, groupId })).body.id as string;
   const begun = await call("ada", "POST", `/api/groups/${groupId}/github/sign-in`);
   services.tokenAsks = 0;
   await call("ada", "GET", `/api/groups/${groupId}/github/sign-in/${begun.body.id}`);

@@ -72,13 +72,13 @@ describe("the notice in an agent's chat when its workspace has no model key", ()
   it("tells an Owner why the agent will not answer and offers the tab where the key goes", () => {
     const notice = missingKeyNotice({ saved: false }, "Agent", "Staging trial", true);
     expect(notice?.action).toBe("add");
-    expect(notice?.text).toMatch(/^Agent cannot answer yet, because Staging trial has no model key\. Add the key .* Model and spending tab/);
+    expect(notice?.text).toMatch(/^Agent cannot answer yet, because Staging trial has no model key\. Add the key .* in the Model center of the workspace's Settings/);
   });
 
   it("tells a Member whom to ask, with nothing to press", () => {
     const notice = missingKeyNotice({ saved: false }, "Agent", "Staging trial", false);
     expect(notice?.action).toBeNull();
-    expect(notice?.text).toMatch(/Only an Owner of Staging trial can add one, on its Model and spending tab, so ask an Owner\./);
+    expect(notice?.text).toMatch(/Only an Owner of Staging trial can add one, in the Model center of its Settings, so ask an Owner\./);
   });
 
   it("says nothing once a key is saved, or while the key's status is not known", () => {

@@ -8,12 +8,15 @@ import { Button, ConfirmButton, FIELD } from "./ui";
 import { checkModelKey, dollars, keptKindWords, levelOf, monthName, parseLimit, shareUsed, spendingWords, TOKEN_NOTE, TOKEN_SPENDING, type Spending } from "./workspaceKeys";
 
 /**
- * The "Model and spending" tab of a workspace in the cloud. The workspace's agents use one model key, which an Owner
+ * The "Spending" tab of a workspace in the cloud, once called "Model and spending". Where the host keeps a Model
+ * center, its keys are there, in the workspace's Settings, and this tab shows only the spending. Otherwise the
+ * workspace's agents use one model key, which an Owner
  * pastes once and which is never shown again, and spend against one monthly limit, which an Owner sets. Everyone in
  * the workspace sees whether a key is kept and how much of the month's limit is used; only an Owner changes them.
  */
 export function WorkspaceKeysView({ group, people }: { group: GroupView; people: Members | undefined }) {
-  const held = useCatervas().keys[group.id];
+  const { keys, offers } = useCatervas();
+  const held = keys[group.id];
   const [failed, setFailed] = useState(false);
   const read = () => {
     setFailed(false);
@@ -36,8 +39,11 @@ export function WorkspaceKeysView({ group, people }: { group: GroupView; people:
     );
   }
   const savedBy = held.key.savedBy ? people?.members.find((member) => member.personId === held.key.savedBy)?.name : undefined;
+  // Where the Model center keeps the keys, in the workspace's Settings, this tab shows only the spending.
+  const keysHere = !offers.modelCenter;
   return (
     <div className="max-w-3xl space-y-4">
+      {keysHere && (
       <Panel title="Model key" icon={<KeyRound size={14} aria-hidden />}>
         <div className="space-y-3 px-4 py-4 text-[13px]">
           {held.key.saved ? (
@@ -60,6 +66,7 @@ export function WorkspaceKeysView({ group, people }: { group: GroupView; people:
           {owner && <ModelKeyForm groupId={group.id} replacing={held.key.saved} tokens={held.key.tokensOffered === true} />}
         </div>
       </Panel>
+      )}
       <Panel title="Spending" icon={<Wallet size={14} aria-hidden />}>
         <div className="space-y-3 px-4 py-4 text-[13px]">
           {held.key.saved && held.key.kind === "subscription-token" && <p className="text-ink-2">{TOKEN_SPENDING}</p>}

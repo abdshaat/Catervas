@@ -98,6 +98,7 @@ const MANIFESTS: HarnessManifestInput[] = [
       openai: { env: "OPENAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "openai", GOOSE_MODEL: "gpt-5.2" } },
       google: { env: "GOOGLE_API_KEY", extraEnv: { GOOSE_PROVIDER: "google", GOOSE_MODEL: "gemini-2.5-flash" } },
       xai: { env: "XAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "xai", GOOSE_MODEL: "grok-4-fast" } },
+      openrouter: { env: "OPENROUTER_API_KEY", extraEnv: { GOOSE_PROVIDER: "openrouter", GOOSE_MODEL: "anthropic/claude-sonnet-5.5" } },
       claude: {
         env: "CLAUDE_CODE_OAUTH_TOKEN",
         extraEnv: { GOOSE_PROVIDER: "claude-acp", GOOSE_MODEL: "default", CLAUDE_CONFIG_DIR: "{{profile}}/.claude" },

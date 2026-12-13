@@ -1,4 +1,4 @@
-import { itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
+import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type BoardDoc, type ConversationOverview, type ChatAnswer, type BoardScope, type CardWorkState, type ConnectorConfig, type DesignChange, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { itemsOf, type FolderSummary, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
@@ -1332,14 +1332,15 @@ class Store {
       }
     } else if (message.type === "removed") {
       const agents = this.state.agents.filter((agent) => agent.id !== message.agentId);
-      // A page that showed the deleted agent goes to Home, not to whichever agent comes first.
+      // A page that showed the deleted agent goes to its workspace's Home, not to whichever agent comes first.
       const wasOpen = this.state.selectedAgentId === message.agentId;
+      const home = homeAfterDeleting({ space: this.state.space, groups: this.state.groups, agents });
       const panel = this.state.settingsPanel?.agentId === message.agentId ? null : this.state.settingsPanel;
       this.set({
         agents,
         settingsPanel: panel,
         selectedAgentId: wasOpen ? null : this.state.selectedAgentId,
-        ...(wasOpen && this.state.page === "agents" && { page: agents.length > 0 ? "home" : "agents" }),
+        ...(wasOpen && this.state.page === "agents" && (agents.length > 0 || home.page === "groups" ? home : { page: "agents" as const })),
       });
     }
   }
@@ -1678,7 +1679,8 @@ class Store {
         // With no live connection, as in the cloud, the agent leaves the lists here.
         if (gone && this.socket === null) {
           const agents = this.state.agents.filter((agent) => agent.id !== agentId);
-          this.byItselfDo(() => this.set({ agents, ...(this.state.selectedAgentId === agentId && { selectedAgentId: null, page: "home" as const }) }));
+          const home = homeAfterDeleting({ space: this.state.space, groups: this.state.groups, agents });
+          this.byItselfDo(() => this.set({ agents, ...(this.state.selectedAgentId === agentId && { selectedAgentId: null, ...home }) }));
           const groups = await call<GroupView[]>("GET", "/api/groups").catch(() => null);
           if (groups) this.receive({ type: "groups", groups });
         }
@@ -3065,6 +3067,11 @@ class Store {
     setTimeout(() => void this.loadModelCenter(groupId), 1500);
     setTimeout(() => void this.loadModelCenter(groupId), 4000);
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/chatgpt`, {}), "addChatGptPlan");
+  }
+
+  /** End a ChatGPT sign-in for the Model center under way (Catervas Cloud's device code). */
+  cancelChatGptPlan(groupId: string): Promise<boolean> {
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("DELETE", `/api/groups/${groupId}/model-center/chatgpt`), "cancelChatGptPlan");
   }
 
   renameModelSource(groupId: string, sourceId: string, label: string): Promise<boolean> {

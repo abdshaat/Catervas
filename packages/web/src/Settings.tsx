@@ -371,9 +371,11 @@ export function Settings({
           info={
             cloud
               ? agent.harness.id === "goose"
-                ? "In the cloud a Goose agent thinks with the workspace's model key, which an Owner adds on the workspace's Model and spending tab, or with one person's ChatGPT plan or OpenRouter account, signed in here."
-                : "In the cloud an agent thinks with the workspace's model key, which an Owner adds on the workspace's Model and spending tab, or with one person's own Claude subscription. Catervas never sees or keeps a subscription's sign-in: it stays inside the agent's own computer."
-              : "Each agent chooses its own account, and several agents may choose the same one. A key saved here is kept encrypted on this machine."
+                ? "In the cloud a Cato agent thinks with the keys and plans of the workspace's Model center, in the workspace's Settings. A ChatGPT plan or an OpenRouter account signed in here joins the Model center, and every agent of the workspace can use it."
+                : "In the cloud an agent thinks with the workspace's model key, which an Owner adds in the Model center of the workspace's Settings, or with one person's own Claude subscription. Catervas never sees or keeps a subscription's sign-in: it stays inside the agent's own computer."
+              : agent.group
+                ? "An agent in a workspace thinks with the keys and plans of the workspace's Model center, in the workspace's Settings. Every agent of the workspace shares them."
+                : "Each agent chooses its own account, and several agents may choose the same one. A key saved here is kept encrypted on this machine."
           }
         >
           {cloud ? (
@@ -653,6 +655,10 @@ function HarnessAccount({ agent, accounts }: { agent: AgentView; accounts: Saved
   const own = agent.account.methods.filter((method) => method.via !== undefined);
   const signingIn = agent.account.signingIn;
   const signedIn = agent.account.signedIn;
+  // An agent in a workspace takes its model from the workspace's Model center, which every agent there shares (owner,
+  // 12 December 2026). No new account of its own is offered; one it already has is shown, so that it can be left.
+  const groupId = agent.group?.id ?? null;
+  const inWorkspace = groupId !== null;
 
   async function signIn(methodId: string) {
     setDone(false);
@@ -663,6 +669,15 @@ function HarnessAccount({ agent, accounts }: { agent: AgentView; accounts: Saved
 
   return (
     <div className="space-y-4">
+      {inWorkspace && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="min-w-0 flex-1 text-[13px]">
+            {agent.name} uses the keys and plans of the workspace&apos;s Model center, which every agent here shares.
+            <span className="block text-[12px] text-ink-3">Add a key or a ChatGPT plan there, in the workspace&apos;s Settings.</span>
+          </p>
+          <Button onClick={() => store.showGroup(groupId, "settings")}>Open the Model center</Button>
+        </div>
+      )}
       {saved && (
         <div className="flex items-center gap-3">
           <p className="flex-1 text-[13px]">
@@ -693,7 +708,7 @@ function HarnessAccount({ agent, accounts }: { agent: AgentView; accounts: Saved
         </div>
       )}
 
-      {own.length > 0 && (
+      {!inWorkspace && own.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {own.map((method) => (
             <Button
@@ -730,7 +745,7 @@ function HarnessAccount({ agent, accounts }: { agent: AgentView; accounts: Saved
         </div>
       )}
 
-      {accounts.filter((account) => account.id !== saved?.id).length > 0 && (
+      {!inWorkspace && accounts.filter((account) => account.id !== saved?.id).length > 0 && (
         <div>
           <p className="text-[13px] font-medium">{saved ? "Other saved accounts" : "Saved accounts"}</p>
           <ul className="mt-1 divide-y divide-line">
@@ -755,12 +770,12 @@ function HarnessAccount({ agent, accounts }: { agent: AgentView; accounts: Saved
         </div>
       )}
 
-      {running && methods.length === 0 && own.length === 0 && !agent.account.acceptsKey && (
+      {!inWorkspace && running && methods.length === 0 && own.length === 0 && !agent.account.acceptsKey && (
         <p className="text-[13px] text-ink-3">
           This agent program offers no sign-in here. If it asks to be signed in, run it in the Terminal tab.
         </p>
       )}
-      {running && methods.length > 0 && (
+      {!inWorkspace && running && methods.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {methods.map((method) => (
             <Button
@@ -798,7 +813,7 @@ function HarnessAccount({ agent, accounts }: { agent: AgentView; accounts: Saved
           Send a message to check that it works.
         </p>
       )}
-      {!running && !saved && own.length === 0 && (
+      {!inWorkspace && !running && !saved && own.length === 0 && (
         <p className="text-[13px] text-ink-3">
           Start the agent to see the ways its agent program offers to sign in.
         </p>
@@ -822,7 +837,7 @@ function HarnessAccount({ agent, accounts }: { agent: AgentView; accounts: Saved
         </div>
       )}
 
-      {agent.account.acceptsKey && (
+      {!inWorkspace && agent.account.acceptsKey && (
         <form
           onSubmit={(event) => {
             event.preventDefault();

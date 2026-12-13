@@ -39,7 +39,7 @@ async function until<T>(check: () => Promise<T> | T, ms = 8_000): Promise<NonNul
 let made = 0;
 async function agentWithConversations(count: number) {
   const group = await call("ada", "POST", "/api/groups", { name: `Chat boxes ${++made}` });
-  const id = (await call("ada", "POST", "/api/agents", { name: "Max", harness: { id: "claude-code" }, groupId: group.body.id })).body.id as string;
+  const id = (await call("ada", "POST", "/api/agents", { name: "Max", harness: { id: "goose" }, groupId: group.body.id })).body.id as string;
   const sessions: string[] = [];
   for (let at = 0; at < count; at++) sessions.push((await call("ada", "POST", `/api/agents/${id}/sessions`)).body.id as string);
   const agent = env.AGENTS.get(env.AGENTS.idFromName(id));
@@ -209,6 +209,9 @@ describe("a container for each conversation", () => {
       { host: "files.internal", scheme: "http", to: { entry: "AgentFiles", props: { agentId: id } } },
       ...PROXIED.model.map((host) => ({ host, scheme: "https", to: proxy("model") })),
       ...PROXIED.github.map((host) => ({ host, scheme: "https", to: proxy("github") })),
+      // Since 12 December 2026: an OpenRouter key and a ChatGPT plan of the workspace's Model center.
+      { host: "openrouter.ai", scheme: "https", to: proxy("openrouter") },
+      { host: "chatgpt.com", scheme: "https", to: proxy("chatgpt") },
       { host: TOOLS_HOST, scheme: "http", to: proxy("tools") },
     ]);
     // A locked agent's allowed addresses come last, to the open route.

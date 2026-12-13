@@ -16,9 +16,11 @@ The Model center keeps the keys and subscriptions of one workspace in one place.
 
 It keeps any number of each kind:
 
-- API keys from Anthropic, OpenAI, Google (Gemini) and xAI.
+- API keys from Anthropic, OpenAI, Google (Gemini), xAI and OpenRouter.
 - Claude subscription tokens, which the command `claude setup-token` prints.
 - ChatGPT plans, one for each ChatGPT account.
+
+All model access of a workspace goes here. An agent in a workspace does not keep a key or a sign-in of its own: its settings send you to the Model center. A key or sign-in that an agent already had keeps working until you remove it in the agent's settings.
 
 To add a key:
 
@@ -26,7 +28,7 @@ To add a key:
 2. Paste it in the box **Paste any key**. Catervas shows the maker's logo.
 3. Press **Save**.
 
-Catervas reads the start of the key to find its maker. If Catervas does not know the start, it refuses the key and sends it nowhere. An OpenRouter key is refused here too. Each agent keeps its own OpenRouter sign-in in the agent's Settings.
+Catervas reads the start of the key to find its maker. If Catervas does not know the start, it refuses the key and sends it nowhere. Only Cato can use an OpenRouter key.
 
 To add a ChatGPT plan:
 
@@ -35,6 +37,8 @@ To add a ChatGPT plan:
 3. Press **Open the ChatGPT sign-in page**, and sign in.
 
 The plan then shows under ChatGPT plan, named after its account.
+
+Several agents can use one ChatGPT plan at the same time. A ChatGPT sign-in must be renewed often, and OpenAI ends the old sign-in at each renewal. So Catervas alone keeps the plan's sign-in and renews it before it expires. Each agent gets only the current pass, and no agent renews it. As a result, no agent signs another agent out.
 
 ### The order, and what happens at a limit
 
@@ -49,7 +53,32 @@ A key at its limit rests for one hour, and then counts as ready again. **Try now
 
 An agent uses the Model center only when it has no key or sign-in of its own. Cato can use every kind. Claude Code can use Anthropic keys and Claude subscription tokens. **Agents** at the end of the Model center shows which key each agent uses now. A change reaches a running agent at its next start, or at its next limit.
 
-Catervas keeps the keys encrypted on your computer and shows only their last four characters. The Model center is not in Catervas Cloud yet.
+Catervas keeps the keys encrypted on your computer and shows only their last four characters.
+
+### The Model center in Catervas Cloud
+
+Catervas Cloud has the same Model center, in the workspace's **Settings**. It takes these kinds:
+
+- API keys from Anthropic.
+- Claude subscription tokens, on a copy of Catervas Cloud that takes them.
+- OpenRouter keys.
+- ChatGPT plans.
+
+Claude Code agents use only the first two kinds. Cato agents use all four.
+
+To add a ChatGPT plan in the cloud:
+
+1. Make sure that the workspace has a Cato agent.
+2. Press **Add** beside **ChatGPT plan**. Catervas shows a short code.
+3. Open the OpenAI page, sign in, and type the code there.
+
+The plan then shows in the Model center. The agents get only a stand-in for the sign-in. Catervas puts the real sign-in on each call, outside the agents' computers.
+
+Everyone in the workspace can see the Model center. Only an Owner can add, order or remove a key. Nobody can see a key again after it is saved, not even an Owner.
+
+In the cloud a change of key does not wait for the agent to start again. When a key reaches a limit, Catervas sends the same request again at once on the next key in the order. The agent does not stop, and you do not send your message again. A key rests for the time that Anthropic gives, at most one hour.
+
+An agent starts on one kind, such as an API key or a ChatGPT plan, and it stays on that kind until it starts again. If only keys of other kinds are left, the chat says so. Then the agent changes kind the next time it starts.
 
 ## Connect Cato to a model
 
@@ -60,7 +89,7 @@ A new Cato agent on your computer has no model yet. Until it has one, its chat s
 - The field takes an Anthropic API key, which starts with `sk-ant-api`. Make one at platform.claude.com, under API keys.
 - The same field takes a Claude token, which starts with `sk-ant-oat`. With a Claude plan, the command `claude setup-token` prints one.
 
-The field also takes an OpenRouter key, which starts with `sk-or-`. It refuses a key that starts with none of these three, and says so. Press **Connect** after you paste the key. Catervas saves the key as an account and starts the agent again. With a Claude token, the first start also downloads Claude Code (about 450 MB), so it takes a few minutes.
+The field also takes an OpenRouter key, which starts with `sk-or-`. It refuses a key that starts with none of these three, and says so. Press **Connect** after you paste the key. For an agent in a workspace, the key or plan goes in the workspace's Model center, and every agent there can use it. Catervas then starts the agent again. With a Claude token, the first start also downloads Claude Code (about 450 MB), so it takes a few minutes.
 
 The box closes when the agent has a model, and the message box takes its place. A key in the workspace's Model center also gives the agent a model, so then the box does not show. If you gave Cato a model another way, such as in its settings file, press **I set a model another way** to show the message box. Until the agent has a model, the message box on the workspace's Home does not send to it. Instead, it offers a button that opens the box.
 
@@ -124,16 +153,16 @@ Then every agent that you choose can use your Claude subscription. A pay-as-you-
 
 ## In the cloud: Cato and its sign-ins
 
-Catervas in the cloud is in testing, with invited people only. In the cloud, a new agent runs Cato, Catervas's own agent, built on Goose, unless you choose another program. Each deployment says which programs it offers, and some offer Claude Code too. An agent made earlier on Claude Code keeps Claude Code. A Cato agent thinks with the workspace's model key until an Owner signs it in to another account. Open the agent's **Settings**, then **Agent program**. While the workspace has no model key, a notice above the agent's message box also offers **Sign in with ChatGPT or OpenRouter**, which opens the same place.
+Catervas in the cloud is in testing, with invited people only. In the cloud, every agent runs Cato, Catervas's own agent, built on Goose. The cloud offers no other agent program. An agent made earlier on Claude Code becomes a Cato agent the next time that it starts. Its earlier chats stay there for you to read, but they cannot continue, so start a new chat. A Cato agent thinks with the keys and plans of the workspace's Model center. Open the agent's **Settings**, then **Agent program**, to add a ChatGPT plan or an OpenRouter account from there. While the workspace has no model key, a notice above the agent's message box also offers **Sign in with ChatGPT or OpenRouter**, which opens the same place.
 
-Cato in the cloud has the same four ways to a model as on your own computer: ChatGPT and OpenRouter are buttons, and one field takes an Anthropic key or a Claude token. A key in this field becomes the workspace's model key, which every agent of the workspace uses. The field offers a Claude token only where the deployment takes pasted tokens. Elsewhere, Catervas refuses a Claude token and says so. With a Claude token, Cato hands the work to Claude Code inside the agent's computer.
+Cato in the cloud has the same four ways to a model as on your own computer: ChatGPT and OpenRouter are buttons, and one field takes an Anthropic key or a Claude token. A key in this field, an OpenRouter account and a ChatGPT plan all go in the workspace's Model center, which every agent of the workspace uses. The field offers a Claude token only where the deployment takes pasted tokens. Elsewhere, Catervas refuses a Claude token and says so. With a Claude token, Cato hands the work to Claude Code inside the agent's computer.
 
 To use your OpenRouter account:
 
 1. Press **Sign in with OpenRouter**.
 2. Sign in to OpenRouter on the page that opens, and approve Catervas.
 
-Catervas keeps the OpenRouter key encrypted, outside the agent's computer, and adds it to each call that the agent makes to OpenRouter.
+Catervas keeps the OpenRouter key encrypted in the Model center, outside the agents' computers, and adds it to each call that an agent makes to OpenRouter.
 
 To use your ChatGPT plan, first switch on device code sign-in in ChatGPT: open **Settings**, then **Security**. You do this only once. On a ChatGPT Business or Enterprise plan, an admin of the ChatGPT workspace switches it on in the workspace's permissions. If this setting is off, OpenAI's page says that the sign-in is not allowed. Then:
 
@@ -141,7 +170,7 @@ To use your ChatGPT plan, first switch on device code sign-in in ChatGPT: open *
 2. Press **Copy the code and open OpenAI**. Catervas copies the code and opens OpenAI's page in a new tab.
 3. Sign in to your ChatGPT account on that page, paste the code and approve.
 
-You do not need to come back to Catervas with anything. Catervas notices by itself when OpenAI accepts the code, and the agent starts again on your ChatGPT plan. The code works for 15 minutes. The sign-in stays in the agent's own computer and never passes through Catervas. The agent starts on GPT-6.2 Sol, and you can choose another model, such as GPT-6.3 Astra, in the chat.
+You do not need to come back to Catervas with anything. Catervas notices by itself when OpenAI accepts the code. Then the plan joins the workspace's Model center, and the agent starts again. The code works for 15 minutes. Catervas keeps the sign-in encrypted in the Model center and renews it itself. The agents' computers get only a stand-in. The agent starts on GPT-6.2 Sol, and you can choose another model, such as GPT-6.3 Astra, in the chat.
 
 While a sign-in waits, the other choices stay on the page. **Cancel** ends the sign-in, and the agent keeps the account it had. **Get a new ChatGPT code** ends the old code and gives a new one. A press on any other choice also ends a sign-in that waits.
 
@@ -151,7 +180,7 @@ If OpenAI does not allow the code, you can press **Sign in with ChatGPT in the b
 2. Copy the address of the page that ChatGPT then shows. The page does not open, and its address starts with `http://localhost:1455`.
 3. Paste the address into Catervas within 5 minutes of opening the sign-in page, and press **Send**. Catervas then says whether the sign-in worked.
 
-ChatGPT sends your browser to your own computer, not to the agent's computer in the cloud. So the page cannot open, and that is expected. OpenAI lets this sign-in return only to that address, so Catervas cannot catch it for you. Cato waits only 5 minutes for the address, and each address works only once. **Use the workspace's key instead** leaves either account.
+ChatGPT sends your browser to your own computer, not to the agent's computer in the cloud. So the page cannot open, and that is expected. OpenAI lets this sign-in return only to that address, so Catervas cannot catch it for you. Cato waits only 5 minutes for the address, and each address works only once. **Use the Model center instead** leaves an account that the agent kept for itself before the Model center.
 
 The workspace's spending limit does not apply to an agent on your own OpenRouter account or ChatGPT plan. You pay OpenRouter or OpenAI directly.
 
@@ -159,32 +188,13 @@ The workspace's spending limit does not apply to an agent on your own OpenRouter
 
 Catervas in the cloud is in testing, with invited people only. These sections tell how it works for them.
 
-In Catervas in the cloud, an agent thinks with its workspace's model key. An Owner adds this key on the workspace's **Model and spending** tab. While the workspace has no model key, one notice above the agent's message box says so, with **Add the model key**. The chat does not say it again under a refused reply or a failed run. An agent that runs Claude Code can think with your own Claude subscription instead.
+In Catervas in the cloud, an agent thinks with a key from its workspace's Model center. An Owner adds keys there, in the workspace's **Settings**. While the workspace has no model key, one notice above the agent's message box says so, with **Add the model key**. The chat does not say it again under a refused reply or a failed run.
 
-1. Open the agent's **Settings**, then **Agent program**.
-2. Press **Use my Claude subscription**.
-3. Read what it says. The agent will answer everyone in the workspace on your subscription, and Anthropic's plans assume ordinary use by one person.
-4. Press **Go on and sign in**.
-5. Press **Open Anthropic's sign-in page**.
-6. Sign in to Claude in the new tab.
-7. Allow access. The page then shows a code.
-8. Copy the whole code.
-9. Paste the code into the box under the steps.
-10. Press **Send the code**.
-
-The agent's settings then say that it is signed in. Catervas keeps the messages that arrived while the agent was not signed in, and the agent answers them.
-
-You sign in on Anthropic's own page, and the sign-in stays inside the agent's own computer in the cloud. Catervas never sees the sign-in and keeps no copy, because Anthropic does not let other services keep a subscription's sign-in.
-
-As a result, the sign-in ends each time that the agent goes to sleep. When the agent wakes again, it keeps any message that it gets. Then it asks you to sign in again with **Sign in to Claude** in the same place. An agent on a subscription stays awake for 30 minutes without work before it sleeps. Other agents sleep after 15 minutes without work.
-
-Catervas does not count spending for a subscription, and the workspace's spending limit does not apply to that agent. If your subscription reaches its own usage limit, the chat says so. Then an Owner can return the agent to the workspace's key with **Use the workspace's key instead**. This button also signs the agent out of your subscription.
-
-Only you can sign the agent in to your subscription. Another Owner can switch it to their own subscription or back to the workspace's key. An agent whose internet is locked cannot use a subscription, because it reaches Anthropic directly from its computer.
+An agent in the cloud cannot sign in to your Claude subscription inside its own computer. That sign-in belongs to Claude Code, and the cloud runs only Cato. An agent that used your subscription this way uses the workspace's Model center after it becomes a Cato agent. To use a Claude subscription in the cloud, use a subscription token for the whole workspace, where the copy of Catervas offers it.
 
 ### A subscription token for a whole workspace, on a test copy only
 
-Some copies of Catervas in the cloud exist for its makers' own testing. Such a copy can also take a Claude subscription token as the workspace's model key. You make the token on your own computer with the command `claude setup-token`. Then an Owner pastes it on the **Model and spending** tab, in the same field as an API key. The tab says which of the two kinds it keeps.
+Some copies of Catervas in the cloud exist for its makers' own testing. Such a copy can also take a Claude subscription token as the workspace's model key. You make the token on your own computer with the command `claude setup-token`. Then an Owner pastes it in the Model center, in the same box as an API key. The Model center shows it under **Claude subscription**.
 
 Every agent of the workspace then answers everyone on that one subscription. As a result, Catervas does not count spending, and the spending limit does not apply. If Anthropic refuses the token because it expired or somebody withdrew it, the chat says so. Then an Owner pastes a new token. A copy of Catervas that does not offer this feature refuses a token and asks for an API key.
 

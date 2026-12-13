@@ -28,6 +28,7 @@ import { RunnerLink, RunnerRefused } from "./runner-link.js";
 import { applyOutbound, chatContainersOn, conversationContainerId, RemoteBox, type ConversationLook, type ConversationWake, type OutboundRoute } from "./conversation-box.js";
 import type { CloudLimits } from "./sockets.js";
 import { modelHeaders, PROXIED, STAND_INS, standInFor, TOOLS_HOST, type ProxyProps } from "./proxy.js";
+import { agentChatGptFile } from "../../daemon/src/chatgpt-pass.js";
 import { objectSql } from "./sql-object.js";
 import { isModelOption, MODELS_LIST, modelIdsFrom, onlyUsableModels, PROVIDER_VERSION } from "./model-choices.js";
 import { ObjectVault, vaultKeyBytes, type VaultEntry } from "./vault.js";
@@ -137,6 +138,9 @@ export const CATO_GUIDE_SKILL = "catervas-guide";
 /** Where an agent's OpenRouter key is kept in its vault, and the address the proxy puts it in for. */
 const OPENROUTER_SECRET = "openrouter-key";
 const OPENROUTER_HOST = "openrouter.ai";
+/** Where Goose's ChatGPT plan sends its calls, and where Goose keeps its sign-in in the container. */
+const CHATGPT_HOST = "chatgpt.com";
+const CHATGPT_TOKENS_FILE = `${IN_BOX.home}/.goose/config/chatgpt_codex/tokens.json`;
 /** How long an OpenRouter sign-in may take, from its start to the browser coming back. */
 const OPENROUTER_SIGN_IN_MS = 10 * 60_000;
 /** Goose's own request for its ChatGPT sign-in (goose-acp 1.62.0), and the only address its page may have. */
@@ -257,6 +261,9 @@ export interface ModelAccountView {
 /** Only an agent that runs Claude Code can use a person's Claude subscription. */
 const SUBSCRIPTION_HARNESS = "claude-code";
 
+/** What a conversation from before an agent moved to Cato says when someone writes in it (owner, 12 December 2026). */
+export const MOVED_TO_CATO_WORDS = "This conversation was with Claude Code, which Catervas Cloud no longer runs. Your agent now runs Cato. Start a new conversation.";
+
 /** The plain sentences an agent on a person's Claude subscription says. */
 export const SUBSCRIPTION_WORDS = {
   signInAgain: (agent: string, person: string) =>
@@ -265,7 +272,7 @@ export const SUBSCRIPTION_WORDS = {
   onlyThePerson: (person: string) => `This agent uses ${person}'s own Claude subscription, so only ${person} can sign it in. To use your own subscription instead, choose it under Agent program first.`,
   locked: "A locked agent reaches only the addresses an Owner lets it reach, and a Claude subscription needs Anthropic's own addresses. Open the agent's internet first, then choose the subscription.",
   notClaudeCode: "Only an agent that runs Claude Code can use a Claude subscription.",
-  notOffered: "This Catervas in the cloud does not offer Claude subscriptions yet, so its agents use the workspace's model key.",
+  notOffered: "Agents in Catervas Cloud run Cato, which cannot sign in to Claude itself. To use a Claude subscription, save its token as the workspace's model key.",
   noSignInHere: "This agent uses the workspace's model key, so there is nothing to sign in to here. To use your own Claude subscription instead, choose it under Agent program.",
 } as const;
 
@@ -543,6 +550,11 @@ const K = {
   stats: "agent.stats",
   /** Set once the Catervas guide skill was given to this Cato agent, so that switching it off holds. */
   catoGuide: "agent.cato-guide",
+  /**
+   * When an agent made on another program (Claude Code) was moved to Cato at its first start after the cloud began to
+   * hold Cato agents only (owner, 12 December 2026). Its conversations from before cannot be picked up again.
+   */
+  movedToCato: "agent.moved-to-cato",
   /** Since when the container has not said how it stands, while it runs. */
   unanswered: "agent.unanswered",
   /** Since when the container's programs have held nearly all its memory. */
@@ -805,6 +817,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
   private link: RunnerLink | null = null;
   /** Each conversation's own container, where it has one (`perConversation`), by Catervas's id for the conversation. */
   private readonly chats = new Map<string, Chat>();
+  /** The harness's ids of conversations deleted since this object started, whose late events are dropped. */
+  private readonly deletedHarnessIds = new Set<string>();
   /** How many times in a row a message was refused because the harness had not yet let go of the reply before. */
   private stillWorkingTries = 0;
   /** The same, for each conversation with a container of its own. */
@@ -919,12 +933,12 @@ export class AgentObject extends DurableObject<CloudEnv> {
     return this.box?.running === true;
   }
 
-  /** The pieces plugged in. The built-in ones run Claude Code in the object's own container, with nothing added. */
+  /** The pieces plugged in. The built-in ones run Cato (Goose) in the object's own container, with nothing added. */
   protected pieces(): AgentPieces {
     const container = this.ctx.container;
     return {
       box: container ? new CloudflareBox(container) : null,
-      harness: CLAUDE_CODE_IN_BOX,
+      harness: GOOSE_IN_BOX,
       env: () => (this.proxy() ? standInEnv() : {}),
       outbound: async () => undefined,
       limits: { check: async () => ({ allowed: true }) },
@@ -952,11 +966,32 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /**
+   * The cloud holds Cato agents only (owner, 12 December 2026). An agent made earlier on another program (Claude
+   * Code) runs Cato from its next start: its program becomes Goose, its program's own choices are cleared, and the
+   * instructions last kept for it are written into Cato's instructions file. Its conversations from before stay
+   * readable, but Cato cannot pick them up again (`resume`).
+   */
+  private moveToCato(): void {
+    const record = this.record();
+    if (record.spec.harness.id === GOOSE_IN_BOX.id) return;
+    this.store.updateSpec({ ...record.spec, harness: { id: GOOSE_IN_BOX.id }, settings: {} });
+    // Claude Code's model, effort and mode choices are not Cato's; Cato lists its own when a conversation opens.
+    this.store.setOptions(record.spec.id, []);
+    const kept = this.get<KeptInstructions>(K.instructions);
+    if (kept !== undefined) this.kv(K.instructions, { content: kept.content, pending: true });
+    // Claude Code's own sign-in inside the container means nothing to Cato, which uses the workspace's model access.
+    if (this.get<ModelAccount>(K.modelAccount)?.uses === "subscription") this.kv<ModelAccount>(K.modelAccount, null);
+    this.kv(K.movedToCato, Date.now());
+    console.log(JSON.stringify({ agent: "moved-to-cato", agentId: record.spec.id, from: record.spec.harness.id }));
+  }
+
+  /**
    * Give a Cato agent (an agent on Goose) the Catervas guide skill, once: when it is made, or at its first start after
    * Catervas gave it, for an agent made before. The image copies it into the agent's skills folder at each start, with
    * Catervas's current words. Agents on other programs never get it.
    */
   private giveCatoGuide(): void {
+    this.moveToCato();
     const record = this.record();
     if (record.spec.harness.id !== GOOSE_IN_BOX.id || this.get<boolean>(K.catoGuide) === true) return;
     const had = record.spec.skills ?? [];
@@ -1908,6 +1943,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
   private async wakeChat(sessionId: string, why: string, wait = false): Promise<Chat> {
     let chat = this.chats.get(sessionId);
     if (chat?.link && !chat.link.isClosed) return chat;
+    this.moveToCato();
     if (!chat) {
       const stub = this.conversationBoxOf(this.agentId(), sessionId)!;
       const box = new RemoteBox(stub, () => this.wakeConversation(sessionId));
@@ -2693,6 +2729,12 @@ export class AgentObject extends DurableObject<CloudEnv> {
       await this.cancel(call.params.session!);
       return { ok: true };
     });
+    // Delete a conversation and everything said in it, as on a person's own computer. Until 12 December 2026 the cloud
+    // had no such route, so the dashboard's Delete was answered "There is nothing at this address."
+    table.delete<P>("/api/agents/:id/sessions/:session", async (call, reply) => {
+      await this.deleteSession(call.params.session!);
+      return reply.code(204).send();
+    });
     // What the panel beside the chat lists for a conversation, worked out from its whole record as on a person's
     // computer, not only from the turns the browser has loaded.
     table.get<P>("/api/agents/:id/sessions/:session/overview", async (call) => {
@@ -2879,6 +2921,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
     const perConversation = this.perConversation();
     // Each conversation's epoch, as `epochOf` gives it, read once for the whole list.
     const chats = perConversation ? (this.get<Record<string, ChatState>>(K.chats) ?? {}) : {};
+    // Conversations from before the agent moved to Cato stay readable, but cannot go on (`moveToCato`).
+    const moved = this.get<number>(K.movedToCato);
     return this.store.listSessions(record.spec.id).map((session) => {
       const current = session.epoch === (perConversation ? (chats[session.id]?.epoch ?? -1) : record.epoch);
       // With a container for each conversation, awake means that conversation's own runner is connected.
@@ -2895,7 +2939,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
         // is written in, where the harness can. Until 2026-11-21 a sleeping agent's latest conversation was
         // neither live nor resumable, so the dashboard said it had ended.
         live: up && current,
-        resumable: (!current || !up) && this.get<boolean>(K.canResume) !== false,
+        resumable: (!current || !up) && this.get<boolean>(K.canResume) !== false && !(moved !== undefined && session.createdAt < moved),
         pushed: false,
         pullRequest: null,
         job: null,
@@ -3141,6 +3185,38 @@ export class AgentObject extends DurableObject<CloudEnv> {
     throw new CatervasError(409, `${record.spec.name}'s agent program cannot read a message in the middle of its work. The message waits until it has finished.`);
   }
 
+  /**
+   * Delete a conversation and everything said in it, as `manager.deleteSession` does on a person's own computer. A reply
+   * still going in it is stopped first and a message still waiting for it is taken back (`cancel`). Its own container,
+   * with a container for each conversation, stops and forgets its saves. What the harness says in it afterwards is
+   * dropped, not kept without a conversation.
+   */
+  private async deleteSession(sessionId: string): Promise<void> {
+    const agentId = this.agentId();
+    const session = this.store.getSession(agentId, sessionId);
+    if (!session) throw new CatervasError(404, "There is no conversation with that id.");
+    await this.cancel(sessionId).catch(() => undefined);
+    this.deletedHarnessIds.add(session.harnessSessionId);
+    if (this.chats.has(sessionId) || this.chatState(sessionId)) {
+      this.dropChatLink(sessionId);
+      this.chats.delete(sessionId);
+      await this.stopChatWaiting(sessionId).catch(() => undefined);
+      await this.conversationBoxOf(agentId, sessionId)?.forget().catch(() => undefined);
+      const { [sessionId]: _chat, ...chats } = this.get<Record<string, ChatState>>(K.chats) ?? {};
+      this.kv(K.chats, chats);
+    }
+    // What a job lent the conversation, and the keys it sealed for it, go with it.
+    if (this.lentOf(sessionId)) {
+      for (const name of this.vault.names(`lent/${sessionId}/`)) this.vault.remove(name);
+      const { [sessionId]: _lent, ...lent } = this.get<Record<string, unknown>>(K.lent) ?? {};
+      this.kv(K.lent, lent);
+    }
+    this.kv(K.inbox, this.inbox().filter((each) => each.sessionId !== sessionId));
+    this.kv(K.requests, this.requests().filter((each) => each.sessionId !== sessionId));
+    this.store.deleteSession(agentId, sessionId);
+    await this.tellWorkspace();
+  }
+
   private async cancel(sessionId: string): Promise<void> {
     const session = this.store.getSession(this.agentId(), sessionId);
     if (!session) throw new CatervasError(404, "There is no conversation with that id.");
@@ -3368,6 +3444,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
     // Claude Code answers "Resource not found". It is opened afresh in the harness, under the same id. With a
     // container for each conversation, every new conversation is opened this way, so it needs no picking up.
     const said = this.store.recentEventsOfType(record.spec.id, "turn.start", 2_000).some((each) => each.sessionId === session.id);
+    const moved = this.get<number>(K.movedToCato);
+    if (said && moved !== undefined && session.createdAt < moved) throw new CatervasError(409, MOVED_TO_CATO_WORDS);
     if (!this.get<boolean>(K.canResume) && (said || !this.perConversation())) {
       throw new CatervasError(409, "This conversation ended when the agent went to sleep, and its harness cannot pick it up again. Start a new one.");
     }
@@ -3538,6 +3616,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
       this.note("raw", { harness: "catervas", payload: { kind: "made-up-answer-refused", id: raw.event.id } });
       return;
     }
+    // A late event of a deleted conversation has no conversation to go to.
+    if (raw.sessionId !== null && this.deletedHarnessIds.has(raw.sessionId)) {
+      this.link?.ack(raw.seq);
+      return;
+    }
     const record = this.record();
     let sessionId: string | null = null;
     if (raw.sessionId !== null) sessionId = this.store.findSessionByHarnessId(record.spec.id, record.epoch, raw.sessionId)?.id ?? null;
@@ -3640,14 +3723,17 @@ export class AgentObject extends DurableObject<CloudEnv> {
   private async wake(why: string, wait = false): Promise<void> {
     if (this.box?.running && this.link && !this.link.isClosed) return;
     if (!this.box) throw new CatervasError(503, "Agents cannot be woken here: this deployment gives them no containers.");
-    const record = this.record();
-    const agentId = record.spec.id;
     if (this.box.running) {
       // The container runs, but the link to its runner was lost.
       await this.reach();
       this.watch();
       return;
     }
+    // Before anything about its start is chosen, such as where its calls go, an agent made on Claude Code becomes Cato.
+    // A container that still runs Claude Code keeps it until it sleeps.
+    this.moveToCato();
+    const record = this.record();
+    const agentId = record.spec.id;
     // A new container runs no reply yet, so a reply the record still holds as going belongs to one that is gone,
     // as when a terminal woke the agent after its container stopped where nobody saw it (production, 9 December 2026).
     this.endTurnsOfGoneBox();
@@ -3767,6 +3853,10 @@ export class AgentObject extends DurableObject<CloudEnv> {
       for (const host of PROXIED.github) routes.push({ host, scheme: "https", to: to("github") });
       // A person's OpenRouter account: its key goes in on the way out, as a connector program's does.
       if (this.openRouter()) routes.push({ host: OPENROUTER_HOST, scheme: "https", to: to("keyed", OPENROUTER_SECRET) });
+      // The workspace's Model center: an OpenRouter key, or a shared ChatGPT plan, put in on the way out. An agent
+      // signed in to ChatGPT on its own calls OpenAI straight from its container, as before.
+      else routes.push({ host: OPENROUTER_HOST, scheme: "https", to: to("openrouter") });
+      if (!this.chatgpt()) routes.push({ host: CHATGPT_HOST, scheme: "https", to: to("chatgpt") });
       routes.push({ host: TOOLS_HOST, scheme: "http", to: to("tools") });
       // A connector program's service: its stand-in key is swapped for the real one on the way out.
       for (const { host, secret } of this.connections.keyed()) routes.push({ host, scheme: "https", to: to("keyed", secret) });
@@ -3781,8 +3871,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /**
-   * How this agent's harness runs in the container: Goose for an agent on Goose, otherwise the deployment's own
-   * harness (Claude Code), so that agents made before Goose keep running as they did.
+   * How this agent's harness runs in the container: Goose for an agent on Goose, otherwise the pieces' own harness.
+   * Every agent runs Goose since the cloud holds Cato agents only (`moveToCato`); tests plug in a stand-in.
    */
   private harness(): CloudHarness & { instructionsFile: string } {
     const harness = this.record().spec.harness.id === GOOSE_IN_BOX.id ? GOOSE_IN_BOX : this.made.harness;
@@ -3839,6 +3929,15 @@ export class AgentObject extends DurableObject<CloudEnv> {
       // A harness that takes no note when a conversation opens reads it from its own file, written fresh each start.
       ...(harness.briefingFile ? [{ path: harness.briefingFile, content: this.briefing(record.spec) }] : []),
     ];
+    // Goose on the workspace's shared ChatGPT plan reads a sign-in file whose access token is a stand-in and whose
+    // expiry lies far off, so that it never renews the plan itself (`chatgpt-pass.ts`).
+    if (record.spec.harness.id === GOOSE_IN_BOX.id) {
+      const start = await this.centerStart();
+      if (start?.way === "chatgpt") {
+        const file = agentChatGptFile({ access_token: STAND_INS.chatgpt, refresh_token: "", expires_at: "", account_id: start.account }, STAND_INS.chatgpt);
+        files.push({ path: CHATGPT_TOKENS_FILE, content: file });
+      }
+    }
     return { harness, servers, waiting, files };
   }
 
@@ -4188,8 +4287,13 @@ export class AgentObject extends DurableObject<CloudEnv> {
     };
   }
 
+  /**
+   * Whether a person may sign an agent in to their own Claude subscription inside its container. Never since the cloud
+   * holds Cato agents only (owner, 12 December 2026): that sign-in is Claude Code's own. A Claude subscription reaches
+   * Cato as a token saved for the workspace instead (`CLAUDE_SUBSCRIPTION_TOKENS`).
+   */
   private subscriptionsOffered(): boolean {
-    return this.made.subscriptions ?? (this.env as { CLAUDE_SUBSCRIPTIONS?: string }).CLAUDE_SUBSCRIPTIONS === "on";
+    return false;
   }
 
   /**
@@ -4203,7 +4307,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
       delete env.ANTHROPIC_API_KEY;
       delete env.ANTHROPIC_AUTH_TOKEN;
       delete env.CLAUDE_CODE_OAUTH_TOKEN;
-    } else if ("ANTHROPIC_API_KEY" in env && (await this.workspaceKeyKind()) === "subscription-token") {
+    }
+    // The way the workspace's Model center starts the agent on, written down there so that each call takes a source
+    // of that way: an API key, a Claude token, an OpenRouter key or a shared ChatGPT plan.
+    const start = !this.subscription() && "ANTHROPIC_API_KEY" in env ? await this.centerStart() : null;
+    if (start?.way === "subscription-token") {
       delete env.ANTHROPIC_API_KEY;
       env.CLAUDE_CODE_OAUTH_TOKEN = STAND_INS.token;
     }
@@ -4227,6 +4335,20 @@ export class AgentObject extends DurableObject<CloudEnv> {
       env.GOOSE_PROVIDER = "openrouter";
       env.OPENROUTER_API_KEY = standInFor(OPENROUTER_SECRET);
       env.GOOSE_MODEL = GOOSE_DEFAULT_MODELS.openrouter;
+    } else if (spec.harness.id === GOOSE_IN_BOX.id && start?.way === "chatgpt") {
+      // Goose on the workspace's shared ChatGPT plan: its sign-in file holds a stand-in (`launchSettings`), and the
+      // proxy puts the plan's real access token on each call to chatgpt.com.
+      delete env.ANTHROPIC_API_KEY;
+      delete env.CLAUDE_CODE_OAUTH_TOKEN;
+      env.GOOSE_PROVIDER = "chatgpt_codex";
+      env.GOOSE_MODEL = GOOSE_DEFAULT_MODELS.chatgpt_codex;
+    } else if (spec.harness.id === GOOSE_IN_BOX.id && start?.way === "openrouter") {
+      // Goose on an OpenRouter key of the workspace's Model center: a stand-in key, swapped by the proxy.
+      delete env.ANTHROPIC_API_KEY;
+      delete env.CLAUDE_CODE_OAUTH_TOKEN;
+      env.GOOSE_PROVIDER = "openrouter";
+      env.OPENROUTER_API_KEY = STAND_INS.openrouter;
+      env.GOOSE_MODEL = GOOSE_DEFAULT_MODELS.openrouter;
     } else if (spec.harness.id === GOOSE_IN_BOX.id && "CLAUDE_CODE_OAUTH_TOKEN" in env) {
       // Cato on the workspace's Claude token: Goose hands the work to Claude Code, which sends the stand-in token the
       // proxy swaps for the real one, as Claude Code on its own does. The deployment's short model name, or the
@@ -4243,10 +4365,15 @@ export class AgentObject extends DurableObject<CloudEnv> {
     return env;
   }
 
-  /** The kind of the workspace's model key, or null where there is none or it cannot be read. */
-  private async workspaceKeyKind(): Promise<string | null> {
+  /**
+   * The way the workspace's Model center starts this agent on, or null where the agent uses an account of its own,
+   * is in no workspace, or the workspace has no source its program takes.
+   */
+  private async centerStart(): Promise<{ way: string; account: string | null } | null> {
+    if (this.subscription() || this.chatgpt() || this.openRouter()) return null;
     const workspace = this.get<string | null>(K.groupId) ? this.workspace() : null;
-    return workspace ? ((await workspace.modelKeyKindFor(this.agentId()).catch(() => null)) as string | null) : null;
+    if (!workspace) return null;
+    return ((await workspace.modelStartFor(this.agentId()).catch(() => null)) as { way: string; account: string | null } | null) ?? null;
   }
 
   /**
@@ -4272,7 +4399,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
       const same = uses === "workspace-key" ? before === null && router === null && chat === null : before?.personId === person.id;
       if (same) return this.view();
       // Leaving a ChatGPT plan forgets Goose's sign-in in the container, where it is awake.
-      if (chat && this.box?.running) await this.boxCall("/run", { command: "rm", args: ["-f", `${IN_BOX.home}/.goose/config/chatgpt_codex/tokens.json`] }).catch(() => undefined);
+      if (chat && this.box?.running) await this.boxCall("/run", { command: "rm", args: ["-f", CHATGPT_TOKENS_FILE] }).catch(() => undefined);
       // Leaving an OpenRouter account forgets its key.
       if (router) this.vault.remove(OPENROUTER_SECRET);
       if (this.box?.running) {
@@ -4331,10 +4458,14 @@ export class AgentObject extends DurableObject<CloudEnv> {
         });
         const body = (await answer.json().catch(() => null)) as { key?: unknown } | null;
         if (!answer.ok || typeof body?.key !== "string" || body.key === "") throw new CatervasError(502, `OpenRouter did not give a key (it answered ${answer.status}).`);
-        await this.vault.set(OPENROUTER_SECRET, body.key, person.id);
         await this.endChatGptAttempts();
+        // In a workspace the key joins its Model center, which every agent there shares (owner, 12 December 2026).
+        const workspace = this.get<string | null>(K.groupId) ? this.workspace() : null;
+        const shared = workspace ? await workspace.addSharedAccount(this.agentId(), "openrouter", body.key, person.id) : null;
+        if (shared && "refused" in shared) throw new CatervasError(shared.refused.status, shared.refused.message);
+        if (!shared) await this.vault.set(OPENROUTER_SECRET, body.key, person.id);
         if (this.box?.running) await this.sleep("its model account was changed");
-        this.kv<ModelAccount>(K.modelAccount, { uses: "openrouter", personId: person.id, name: person.name ?? person.email ?? "Someone", since: Date.now() });
+        this.kv<ModelAccount>(K.modelAccount, shared ? null : { uses: "openrouter", personId: person.id, name: person.name ?? person.email ?? "Someone", since: Date.now() });
         await this.tellWorkspace();
         return { agent: this.record().spec.name };
       }),
@@ -4430,10 +4561,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
         if (!now || now.userCode !== kept.userCode) return { status: "none" as const };
         if (answer.status === "done") {
           this.kv(K.chatgptDevice, null);
-          this.kv<ModelAccount>(K.modelAccount, { uses: "chatgpt", personId: kept.person.id, name: kept.person.name, since: Date.now() });
-          // As after the browser sign-in: the agent sleeps and wakes again on Goose's new sign-in, kept in its home folder.
+          // As after the browser sign-in: the plan joins the workspace's Model center, and the agent sleeps and wakes
+          // again so that it starts on the order of the Model center.
           this.ctx.waitUntil(
             this.serial(async () => {
+              await this.keepChatGpt(kept.person);
               await this.sleep("signed in to a ChatGPT plan");
               await this.wake("signed in to a ChatGPT plan");
               await this.tellWorkspace();
@@ -4443,6 +4575,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
         }
         if (answer.status === "failed" || answer.status === "none" || Date.now() > kept.expiresAt) {
           this.kv(K.chatgptDevice, null);
+          await this.workspace()?.centerSignIn(null, this.agentId()).catch(() => undefined);
           const why = answer.status === "none" ? "The agent's computer lost the code, because it restarted." : (answer.error ?? "The code expired.");
           this.note("error", { message: `The ChatGPT sign-in with a code did not finish: ${why}` });
           await this.tellWorkspace();
@@ -4453,11 +4586,35 @@ export class AgentObject extends DurableObject<CloudEnv> {
     });
   }
 
+  /**
+   * A ChatGPT sign-in that ended well. In a workspace, Goose's sign-in file goes to the workspace's Model center, which
+   * every agent there shares (owner, 12 December 2026), and leaves the container: from then on only the workspace's
+   * object holds and renews it, and agents get a stand-in. An agent in no workspace keeps the plan for itself, as
+   * before. Called inside serial.
+   */
+  private async keepChatGpt(person: { id: string; name: string }): Promise<void> {
+    const workspace = this.get<string | null>(K.groupId) ? this.workspace() : null;
+    if (workspace && this.box?.running) {
+      const read = (await this.boxCall("/run", { command: "cat", args: [CHATGPT_TOKENS_FILE] }).catch(() => null)) as { code?: number; output?: string } | null;
+      if (read?.code === 0 && read.output) {
+        const shared = await workspace.addSharedAccount(this.agentId(), "chatgpt", read.output.trim(), person.id);
+        if (!("refused" in shared)) {
+          await this.boxCall("/run", { command: "rm", args: ["-f", CHATGPT_TOKENS_FILE] }).catch(() => undefined);
+          this.kv<ModelAccount>(K.modelAccount, null);
+          return;
+        }
+        this.note("error", { message: `The ChatGPT plan did not join the workspace's Model center: ${shared.refused.message}` });
+      }
+    }
+    this.kv<ModelAccount>(K.modelAccount, { uses: "chatgpt", personId: person.id, name: person.name, since: Date.now() });
+  }
+
   /** The person cancelled a ChatGPT sign-in under way, in either way. The agent keeps the account it had. */
   async cancelChatGptSignIn(): Promise<Answer<{ cancelled: boolean }>> {
     return guarded(async () =>
       this.serial(async () => {
         const cancelled = await this.endChatGptAttempts();
+        await this.workspace()?.centerSignIn(null, this.agentId()).catch(() => undefined);
         if (cancelled) await this.tellWorkspace();
         return { cancelled };
       }),
@@ -4526,7 +4683,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
       if (!current()) return;
       this.kv(K.chatgptOutcome, { ok: true, at: Date.now() });
       await this.serial(async () => {
-        this.kv<ModelAccount>(K.modelAccount, { uses: "chatgpt", personId: person.id, name: person.name ?? person.email ?? "Someone", since: Date.now() });
+        await this.keepChatGpt({ id: person.id, name: person.name ?? person.email ?? "Someone" });
         this.kv(K.chatgptSignIn, null);
         // The container is started with its service, so it sleeps and wakes again. Its home folder, which holds
         // Goose's new sign-in, is saved at the sleep and brought back at the wake.

@@ -5,6 +5,7 @@ import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
 import { CATO_GUIDE_SKILL } from "../src/agent-object.js";
 import { STAND_INS } from "../src/proxy.js";
 import { MODEL_KEY_WORDS, modelKeyFrom, type WorkspaceObject } from "../src/workspace-object.js";
+import { makeOldClaudeCodeAgent } from "./old-agent.js";
 import { StandInBox } from "./stand-in-box.js";
 
 // Cato in Catervas Cloud (Cato build 4, card kcard_062775fc1f): an agent on Goose is Cato, with the same name, the
@@ -56,18 +57,20 @@ describe("Cato in the cloud", () => {
     expect(note).toContain('"Cato first-agent" is only the name of this agent in Catervas.');
   });
 
-  it("keeps the guide away once a person switches it off, and never gives it to an agent on Claude Code", async () => {
+  it("keeps the guide away once a person switches it off, and gives it to an old Claude Code agent only when it moves to Cato", async () => {
     const { agentId } = await catoAgent();
     expect((await call("DELETE", `/api/agents/${agentId}/skills/${CATO_GUIDE_SKILL}`)).status).toBeLessThan(300);
     expect((await call("POST", `/api/agents/${agentId}/start`)).status).toBeLessThan(300);
     expect(boxOf(agentId).launches.at(-1)!.skills ?? []).not.toContain(CATO_GUIDE_SKILL);
     expect((await call("GET", `/api/agents/${agentId}`)).body.skills).not.toContain(CATO_GUIDE_SKILL);
 
-    const other = await catoAgent("claude-code");
+    // An agent made on Claude Code before 12 December 2026 has no guide until it starts again as Cato.
+    const other = await catoAgent();
+    await makeOldClaudeCodeAgent(other.agentId);
     expect((await call("GET", `/api/agents/${other.agentId}`)).body.skills).not.toContain(CATO_GUIDE_SKILL);
     expect((await call("POST", `/api/agents/${other.agentId}/start`)).status).toBeLessThan(300);
-    expect(boxOf(other.agentId).launches.at(-1)!.skills ?? []).not.toContain(CATO_GUIDE_SKILL);
-    expect(boxOf(other.agentId).launches.at(-1)!.launch.systemPrompt ?? "").not.toContain("Your name is Cato.");
+    expect(boxOf(other.agentId).launches.at(-1)!.skills ?? []).toContain(CATO_GUIDE_SKILL);
+    expect(boxOf(other.agentId).disk.home.get(".goose/config/CATERVAS.md")).toContain("Your name is Cato.");
   });
 
   it("starts Cato on claude-acp with only a stand-in token when the workspace's key is a Claude token, and on anthropic with an API key", async () => {

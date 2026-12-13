@@ -3,6 +3,8 @@ import {
   MODEL_SOURCE_INFO,
   MODEL_SOURCE_KINDS,
   modelKindOfKey,
+  modelOrderProblem,
+  pickModelSource,
   type ModelAtLimit,
   type ModelSource,
   type ModelSourceKind,
@@ -69,9 +71,7 @@ export class ModelCenter {
     if (found === null) {
       throw new CatervasError(
         400,
-        key.startsWith("sk-or-")
-          ? "That is an OpenRouter key. The Model center takes keys from Anthropic, OpenAI, Google and xAI, and Claude subscription tokens."
-          : "Catervas does not know this kind of key. It takes keys from Anthropic (sk-ant-), OpenAI (sk-), Google (AIza) and xAI (xai-), and Claude subscription tokens (sk-ant-oat).",
+        "Catervas does not know this kind of key. It takes keys from Anthropic (sk-ant-), OpenAI (sk-), Google (AIza), xAI (xai-) and OpenRouter (sk-or-), and Claude subscription tokens (sk-ant-oat).",
       );
     }
     const kind = input.kind ?? found;
@@ -141,8 +141,8 @@ export class ModelCenter {
   /** The order of use, any length. Every id must be a saved source, each at most once. */
   setOrder(groupId: string, order: string[]): void {
     const saved = this.read(groupId);
-    if (new Set(order).size !== order.length) throw new CatervasError(400, "A key appears twice in the order.");
-    for (const id of order) this.find(saved, id);
+    const problem = modelOrderProblem(saved, order);
+    if (problem !== null) throw new CatervasError(problem.startsWith("A key") ? 400 : 404, problem);
     this.write(groupId, { ...saved, order });
   }
 
@@ -178,21 +178,15 @@ export class ModelCenter {
    */
   pick(groupId: string, kinds: ReadonlySet<ModelSourceKind>, after?: string): { source: ModelSource; secret: string } | null {
     const saved = this.read(groupId);
-    let order = saved.order;
-    if (after !== undefined) {
-      const at = order.indexOf(after);
-      order = at === -1 ? order : order.slice(at + 1);
-    }
     const now = this.now();
-    for (const id of order) {
-      const source = saved.sources.find((each) => each.id === id);
-      if (!source || !kinds.has(source.kind)) continue;
-      if (source.limitedUntil !== null && source.limitedUntil > now) continue;
-      const secret = this.vault.get(modelSecretKey(groupId, id));
-      if (secret === undefined) continue;
-      return { source, secret };
+    const skip = new Set<string>();
+    for (;;) {
+      const source = pickModelSource(saved, kinds, now, { ...(after !== undefined && { after }), skip });
+      if (!source) return null;
+      const secret = this.vault.get(modelSecretKey(groupId, source.id));
+      if (secret !== undefined) return { source, secret };
+      skip.add(source.id);
     }
-    return null;
   }
 
   /** Forget everything of a workspace that is deleted. */

@@ -38,7 +38,8 @@ import { asksYou, firstReader, withFirstReaders } from "./inbox.js";
 import { newTurnId, trace, TURN_HEADER } from "./trace.js";
 import { internetFrom, type Answer, type CloudAgentView } from "./agent-object.js";
 import { limitFrom } from "./spending.js";
-import { MAIL_PUSH_PREFIX, modelKeyFrom, PEOPLE_HEADER, PERSON_HEADER, type CloudEnv } from "./workspace-object.js";
+import { MAIL_PUSH_PREFIX, modelKeyFrom, PEOPLE_HEADER, PERSON_HEADER, type CloudEnv, type ModelCenterChange } from "./workspace-object.js";
+import { cloudModelKeyFrom } from "./model-center-cloud.js";
 
 /** The pieces a deployment plugs into the Worker. */
 export interface WorkerPieces {
@@ -122,7 +123,7 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     // Loops are kept and run by each workspace's object, beside its jobs. The limits every loop has unless it has its
     // own are not offered, as the rest of Settings is not: a loop has 20 rounds or 2 hours unless given its own.
     loops: Boolean(env.AGENTS),
-    // The cloud counts spending itself, through its proxy, on "Model and spending".
+    // The cloud counts spending itself, through its proxy, on the Spending tab.
     monthSpending: false,
     // The record of a workspace's agents' actions: each agent's object reads its own events and sends each entry to
     // the workspace's object, which keeps the record (card kcard_d62c7a2659). Without agents' objects, it stays empty.
@@ -153,8 +154,9 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     // Each workspace's object keeps the live connections of its own open dashboards (`workspace-object.ts`).
     workspaceLive: true,
     workspaceKeys: true,
-    // The cloud keeps one model key for each workspace on its Model and spending tab; the Model center comes later.
-    modelCenter: false,
+    // Each workspace's object keeps its Model center: Anthropic API keys and, where the deployment takes them, Claude
+    // tokens, in an order of use (card kcard_2acfb4c71f). The Spending tab keeps only the spending limit.
+    modelCenter: true,
     hostedAgents: true,
     // A deployment puts a sign-in in front of the host; its sign-out address is the dashboard's `SIGN_OUT_ADDRESS`.
     signOut: true,
@@ -169,12 +171,11 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
 }
 
 /**
- * The agent programs an agent in the cloud can run, in the form of the daemon's `HarnessView`. The shared image holds
- * both, so each is always installed and never installed by a person. Which ones new agents may run is the
- * deployment's choice (`CLOUD_PROGRAMS`): Goose only, unless it says otherwise (owner, 5 December 2026). Staging also
- * offers Claude Code since the owner's word of 6 December 2026; production offers it only after Anthropic's Commercial Terms.
+ * The agent programs an agent in the cloud can run, in the form of the daemon's `HarnessView`: Cato, built on Goose,
+ * and nothing else (owner, 12 December 2026: "The cloud will only be allowed to hold goose agent only from now on").
+ * The image still holds Claude Code, because Cato hands its work to Claude Code on a Claude subscription token.
  */
-const ALL_CLOUD_HARNESSES: HarnessView[] = [
+const CLOUD_HARNESSES: HarnessView[] = [
   {
     id: "goose",
     // Cato, Catervas's own agent, built on Goose, with the same name and words as on a person's own computer.
@@ -191,24 +192,11 @@ const ALL_CLOUD_HARNESSES: HarnessView[] = [
     effort: null,
     extraFiles: false,
   },
-  {
-    id: "claude-code",
-    name: "Claude Code",
-    installed: true,
-    version: null,
-    supported: true,
-    reason: null,
-    container: true,
-    context: [],
-    install: null,
-    effort: null,
-  },
 ];
 
-/** The programs new agents of this deployment may run, Goose first. */
-export function cloudHarnesses(env: { CLOUD_PROGRAMS?: string }): HarnessView[] {
-  const allowed = (env.CLOUD_PROGRAMS ?? "goose").split(",").map((each) => each.trim());
-  return ALL_CLOUD_HARNESSES.filter((harness) => allowed.includes(harness.id));
+/** The programs new agents in the cloud may run: Cato only, whatever the deployment's settings say. */
+export function cloudHarnesses(): HarnessView[] {
+  return CLOUD_HARNESSES;
 }
 
 /** How many agents one workspace may have when the deployment sets no number of its own. */
@@ -220,9 +208,9 @@ export function agentsPerWorkspace(env: Pick<CloudEnv, "AGENTS_PER_WORKSPACE">):
   return Number.isInteger(set) && set > 0 ? set : AGENTS_PER_WORKSPACE;
 }
 
-/** The refusal of a program the deployment does not offer, naming those it does. */
-function notOffered(env: { CLOUD_PROGRAMS?: string }): CatervasError {
-  return new CatervasError(400, `Agents in the cloud run ${cloudHarnesses(env).map((harness) => harness.name).join(" or ")} for now.`);
+/** The refusal of a program other than Cato. */
+function notOffered(): CatervasError {
+  return new CatervasError(400, "Agents in Catervas Cloud run Cato only.");
 }
 
 const SIGNED_OUT = { error: "Not signed in.", signedOut: true };
@@ -539,11 +527,11 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
   table.get("/api/goals", async () =>
     (await Promise.all((await accounts.workspacesFor(person.id)).map((entry) => stubOf(entry.spec.id).listedGoal()))).filter((goal) => goal !== null),
   );
-  /** Make an agent in a workspace, for a caller already checked: Claude Code, in a container of its own. */
+  /** Make an agent in a workspace, for a caller already checked: Cato, in a container of its own. */
   const makeAgent = env.AGENTS
     ? async (groupId: string, input: Pick<CreateAgentInput, "name" | "harness" | "settings" | "approvals" | "jobsOnly">): Promise<CloudAgentView> => {
         const agents = env.AGENTS!;
-        if (!cloudHarnesses(env).some((harness) => harness.id === input.harness.id)) throw notOffered(env);
+        if (!cloudHarnesses().some((harness) => harness.id === input.harness.id)) throw notOffered();
         const taken = new Set((await accounts.agentsOf(groupId)).map((agent) => agent.name.toLowerCase()));
         let name = input.name ?? "Agent";
         for (let count = 2; input.name === undefined && taken.has(name.toLowerCase()); count++) name = `Agent ${count}`;
@@ -591,8 +579,8 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
   table.post("/api/groups", async (call: RouteRequest, reply) => {
     const input = CreateGroupInput.parse(call.body);
     // Refused before anything is made, so that no workspace is left without the agent that was asked for.
-    if (input.firstAgent && input.agentHarness !== undefined && !cloudHarnesses(env).some((harness) => harness.id === input.agentHarness)) {
-      throw notOffered(env);
+    if (input.firstAgent && input.agentHarness !== undefined && !cloudHarnesses().some((harness) => harness.id === input.agentHarness)) {
+      throw notOffered();
     }
     const spec = GroupSpec.parse({
       id: newId("grp"),
@@ -615,7 +603,7 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     let agentId: string | null = null;
     if (input.firstAgent && makeAgent) {
       try {
-        const program = input.agentHarness ?? cloudHarnesses(env)[0]?.id ?? "goose";
+        const program = input.agentHarness ?? cloudHarnesses()[0]?.id ?? "goose";
         const made = await makeAgent(spec.id, { name: workspaceAgentName(spec.name), harness: { id: program } });
         agentName = made.name;
         agentId = made.id;
@@ -685,7 +673,7 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
   if (env.AGENTS) {
     const agents = env.AGENTS;
     const agentStub = (agentId: string) => agents.get(agents.idFromName(agentId));
-    table.get("/api/harnesses", async () => cloudHarnesses(env));
+    table.get("/api/harnesses", async () => cloudHarnesses());
     // The ready-made lists, read by the Ecosystems section for each part's name and description, and the bundles,
     // with the parts an agent in the cloud cannot be given yet and why.
     table.get("/api/catalog", async () => CATALOG);
@@ -913,7 +901,7 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
       const stub = await agentIn(call.params.agent, "manage-connections");
       const done = await stub.completeOpenRouterSignIn(query.state, query.code, { id: person.id, name: person.name, email: person.email });
       if ("refused" in done) return page(done.refused.message.replace(/[<>&]/g, ""), done.refused.status);
-      return page(`${done.value.agent.replace(/[<>&]/g, "")} now uses your OpenRouter account. You can close this page.`);
+      return page(`Your OpenRouter account is now in the Model center of ${done.value.agent.replace(/[<>&]/g, "")}'s workspace, and every agent there can use it. You can close this page.`);
     });
     table.delete<{ Params: { id: string } }>("/api/agents/:id", async (call, reply) => {
       const groupId = await accounts.workspaceOfAgent(call.params.id);
@@ -945,6 +933,70 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     await role(call.params.id, "manage-connections");
     return stubOf(call.params.id).forgetModelKey();
   });
+  // The workspace's Model center (card kcard_2acfb4c71f): anyone in the workspace sees its keys' names and the last
+  // four characters; an Owner adds, orders and removes them. The keys themselves never leave the workspace's vault.
+  {
+    const center = (groupId: string, change: ModelCenterChange) => async () => {
+      await role(groupId, "manage-connections");
+      return unwrap(await stubOf(groupId).changeModelCenter(change, person.id));
+    };
+    const text = (value: unknown, words: string): string => {
+      if (typeof value !== "string" || value.trim() === "" || value.length > 200) throw new CatervasError(400, words);
+      return value;
+    };
+    table.get<{ Params: { id: string } }>("/api/groups/:id/model-center", async (call) => {
+      await role(call.params.id, "converse");
+      return stubOf(call.params.id).modelCenterView();
+    });
+    table.post<{ Params: { id: string } }>("/api/groups/:id/model-center/keys", async (call) => {
+      if (!env.VAULT_KEY) throw new CatervasError(503, "This deployment has no vault key, so it cannot keep a model key.");
+      const body = (call.body ?? {}) as { key?: unknown; kind?: unknown; label?: unknown };
+      const checked = cloudModelKeyFrom(body.key, env.CLAUDE_SUBSCRIPTION_TOKENS === "on");
+      if (body.kind !== undefined && body.kind !== checked.kind) {
+        throw new CatervasError(400, checked.kind === "claude" ? "That is a Claude subscription token, not an API key. Paste it in the box at the top, and Catervas puts it in its place." : "That is an Anthropic API key, not a Claude subscription token. Paste it in the box at the top, and Catervas puts it in its place.");
+      }
+      const label = typeof body.label === "string" && body.label.trim() !== "" ? body.label.slice(0, 60) : undefined;
+      return center(call.params.id, { do: "add", key: checked.key, kind: checked.kind, ...(label !== undefined && { label }) })();
+    });
+    // A ChatGPT plan joins the Model center through a sign-in with a device code, which a Cato agent's container runs.
+    table.post<{ Params: { id: string } }>("/api/groups/:id/model-center/chatgpt", async (call) => {
+      await role(call.params.id, "manage-connections");
+      const stub = stubOf(call.params.id);
+      const helper = await stub.chatGptHelper();
+      if (!helper || !env.AGENTS) throw new CatervasError(409, "A Cato agent runs the ChatGPT sign-in. Make a Cato agent in this workspace, then try again.");
+      const agent = env.AGENTS.get(env.AGENTS.idFromName(helper));
+      const code = unwrap(await agent.beginChatGptDevice({ id: person.id, name: person.name, email: person.email })) as { userCode: string; verificationUrl: string; expiresAt: number };
+      await stub.centerSignIn({ agentId: helper, userCode: code.userCode, verificationUrl: code.verificationUrl, expiresAt: code.expiresAt });
+      return stub.modelCenterView();
+    });
+    table.delete<{ Params: { id: string } }>("/api/groups/:id/model-center/chatgpt", async (call) => {
+      await role(call.params.id, "manage-connections");
+      const stub = stubOf(call.params.id);
+      const helper = await stub.chatGptHelper();
+      if (helper && env.AGENTS) await env.AGENTS.get(env.AGENTS.idFromName(helper)).cancelChatGptSignIn();
+      await stub.centerSignIn(null);
+      return stub.modelCenterView();
+    });
+    table.patch<{ Params: { id: string; source: string } }>("/api/groups/:id/model-center/sources/:source", async (call) => {
+      const body = (call.body ?? {}) as { label?: unknown; tryAgain?: unknown };
+      if (body.label !== undefined) await center(call.params.id, { do: "rename", source: call.params.source, label: text(body.label, "The name is empty.") })();
+      if (body.tryAgain === true) await center(call.params.id, { do: "try-again", source: call.params.source })();
+      return stubOf(call.params.id).modelCenterView();
+    });
+    table.delete<{ Params: { id: string; source: string } }>("/api/groups/:id/model-center/sources/:source", async (call) =>
+      center(call.params.id, { do: "remove", source: call.params.source })(),
+    );
+    table.put<{ Params: { id: string } }>("/api/groups/:id/model-center/order", async (call) => {
+      const order = (call.body as { order?: unknown } | undefined)?.order;
+      if (!Array.isArray(order) || order.length > 100 || order.some((id) => typeof id !== "string" || id.length > 100)) throw new CatervasError(400, "The order is a list of the ids of keys.");
+      return center(call.params.id, { do: "order", order: order as string[] })();
+    });
+    table.put<{ Params: { id: string } }>("/api/groups/:id/model-center/at-limit", async (call) => {
+      const atLimit = (call.body as { atLimit?: unknown } | undefined)?.atLimit;
+      if (atLimit !== "fallback" && atLimit !== "stop") throw new CatervasError(400, 'Say "fallback" or "stop".');
+      return center(call.params.id, { do: "at-limit", atLimit })();
+    });
+  }
   // The spending limit: anyone in the workspace sees the month's spending; an Owner sets the limit.
   table.get<{ Params: { id: string } }>("/api/groups/:id/spending", async (call) => {
     await role(call.params.id, "converse");

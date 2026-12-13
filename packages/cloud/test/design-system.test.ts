@@ -63,7 +63,7 @@ async function workspace() {
   const groupId = (await call("ada", "POST", "/api/groups", { name: `Designs ${++made}` })).body.id as string;
   await call("ada", "POST", `/api/groups/${groupId}/invitations`, { email: "bo@example.com", role: "member" });
   await call("bo", "GET", "/api/me");
-  const created = await call("ada", "POST", "/api/agents", { name: `Ann ${made}`, harness: { id: "claude-code" }, groupId });
+  const created = await call("ada", "POST", "/api/agents", { name: `Ann ${made}`, harness: { id: "goose" }, groupId });
   expect(created.status).toBe(201);
   const agentId = created.body.id as string;
   workspaceOf.set(agentId, groupId);

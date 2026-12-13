@@ -4,7 +4,7 @@ A **workspace** keeps the work for one project in a place of its own. It holds t
 
 ## Several agents in one workspace
 
-A workspace can hold several agents that you talk to. For example, you can add a Cato agent beside a Claude Code agent and talk to each one in its own chat. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them. In Catervas in the cloud, a workspace can hold at most 10 agents of both kinds together.
+A workspace can hold several agents that you talk to. For example, on your own computer you can add a Cato agent beside a Claude Code agent and talk to each one in its own chat. In Catervas in the cloud, every agent is a Cato agent. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them. In Catervas in the cloud, a workspace can hold at most 10 agents of both kinds together.
 
 The agents of a workspace share its pages, board, knowledge base, whiteboards and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connectors, conversations and folder. The skills and connectors that you give to the whole workspace go to every agent in it.
 
@@ -92,7 +92,7 @@ Open the workspace's **More** menu (the **…** beside its name in the sidebar, 
 
 The line under the workspace's name shows what its agents spent on model use this month, such as "$4.12 model use this month". Press the amount to see each agent's part, and the months before. A freelancer can put this sum on the client's invoice.
 
-The amount comes from the agent programs themselves. Claude Code and Goose report what each conversation cost, and Catervas adds up each reply's part. Claude Code uses the model maker's prices. Goose uses the cost that the model service sends, or else its own list of public prices. Codex does not report a cost, so a Codex agent adds nothing. Catervas only shows the amount and never charges it, because you pay the model's maker directly. If you use a subscription, such as a ChatGPT or Claude plan, you pay the subscription instead, and the amount shows what the same use would cost. A program that does not report its cost adds nothing. Catervas counts from the day that you install this version, by the month on your computer's clock. Catervas Cloud shows its own amounts under **Model and spending**.
+The amount comes from the agent programs themselves. Claude Code and Goose report what each conversation cost, and Catervas adds up each reply's part. Claude Code uses the model maker's prices. Goose uses the cost that the model service sends, or else its own list of public prices. Codex does not report a cost, so a Codex agent adds nothing. Catervas only shows the amount and never charges it, because you pay the model's maker directly. If you use a subscription, such as a ChatGPT or Claude plan, you pay the subscription instead, and the amount shows what the same use would cost. A program that does not report its cost adds nothing. Catervas counts from the day that you install this version, by the month on your computer's clock. Catervas Cloud shows its own amounts on the workspace's **Spending** tab.
 
 ## Putting workspaces in order
 

@@ -577,7 +577,8 @@ export class WorkspaceItems extends EventEmitter<{
    * A page is also found by its path through the pages it sits inside, such as "Board/Design"; a spreadsheet or
    * design by its folder path and name, such as "Research/Notes".
    */
-  resolve(groupId: string, idOrName: string, kind?: ItemKind): ItemRecord {
+  resolve(groupId: string, given: string, kind?: ItemKind): ItemRecord {
+    const idOrName = withoutInvisible(given);
     const byId = this.store.getItem(idOrName);
     // A deleted page is not found by its id, its name or its path; the agent is told where it is.
     if (byId && byId.groupId === groupId && byId.kind === "page" && this.store.pages.isDeleted(byId.id)) throw this.inDeletedList(byId);
@@ -1819,4 +1820,13 @@ export class WorkspaceItems extends EventEmitter<{
   addTable(groupId: string, idOrName: string, name: unknown, by: string): WorkspaceItem {
     return this.change(groupId, idOrName, by, (book) => addTable(book, name));
   }
+}
+
+/**
+ * A name or id as an agent gave it, without the spaces at its ends and the characters that show as nothing, such as
+ * a zero-width space. A Cato agent in the cloud sent "page_369e78794b" followed by a space and two zero-width spaces
+ * (12 December 2026), so that its first read_page found nothing.
+ */
+export function withoutInvisible(given: string): string {
+  return given.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim();
 }

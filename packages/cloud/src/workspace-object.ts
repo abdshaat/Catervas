@@ -1,6 +1,6 @@
 import type { CardPack, CardsReceived, Mover } from "../../daemon/src/kanban-moves.js";
 import { DurableObject } from "cloudflare:workers";
-import type { GroupSpec } from "@catervas/core";
+import type { GroupSpec, ModelAtLimit, ModelCenterView } from "@catervas/core";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
 import type { KanbanPerson } from "../../daemon/src/kanban.js";
 import type { GroupView } from "../../daemon/src/manager-shared.js";
@@ -35,6 +35,8 @@ import { objectSql } from "./sql-object.js";
 import { ObjectVault, type VaultEntry } from "./vault.js";
 import { AgentConnections, gitHubConfigOf, type Send } from "./agent-connections.js";
 import { Workspace, type WorkspaceNews } from "./workspace.js";
+import { CENTER_WORDS, CloudModelCenter, cloudModelKeyFrom, type CenterRoute, type CenterSignIn, type ModelCredential, type ModelKeyKind, type ModelWay, type NoCredential } from "./model-center-cloud.js";
+import { chatGptAccountName, ChatGptRenewalError, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "../../daemon/src/chatgpt-pass.js";
 import { workspaceRoutes } from "./workspace-routes.js";
 import { cardsTouched, cloudCardWork, cloudCardWorkMarks, type CardWorkSource, type KeptEnd } from "./card-work-cloud.js";
 import { ConnectorSignIn, type PendingSignIn, type PendingSignIns } from "../../daemon/src/oauth.js";
@@ -98,11 +100,6 @@ export interface CloudEnv {
   GITHUB_API_URL?: string;
   /** "on" where a person may use their own Claude subscription, signed in inside an agent's container. */
   CLAUDE_SUBSCRIPTIONS?: string;
-  /**
-   * The agent programs new agents of the deployment may run, as harness ids separated by commas. Left out, Goose
-   * only (owner, 5 December 2026: "the cloud version can only have Goose for now"). Agents made earlier keep theirs.
-   */
-  CLOUD_PROGRAMS?: string;
   /** The most invitations one person may send in a day, in every workspace. Left out, 20 (production plan, gap 2). */
   INVITATIONS_PER_DAY?: string;
   /**
@@ -201,41 +198,37 @@ const GITHUB_REPOSITORIES = "github.repositories";
 /** The key under which the time of each agent's last finished reply is kept, followed by the agent's id. */
 const REPLIED = "onboarding.replied.";
 
-/** The two kinds of model key: an API key from the Claude Console, or a Claude subscription token from `claude setup-token`. */
-export type ModelKeyKind = "api-key" | "subscription-token";
+export type { ModelKeyKind };
 
-/** Why an agent's model call is refused when the kept key is a subscription token that the deployment no longer takes. */
+/** One change an Owner makes to the Model center, as the Worker passes it on after checking it. */
+export type ModelCenterChange =
+  | { do: "add"; key: string; kind: "anthropic" | "claude" | "openrouter"; label?: string }
+  | { do: "rename"; source: string; label: string }
+  | { do: "try-again"; source: string }
+  | { do: "remove"; source: string }
+  | { do: "order"; order: string[] }
+  | { do: "at-limit"; atLimit: ModelAtLimit };
+
+/** Why an agent's model call is refused when the only key kept is a subscription token that the deployment no longer takes. */
 export const TOKEN_NOT_TAKEN =
-  "This workspace's model key is a Claude subscription token, and this Catervas no longer takes those. An Owner must enter an Anthropic API key on the workspace's Model and spending tab.";
+  "This workspace's Model center holds only Claude subscription tokens, and this Catervas no longer takes those. An Owner must add an Anthropic API key in the Model center, in the workspace's Settings.";
 
 /** Which kind a model key is, from how Anthropic begins each kind. */
 export function modelKeyKind(key: string): ModelKeyKind {
   return key.startsWith("sk-ant-oat") ? "subscription-token" : "api-key";
 }
 
-export const MODEL_KEY_WORDS = {
-  tokensOff: "That is a Claude subscription token, and this Catervas takes only an API key. Paste an API key from console.anthropic.com instead.",
-  neither: "That is neither an API key (it begins with sk-ant-api) nor a Claude subscription token made with claude setup-token (it begins with sk-ant-oat). Paste one of the two, whole.",
-} as const;
+export const MODEL_KEY_WORDS = { tokensOff: CENTER_WORDS.tokensOff, neither: CENTER_WORDS.unknown } as const;
 
 /**
  * A model key as a person pasted it, checked. The Worker checks it before passing it on, because a refusal thrown
- * inside an object reaches the Worker only as a failure, without its words. Where the deployment takes subscription
- * tokens, the key must be one of Anthropic's two kinds, so that the proxy knows how to send it.
+ * inside an object reaches the Worker only as a failure, without its words. The cloud sends model calls only to
+ * Anthropic, so it takes an Anthropic API key (any key that begins with sk-ant-, such as sk-ant-api or sk-ant-usr)
+ * or, where the deployment takes them, a Claude subscription token.
  */
 export function modelKeyFrom(key: unknown, tokens = false): string {
-  const clean = typeof key === "string" ? key.trim() : "";
-  if (clean.length < 20 || clean.length > 400 || /\s/.test(clean)) throw new CatervasError(400, "That does not look like a model key. Paste the whole key, with no spaces.");
-  const kind = modelKeyKind(clean);
-  if (kind === "subscription-token" && !tokens) throw new CatervasError(400, MODEL_KEY_WORDS.tokensOff);
-  if (tokens && kind === "api-key" && !clean.startsWith("sk-ant-api")) throw new CatervasError(400, MODEL_KEY_WORDS.neither);
-  return clean;
+  return cloudModelKeyFrom(key, tokens).key;
 }
-
-/** The name in the vault of the workspace's one model key. */
-const MODEL_KEY = "model-key";
-/** Where among the object's own values the kind of the kept model key is, so that it is told without unsealing it. */
-const MODEL_KEY_KIND = "catervas.model-key-kind";
 
 /**
  * The headers the Worker passes a call on with, once it has found the person and checked the call. The people header
@@ -333,6 +326,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   private readonly organisationOf: WorkspacePieces["organisationOf"];
   /** The workspace's secrets, sealed under the deployment's vault key. */
   private readonly vault: ObjectVault;
+  /** The Model center, made when first used. */
+  private models: CloudModelCenter | null = null;
   /** The routes of Catervas's own tools for agents, made the first time an agent calls one. */
   private agentTools: RouteTable | null = null;
   /** Notes to the account database not yet written, waited for before a call is answered. */
@@ -783,6 +778,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     // The cards whose work looks different now, worked out before the agent's row may go.
     const touched = this.workspace.specOrNull() ? cardsTouched(this.cardSource(), agentId, before, mirror, chatBefore, mirror && view ? chatSessions(view) : chatBefore) : [];
     if (mirror === null) {
+      this.center().forgetAgent(agentId);
       this.ctx.storage.kv.delete(VIEW_KEY + agentId);
       this.ctx.storage.kv.delete(ANSWERED_KEY + agentId);
       this.ctx.storage.kv.delete(CARD_ENDS_KEY + agentId);
@@ -1111,64 +1107,201 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     return this.running();
   }
 
-  // The model key: entered by an Owner, kept sealed, and never given back to the dashboard.
+  // The Model center: the workspace's keys and Claude tokens in an order of use, entered by an Owner, kept sealed,
+  // and never given back to the dashboard (card kcard_2acfb4c71f). It took the place of the one model key.
 
-  /** Whether a model key is kept, when it was saved and by whom. Never the key. */
+  private center(): CloudModelCenter {
+    this.models ??= new CloudModelCenter(this.ctx.storage.kv, this.vault, () => this.takesTokens());
+    return this.models;
+  }
+
+  private tellModelCenter(): void {
+    const groupId = this.workspace.specOrNull()?.id;
+    if (groupId) this.tell({ type: "modelCenter", groupId });
+  }
+
+  /** The Model center as the dashboard sees it, with the source each agent uses now. */
+  async modelCenterView(): Promise<ModelCenterView> {
+    const center = this.center();
+    const agents: ModelCenterView["agents"] = [];
+    for (const mirror of Object.values(this.mirrors())) {
+      const account = this.ctx.storage.kv.get<CloudAgentView>(VIEW_KEY + mirror.id)?.modelAccount;
+      if (account && account.uses !== "workspace-key") {
+        const whose = account.person?.name ? `${account.person.name}'s ` : "a person's own ";
+        const what = account.uses === "chatgpt" ? "ChatGPT plan" : account.uses === "openrouter" ? "OpenRouter account" : "Claude subscription";
+        agents.push({ id: mirror.id, name: mirror.name, sourceId: null, why: `Uses ${whose}${what}.` });
+        continue;
+      }
+      const using = await center.inUse(center.startedOn(mirror.id), mirror.harness.id);
+      agents.push({ id: mirror.id, name: mirror.name, sourceId: using?.id ?? null, why: using ? null : "No key in the order can be used now." });
+    }
+    return center.view(agents);
+  }
+
+  /** A change an Owner makes to the Model center. The answer is the Model center as it is after it. */
+  async changeModelCenter(change: ModelCenterChange, personId: string): Promise<Answer<ModelCenterView>> {
+    return guarded(async () => {
+      const center = this.center();
+      switch (change.do) {
+        case "add":
+          await center.addKey({ key: change.key, kind: change.kind, ...(change.label !== undefined && { label: change.label }) }, personId);
+          break;
+        case "rename":
+          await center.rename(change.source, change.label);
+          break;
+        case "try-again":
+          await center.clearLimit(change.source);
+          break;
+        case "remove":
+          await center.remove(change.source);
+          break;
+        case "order":
+          await center.setOrder(change.order);
+          break;
+        case "at-limit":
+          await center.setAtLimit(change.atLimit);
+          break;
+      }
+      this.tellModelCenter();
+      return this.modelCenterView();
+    });
+  }
+
+  /** Whether the agents have a model key, of which kind, when it was saved and by whom. Never the key. */
   async modelKeyStatus(): Promise<{ saved: boolean; kind?: ModelKeyKind; tokensOffered: boolean } & Partial<VaultEntry>> {
-    const entry = this.vault.entry(MODEL_KEY);
-    const tokensOffered = this.env.CLAUDE_SUBSCRIPTION_TOKENS === "on";
-    return entry ? { saved: true, kind: await this.keptKind(), tokensOffered, ...entry } : { saved: false, tokensOffered };
+    return { ...(await this.center().status()), tokensOffered: this.takesTokens() };
   }
 
+  /** The old way to save the workspace's one key: it becomes the main key of the Model center. */
   async saveModelKey(key: string, personId: string): Promise<{ saved: boolean; kind?: ModelKeyKind; tokensOffered: boolean } & Partial<VaultEntry>> {
-    const tokensOffered = this.env.CLAUDE_SUBSCRIPTION_TOKENS === "on";
-    const clean = modelKeyFrom(key, tokensOffered);
-    const entry = await this.vault.set(MODEL_KEY, clean, personId);
-    this.ctx.storage.kv.put(MODEL_KEY_KIND, modelKeyKind(clean));
-    return { saved: true, kind: modelKeyKind(clean), tokensOffered, ...entry };
+    const checked = cloudModelKeyFrom(key, this.takesTokens());
+    await this.center().addKey({ ...checked, first: true }, personId);
+    this.tellModelCenter();
+    return this.modelKeyStatus();
   }
 
+  /** The old way to forget the workspace's one key: the main key of the Model center is removed. */
   async forgetModelKey(): Promise<{ saved: boolean; tokensOffered: boolean }> {
-    this.vault.remove(MODEL_KEY);
-    this.ctx.storage.kv.delete(MODEL_KEY_KIND);
-    return { saved: false, tokensOffered: this.env.CLAUDE_SUBSCRIPTION_TOKENS === "on" };
+    await this.center().removeMain();
+    this.tellModelCenter();
+    return this.modelKeyStatus();
   }
 
   /**
-   * The kind of the kept key. A key kept before kinds were told apart has no kind written down, so it is read from
-   * the key itself, once, and written down: a subscription token pasted in those days is a token all the same, and
-   * the proxy already sends it as one.
-   */
-  private async keptKind(): Promise<ModelKeyKind> {
-    const written = this.ctx.storage.kv.get<ModelKeyKind>(MODEL_KEY_KIND);
-    if (written) return written;
-    const key = await this.vault.get(MODEL_KEY);
-    if (!key) return "api-key";
-    const kind = modelKeyKind(key);
-    this.ctx.storage.kv.put(MODEL_KEY_KIND, kind);
-    return kind;
-  }
-
-  /**
-   * The model key, for the code outside an agent's container that adds it to the agent's call on its way out.
+   * The model key for the code outside an agent's container that adds it to the agent's call on its way out.
    * Only for an agent of this workspace. This is a call between Cloudflare's objects, which no route reaches.
    */
   async modelKeyFor(agentId: string): Promise<string | null> {
     return (await this.modelCredentialFor(agentId))?.key ?? null;
   }
 
-  /**
-   * The model key with its kind, which says how the proxy sends it. A subscription token kept while the deployment
-   * took them is not given once the deployment stops taking them, so that switching the setting off ends its use and
-   * not only new pastes (gap 7 of the cloud audit).
-   */
+  /** The key the agent's next call uses, with its kind, which says how the proxy sends it. */
   async modelCredentialFor(agentId: string): Promise<{ key: string; kind: ModelKeyKind } | null> {
-    if (!this.isAgent(agentId)) return null;
-    const key = await this.vault.get(MODEL_KEY);
-    if (!key) return null;
-    const kind = modelKeyKind(key);
-    if (kind === "subscription-token" && !this.takesTokens()) return null;
-    return { key, kind };
+    const found = await this.modelCallCredential(agentId);
+    return "key" in found && (found.kind === "api-key" || found.kind === "subscription-token") ? { key: found.key, kind: found.kind } : null;
+  }
+
+  /**
+   * The key for one model call, leaving out the sources in `skip`, which reached their limit during this same call,
+   * or the plain words of why there is none. A Claude token is never given once the deployment stops taking them, so
+   * that switching the setting off ends its use and not only new pastes (gap 7 of the cloud audit).
+   */
+  async modelCallCredential(agentId: string, skip: string[] = [], route: CenterRoute = "model"): Promise<(ModelCredential & { account?: string | null }) | NoCredential> {
+    if (!this.isAgent(agentId)) return { why: "none", words: "This agent is no longer in the workspace." };
+    const tried = new Set(skip);
+    for (;;) {
+      const found = await this.center().credentialFor(agentId, tried, this.harnessOf(agentId), route);
+      if (!("key" in found) || found.kind !== "chatgpt") return found;
+      // A ChatGPT plan: the proxy gets the current access token, renewed first by Catervas alone when it expires soon.
+      const tokens = await this.freshChatGpt(found.sourceId, found.key);
+      if (tokens) return { sourceId: found.sourceId, key: tokens.access_token, kind: "chatgpt", account: tokens.account_id ?? null };
+      tried.add(found.sourceId);
+    }
+  }
+
+  /** Renewals of shared ChatGPT plans under way, by source, so that each plan is renewed once at a time. */
+  private readonly chatgptRenewals = new Map<string, Promise<ChatGptTokens | null>>();
+
+  /**
+   * A shared ChatGPT plan's sign-in, renewed first when it expires soon (`chatgpt-pass.ts`). Only this object holds
+   * the real sign-in, so no agent ever renews it and signs another out. Null when it cannot be read or OpenAI refused
+   * the renewal: the plan then rests, and the Model center says why.
+   */
+  private freshChatGpt(sourceId: string, secret: string): Promise<ChatGptTokens | null> {
+    const tokens = parseChatGptTokens(secret);
+    if (!tokens) return Promise.resolve(null);
+    if (!needsRenewal(tokens, Date.now())) return Promise.resolve(tokens);
+    const under = this.chatgptRenewals.get(sourceId);
+    if (under) return under;
+    const send = this.chatGptSend ?? ((url: string, init: RequestInit) => fetch(url, init));
+    const work = (async () => {
+      try {
+        const renewed = await renewChatGpt(tokens, send);
+        await this.center().updateSecret(sourceId, JSON.stringify(renewed));
+        return renewed;
+      } catch (error) {
+        const ended = error instanceof ChatGptRenewalError && error.signedOut;
+        await this.center().markLimited(sourceId, ended ? CENTER_WORDS.chatgptEnded : (error as Error).message, ended ? 365 * 24 * 3_600_000 : 5 * 60_000);
+        this.tellModelCenter();
+        return null;
+      } finally {
+        this.chatgptRenewals.delete(sourceId);
+      }
+    })();
+    this.chatgptRenewals.set(sourceId, work);
+    return work;
+  }
+
+  /** OpenAI's sign-in service in the tests; the internet otherwise. */
+  chatGptSend: ((url: string, init: RequestInit) => Promise<Response>) | null = null;
+
+  /**
+   * An agent's container signed in to a ChatGPT plan, or a person signed in to OpenRouter from an agent: the account
+   * joins the workspace's Model center, which every agent here shares (owner, 12 December 2026). The agent does not
+   * keep it for itself. A call between Cloudflare's objects, which no route reaches.
+   */
+  async addSharedAccount(agentId: string, kind: "chatgpt" | "openrouter", secret: string, personId: string): Promise<Answer<{ sourceId: string }>> {
+    return guarded(async () => {
+      if (!this.isAgent(agentId)) throw new CatervasError(404, "This agent is no longer in the workspace.");
+      const center = this.center();
+      const source = kind === "chatgpt" ? await center.addChatGpt(secret, personId, chatGptAccountName(secret)) : await center.addKey({ key: secret, kind: "openrouter" }, personId).catch(async (error) => {
+        // The same OpenRouter key again: it is there already.
+        if (error instanceof CatervasError && error.status === 409) return (await center.read()).sources.find((each) => each.kind === "openrouter")!;
+        throw error;
+      });
+      if (center.signIn()?.agentId === agentId) center.setSignIn(null);
+      this.tellModelCenter();
+      return { sourceId: source.id };
+    });
+  }
+
+  /** A Cato agent of the workspace to run a ChatGPT sign-in for the Model center: an awake one first. Null when none. */
+  async chatGptHelper(): Promise<string | null> {
+    const goose = Object.values(this.mirrors()).filter((mirror) => mirror.harness.id === "goose" && !mirror.jobsOnly);
+    return (goose.find((mirror) => !mirror.asleep) ?? goose[0])?.id ?? null;
+  }
+
+  /** The Model center's ChatGPT sign-in started, or ended without a plan: shown to every open Settings page. */
+  async centerSignIn(signIn: CenterSignIn | null, agentId?: string): Promise<void> {
+    const center = this.center();
+    if (signIn === null && agentId !== undefined && center.signIn()?.agentId !== agentId) return;
+    center.setSignIn(signIn);
+    this.tellModelCenter();
+  }
+
+  /** The agent program an agent of this workspace runs, as its object last told. */
+  private harnessOf(agentId: string): string | null {
+    return this.mirrors()[agentId]?.harness.id ?? null;
+  }
+
+  /**
+   * The proxy saw the maker refuse a call for a limit: the source rests, the Owners' Model center shows it, and the
+   * answer says whether the call can go again on another source, at once.
+   */
+  async modelSourceLimited(agentId: string, sourceId: string, problem: string, restMs: number): Promise<void> {
+    if (!this.isAgent(agentId)) return;
+    await this.center().markLimited(sourceId, problem, restMs);
+    this.tellModelCenter();
   }
 
   /** Whether this deployment takes a Claude subscription token as a workspace's model key. */
@@ -1176,10 +1309,26 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     return this.env.CLAUDE_SUBSCRIPTION_TOKENS === "on";
   }
 
-  /** The kind of the kept key, for an agent about to start, so that Claude Code starts on the matching way in. */
+  /**
+   * An agent is about to start: the kind of the key it starts on, so that Claude Code and Cato start on the matching
+   * way in. It is written down, so that each later call takes a key of the same kind.
+   */
   async modelKeyKindFor(agentId: string): Promise<ModelKeyKind | null> {
-    if (!this.isAgent(agentId) || !this.vault.entry(MODEL_KEY)) return null;
-    return await this.keptKind();
+    const start = await this.modelStartFor(agentId);
+    return start?.way === "api-key" || start?.way === "subscription-token" ? start.way : null;
+  }
+
+  /**
+   * An agent is about to start: the way it starts on, and for a ChatGPT plan the account its calls name, which is no
+   * secret. The container gets only stand-ins; the proxy puts the real key or sign-in on each call.
+   */
+  async modelStartFor(agentId: string): Promise<{ way: ModelWay; account: string | null } | null> {
+    if (!this.isAgent(agentId)) return null;
+    const start = await this.center().startFor(agentId, this.harnessOf(agentId));
+    if (!start) return null;
+    if (start.way !== "chatgpt") return { way: start.way, account: null };
+    const secret = await this.center().secretOf(start.source.id);
+    return { way: "chatgpt", account: secret ? (parseChatGptTokens(secret)?.account_id ?? null) : null };
   }
 
   // The spending limit.
@@ -1209,9 +1358,11 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     if (!this.isAgent(agentId)) return { allowed: false, reason: "This agent is no longer in the workspace." };
     // A subscription is limited by Anthropic, not by Catervas, which does not count what it uses. A token kept from
     // before the deployment stopped taking them is refused, and never let through without the spending limit.
-    if (this.vault.entry(MODEL_KEY) && (await this.keptKind()) === "subscription-token") {
-      return this.takesTokens() ? { allowed: true } : { allowed: false, reason: TOKEN_NOT_TAKEN };
-    }
+    const center = this.center();
+    const using = await center.inUse(center.startedOn(agentId), this.harnessOf(agentId));
+    // A subscription, a ChatGPT plan or an OpenRouter account is limited by its maker, and Catervas does not count it.
+    if (using && using.kind !== "anthropic") return { allowed: true };
+    if (!using && !this.takesTokens() && (await center.read()).sources.some((each) => each.kind === "claude")) return { allowed: false, reason: TOKEN_NOT_TAKEN };
     return mayCall(this.month());
   }
 

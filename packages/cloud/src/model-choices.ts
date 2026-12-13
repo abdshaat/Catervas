@@ -70,5 +70,5 @@ export function refusedModel(status: number, body: string, asked: string | null)
 /** What the person reads when the provider refuses the model the agent is set to use. */
 export function modelRefusedWords(model: string | null): string {
   const which = model ? `the model ${model}` : "the model this agent is set to use";
-  return `This workspace's model key cannot use ${which}, so the agent could not answer. Choose another model under the message box, or ask an Owner of the workspace to add a key that can use it, on the workspace's Model and spending tab.`;
+  return `This workspace's model key cannot use ${which}, so the agent could not answer. Choose another model under the message box, or ask an Owner of the workspace to add a key that can use it, in the Model center, in the workspace's Settings.`;
 }

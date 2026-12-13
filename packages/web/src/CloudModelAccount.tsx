@@ -146,7 +146,7 @@ const CHATGPT_DEVICE_CHECK_MS = 3000;
 export const CHATGPT_DEVICE_WORDS = {
   copyAndOpen: "Copy the code and open OpenAI",
   copied: "The code is copied. Paste it on OpenAI's page and approve.",
-  waiting: (name: string) => `This page notices by itself when OpenAI accepts the code, and ${name} starts again on your ChatGPT plan. The code works for 15 minutes.`,
+  waiting: (name: string) => `This page notices by itself when OpenAI accepts the code. Then the plan joins the workspace's Model center, and ${name} starts again. The code works for 15 minutes.`,
   // OpenAI refuses the code until the person switched this on: the owner's sign-in in production failed this way
   // on 7 December 2026, while the words sat in small grey text under the code. So it is the first step now.
   switchOn:
@@ -291,10 +291,15 @@ function GooseModelAccount({ agent }: { agent: AgentView }) {
           </Button>
           {account.uses !== "workspace-key" && (
             <Button variant="quiet" disabled={busy} onClick={() => void store.chooseModelAccount(agent.id, "workspace-key")}>
-              Use the workspace's key instead
+              Use the Model center instead
             </Button>
           )}
         </div>
+      )}
+      {owner && (
+        <p className="text-[12px] text-ink-3">
+          A ChatGPT plan or an OpenRouter account that you add here goes in the workspace&apos;s Model center, in its Settings. Every agent of the workspace can use it.
+        </p>
       )}
 
       {owner && (
@@ -409,7 +414,7 @@ function GooseModelAccount({ agent }: { agent: AgentView }) {
                   Send
                 </Button>
               </form>
-              {sent && <p role="status" className="text-ink-2">Signed in. {agent.name} starts again on your ChatGPT plan in a moment.</p>}
+              {sent && <p role="status" className="text-ink-2">Signed in. The plan joins the workspace&apos;s Model center, and {agent.name} starts again in a moment.</p>}
             </>
           ) : (
             <p role="status" className="text-ink-2">Waking {agent.name} and getting the ChatGPT sign-in page…</p>

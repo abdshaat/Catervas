@@ -42,7 +42,7 @@ let made = 0;
 async function agent() {
   const group = await call("ada", "POST", "/api/groups", { name: `Agents ${++made}` });
   expect(group.status).toBe(201);
-  const created = await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "claude-code" }, groupId: group.body.id });
+  const created = await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "goose" }, groupId: group.body.id });
   expect(created.status).toBe(201);
   const id = created.body.id as string;
   expect(created.body).toMatchObject({ name: "Ann", asleep: true, size: "standard-1", state: "stopped" });
@@ -88,6 +88,25 @@ describe("an agent's object", () => {
     expect((await call("ada", "GET", "/api/agents")).body.map((each: { id: string }) => each.id)).toContain(id);
     // Bo is in no workspace of Ada's, so the agent is not his to reach.
     expect((await call("bo", "GET", `/api/agents/${id}`)).status).toBe(403);
+  });
+
+  it("deletes a conversation and everything said in it, new or used", async () => {
+    // Before 12 December 2026 the cloud had no route for this, and Delete said "There is nothing at this address."
+    const { id, sessionId } = await agent();
+    await send(id, sessionId, "hello");
+    await until(async () => (await said(id, sessionId)).includes("echo: hello"));
+    const fresh = (await call("ada", "POST", `/api/agents/${id}/sessions`)).body.id as string;
+    expect((await call("ada", "DELETE", `/api/agents/${id}/sessions/${fresh}`)).status).toBe(204);
+    expect((await call("ada", "DELETE", `/api/agents/${id}/sessions/${sessionId}`)).status).toBe(204);
+    expect((await call("ada", "GET", `/api/agents/${id}/sessions`)).body).toEqual([]);
+    expect((await call("ada", "GET", `/api/agents/${id}/events?session=${sessionId}`)).body).toEqual([]);
+    expect((await call("ada", "DELETE", `/api/agents/${id}/sessions/${sessionId}`)).status).toBe(404);
+    // Bo is in no workspace of Ada's, so he cannot delete her conversations.
+    expect((await call("bo", "DELETE", `/api/agents/${id}/sessions/${fresh}`)).status).toBe(403);
+    // A new conversation still opens and gets a reply.
+    const next = (await call("ada", "POST", `/api/agents/${id}/sessions`)).body.id as string;
+    await send(id, next, "again");
+    await until(async () => (await said(id, next)).includes("echo: again"));
   });
 
   it("shows on a card given to it what it does with the card, from the conversation Catervas opened for it", async () => {
@@ -145,7 +164,7 @@ describe("an agent's object", () => {
   it("sends a message as an ordinary one when no reply is going, and refuses it while a program that cannot steer works", async () => {
     // The harness says at its start whether it can steer, and the first conversation starts it, so the box is told first.
     const group = await call("ada", "POST", "/api/groups", { name: `Agents ${++made}` });
-    const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "claude-code" }, groupId: group.body.id })).body.id as string;
+    const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "goose" }, groupId: group.body.id })).body.id as string;
     StandInBox.for(env.AGENTS.idFromName(id).toString(), env.FILES).canSteer = false;
     const sessionId = (await call("ada", "POST", `/api/agents/${id}/sessions`)).body.id as string;
     agentSettings.idleMs = 60_000;
@@ -171,7 +190,8 @@ describe("an agent's object", () => {
       autostart: false,
       jobsOnly: false,
       connectors: [],
-      skills: [],
+      // A Cato agent holds the Catervas guide skill from the start.
+      skills: ["catervas-guide"],
       inheritedSkills: [],
       github: null,
       workspacePath: "/workspace",
@@ -188,10 +208,7 @@ describe("an agent's object", () => {
     expect((await call("ada", "GET", `/api/agents/${id}/previews`)).body).toEqual([]);
     const harnesses = await call("ada", "GET", "/api/harnesses");
     expect(harnesses.status).toBe(200);
-    expect(harnesses.body).toEqual([
-      expect.objectContaining({ id: "goose", installed: true, supported: true, container: true, install: null }),
-      expect.objectContaining({ id: "claude-code", installed: true, supported: true, container: true, install: null }),
-    ]);
+    expect(harnesses.body).toEqual([expect.objectContaining({ id: "goose", installed: true, supported: true, container: true, install: null })]);
   });
 
   it("offers the commands its harness listed, keeps them while it sleeps, and hands a command to the harness as typed", async () => {
@@ -705,7 +722,7 @@ describe("an agent's object", () => {
     // The agent sleeps only when the test puts it to sleep, not by itself between two calls.
     agentSettings.idleMs = 60_000;
     const group = await call("ada", "POST", "/api/groups", { name: `Agents ${++made}` });
-    const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "claude-code" }, groupId: group.body.id })).body.id as string;
+    const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "goose" }, groupId: group.body.id })).body.id as string;
     // Before its first conversation, a sleeping agent's program has listed nothing, so there is nothing to show.
     expect((await call("ada", "GET", `/api/agents/${id}`)).body.options).toEqual([]);
     // Ada's dashboard is open on the workspace, as in the browser.
@@ -768,7 +785,7 @@ describe("an agent's object", () => {
   it("offers a new agent the choices another agent of its workspace learnt, and opens its first conversation with the one picked", async () => {
     agentSettings.idleMs = 60_000;
     const group = await call("ada", "POST", "/api/groups", { name: `Agents ${++made}` });
-    const make = async (name: string) => (await call("ada", "POST", "/api/agents", { name, harness: { id: "claude-code" }, groupId: group.body.id })).body.id as string;
+    const make = async (name: string) => (await call("ada", "POST", "/api/agents", { name, harness: { id: "goose" }, groupId: group.body.id })).body.id as string;
     const first = await make("First");
     // While no agent of the workspace has woken, nothing is known to choose from, and a pick says what to do.
     const early = await call("ada", "PUT", `/api/agents/${first}/options/model`, { value: "claude-opus-5-5" });
@@ -784,10 +801,10 @@ describe("an agent's object", () => {
     const before = (await call("ada", "GET", `/api/agents/${fresh}`)).body;
     expect(before.asleep).toBe(true);
     const values = (options: { id: string; value: string }[]) => Object.fromEntries(options.map((each) => [each.id, each.value]));
-    // The program's own model; the effort the tests' deployment starts every agent at (AGENT_EFFORT=low), which is
-    // shown as in force since 2026-11-22; and the asking mode ("ask" in the stand-in), which Catervas opens every
-    // agent that asks first with.
-    expect(values(before.options)).toEqual({ mode: "ask", model: "claude-sonnet-5-5", effort: "low" });
+    // The program's own model and effort, and the asking mode ("ask" in the stand-in), which Catervas opens every
+    // agent that asks first with. The deployment's AGENT_EFFORT is shown in force only for Claude Code agents, which
+    // the cloud no longer makes (12 December 2026), so a Cato agent shows the program's own effort.
+    expect(values(before.options)).toEqual({ mode: "ask", model: "claude-sonnet-5-5", effort: "medium" });
 
     const picked = await call("ada", "PUT", `/api/agents/${fresh}/options/model`, { value: "claude-opus-5-5" });
     expect(picked.status).toBe(200);
@@ -798,9 +815,8 @@ describe("an agent's object", () => {
 
     expect((await call("ada", "POST", `/api/agents/${fresh}/sessions`)).status).toBe(201);
     expect(boxOf(fresh).openedWith.at(-1)).toMatchObject({ model: "claude-opus-5-5", effort: "low" });
-    // The first agent's own choices are its own: the new agent's picks did not change them. Its effort is the
-    // deployment's, which it really runs at.
-    expect(values((await call("ada", "GET", `/api/agents/${first}`)).body.options)).toMatchObject({ model: "claude-sonnet-5-5", effort: "low" });
+    // The first agent's own choices are its own: the new agent's picks did not change them.
+    expect(values((await call("ada", "GET", `/api/agents/${first}`)).body.options)).toMatchObject({ model: "claude-sonnet-5-5", effort: "medium" });
   });
 
   it("offers only the models the workspace's model key can use, and offers them all when the provider cannot be asked", async () => {
@@ -810,7 +826,7 @@ describe("an agent's object", () => {
     const key = `sk-ant-api03-a-key-that-can-use-sonnet-only-${made}-0000000000`;
     expect((await call("ada", "PUT", `/api/groups/${group.body.id}/model-key`, { key })).status).toBe(200);
     services.models[key] = ["claude-sonnet-5-5", "claude-haiku-5-5"];
-    const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "claude-code" }, groupId: group.body.id })).body.id as string;
+    const id = (await call("ada", "POST", "/api/agents", { name: "Ann", harness: { id: "goose" }, groupId: group.body.id })).body.id as string;
     expect((await call("ada", "POST", `/api/agents/${id}/sessions`)).status).toBe(201);
     const model = () => call("ada", "GET", `/api/agents/${id}`).then((got) => (got.body.options as { id: string; choices: { value: string }[] }[]).find((each) => each.id === "model")!);
     expect((await model()).choices.map((each) => each.value)).toEqual(["claude-sonnet-5-5"]);
@@ -822,7 +838,7 @@ describe("an agent's object", () => {
     // With a key the provider does not answer for, nothing is taken away.
     const other = await call("ada", "POST", "/api/groups", { name: `Agents ${++made}` });
     await call("ada", "PUT", `/api/groups/${other.body.id}/model-key`, { key: `sk-ant-api03-a-key-the-provider-refuses-${made}-000000000` });
-    const second = (await call("ada", "POST", "/api/agents", { name: "Bea", harness: { id: "claude-code" }, groupId: other.body.id })).body.id as string;
+    const second = (await call("ada", "POST", "/api/agents", { name: "Bea", harness: { id: "goose" }, groupId: other.body.id })).body.id as string;
     expect((await call("ada", "POST", `/api/agents/${second}/sessions`)).status).toBe(201);
     const all = (await call("ada", "GET", `/api/agents/${second}`)).body.options.find((each: { id: string }) => each.id === "model");
     expect(all.choices.map((each: { value: string }) => each.value)).toEqual(["claude-sonnet-5-5", "claude-opus-5-5"]);
@@ -855,7 +871,7 @@ describe("an agent's object", () => {
     expect((await call("ada", "GET", `/api/agents/${id}/files`)).body).toEqual([expect.objectContaining({ id: "instructions" })]);
 
     // A second agent in the same workspace, here one that only runs jobs.
-    const other = await call("ada", "POST", "/api/agents", { name: "Ben", harness: { id: "claude-code" }, groupId, jobsOnly: true });
+    const other = await call("ada", "POST", "/api/agents", { name: "Ben", harness: { id: "goose" }, groupId, jobsOnly: true });
     expect(other.status).toBe(201);
     const clash = await call("ada", "PATCH", `/api/agents/${other.body.id}`, { name: "Annie" });
     expect(clash.status).toBe(409);
@@ -873,7 +889,7 @@ describe("an agent's object", () => {
 
   it("opens an agent's conversations in the harness's asking mode when it is set to ask, and not when it acts by itself", async () => {
     const group = await call("ada", "POST", "/api/groups", { name: `Modes ${++made}` });
-    const free = await call("ada", "POST", "/api/agents", { name: "Free", harness: { id: "claude-code" }, groupId: group.body.id, approvals: "auto-all" });
+    const free = await call("ada", "POST", "/api/agents", { name: "Free", harness: { id: "goose" }, groupId: group.body.id, approvals: "auto-all" });
     const session = await call("ada", "POST", `/api/agents/${free.body.id}/sessions`);
     await send(free.body.id, session.body.id, "ask free.md");
     await until(async () => (await said(free.body.id, session.body.id)).includes("wrote free.md"));
@@ -1024,7 +1040,7 @@ describe("the number of agents in one workspace", () => {
   it("stops at the deployment's most, says so in plain words, and lets one more in after a delete", async () => {
     const group = await call("ada", "POST", "/api/groups", { name: `Many agents ${++made}` });
     // One agent to talk to, and the rest agents that only run jobs, of which a workspace may otherwise have any number.
-    const make = (name: string) => call("ada", "POST", "/api/agents", { name, harness: { id: "claude-code" }, groupId: group.body.id, jobsOnly: name !== "Agent 0" });
+    const make = (name: string) => call("ada", "POST", "/api/agents", { name, harness: { id: "goose" }, groupId: group.body.id, jobsOnly: name !== "Agent 0" });
     const ids: string[] = [];
     for (let n = 0; n < AGENTS_PER_WORKSPACE; n += 1) {
       const made_ = await make(`Agent ${n}`);

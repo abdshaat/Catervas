@@ -42,7 +42,7 @@ const TOKEN = "sk-ant-oat01-a-made-up-subscription-token-for-the-tests-0000";
 let made = 0;
 async function workspace() {
   const groupId = (await call("ada", "POST", "/api/groups", { name: `Token ${++made}` })).body.id as string;
-  const created = await call("ada", "POST", "/api/agents", { name: "Tia", harness: { id: "claude-code" }, groupId });
+  const created = await call("ada", "POST", "/api/agents", { name: "Tia", harness: { id: "goose" }, groupId });
   expect(created.status).toBe(201);
   return { groupId, agentId: created.body.id as string };
 }
@@ -67,16 +67,18 @@ describe("the two kinds of model key", () => {
     expect(modelKeyFrom(` ${TOKEN} `, true)).toBe(TOKEN);
     expect(modelKeyFrom(API_KEY, true)).toBe(API_KEY);
     expect(() => modelKeyFrom(TOKEN, false)).toThrow(MODEL_KEY_WORDS.tokensOff);
-    // Where tokens are off, a key of another provider's form is still taken, as before.
-    expect(modelKeyFrom("some-other-providers-key-000000", false)).toBe("some-other-providers-key-000000");
+    // The cloud sends model calls only to Anthropic, so a key of another form is refused whether tokens are on or off,
+    // and any Anthropic key is taken, such as one that begins with sk-ant-usr.
+    expect(() => modelKeyFrom("some-other-providers-key-000000", false)).toThrow(MODEL_KEY_WORDS.neither);
     expect(() => modelKeyFrom("some-other-providers-key-000000", true)).toThrow(MODEL_KEY_WORDS.neither);
+    expect(modelKeyFrom("sk-ant-usr01-a-made-up-user-key-for-the-tests-000000", true)).toBe("sk-ant-usr01-a-made-up-user-key-for-the-tests-000000");
   });
 
   it("keeps a token sealed, says which kind is kept, and refuses anything else in words that name the two kinds", async () => {
     const { groupId } = await workspace();
     const wrong = await call("ada", "PUT", `/api/groups/${groupId}/model-key`, { key: "not-a-key-of-either-kind-00000" });
     expect(wrong.status).toBe(400);
-    expect(JSON.stringify(wrong.body)).toContain("neither an API key");
+    expect(wrong.body.error).toBe(MODEL_KEY_WORDS.neither);
     const saved = await call("ada", "PUT", `/api/groups/${groupId}/model-key`, { key: TOKEN });
     expect(saved.status).toBe(200);
     expect(saved.body).toMatchObject({ saved: true, kind: "subscription-token" });

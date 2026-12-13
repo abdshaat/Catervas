@@ -7,11 +7,11 @@
  */
 
 /** The kinds of model access the Model center keeps. */
-export const MODEL_SOURCE_KINDS = ["anthropic", "openai", "google", "xai", "claude", "chatgpt"] as const;
+export const MODEL_SOURCE_KINDS = ["anthropic", "openai", "google", "xai", "openrouter", "claude", "chatgpt"] as const;
 export type ModelSourceKind = (typeof MODEL_SOURCE_KINDS)[number];
 
 /** An API key, typed or pasted, as opposed to a subscription. */
-export const MODEL_KEY_KINDS = ["anthropic", "openai", "google", "xai"] as const satisfies readonly ModelSourceKind[];
+export const MODEL_KEY_KINDS = ["anthropic", "openai", "google", "xai", "openrouter"] as const satisfies readonly ModelSourceKind[];
 
 /** How each kind is named and recognised. `starts` are the starts its keys have; a key with another start is refused. */
 export const MODEL_SOURCE_INFO: Record<
@@ -22,6 +22,7 @@ export const MODEL_SOURCE_INFO: Record<
   openai: { name: "OpenAI", maker: "OpenAI", subscription: false, starts: ["sk-"], where: "platform.openai.com" },
   google: { name: "Google", maker: "Google", subscription: false, starts: ["AIza"], where: "aistudio.google.com" },
   xai: { name: "xAI", maker: "xAI", subscription: false, starts: ["xai-"], where: "console.x.ai" },
+  openrouter: { name: "OpenRouter", maker: "OpenRouter", subscription: false, starts: ["sk-or-"], where: "openrouter.ai/keys" },
   claude: { name: "Claude subscription", maker: "Anthropic", subscription: true, starts: ["sk-ant-oat"], where: "claude setup-token" },
   chatgpt: { name: "ChatGPT plan", maker: "OpenAI", subscription: true, starts: [], where: "chatgpt.com" },
 };
@@ -29,13 +30,14 @@ export const MODEL_SOURCE_INFO: Record<
 /**
  * The kind a pasted key belongs to, from its start, or null when it is not a key the Model center takes. A Claude
  * subscription token is told apart from an Anthropic API key first, and an OpenRouter key (sk-or-) or an Anthropic
- * key is never taken for an OpenAI key. Nothing unknown falls through to another service.
+ * key is never taken for an OpenAI key. Nothing unknown falls through to another service. OpenRouter joined the
+ * kinds on 12 December 2026, when the owner moved every model access to the workspace.
  */
 export function modelKindOfKey(key: string): Exclude<ModelSourceKind, "chatgpt"> | null {
   const k = key.trim();
   if (k.startsWith("sk-ant-oat")) return "claude";
   if (k.startsWith("sk-ant-")) return "anthropic";
-  if (k.startsWith("sk-or-")) return null;
+  if (k.startsWith("sk-or-")) return "openrouter";
   if (k.startsWith("xai-")) return "xai";
   if (k.startsWith("AIza")) return "google";
   if (k.startsWith("sk-")) return "openai";
@@ -68,8 +70,21 @@ export interface ModelCenterView {
   atLimit: ModelAtLimit;
   /** For each agent of the workspace that takes its model from here: which source it uses now, or null for none. */
   agents: { id: string; name: string; sourceId: string | null; why: string | null }[];
-  /** A ChatGPT sign-in under way for this Model center, with the page to open once the harness gave it. */
-  signingIn: { page: string | null } | null;
+  /**
+   * A ChatGPT sign-in under way for this Model center, with the page to open once the harness gave it. In Catervas
+   * Cloud the sign-in uses a device code: the person opens the page and types the code there.
+   */
+  signingIn: { page: string | null; code?: string; expiresAt?: number } | null;
+  /**
+   * The kinds this Catervas takes, in place of all of them. Left out on a person's computer, which takes every kind.
+   * The cloud takes Anthropic keys, Claude tokens where its deployment allows them, and ChatGPT plans.
+   */
+  kinds?: ModelSourceKind[];
+  /**
+   * In the cloud, a ChatGPT plan joins the Model center from an agent of the workspace that a person signed in to
+   * ChatGPT: these are the agents whose plan can be shared. Left out on a person's computer.
+   */
+  chatgptAgents?: { id: string; name: string; person: string }[];
 }
 
 /** How long a source counts as at its limit after a refusal, when the maker does not say. */
@@ -83,4 +98,54 @@ export function isLimitRefusal(text: string): boolean {
   return /rate.?limit|too many requests|\b429\b|quota|usage limit|limit (reached|exceeded)|exceeded your|credit balance|insufficient.?(credit|funds|balance)|out of credits|resource.?exhausted|overloaded_error|hit your limit|try again (later|in)/i.test(
     text,
   );
+}
+
+/** The parts of a Model center that decide which source is used, without the secrets. */
+export interface ModelCenterOrder {
+  sources: ModelSource[];
+  order: string[];
+}
+
+/**
+ * The source an agent uses: the first in the order whose kind it takes and that is not resting at its limit, after
+ * the one given in `after` when there is one, and leaving out the ids in `skip`. Null when there is none. Both a
+ * person's computer and the cloud pick this way, so that the dashboard and the agent agree.
+ */
+export function pickModelSource(
+  center: ModelCenterOrder,
+  kinds: ReadonlySet<ModelSourceKind>,
+  now: number,
+  options: { after?: string; skip?: ReadonlySet<string> } = {},
+): ModelSource | null {
+  let order = center.order;
+  if (options.after !== undefined) {
+    const at = order.indexOf(options.after);
+    order = at === -1 ? order : order.slice(at + 1);
+  }
+  for (const id of order) {
+    if (options.skip?.has(id)) continue;
+    const source = center.sources.find((each) => each.id === id);
+    if (!source || !kinds.has(source.kind)) continue;
+    if (source.limitedUntil !== null && source.limitedUntil > now) continue;
+    return source;
+  }
+  return null;
+}
+
+/** The order of use as a person set it, checked: every id a saved source, each at most once. The problem, or null. */
+export function modelOrderProblem(center: ModelCenterOrder, order: readonly string[]): string | null {
+  if (new Set(order).size !== order.length) return "A key appears twice in the order.";
+  for (const id of order) if (!center.sources.some((each) => each.id === id)) return "That key or subscription is not in this workspace's Model center.";
+  return null;
+}
+
+/** The name a new source gets when the person gives none: its kind, numbered when the name is taken. */
+export function modelSourceLabel(center: ModelCenterOrder, kind: ModelSourceKind, given?: string): string {
+  const label = (given ?? "").trim().slice(0, 60);
+  if (label !== "") return label;
+  const info = MODEL_SOURCE_INFO[kind];
+  const base = info.subscription ? info.name : `${info.name} key`;
+  let name = base;
+  for (let n = 2; center.sources.some((each) => each.label === name); n++) name = `${base} (${n})`;
+  return name;
 }
