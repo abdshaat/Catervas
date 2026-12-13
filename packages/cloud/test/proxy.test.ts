@@ -98,7 +98,7 @@ describe("the proxy", () => {
     // With no key kept, the call is refused in words the harness shows.
     const none = await modelCall(proxy);
     expect(none.status).toBe(400);
-    expect((JSON.parse(none.text) as { error: { message: string } }).error.message).toContain("no model key yet, so its agents cannot answer. An Owner of the workspace adds one on its Model and spending tab");
+    expect((JSON.parse(none.text) as { error: { message: string } }).error.message).toContain("no model key yet, so its agents cannot answer. Catervas provides no AI model. An Owner adds a key in the Model center, in the workspace's Settings.");
     expect(internet.sent).toHaveLength(0);
 
     expect((await call("ada", "PUT", `/api/groups/${groupId}/model-key`, { key: KEY })).status).toBe(200);
@@ -126,7 +126,7 @@ describe("the proxy", () => {
     expect(refused.status).toBe(400);
     const message = (JSON.parse(refused.text) as { error: { message: string } }).error.message;
     expect(message).toContain("refused this workspace's model key");
-    expect(message).toContain("Model and spending tab");
+    expect(message).toContain("in the Model center, in the workspace's Settings");
     expect(refused.text).not.toContain(KEY);
   });
 
@@ -162,7 +162,7 @@ describe("the proxy", () => {
     expect(unknown.status).toBe(404);
     expect(words(unknown).type).toBe("not_found_error");
     expect(words(unknown).message).toBe(
-      "This workspace's model key cannot use the model claude-opus-5-5, so the agent could not answer. Choose another model under the message box, or ask an Owner of the workspace to add a key that can use it, on the workspace's Model and spending tab.",
+      "This workspace's model key cannot use the model claude-opus-5-5, so the agent could not answer. Choose another model under the message box, or ask an Owner of the workspace to add a key that can use it, in the Model center, in the workspace's Settings.",
     );
     // The key's organisation may not use the model: the sentence names the model the call asked for.
     internet.answer = refusal(403, "permission_error", "Your organization does not have access to this model.");

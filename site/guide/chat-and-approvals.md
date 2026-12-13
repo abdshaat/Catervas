@@ -383,7 +383,7 @@ Your first message wakes the agent. A choice made while the agent is awake appli
 If the model provider still refuses the chosen model, the agent's answer says so in a plain sentence. Then do one of these steps:
 
 - Choose another model under the message box.
-- Ask an Owner to add a key that can use the model, on the workspace's **Model and spending** tab.
+- Ask an Owner to add a key that can use the model, in the Model center of the workspace's **Settings**.
 
 ## The Terminal tab
 
