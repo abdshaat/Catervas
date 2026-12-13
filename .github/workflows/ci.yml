@@ -1,12 +1,12 @@
 name: CI
 on:
   push:
-    branches: [development, main, production]
+    branches: [development, main]
   pull_request:
   # Lets an agent or the owner start a run by hand with `gh workflow run CI --ref <branch>`.
   workflow_dispatch:
 # A new push to a pull request stops the run still going for its older commit, which nobody reads any more. Runs on
-# development, main and production are never stopped this way, because each one decides a merge or a publish.
+# development and main are never stopped this way, because each one decides a merge or a publish.
 concurrency:
   group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
