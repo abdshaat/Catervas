@@ -412,8 +412,12 @@ export class AcpConnection implements HarnessConnection {
     settings: Record<string, string>,
   ): Promise<HarnessOption[]> {
     let options = readOptions(reported, this.hidden, this.added);
-    // Apply the agent's chosen options where the harness offers that choice.
-    for (const option of options) {
+    // Apply the agent's chosen options where the harness offers that choice. Each option is read again from the
+    // latest list, because one choice can change another's: Goose's model choices follow its service, so a
+    // conversation moved to another service is given a model of that service.
+    for (const id of options.map((each) => each.id)) {
+      const option = options.find((each) => each.id === id);
+      if (!option) continue;
       const wanted = settings[option.id];
       if (wanted === undefined || wanted === option.value) continue;
       if (!option.choices.some((choice) => choice.value === wanted)) continue;

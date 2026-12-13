@@ -7,6 +7,9 @@ import { ContextRules, importContext, inspectContext } from "./context.js";
 import { detectBinary } from "./detect.js";
 import { NODE_COMMAND, type HarnessAdapter, type MaterializeContext } from "./types.js";
 
+/** The models a kind of model access offers in the chat's model list. See ModelKindLaunch.models. */
+const MODEL_CHOICES = z.array(z.object({ value: z.string(), name: z.string() })).optional();
+
 /**
  * A description of a harness, enough for Catervas to find it, give it a separate
  * profile and talk to it. A harness that speaks ACP needs no code, only one of
@@ -114,11 +117,15 @@ export const HarnessManifest = z.object({
               env: z.string().optional(),
             }),
           )
-          .optional() }),
-        z.object({ signIn: z.string() }),
+          .optional(), models: MODEL_CHOICES }),
+        z.object({ signIn: z.string(), models: MODEL_CHOICES }),
       ]),
     )
     .optional(),
+  /** The variable that names the model the harness starts on. See HarnessAdapter.modelEnv. */
+  modelEnv: z.string().optional(),
+  /** The options a conversation moves with to another kind of access. See HarnessAdapter.reopenOptions. */
+  reopenOptions: z.record(z.string(), z.string()).optional(),
   /** A sentence telling a person where to get a key for this harness. */
   keyHelp: z.string().optional(),
   /** Variables set beside a key. See HarnessAdapter.keyExtraEnv. */
@@ -280,6 +287,8 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     keyEnvFor: manifest.keyEnvFor,
     keyHelp: manifest.keyHelp,
     ...(manifest.modelKinds && { modelKinds: manifest.modelKinds }),
+    ...(manifest.modelEnv && { modelEnv: manifest.modelEnv }),
+    ...(manifest.reopenOptions && { reopenOptions: manifest.reopenOptions }),
     ...(manifest.keyExtraEnv && { keyExtraEnv: manifest.keyExtraEnv }),
     ...(manifest.signIns && { signIns: manifest.signIns }),
     ...(manifest.hideOptions && { hideOptions: manifest.hideOptions }),

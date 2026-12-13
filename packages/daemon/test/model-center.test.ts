@@ -123,6 +123,15 @@ describe("the Model center of a workspace", () => {
       .join("");
     expect(said).toContain("Main key reached its limit");
     expect(said).toContain("Fallback key");
+    // The message sent again was answered in the same conversation, which was picked up and moved to the new service.
+    expect(said).not.toContain("could not be picked up");
+    // The person's own message went again, not the general note that the agent was restarted.
+    const sent = events
+      .slice(before)
+      .filter((each: StoredEvent) => each.sessionId === session.id && each.event.type === "message.delta" && each.event.role === "user")
+      .map((each: StoredEvent) => (each.event.type === "message.delta" ? each.event.text : ""));
+    expect(sent).toEqual(["limited-if FAKE_ANTHROPIC_KEY", "limited-if FAKE_ANTHROPIC_KEY"]);
+    expect(await client.ask(agent.id, session.id, "service")).toBe("xai");
     expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("xai");
     const view = await center(group.id);
     const main = view.sources.find((source) => source.label === "Main key")!;
@@ -143,6 +152,66 @@ describe("the Model center of a workspace", () => {
     const said = await ask(agent.id, "limited-if FAKE_ANTHROPIC_KEY");
     expect(said).toContain("set to stop");
     expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("anthropic");
+  });
+
+  it("lists every model of every key the agent can use under the chat box, and starts on the one chosen", async () => {
+    const group = await newGroup("Picks");
+    await addKey(group.id, "sk-ant-api03-picks-anthropic-ANTH", undefined, "Claude key");
+    await addKey(group.id, "sk-proj-picks-openai-OPEN", undefined, "OpenAI key");
+    const agent = await client.createAgent({ groupId: group.id });
+    await ask(agent.id, "env FAKE_SERVICE");
+    let view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
+    const { order } = await center(group.id);
+    // No Google key yet, so no Gemini model; each entry names its key.
+    expect(view.modelPicks?.choices.map((each) => [each.name, each.description])).toEqual([
+      ["Fake Claude Large", "Claude key"],
+      ["Fake Claude Small", "Claude key"],
+      ["Fake GPT", "OpenAI key"],
+    ]);
+    expect(view.modelPicks?.value).toBe(`${order[0]} fake-claude-large`);
+    expect(await ask(agent.id, "env FAKE_MODEL")).toBe("fake-claude-large");
+    // The harness's own model choice gives way to the Model center's list.
+    expect(view.options.some((option) => option.category === "model")).toBe(false);
+
+    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/model-pick`, { value: `${order[1]} fake-gpt` });
+    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("openai");
+    expect(await ask(agent.id, "env FAKE_MODEL")).toBe("fake-gpt");
+    view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
+    expect(view.modelPicks?.value).toBe(`${order[1]} fake-gpt`);
+
+    // A Google key adds its models to the list.
+    await addKey(group.id, "AIzaPicksGoogleKeyGOOG", undefined, "Gemini key");
+    view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
+    expect(view.modelPicks?.choices.map((each) => each.name)).toContain("Fake Gemini");
+
+    await expect(client.call("PUT", `/api/agents/${agent.id}/model-pick`, { value: `${order[1]} fake-claude-large` })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("moves from the model chosen in the chat to the next key in the order at its limit, on that key's first model", async () => {
+    const group = await newGroup("Picked fallback");
+    await addKey(group.id, "xai-first-in-order-FRST", undefined, "First key");
+    await addKey(group.id, "sk-ant-api03-picked-anthropic-PICK", undefined, "Chosen key");
+    await addKey(group.id, "sk-proj-after-openai-AFTR", undefined, "After key");
+    const { order } = await center(group.id);
+    const agent = await client.createAgent({ groupId: group.id });
+    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/model-pick`, { value: `${order[1]} fake-claude-small` });
+    expect(await ask(agent.id, "env FAKE_MODEL")).toBe("fake-claude-small");
+    const session = await client.newSession(agent.id);
+    const before = (await client.events(agent.id)).length;
+    await client.prompt(agent.id, session.id, "limited-if FAKE_ANTHROPIC_KEY");
+    const events = await client.waitForEvents(agent.id, (all) => all.slice(before).filter((each: StoredEvent) => each.sessionId === session.id && each.event.type === "turn.end").length >= 2, 30_000);
+    const said = events
+      .slice(before)
+      .filter((each: StoredEvent) => each.sessionId === session.id && each.event.type === "message.delta" && each.event.role === "assistant")
+      .map((each: StoredEvent) => (each.event.type === "message.delta" ? each.event.text : ""))
+      .join("");
+    expect(said).toContain("Chosen key reached its limit");
+    expect(await client.ask(agent.id, session.id, "service")).toBe("xai");
+    // The order decides at a limit: number 1, an xAI key, which has no model list of its own in the stand-in.
+    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("xai");
+    expect(await ask(agent.id, "env FAKE_MODEL")).toBe("(unset)");
+    const view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
+    expect(view.modelPicks?.choices.find((each) => each.value === `${order[1]} fake-claude-small`)?.description).toContain("at its limit");
   });
 
   it("is forgotten with its workspace", async () => {

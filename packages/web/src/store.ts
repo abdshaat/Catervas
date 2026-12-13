@@ -1639,6 +1639,12 @@ class Store {
     return true;
   }
 
+  /** Choose a model from the Model center's list under the chat's message box. A running agent starts again on it. */
+  async pickModel(agentId: string, value: string): Promise<void> {
+    const view = await this.attempt(() => call<AgentView>("PUT", `/api/agents/${agentId}/model-pick`, { value }));
+    if (view) this.set({ agents: this.state.agents.map((other) => (other.id === agentId ? { ...other, ...view } : other)) });
+  }
+
   async setOption(agentId: string, optionId: string, value: string): Promise<void> {
     await this.attempt(() => call("PUT", `/api/agents/${agentId}/options/${encodeURIComponent(optionId)}`, { value }));
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isLimitRefusal, modelKindOfKey } from "../src/index.js";
+import { isLimitRefusal, modelKindOfKey, modelPickValue, pickModelSource, readModelPick, type ModelSource } from "../src/index.js";
 
 describe("the kind of a pasted key", () => {
   it("tells each maker's keys apart, a Claude token before an Anthropic key", () => {
@@ -26,5 +26,29 @@ describe("a refusal for a limit", () => {
     expect(isLimitRefusal("Claude AI usage limit reached")).toBe(true);
     expect(isLimitRefusal("Authentication required")).toBe(false);
     expect(isLimitRefusal("401 OAuth access token is invalid")).toBe(false);
+  });
+});
+
+describe("the model chosen in the chat", () => {
+  const source = (id: string, kind: ModelSource["kind"], limitedUntil: number | null = null): ModelSource => ({
+    id, kind, label: id, end: null, addedAt: 0, limitedUntil, lastProblem: null,
+  });
+  const kinds = new Set<ModelSource["kind"]>(["anthropic", "openai", "google"]);
+
+  it("is a source and a model, read back the same way", () => {
+    expect(readModelPick(modelPickValue("msrc_1", "gemini-2.5-pro"))).toEqual({ sourceId: "msrc_1", model: "gemini-2.5-pro" });
+    expect(readModelPick("no-space")).toBeNull();
+    expect(readModelPick(" model")).toBeNull();
+    expect(readModelPick(7)).toBeNull();
+  });
+
+  it("comes first while ready, and the order decides at its limit", () => {
+    const center = { sources: [source("a", "anthropic"), source("o", "openai"), source("g", "google")], order: ["a", "o", "g"] };
+    expect(pickModelSource(center, kinds, 10, { prefer: "g" })?.id).toBe("g");
+    const resting = { ...center, sources: [source("a", "anthropic"), source("o", "openai"), source("g", "google", 20)] };
+    expect(pickModelSource(resting, kinds, 10, { prefer: "g" })?.id).toBe("a");
+    // A source left out of the order, or of a kind the program cannot use, is never chosen.
+    expect(pickModelSource({ ...center, order: ["a", "o"] }, kinds, 10, { prefer: "g" })?.id).toBe("a");
+    expect(pickModelSource(center, new Set(["openai"]), 10, { prefer: "g" })?.id).toBe("o");
   });
 });
