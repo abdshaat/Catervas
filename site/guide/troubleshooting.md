@@ -90,6 +90,10 @@ catervas.com renews the sign-ins that you made through it. For a moment, Caterva
 
 catervas.com answered but did not renew the sign-in. The message gives the reason after the colon. Possibly Microsoft or Google did not answer catervas.com. Or possibly this copy of Catervas renewed its sign-ins more often today than catervas.com allows one copy. Catervas keeps the sign-in and tries again the next time it needs it.
 
+### "Usage limit reached: the model refuses more work for now"
+
+Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Send your message again after that time. If your plan pays for extra usage, the agent goes on working and you do not see this message.
+
 ### "Catervas has made … calls to … with this sign-in in the last 24 hours"
 
 Catervas limits how often it calls each service, so that one agent cannot use all that the service allows. The message says when Catervas can call again. See [How often Catervas calls each service](/guide/own-apps#how-often-catervas-calls-each-service).

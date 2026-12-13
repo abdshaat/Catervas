@@ -1287,6 +1287,20 @@ async function runPrompt(sessionId, text) {
       while (!cancelled.has(sessionId)) await sleep(20);
       return "cancelled";
     }
+    // The 5-hour limit is used up, but the account pays for extra usage, so the turn goes on.
+    case "limit-overage": {
+      update(sessionId, {
+        sessionUpdate: "usage_update",
+        used: 10,
+        size: 100,
+        _meta: {
+          "_claude/rateLimit": { status: "rejected", resetsAt: 1797141600, rateLimitType: "five_hour", overageStatus: "allowed", isUsingOverage: true },
+        },
+      });
+      await sleep(100);
+      say(sessionId, "paid extra");
+      return "end_turn";
+    }
     case "limit-ok": {
       update(sessionId, {
         sessionUpdate: "usage_update",
@@ -1490,6 +1504,18 @@ async function handle(message) {
       if (text.startsWith("die")) {
         openSessions.delete(sessionId);
         send({ id, error: { code: -32603, message: "Internal error", data: { details: "The Claude Agent process exited unexpectedly. Please start a new session." } } });
+        return;
+      }
+      // "limit-then-fail": as the other conversation of 12 December 2026 (card kcard_713cfb9efa): the usage limit is
+      // reported, then the reply ends with Claude Code's own error.
+      if (text.startsWith("limit-then-fail")) {
+        update(sessionId, {
+          sessionUpdate: "usage_update",
+          used: 10,
+          size: 100,
+          _meta: { "_claude/rateLimit": { status: "rejected", resetsAt: 1797141600, rateLimitType: "five_hour" } },
+        });
+        send({ id, error: { code: -32603, message: "Internal error", data: { details: "You've hit your 5-hour limit" } } });
         return;
       }
       // "limited-if NAME": as a model's maker at its limit, when the variable NAME is set: the reply is refused with a

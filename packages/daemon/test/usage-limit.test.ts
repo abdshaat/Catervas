@@ -41,4 +41,24 @@ describe("a usage limit that the agent program reports while its turn stays open
     expect(after.filter((stored) => stored.event.type === "error")).toHaveLength(1);
     expect(after.filter((stored) => stored.event.type === "turn.end").map((stored) => (stored.event as { reason: string }).reason)).toEqual(["error", "done"]);
   });
+
+  it("says it once when the program also ends the turn with its own error", async () => {
+    const ada = await client.createAgent({ name: "Bea", approvals: "auto-all" });
+    const session = await client.newSession(ada.id);
+    await client.ask(ada.id, session.id, "limit-then-fail");
+    const own = (await client.events(ada.id)).filter((stored) => stored.sessionId === session.id);
+    const errors = own.filter((stored) => stored.event.type === "error").map((stored) => (stored.event as { message: string }).message);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/usage limit/i);
+    expect(own.filter((stored) => stored.event.type === "turn.end").map((stored) => (stored.event as { reason: string }).reason)).toEqual(["error"]);
+  });
+
+  it("lets the turn go on when the account pays for extra usage", async () => {
+    const ada = await client.createAgent({ name: "Cy", approvals: "auto-all" });
+    const session = await client.newSession(ada.id);
+    expect(await client.ask(ada.id, session.id, "limit-overage")).toContain("paid extra");
+    const own = (await client.events(ada.id)).filter((stored) => stored.sessionId === session.id);
+    expect(own.filter((stored) => stored.event.type === "error")).toHaveLength(0);
+    expect(own.filter((stored) => stored.event.type === "turn.end").map((stored) => (stored.event as { reason: string }).reason)).toEqual(["done"]);
+  });
 });

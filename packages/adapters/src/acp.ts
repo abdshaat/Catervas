@@ -493,9 +493,10 @@ export class AcpConnection implements HarnessConnection {
       this.emit(sessionId, { type: "turn.end", reason: limited ? "error" : stopReason(result?.stopReason) });
     } catch (error) {
       this.prompting.delete(sessionId);
-      this.limited.delete(sessionId);
+      // The limit was already said; Claude Code's own words for the same refusal would say it twice.
+      const limited = this.limited.delete(sessionId);
       this.waiting.cycleEnded(sessionId);
-      this.emit(sessionId, { type: "error", message: (error as Error).message });
+      if (!limited) this.emit(sessionId, { type: "error", message: (error as Error).message });
       this.emit(sessionId, { type: "turn.end", reason: "error" });
     }
   }
@@ -775,6 +776,8 @@ export class AcpConnection implements HarnessConnection {
     if (update.sessionUpdate !== "usage_update") return;
     const limit = update._meta?.["_claude/rateLimit"];
     if (!limit || limit.status !== "rejected") return;
+    // An account that pays for extra usage goes on working past its plan's limit.
+    if (limit.isUsingOverage === true || limit.overageInUse === true || limit.overageStatus === "allowed" || limit.overageStatus === "allowed_warning") return;
     if (!this.prompting.has(sessionId) || this.limited.has(sessionId)) return;
     this.limited.add(sessionId);
     const resets = typeof limit.resetsAt === "number" && Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
