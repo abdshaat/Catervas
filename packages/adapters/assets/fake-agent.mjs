@@ -1273,6 +1273,30 @@ async function runPrompt(sessionId, text) {
       say(sessionId, `${port} ${helper.address().port}`);
       return "end_turn";
     }
+    // As Claude Code's bridge did when the owner's 5-hour limit ran out on 12 December 2026 (card kcard_713cfb9efa):
+    // a usage update that says the limit refused the call, the limit's words as an ordinary reply, and a turn that
+    // stays open because a helper still works in the background, until the turn is cancelled.
+    case "limit-hit": {
+      update(sessionId, {
+        sessionUpdate: "usage_update",
+        used: 10,
+        size: 100,
+        _meta: { "_claude/rateLimit": { status: "rejected", resetsAt: 1797141600, rateLimitType: "five_hour" } },
+      });
+      say(sessionId, "You've hit your 5-hour limit · resets 2am (America/New_York)");
+      while (!cancelled.has(sessionId)) await sleep(20);
+      return "cancelled";
+    }
+    case "limit-ok": {
+      update(sessionId, {
+        sessionUpdate: "usage_update",
+        used: 10,
+        size: 100,
+        _meta: { "_claude/rateLimit": { status: "allowed", resetsAt: 1797141600, rateLimitType: "five_hour" } },
+      });
+      say(sessionId, "still fine");
+      return "end_turn";
+    }
     case "spawn": {
       const child = spawn("sleep", ["600"], { stdio: "ignore" });
       say(sessionId, String(child.pid));
