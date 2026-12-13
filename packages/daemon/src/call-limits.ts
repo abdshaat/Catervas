@@ -25,7 +25,7 @@ export interface CallLimit {
 // sixty (measured with the stand-ins on 27 November 2026). The minute's limits leave room for that.
 export const CALL_LIMITS: Record<LimitedService, CallLimit> = {
   // Microsoft allows 10,000 calls in 10 minutes for each mailbox, but only 4 at the same moment, shared by the
-  // workspace's calendar and its mailbox, so each takes 2.
+  // calendar connectors and the workspace's mailbox, so each takes 2.
   microsoft: { perMinute: 300, perDay: 20000, atOnce: 2 },
   // Google allows 600 a minute for each person, and 10,000 a minute for everyone on Catervas's app together.
   google: { perMinute: 120, perDay: 5000, atOnce: 4 },

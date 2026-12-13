@@ -66,8 +66,6 @@ At first the dark bar shows **Home**, **Waiting on you**, **Pages**, **Sheets an
 
 Each place has a symbol in a colour of its own, so you can find it at a glance. The symbol of **Home** is a yellow house, and the symbol of **Waiting on you** is a pink clock. The symbol of **Pages** is a blue page. **Apps** stays lit while one of its places is open, so you can still see where you are.
 
-**Calendar** will come soon. The **Apps** menu already lists it, in grey and marked **Coming soon**, but you cannot open it yet.
-
 You choose which places sit on the dark bar. To keep a place there, drag it from the **Apps** menu onto the dark bar. To put a place away, drag it from the dark bar onto **Apps**. Drag a place up or down to change the order. A line shows where it will land. You can also arrange the places without dragging:
 
 - Right-click a place on the dark bar for **Move up**, **Move down** and **Move into Apps**.
@@ -141,7 +139,7 @@ If an agent has no sets, its row shows **Add a set**. **Add a set** opens the re
 
 The row of tabs across the top of a workspace's Home holds only **Overview**, **Board**, **Pages** and **Sheets and slides**. Every other tab is behind the **+** at the end of the row, such as **List**, **Email**, **Schedule**, **Goal**, **Whiteboards**, **All files** and **Shared access**. When you choose one there, it joins the row and opens. It stays in the row until you choose it again under **Added to the row** in the same menu.
 
-A tab that you open from another place shows in the row while it is open, even if you never added it. An example is **Schedule** from the sidebar. Catervas remembers the tabs that you added in this browser, for every workspace. The same menu lists **Calendar** under **Coming soon**. You cannot add it yet.
+A tab that you open from another place shows in the row while it is open, even if you never added it. An example is **Schedule** from the sidebar. Catervas remembers the tabs that you added in this browser, for every workspace.
 
 To send a message to an agent from the Overview, do these steps:
 

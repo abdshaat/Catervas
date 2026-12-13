@@ -14,9 +14,9 @@ import {
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { ComingSoonTag, NewTag } from "./comingSoon";
+import { NewTag } from "./comingSoon";
 import { FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, anchorBelow, useContextMenu } from "./Menu";
-import { AppsSymbol, BoardSymbol, CalendarSymbol, EmailSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SheetsAndSlidesSymbol, WaitingSymbol, WhiteboardsSymbol, DesignSystemSymbol } from "./placeSymbols";
+import { AppsSymbol, BoardSymbol, EmailSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SheetsAndSlidesSymbol, WaitingSymbol, WhiteboardsSymbol, DesignSystemSymbol } from "./placeSymbols";
 import { RAIL_APPS, movePlace, useNewPlaces, useRailLayout, type RailApp, type RailLayout } from "./railApps";
 import { COMMAND_KEY, WorkspaceMark } from "./Rail";
 import { LOOSE_SPACE, store, useCatervas } from "./store";
@@ -98,12 +98,6 @@ const PLACES: RailEntry[] = [
   { place: "design-system", label: "Design System", icon: <DesignSystemSymbol size={20} />, workspaceOnly: true },
   { place: "library", label: "Library", icon: <LibrarySymbol size={20} /> },
 ];
-
-/**
- * Places that are coming later. The owner's decision of 29 November 2026: Catervas launches without its Calendar,
- * which is shown behind Apps, greyed out with "Coming soon", and cannot be opened. Email came back on 5 December 2026.
- */
-const COMING_SOON: { label: string; icon: ReactNode }[] = [{ label: "Calendar", icon: <CalendarSymbol size={20} /> }];
 
 /** What a place of the rail carries while it is dragged, so that only rail places can land on the rail or Apps. */
 const RAIL_DRAG_TYPE = "application/x-catervas-rail-place";
@@ -479,24 +473,6 @@ function AppsPlaces({
                   </div>
                 );
               })}
-              {inWorkspace && (
-                <>
-                  {places.length > 0 && <MenuSeparator />}
-                  {COMING_SOON.map((each) => (
-                    <MenuItem
-                      key={each.label}
-                      icon={<span className="flex opacity-50 grayscale [&_svg]:size-4">{each.icon}</span>}
-                      disabled
-                      title="Coming soon"
-                      onSelect={() => undefined}
-                    >
-                      {each.label}
-                      <ComingSoonTag />
-                    </MenuItem>
-                  ))}
-                  <MenuSeparator />
-                </>
-              )}
               {places.length === 0 && <p className="px-2.5 py-1.5 text-[12px] text-ink-3">Nothing here. Drag a place from the dark bar onto Apps.</p>}
               {places.length > 0 && (
                 <p className="px-2.5 pt-1.5 pb-1 text-[11px] leading-snug text-ink-3">Drag a place onto the dark bar to keep it there.</p>
@@ -749,20 +725,6 @@ export function PhonePlaces({ space, waiting, onShown }: { space: string | null;
           </button>
         </li>
       ))}
-      {inWorkspace &&
-        COMING_SOON.map((each) => (
-          <li key={each.label}>
-            <span
-              aria-disabled="true"
-              title="Coming soon"
-              className="flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-center text-[11px] text-ink-3"
-            >
-              <span className="flex opacity-50 grayscale">{each.icon}</span>
-              {each.label}
-              <span className="text-[9px] leading-none">Coming soon</span>
-            </span>
-          </li>
-        ))}
     </ul>
   );
 }

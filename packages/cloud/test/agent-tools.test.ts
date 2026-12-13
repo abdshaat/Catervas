@@ -297,9 +297,9 @@ describe("loops on the cloud host", () => {
 });
 
 // Each workspace in the cloud had its own calendar from 2026-11-27. It left Catervas for its launch on 2026-11-29
-// (owner), with the Email place: both are coming soon.
+// (owner), and for good on 2026-12-13, with its tool names.
 describe("the calendar on the cloud host", () => {
-  it("is not offered, and an agent that asks for its tools is told it is coming soon", async () => {
+  it("is not offered, and its old tools are unknown", async () => {
     const { groupId, agentId } = await workspace();
     expect((await call("ada", "GET", `/api/groups/${groupId}/calendar`)).status).toBe(404);
     expect((await call("ada", "POST", `/api/groups/${groupId}/calendar/events`, { title: "Planning", start: "2026-12-01T10:00" })).status).toBe(404);
@@ -309,7 +309,7 @@ describe("the calendar on the cloud host", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_calendar_event", arguments: { title: "Send the report", start: "2026-12-02" } } }),
     });
     const text = ((await answer.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
-    expect(text).toContain("coming soon");
+    expect(text).toBe('There is no tool named "create_calendar_event".');
   });
 });
 

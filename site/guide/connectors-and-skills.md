@@ -85,7 +85,7 @@ The agent can only ask about a connector that it already holds. For a new servic
 
 ### Calendars
 
-The workspace's own **Calendar** is coming soon. On that Calendar, you connect Outlook and Google calendars for the whole workspace. Catervas still offers the Cal.com connector here to agents, so that an agent can book, move and cancel meetings in Cal.com. An agent that was connected to Google Calendar or Outlook Calendar here before keeps that connection.
+Catervas offers the Cal.com connector here to agents, so that an agent can book, move and cancel meetings in Cal.com. An agent that was connected to Google Calendar or Outlook Calendar here before keeps that connection. That connection only reads the calendar.
 
 ### Slack
 
@@ -180,7 +180,7 @@ On the **Library** page, press **Add** and choose **A connector by its address**
 | A service on the internet | The address the service gives for its MCP server, and whether it signs in with the browser or needs a key |
 | A program on your computer | The command that starts it, and the names of any settings that carry a key |
 
-A connector of your own signs in with its service's own sign-in, never with Catervas's. Catervas's sign-in with Microsoft, Google and Slack asks only for the permissions that Catervas's own features use. An example is to read and change an Outlook calendar. So if a connector of your own asks one of those services for more, the sign-in is refused.
+A connector of your own signs in with its service's own sign-in, never with Catervas's. Catervas's sign-in with Microsoft, Google and Slack asks only for the permissions that Catervas's own features use. An example is to read an Outlook calendar. So if a connector of your own asks one of those services for more, the sign-in is refused.
 
 Catervas also refuses to sign in to a connector whose service sends the sign-in somewhere unusual:
 

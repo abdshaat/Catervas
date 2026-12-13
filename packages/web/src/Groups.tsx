@@ -271,15 +271,6 @@ function MoreTabs({
               ))}
             </>
           )}
-          {/* The owner's decision of 29 November 2026: the Calendar comes after the launch, greyed out until then. Email came back on 5 December 2026. */}
-          <MenuSeparator />
-          <p className="px-2.5 pt-1.5 pb-1 text-[12px] font-medium text-ink-3">Coming soon</p>
-          {["Calendar"].map((label) => (
-            <button key={label} role="menuitem" tabIndex={-1} disabled aria-disabled title="Coming soon" className={MENU_ITEM}>
-              <Plus size={15} aria-hidden className="text-ink-3 opacity-50" />
-              <span className="min-w-0 flex-1 truncate">{label}</span>
-            </button>
-          ))}
           {inRow.length > 0 && (
             <>
               <MenuSeparator />

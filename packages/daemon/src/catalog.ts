@@ -57,8 +57,8 @@ import type { ConnectorConfig } from "@catervas/core";
 /**
  * The library as this copy of Catervas offers it. Google's, Microsoft's and Slack's connectors are each left out
  * until Catervas's own app there is registered, because until then their Connect button could only refuse. Only
- * Slack's and Google Search Console are in the library now; Google's and Microsoft's calendars are connected on a
- * workspace's Calendar.
+ * Slack's and Google Search Console are in the library now. Google's and Microsoft's calendars are not offered; an
+ * agent that has one from before keeps it.
  */
 export function catalogOffered(googleReady: boolean, microsoftReady = false, slackReady = false): CatalogEntry[] {
   return CATALOG.filter((entry) => {
@@ -248,9 +248,9 @@ export const CATALOG: CatalogEntry[] = [
   entry("Meetings and calendar", "fireflies", "Fireflies", "https://api.fireflies.ai/mcp", "Meeting transcripts and summaries."),
   entry("Meetings and calendar", "otter", "Otter", "https://mcp.otter.ai/mcp", "Meeting transcripts and summaries."),
   entry("Meetings and calendar", "calendly", "Calendly", "https://mcp.calendly.com", "Event types and booked meetings."),
-  // Google Calendar and Outlook Calendar were offered here to agents from 2026-11-25 to 2026-11-26. Since then they are
-  // connected once for a whole workspace, on its Calendar (calendar-sources.ts), and every agent of the workspace reads
-  // them there. An agent that has one from before keeps it: its connector is on the shelf and still answered.
+  // Google Calendar and Outlook Calendar were offered here to agents from 2026-11-25 to 2026-11-26. The workspace's
+  // Calendar place that took them over left Catervas on 13 December 2026. An agent that has one from before keeps it:
+  // its connector is on the shelf and still answered, and it only reads.
   entry("Meetings and calendar", "cal", "Cal.com", "https://mcp.cal.com/mcp?toolsets=bookings,availability,event-types", "Find free times, and book, move and cancel meetings."),
 
   entry("Hosting and websites", "vercel", "Vercel", "https://mcp.vercel.com/", "Projects, deployments and their logs."),

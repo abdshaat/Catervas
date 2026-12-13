@@ -4319,8 +4319,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // Cards given to the agent go back to nobody.
       this.kanban.forgetAgent(id);
       if (record.spec.group) this.domainMail.forgetAgent(record.spec.group.groupId, id);
-      // Saved calendar events for the agent are for nobody now. The calendar is coming back, so its events are kept.
-      this.store.clearCalendarFor(id);
       const group = this.workspaces.groupOf(record.spec);
       this.notices.onRemoved(record.spec);
       this.emit("removed", id);

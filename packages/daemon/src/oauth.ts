@@ -380,7 +380,7 @@ export class ConnectorSignIn {
 
   /**
    * Note that a sign-in stopped being accepted, so that it is still known to have ended once its keys are gone, as
-   * the workspace's Calendar does for Outlook and Google. Signing in again or signing out clears the note.
+   * the workspace's mailbox does for Outlook. Signing in again or signing out clears the note.
    */
   markLapsed(agentId: string, connector: string): void {
     this.vault.set(this.lapsedKey(agentId, connector), String(Date.now()));

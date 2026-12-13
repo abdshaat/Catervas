@@ -202,33 +202,6 @@ export function BoardSymbol(props: SymbolProps) {
   );
 }
 
-/** Calendar: a calendar page with a red top and its two rings, and the days cut out of its pale body. */
-export function CalendarSymbol(props: SymbolProps) {
-  return (
-    <CutSymbol
-      {...props}
-      keep={
-        <>
-          <rect x="3" y="4.5" width="18" height="17" rx="2.6" />
-          <path d="M8 2.2v4M16 2.2v4" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
-        </>
-      }
-      cut={
-        <>
-          <path d="M3 10h18" strokeWidth="1.2" />
-          <path d="M7.5 13.5h.01M12 13.5h.01M16.5 13.5h.01M7.5 17.5h.01M12 17.5h.01" strokeWidth="2.4" />
-        </>
-      }
-      body={
-        <>
-          <rect x="2" y="1" width="20" height="9.5" fill={COLOURS.red} />
-          <rect x="2" y="10" width="20" height="13" fill={COLOURS.redLight} />
-        </>
-      }
-    />
-  );
-}
-
 /** Email: an indigo envelope with a pale flap, the fold of the flap cut out. */
 export function EmailSymbol(props: SymbolProps) {
   return (

@@ -26,6 +26,5 @@ A version of Catervas in the cloud is in testing with invited people only. Nobod
 
 - Catervas on npm, so that one command installs it. Until then, you install it from the repository.
 - More than one user account.
-- The **Calendar** place, which the dashboard shows as **Coming soon**.
 
 If something does not work for you, please tell us in [Catervas's issues on GitHub](https://github.com/ashaat-catervas/Catervas/issues).

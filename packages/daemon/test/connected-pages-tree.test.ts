@@ -215,8 +215,6 @@ describe("the agents' tools, as the requirements name them", () => {
       expect(names).toContain(name);
     }
     const old = ["create_document", "read_document", "write_document", "edit_document", "append_to_document", "add_page", "change_page", "delete_page"];
-    // The calendar tools left with the Calendar for the launch (owner, 29 November 2026): they are coming soon.
-    const comingSoon = ["list_calendar_events", "create_calendar_event", "change_calendar_event", "delete_calendar_event"];
     // The email tools came back with the Email place on 5 December 2026. A Catervas that offers no mailbox, as the
     // cloud, answers them with that; this one offers them.
     const email = ["list_email_folders", "list_emails", "read_email", "write_email", "reply_to_email", "change_email_draft", "delete_email_draft", "send_email"];
@@ -224,7 +222,7 @@ describe("the agents' tools, as the requirements name them", () => {
     const domainEmail = ["list_domain_aliases", "list_domain_emails", "read_domain_email"];
     // Visibility's tools left with it on 13 December 2026.
     const visibilityLeft = ["read_visibility", "save_visibility_draft", "change_visibility_settings", "ask_ai_assistants", "read_visibility_answers", "choose_visibility_fix", "start_visibility_draft", "add_visibility_fix", "publish_visibility_draft", "create_visibility_job", "give_job_to_visibility"];
-    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...comingSoon, ...email, ...domainEmail, ...visibilityLeft].sort());
+    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...domainEmail, ...visibilityLeft].sort());
     for (const name of visibilityLeft) {
       expect(names).not.toContain(name);
       expect((await mcp.call(name, {})).error, name).toMatch(/Visibility left Catervas/);
@@ -233,9 +231,10 @@ describe("the agents' tools, as the requirements name them", () => {
       expect(names).toContain(name);
       expect(REMOVED_TOOLS[name]).toMatch(/offers no email with the workspace's own domains/);
     }
-    for (const name of comingSoon) {
+    // The workspace's own calendar left Catervas on 13 December 2026, and its tool names went with it.
+    for (const name of ["list_calendar_events", "create_calendar_event", "change_calendar_event", "delete_calendar_event"]) {
       expect(names).not.toContain(name);
-      expect((await mcp.call(name, {})).error, name).toMatch(/calendar is not in Catervas yet: it is coming soon/);
+      expect(REMOVED_TOOLS[name]).toBeUndefined();
     }
     for (const name of email) {
       expect(names).toContain(name);

@@ -13,8 +13,6 @@ import type { DesignCommentRow, DesignEntryRow, DesignSectionRow, DesignSystemRo
 import type {
   BoardEntry,
   BoardRecord,
-  CalendarEventRecord,
-  PendingCalendarWriteRecord,
   EmailActivityRecord,
   PendingEmailSendRecord,
   FileRecord,
@@ -53,40 +51,6 @@ import type {
   StoredMessageKind,
   StoredTaskState,
 } from "./store.js";
-
-interface CalendarEventRow {
-  id: string;
-  group_id: string;
-  title: string;
-  notes: string;
-  all_day: number;
-  starts_at: string;
-  ends_at: string;
-  for_whom: string | null;
-  made_by: string | null;
-  changed_by: string | null;
-  change_kind: string | null;
-  created_at: number;
-  updated_at: number;
-}
-
-function toCalendarEvent(row: CalendarEventRow): CalendarEventRecord {
-  return {
-    id: row.id,
-    groupId: row.group_id,
-    title: row.title,
-    notes: row.notes,
-    allDay: row.all_day === 1,
-    startsAt: row.starts_at,
-    endsAt: row.ends_at,
-    forWhom: row.for_whom,
-    madeBy: row.made_by,
-    changedBy: row.changed_by,
-    changeKind: row.change_kind === "moved" || row.change_kind === "changed" ? row.change_kind : null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
 
 interface EmailJobMailRow {
   job_id: string;
@@ -221,7 +185,7 @@ function inChunks<T>(ids: string[], query: (ids: string[], marks: string) => T[]
 
 /**
  * The tables that hold something of one card, by its id in "card_id", apart from its comments and files, which are
- * packed on their own. A card whose row in calendar_pending_writes or email_pending_sends waits is never moved.
+ * packed on their own. A card whose row in email_pending_sends waits is never moved.
  */
 export const KANBAN_CARD_TABLES = ["kanban_card_people", "kanban_card_asks", "kanban_card_extras", "kanban_card_history", "kanban_sub_cards", "kanban_card_waits", "kanban_epics", "kanban_card_areas", "kanban_card_handovers"] as const;
 
@@ -2021,12 +1985,9 @@ export class WorkspaceData {
     ).map((row) => ({ id: row.id, parentId: row.parent_id }));
   }
 
-  /** Whether a card has a change to an outside calendar or an email waiting for the person's yes. */
+  /** Whether a card has an email waiting for the person's yes. */
   kanbanCardWaitsToAct(cardId: string): boolean {
-    return (
-      this.db.prepare(`SELECT 1 FROM calendar_pending_writes WHERE card_id = ?`).get(cardId) !== undefined ||
-      this.db.prepare(`SELECT 1 FROM email_pending_sends WHERE card_id = ?`).get(cardId) !== undefined
-    );
+    return this.db.prepare(`SELECT 1 FROM email_pending_sends WHERE card_id = ?`).get(cardId) !== undefined;
   }
 
   /** Keep the record of cards moved into or out of a workspace. */
@@ -2176,73 +2137,6 @@ export class WorkspaceData {
       .prepare(`UPDATE kanban_cards SET assignee = NULL, revision = revision + 1, updated_at = ? WHERE assignee = ?`)
       .run(Date.now(), agentId);
     return groups.map((row) => row.group_id);
-  }
-
-  /** Every event of a workspace's calendar. The calendar picks those of a span itself, as all-day and timed events keep their times in two forms. */
-  listCalendarEvents(groupId: string): CalendarEventRecord[] {
-    const rows = this.db.prepare(`SELECT * FROM calendar_events WHERE group_id = ? ORDER BY starts_at, created_at`).all(groupId) as CalendarEventRow[];
-    return rows.map(toCalendarEvent);
-  }
-
-  countCalendarEvents(groupId: string): number {
-    return (this.db.prepare(`SELECT COUNT(*) AS n FROM calendar_events WHERE group_id = ?`).get(groupId) as { n: number }).n;
-  }
-
-  getCalendarEvent(id: string): CalendarEventRecord | undefined {
-    const row = this.db.prepare(`SELECT * FROM calendar_events WHERE id = ?`).get(id) as CalendarEventRow | undefined;
-    return row ? toCalendarEvent(row) : undefined;
-  }
-
-  insertCalendarEvent(event: Omit<CalendarEventRecord, "changedBy" | "changeKind" | "createdAt" | "updatedAt">, ownerId: string): CalendarEventRecord {
-    const now = Date.now();
-    this.db
-      .prepare(
-        `INSERT INTO calendar_events
-           (id, owner_id, group_id, title, notes, all_day, starts_at, ends_at, for_whom, made_by, changed_by, change_kind, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
-      )
-      .run(event.id, ownerId, event.groupId, event.title, event.notes, event.allDay ? 1 : 0, event.startsAt, event.endsAt, event.forWhom, event.madeBy, now, now);
-    return this.getCalendarEvent(event.id)!;
-  }
-
-  /** Change an event's fields, keeping who changed it and whether the change only moved it. */
-  updateCalendarEvent(
-    id: string,
-    change: Pick<CalendarEventRecord, "title" | "notes" | "allDay" | "startsAt" | "endsAt" | "forWhom">,
-    by: string | null,
-    kind: "moved" | "changed",
-  ): void {
-    this.db
-      .prepare(
-        `UPDATE calendar_events SET title = ?, notes = ?, all_day = ?, starts_at = ?, ends_at = ?, for_whom = ?,
-           changed_by = ?, change_kind = ?, updated_at = ? WHERE id = ?`,
-      )
-      .run(change.title, change.notes, change.allDay ? 1 : 0, change.startsAt, change.endsAt, change.forWhom, by, kind, Date.now(), id);
-  }
-
-  deleteCalendarEvent(id: string): void {
-    this.db.prepare(`DELETE FROM calendar_events WHERE id = ?`).run(id);
-  }
-
-  /** Keep a write to an outside calendar that waits for the person's answer on a card. */
-  savePendingCalendarWrite(write: Omit<PendingCalendarWriteRecord, "createdAt">): void {
-    this.db
-      .prepare(`INSERT INTO calendar_pending_writes (card_id, group_id, agent_id, agent_name, question, plan, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(write.cardId, write.groupId, write.agentId, write.agentName, write.question, write.plan, Date.now());
-  }
-
-  getPendingCalendarWrite(cardId: string): PendingCalendarWriteRecord | undefined {
-    const row = this.db.prepare(`SELECT * FROM calendar_pending_writes WHERE card_id = ?`).get(cardId) as
-      | { card_id: string; group_id: string; agent_id: string; agent_name: string; question: string; plan: string; created_at: number }
-      | undefined;
-    return row
-      ? { cardId: row.card_id, groupId: row.group_id, agentId: row.agent_id, agentName: row.agent_name, question: row.question, plan: row.plan, createdAt: row.created_at }
-      : undefined;
-  }
-
-  /** Take a waiting write away, as it is answered. True when it was still there, so that one answer takes it. */
-  takePendingCalendarWrite(cardId: string): boolean {
-    return Number(this.db.prepare(`DELETE FROM calendar_pending_writes WHERE card_id = ?`).run(cardId).changes) > 0;
   }
 
   /** Note something an agent did with the workspace's mailbox, keeping only the newest. */
@@ -2473,13 +2367,6 @@ export class WorkspaceData {
   /** Take a waiting send away, as it is answered. True when it was still there, so that one answer takes it. */
   takePendingEmailSend(cardId: string): boolean {
     return Number(this.db.prepare(`DELETE FROM email_pending_sends WHERE card_id = ?`).run(cardId).changes) > 0;
-  }
-
-  /** Events for an agent are for nobody once it is deleted. Returns the workspaces touched. */
-  clearCalendarFor(agentId: string): string[] {
-    const groups = this.db.prepare(`SELECT DISTINCT group_id FROM calendar_events WHERE for_whom = ?`).all(agentId) as { group_id: string }[];
-    this.db.prepare(`UPDATE calendar_events SET for_whom = NULL WHERE for_whom = ?`).run(agentId);
-    return groups.map((row) => row.group_id);
   }
 
   listKanbanComments(cardId: string): KanbanCommentRecord[] {

@@ -68,6 +68,8 @@ describe("the jobs Visibility owned, after it left", () => {
       const tables = tablesOf(home);
       expect(tables.filter((name) => name.startsWith("visibility_"))).toEqual([]);
       expect(tables).toContain("jobs_from_visibility");
+      // The Calendar place's tables went in the step after, on the same day.
+      expect(tables.filter((name) => name.startsWith("calendar_"))).toEqual([]);
 
       // A second start gives no second note.
       await client.daemon.close();

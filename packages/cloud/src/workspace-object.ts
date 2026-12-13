@@ -769,8 +769,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     // its id and name only. Everything else of the agent is kept in its own object.
     const there = this.workspace.store.getAgent(agentId);
     if (mirror === null && there) {
-      // Saved calendar events for a deleted agent are for nobody from then on.
-      this.workspace.store.clearCalendarFor(agentId);
       this.workspace.store.deleteAgent(agentId);
     }
     if (mirror !== null && !there) this.workspace.store.insertAgent(mirrorSpec(mirror, this.workspace.specOrNull()), "stopped");

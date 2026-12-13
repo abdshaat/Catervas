@@ -1648,6 +1648,10 @@ const MIGRATIONS: string[] = [
    DROP TABLE IF EXISTS visibility_report_times;
    DROP TABLE IF EXISTS visibility_reports;
    DROP TABLE IF EXISTS visibility_settings;`,
+  // The Calendar place left Catervas, so its own events and the calendar writes that waited for a yes go, with no
+  // copy. The calendar connectors read Outlook and Google themselves and keep nothing here.
+  `DROP TABLE IF EXISTS calendar_pending_writes;
+   DROP TABLE IF EXISTS calendar_events;`,
 ];
 
 /** The number of the step that turned each workspace's one design system into the first of a library, for its test. */
@@ -1664,19 +1668,6 @@ export const VISIBILITY_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes
 
 /** The number of the step of the database's layout that made the people tables, for the tests of a home from before it. */
 export const PEOPLE_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS people ("));
-
-/** A write to an outside calendar an agent asked for, waiting for the person's answer on a board card. */
-export interface PendingCalendarWriteRecord {
-  cardId: string;
-  groupId: string;
-  agentId: string;
-  agentName: string;
-  /** The question as the person was asked it, which is the card's title until someone changes it. */
-  question: string;
-  /** The plan of the write, as JSON. */
-  plan: string;
-  createdAt: number;
-}
 
 /** Something an agent did with a workspace's mailbox. */
 export interface EmailActivityRecord {
@@ -1700,29 +1691,6 @@ export interface PendingEmailSendRecord {
   /** The email the draft answers, when it is a reply. */
   messageId: string | null;
   createdAt: number;
-}
-
-/** An event of a workspace's calendar, as it is kept. */
-export interface CalendarEventRecord {
-  id: string;
-  groupId: string;
-  title: string;
-  notes: string;
-  allDay: boolean;
-  /** For an all-day event its first day, "YYYY-MM-DD"; else its start, in ISO form in UTC. */
-  startsAt: string;
-  /** For an all-day event its last day, "YYYY-MM-DD"; else its end, in ISO form in UTC. */
-  endsAt: string;
-  /** null, "owner", or the id of one of the workspace's agents. */
-  forWhom: string | null;
-  /** The agent that made it, by name, or null for the person. */
-  madeBy: string | null;
-  /** Who changed it last: an agent's name, or null for the person. Read with `changeKind`. */
-  changedBy: string | null;
-  /** "moved" or "changed" once it has been changed, null before. */
-  changeKind: "moved" | "changed" | null;
-  createdAt: number;
-  updatedAt: number;
 }
 
 /** A column of a workspace's board of cards, as it is kept. */
@@ -2504,8 +2472,6 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   // Workspace data.
   boards: "workspace",
   discord_workspace_channels: "workspace",
-  calendar_events: "workspace",
-  calendar_pending_writes: "workspace",
   email_activity: "workspace",
   email_job_mail: "workspace",
   email_job_marks: "workspace",

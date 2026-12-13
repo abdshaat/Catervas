@@ -743,14 +743,9 @@ const FOR_PAGES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The workspace's calendar left Catervas for its launch, and comes back later (owner, 29 November 2026). An agent that
- * still calls one of its tools is told so, rather than that the tool is unknown. The mailbox came back on 5 December
- * 2026: where the host offers it, its tools are listed; where it does not, as in the cloud, an agent that calls one is
- * told that it is not offered here.
+ * The mailbox came back on 5 December 2026: where the host offers it, its tools are listed; where it does not, as in
+ * the cloud, an agent that calls one is told that it is not offered here.
  */
-const COMING_SOON_TOOLS = ["list_calendar_events", "create_calendar_event", "change_calendar_event", "delete_calendar_event"];
-const COMING_SOON =
-  "The workspace's calendar is not in Catervas yet: it is coming soon. For a date or a deadline, make a card on the board with a due day instead.";
 const MAIL_NOT_HERE = "This Catervas offers no workspace mailbox, so there is no email to read or write here.";
 const DOMAIN_MAIL_NOT_HERE = "This Catervas offers no email with the workspace's own domains, so there is no such email to read here.";
 /** Visibility's tools, which left Catervas with it (owner, 13 December 2026). A job or a skill may still name one. */
@@ -788,7 +783,6 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
     ] as const
   )
     .map(([old, instead]): [string, string] => [old, `The tool ${old} no longer exists. ${FOR_PAGES[old] ?? `Use ${instead} instead.`}`])
-    .concat(COMING_SOON_TOOLS.map((old): [string, string] => [old, COMING_SOON]))
     .concat(EMAIL_TOOLS.map((tool): [string, string] => [tool.name, MAIL_NOT_HERE]))
     .concat(DOMAIN_MAIL_TOOLS.map((tool): [string, string] => [tool.name, DOMAIN_MAIL_NOT_HERE]))
     .concat(VISIBILITY_LEFT_TOOLS.map((old): [string, string] => [old, VISIBILITY_LEFT]))
