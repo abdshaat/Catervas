@@ -26,10 +26,8 @@ import {
   type ReorderGroupsInput,
   type UpdateGroupInput,
   describeWorkflow,
-  type Design,
   type TableBook,
 } from "@catervas/core";
-import { DesignAsks, type AskHost } from "./design-asks.js";
 import { CatervasError } from "./errors.js";
 import { DiskFileBytes, WorkspaceFiles } from "./files.js";
 import type { Sockets } from "./sockets.js";
@@ -132,8 +130,6 @@ export interface WorkspaceManagerOptions {
   github: GitHub;
   host: WorkspaceHost;
   agents: WorkspaceAgents;
-  /** Who a design's requests are sent through. */
-  askHost: AskHost;
   jobs?: ManagerOptions["jobs"];
   notices?: ManagerOptions["notices"];
   /** Whether a workspace may do something, and what happened that costs money. */
@@ -161,7 +157,7 @@ export class WorkspaceManager {
   readonly loops: LoopBook;
   /** What Catervas tells each workspace's agent: the cards it is given, and the goal the person set. */
   readonly notices: Notices;
-  /** The pages, spreadsheets and designs of every workspace. */
+  /** The pages and spreadsheets of every workspace. */
   readonly items: WorkspaceItems;
   /** The board of cards of every workspace, which people see as "Board". */
   readonly kanban: Kanban;
@@ -175,8 +171,6 @@ export class WorkspaceManager {
   readonly pullRequestComments: PullRequestCommentWatch;
   /** The pictures of every workspace. */
   readonly files: WorkspaceFiles;
-  /** Requests to agents about a design, sent from the design's own page. */
-  readonly designAsks: DesignAsks;
 
   constructor(options: WorkspaceManagerOptions) {
     this.store = options.store;
@@ -188,9 +182,8 @@ export class WorkspaceManager {
     const agents = options.agents;
     this.saveMissingColours();
     this.files = new WorkspaceFiles(this.store, new DiskFileBytes(daemonPaths(this.catervasHome).files), options.sockets);
-    this.items = new WorkspaceItems(this.store, (groupId, fileId) => this.files.has(fileId, groupId));
-    this.designAsks = new DesignAsks(options.askHost, this.items, this.store);
-    // The sidebar lists each workspace's pages, spreadsheets and designs.
+    this.items = new WorkspaceItems(this.store);
+    // The sidebar lists each workspace's pages and spreadsheets.
     this.items.on("list", () => this.host.emit("groups", this.host.views.groups()));
     // Each workspace's board of cards. Its cards can be given to the workspace's agent, which is
     // told about them through the notices. Those are made further down, so they are looked up when

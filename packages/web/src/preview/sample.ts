@@ -50,7 +50,7 @@ export interface SampleJob {
 
 export interface SampleItem {
   name: string;
-  kind: "page" | "sheet" | "slides";
+  kind: "page" | "sheet";
   changed: string;
   /** A page's own emoji, which the list shows in place of the page symbol, as the sidebar does. */
   emoji?: string;
@@ -124,7 +124,6 @@ export const BUSY: SampleWorkspace = {
     { name: "Menu notes", kind: "page", changed: "Today", emoji: "🍽️" },
     { name: "Brand voice", kind: "page", changed: "Today" },
     { name: "Prices for 2027", kind: "sheet", changed: "Yesterday" },
-    { name: "Opening poster", kind: "slides", changed: "Mon" },
   ],
   keeps: {
     github: "harbour-bakery",

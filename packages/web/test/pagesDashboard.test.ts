@@ -53,12 +53,12 @@ describe("the Pages dashboard", () => {
 
 // The owner's wish of 22 November: in the sidebar each kind of thing has a list of its own.
 describe("the workspace's sidebar", () => {
-  it("lists pages, then whiteboards, then slides, sheets and creatives, each under its own heading", () => {
+  it("lists pages, then whiteboards, then sheets, each under its own heading", () => {
     const rail = readFileSync(new URL("../src/Rail.tsx", import.meta.url), "utf8");
     const branch = rail.slice(rail.indexOf('<ul className="unfold space-y-0.5 pt-0.5">'));
     const pages = branch.indexOf("<PagesHeading");
     const boards = branch.indexOf("<SidebarHeading>Whiteboards</SidebarHeading>");
-    const files = branch.indexOf("<SidebarHeading>{SLIDES_SHEETS_CREATIVES}</SidebarHeading>");
+    const files = branch.indexOf("<SidebarHeading>{SHEETS_HEADING}</SidebarHeading>");
     expect(pages).toBeGreaterThan(0);
     expect(boards).toBeGreaterThan(pages);
     expect(files).toBeGreaterThan(boards);
@@ -67,36 +67,34 @@ describe("the workspace's sidebar", () => {
   });
 });
 
-// Since 2026-11-25 spreadsheets, slides and creatives have a dashboard of their own, laid out as the Pages one is.
-describe("the Sheets and slides dashboard", () => {
+// Since 2026-11-25 spreadsheets have a dashboard of their own, laid out as the Pages one is.
+describe("the Sheets dashboard", () => {
   const items = [
     page("p1", "Plan", 50),
     { ...page("s1", "Budget", 40), kind: "spreadsheet", folderId: "f1" } as WorkspaceItemSummary,
-    { ...page("d1", "Deck", 30), kind: "design", madeAs: "slides", updatedBy: "ag_1" } as WorkspaceItemSummary,
-    { ...page("d2", "Advert", 20), kind: "design", madeAs: "creative" } as WorkspaceItemSummary,
+    { ...page("s2", "Leads", 30), kind: "spreadsheet", updatedBy: "ag_1" } as WorkspaceItemSummary,
+    { ...page("s3", "Prices", 20), kind: "spreadsheet" } as WorkspaceItemSummary,
   ];
-  const files = { pins: [], agentNames: agents, myPersonId: "me", folderPaths: new Map([["f1", "Finance"]]), query: "", kind: "all" as const };
+  const files = { pins: [], agentNames: agents, myPersonId: "me", folderPaths: new Map([["f1", "Finance"]]), query: "" };
 
-  it("lists only spreadsheets, slides and creatives, newest change first, with the folder each is in", () => {
+  it("lists only spreadsheets, newest change first, with the folder each is in", () => {
     const view = filesDashboard(items, files);
-    expect(view.all.map((entry) => entry.page.id)).toEqual(["s1", "d1", "d2"]);
+    expect(view.all.map((entry) => entry.page.id)).toEqual(["s1", "s2", "s3"]);
     expect(view.all[0]!.folder).toBe("Finance");
     expect(view.total).toBe(3);
   });
 
-  it("narrows to one kind, and finds a file by its folder or by who changed it", () => {
-    expect(filesDashboard(items, { ...files, kind: "slides" }).all.map((entry) => entry.page.id)).toEqual(["d1"]);
-    expect(filesDashboard(items, { ...files, kind: "creative" }).all.map((entry) => entry.page.id)).toEqual(["d2"]);
+  it("finds a file by its folder or by who changed it, and a search hides the cards", () => {
     expect(filesDashboard(items, { ...files, query: "finance" }).all.map((entry) => entry.page.id)).toEqual(["s1"]);
-    expect(filesDashboard(items, { ...files, query: "rae" }).all.map((entry) => entry.page.id)).toEqual(["d1"]);
-    // A kind chosen hides the cards, which would only repeat the list.
-    expect(filesDashboard(items, { ...files, kind: "slides", pins: [{ kind: "item", id: "d1" }] }).pinned).toEqual([]);
+    expect(filesDashboard(items, { ...files, query: "rae" }).all.map((entry) => entry.page.id)).toEqual(["s2"]);
+    // A search hides the cards, which would only repeat the list.
+    expect(filesDashboard(items, { ...files, query: "leads", pins: [{ kind: "item", id: "s2" }] }).pinned).toEqual([]);
   });
 
   it("keeps the pinned ones first and has the column's Mine and Pinned lists", () => {
-    const pins = [{ kind: "item" as const, id: "d2" }, { kind: "item" as const, id: "p1" }];
-    expect(filesDashboard(items, { ...files, pins }).pinned.map((entry) => entry.page.id)).toEqual(["d2"]);
-    expect(filesDashboard(items, { ...files, pins, list: "pinned" }).all.map((entry) => entry.page.id)).toEqual(["d2"]);
-    expect(filesDashboard(items, { ...files, list: "mine" }).all.map((entry) => entry.page.id)).toEqual(["s1", "d2"]);
+    const pins = [{ kind: "item" as const, id: "s3" }, { kind: "item" as const, id: "p1" }];
+    expect(filesDashboard(items, { ...files, pins }).pinned.map((entry) => entry.page.id)).toEqual(["s3"]);
+    expect(filesDashboard(items, { ...files, pins, list: "pinned" }).all.map((entry) => entry.page.id)).toEqual(["s3"]);
+    expect(filesDashboard(items, { ...files, list: "mine" }).all.map((entry) => entry.page.id)).toEqual(["s1", "s3"]);
   });
 });

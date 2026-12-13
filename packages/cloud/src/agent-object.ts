@@ -1260,7 +1260,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
   // ---- Files into and out of the agent's container ----------------------
   //
   // The agent's project folder is inside its container, which code outside it cannot reach. These carry a file's
-  // bytes in and out through the box program, for attachments, give_file and add_picture.
+  // bytes in and out through the box program, for attachments and give_file.
 
   /** Check a file a person attached and keep it, in the storage bucket, for the message that will name it. */
   private async takeUpload(name: string, bytes: Uint8Array): Promise<UploadView> {
@@ -1321,7 +1321,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /**
-   * A file the agent named in its project folder, for give_file and add_picture, which the agent calls while it
+   * A file the agent named in its project folder, for give_file, which the agent calls while it
    * is awake. Refused in the daemon's words when the file cannot be given; a sleeping agent's files cannot be read.
    * With a container for each conversation, the file is read in the container of the conversation the call came
    * from, which the runner names; a call that names none cannot be read.
@@ -1412,7 +1412,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /**
-   * Show in a conversation a card for a page, spreadsheet, slides or creative the agent made or changed there with
+   * Show in a conversation a card for a page or spreadsheet the agent made or changed there with
    * the workspace's tools, called by the workspace's object, which checked the conversation, as on a person's computer.
    */
   async itemChanged(sessionId: string | null, change: ItemChange): Promise<Answer<{ ok: true }>> {
@@ -1426,7 +1426,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
     });
   }
 
-  /** Show in a conversation a page, spreadsheet, slides or creative the agent showed the person with show_in_chat. */
+  /** Show in a conversation a page or spreadsheet the agent showed the person with show_in_chat. */
   async itemShown(sessionId: string, item: ShownItem): Promise<Answer<{ ok: true }>> {
     return guarded(async () => {
       if (!this.store.getSession(this.agentId(), sessionId)) throw new CatervasError(404, "There is no conversation with that id.");

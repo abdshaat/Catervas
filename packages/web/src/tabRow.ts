@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import type { WorkspaceTab } from "./store";
 
 /**
- * The tabs a workspace's page always shows, the owner's wish of 2026-11-27: Overview, Board, Pages, and Sheets and
- * slides. Every other tab, such as List, Calendar or Schedule, is added to the row from its + button.
+ * The tabs a workspace's page always shows, the owner's wish of 2026-11-27: Overview, Board, Pages, and Sheets.
+ * Every other tab, such as List, Calendar or Schedule, is added to the row from its + button.
  */
 export const MAIN_TABS: WorkspaceTab[] = ["overview", "board", "pages", "files"];
 

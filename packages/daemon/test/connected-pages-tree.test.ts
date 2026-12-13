@@ -209,9 +209,9 @@ describe("a page's emoji", () => {
 });
 
 describe("the agents' tools, as the requirements name them", () => {
-  it("offers the page tools and the slide tools, and answers each old name with the one to use", async () => {
+  it("offers the page tools, and answers each old name with the one to use", async () => {
     const names = ((await mcp.rpc("tools/list")).tools as { name: string }[]).map((tool) => tool.name);
-    for (const name of ["create_page", "read_page", "write_page", "edit_page", "append_to_page", "move_page", "set_page_emoji", "read_page_connections", "add_slide", "change_slide", "delete_slide"]) {
+    for (const name of ["create_page", "read_page", "write_page", "edit_page", "append_to_page", "move_page", "set_page_emoji", "read_page_connections"]) {
       expect(names).toContain(name);
     }
     const old = ["create_document", "read_document", "write_document", "edit_document", "append_to_document", "add_page", "change_page", "delete_page"];
@@ -222,7 +222,16 @@ describe("the agents' tools, as the requirements name them", () => {
     const domainEmail = ["list_domain_aliases", "list_domain_emails", "read_domain_email"];
     // Visibility's tools left with it on 13 December 2026.
     const visibilityLeft = ["read_visibility", "save_visibility_draft", "change_visibility_settings", "ask_ai_assistants", "read_visibility_answers", "choose_visibility_fix", "start_visibility_draft", "add_visibility_fix", "publish_visibility_draft", "create_visibility_job", "give_job_to_visibility"];
-    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...domainEmail, ...visibilityLeft].sort());
+    // The tools of slides and creatives left with them on 13 December 2026.
+    const designsLeft = ["create_design", "read_design", "add_slide", "change_slide", "delete_slide", "add_pieces", "change_pieces", "delete_pieces", "add_picture"];
+    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...domainEmail, ...visibilityLeft, ...designsLeft].sort());
+    for (const name of designsLeft) {
+      expect(names).not.toContain(name);
+      const answer = (await mcp.call(name, {})).error;
+      expect(answer, name).toMatch(/Slides and creatives left Catervas/);
+      expect(answer, name).toMatch(/pptx skill/);
+      expect(answer, name).toMatch(/give_file/);
+    }
     for (const name of visibilityLeft) {
       expect(names).not.toContain(name);
       expect((await mcp.call(name, {})).error, name).toMatch(/Visibility left Catervas/);
@@ -243,12 +252,12 @@ describe("the agents' tools, as the requirements name them", () => {
     for (const name of old) {
       expect(names).not.toContain(name);
       const answer = await mcp.call(name, {});
-      expect(answer.error, name).toMatch(new RegExp(`^The tool ${name} no longer exists\\. (Use (create|read|write|edit|append_to)_page|To (add|change|delete) a slide)`));
+      expect(answer.error, name).toMatch(new RegExp(`^The tool ${name} no longer exists\\. (Use (create|read|write|edit|append_to)_page|To (make|change|delete) a page)`));
     }
-    // An agent that means a page and reaches for an old slides name is told the page tool too.
-    expect((await mcp.call("add_page", {})).error).toMatch(/use add_slide\. To make a page, use create_page\./);
-    expect((await mcp.call("change_page", {})).error).toMatch(/use change_slide\. To change a page, use edit_page or write_page/);
-    expect((await mcp.call("delete_page", {})).error).toMatch(/use delete_slide\. To delete a page, use delete_item: the page goes to the Deleted list, and undelete_page brings it back\./);
+    // An agent that means a page and reaches for an old page name is told the page tool.
+    expect((await mcp.call("add_page", {})).error).toMatch(/To make a page, use create_page\./);
+    expect((await mcp.call("change_page", {})).error).toMatch(/To change a page, use edit_page or write_page/);
+    expect((await mcp.call("delete_page", {})).error).toMatch(/To delete a page, use delete_item: the page goes to the Deleted list, and undelete_page brings it back\./);
     // Stage 4 added these.
     for (const later of ["list_page_versions", "restore_page_version", "undelete_page"]) expect(names).toContain(later);
   });
@@ -288,10 +297,6 @@ describe("the agents' tools, as the requirements name them", () => {
       "undelete_page",
       "write_page",
     ]);
-    // The slides tools speak of slides, not pages.
-    for (const tool of tools.filter((each) => /slide|pieces|design/.test(each.name))) {
-      expect(`${tool.description} ${JSON.stringify(tool.inputSchema)}`, tool.name).not.toMatch(/\bpages?\b/);
-    }
   });
 
   it("refuses create_page with a folder, saying pages do not go in folders", async () => {

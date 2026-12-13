@@ -1,4 +1,5 @@
-// Made by scripts/make-design-widths.mjs from the typefaces Catervas carries. Do not edit by hand.
+// Made from the typefaces Catervas carried for its slides and creatives, which left Catervas on 13 December 2026.
+// Kept only so that designs-into-files.ts can size text boxes the way the editor drew them. Do not edit by hand.
 
 /** How wide each letter is, from the space (32) to the tilde (126), in thousandths of the type size. */
 export const LETTER_WIDTHS: Record<string, { regular: number[]; bold: number[] }> = {

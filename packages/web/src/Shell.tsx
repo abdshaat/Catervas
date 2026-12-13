@@ -16,7 +16,7 @@ import type { HostOffers } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { NewTag } from "./comingSoon";
 import { FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, anchorBelow, useContextMenu } from "./Menu";
-import { AppsSymbol, BoardSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SheetsAndSlidesSymbol, WaitingSymbol, WhiteboardsSymbol, DesignSystemSymbol } from "./placeSymbols";
+import { AppsSymbol, BoardSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SheetsSymbol, WaitingSymbol, WhiteboardsSymbol, DesignSystemSymbol } from "./placeSymbols";
 import { RAIL_APPS, movePlace, useNewPlaces, useRailLayout, type RailApp, type RailLayout } from "./railApps";
 import { COMMAND_KEY, WorkspaceMark } from "./Rail";
 import { LOOSE_SPACE, store, useCatervas } from "./store";
@@ -55,7 +55,7 @@ export function openPlace(place: Place, space: string | null): void {
       if (group) store.showGroup(group.id, "pages");
       return;
     case "files":
-      // Every spreadsheet, slides and creative of the workspace, with the folders that hold them.
+      // Every spreadsheet of the workspace, with the folders that hold them.
       if (group) store.showGroup(group.id, "files");
       return;
     case "board":
@@ -86,7 +86,7 @@ const PLACES: RailEntry[] = [
   { place: "home", label: "Home", icon: <HomeSymbol size={20} /> },
   { place: "waiting", label: "Waiting on you", icon: <WaitingSymbol size={20} /> },
   { place: "pages", label: "Pages", icon: <PagesSymbol size={20} />, workspaceOnly: true },
-  { place: "files", label: "Sheets and slides", icon: <SheetsAndSlidesSymbol size={20} />, workspaceOnly: true },
+  { place: "files", label: "Sheets", icon: <SheetsSymbol size={20} />, workspaceOnly: true },
   { place: "board", label: "Board", icon: <BoardSymbol size={20} />, workspaceOnly: true },
   { place: "jobs", label: "Schedule", icon: <ScheduleSymbol size={20} />, workspaceOnly: true },
   { place: "whiteboards", label: "Whiteboards", icon: <WhiteboardsSymbol size={20} />, workspaceOnly: true },

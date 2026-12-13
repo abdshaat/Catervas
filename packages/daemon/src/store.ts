@@ -264,7 +264,7 @@ const MIGRATIONS: string[] = [
      message TEXT,
      PRIMARY KEY (agent_id, session_id)
    );`,
-  // The pictures a workspace keeps, for its slides and creatives. The bytes
+  // The files a workspace keeps: pictures, and the files agents give. The bytes
   // are on disk, in a folder for each workspace, because a database that holds
   // many large pictures is slow to back up and copy; this table says what each
   // file is. They belong to the workspace, so deleting it deletes the rows.
@@ -1652,6 +1652,10 @@ const MIGRATIONS: string[] = [
   // copy. The calendar connectors read Outlook and Google themselves and keep nothing here.
   `DROP TABLE IF EXISTS calendar_pending_writes;
    DROP TABLE IF EXISTS calendar_events;`,
+  // Slides and creatives left Catervas (owner, 13 December 2026). The conversations in which a person asked an agent
+  // about one design go. The designs themselves stay until each has become a PowerPoint file in the workspace's
+  // files, which code does at each start (designs-into-files.ts), because only code writes files.
+  `DROP TABLE IF EXISTS design_conversations;`,
 ];
 
 /** The number of the step that turned each workspace's one design system into the first of a library, for its test. */
@@ -1899,7 +1903,8 @@ export interface ItemRecord {
   groupId: string;
   /** The folder it is in, or null at the top of the workspace. */
   folderId: string | null;
-  kind: "page" | "spreadsheet" | "design";
+  /** Slides and creatives ("design") left on 13 December 2026; the store never gives one as an item (designs-into-files.ts). */
+  kind: "page" | "spreadsheet";
   name: string;
   /** The content as JSON text; its shape depends on the kind. */
   content: string;
@@ -2460,7 +2465,6 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   agent_counters: "agent",
   agent_stops: "agent",
   agent_team: "agent",
-  design_conversations: "agent",
   discord_channels: "agent",
   discord_threads: "agent",
   events: "agent",

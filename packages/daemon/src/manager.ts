@@ -9,6 +9,7 @@ import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO,
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
+import { designsIntoFiles } from "./designs-into-files.js";
 import type { DesignSystem } from "./design-system.js";
 import { EventEmitter } from "node:events";
 import { tomlProblem, yamlProblem } from "./settings-text.js";
@@ -105,7 +106,6 @@ import { Rights } from "./access.js";
 import { runInstall } from "./install.js";
 import type { GitHub, GitHubAccount } from "./github.js";
 import { afterCommand, readCommand, type PullRequestState, type RemoteCommand } from "./remote.js";
-import { DesignAsks } from "./design-asks.js";
 import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
@@ -562,7 +562,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       vault: this.vault,
       signIn: this.signIn,
       github: this.github,
-      askHost: this,
       jobs: options.jobs,
       notices: options.notices,
       sockets: { limits: this.limits, usage: this.costs },
@@ -622,7 +621,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.exports = this.workspaces.exports;
     this.designSystem = this.workspaces.designSystem;
     this.historyTrim = new HistoryTrim(this.store);
-    this.designAsks = this.workspaces.designAsks;
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
       vault: this.vault,
@@ -713,7 +711,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** What Catervas tells each workspace's agent: the cards it is given, and the goal the person set. */
   readonly notices: Notices;
 
-  /** The pages, spreadsheets and designs of every workspace. */
+  /** The pages and spreadsheets of every workspace. */
   readonly items: WorkspaceItems;
 
   /** The board of cards of every workspace, which people see as "Board". */
@@ -729,9 +727,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly designSystem: DesignSystem;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
-
-  /** Requests to agents about a design, sent from the design's own page. */
-  readonly designAsks: DesignAsks;
 
   /** Whether the agent is in the middle of a reply in this conversation. */
   busyIn(agentId: string, sessionId: string): boolean {
@@ -3303,7 +3298,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * How a page, spreadsheet, slides or creative the agent made or changed is shown in a conversation, as a card that
+   * How a page or spreadsheet the agent made or changed is shown in a conversation, as a card that
    * opens it and a line in the panel beside the chat (owner, 11 December 2026: every change an agent makes shows there,
    * whatever way it made it). It is the conversation the call came from, checked as for give_file. A call that names
    * none, such as one an agent's own script sends over HTTP, goes to the conversation the agent is replying in now
@@ -3318,7 +3313,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * How show_in_chat shows a page, spreadsheet, slides or creative in the conversation its call came from, as a card
+   * How show_in_chat shows a page or spreadsheet in the conversation its call came from, as a card
    * that opens it. That conversation is checked as for give_file, and never guessed: the person asked in it.
    */
   private itemShower(agentId: string, conversation: string | undefined): WorkspaceCaller["showItem"] {
@@ -3696,7 +3691,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** The agent's connectors in the form a harness is given, with secret values filled in. */
   private mcpServers(spec: AgentSpec): McpServerSpec[] {
-    // Every agent in a workspace can reach that workspace's pages, spreadsheets and designs.
+    // Every agent in a workspace can reach that workspace's pages and spreadsheets.
     const workspace: McpServerSpec[] = spec.group
       ? [
           {
@@ -4338,6 +4333,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const handed = handOverJobsFromVisibility(this.store, this.jobBook, (groupId) => this.workspaces.members(groupId));
     if (handed > 0) console.log(`Catervas gave ${handed === 1 ? "1 job" : `${handed} jobs`} that belonged to Visibility to their workspace's first agent, switched off.`);
     for (const { spec } of this.store.listGroups()) forgetVisibilitySecrets(this.vault, spec.id);
+    // Slides and creatives left Catervas: each design still kept becomes a PowerPoint file in its workspace's files,
+    // and goes only once its file exists. One that fails stays, with the error in the log, for the next start.
+    await designsIntoFiles(this.store, this.files);
     // Agents made before Catervas gave every agent the skills for attached files get them now, once.
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
     // Agents on Cato made before the guide existed get it now, once.

@@ -1,59 +1,46 @@
 import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
 
-/** A page, spreadsheet or design kept in a workspace, as the daemon lists it. */
+/** A page or spreadsheet kept in a workspace, as the daemon lists it. */
 export type { WorkspaceItemSummary };
 
 export type WorkspaceItemKind = WorkspaceItemSummary["kind"];
 
-/** A workspace's pages, spreadsheets and designs, or null when this Catervas does not keep any yet. */
+/** A workspace's pages and spreadsheets, or null when this Catervas does not keep any yet. */
 export function itemsOf(group: GroupView): WorkspaceItemSummary[] | null {
   const items = (group as GroupView & { items?: unknown }).items;
   return Array.isArray(items) ? (items as WorkspaceItemSummary[]) : null;
 }
 
 /**
- * What can be made in a workspace. Slides and a creative are the same kind of
- * item underneath, a design, at different page sizes; the owner meets them by
- * these two names and never by the word "design".
+ * What can be made in a workspace. Slides and creatives left Catervas on 13 December 2026.
  */
-export type Makeable = "page" | "spreadsheet" | "slides" | "creative";
+export type Makeable = "page" | "spreadsheet";
 
 /** What an item is, in the owner's words. */
-export function itemWord(item: Pick<WorkspaceItemSummary, "kind" | "madeAs">): Makeable {
-  return item.kind === "design" ? (item.madeAs === "creative" ? "creative" : "slides") : item.kind;
+export function itemWord(item: Pick<WorkspaceItemSummary, "kind">): Makeable {
+  return item.kind;
 }
 
-const LABEL: Record<Makeable, string> = { page: "Page", spreadsheet: "Spreadsheet", slides: "Slides", creative: "Creative" };
+const LABEL: Record<Makeable, string> = { page: "Page", spreadsheet: "Spreadsheet" };
 
 /** The same, as a label that begins with a capital. */
-export function itemLabel(item: Pick<WorkspaceItemSummary, "kind" | "madeAs">): string {
+export function itemLabel(item: Pick<WorkspaceItemSummary, "kind">): string {
   return LABEL[itemWord(item)];
 }
 
-/** "Name the slides", "Make creative": the words the forms that make an item use. */
+/** The words the forms that make an item use. */
 export const MAKE_PLACEHOLDER: Record<Makeable | "folder", string> = {
   page: "Release notes, Plan…",
   spreadsheet: "Invoices, Budget…",
-  slides: "Launch deck, Board update…",
-  creative: "Launch post, Summer advert…",
   folder: "Research, Invoices…",
 };
-
-/** The page sizes a creative can start at, in the order they are offered. */
-export const CREATIVE_SIZES: { id: string; label: string }[] = [
-  { id: "square", label: "Square post, 1080 by 1080" },
-  { id: "portrait", label: "Portrait post, 1080 by 1350" },
-  { id: "story", label: "Story, 1080 by 1920" },
-  { id: "slide", label: "Wide, 1920 by 1080" },
-  { id: "a4", label: "A4 sheet, 1240 by 1754" },
-];
 
 /** The pages and files made most recently, newest first, at most `limit` of them. */
 export function recentItems(items: WorkspaceItemSummary[], limit: number): WorkspaceItemSummary[] {
   return [...items].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
 }
 
-/** A folder for sorting a workspace's spreadsheets, slides and creatives, as the daemon lists it. */
+/** A folder for sorting a workspace's spreadsheets, as the daemon lists it. */
 export type FolderSummary = GroupView["folders"][number];
 
 /** A workspace's folders, sorted by path; none when this Catervas keeps no folders yet. */
@@ -69,7 +56,7 @@ export function foldersIn(folders: FolderSummary[], parentId: string | null): Fo
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
-/** The spreadsheets, slides and creatives directly inside a folder, or at the top with null. */
+/** The spreadsheets directly inside a folder, or at the top with null. */
 export function itemsIn(items: WorkspaceItemSummary[], folderId: string | null): WorkspaceItemSummary[] {
   return items.filter((item) => (item.folderId ?? null) === folderId);
 }
@@ -96,7 +83,7 @@ export function isInside(folders: FolderSummary[], folderId: string, ancestorId:
 }
 
 /**
- * The places a spreadsheet, design or folder can be moved to: the top of the workspace
+ * The places a spreadsheet or folder can be moved to: the top of the workspace
  * first, then every folder by path. When a folder is moving, it and the
  * folders inside it are left out, since it cannot go inside itself.
  */

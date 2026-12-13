@@ -214,7 +214,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/groups/:id/goal": at("group", "converse"),
   "POST /api/groups/:id/goal/start": at("group", "run"),
 
-  // What a workspace's people make together: whiteboards, jobs, pictures, pages, spreadsheets, designs, folders, cards.
+  // What a workspace's people make together: whiteboards, jobs, pictures, pages, spreadsheets, folders, cards.
   "POST /api/groups/:id/boards": at("group", "write"),
   "PATCH /api/boards/board/:id": at("board-id", "write"),
   "DELETE /api/boards/board/:id": at("board-id", "write"),
@@ -239,7 +239,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/groups/:id/files": at("group", "write"),
   "GET /api/groups/:id/files/:fileId": at("group", "write"),
   "POST /api/groups/:id/items": at("group", "write"),
-  "POST /api/groups/:id/designs": at("group", "write"),
   "POST /api/groups/:id/deleted-pages/seen": at("group", "write"),
   "POST /api/groups/:id/folders": at("group", "write"),
   "PATCH /api/folders/:id": at("folder", "write"),
@@ -250,10 +249,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PUT /api/items/:id/content": at("item", "write"),
   "GET /api/items/:id/connections": at("item", "write"),
   "GET /api/items/:id/viewers": at("item", "write"),
-  "POST /api/items/:id/changes": at("item", "write"),
-  "POST /api/items/:id/ask": at("item", "write"),
-  "POST /api/items/:id/agent-change/undo": at("item", "write"),
-  "DELETE /api/items/:id/agent-change": at("item", "write"),
   "POST /api/items/:id/undelete": at("item", "write"),
   "DELETE /api/items/:id/for-good": at("item", "write"),
   "GET /api/items/:id/versions": at("item", "write"),

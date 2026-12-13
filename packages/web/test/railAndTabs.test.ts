@@ -75,7 +75,7 @@ describe("the places on the dark rail and behind Apps", () => {
 describe("the tabs of a workspace's page", () => {
   const offered = ["overview", "list", "board", "jobs", "goal", "pages", "files", "whiteboards", "items"] as const;
 
-  it("shows only Overview, Board, Pages and Sheets and slides at first, and the rest behind +", () => {
+  it("shows only Overview, Board, Pages and Sheets at first, and the rest behind +", () => {
     const { row, extra, visiting } = tabRow(offered, [], "overview");
     expect(row).toEqual(["overview", "board", "pages", "files"]);
     expect(extra).toEqual(["list", "jobs", "goal", "whiteboards", "items"]);

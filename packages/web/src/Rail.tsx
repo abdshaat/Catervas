@@ -7,8 +7,6 @@ import {
   ChevronRight,
   Clock,
   FileText,
-  GalleryVerticalEnd,
-  Image as ImageIcon,
   FolderPlus,
   Home as HomeIcon,
   Inbox as InboxIcon,
@@ -54,7 +52,7 @@ import { FolderTree, NameForm as RenameForm } from "./Folders";
 import { PageTree, setPageOpen, SidebarHeading } from "./PageTree";
 import { pageTrail } from "./pageTree";
 import { changedPages, deletedRoots } from "./pageVersions";
-import { CREATIVE_SIZES, foldersOf, itemsOf, MAKE_PLACEHOLDER, type Makeable } from "./workspaceItems";
+import { foldersOf, itemsOf, MAKE_PLACEHOLDER, type Makeable } from "./workspaceItems";
 import { setBoardsList, setFilesList, setPagesList, useBoardsList, useFilesList, usePagesList, type BoardsList, type PagesList } from "./placeLists";
 import { usePins } from "./pins";
 import { filesDashboard, pagesDashboard } from "./pagesDashboard";
@@ -123,8 +121,8 @@ export function Rail({
   const shownGroup = space !== null && space !== LOOSE_SPACE ? groups.find((group) => group.id === space) : undefined;
   const place = placeOf({ page, workspaceTab, itemPlace });
   const heading = place ? PLACE_HEADINGS[place] : "Home";
-  // Pages, Sheets and slides, and Whiteboards each open a column of their own kind only (the owner's wish of 22
-  // November; Sheets and slides since 25 November, so that an open spreadsheet is listed beside it).
+  // Pages, Sheets, and Whiteboards each open a column of their own kind only (the owner's wish of 22 November;
+  // Sheets since 25 November, so that an open spreadsheet is listed beside it).
   const hasItems = shownGroup !== undefined && itemsOf(shownGroup) !== null;
   const column =
     hasItems && place === "pages" ? "pages" : hasItems && place === "files" ? "files" : shownGroup && place === "whiteboards" ? "whiteboards" : null;
@@ -291,15 +289,15 @@ function PagesColumn({ group, selectedItemId }: { group: GroupView; selectedItem
 }
 
 const FILES_LISTS: { id: PagesList; label: string; icon: React.ReactNode }[] = [
-  { id: "all", label: "All sheets and slides", icon: <Sheet size={15} aria-hidden className={MAKE_TONE.spreadsheet} /> },
+  { id: "all", label: "All sheets", icon: <Sheet size={15} aria-hidden className={MAKE_TONE.spreadsheet} /> },
   { id: "mine", label: "Mine", icon: <UserRound size={15} aria-hidden /> },
   { id: "pinned", label: "Pinned", icon: <Pin size={15} aria-hidden /> },
   { id: "recent", label: "Recent", icon: <Clock size={15} aria-hidden /> },
 ];
 
 /**
- * The Sheets and slides column, laid out as the Pages column is: the lists its dashboard can show, then the folders
- * and the workspace's spreadsheets, slides and creatives. Pages have a column of their own, so a spreadsheet that is
+ * The Sheets column, laid out as the Pages column is: the lists its dashboard can show, then the folders and the
+ * workspace's spreadsheets. Pages have a column of their own, so a spreadsheet that is
  * open is found here and never among the pages.
  */
 function FilesColumn({ group, selectedItemId }: { group: GroupView; selectedItemId: string | null }) {
@@ -315,7 +313,7 @@ function FilesColumn({ group, selectedItemId }: { group: GroupView; selectedItem
   const counts = Object.fromEntries(
     FILES_LISTS.map((each) => [
       each.id,
-      filesDashboard(items, { pins, agentNames, myPersonId: me?.personId ?? null, folderPaths: new Map(), query: "", kind: "all", list: each.id, now }).all.length,
+      filesDashboard(items, { pins, agentNames, myPersonId: me?.personId ?? null, folderPaths: new Map(), query: "", list: each.id, now }).all.length,
     ]),
   ) as Record<PagesList, number>;
   return (
@@ -335,7 +333,7 @@ function FilesColumn({ group, selectedItemId }: { group: GroupView; selectedItem
       ))}
       <li role="presentation" aria-hidden className="mx-2 my-2 border-t border-line" />
       {files.length === 0 && folders.length === 0 ? (
-        <li className="px-2 py-1 text-[12px] text-ink-3">No spreadsheets, slides or creatives yet. Press + to make one.</li>
+        <li className="px-2 py-1 text-[12px] text-ink-3">No spreadsheets yet. Press + to make one.</li>
       ) : (
         <FolderTree groupId={group.id} folders={folders} items={files} selectedItemId={selectedItemId} />
       )}
@@ -394,7 +392,7 @@ const PLACE_HEADINGS: Record<Place, string> = {
   waiting: "Waiting on you",
   agents: "Agents",
   pages: "Pages",
-  files: "Sheets and slides",
+  files: "Sheets",
   board: "Board",
   jobs: "Schedule",
   whiteboards: "Whiteboards",
@@ -661,7 +659,7 @@ function WorkspaceBranch({
             <AgentRow key={agent.id} agent={agent} indent selected={agent.id === selectedAgentId} onPick={onPick} />
           ))}
           {/* Each kind has a list of its own, so that it is easy to find (the owner's wish of 22 November): pages, then
-              whiteboards, then slides, sheets and creatives, which are the only things folders hold. */}
+              whiteboards, then sheets, which are the only things folders hold. */}
           {!empty && (items ?? []).some((item) => item.kind === "page") && (
             <>
               <PagesHeading items={items ?? []} />
@@ -676,7 +674,7 @@ function WorkspaceBranch({
           ))}
           {(folders.length > 0 || (items ?? []).some((item) => item.kind !== "page")) && (
             <>
-              <SidebarHeading>{SLIDES_SHEETS_CREATIVES}</SidebarHeading>
+              <SidebarHeading>{SHEETS_HEADING}</SidebarHeading>
               {/* Folders first, each folding open to what it holds, then what sits at the top. */}
               <FolderTree
                 groupId={group.id}
@@ -693,8 +691,8 @@ function WorkspaceBranch({
   );
 }
 
-/** The heading over a workspace's spreadsheets, slides and creatives, and the folders that hold them. */
-export const SLIDES_SHEETS_CREATIVES = "Sheets and slides";
+/** The heading over a workspace's spreadsheets, and the folders that hold them. */
+export const SHEETS_HEADING = "Sheets";
 
 /**
  * The heading over a workspace's pages. When pages changed since the owner last looked, it says how many, such as
@@ -1085,7 +1083,6 @@ export function NewAgent({
   const offersItems = variant === "row" && group !== undefined && itemsOf(group) !== null;
   const firstStep = offersItems ? "choose" : "agent";
   const [making, setMaking] = useState<"choose" | "agent" | "folder" | Makeable>(firstStep);
-  const [creativeSize, setCreativeSize] = useState("square");
   const [workspaceName, setWorkspaceName] = useState("");
   const [fixedAt, setFixedAt] = useState({ top: 0, left: 0 });
   // An agent's group is chosen here, when it is made, and at no later time.
@@ -1202,23 +1199,12 @@ export function NewAgent({
                 <Sheet size={16} aria-hidden className={`mt-0.5 ${MAKE_TONE.spreadsheet}`} />
                 <span className="font-medium">New spreadsheet</span>
               </button>
-              <button role="menuitem" className={CHOICE} onClick={() => setMaking("slides")}>
-                <GalleryVerticalEnd size={16} aria-hidden className={`mt-0.5 ${MAKE_TONE.slides}`} />
-                <span className="font-medium">New slides</span>
-              </button>
-              <button role="menuitem" className={CHOICE} onClick={() => setMaking("creative")}>
-                <ImageIcon size={16} aria-hidden className={`mt-0.5 ${MAKE_TONE.creative}`} />
-                <span>
-                  <span className="block font-medium">New creative</span>
-                  <span className="block text-[12px] text-ink-3">An advert or a social post.</span>
-                </span>
-              </button>
               <button role="menuitem" className={CHOICE} onClick={() => setMaking("folder")}>
                 <FolderPlus size={16} aria-hidden className={`mt-0.5 ${FOLDER_TONE}`} />
                 <span className="font-medium">New folder</span>
               </button>
             </div>
-          ) : (making === "page" || making === "spreadsheet" || making === "slides" || making === "creative" || making === "folder") && group ? (
+          ) : (making === "page" || making === "spreadsheet" || making === "folder") && group ? (
             <form
               className="pop-in space-y-2 px-4 py-3"
               onSubmit={async (event) => {
@@ -1227,7 +1213,7 @@ export function NewAgent({
                 const made =
                   making === "folder"
                     ? (await store.createFolder(group.id, workspaceName.trim())) !== null
-                    : await store.createItem(group.id, making, workspaceName.trim(), null, creativeSize);
+                    : await store.createItem(group.id, making, workspaceName.trim(), null);
                 if (made) close(false);
               }}
             >
@@ -1243,20 +1229,6 @@ export function NewAgent({
                 className={FIELD}
                 onChange={(event) => setWorkspaceName(event.target.value)}
               />
-              {making === "creative" && (
-                <>
-                  <label htmlFor="new-item-size" className="block text-[13px] font-medium">
-                    Its size
-                  </label>
-                  <select id="new-item-size" className={FIELD} value={creativeSize} onChange={(event) => setCreativeSize(event.target.value)}>
-                    {CREATIVE_SIZES.map((size) => (
-                      <option key={size.id} value={size.id}>
-                        {size.label}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              )}
               <div className="flex justify-end gap-1.5">
                 <Button variant="quiet" dense onClick={() => setMaking("choose")}>
                   Back

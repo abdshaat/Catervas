@@ -776,7 +776,7 @@ export class StandInRunner {
       const done = await this.useTool(sessionId, "workspace", "write_design_system", { section: "colours", items: [{ name: "Brand", light: words[1], usage: "Buttons" }] });
       say(done ?? "was not allowed");
     } else if (words[0] === "give" || words[0] === "picture") {
-      // "give <path>" and "picture <path>": hand a file of the project folder to the person, or add it as a picture.
+      // "give <path>": hand a file of the project folder to the person. "picture <path>" calls add_picture, which left Catervas.
       const done = await this.useTool(sessionId, "workspace", words[0] === "give" ? "give_file" : "add_picture", { path: words[1] });
       say(done ?? "was not allowed");
     } else if (words[0] === "askchat") {

@@ -163,15 +163,13 @@
 
   /*
    * The symbol of each kind of thing a workspace keeps, as on the website:
-   * documents blue, spreadsheets green, whiteboards purple, slides and
-   * creatives orange, folders amber. Green, orange and amber are a shade
+   * documents blue, spreadsheets green, whiteboards orange, folders amber. Green, orange and amber are a shade
    * deeper than the website's so that each symbol reads at 3 to 1 on a light
    * panel; the dark theme has brighter partners below.
    */
   --color-kind-page: #3d7bf5;
   --color-kind-spreadsheet: #15925e;
   --color-kind-whiteboard: #db6420;
-  --color-kind-design: #db6420;
   --color-kind-folder: #b87c00;
 
   /* Level 2: popovers and menus. The only shadow in the interface. */
@@ -247,7 +245,6 @@
   --color-kind-page: #6fa0ff;
   --color-kind-spreadsheet: #3dd68c;
   --color-kind-whiteboard: #ff9a5c;
-  --color-kind-design: #ff9a5c;
   --color-kind-folder: #f5c04a;
 
   /*

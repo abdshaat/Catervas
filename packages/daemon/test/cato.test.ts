@@ -191,7 +191,7 @@ describe("the text of catervas-guide", () => {
   });
 
   it("covers each kind of request the Cato build names", () => {
-    for (const tool of ["create_page", "create_spreadsheet", "create_design", "create_board_card", "create_job", "list_emails", "read_design_system", "give_file", "ask_the_person", "add_knowledge"]) {
+    for (const tool of ["create_page", "create_spreadsheet", "create_board_card", "create_job", "list_emails", "read_design_system", "give_file", "ask_the_person", "add_knowledge"]) {
       expect(text, tool).toContain(`\`${tool}\``);
     }
   });

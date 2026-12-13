@@ -13,15 +13,12 @@ function listed(parts: string[]): string {
 
 type Holding = Pick<GroupView, "items" | "boards" | "folders" | "connectors" | "skills" | "github">;
 
-/** The work a person made in a workspace: its pages, spreadsheets, designs and whiteboards. */
+/** The work a person made in a workspace: its pages, spreadsheets and whiteboards. */
 export function workIn(group: Holding): string[] {
-  const of = (kind: string, madeAs?: string) =>
-    (group.items ?? []).filter((item) => item.kind === kind && (madeAs === undefined || (item.madeAs ?? "slides") === madeAs)).length;
+  const of = (kind: string) => (group.items ?? []).filter((item) => item.kind === kind).length;
   const parts: [number, string, string][] = [
     [of("page"), "page", "pages"],
     [of("spreadsheet"), "spreadsheet", "spreadsheets"],
-    [of("design", "slides"), "set of slides", "sets of slides"],
-    [of("design", "creative"), "creative", "creatives"],
     [(group.boards ?? []).length, "whiteboard", "whiteboards"],
   ];
   return parts.filter(([count]) => count > 0).map(([count, one, many]) => counted(count, one, many));
@@ -30,7 +27,7 @@ export function workIn(group: Holding): string[] {
 /**
  * The sentence that says what deleting a workspace removes for good. Until
  * 2026-11-17 the question said only "Its connectors, keys and skills go for
- * good", although its pages, spreadsheets, designs and whiteboards went
+ * good", although its pages, spreadsheets and whiteboards went
  * too, so a person could lose their work without being told.
  */
 export function workspaceLoss(group: Holding): string {

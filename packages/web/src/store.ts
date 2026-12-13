@@ -1,6 +1,6 @@
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
-import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type BoardDoc, type ConversationOverview, type ChatAnswer, type BoardScope, type CardWorkState, type ConnectorConfig, type DesignChange, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
+import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type BoardDoc, type ConversationOverview, type ChatAnswer, type BoardScope, type CardWorkState, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { itemsOf, type FolderSummary, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { movedWords, placeOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
@@ -202,7 +202,7 @@ export interface State {
   /**
    * The place on the rail the open item was opened from, such as an agent, Home or the board. The item stays in that
    * place, with its sidebar, instead of moving the person to Pages (owner, 9 December 2026). Null counts the item as
-   * Pages or as Sheets and slides by its kind.
+   * Pages or as Sheets by its kind.
    */
   itemPlace: RailPlace | null;
   /** An agent's settings, open in a panel over the page, and the section they open on. */
@@ -1146,7 +1146,7 @@ class Store {
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
     ]);
     // The conversations of every agent whose list has been opened, and the open
-    // page, spreadsheet, design or whiteboard.
+    // page, spreadsheet or whiteboard.
     for (const agentId of Object.keys(this.state.sessions)) {
       if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
     }
@@ -3353,7 +3353,7 @@ class Store {
     this.set({ settingsPanel: null });
   }
 
-  /** Open a page, spreadsheet or design of a workspace. */
+  /** Open a page or spreadsheet of a workspace. */
   showItem(groupId: string, itemId: string): void {
     this.set({ page: "item", selectedItem: { groupId, itemId }, itemPlace: itemPlaceFor(this.state, { groupId, itemId }), selectedGroupId: groupId, settingsPanel: null, viewingVersion: null });
   }
@@ -3362,13 +3362,10 @@ class Store {
    * Make a page or spreadsheet in a workspace, at its top or inside a
    * folder, and open it. True when it worked.
    */
-  async createItem(groupId: string, kind: Makeable, name: string, folderId: string | null = null, size?: string): Promise<boolean> {
-    // Slides and a creative are designs, which are made at their own address with a page size.
+  async createItem(groupId: string, kind: Makeable, name: string, folderId: string | null = null): Promise<boolean> {
+    // Pages do not go in folders, so a page is made at the top level.
     const item = await this.attempt(() =>
-      kind === "slides" || kind === "creative"
-        ? call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/designs`, { as: kind, name, folderId, size: kind === "creative" ? (size ?? "square") : undefined })
-        : // Pages do not go in folders, so a page is made at the top level.
-          call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, folderId: kind === "page" ? null : folderId }),
+      call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, folderId: kind === "page" ? null : folderId }),
     );
     if (!item) return false;
     this.set({
@@ -3386,7 +3383,7 @@ class Store {
     await this.attempt(() => call("PATCH", `/api/items/${itemId}`, { name }));
   }
 
-  /** Put a spreadsheet, slides or a creative in a folder, or at the top of its workspace with null. */
+  /** Put a spreadsheet in a folder, or at the top of its workspace with null. */
   async moveItem(itemId: string, folderId: string | null): Promise<void> {
     await this.attempt(() => call("PATCH", `/api/items/${itemId}`, { folderId }));
   }
@@ -3624,7 +3621,7 @@ class Store {
   }
 
   /**
-   * Be told whenever the content of one open page, spreadsheet or design changes. While something listens, the
+   * Be told whenever the content of one open page or spreadsheet changes. While something listens, the
    * dashboard reads the item again when Catervas says it changed. Returns a way to stop.
    */
   onItem(itemId: string, listener: (item: WorkspaceItem) => void): () => void {
@@ -3639,26 +3636,6 @@ class Store {
 
   private readonly itemWatchers = new Map<string, Set<(item: WorkspaceItem) => void>>();
   private readonly itemRevisions = new Map<string, number>();
-
-  /** Make one small change to a design, on its newest version. */
-  changeDesign(itemId: string, change: DesignChange): Promise<WorkspaceItem> {
-    return call<WorkspaceItem>("POST", `/api/items/${itemId}/changes`, { change });
-  }
-
-  /** Ask an agent of the workspace to change a design: a piece of a page, or the whole page with no piece. */
-  askAboutDesign(itemId: string, ask: { agentId: string; pageId: string; pieceId: string | null; text: string }): Promise<{ sessionId: string; waiting: boolean }> {
-    return call("POST", `/api/items/${itemId}/ask`, ask);
-  }
-
-  /** Put back what an agent last changed in a design. */
-  undoAgentChange(itemId: string): Promise<WorkspaceItem> {
-    return call<WorkspaceItem>("POST", `/api/items/${itemId}/agent-change/undo`);
-  }
-
-  /** Keep what an agent last changed, and stop pointing at it. */
-  keepAgentChange(itemId: string): Promise<WorkspaceItem> {
-    return call<WorkspaceItem>("DELETE", `/api/items/${itemId}/agent-change`);
-  }
 
   /** Open one of an agent's conversations. */
   openConversation(agentId: string, sessionId: string): void {

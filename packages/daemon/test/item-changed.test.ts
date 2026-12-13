@@ -4,7 +4,7 @@ import { Client, tempHome } from "./helpers.js";
 
 /*
  * What an agent made or changed, shown in the chat. The owner asked on 2026-11-26 that a page, spreadsheet, slides
- * or creative an agent makes or changes be shown in the conversation with a button that opens it. The workspace
+ * or creative (slides and creatives left on 13 December 2026) an agent makes or changes be shown in the conversation with a button that opens it. The workspace
  * connector notes each one in the conversation the call came from, once the call has succeeded.
  */
 
@@ -62,7 +62,7 @@ afterAll(async () => {
   await client.daemon.close();
 });
 
-describe("a page, spreadsheet or design an agent makes or changes", () => {
+describe("a page or spreadsheet an agent makes or changes", () => {
   it("is noted in the conversation the call came from, with its name and kind as they were", async () => {
     const { group, ada } = await workspace();
     const { call, session } = await toolsIn(ada);
@@ -70,7 +70,6 @@ describe("a page, spreadsheet or design an agent makes or changes", () => {
     await call("append_to_page", { page: "Launch notes", markdown: "More." });
     const sheet = await call("create_spreadsheet", { name: "Prices", fields: [{ name: "Plan", type: "text" }] });
     await call("add_records", { item: "Prices", records: [{ Plan: "Team" }] });
-    const deck = await call("create_design", { as: "slides", name: "Launch deck" });
     await call("rename_item", { item: page.id, name: "Launch plan" });
     // A change to a page that was there names the page's version just before it (card kcard_401b4c21ac).
     expect(await changes(ada.id)).toEqual([
@@ -78,7 +77,6 @@ describe("a page, spreadsheet or design an agent makes or changes", () => {
       { sessionId: session, event: { type: "item.changed", groupId: group.id, itemId: page.id, name: "Launch notes", kind: "page", made: false, versionBefore: 1 } },
       { sessionId: session, event: { type: "item.changed", groupId: group.id, itemId: sheet.id, name: "Prices", kind: "spreadsheet", made: true } },
       { sessionId: session, event: { type: "item.changed", groupId: group.id, itemId: sheet.id, name: "Prices", kind: "spreadsheet", made: false } },
-      { sessionId: session, event: { type: "item.changed", groupId: group.id, itemId: deck.id, name: "Launch deck", kind: "slides", made: true } },
       { sessionId: session, event: { type: "item.changed", groupId: group.id, itemId: page.id, name: "Launch plan", kind: "page", made: false, versionBefore: 2 } },
     ]);
   });

@@ -88,7 +88,7 @@ The agent can give the same kinds of file that you can attach, up to 20 MB. Cate
 
 ### Opening what the agent made or changed
 
-When an agent makes or changes a page, a spreadsheet, slides or a creative in its workspace, a card under its reply names the item. The card also says whether the agent made the item or changed it. Press **Open** on the card to go directly to the item. Each item shows one time under a reply, however many times the agent changed it in that reply. If somebody deleted the item after that, the card says so and has no button.
+When an agent makes or changes a page or a spreadsheet in its workspace, a card under its reply names the item. The card also says whether the agent made the item or changed it. Press **Open** on the card to go directly to the item. Each item shows one time under a reply, however many times the agent changed it in that reply. If somebody deleted the item after that, the card says so and has no button.
 
 Catervas adds this card by itself, however the agent made the change. For example, an agent can change a page with a script of its own. Then the card shows in the conversation that the agent replies in at that moment. If the agent replies in no conversation at that moment, no card shows.
 
@@ -96,7 +96,7 @@ You can also ask the agent to show you an item, for example "show me the launch 
 
 When an agent makes or changes a page in Notion through the Notion connector, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
 
-An agent in the cloud shows these cards in the same way, for its workspace's pages, spreadsheets, slides and creatives and for Notion.
+An agent in the cloud shows these cards in the same way, for its workspace's pages and spreadsheets and for Notion.
 
 #### Files with an agent in the cloud
 
@@ -207,7 +207,7 @@ If you press **Wake up** while the limit is reached, Catervas refuses at once. N
 When a conversation has content, a panel on the right of the chat shows the progress of the work. To fold a part at the top of the panel, click its name. The checkpoints card stays at the bottom of the panel, where you can always see it.
 
 - **To do** shows the agent's own to-do list, when it keeps one. A tick shows beside each item that is done.
-- **Outputs** lists everything that the conversation made or changed, newest first. These items are pages, spreadsheets, slides and creatives of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
+- **Outputs** lists everything that the conversation made or changed, newest first. These items are pages and spreadsheets of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
 - **Used in this conversation** shows the files that you attached and the connectors that the agent used, with their logos. It also shows how many web searches the agent made, how many web pages it read, and the skills that it used.
 - **Checkpoints**, the card at the bottom, is the timeline of the agent's latest reply.
 

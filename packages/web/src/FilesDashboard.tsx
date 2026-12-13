@@ -1,40 +1,30 @@
 import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
 import { Clock, Folder, Pin as PinIcon, Plus, Search, Sheet } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Panel, PanelEmpty } from "./Dashboard";
-import { PageView } from "./DesignPage";
-import { fitScale, previewOf, type FilePreview } from "./filePreview";
+import { previewOf, type FilePreview } from "./filePreview";
 import { ItemMenu } from "./Folders";
 import { FOLDER_TONE, iconFor, MAKE_ICON, MAKE_TONE, toneFor } from "./itemIcon";
 import { ago } from "./overview";
 import { PinToggle } from "./PagesDashboard";
-import { filesDashboard, type DashboardPage, type FilesKind } from "./pagesDashboard";
+import { filesDashboard, type DashboardPage } from "./pagesDashboard";
 import { isPinned, usePins } from "./pins";
 import { setFilesList, useFilesList, type PagesList } from "./placeLists";
 import { store, useCatervas } from "./store";
 import { Button, FIELD } from "./ui";
-import { CREATIVE_SIZES, foldersOf, itemLabel, MAKE_PLACEHOLDER } from "./workspaceItems";
+import { foldersOf, itemLabel, MAKE_PLACEHOLDER } from "./workspaceItems";
 
-const KINDS: { id: FilesKind; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "spreadsheet", label: "Sheets" },
-  { id: "slides", label: "Slides" },
-  { id: "creative", label: "Creatives" },
-];
-
-/** What the New form can make here: the three kinds of file, or a folder to hold them. */
-type FileMakeable = "spreadsheet" | "slides" | "creative" | "folder";
+/** What the New form can make here: a spreadsheet, or a folder to hold spreadsheets. */
+type FileMakeable = "spreadsheet" | "folder";
 
 const MAKE_CHOICES: { id: FileMakeable; label: string }[] = [
   { id: "spreadsheet", label: "Spreadsheet" },
-  { id: "slides", label: "Slides" },
-  { id: "creative", label: "Creative" },
   { id: "folder", label: "Folder" },
 ];
 
-/** The heading of each list the Sheets and slides column can choose. */
+/** The heading of each list the Sheets column can choose. */
 export const FILES_LIST_TITLES: Record<PagesList, string> = {
-  all: "All sheets and slides",
+  all: "All sheets",
   mine: "Changed last by you",
   pinned: "Pinned",
   recent: "Changed this week",
@@ -89,24 +79,22 @@ function usePreviews(files: WorkspaceItemSummary[]): Map<string, FilePreview> {
 }
 
 /**
- * The Sheets and slides place: every spreadsheet, slides and creative of the workspace on one screen, laid out as the
- * Pages place is (the owner's wish of 25 November): the pinned ones, the ones changed most recently, and all of them,
- * newest change first, with a search and a choice of kind. Folders are in the column beside it.
+ * The Sheets place: every spreadsheet of the workspace on one screen, laid out as the Pages place is (the owner's wish
+ * of 25 November): the pinned ones, the ones changed most recently, and all of them, newest change first, with a
+ * search. Folders are in the column beside it. Slides and creatives left Catervas on 13 December 2026.
  */
 export function FilesDashboard({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
   const { agents, me } = useCatervas();
   const pins = usePins(group.id);
   const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<FilesKind>("all");
   const [making, setMaking] = useState<FileMakeable | null>(null);
   const [name, setName] = useState("");
-  const [size, setSize] = useState("square");
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
   const folders = foldersOf(group);
   const folderPaths = useMemo(() => new Map(folders.map((folder) => [folder.id, folder.path])), [folders]);
   const list = useFilesList();
   const now = Date.now();
-  const view = filesDashboard(items, { pins, agentNames, myPersonId: me?.personId ?? null, folderPaths, query, kind, list, now });
+  const view = filesDashboard(items, { pins, agentNames, myPersonId: me?.personId ?? null, folderPaths, query, list, now });
   const asCards = list !== "all";
   const carded = asCards ? view.all.slice(0, 60) : [...view.pinned, ...view.recent];
   const looks = usePreviews(carded.map((entry) => entry.page));
@@ -122,30 +110,15 @@ export function FilesDashboard({ group, items }: { group: GroupView; items: Work
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative flex min-w-[14rem] flex-1 items-center">
           <Search size={14} aria-hidden className="pointer-events-none absolute left-2.5 text-ink-3" />
-          <span className="sr-only">Search the spreadsheets, slides and creatives of {group.name}</span>
+          <span className="sr-only">Search the spreadsheets of {group.name}</span>
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={`Search ${view.total} ${view.total === 1 ? "sheet or slides" : "sheets and slides"}`}
+            placeholder={`Search ${view.total} ${view.total === 1 ? "sheet" : "sheets"}`}
             className={`${FIELD} w-full pl-8`}
           />
         </label>
-        <div role="radiogroup" aria-label="Kind" className="flex items-center gap-1 rounded-lg border border-line p-0.5">
-          {KINDS.map((each) => (
-            <button
-              key={each.id}
-              role="radio"
-              aria-checked={kind === each.id}
-              onClick={() => setKind(each.id)}
-              className={`rounded-md px-2.5 py-1 text-[12px] transition-colors pointer-coarse:min-h-11 ${
-                kind === each.id ? "bg-active font-medium text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
-              }`}
-            >
-              {each.label}
-            </button>
-          ))}
-        </div>
         {newButton}
       </div>
 
@@ -158,7 +131,7 @@ export function FilesDashboard({ group, items }: { group: GroupView; items: Work
             const made =
               making === "folder"
                 ? (await store.createFolder(group.id, name.trim(), null)) !== null
-                : await store.createItem(group.id, making, name.trim(), null, size);
+                : await store.createItem(group.id, making, name.trim(), null);
             if (made) {
               setMaking(null);
               setName("");
@@ -200,15 +173,6 @@ export function FilesDashboard({ group, items }: { group: GroupView; items: Work
               className={`${FIELD} flex-1`}
             />
           </label>
-          {making === "creative" && (
-            <select aria-label="Its size" className={`${FIELD} w-auto`} value={size} onChange={(event) => setSize(event.target.value)}>
-              {CREATIVE_SIZES.map((each) => (
-                <option key={each.id} value={each.id}>
-                  {each.label}
-                </option>
-              ))}
-            </select>
-          )}
           <Button variant="primary" type="submit" disabled={name.trim() === ""}>
             Make it
           </Button>
@@ -219,10 +183,9 @@ export function FilesDashboard({ group, items }: { group: GroupView; items: Work
       )}
 
       {view.total === 0 ? (
-        <Panel title="Sheets and slides" icon={<Sheet size={14} aria-hidden className={MAKE_TONE.spreadsheet} />} count={0}>
+        <Panel title="Sheets" icon={<Sheet size={14} aria-hidden className={MAKE_TONE.spreadsheet} />} count={0}>
           <PanelEmpty action={newButton}>
-            {group.name} has no spreadsheets, slides or creatives yet. A spreadsheet keeps tables of records, slides make a presentation, and
-            a creative is a single picture, such as an advert or a social post. Agents in the workspace can make them too.
+            {group.name} has no spreadsheets yet. A spreadsheet keeps tables of records. Agents in the workspace can make them too.
           </PanelEmpty>
         </Panel>
       ) : (
@@ -275,7 +238,7 @@ export function FilesDashboard({ group, items }: { group: GroupView; items: Work
           )}
           {!asCards && (
             <Panel
-              title={query.trim() !== "" || kind !== "all" ? "Found" : "All sheets and slides"}
+              title={query.trim() !== "" ? "Found" : "All sheets"}
               icon={<Sheet size={14} aria-hidden className={MAKE_TONE.spreadsheet} />}
               count={view.all.length}
             >
@@ -297,16 +260,15 @@ export function FilesDashboard({ group, items }: { group: GroupView; items: Work
 }
 
 /**
- * A spreadsheet, slides or creative as a see-through card, like a page's card: what it looks like from outside (the
- * top left of a spreadsheet, the first page of slides or a creative), its name, its kind and folder, and who changed
- * it last and when.
+ * A spreadsheet as a see-through card, like a page's card: what it looks like from outside (the top left of the
+ * spreadsheet), its name, its kind and folder, and who changed it last and when.
  */
 function FileCard({ entry, groupId, pinned, now, preview }: { entry: DashboardPage; groupId: string; pinned: boolean; now: number; preview?: FilePreview }) {
   const { page: item } = entry;
   return (
     <li className="group/card relative flex min-h-[13rem] flex-col rounded-xl border border-line bg-panel/60 backdrop-blur-sm transition-colors hover:border-line-mid hover:bg-panel">
       <button onClick={() => store.showItem(groupId, item.id)} className="flex flex-1 flex-col items-start gap-2 p-3 text-left">
-        <FileLook item={item} groupId={groupId} preview={preview} />
+        <FileLook item={item} preview={preview} />
         <span className="line-clamp-2 pr-6 text-[14px] font-medium text-ink">{item.name}</span>
         <span className="truncate text-[12px] text-ink-3">
           {itemLabel(item)}
@@ -324,11 +286,10 @@ function FileCard({ entry, groupId, pinned, now, preview }: { entry: DashboardPa
 }
 
 /** The box at the top of a card that shows what a file looks like, or its symbol while that loads. */
-function FileLook({ item, groupId, preview }: { item: WorkspaceItemSummary; groupId: string; preview?: FilePreview }) {
+function FileLook({ item, preview }: { item: WorkspaceItemSummary; preview?: FilePreview }) {
   const Icon = iconFor(item);
   const frame = "h-28 w-full overflow-hidden rounded-lg border border-line bg-hover";
   if (preview?.kind === "sheet" && preview.columns.length > 0) return <SheetLook preview={preview} className={frame} />;
-  if (preview?.kind === "design") return <DesignLook preview={preview} groupId={groupId} className={frame} />;
   return (
     <span aria-hidden className={`flex items-center justify-center ${frame} ${toneFor(item)}`}>
       <Icon size={26} />
@@ -366,35 +327,7 @@ function SheetLook({ preview, className }: { preview: Extract<FilePreview, { kin
   );
 }
 
-/** The first page of slides or a creative, drawn small and whole in the middle of the box. */
-function DesignLook({ preview, groupId, className }: { preview: Extract<FilePreview, { kind: "design" }>; groupId: string; className: string }) {
-  const box = useRef<HTMLSpanElement>(null);
-  const [room, setRoom] = useState({ width: 0, height: 0 });
-  useEffect(() => {
-    // The typefaces a design can use are fetched only once a design is shown.
-    void import("./design-fonts.css");
-    const element = box.current;
-    if (!element) return;
-    const measure = () => setRoom({ width: element.clientWidth - 12, height: element.clientHeight - 12 });
-    measure();
-    if (typeof ResizeObserver !== "function") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  const scale = fitScale(preview.size, room);
-  return (
-    <span ref={box} aria-hidden className={`flex items-center justify-center ${className}`}>
-      {scale > 0 && (
-        <span className="block shadow-sm">
-          <PageView page={preview.page} size={preview.size} scale={scale} pictureUrl={(fileId) => store.fileUrl(groupId, fileId)} />
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** A spreadsheet, slides or creative as a row of the full list, with its pin and its menu (rename, move, delete). */
+/** A spreadsheet as a row of the full list, with its pin and its menu (rename, move, delete). */
 function FileRow({ entry, groupId, pinned, now }: { entry: DashboardPage; groupId: string; pinned: boolean; now: number }) {
   const { page: item } = entry;
   const Icon = iconFor(item);

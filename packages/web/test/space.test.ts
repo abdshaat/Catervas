@@ -71,14 +71,13 @@ describe("the place of the rail that is open", () => {
     expect(placeOf({ page: "item", workspaceTab: "overview" })).toBe("home");
   });
 
-  it("counts a spreadsheet, slides or creative opened from Pages or Sheets and slides as Sheets and slides, and a page as Pages", () => {
+  it("counts a spreadsheet opened from Pages or Sheets as Sheets, and a page as Pages", () => {
     const groups = [
       {
         id: "grp_1",
         items: [
           { id: "page_1", kind: "page" },
           { id: "tbl_1", kind: "spreadsheet" },
-          { id: "dsn_1", kind: "design" },
         ],
       },
     ] as unknown as GroupView[];
@@ -86,21 +85,20 @@ describe("the place of the rail that is open", () => {
       const open = (itemId: string) => itemPlaceFor({ page: "groups", workspaceTab: tab, groups }, { groupId: "grp_1", itemId });
       expect(open("page_1")).toBe("pages");
       expect(open("tbl_1")).toBe("files");
-      expect(open("dsn_1")).toBe("files");
     }
     expect(placeOf({ page: "groups", workspaceTab: "files" })).toBe("files");
   });
 });
 
-describe("a page or slides opened from a place stays in that place (owner, 9 December 2026)", () => {
-  const slides = { id: "grp_a", name: "A", members: [], boards: [], items: [{ id: "dsn_1", kind: "slides", name: "Deck" }] } as unknown as GroupView;
-  const open = { groupId: "grp_a", itemId: "dsn_1" };
+describe("a page or spreadsheet opened from a place stays in that place (owner, 9 December 2026)", () => {
+  const sheets = { id: "grp_a", name: "A", members: [], boards: [], items: [{ id: "tbl_1", kind: "spreadsheet", name: "Budget" }] } as unknown as GroupView;
+  const open = { groupId: "grp_a", itemId: "tbl_1" };
 
   it("keeps the agent's place, so that its sidebar of agents stays", () => {
     expect(itemPlaceFor({ page: "agents", workspaceTab: "overview" })).toBe("agents");
     expect(placeOf({ page: "item", workspaceTab: "overview", itemPlace: "agents" })).toBe("agents");
-    expect(placeOf({ page: "item", workspaceTab: "overview", groups: [slides], itemPlace: "agents" })).toBe("agents");
-    expect(itemPlaceFor({ page: "agents", workspaceTab: "overview", groups: [slides] }, open)).toBe("agents");
+    expect(placeOf({ page: "item", workspaceTab: "overview", groups: [sheets], itemPlace: "agents" })).toBe("agents");
+    expect(itemPlaceFor({ page: "agents", workspaceTab: "overview", groups: [sheets] }, open)).toBe("agents");
   });
 
   it("keeps Home, the board and Waiting on you too", () => {
@@ -113,9 +111,9 @@ describe("a page or slides opened from a place stays in that place (owner, 9 Dec
     expect(itemPlaceFor({ page: "item", workspaceTab: "overview", itemPlace: "agents" })).toBe("agents");
   });
 
-  it("keeps Pages, or Sheets and slides, only for an item opened there, by its kind", () => {
-    expect(itemPlaceFor({ page: "groups", workspaceTab: "pages", groups: [slides] }, open)).toBe("files");
-    expect(itemPlaceFor({ page: "groups", workspaceTab: "files", groups: [slides] }, open)).toBe("files");
+  it("keeps Pages, or Sheets, only for an item opened there, by its kind", () => {
+    expect(itemPlaceFor({ page: "groups", workspaceTab: "pages", groups: [sheets] }, open)).toBe("files");
+    expect(itemPlaceFor({ page: "groups", workspaceTab: "files", groups: [sheets] }, open)).toBe("files");
     expect(itemPlaceFor({ page: "groups", workspaceTab: "pages" }, { groupId: "grp_a", itemId: "page_1" })).toBe("pages");
     expect(placeOf({ page: "item", workspaceTab: "overview", itemPlace: "files" })).toBe("files");
     expect(placeOf({ page: "item", workspaceTab: "overview", itemPlace: "pages" })).toBe("pages");
@@ -124,7 +122,7 @@ describe("a page or slides opened from a place stays in that place (owner, 9 Dec
   it("shows the workspace's sidebar, with its agents, for an item opened with nothing remembered (owner, 10 December 2026)", () => {
     // Such as an address opened in a new tab, a bookmark, or a tab whose kept place is older than 9 December 2026.
     expect(placeOf({ page: "item", workspaceTab: "overview", itemPlace: null })).toBe("home");
-    expect(placeOf({ page: "item", workspaceTab: "overview", groups: [slides] })).toBe("home");
+    expect(placeOf({ page: "item", workspaceTab: "overview", groups: [sheets] })).toBe("home");
     // The next page opened from that sidebar keeps it, rather than staying in Pages.
     expect(itemPlaceFor({ page: "item", workspaceTab: "overview", itemPlace: null })).toBe("home");
   });

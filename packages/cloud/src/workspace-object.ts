@@ -10,6 +10,7 @@ import { RouteTable } from "../../daemon/src/routes.js";
 import { overviewSources, registerWorkspaceMcp } from "../../daemon/src/workspace-mcp.js";
 import { workspaceNote } from "../../daemon/src/workspace-context.js";
 import { clientExport, exportSourceOf } from "../../daemon/src/workspace-export.js";
+import { designsIntoFiles } from "../../daemon/src/designs-into-files.js";
 import { registerWhiteboardMcp, type WhiteboardHost } from "../../daemon/src/whiteboard-mcp.js";
 import { registerJobsMcp } from "../../daemon/src/jobs-mcp.js";
 import { JOB_QUESTION, type JobStatus } from "../../daemon/src/job-runs.js";
@@ -303,7 +304,7 @@ const MOST_FOLLOWED = 4;
 /**
  * One workspace's Durable Object: a small program with its own SQLite database, which costs nothing while it is
  * put away. It keeps the workspace part of the store, and over it the daemon's own board of cards, pages,
- * spreadsheets, designs, whiteboards, pictures, notices and goal (see `Workspace`). The Worker passes it the calls
+ * spreadsheets, whiteboards, pictures, notices and goal (see `Workspace`). The Worker passes it the calls
  * for its workspace, already checked, with the person who made each one.
  *
  * - Its one alarm serves every wake-up the notices and the job scheduler ask for.
@@ -455,6 +456,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     });
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     if (this.workspace.specOrNull()) this.afterVisibilityLeft();
+    if (this.workspace.specOrNull()) void this.afterDesignsLeft();
     // An object woken for any reason carries on with what its notices and jobs were doing.
     if (this.workspace.specOrNull()) this.workspace.boot();
   }
@@ -1426,7 +1428,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
 
   /**
    * A call from an agent's container to one of Catervas's own tools for agents, passed on by the proxy, which
-   * knows the agent from the container the call came from: the workspace's pages, spreadsheets, designs, board of
+   * knows the agent from the container the call came from: the workspace's pages, spreadsheets, board of
    * cards, jobs and goal, its whiteboards, and the report of a job's step.
    */
   async agentTool(agentId: string, tool: string, method: string, headers: Record<string, string>, body: string | null): Promise<Response> {
@@ -1531,6 +1533,21 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     const groupId = this.workspace.spec().id;
     handOverJobsFromVisibility(this.workspace.store, this.workspace.jobBook, () => this.pieces().agents.members(groupId));
     this.ctx.waitUntil(this.giveSearchConsoleAfterVisibility().catch((error) => console.error(`Catervas could not give the Search Console connector after Visibility: ${(error as Error).message}`)));
+  }
+
+  /**
+   * Slides and creatives left Catervas (owner, 13 December 2026). Each time the object wakes, every design the
+   * workspace still keeps becomes a PowerPoint file in its files, and the design is deleted only after its file is
+   * kept. A design that cannot be made into a file stays, with the error in the log, and the next waking tries again.
+   */
+  private afterDesignsLeft(): Promise<void> {
+    const groupId = this.workspace.spec().id;
+    const done = designsIntoFiles(this.workspace.store, this.workspace.files, groupId).then(
+      () => undefined,
+      (error) => console.error(`Catervas could not make the designs of the workspace ${groupId} into files: ${(error as Error).message}`),
+    );
+    this.ctx.waitUntil(done);
+    return done;
   }
 
   /**
@@ -1903,7 +1920,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
               this.ctx.waitUntil(agents.get(agents.idFromName(agentId)).cardAsked(conversation, groupId, cardId).catch(() => undefined));
             },
           }),
-        // A page, spreadsheet, slides or creative the agent made or changed shows as a card that opens it, and in the
+        // A page or spreadsheet the agent made or changed shows as a card that opens it, and in the
         // panel beside the chat, whatever way the agent made the change (owner, 11 December 2026): a call that names no
         // conversation, such as one from the agent's own script, goes to the conversation it is replying in now.
         ...(agents && {

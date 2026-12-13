@@ -26,8 +26,6 @@ const FILES = sources(SRC).map((path) => ({ file: relative(SRC, path).replaceAll
 const KIND_SYMBOLS: Record<string, string[]> = {
   FileText: ["MAKE_TONE.page", "toneFor("],
   Sheet: ["MAKE_TONE.spreadsheet", "toneFor("],
-  GalleryVerticalEnd: ["MAKE_TONE.slides", "toneFor("],
-  ImageIcon: ["MAKE_TONE.creative", "toneFor("],
   Presentation: ["WHITEBOARD_TONE"],
   Folder: ["FOLDER_TONE"],
   FolderPlus: ["FOLDER_TONE"],
@@ -41,8 +39,6 @@ const KIND_SYMBOLS: Record<string, string[]> = {
 const NEUTRAL: { file: string; symbol: string; uses: number; why: string }[] = [
   { file: "Settings.tsx", symbol: "FileText", uses: 1, why: "an agent's instruction files, not workspace pages" },
   { file: "Checkpoints.tsx", symbol: "Folder", uses: 1, why: "the files a checkpoint changed, not a workspace folder" },
-  { file: "WorkspaceSettings.tsx", symbol: "ImageIcon", uses: 1, why: "a workspace's logo, not a creative" },
-  { file: "DesignEditor.tsx", symbol: "ImageIcon", uses: 3, why: "a picture to add and picture files to save, not a creative" },
 ];
 
 /** Every `<Symbol … />` in a file, across lines, with the text of its attributes. */
@@ -51,7 +47,7 @@ function uses(text: string, symbol: string): string[] {
 }
 
 describe("one colour for one thing", () => {
-  it("colours every symbol of a page, spreadsheet, slides, creative, whiteboard or folder with its shared colour", () => {
+  it("colours every symbol of a page, spreadsheet, whiteboard or folder with its shared colour", () => {
     const grey: string[] = [];
     for (const { file, text } of FILES) {
       for (const [symbol, tones] of Object.entries(KIND_SYMBOLS)) {

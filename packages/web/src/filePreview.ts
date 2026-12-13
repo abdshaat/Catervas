@@ -1,17 +1,15 @@
-import { displayValue, type DesignPage, type DesignSize, type Field, type Table } from "@catervas/core";
+import { displayValue, type Field, type Table } from "@catervas/core";
 
 /** How much of a spreadsheet a card shows: the top left five by five, the field names being the first row. */
 export const PREVIEW_COLUMNS = 5;
 export const PREVIEW_ROWS = 4;
 
 /**
- * What a card on the Sheets and slides screen shows of a file from outside (the owner's wish of 25 November): the
- * top left of a spreadsheet's first table, or the first page of slides or a creative. "none" when the file cannot be
- * read or holds something older that the dashboard cannot show.
+ * What a card on the Sheets screen shows of a file from outside (the owner's wish of 25 November): the top left of a
+ * spreadsheet's first table. "none" when the file cannot be read or holds something the dashboard cannot show.
  */
 export type FilePreview =
   | { kind: "sheet"; columns: string[]; rows: string[][] }
-  | { kind: "design"; page: DesignPage; size: DesignSize }
   | { kind: "none" };
 
 /** A cell as a card shows it: as the table shows it, with a tick for a checked box. */
@@ -20,7 +18,7 @@ function cellWords(field: Field, value: Table["records"][number]["cells"][string
   return displayValue(field, value);
 }
 
-/** The preview of a spreadsheet's or a design's content, as the daemon sends it. */
+/** The preview of a spreadsheet's content, as the daemon sends it. */
 export function previewOf(content: unknown): FilePreview {
   if (typeof content !== "object" || content === null) return { kind: "none" };
   const book = content as { kind?: unknown; tables?: unknown };
@@ -33,15 +31,5 @@ export function previewOf(content: unknown): FilePreview {
     while (rows.length < PREVIEW_ROWS) rows.push(fields.map(() => ""));
     return { kind: "sheet", columns: fields.map((field) => field.name), rows };
   }
-  const design = content as { pages?: unknown; size?: unknown };
-  if (Array.isArray(design.pages) && design.pages.length > 0 && typeof design.size === "object" && design.size !== null) {
-    return { kind: "design", page: design.pages[0] as DesignPage, size: design.size as DesignSize };
-  }
   return { kind: "none" };
-}
-
-/** The scale that fits a page of this size inside a box, whole, without stretching it. */
-export function fitScale(size: DesignSize, box: { width: number; height: number }): number {
-  if (box.width <= 0 || box.height <= 0) return 0;
-  return Math.min(box.width / size.w, box.height / size.h);
 }

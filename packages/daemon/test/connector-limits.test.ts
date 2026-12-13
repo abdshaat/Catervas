@@ -73,7 +73,7 @@ describe("what each connector Catervas serves tells an agent", () => {
 
   it("send an agent in a workspace to the tools for every kind of request, even in the shortest form", () => {
     const text = workspaceInstructions({ goal: true });
-    for (const tool of ["create_page", "create_spreadsheet", "create_design", "give_file", "create_board_card", "move_board_card", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
+    for (const tool of ["create_page", "create_spreadsheet", "give_file", "create_board_card", "move_board_card", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
       expect(text).toContain(tool);
     }
     // The calendar and the mailbox left Catervas for its launch (owner, 29 November 2026), and the goal is named only where offered.

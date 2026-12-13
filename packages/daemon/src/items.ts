@@ -3,21 +3,7 @@ import { DEFAULT_OWNER } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { holdsNothing, nearestPassage, searchPages, searchWords, useWhenOf, type KnowledgePage, type PageFound, type SearchablePage } from "./page-search.js";
 import { newId } from "./names.js";
-import {
-  applyChange,
-  blankBook,
-  bookProblem,
-  Design as DesignForm,
-  inverseOf,
-  describePage,
-  DesignError,
-  parseBook,
-  parseDesign,
-  type ChangeResult,
-  type Design,
-  type DesignChange,
-  type TableBook,
-} from "@catervas/core";
+import { blankBook, bookProblem, parseBook, type TableBook } from "@catervas/core";
 import { addField, addRecords, addTable, changeField, deleteRecords, readTable, updateRecords, type TableRead } from "./tables.js";
 import type { FolderRecord, ItemRecord, Store } from "./store.js";
 import type { PageChange, VersionInfo } from "./page-store.js";
@@ -35,8 +21,12 @@ import {
   type PageLabel,
 } from "./page-markdown.js";
 
-/** What a workspace holds besides its whiteboards and board: pages, spreadsheets, and designs (slides and creatives). */
-export type ItemKind = "page" | "spreadsheet" | "design";
+/**
+ * What a workspace holds besides its whiteboards and board: pages and spreadsheets. Slides and creatives (kind
+ * "design") left Catervas on 13 December 2026; each became a PowerPoint file in the workspace's files
+ * (designs-into-files.ts), and the store never lists one that waits for that.
+ */
+export type ItemKind = "page" | "spreadsheet";
 
 /**
  * A page as the dashboard and agents see it: its Markdown and its blocks. Since 2026-11-18 a page is stored as
@@ -52,7 +42,7 @@ export interface PageContent {
   blocks: unknown[] | null;
 }
 
-/** A page, spreadsheet or design as the sidebar lists it. */
+/** A page or spreadsheet as the sidebar lists it. */
 export interface WorkspaceItemSummary {
   id: string;
   kind: ItemKind;
@@ -81,11 +71,9 @@ export interface WorkspaceItemSummary {
   updatedBy: string | null;
   /** The person who saved it last, when a person did and Catervas knew who; `updatedBy` is then null. */
   updatedByPerson?: { id: string; name: string } | null;
-  /** For a design: whether it was made as slides or as a creative, which is what Catervas calls it. */
-  madeAs?: "slides" | "creative";
 }
 
-/** A folder of a workspace, for sorting its spreadsheets, slides and creatives. Pages do not go in folders. */
+/** A folder of a workspace, for sorting its spreadsheets. Pages do not go in folders. */
 export interface FolderSummary {
   id: string;
   name: string;
@@ -95,18 +83,18 @@ export interface FolderSummary {
   path: string;
 }
 
-/** A page, spreadsheet or design with its content. */
+/** A page or spreadsheet with its content. */
 export interface WorkspaceItem extends WorkspaceItemSummary {
   groupId: string;
   revision: number;
   /** For a page in the Deleted list: who deleted it and when, and the page it went with (itself when it was the one deleted). */
   deleted?: { by: string | null; at: number; rootId: string };
   /**
-   * A page's Markdown and blocks, a spreadsheet's tables, or a design. A spreadsheet
+   * A page's Markdown and blocks, or a spreadsheet's tables. A spreadsheet
    * saved in the earlier, cell-by-cell form comes back as it was kept, which
    * the dashboard says it cannot show.
    */
-  content: PageContent | TableBook | Design;
+  content: PageContent | TableBook;
 }
 
 /** The most a page or spreadsheet may hold, so one save cannot fill the disk. */
@@ -161,7 +149,6 @@ function summary(record: ItemRecord, page?: PageFacts): WorkspaceItemSummary {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     updatedBy: record.updatedBy,
-    ...(record.kind === "design" && { madeAs: madeAs(record) }),
   };
 }
 
@@ -300,17 +287,9 @@ export function closestNames(wanted: string, names: string[]): string[] {
     .map((each) => each.name);
 }
 
-function madeAs(record: ItemRecord): "slides" | "creative" {
-  try {
-    return (JSON.parse(record.content) as Design).as === "creative" ? "creative" : "slides";
-  } catch {
-    return "slides";
-  }
-}
-
-/** What a kind of item is called to a person. A design is called by what it was made as. */
-export function kindName(record: Pick<ItemRecord, "kind" | "content">): string {
-  return record.kind === "design" ? madeAs(record as ItemRecord) : record.kind;
+/** What a kind of item is called to a person. */
+export function kindName(record: Pick<ItemRecord, "kind">): string {
+  return record.kind;
 }
 
 function full(record: ItemRecord, store: Store): WorkspaceItem {
@@ -320,7 +299,7 @@ function full(record: ItemRecord, store: Store): WorkspaceItem {
     groupId: record.groupId,
     revision: record.revision,
     ...(deleted && { deleted: { by: deleted.deletedBy, at: deleted.deletedAt, rootId: deleted.rootId } }),
-    content: record.kind === "page" ? pageContent(record, store) : (JSON.parse(record.content) as TableBook | Design),
+    content: record.kind === "page" ? pageContent(record, store) : (JSON.parse(record.content) as TableBook),
   };
 }
 
@@ -448,7 +427,7 @@ function cleanFolderName(name: string): string {
   return trimmed;
 }
 
-function encode(content: PageContent | TableBook | Design): string {
+function encode(content: PageContent | TableBook): string {
   const text = JSON.stringify(content);
   if (text.length > MAX_CONTENT) {
     throw new CatervasError(413, "That is too large to save; a page or spreadsheet may hold up to 8 MB.");
@@ -467,7 +446,7 @@ function stale(record: ItemRecord): CatervasError {
 }
 
 /**
- * The pages, spreadsheets and designs of every workspace. Each belongs to one
+ * The pages and spreadsheets of every workspace. Each belongs to one
  * workspace; whoever asks for one has already been checked to be allowed into
  * that workspace, by the dashboard's secret or by the agent's own.
  */
@@ -477,11 +456,7 @@ export class WorkspaceItems extends EventEmitter<{
   /** An item was made, renamed or deleted in this workspace. */
   list: [groupId: string];
 }> {
-  constructor(
-    private readonly store: Store,
-    /** Whether a workspace keeps a picture with this id. A design's pictures must be ones it keeps. */
-    private readonly hasPicture: (groupId: string, fileId: string) => boolean = () => true,
-  ) {
+  constructor(private readonly store: Store) {
     super();
   }
 
@@ -574,8 +549,8 @@ export class WorkspaceItems extends EventEmitter<{
 
   /**
    * Find an item by its id, or else by its exact name, as agents sometimes know one only by what it is called.
-   * A page is also found by its path through the pages it sits inside, such as "Board/Design"; a spreadsheet or
-   * design by its folder path and name, such as "Research/Notes".
+   * A page is also found by its path through the pages it sits inside, such as "Board/Design"; a spreadsheet
+   * by its folder path and name, such as "Research/Notes".
    */
   resolve(groupId: string, given: string, kind?: ItemKind): ItemRecord {
     const idOrName = withoutInvisible(given);
@@ -610,9 +585,7 @@ export class WorkspaceItems extends EventEmitter<{
     const matching = kind ? candidates.filter((item) => item.kind === kind) : candidates;
     if (matching.length === 0) {
       if (candidates.length > 0) {
-        const what = kind === "design" ? "set of slides or a creative" : kind;
-        const is = kindName(candidates[0]!);
-        throw new CatervasError(400, `"${idOrName}" is ${is === "slides" ? is : `a ${is}`}, not a ${what}.`);
+        throw new CatervasError(400, `"${idOrName}" is a ${kindName(candidates[0]!)}, not a ${kind}.`);
       }
       if (folderPath || (idOrName.includes("/") && this.findFolderByPath(groupId, idOrName.slice(0, idOrName.lastIndexOf("/"))))) {
         if (kind === "page" || kind === undefined) {
@@ -661,7 +634,7 @@ export class WorkspaceItems extends EventEmitter<{
       if (folderId !== null) throw new CatervasError(400, PAGES_NOT_IN_FOLDERS);
       return this.createPage(groupId, name, by, markdown);
     }
-    if (kind !== "spreadsheet") throw new CatervasError(400, "Make slides and creatives as designs.");
+    if (kind !== "spreadsheet") throw new CatervasError(400, "Catervas makes pages and spreadsheets.");
     const id = newId("sht");
     const clean = cleanName(name);
     this.folderIn(groupId, folderId);
@@ -749,7 +722,7 @@ export class WorkspaceItems extends EventEmitter<{
   /**
    * Delete an item. A page is not removed: it goes to the Deleted list with every page inside it, keeping its
    * versions, and its line leaves the page it sat in; `inside` says how many pages went with it (stage 4). A
-   * spreadsheet or design is deleted for good, as it keeps no versions.
+   * spreadsheet is deleted for good, as it keeps no versions.
    */
   remove(id: string, by: string | null = null): { inside: number } {
     const record = this.record(id);
@@ -848,7 +821,7 @@ export class WorkspaceItems extends EventEmitter<{
     return this.pagesInside(id).length;
   }
 
-  /** Put a spreadsheet or design in a folder of its own workspace, or at the top with null. Pages do not go in folders. */
+  /** Put a spreadsheet in a folder of its own workspace, or at the top with null. Pages do not go in folders. */
   moveItem(id: string, folderId: string | null, groupId?: string): WorkspaceItem {
     const record = this.record(id, groupId);
     if (record.kind === "page") throw new CatervasError(400, PAGES_NOT_IN_FOLDERS);
@@ -862,7 +835,7 @@ export class WorkspaceItems extends EventEmitter<{
 
   private pageRecord(id: string, groupId?: string, deleted = false): ItemRecord {
     const record = this.record(id, groupId, deleted);
-    if (record.kind !== "page") throw new CatervasError(400, `"${record.name}" is ${kindName(record) === "slides" ? "slides" : `a ${kindName(record)}`}, not a page.`);
+    if (record.kind !== "page") throw new CatervasError(400, `"${record.name}" is a ${kindName(record)}, not a page.`);
     return record;
   }
 
@@ -1067,7 +1040,7 @@ export class WorkspaceItems extends EventEmitter<{
       }
       const other = this.store.getItem(ref) ?? this.store.listItems(record.groupId).find((each) => each.name === ref);
       if (other && other.groupId === record.groupId && other.kind !== "page") {
-        problems.push(`"${ref}" is ${kindName(other) === "slides" ? "slides" : `a ${kindName(other)}`}, and a page links only to other pages.`);
+        problems.push(`"${ref}" is a ${kindName(other)}, and a page links only to other pages.`);
         return null;
       }
       const near = closestNames(ref.includes("/") ? ref.slice(ref.lastIndexOf("/") + 1).trim() : ref, pages.map((page) => page.name));
@@ -1228,7 +1201,7 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
-   * Delete a folder. Nothing in it is lost: its spreadsheets, designs and
+   * Delete a folder. Nothing in it is lost: its spreadsheets and
    * folders move up into the folder it was in. A folder that moves up beside
    * one with the same name is given a number, such as "Notes (2)".
    */
@@ -1297,12 +1270,6 @@ export class WorkspaceItems extends EventEmitter<{
       const placed = this.findLinks(record, this.placeInnerPages(record, blocks, "owner", before), "owner");
       return this.savePage(record, this.keepMovedOrder(record.id, placed), null, baseRevision);
     }
-    if (record.kind === "design") {
-      const design = parseDesign(content);
-      if (!design) throw new CatervasError(400, "That is not a design Catervas can keep.");
-      this.checkPictures(record.groupId, design);
-      return this.save(record, design, null, baseRevision);
-    }
     const book = parseBook(content);
     if (!book) throw new CatervasError(400, bookProblem(content) ?? "That is not a spreadsheet.");
     return this.save(record, book, null, baseRevision);
@@ -1349,7 +1316,7 @@ export class WorkspaceItems extends EventEmitter<{
 
   private save(
     record: ItemRecord,
-    content: PageContent | TableBook | Design,
+    content: PageContent | TableBook,
     by: string | null,
     baseRevision?: number,
   ): WorkspaceItem {
@@ -1359,139 +1326,6 @@ export class WorkspaceItems extends EventEmitter<{
     // The sidebar shows when each item last changed: its entry goes with the note that the item changed.
     this.emit("item", item);
     return item;
-  }
-
-  // ---- Designs: slides and creatives ----------------------------------------
-
-  /** Make slides or a creative. */
-  createDesign(groupId: string, name: string, by: string | null, design: Design, folderId: string | null = null): WorkspaceItem {
-    const clean = cleanName(name);
-    this.folderIn(groupId, folderId);
-    this.checkPictures(groupId, design);
-    const record = this.store.insertItem(
-      { id: newId("dsn"), groupId, folderId, kind: "design", name: clean, content: encode(design), updatedBy: by },
-      DEFAULT_OWNER,
-    );
-    this.emit("list", groupId);
-    return full(record, this.store);
-  }
-
-  private checkPictures(groupId: string, design: Design): void {
-    for (const page of design.pages) {
-      for (const piece of page.pieces) {
-        if (piece.kind === "picture" && !this.hasPicture(groupId, piece.file)) {
-          throw new CatervasError(404, `This workspace keeps no picture with the id "${piece.file}". Add the picture first, and use the id that gives back.`);
-        }
-      }
-    }
-  }
-
-  private design(record: ItemRecord): Design {
-    const design = parseDesign(JSON.parse(record.content));
-    if (!design) throw new CatervasError(409, `"${record.name}" was saved in a form Catervas cannot read as a design.`);
-    return design;
-  }
-
-  /** A design as an agent reads it: every page, or one, with what looks wrong on each. */
-  readDesign(groupId: string, idOrName: string, page?: string) {
-    const record = this.resolve(groupId, idOrName, "design");
-    const design = this.design(record);
-    const pages = design.pages.map((each, index) => describePage(each, index + 1, design.size));
-    const wanted = page === undefined ? pages : pages.filter((each) => each.id === page || String(each.page) === page);
-    if (wanted.length === 0) throw new CatervasError(404, `There is no slide "${page}". This design has ${pages.length === 1 ? "one slide" : `${pages.length} slides`}.`);
-    return {
-      item: summaryOf(this.store, record),
-      revision: record.revision,
-      madeAs: design.as,
-      size: design.size,
-      colours: design.colours,
-      pageCount: pages.length,
-      pages: wanted,
-    };
-  }
-
-  /**
-   * Make one small change to a design, on its newest version, whoever asks.
-   * Because a change names the pieces it touches, a change by an agent and a
-   * change by the owner to different pieces both stay.
-   */
-  private applyToDesign(record: ItemRecord, change: DesignChange, by: string | null): { item: WorkspaceItem; result: ChangeResult } {
-    const before = this.design(record);
-    let result: ChangeResult;
-    try {
-      result = applyChange(before, change);
-    } catch (error) {
-      if (error instanceof DesignError) throw new CatervasError(400, error.message);
-      throw error;
-    }
-    this.checkPictures(record.groupId, result.design);
-    // Nothing is kept that could not be opened again.
-    const fits = DesignForm.safeParse(result.design);
-    if (!fits.success) throw new CatervasError(400, `That change would leave a design Catervas cannot keep. ${fits.error.issues[0]?.message ?? ""}`.trim());
-    const earlier = before.agentChange;
-    if (by !== null) {
-      // What an agent changes is kept with how to put it back. Changes it makes one
-      // after another are gathered, so that the owner undoes them together.
-      const gathered = earlier && earlier.by === by ? earlier : undefined;
-      result.design.agentChange = {
-        by,
-        at: Date.now(),
-        pageId: result.pageId ?? gathered?.pageId ?? null,
-        pieceIds: [...new Set([...(gathered?.pieceIds ?? []), ...result.pieceIds])].slice(-2000),
-        undo: [...inverseOf(before, change, result), ...(gathered?.undo ?? [])].slice(0, 500),
-      };
-    } else if (earlier) {
-      // Once the owner changes what the agent changed, putting the agent's change back would undo the owner's too.
-      const gone = change.op === "deletePieces" ? change.ids : change.op === "deletePage" ? [change.page] : [];
-      const touched = [...result.pieceIds, ...gone];
-      // The same holds for a page the agent added: putting its change back deletes the page, with whatever the owner has put on it since.
-      const onAddedPage = earlier.undo.some((step) => {
-        const undo = step as { op?: string; page?: string };
-        return undo.op === "deletePage" && undo.page === result.pageId;
-      });
-      if (onAddedPage || touched.some((id) => earlier.pieceIds.includes(id) || id === earlier.pageId)) delete result.design.agentChange;
-    }
-    const item = this.save(record, result.design, by, record.revision);
-    return { item, result };
-  }
-
-  /** Put back what an agent last changed in a design. A step that no longer fits, because the owner changed things since, is left out. */
-  undoAgentChange(id: string): WorkspaceItem {
-    const record = this.record(id);
-    if (record.kind !== "design") throw new CatervasError(400, `"${record.name}" is a ${record.kind}, which keeps no change to undo.`);
-    let design = this.design(record);
-    const kept = design.agentChange;
-    if (!kept) throw new CatervasError(409, "There is no change by an agent left to undo here.");
-    for (const step of kept.undo) {
-      try {
-        design = applyChange(design, step as DesignChange).design;
-      } catch {
-        // A step that no longer fits the design, or was never a change at all, is left out.
-      }
-    }
-    delete design.agentChange;
-    if (!DesignForm.safeParse(design).success) throw new CatervasError(409, "The agent's change can no longer be put back, because the design has changed too much since.");
-    return this.save(record, design, null, record.revision);
-  }
-
-  /** The owner has seen what the agent changed and keeps it. */
-  keepAgentChange(id: string): WorkspaceItem {
-    const record = this.record(id);
-    if (record.kind !== "design") throw new CatervasError(400, `"${record.name}" is a ${record.kind}.`);
-    const design = this.design(record);
-    if (!design.agentChange) return full(record, this.store);
-    delete design.agentChange;
-    return this.save(record, design, record.updatedBy, record.revision);
-  }
-
-  changeDesign(groupId: string, idOrName: string, change: DesignChange, by: string) {
-    return this.applyToDesign(this.resolve(groupId, idOrName, "design"), change, by);
-  }
-
-  changeDesignFromDashboard(id: string, change: DesignChange): WorkspaceItem {
-    const record = this.record(id);
-    if (record.kind !== "design") throw new CatervasError(400, `"${record.name}" is a ${record.kind}, which is not changed piece by piece.`);
-    return this.applyToDesign(record, change, null).item;
   }
 
   // ---- What agents do ------------------------------------------------------
@@ -1533,7 +1367,7 @@ export class WorkspaceItems extends EventEmitter<{
 
   /**
    * The page a name or id points to in a workspace, and its current version number, or null when it names no page
-   * (a spreadsheet, a design, or nothing). Used to note which version a change by an agent started from.
+   * (a spreadsheet, or nothing). Used to note which version a change by an agent started from.
    */
   pageVersionOf(groupId: string, idOrName: string): { id: string; version: number } | null {
     try {

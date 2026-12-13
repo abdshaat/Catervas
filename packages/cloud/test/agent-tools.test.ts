@@ -928,7 +928,7 @@ describe("the terminal of a cloud agent", () => {
 });
 
 // File types, step 4 (22 November): on the cloud, files a person attached had no way into the agent's container,
-// and add_picture and give_file were refused, because code outside the container could not read its files.
+// and give_file was refused, because code outside the container could not read its files.
 describe("files into and out of an agent's container", () => {
   const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
   const PDF = Buffer.from("%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n", "latin1");
@@ -1072,15 +1072,18 @@ describe("files into and out of an agent's container", () => {
     expect(typeof card.event.cardId).toBe("string");
   });
 
-  it("adds a picture from the container to the workspace", async () => {
+  // Slides and creatives left Catervas on 13 December 2026, and add_picture with them.
+  it("tells an agent that calls add_picture to make a PowerPoint file with the pptx skill and give_file instead", async () => {
     const { groupId, agentId } = await workspace();
     await call("ada", "POST", `/api/agents/${agentId}/start`);
     await until(() => boxOf(agentId)?.running);
     boxOf(agentId).disk.project.set("dot.png", PNG.toString("latin1"));
     const added = await say(agentId, "picture dot.png", "add_picture");
-    expect(added.words).toMatch(/"width": ?1/);
-    const listed = (await call("ada", "GET", `/api/groups/${groupId}/files`)).body as { name: string; type: string }[];
-    expect(listed).toEqual(expect.arrayContaining([expect.objectContaining({ name: "dot.png", type: "image/png" })]));
+    expect(added.words).toContain("Slides and creatives left Catervas");
+    expect(added.words).toContain("pptx skill");
+    expect(added.words).toContain("give_file");
+    const listed = (await call("ada", "GET", `/api/groups/${groupId}/files`)).body as { name: string }[];
+    expect(listed).toEqual([]);
   });
 
   it("refuses a path outside the project folder, a link that leads out, and a file over 20 MB", async () => {

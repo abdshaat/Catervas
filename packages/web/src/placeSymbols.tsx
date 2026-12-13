@@ -122,24 +122,14 @@ export function PagesSymbol(props: SymbolProps) {
   );
 }
 
-/** Sheets and slides: a green sheet with its grid cut out, in front of a pale green slide. */
-export function SheetsAndSlidesSymbol(props: SymbolProps) {
+/** Sheets: a green sheet with its grid cut out. */
+export function SheetsSymbol(props: SymbolProps) {
   return (
     <CutSymbol
       {...props}
-      keep={
-        <>
-          <rect x="7.5" y="2.5" width="14" height="11" rx="2" />
-          <rect x="2.5" y="9" width="14" height="12.5" rx="2" stroke="#000" strokeWidth="1.6" />
-        </>
-      }
-      cut={<path d="M2.5 14.2h14M8.2 14.2v7.3" strokeWidth="1.6" />}
-      body={
-        <>
-          <rect x="7.5" y="2.5" width="14" height="11" rx="2" fill={COLOURS.greenLight} />
-          <rect x="2" y="8.5" width="15" height="13.5" rx="2.4" fill={COLOURS.green} />
-        </>
-      }
+      keep={<rect x="3" y="3" width="18" height="18" rx="2.4" />}
+      cut={<path d="M3 9h18M3 15h18M9.5 9v12" strokeWidth="1.6" />}
+      body={<rect x="3" y="3" width="18" height="18" rx="2.4" fill={COLOURS.green} />}
     />
   );
 }

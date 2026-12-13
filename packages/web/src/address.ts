@@ -18,7 +18,7 @@ import type { GlobalSection } from "./globalSettings";
  * | An agent, on a tab, in a chat      | `/agents/ag_1`, `/agents/ag_1/skills`, `?conversation=ses_1` |
  * | A workspace, on a tab              | `/workspaces/grp_1`, `/workspaces/grp_1/board`  |
  * | One design system of the library   | `/workspaces/grp_1/design-system/dsy_1`         |
- * | A page, spreadsheet or design      | `/workspaces/grp_1/items/page_1`                |
+ * | A page or spreadsheet             | `/workspaces/grp_1/items/page_1`                |
  * | A workspace's deleted pages        | `/workspaces/grp_1/deleted`                     |
  * | A whiteboard                       | `/whiteboards/brd_1`                            |
  */

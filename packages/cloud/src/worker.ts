@@ -101,7 +101,7 @@ function firstUseFrom(json: string | null): { firstUse: FirstUse; saved: () => s
 }
 
 /**
- * What the cloud host offers the dashboard, as it stands: the workspaces, with their pages, spreadsheets, designs,
+ * What the cloud host offers the dashboard, as it stands: the workspaces, with their pages, spreadsheets,
  * whiteboards, pictures, board of cards, jobs and people; agents where the deployment has agent objects; and the
  * workspace's model key and spending limit. A workspace's jobs run on its own object and wake its agents as needed.
  * The Ecosystems section of "Connectors and skills" is offered without the rest of that page. A shelf of connectors

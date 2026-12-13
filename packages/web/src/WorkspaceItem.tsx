@@ -15,7 +15,6 @@ import { itemWord, type WorkspaceItemSummary } from "./workspaceItems";
 // Each editor is large, so it is fetched only the first time one is opened.
 const PageEditor = lazy(() => import("./PageEditor"));
 const TableEditor = lazy(() => import("./TableEditor"));
-const DesignEditor = lazy(() => import("./DesignEditor"));
 
 function Loading({ what }: { what: string }) {
   return (
@@ -212,14 +211,7 @@ export function WorkspaceItemView(props: {
   // item can ever be saved into the next one opened.
   return (
     <ItemFailure key={props.item.id} what={itemWord(props.item)}>
-      {props.item.kind === "design" ? (
-        // Slides and creatives are saved piece by piece, so they keep themselves in step their own way.
-        <Suspense fallback={<Loading what={itemWord(props.item)} />}>
-          <DesignEditor groupId={props.groupId} item={props.item} />
-        </Suspense>
-      ) : (
-        <ItemBody item={props.item} groupId={props.groupId} pageTop={props.pageTop} pageMenu={props.pageMenu} />
-      )}
+      <ItemBody item={props.item} groupId={props.groupId} pageTop={props.pageTop} pageMenu={props.pageMenu} />
     </ItemFailure>
   );
 }
