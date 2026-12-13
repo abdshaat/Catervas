@@ -805,6 +805,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
   private link: RunnerLink | null = null;
   /** Each conversation's own container, where it has one (`perConversation`), by Catervas's id for the conversation. */
   private readonly chats = new Map<string, Chat>();
+  /** The harness's ids of conversations deleted since this object started, whose late events are dropped. */
+  private readonly deletedHarnessIds = new Set<string>();
   /** How many times in a row a message was refused because the harness had not yet let go of the reply before. */
   private stillWorkingTries = 0;
   /** The same, for each conversation with a container of its own. */
@@ -2693,6 +2695,12 @@ export class AgentObject extends DurableObject<CloudEnv> {
       await this.cancel(call.params.session!);
       return { ok: true };
     });
+    // Delete a conversation and everything said in it, as on a person's own computer. Until 12 December 2026 the cloud
+    // had no such route, so the dashboard's Delete was answered "There is nothing at this address."
+    table.delete<P>("/api/agents/:id/sessions/:session", async (call, reply) => {
+      await this.deleteSession(call.params.session!);
+      return reply.code(204).send();
+    });
     // What the panel beside the chat lists for a conversation, worked out from its whole record as on a person's
     // computer, not only from the turns the browser has loaded.
     table.get<P>("/api/agents/:id/sessions/:session/overview", async (call) => {
@@ -3141,6 +3149,38 @@ export class AgentObject extends DurableObject<CloudEnv> {
     throw new CatervasError(409, `${record.spec.name}'s agent program cannot read a message in the middle of its work. The message waits until it has finished.`);
   }
 
+  /**
+   * Delete a conversation and everything said in it, as `manager.deleteSession` does on a person's own computer. A reply
+   * still going in it is stopped first and a message still waiting for it is taken back (`cancel`). Its own container,
+   * with a container for each conversation, stops and forgets its saves. What the harness says in it afterwards is
+   * dropped, not kept without a conversation.
+   */
+  private async deleteSession(sessionId: string): Promise<void> {
+    const agentId = this.agentId();
+    const session = this.store.getSession(agentId, sessionId);
+    if (!session) throw new CatervasError(404, "There is no conversation with that id.");
+    await this.cancel(sessionId).catch(() => undefined);
+    this.deletedHarnessIds.add(session.harnessSessionId);
+    if (this.chats.has(sessionId) || this.chatState(sessionId)) {
+      this.dropChatLink(sessionId);
+      this.chats.delete(sessionId);
+      await this.stopChatWaiting(sessionId).catch(() => undefined);
+      await this.conversationBoxOf(agentId, sessionId)?.forget().catch(() => undefined);
+      const { [sessionId]: _chat, ...chats } = this.get<Record<string, ChatState>>(K.chats) ?? {};
+      this.kv(K.chats, chats);
+    }
+    // What a job lent the conversation, and the keys it sealed for it, go with it.
+    if (this.lentOf(sessionId)) {
+      for (const name of this.vault.names(`lent/${sessionId}/`)) this.vault.remove(name);
+      const { [sessionId]: _lent, ...lent } = this.get<Record<string, unknown>>(K.lent) ?? {};
+      this.kv(K.lent, lent);
+    }
+    this.kv(K.inbox, this.inbox().filter((each) => each.sessionId !== sessionId));
+    this.kv(K.requests, this.requests().filter((each) => each.sessionId !== sessionId));
+    this.store.deleteSession(agentId, sessionId);
+    await this.tellWorkspace();
+  }
+
   private async cancel(sessionId: string): Promise<void> {
     const session = this.store.getSession(this.agentId(), sessionId);
     if (!session) throw new CatervasError(404, "There is no conversation with that id.");
@@ -3536,6 +3576,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
     if (raw.event.type === "permission.answered") {
       this.link?.ack(raw.seq);
       this.note("raw", { harness: "catervas", payload: { kind: "made-up-answer-refused", id: raw.event.id } });
+      return;
+    }
+    // A late event of a deleted conversation has no conversation to go to.
+    if (raw.sessionId !== null && this.deletedHarnessIds.has(raw.sessionId)) {
+      this.link?.ack(raw.seq);
       return;
     }
     const record = this.record();

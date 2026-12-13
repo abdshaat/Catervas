@@ -112,6 +112,23 @@ describe("messages reach their conversation's container", () => {
     expect(ownBox(id).starts).toHaveLength(0);
   });
 
+  it("deletes a conversation: its own container stops, and the other conversation goes on", async () => {
+    // Before 12 December 2026 the cloud had no route for this, and Delete said "There is nothing at this address."
+    const { id, sessions } = await agentWithConversations(2);
+    const [first, second] = sessions as [string, string];
+    expect((await send(id, first, "hello one")).status).toBe(202);
+    expect((await send(id, second, "hello two")).status).toBe(202);
+    await until(async () => (await said(id, first)).includes("echo: hello one"));
+    await until(async () => (await said(id, second)).includes("echo: hello two"));
+    expect((await call("ada", "DELETE", `/api/agents/${id}/sessions/${first}`)).status).toBe(204);
+    expect(boxOf(id, first).running).toBe(false);
+    expect(((await call("ada", "GET", `/api/agents/${id}/sessions`)).body as { id: string }[]).map((each) => each.id)).toEqual([second]);
+    expect(await events(id, first)).toEqual([]);
+    expect((await call("ada", "DELETE", `/api/agents/${id}/sessions/${first}`)).status).toBe(404);
+    await send(id, second, "still here");
+    await until(async () => (await said(id, second)).includes("echo: still here"));
+  });
+
   it("opens a conversation without starting any container", async () => {
     const { id, sessions, agent } = await agentWithConversations(1);
     const [session] = sessions as [string];
