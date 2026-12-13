@@ -1,6 +1,6 @@
 import { manifestAdapter, type HarnessManifestInput } from "./manifest.js";
 import type { HarnessAdapter } from "./types.js";
-import { CHATGPT_PLAN_MODEL } from "./acp.js";
+import { CHATGPT_PLAN_ADDED_MODELS, CHATGPT_PLAN_MODEL } from "./acp.js";
 import { PR_SIGNATURE } from "@catervas/core";
 
 /**
@@ -93,19 +93,76 @@ const MANIFESTS: HarnessManifestInput[] = [
     // The workspace's Model center (owner, 12 December 2026): each kind goes to Goose's own service for it, with a
     // model that Goose 1.62.0 knows. A model chosen in the chat is still given to each conversation as it opens. The
     // variable names are Goose's own (openai.rs, google.rs, xai.rs); the ChatGPT plan is Goose's sign-in file below.
+    // Each kind lists the models a person can choose in the chat (owner, 12 December 2026: one Cato runs every
+    // model of the Model center). The first is the one Goose starts on, and the same as GOOSE_MODEL beside it. The
+    // names are Goose 1.62.0's own for each service; a Claude subscription runs through Claude Code, which takes
+    // its own short names.
     modelKinds: {
-      anthropic: { env: "ANTHROPIC_API_KEY", extraEnv: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" } },
-      openai: { env: "OPENAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "openai", GOOSE_MODEL: "gpt-5.2" } },
-      google: { env: "GOOGLE_API_KEY", extraEnv: { GOOSE_PROVIDER: "google", GOOSE_MODEL: "gemini-2.5-flash" } },
-      xai: { env: "XAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "xai", GOOSE_MODEL: "grok-4-fast" } },
-      openrouter: { env: "OPENROUTER_API_KEY", extraEnv: { GOOSE_PROVIDER: "openrouter", GOOSE_MODEL: "anthropic/claude-sonnet-5.5" } },
+      anthropic: {
+        env: "ANTHROPIC_API_KEY",
+        extraEnv: { GOOSE_PROVIDER: "anthropic", GOOSE_MODEL: "claude-sonnet-5-5" },
+        models: [
+          { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+          { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
+          { value: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+        ],
+      },
+      openai: {
+        env: "OPENAI_API_KEY",
+        extraEnv: { GOOSE_PROVIDER: "openai", GOOSE_MODEL: "gpt-6.1-sol" },
+        models: [
+          { value: "gpt-6.1-sol", name: "GPT-6.1 Sol" },
+          { value: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
+          { value: "gpt-6-luna", name: "GPT-6 Luna" },
+        ],
+      },
+      google: {
+        env: "GOOGLE_API_KEY",
+        extraEnv: { GOOSE_PROVIDER: "google", GOOSE_MODEL: "gemini-2.5-flash" },
+        models: [
+          { value: "gemini-2.5-flash", name: "Gemini 2.5 Flash" },
+          { value: "gemini-2.5-pro", name: "Gemini 2.5 Pro" },
+          { value: "gemini-3.1-pro-preview", name: "Gemini 3.1 Pro (preview)" },
+          { value: "gemini-3-flash-preview", name: "Gemini 3 Flash (preview)" },
+        ],
+      },
+      xai: { env: "XAI_API_KEY", extraEnv: { GOOSE_PROVIDER: "xai", GOOSE_MODEL: "grok-4-fast" }, models: [{ value: "grok-4-fast", name: "Grok 4 Fast" }] },
+      openrouter: {
+        env: "OPENROUTER_API_KEY",
+        extraEnv: { GOOSE_PROVIDER: "openrouter", GOOSE_MODEL: "anthropic/claude-sonnet-5.5" },
+        models: [
+          { value: "anthropic/claude-sonnet-5.5", name: "Claude Sonnet 5.5" },
+          { value: "anthropic/claude-opus-5.5", name: "Claude Opus 5.5" },
+          { value: "google/gemini-3.5-flash", name: "Gemini 3.5 Flash" },
+        ],
+      },
       claude: {
         env: "CLAUDE_CODE_OAUTH_TOKEN",
         extraEnv: { GOOSE_PROVIDER: "claude-acp", GOOSE_MODEL: "default", CLAUDE_CONFIG_DIR: "{{profile}}/.claude" },
         helpers: [CLAUDE_CODE_FOR_CATO, CLAUDE_ACP_FOR_CATO],
+        // Claude Code takes an Anthropic API key before the subscription token, so none is at hand beside it.
+        notWith: ["anthropic"],
+        models: [
+          { value: "default", name: "Claude (its own choice)" },
+          { value: "opus", name: "Claude Opus" },
+          { value: "sonnet", name: "Claude Sonnet" },
+          { value: "haiku", name: "Claude Haiku" },
+        ],
       },
-      chatgpt: { signIn: "chatgpt" },
+      chatgpt: {
+        signIn: "chatgpt",
+        models: [{ value: CHATGPT_PLAN_MODEL, name: "GPT-6.2 Sol" }, ...CHATGPT_PLAN_ADDED_MODELS.filter((each) => each.value !== CHATGPT_PLAN_MODEL).map((each) => ({ value: each.value, name: each.name }))],
+      },
     },
+    modelEnv: "GOOSE_MODEL",
+    // Goose keeps the service and the model in each conversation, and picks a conversation up again only with that
+    // service's key at hand (Goose 1.62.0: "Failed to get provider while loading ACP session"). So a conversation
+    // that moved to another key or subscription is picked up on its first service and then moved to the new one.
+    reopenOptions: { provider: "GOOSE_PROVIDER", model: "GOOSE_MODEL" },
+    // Goose 1.62.0 waits as long as a 429's retry-after says (an hour in a test) before it reports the limit, and
+    // with this variable reports it at once (0.3 seconds), so that Catervas moves to the next key without the wait.
+    // It also leaves out Goose's own short retries, so it is set only when there is a next key to move to.
+    fallbackEnv: { GOOSE_PROVIDER_SKIP_BACKOFF: "true" },
     // Goose 1.62.0 refuses to open a conversation without GOOSE_MODEL when the service comes from GOOSE_PROVIDER, and
     // its sign-ins save none, so each sign-in names Goose's own default model for its service. A model chosen in
     // the chat is still given to each conversation as it opens.

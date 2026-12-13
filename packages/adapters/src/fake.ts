@@ -50,13 +50,26 @@ export const fakeAdapter: HarnessAdapter = {
   ],
   // As Cato's kinds of a workspace's Model center: each its own variable and service.
   modelKinds: {
-    anthropic: { env: "FAKE_ANTHROPIC_KEY", extraEnv: { FAKE_SERVICE: "anthropic" } },
-    openai: { env: "FAKE_OPENAI_KEY", extraEnv: { FAKE_SERVICE: "openai" } },
-    google: { env: "FAKE_GOOGLE_KEY", extraEnv: { FAKE_SERVICE: "google" } },
+    anthropic: {
+      env: "FAKE_ANTHROPIC_KEY",
+      extraEnv: { FAKE_SERVICE: "anthropic" },
+      models: [
+        { value: "fake-claude-large", name: "Fake Claude Large" },
+        { value: "fake-claude-small", name: "Fake Claude Small" },
+      ],
+    },
+    openai: { env: "FAKE_OPENAI_KEY", extraEnv: { FAKE_SERVICE: "openai" }, models: [{ value: "fake-gpt", name: "Fake GPT" }] },
+    google: { env: "FAKE_GOOGLE_KEY", extraEnv: { FAKE_SERVICE: "google" }, models: [{ value: "fake-gemini", name: "Fake Gemini" }] },
     xai: { env: "FAKE_XAI_KEY", extraEnv: { FAKE_SERVICE: "xai" } },
     openrouter: { env: "FAKE_OPENROUTER_KEY", extraEnv: { FAKE_SERVICE: "openrouter" } },
-    claude: { env: "FAKE_LONG_SIGN_IN", extraEnv: { FAKE_SERVICE: "claude" } },
+    claude: { env: "FAKE_LONG_SIGN_IN", extraEnv: { FAKE_SERVICE: "claude" }, notWith: ["anthropic"], models: [{ value: "fake-claude-plan", name: "Fake Claude plan" }] },
   },
+  // As Goose's GOOSE_MODEL: the model chosen in the chat's model list.
+  modelEnv: "FAKE_MODEL",
+  // As Goose's: a conversation moved to another kind of access is picked up on its first service, then moved.
+  reopenOptions: { provider: "FAKE_SERVICE" },
+  hideOptions: ["provider"],
+  fallbackEnv: { FAKE_SKIP_WAIT: "1" },
   // As Goose's GOOSE_PROVIDER for an OpenRouter key: set beside any key that no kind above takes.
   keyExtraEnv: { FAKE_SERVICE: "plain" },
   keyHelp: "Any text will do.",

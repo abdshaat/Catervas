@@ -29,6 +29,8 @@ export interface ViewsHost {
   readonly workspaces: WorkspaceManager;
   /** The sign-ins of Catervas's own for an agent's harness (null when it has none), one under way and one it has. */
   ownSignIns(spec: AgentRecord["spec"]): Pick<AgentView["account"], "signingIn" | "signedIn"> & { methods: AgentView["account"]["methods"] | null };
+  /** The chat's model list from the workspace's Model center, for an agent that thinks with it. */
+  modelPicks(spec: AgentRecord["spec"]): AgentView["modelPicks"];
 }
 
 export interface ManagerViewsOptions {
@@ -112,6 +114,7 @@ export class ManagerViews {
     const activity: AgentActivity = permissions.length > 0 ? "awaiting-approval" : writing || waits ? "busy" : "idle";
     const { spec } = record;
     const used = this.host.uses(spec);
+    const modelPicks = this.host.modelPicks(spec);
     return {
       id: spec.id,
       name: spec.name,
@@ -149,7 +152,10 @@ export class ManagerViews {
       // What is shown as chosen is the agent's own choice where it made one.
       // What is shown as chosen is the agent's own choice where it made one,
       // unless the harness has since changed it by itself in this run.
-      options: record.options.filter((option) => !getAdapter(spec.harness.id)?.hideOptions?.includes(option.id)).map((option) => {
+      // An agent on the Model center chooses its model from the Model center's list, which holds every model of every
+      // key and subscription, so the harness's own model choice, which lists one service's models, is not shown.
+      ...(modelPicks && { modelPicks }),
+      options: record.options.filter((option) => !getAdapter(spec.harness.id)?.hideOptions?.includes(option.id) && !(modelPicks && (option.category === "model" || option.id === "model"))).map((option) => {
         const byHarness = running ? this.host.live.get(spec.id)?.changedByHarness.get(option.id) : undefined;
         const chosen = byHarness ?? spec.settings[option.id];
         const askMode = getAdapter(spec.harness.id)?.askMode;

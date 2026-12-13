@@ -923,7 +923,11 @@ function ConversationChoices({ agent }: { agent: AgentView }) {
   const shown = [pick("mode", "mode"), pick("model", "model"), pick("thought_level", "effort")].filter(
     (option): option is AgentView["options"][number] => option !== undefined,
   );
-  if (shown.length === 0) {
+  // An agent on the workspace's Model center chooses among every model of every key and subscription there. Its
+  // place is the harness's own model choice, which the daemon leaves out for such an agent.
+  const picks = agent.modelPicks;
+  const modelAt = picks ? Math.min(shown.filter((option) => option.category === "mode" || option.id === "mode").length, shown.length) : -1;
+  if (shown.length === 0 && !picks) {
     // In the cloud the agent program lists its choices only once it has woken, so the place says when they come.
     const later = choicesNotYet(agent);
     return later ? <p className="-mt-1.5 px-2.5 text-[12px] text-ink-3">{later}</p> : null;
@@ -934,7 +938,24 @@ function ConversationChoices({ agent }: { agent: AgentView }) {
     <div className="-mt-1.5 px-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {/* The name and the choice are one control: the whole of it lights up on hover and focus. */}
-        {shown.map((option) => (
+        {shown.slice(0, Math.max(modelAt, 0)).map((option) => (
+          <Chooser
+            key={option.id}
+            label={option.name}
+            value={option.value}
+            choices={option.choices}
+            onChange={(value) => void store.setOption(agent.id, option.id, value)}
+          />
+        ))}
+        {picks && (
+          <Chooser
+            label="Model"
+            value={picks.value}
+            choices={picks.choices}
+            onChange={(value) => void store.pickModel(agent.id, value)}
+          />
+        )}
+        {shown.slice(Math.max(modelAt, 0)).map((option) => (
           <Chooser
             key={option.id}
             label={option.name}

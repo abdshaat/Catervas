@@ -161,8 +161,42 @@ function model(sessionId) {
   return chosen === "default" ? "small" : chosen;
 }
 
+/**
+ * As Goose keeps the service and the model in each conversation: the service a conversation runs on, from FAKE_SERVICE
+ * when it opened, changed by its "provider" option. Kept beside the conversation's record, so that picking it up
+ * again needs that service's key, as Goose 1.62.0 does ("Failed to get provider while loading ACP session").
+ */
+const services = new Map();
+const SERVICE_KEYS = {
+  anthropic: "FAKE_ANTHROPIC_KEY",
+  openai: "FAKE_OPENAI_KEY",
+  google: "FAKE_GOOGLE_KEY",
+  xai: "FAKE_XAI_KEY",
+  openrouter: "FAKE_OPENROUTER_KEY",
+  claude: "FAKE_LONG_SIGN_IN",
+};
+const serviceFile = (sessionId) => `${sessionFile(sessionId)}.service`;
+function keepService(sessionId, service) {
+  services.set(sessionId, service);
+  fs.writeFileSync(serviceFile(sessionId), service);
+}
+
 function configOptions(sessionId) {
   return [
+    // Only with a service of the Model center, so that other tests see the options they always saw.
+    ...(services.has(sessionId)
+      ? [
+          {
+            id: "provider",
+            name: "Provider",
+            description: null,
+            category: null,
+            type: "select",
+            currentValue: services.get(sessionId),
+            options: [...Object.keys(SERVICE_KEYS), "routed", "plain"].map((value) => ({ value, name: value })),
+          },
+        ]
+      : []),
     {
       id: "model",
       name: "Model",
@@ -786,6 +820,10 @@ async function runPrompt(sessionId, text) {
     case "env":
       say(sessionId, process.env[rest[0]] ?? "(unset)");
       return "end_turn";
+    // "service": the service this conversation runs on, which can differ from FAKE_SERVICE after a move.
+    case "service":
+      say(sessionId, services.get(sessionId) ?? "(none)");
+      return "end_turn";
     case "home":
       say(sessionId, home);
       return "end_turn";
@@ -1346,6 +1384,7 @@ async function handle(message) {
       openSessions.add(sessionId);
       fs.mkdirSync(sessionsDir, { recursive: true });
       fs.writeFileSync(sessionFile(sessionId), "");
+      if (process.env.FAKE_SERVICE) keepService(sessionId, process.env.FAKE_SERVICE);
       send({ id, result: { sessionId, configOptions: configOptions(sessionId) } });
       listCommands(sessionId);
       return;
@@ -1358,6 +1397,13 @@ async function handle(message) {
         send({ id, error: { code: -32002, message: "There is no such conversation to pick up." } });
         return;
       }
+      const kept = fs.existsSync(serviceFile(sessionId)) ? fs.readFileSync(serviceFile(sessionId), "utf8") : null;
+      const needs = kept ? SERVICE_KEYS[kept] : undefined;
+      if (needs && !process.env[needs]) {
+        send({ id, error: { code: -32603, message: "Internal error", data: `Failed to get provider while loading ACP session: Configuration value not found: ${needs}` } });
+        return;
+      }
+      if (kept) services.set(sessionId, kept);
       connectors.set(sessionId, params.mcpServers ?? []);
       systemPrompts.set(sessionId, params.systemPrompt);
       sessionCwds.set(sessionId, params.cwd);
@@ -1397,6 +1443,7 @@ async function handle(message) {
       return;
     case "session/set_config_option":
       if (params.configId === "model") models.set(params.sessionId, params.value);
+      if (params.configId === "provider") keepService(params.sessionId, params.value);
       if (params.configId === "mode") modes.set(params.sessionId, params.value);
       if (params.configId === "effort") efforts.set(params.sessionId, params.value);
       send({ id, result: { configOptions: configOptions(params.sessionId) } });
@@ -1423,7 +1470,11 @@ async function handle(message) {
       }
       // "limited-if NAME": as a model's maker at its limit, when the variable NAME is set: the reply is refused with a
       // rate-limit error, as Goose passes on a 429. Otherwise the message is answered as any other.
-      if (text.startsWith("limited-if ") && process.env[text.split(/\s+/)[1] ?? ""]) {
+      // The refusal comes from the service the conversation runs on, so a key that is only at hand for picking
+      // conversations up again (see `services`) is not refused.
+      const limitedVar = text.startsWith("limited-if ") ? (text.split(/\s+/)[1] ?? "") : "";
+      const onService = services.get(sessionId);
+      if (limitedVar && process.env[limitedVar] && (onService === undefined || !SERVICE_KEYS[onService] || SERVICE_KEYS[onService] === limitedVar)) {
         send({ id, error: { code: -32603, message: "Internal error", data: { details: "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." } } });
         return;
       }

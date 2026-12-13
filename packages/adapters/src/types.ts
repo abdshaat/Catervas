@@ -115,9 +115,29 @@ export interface HarnessKeyKind {
  * harness keeps in a file of its own, such as Goose's ChatGPT plan, names that sign-in in `signIn`: Catervas writes
  * the saved file into the agent's profile and sets the sign-in's own variables.
  */
-export type ModelKindLaunch =
+export type ModelKindLaunch = (
   | { env: string; extraEnv?: Record<string, string>; helpers?: HarnessKeyKind["helpers"] }
-  | { signIn: string };
+  | { signIn: string }
+) & {
+  /**
+   * The models a person can choose for this kind in the chat's model list, the first being the one it starts on
+   * when none is chosen. Left out, the kind is listed as one entry, on the harness's own model.
+   */
+  models?: ModelChoice[];
+  /**
+   * Kinds whose keys must not be at hand while this kind is in use, because the program would read them in place of
+   * this kind's own. Claude Code takes ANTHROPIC_API_KEY before CLAUDE_CODE_OAUTH_TOKEN.
+   */
+  notWith?: ModelSourceKind[];
+};
+
+/** One model of a kind of model access, as the chat's model list shows it. */
+export interface ModelChoice {
+  /** The model's name as the harness takes it, such as claude-sonnet-5-5. */
+  value: string;
+  /** Its name for people, such as Claude Sonnet 5.5. */
+  name: string;
+}
 
 export interface HarnessAdapter {
   id: string;
@@ -166,6 +186,24 @@ export interface HarnessAdapter {
    * whose harness has none of these, or that has a key or sign-in of its own, does not use the Model center.
    */
   modelKinds?: Partial<Record<ModelSourceKind, ModelKindLaunch>>;
+  /**
+   * The variable that names the model the harness starts on, such as Goose's GOOSE_MODEL. With it, a model chosen in
+   * the chat's model list from the Model center is put there at the start; a choice on another kind of access starts
+   * the harness again on that access.
+   */
+  modelEnv?: string;
+  /**
+   * The harness's own options that a conversation started on another kind of model access is moved with when it is
+   * picked up again, each with the start variable that holds its new value: Goose keeps the service and the model in
+   * each conversation, so { provider: "GOOSE_PROVIDER", model: "GOOSE_MODEL" }.
+   */
+  reopenOptions?: Record<string, string>;
+  /**
+   * Start variables for an agent whose Model center has another key or subscription to move to at a limit. Goose
+   * waits as long as a refusal's retry-after says, up to an hour, before it reports the limit, so that the move would
+   * wait as long; GOOSE_PROVIDER_SKIP_BACKOFF makes it report the refusal at once.
+   */
+  fallbackEnv?: Record<string, string>;
   /** A sentence telling a person where to get a key for this harness. */
   keyHelp?: string;
   /**
@@ -272,6 +310,8 @@ export interface HarnessConnection {
     extraServers?: McpServerSpec[],
     plain?: boolean,
     plainMeta?: Record<string, unknown>,
+    /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */
+    force?: readonly string[],
   ): Promise<{ sessionId: string; options: HarnessOption[] }>;
   /** Change one option in an open conversation, from its next message on. */
   setOption(sessionId: string, configId: string, value: string): Promise<HarnessOption[]>;

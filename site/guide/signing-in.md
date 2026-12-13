@@ -51,6 +51,14 @@ The list **Order** says which key the agents use. Number 1, with the yellow badg
 
 A key at its limit rests for one hour, and then counts as ready again. **Try now** ends the rest at once.
 
+### Choose a model in the chat
+
+A Cato agent on your computer lists every model of the Model center under its message box, at **Model**. Each entry shows the name of the model and, under it, the key or subscription that it uses. For example, with a Claude key, an OpenAI key and a Google key, the list holds Claude, GPT and Gemini models. Gemini models show only after you add a Google key.
+
+When you choose a model of another key, Cato starts again on that key. Its open conversations go on after the restart, in the same chat. If a reply is still being written, Catervas refuses the change. Choose the model again when the reply is finished.
+
+The model that you chose stays first while its key is ready. At a limit, **Next in order** moves Cato to the next key in the order, on that key's first model. The chosen key shows "at its limit for now" in the list until it rests no more. Then Cato goes back to it at its next start.
+
 An agent uses the Model center only when it has no key or sign-in of its own. Cato can use every kind. Claude Code can use Anthropic keys and Claude subscription tokens. **Agents** at the end of the Model center shows which key each agent uses now. A change reaches a running agent at its next start, or at its next limit.
 
 Catervas keeps the keys encrypted on your computer and shows only their last four characters.
