@@ -28,7 +28,7 @@ interface Connector {
 const OFFERS: WorkspaceOffers[] = [];
 for (const goal of [false, true]) OFFERS.push({ goal });
 // The largest a workspace connection gets: every part offered.
-OFFERS.push({ goal: true, mail: true, domainMail: true, designSystem: true });
+OFFERS.push({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true });
 
 const CONNECTORS: Connector[] = [
   ...OFFERS.map((offers) => ({
