@@ -30,6 +30,7 @@ import { applyOutbound, chatContainersOn, conversationContainerId, RemoteBox, ty
 import type { CloudLimits } from "./sockets.js";
 import { modelHeaders, PROXIED, STAND_INS, standInFor, TOOLS_HOST, type ProxyProps } from "./proxy.js";
 import { agentChatGptFile } from "../../daemon/src/chatgpt-pass.js";
+import { CONTEXT_HOME, CONTEXT_WRITE_SCRIPT, contextRuns, withGooseMemoryOff } from "../../daemon/src/context/delivery.js";
 import { objectSql } from "./sql-object.js";
 import { isModelOption, MODELS_LIST, modelIdsFrom, onlyUsableModels, PROVIDER_VERSION } from "./model-choices.js";
 import { CATO_MODEL_LISTS, cloudModelPicks } from "./model-picks.js";
@@ -95,7 +96,9 @@ export const GOOSE_IN_BOX: CloudHarness = {
     GOOSE_DISABLE_KEYRING: "1",
     // Goose sends no usage data unless its settings turn it on; this keeps it off whatever they say.
     GOOSE_TELEMETRY_OFF: "1",
-    CONTEXT_FILE_NAMES: JSON.stringify([".goosehints", "AGENTS.md", "CATERVAS.md"]),
+    // PROJECT.md, MEMORY.md and CODEMAP.md are the workspace's context, written before each conversation
+    // (`deliverContext`). The same list as GOOSE_CONTEXT_FILE_NAMES in packages/adapters/src/builtin.ts.
+    CONTEXT_FILE_NAMES: JSON.stringify([".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"]),
     // Goose opens a sign-in page through this program, which the box writes; the page reaches the dashboard.
     BROWSER: "/catervas/run/browser-open",
   },
@@ -3245,6 +3248,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
       if (lent.model || (lent.connectors?.length ?? 0) > 0) await this.keepLent(id, lent);
       let opened: { sessionId: string; options?: HarnessOption[] };
       try {
+        await this.deliverContext(id);
         opened = await this.link!.request("session.new", await this.opening(id));
       } catch (error) {
         throw new CatervasError(error instanceof RunnerRefused ? 502 : 503, `The harness could not open a conversation: ${(error as Error).message}`);
@@ -3575,6 +3579,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
       throw new CatervasError(409, "This conversation ended when the agent went to sleep, and its harness cannot pick it up again. Start a new one.");
     }
     if (!said) {
+      await this.deliverContext(session.id);
       let opened = (await link!.request("session.new", await this.opening(session.id))) as { sessionId: string; options?: HarnessOption[] };
       // A job's own model, chosen here as `newSession` chooses it where the conversation opens at once.
       if (this.perConversation()) opened = { ...opened, options: await this.withLentModel(session.id, opened.sessionId, opened.options) };
@@ -4863,6 +4868,36 @@ export class AgentObject extends DurableObject<CloudEnv> {
    * How the harness opens or picks up a conversation: the agent's settings, with a job's own model where the
    * harness offers it, and a job's connectors for that conversation alone, on top of the agent's own.
    */
+  /**
+   * Write the workspace's context files into the home folder of the container that holds a conversation, just before
+   * the conversation opens (Context center spec, "Delivery to Cato"; daemon context/delivery.ts): PROJECT.md, MEMORY.md
+   * and CODEMAP.md in Goose's settings folder, the code map notes and the layout of Goose's summary. It also turns
+   * Goose's memory extension off in the Goose settings file of the container. The box program writes files only when
+   * it starts the runner, which already runs for a second conversation, so the files go through its /run, as a small
+   * Node program that writes only what changed. A failure is only logged: the conversation opens without the newest
+   * context.
+   */
+  private async deliverContext(sessionId: string): Promise<void> {
+    const record = this.record();
+    const stub = record.spec.harness.id === GOOSE_IN_BOX.id ? this.workspace() : null;
+    const driver = this.driverFor(sessionId);
+    if (!stub || !driver) return;
+    try {
+      const wanted = await stub.contextHomeFor(this.agentId());
+      if (!wanted) return;
+      const settings = await driver.run(record.spec, "cat", [`${IN_BOX.home}/${CONTEXT_HOME.gooseSettings}`], { cwd: IN_BOX.home });
+      // The box keeps at most 64,000 characters of what a command prints, so a longer settings file is left alone.
+      const memoryOff = settings.code === 0 && settings.output.length < 60_000 ? withGooseMemoryOff(settings.output) : null;
+      if (memoryOff !== null) wanted.write.push({ path: CONTEXT_HOME.gooseSettings, content: memoryOff });
+      for (const run of contextRuns(wanted)) {
+        const done = await driver.run(record.spec, "node", ["-e", CONTEXT_WRITE_SCRIPT], { cwd: IN_BOX.home, env: { CATERVAS_CONTEXT: JSON.stringify(run) } });
+        if (done.code !== 0) throw new Error(done.output.slice(-400));
+      }
+    } catch (error) {
+      console.log(JSON.stringify({ agent: "context-not-written", agentId: this.agentId(), sessionId, why: String(error) }));
+    }
+  }
+
   private async opening(sessionId: string): Promise<{ cwd: string; settings: Record<string, string>; conversation: string; extraServers?: McpServerSpec[] }> {
     const settings = this.settings();
     const lent = this.lentOf(sessionId);

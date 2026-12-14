@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import { ContextCenter } from "./context/context-center.js";
+import { contextHomeFiles, writeContextHome } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import type { CardMoves } from "./kanban-moves.js";
 import { WorkspaceMail } from "./email-sources.js";
@@ -1277,6 +1278,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.writeHarnessFile(agentId, file.id, withBriefing(file.content, note));
     } catch (error) {
       if (!(error instanceof CatervasError)) throw error;
+    }
+  }
+
+  /**
+   * Write the workspace's context files into the home folder of an agent on Cato, before it starts and before each
+   * conversation (Context center spec, "Delivery to Cato"; context/delivery.ts): PROJECT.md, MEMORY.md and CODEMAP.md
+   * in Goose's settings folder, the code map notes, and the layout of Goose's summary. It also turns Goose's memory
+   * extension off in the agent's Goose settings file. A file is written only when its text changed, and an empty one
+   * is not written. A failure is only logged: the conversation opens without the newest context.
+   */
+  private writeContext(spec: AgentSpec): void {
+    if (!spec.group || !getAdapter(spec.harness.id)?.cato) return;
+    try {
+      writeContextHome(agentPaths(spec.id, this.catervasHome).home, contextHomeFiles(this.context, spec.group.groupId));
+    } catch (error) {
+      console.error(`Could not write the context files for ${spec.name}: ${(error as Error).message}`);
     }
   }
 
@@ -4161,6 +4178,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.writeGitIdentity(spec);
         const note = this.briefingFor(spec, view);
         if (adapter.briefing !== "session") this.writeBriefing(spec.id, note);
+        this.writeContext(spec);
         launch.env = { ...launch.env, ...this.agentEnv(spec) };
         // Every model access is the workspace's (owner, 13 December 2026): an agent has no key, saved account or
         // sign-in of its own, and thinks only with its workspace's Model center. A ChatGPT plan that the Model center
@@ -4621,6 +4639,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // The id is chosen first, so that the conversation's connectors are told it when it opens.
     const id = newId("ses");
     const extraServers = choices.connectors ? this.jobServers(record.spec, choices.connectors) : [];
+    // The workspace's context as it is now, so that a change since the agent started reaches this conversation.
+    this.writeContext(record.spec);
     try {
       opened = await client.request("session.new", { settings, conversation: id, ...(extraServers.length > 0 && { extraServers }) });
     } catch (error) {
