@@ -34,6 +34,7 @@ import { objectSql } from "./sql-object.js";
 import { isModelOption, MODELS_LIST, modelIdsFrom, onlyUsableModels, PROVIDER_VERSION } from "./model-choices.js";
 import { CATO_MODEL_LISTS, cloudModelPicks } from "./model-picks.js";
 import { readModelPick, type ModelPicks } from "@catervas/core";
+import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { ObjectVault, vaultKeyBytes, type VaultEntry } from "./vault.js";
 import { AgentConnections, type CloudConnector, type ConnectorView, type GitHubSignInConfig, type WorkspaceConnectors } from "./agent-connections.js";
 import type { CloudEnv } from "./workspace-object.js";
@@ -3182,6 +3183,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
    * size and toolchains, starting with Catervas, and accounts, which come from the workspace.
    */
   private async update(body: unknown): Promise<CloudAgentView> {
+    if (ownModelCredentialIn(body) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
     const input = UpdateAgentInput.parse(body ?? {});
     const offered: Record<string, string> = {
       toolchains: "Toolchains are part of every agent's computer in the cloud, so they cannot be chosen.",

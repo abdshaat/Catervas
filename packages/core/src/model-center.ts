@@ -1,3 +1,4 @@
+import type { ModelCapability } from "./model-provider.js";
 /**
  * The Model center of a workspace (owner, 12 December 2026): the keys and subscriptions its agents think with, any
  * number of each kind, and the order in which agents use them. The first in the order is the main one; every one
@@ -57,6 +58,8 @@ export interface ModelSource {
   limitedUntil: number | null;
   /** The maker's own words when it last refused, shortened, for the person to read. */
   lastProblem: string | null;
+  /** What the last connection test showed: signed in, called a tool, renewal, isolation. Left out until it has run. */
+  capability?: ModelCapability;
 }
 
 /** What happens when the source in use reaches its limit. */

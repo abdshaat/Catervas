@@ -2786,6 +2786,11 @@ class Store {
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("PATCH", `/api/groups/${groupId}/model-center/sources/${sourceId}`, { tryAgain: true }), "tryModelSourceAgain");
   }
 
+  /** Test a source against its maker: signs in, calls a tool. The answer is kept with the source. */
+  testModelSource(groupId: string, sourceId: string): Promise<boolean> {
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/sources/${sourceId}/test`), "testModelSource");
+  }
+
   removeModelSource(groupId: string, sourceId: string): Promise<boolean> {
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("DELETE", `/api/groups/${groupId}/model-center/sources/${sourceId}`), "removeModelSource");
   }

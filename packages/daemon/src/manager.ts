@@ -5,6 +5,9 @@ import { WorkspaceMail } from "./email-sources.js";
 import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
+import { nodeHttp, testModelSource } from "./model-checks.js";
+import type { HttpFetch } from "@catervas/core";
+import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
@@ -350,6 +353,8 @@ export interface ManagerOptions {
   host: HostInfo;
   library: Library;
   vault: Secrets;
+  /** How the connection tests of the Model center reach the makers; tests give a fixture. */
+  modelHttp?: HttpFetch;
   signIn: ConnectorSignIn;
   github: GitHub;
   /** Where repositories are cloned from, and the program git calls for an agent's sign-in. */
@@ -459,6 +464,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly host: HostInfo;
   private readonly library: Library;
   private readonly vault: Secrets;
+  private readonly modelHttp: HttpFetch;
   private readonly limits: Limits;
   private readonly costs: Usage;
   private readonly signIn: ConnectorSignIn;
@@ -527,6 +533,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.credentialHelper = options.credentialHelper;
     this.baseUrl = options.baseUrl;
     this.modelCenter = new ModelCenter(this.store, this.vault);
+    this.modelHttp = options.modelHttp ?? nodeHttp;
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
@@ -1043,6 +1050,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     input: CreateAgentInput,
     options: { defaultInstructions?: boolean; ownerId?: string } = {},
   ): Promise<AgentView> {
+    if (ownModelCredentialIn(input) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
     const { adapter } = await this.usable(input.harness.id, input.runtime?.type ?? "local");
     const taken = new Set(this.store.listAgents().map((record) => record.spec.name));
     if (input.name !== undefined && taken.has(input.name)) {
@@ -2365,6 +2373,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (beforeMark !== null) fs.writeFileSync(mark, beforeMark, { mode: 0o600 });
       this.emit("model-center", groupId);
     }
+    return this.modelCenterView(groupId);
+  }
+
+  /** Test one source of a workspace's Model center against its maker and keep what it showed. */
+  async testModelSource(groupId: string, sourceId: string): Promise<ModelCenterView> {
+    this.group(groupId);
+    await testModelSource(this.modelCenter, groupId, this.store.listGroups().map((each) => each.spec.id), sourceId, this.modelHttp);
+    this.emit("model-center", groupId);
     return this.modelCenterView(groupId);
   }
 
@@ -3915,6 +3931,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   update(id: string, input: UpdateAgentInput): AgentView {
+    if (ownModelCredentialIn(input) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
     const record = this.record(id);
     if (input.name !== undefined && input.name !== record.spec.name) {
       const taken = this.store.listAgents().some((other) => other.spec.name === input.name);
