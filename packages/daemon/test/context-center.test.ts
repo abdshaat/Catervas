@@ -117,6 +117,13 @@ describe("the Context center on the installed version", () => {
     // B's own files are its own.
     expect((await files(b)).files.map((file) => file.id)).not.toContain(project);
     expect((await files(b)).sizes.alwaysLoaded.characters).toBe(0);
+    // An item id of A's memory, sent with B's memory, makes a new item in B and leaves A's item as it is.
+    const aMemory = await client.call<ContextFile>("GET", fileUrl(a, await idOf(a, "memory")));
+    const taken = aMemory.items![0]!;
+    const bMemory = await client.call<ContextFile>("PUT", fileUrl(b, await idOf(b, "memory")), { items: [{ id: taken.id, text: "Taken over", kind: "trap" }] });
+    expect(bMemory.items).toHaveLength(1);
+    expect(bMemory.items![0]!.id).not.toBe(taken.id);
+    expect((await client.call<ContextFile>("GET", fileUrl(a, await idOf(a, "memory")))).items![0]).toEqual(taken);
   });
 
   it("applies an approved proposal as a new version, and leaves the file as it is after a refusal", async () => {
