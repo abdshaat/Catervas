@@ -86,7 +86,8 @@ describe("Goose in the cloud", () => {
     expect(launch.env.GOOSE_DISABLE_KEYRING).toBe("1");
     // Usage data stays off (card kcard_6fee360a7c).
     expect(launch.env.GOOSE_TELEMETRY_OFF).toBe("1");
-    expect(JSON.parse(launch.env.CONTEXT_FILE_NAMES!)).toContain("CATERVAS.md");
+    // The same list as the installed version's (GOOSE_CONTEXT_FILE_NAMES in packages/adapters/src/builtin.ts).
+    expect(JSON.parse(launch.env.CONTEXT_FILE_NAMES!)).toEqual([".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"]);
     // Goose takes no note when a conversation opens, so the note is in its own file and not sent as a system prompt.
     expect(launch.systemPrompt).toBeUndefined();
     expect(box.disk.home.get(".goose/config/CATERVAS.md")).toContain("Catervas");

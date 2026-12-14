@@ -305,6 +305,23 @@ export class StandInBox implements AgentBox {
           return Response.json(text === undefined ? { code: 1, output: "No such file or directory" } : { code: 0, output: text });
         }
         if (body.command === "rm") for (const each of args) this.disk.home.delete(inHome(each));
+        // As the Node program of the Context center's delivery does (daemon context/delivery.ts, CONTEXT_WRITE_SCRIPT):
+        // write each file whose text changed, remove each named file, and keep the owned folder to the list.
+        const job = (body.env as Record<string, string> | undefined)?.CATERVAS_CONTEXT;
+        if (body.command === "node" && job) {
+          const { write, remove, owned, keep } = JSON.parse(job) as { write: { path: string; content: string }[]; remove: string[]; owned?: string; keep?: string[] };
+          const changed: string[] = [];
+          for (const file of write) {
+            if (this.disk.home.get(file.path) === file.content) continue;
+            this.disk.home.set(file.path, file.content);
+            changed.push(file.path);
+          }
+          const kept = new Set(keep ?? write.map((file) => file.path));
+          const gone = [...remove, ...(owned ? [...this.disk.home.keys()].filter((each) => each.startsWith(`${owned}/`) && !kept.has(each)) : [])];
+          for (const each of gone) if (this.disk.home.delete(each)) changed.push(each);
+          this.contextRuns += 1;
+          return Response.json({ code: 0, output: changed.join("\n") });
+        }
         return Response.json({ code: 0, output: `ran ${body.command}` });
       }
       case "/turn":
@@ -315,6 +332,8 @@ export class StandInBox implements AgentBox {
     return Response.json({ error: "There is nothing at this address." }, { status: 404 });
   }
 
+  /** How many times the Context center's delivery ran its Node program here. */
+  contextRuns = 0;
   /** The turn ids the agent's object gave the box program, in order. */
   turns: string[] = [];
   /** What the stand-in sign-in with a device code writes as Goose's sign-in file. */

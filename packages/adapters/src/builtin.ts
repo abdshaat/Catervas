@@ -28,6 +28,12 @@ const GOOSE_RELEASE = "https://github.com/aaif-goose/goose/releases/download/v1.
 const CLAUDE_CODE_FOR_CATO = { package: "@anthropic-ai/claude-code", version: "2.1.329", optional: true, setup: "install.cjs", env: "CLAUDE_CODE_EXECUTABLE" };
 const CLAUDE_ACP_FOR_CATO = { package: "@agentclientprotocol/claude-agent-acp", version: "0.102.0" };
 
+/**
+ * The instruction files Cato reads from its settings folder, in this order (Context center spec, "Shared names"). The
+ * cloud gives the same list in GOOSE_IN_BOX (packages/cloud/src/agent-object.ts); a test keeps the two the same.
+ */
+export const GOOSE_CONTEXT_FILE_NAMES = [".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"] as const;
+
 const MANIFESTS: HarnessManifestInput[] = [
   // Goose is the default agent program (owner, 5 December 2026), so it comes first: the first program in this list
   // is the one a new person is offered. Catervas installs its ACP-only build, one program of about 11 MB.
@@ -62,6 +68,10 @@ const MANIFESTS: HarnessManifestInput[] = [
       GOOSE_DISABLE_KEYRING: "1",
       // Goose sends no usage data unless someone turns it on in its settings; this keeps it off whatever they say.
       GOOSE_TELEMETRY_OFF: "1",
+      // The instruction files Goose reads from its settings folder before every call to the model. PROJECT.md,
+      // MEMORY.md and CODEMAP.md are the workspace's context, which Catervas writes before each conversation
+      // (daemon context/delivery.ts). CATERVAS.md is the cloud's note, and the list is the same on both hosts.
+      CONTEXT_FILE_NAMES: JSON.stringify(GOOSE_CONTEXT_FILE_NAMES),
     },
     directories: ["{{profile}}/.goose/config"],
     skillsDir: "{{profile}}/.agents/skills",
