@@ -3,6 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { GroupSpec, HttpFetch, ModelAtLimit, ModelCapability, ModelCenterView, ModelSource } from "@catervas/core";
 import { runCapabilityChecks, untestedResults } from "@catervas/core";
 import { workspaceFactoryTools } from "../../daemon/src/factory/tools.js";
+import { FactoryRunner } from "../../daemon/src/factory/execute.js";
 import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
@@ -401,7 +402,12 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       made: (places) => this.note(places),
       keepAlive: (work) => ctx.waitUntil(work),
     });
+    // Each software factory run follows its epic's board (card kcard_4f38e34dcf). Catervas Cloud keeps no spending
+    // per agent yet, so a run's budget cannot be measured here and is not enforced.
+    this.factoryRunner = new FactoryRunner(this.workspace.store, () => this.workspace.kanban);
+    this.workspace.kanban.setRunHooks(this.factoryRunner.hooks());
     this.routes = workspaceRoutes(this.workspace, {
+      factoryRunner: this.factoryRunner,
       marks: (groupId) => cloudCardWorkMarks(this.cardSource(), groupId, this.workspace.kanban.finishedColumnId(groupId)),
       work: (groupId, card) =>
         cloudCardWork(
@@ -417,7 +423,9 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         const center = await this.modelCenterView();
         return {
           github: { signedIn: github.signedIn, repositories: github.repositories.length > 0 ? github.repositories : null },
-          models: center.order.flatMap((id) => center.sources.filter((each) => each.id === id)).map((each) => ({ label: each.label, usable: each.capability?.usable ?? null })),
+          models: center.order
+            .flatMap((id) => center.sources.filter((each) => each.id === id))
+            .map((each) => ({ label: each.label, usable: each.capability?.usable ?? null, testable: adapterOf(each.kind, this.modelHttp) !== null })),
         };
       },
     });
@@ -1171,6 +1179,9 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   /** How a connection test reaches the maker. Tests replace it with a fixture. */
   modelHttp: HttpFetch = nodeHttp;
 
+  /** Keeps each software factory run in line with its epic's board. */
+  private factoryRunner!: FactoryRunner;
+
   async changeModelCenter(change: ModelCenterChange, personId: string): Promise<Answer<ModelCenterView>> {
     return guarded(async () => {
       const center = this.center();
@@ -1886,7 +1897,9 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         : new UnreachableProjectFolder(() => "This deployment has no agents' containers, so no file can be read from one.");
     // The workspace connector also carries the goal's tools, and hands over with each answer what Catervas told the
     // agent while it was in the middle of a reply.
-    const factory = workspaceFactoryTools(this.workspace.store, () => this.workspace.kanban);
+    const factory = workspaceFactoryTools(this.workspace.store, () => this.workspace.kanban, {
+      failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
+    });
     await registerWorkspaceMcp(table, this.workspace.items, this.workspace.files, this.workspace.kanban, (agentId, _secret, conversation) => {
       const found = mirror(agentId);
       // The card goes in the conversation the call came from, which the runner names. It is never guessed.

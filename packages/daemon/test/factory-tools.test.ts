@@ -38,7 +38,7 @@ describe("the software factory's run tools", () => {
     const s = setup();
     const before = s.tools.context(a1, {}) as any;
     expect(before.approved).toEqual({ specPage: "page_spec", specRevision: 4 });
-    expect(before).toMatchObject({ repository: "acme/expenses", branch: "main", tests: ["pnpm test"], repairLimit: 3 });
+    expect(before).toMatchObject({ repository: "acme/expenses", targetBranch: "main", tests: ["pnpm test"], repairLimit: 3 });
     expect(before.yourStep.map((step: any) => step.id)).toEqual(["s1"]);
     s.start("s1");
     expect((s.tools.context(a1, { run: "run1" }) as any).yourStep).toMatchObject([{ id: "s1", state: "running" }]);

@@ -113,6 +113,8 @@ export const FactoryRun = z.object({
   evidence: z.array(Evidence).default([]),
   /** Operation ids already done, so that a restart never does one twice. */
   operations: z.array(Id).default([]),
+  /** What the run's agent had spent, in US dollars, when the run was approved; its budget counts from there. */
+  spentAtStartUsd: z.number().nonnegative().nullable().default(null),
   createdAt: Time,
   updatedAt: Time,
 });
@@ -133,6 +135,7 @@ export function newRun(input: { id: string; workspaceId: string; applicationId: 
     steps: [],
     evidence: [],
     operations: [],
+    spentAtStartUsd: null,
     createdAt: input.now,
     updatedAt: input.now,
   });
@@ -167,7 +170,8 @@ export function moveStep(run: FactoryRun, stepId: string, to: StepState, now: nu
   if (!step) throw new FactoryError(`There is no step ${stepId} in this run.`);
   if (!STEP_NEXT[step.state].includes(to)) throw new FactoryError(`A step cannot go from ${step.state} to ${to}.`);
   if (to === "running") {
-    const open = step.after.filter((id) => run.steps.find((each) => each.id === id)?.state !== "verified");
+    // A skipped step, such as a task that was done before the run, never holds up the steps after it.
+    const open = step.after.filter((id) => !["verified", "skipped"].includes(run.steps.find((each) => each.id === id)?.state ?? ""));
     if (open.length > 0) throw new FactoryError(`Step ${stepId} waits for ${open.join(", ")}.`);
   }
   const attempt = to === "running" ? step.attempt + 1 : step.attempt;

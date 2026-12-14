@@ -80,5 +80,12 @@ describe("starting a run on the Cloud host", () => {
     expect(again.status).toBe(409);
     expect(again.body.error).toMatch(/already executing/);
     expect((await call("GET", `/api/groups/${groupId}/factory/runs`)).body).toHaveLength(1);
+
+    // The first task went to the agent by itself, and its step runs. Stop cancels the run and pauses the epic.
+    const run = (await call("GET", `/api/groups/${groupId}/factory/runs`)).body[0];
+    expect(run.steps[0].state).toBe("running");
+    const stopped = await call("POST", `/api/groups/${groupId}/kanban/cards/${epicId}/factory-run/stop`, {});
+    expect(stopped.body.state).toBe("cancelled");
+    expect(JSON.stringify((await call("GET", `/api/groups/${groupId}/kanban/cards/${epicId}`)).body)).toMatch(/paused the epic/);
   });
 });

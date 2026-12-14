@@ -156,6 +156,14 @@ The approval holds the spec as it was when you opened the form. If someone chang
 
 For an application, the agent lists the spec's requirements when it makes the epic. Each task names the requirements it builds and what it must refuse, such as "a manager cannot approve their own expense". The refusals show among the task's checks as "Refuses: …". When you approve, each task becomes a step of the run, and Catervas gives the first ready tasks to the agent.
 
+While the run goes on, the agent works through the tasks in order, each in a new conversation, and reads the hand-over notes of the tasks before it. It records the result of each check. These rules apply to the run:
+
+- If an attempt at a task fails, Catervas gives the task to the agent again in a fresh conversation. After the number of repairs you allowed, the run stops as failed, and the agent tells you what failed.
+- If you set a budget, the run pauses when the agent's spending since the approval reaches it. This rule works only on your own computer, because Catervas Cloud does not record spending yet.
+- **Pause** on the epic pauses the run, and **Start again** continues it without a new approval.
+- The plain **Start** button does not start an epic that builds an application from a spec. Use **Approve the spec and build it**.
+- If Catervas restarts, the run continues where it was, and Catervas gives no task out twice.
+
 An agent can never approve a spec. A run can never deploy to production.
 
 When every task of a part is in Done, Catervas moves the part to Done. When every part is in Done, the epic is done too. The card window of an epic has a link to its spec page.

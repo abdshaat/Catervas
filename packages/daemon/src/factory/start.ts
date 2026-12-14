@@ -35,8 +35,13 @@ export type StartRunBody = z.infer<typeof StartRunBody>;
 export interface StartReadiness {
   /** The GitHub sign-in the agent works with: whether there is one, and the repositories it may use (null for every one). */
   github: { signedIn: boolean; repositories: string[] | null };
-  /** The Model center's sources in the order of use, with whether a connection test proved a real tool call. */
-  models: { label: string; usable: boolean | null }[];
+  /**
+   * The Model center's sources in the order of use, with whether a connection test proved a real tool call, and
+   * whether Catervas has such a test for that kind of access at all (not yet for subscriptions and plans).
+   */
+  models: { label: string; usable: boolean | null; testable?: boolean }[];
+  /** What the chosen agent has spent so far, in US dollars, where the host keeps it; the run's budget counts from it. */
+  spentUsd?: number | null;
 }
 
 /** Why the workspace cannot start the run yet, as sentences for the person. Empty when it is ready. */
@@ -47,7 +52,9 @@ export function readinessProblems(ready: StartReadiness, repository: string): st
     problems.push(`${repository} is not one of the repositories connected to this workspace. Connect it on the workspace's GitHub button first.`);
   }
   if (ready.models.length === 0) problems.push("The Model center has no model in its order of use. Add a key or a subscription in the Model center first.");
-  else if (!ready.models.some((each) => each.usable === true)) {
+  // A key with a connection test must pass it. A subscription or plan has no such test yet (card kcard_035e3ef119
+  // proves those by hand), so it counts while it has not failed one.
+  else if (!ready.models.some((each) => each.usable === true || each.testable === false)) {
     problems.push("No model in the Model center has passed a connection test with a real tool call. Press Test on a model in the Model center first.");
   }
   return problems;
@@ -129,7 +136,7 @@ export function startFactoryRun(
     const tree = kanban.readEpic(groupId, epicId).tree;
     const problem = stepsProblem({ ...planning, steps: stepsFromEpic(id, tree, plan, EPIC_FINAL_CHECK, false) });
     if (problem) throw new CatervasError(409, `The epic's tasks cannot run as they are: ${problem} Change the epic's cards, then approve again.`);
-    const run = moveRun({ ...planning, steps: stepsFromEpic(id, tree, plan, EPIC_FINAL_CHECK) }, "executing", now);
+    const run = { ...moveRun({ ...planning, steps: stepsFromEpic(id, tree, plan, EPIC_FINAL_CHECK) }, "executing", now), spentAtStartUsd: ready.spentUsd ?? null };
     store.saveFactoryRun(groupId, run);
     // The epic starts on its one agent in the same step. If it cannot start, such as for an agent that only runs
     // jobs, nothing is saved.

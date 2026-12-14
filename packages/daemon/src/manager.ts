@@ -8,8 +8,9 @@ import type { EmailWake } from "@catervas/core";
 import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
 import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
 import { startFactoryRun, type StartReadiness } from "./factory/start.js";
+import { FactoryRunner } from "./factory/execute.js";
 import type { FactoryRun } from "@catervas/core";
-import { nodeHttp, testModelSource } from "./model-checks.js";
+import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
@@ -471,6 +472,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly modelHttp: HttpFetch;
   /** The software factory's run tools, over this computer's store. */
   readonly factoryTools: FactoryTools;
+  /** Keeps each software factory run in line with its epic's board (card kcard_4f38e34dcf). */
+  readonly factoryRunner: FactoryRunner;
   private readonly limits: Limits;
   private readonly costs: Usage;
   private readonly signIn: ConnectorSignIn;
@@ -540,7 +543,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.baseUrl = options.baseUrl;
     this.modelCenter = new ModelCenter(this.store, this.vault);
     this.modelHttp = options.modelHttp ?? nodeHttp;
-    this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban);
+    this.factoryRunner = new FactoryRunner(this.store, () => this.kanban, (groupId, agentId) =>
+      this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
+    );
+    this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban, { failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId) });
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
@@ -629,6 +635,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.kanban = this.workspaces.kanban;
     // Asked last of the answer actions, so that an answer one of them took over is not written down as a decision.
     this.kanban.onAnswer(new DecisionsRecorder(this.items));
+    this.kanban.setRunHooks(this.factoryRunner.hooks());
     // A blocker the person says is done is checked, and its agent is told once (card kcard_2924ec8328).
     new BlockerVerifier({
       kanban: this.kanban,
@@ -2405,9 +2412,20 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const center = this.modelCenter.read(groupId);
     const ready: StartReadiness = {
       github: { signedIn: github !== null, repositories: github?.repositories ?? null },
-      models: center.order.map((id) => center.sources.find((each) => each.id === id)!).map((each) => ({ label: each.label, usable: each.capability?.usable ?? null })),
+      models: center.order
+        .map((id) => center.sources.find((each) => each.id === id)!)
+        .map((each) => ({ label: each.label, usable: each.capability?.usable ?? null, testable: adapterOf(each.kind, this.modelHttp) !== null })),
+      spentUsd: this.store.spending(groupId, 1200).filter((row) => row.agentId === spec.id).reduce((sum, row) => sum + row.usd, 0),
     };
     return startFactoryRun(this.store, this.kanban, groupId, epicId, body, person, ready);
+  }
+
+  /** Stop a software factory run for good: it is cancelled, and its epic gives out no more tasks. */
+  stopFactoryRun(groupId: string, epicId: string): FactoryRun {
+    this.group(groupId);
+    const stopped = this.factoryRunner.stop(groupId, epicId);
+    if (!stopped) throw new CatervasError(404, "This epic has no run going.");
+    return stopped;
   }
 
   /** A workspace's software factory runs, newest first. */
@@ -4478,6 +4496,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         void this.start(spec.id).catch(() => undefined);
       } else if (spec.autostart && !spec.jobsOnly) {
         void this.start(spec.id).catch(() => undefined);
+      }
+    }
+    // Every running epic is taken up again: its run follows its board, and its ready tasks are given out. A task
+    // given out before Catervas went down stays with its conversation and is not given a second time.
+    for (const { spec } of this.store.listGroups()) {
+      try {
+        this.kanban.resumeEpics(spec.id);
+      } catch (error) {
+        console.error(`Could not take up the epics of "${spec.name}": ${(error as Error).message}`);
       }
     }
   }
