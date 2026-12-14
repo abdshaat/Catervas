@@ -25,6 +25,7 @@ function fakes(options: { epicFails?: string } = {}) {
     },
     getItem: (id) => (id === "page_s" ? page : undefined),
     listKanbanEpics: (ids) => new Map([...epics].filter(([id]) => ids.includes(id))),
+    factoryPlan: (_g, id) => (id === "kcard_e" ? { version: 1, requirements: [{ id: "R1", text: "A person signs in." }], covers: { kcard_t: ["R1"] }, refusals: { kcard_t: ["a wrong password"] } } : null),
     // Like the store: a change that throws keeps nothing.
     inTransaction: (work) => {
       const before = runs.map((run) => ({ ...run }));
@@ -36,7 +37,9 @@ function fakes(options: { epicFails?: string } = {}) {
       }
     },
   };
+  const leaf = (id: string, title: string, waits: string[] = []) => ({ card: { id, title, waitsFor: waits.map((each) => ({ id: each, done: false })) }, done: false, ready: true, children: [] });
   const kanban = {
+    readEpic: () => ({ tree: [leaf("kcard_t", "Sign in"), leaf("kcard_f", "Check the whole product", ["kcard_t"])] }) as any,
     startEpic: (_g: string, id: string, agentId: string) => {
       if (options.epicFails) throw new Error(options.epicFails);
       started.push(`${id}:${agentId}`);
@@ -50,7 +53,11 @@ describe("starting a run from an approved spec", () => {
   it("one approval makes one approved run, bound to the exact spec, repository, branch, tests, budget and operations", () => {
     const f = fakes();
     const run = startFactoryRun(f.store, f.kanban, "g1", "kcard_e", body, "person_ada", READY, 50);
-    expect(run).toMatchObject({ state: "approved", workspaceId: "g1", applicationId: "kcard_e" });
+    expect(run).toMatchObject({ state: "executing", workspaceId: "g1", applicationId: "kcard_e", requirements: [{ id: "R1" }] });
+    expect(run.steps.map((step) => [step.id, step.after, step.covers, step.state])).toEqual([
+      ["kcard_t", [], ["R1"], "waiting"],
+      ["kcard_f", ["kcard_t"], ["R1"], "waiting"],
+    ]);
     expect(run.approval).toEqual({
       approvedBy: "person_ada", approvedAt: 50, specPage: "page_s", specRevision: 3, repository: "acme/expenses", branch: "main",
       tests: ["pnpm test"], repairLimit: 3, budgetCents: 2000, operations: ["write-branch", "open-pull-request"],
@@ -62,7 +69,7 @@ describe("starting a run from an approved spec", () => {
   it("refuses a second approval while the run goes on, and the same revision once it was delivered", () => {
     const f = fakes();
     startFactoryRun(f.store, f.kanban, "g1", "kcard_e", body, "person_ada", READY);
-    expect(() => startFactoryRun(f.store, f.kanban, "g1", "kcard_e", body, "person_ada", READY)).toThrow(/already approved/);
+    expect(() => startFactoryRun(f.store, f.kanban, "g1", "kcard_e", body, "person_ada", READY)).toThrow(/already executing/);
     f.runs[0] = { ...f.runs[0]!, state: "delivered" };
     expect(() => startFactoryRun(f.store, f.kanban, "g1", "kcard_e", body, "person_ada", READY)).toThrow(/already built and delivered/);
     expect(f.runs).toHaveLength(1);
@@ -130,7 +137,8 @@ describe("starting a run on the daemon", () => {
     const made = await tool("create_epic", {
       title: "Expense app",
       spec_page: "Expense app: spec",
-      cards: [{ key: "a", title: "Sign in", done_when: ["A person signs in."] }],
+      requirements: [{ id: "R1", text: "A person signs in." }],
+      cards: [{ key: "a", title: "Sign in", done_when: ["A person signs in."], covers: ["R1"], fails_when: ["a wrong password"] }],
     });
     const epicId = made.epic?.id ?? made.id;
     const revision = (await tool("read_page", { page: page.id })).revision as number;

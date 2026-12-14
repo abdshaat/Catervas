@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { FactoryPlan } from "./factory/plan.js";
 import type { ActivityKind, ActivityPage, WorkspaceActivity } from "@catervas/core";
 import fs from "node:fs";
 import {
@@ -524,6 +525,20 @@ export class WorkspaceData {
       this.saveFactoryRun(groupId, result);
     });
     return result;
+  }
+
+  /** Keep the plan of a software factory epic, validated. It belongs to the workspace the epic is in. */
+  saveFactoryPlan(groupId: string, epicId: string, plan: FactoryPlan): void {
+    const checked = FactoryPlan.parse(plan);
+    this.db
+      .prepare(`INSERT INTO factory_plans (epic_id, group_id, data) VALUES (?, ?, ?) ON CONFLICT(epic_id) DO UPDATE SET data = excluded.data WHERE factory_plans.group_id = excluded.group_id`)
+      .run(epicId, groupId, JSON.stringify(checked));
+  }
+
+  /** The plan of an epic of this workspace, or null for an epic made without requirements. */
+  factoryPlan(groupId: string, epicId: string): FactoryPlan | null {
+    const row = this.db.prepare(`SELECT data FROM factory_plans WHERE group_id = ? AND epic_id = ?`).get(groupId, epicId) as { data: string } | undefined;
+    return row ? FactoryPlan.parse(JSON.parse(row.data)) : null;
   }
 
   /** The runs that have not reached a final state, which Catervas takes up again after a restart. */

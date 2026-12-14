@@ -1687,6 +1687,13 @@ const MIGRATIONS: string[] = [
      last_check_at INTEGER,
      PRIMARY KEY (group_id, application_id)
    );`,
+  // The plan of a software factory epic (card kcard_42d4c62df9): the spec's requirements and which task covers which,
+  // as the validated record. It goes with its epic.
+  `CREATE TABLE IF NOT EXISTS factory_plans (
+     epic_id TEXT PRIMARY KEY REFERENCES kanban_cards(id) ON DELETE CASCADE,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     data TEXT NOT NULL
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2556,6 +2563,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   design_system_entries: "workspace",
   design_system_comments: "workspace",
   design_systems: "workspace",
+  factory_plans: "workspace",
   factory_policies: "workspace",
   factory_runs: "workspace",
   design_systems_sections: "workspace",
