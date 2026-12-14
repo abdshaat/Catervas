@@ -59,7 +59,6 @@ import { registerDomainMailRoutes } from "../../daemon/src/domain-mail-routes.js
 import { DesignSystem } from "../../daemon/src/design-system.js";
 import { registerDesignSystemRoutes } from "../../daemon/src/design-system-routes.js";
 import { registerCloudContext } from "./context.js";
-import { ContextCenter } from "../../daemon/src/context/context-center.js";
 import { contextHomeFiles, type ContextHome } from "../../daemon/src/context/delivery.js";
 import { chatAgentOf } from "../../daemon/src/notices.js";
 import type { Wakeups } from "../../daemon/src/wakeups.js";
