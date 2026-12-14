@@ -362,7 +362,11 @@ async function answer(pieces: WorkerPieces, request: Request, env: CloudEnv): Pr
     }
     const passed = await stub.fetch(new Request(request, { headers: clean }));
     // A workspace's settings are listed in the account database too.
-    if (route?.route.method === "PATCH" && route.route.path === "/api/groups/:id" && passed.ok) await accounts.saveWorkspace(await stub.spec());
+    if (route?.route.method === "PATCH" && route.route.path === "/api/groups/:id" && passed.ok) {
+      // The account database alone keeps whether the workspace still owes its default Cato (card kcard_5edba8e6db).
+      const kept = (await accounts.workspace(params.id!))?.spec.defaultCato ?? "no";
+      await accounts.saveWorkspace({ ...(await stub.spec()), defaultCato: kept });
+    }
     return passed;
   } catch (error) {
     const { status, body } = answerError(error, url.pathname, tooLarge);
@@ -515,9 +519,27 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     workspaces: await accounts.workspacesOf(person.id),
   }));
   // A workspace whose object a delete or a close emptied before it stopped is left out, rather than failing the list.
-  table.get("/api/groups", async () =>
-    (await Promise.all((await accounts.workspacesFor(person.id)).map((entry) => stubOf(entry.spec.id).listedView()))).filter((view) => view !== null),
-  );
+  /**
+   * Make the default Cato that a new workspace still owes, for its first Owner when they open their workspaces (card
+   * kcard_5edba8e6db). The agent's name is fixed by the workspace's name, so a second call at once is refused as a
+   * duplicate name and never makes a second Cato. Once made, the marker stops any later one, also after a deletion.
+   */
+  const ensureDefaultCato = async (entry: { spec: GroupSpec }): Promise<void> => {
+    const { spec } = entry;
+    if (spec.defaultCato !== "pending" || spec.ownerId !== person.id || !makeAgent) return;
+    try {
+      const present = await accounts.agentsOf(spec.id);
+      if (present.length === 0) await makeAgent(spec.id, { name: workspaceAgentName(spec.name), harness: { id: "goose" } });
+      await accounts.saveWorkspace({ ...spec, defaultCato: "made" });
+    } catch (error) {
+      console.error(JSON.stringify({ workspace: "default-cato-not-made", message: String(error) }));
+    }
+  };
+  table.get("/api/groups", async () => {
+    const entries = await accounts.workspacesFor(person.id);
+    for (const entry of entries) await ensureDefaultCato(entry);
+    return (await Promise.all(entries.map((entry) => stubOf(entry.spec.id).listedView()))).filter((view) => view !== null);
+  });
   // How every job of the caller's workspaces stands, for the Jobs screen.
   table.get("/api/jobs", async () => (await Promise.all((await accounts.workspacesFor(person.id)).map((entry) => stubOf(entry.spec.id).jobStatuses()))).flat());
   table.get("/api/goals", async () =>
@@ -589,9 +611,11 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
       github: null,
       goal: NO_GOAL,
       kanban: DEFAULT_KANBAN_RULES,
+      // Owed until made; kept only in the account database, so that the workspace's own copy never replays it.
+      defaultCato: input.firstAgent && input.agentHarness === undefined ? "pending" : "no",
     });
     await accounts.createWorkspace(spec, person.id);
-    let view = await stubOf(spec.id).setUp(spec, await peopleOf(spec.id));
+    let view = await stubOf(spec.id).setUp({ ...spec, defaultCato: "no" }, await peopleOf(spec.id));
     // As on a person's computer: the workspace's first agent, named after it, and its Welcome page, on the program
     // asked for, or else the first the deployment offers (Goose). An agent that cannot be made is only logged, and the
     // workspace is made all the same.
@@ -599,10 +623,11 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
     let agentId: string | null = null;
     if (input.firstAgent && makeAgent) {
       try {
-        const program = input.agentHarness ?? cloudHarnesses()[0]?.id ?? "goose";
+        const program = input.agentHarness ?? "goose";
         const made = await makeAgent(spec.id, { name: workspaceAgentName(spec.name), harness: { id: program } });
         agentName = made.name;
         agentId = made.id;
+        if (spec.defaultCato === "pending") await accounts.saveWorkspace({ ...spec, defaultCato: "made" });
       } catch (error) {
         console.error(JSON.stringify({ workspace: "first-agent-not-made", message: String(error) }));
       }
