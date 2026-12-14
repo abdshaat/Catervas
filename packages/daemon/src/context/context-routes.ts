@@ -38,6 +38,12 @@ export function registerContextRoutes(routes: RouteTable, host: ContextRoutesHos
     const state = request.query?.state && STATES.has(request.query.state) ? (request.query.state as ContextProposalState) : undefined;
     return { proposals: host.context(request.params.id).proposals(request.params.id, state) };
   });
+  // "Accept lessons by themselves": anyone in the workspace reads it, and only a person with the right to change the
+  // workspace's settings switches it, because it lets Catervas approve a proposal without a person (access.ts).
+  routes.get<{ Params: Params }>("/api/workspaces/:id/context/settings", async (request) => host.context(request.params.id).settings(request.params.id));
+  routes.put<{ Params: Params }>("/api/workspaces/:id/context/settings", async (request) =>
+    host.context(request.params.id).changeSettings(request.params.id, request.body, host.whoAsks(request).name),
+  );
   // The person approves a proposal, with its text changed first if they like, or refuses it.
   routes.post<{ Params: InProposal }>("/api/workspaces/:id/context/proposals/:proposalId/approve", async (request) =>
     host.context(request.params.id).approve(request.params.id, request.params.proposalId, host.whoAsks(request).name, { text: body(request).text }),

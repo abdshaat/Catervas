@@ -1492,6 +1492,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
     await this.tellWorkspace();
   }
 
+  /** The newest message written to this agent in one of its conversations, as it was sent, for propose_context_change. */
+  async lastMessage(sessionId: string): Promise<string | null> {
+    return this.store.lastUserMessage(this.agentId(), sessionId);
+  }
+
   async fileGiven(sessionId: string, given: { groupId: string; fileId: string; name: string; bytes: number; fileType: string; note: string | null }): Promise<Answer<{ ok: true }>> {
     return guarded(async () => {
       if (!this.store.getSession(this.agentId(), sessionId)) throw new CatervasError(404, "There is no conversation with that id.");

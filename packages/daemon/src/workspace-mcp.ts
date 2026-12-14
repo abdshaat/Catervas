@@ -15,6 +15,8 @@ import type { Kanban } from "./kanban.js";
 import { callKanbanTool, KANBAN_INSTRUCTIONS, KANBAN_TOOL_NAMES, KANBAN_TOOLS } from "./kanban-mcp.js";
 import { EMAIL_INSTRUCTIONS, EMAIL_TOOL_NAMES, EMAIL_TOOLS, callEmailTool } from "./email-mcp.js";
 import { DOMAIN_MAIL_INSTRUCTIONS, DOMAIN_MAIL_TOOL_NAMES, DOMAIN_MAIL_TOOLS, callDomainMailTool } from "./domain-mail-mcp.js";
+import type { ContextCenter } from "./context/context-center.js";
+import { CONTEXT_TOOL_NAMES, CONTEXT_TOOLS, proposeContextChange, type ProposalOrigin } from "./context/proposals.js";
 import type { DomainMail } from "./domain-mail.js";
 import type { WorkspaceMail } from "./email-sources.js";
 
@@ -32,6 +34,8 @@ export interface WorkspaceOffers {
   designSystem?: boolean;
   /** The software factory's run tools, read and written by the Cato that builds from an approved spec. */
   factory?: boolean;
+  /** The Context center's propose_context_change, with which a card's conversation proposes what later ones must know. */
+  context?: boolean;
 }
 
 /**
@@ -67,6 +71,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
       ? ["- Before you design a site, app or screen: read_design_system; fill gaps with write_design_system."]
       : []),
     ...(offers.factory ? ["- A software factory run from an approved spec: get_run_context for your scope and step, get_run_status, and record_evidence for each check you ran."] : []),
+    ...(offers.context ? ["- A lesson to keep for later: propose_context_change."] : []),
     "- What is going on in the workspace now, before you take up a card or plan: read_workspace_overview.",
     "",
     "For all of these tools:",
@@ -751,6 +756,12 @@ export interface WorkspaceCaller {
   conversation?: string | null;
   /** True when that conversation is a run of a job or a loop, which nobody reads as it goes. */
   inRun?: boolean;
+  /**
+   * Where a call to propose_context_change came from: a card's conversation, a plain one whose newest message asks to
+   * remember something, or a refusal (context/proposals.ts proposalOrigin). Left out where the host cannot tell, and
+   * then every proposal is refused.
+   */
+  proposalOrigin?: () => Promise<ProposalOrigin>;
 }
 
 /** A page or spreadsheet an agent made or changed, as the chat is told of it. */
@@ -1278,8 +1289,8 @@ async function callTool(
  * person's own computer does: its instructions and its tools. Kept for the tests that check their words.
  */
 export const WORKSPACE_TEXT = {
-  instructions: () => workspaceInstructions({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true }),
-  tools: () => workspaceTools({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true }),
+  instructions: () => workspaceInstructions({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true, context: true }),
+  tools: () => workspaceTools({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true, context: true }),
 };
 
 /** What the workspace's overview is made from, as this connector has it. */
@@ -1300,7 +1311,7 @@ export function overviewSources(
 
 /** The tools a host offers its agents, from what it offers. */
 export function workspaceTools(offers: WorkspaceOffers): readonly McpTool[] {
-  return [...BASE_TOOLS, ...(offers.mail ? EMAIL_TOOLS : []), ...(offers.domainMail ? DOMAIN_MAIL_TOOLS : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : [])];
+  return [...BASE_TOOLS, ...(offers.mail ? EMAIL_TOOLS : []), ...(offers.domainMail ? DOMAIN_MAIL_TOOLS : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : []), ...(offers.context ? CONTEXT_TOOLS : [])];
 }
 
 export async function registerWorkspaceMcp(
@@ -1319,6 +1330,8 @@ export async function registerWorkspaceMcp(
   designSystem?: WorkspaceDesignSystem,
   /** The software factory's run tools, where the host offers them. Without it, they are left out. */
   factory?: FactoryTools,
+  /** The workspace's Context center, where the host offers it. Without it, propose_context_change is left out. */
+  context?: ContextCenter,
 ): Promise<void> {
   const offers: WorkspaceOffers = {
     goal: notices !== undefined,
@@ -1326,6 +1339,7 @@ export async function registerWorkspaceMcp(
     domainMail: domainMail !== undefined,
     designSystem: designSystem !== undefined,
     factory: factory !== undefined,
+    context: context !== undefined,
   };
   await registerMcpServer(app, {
     path: "/agent/:agentId/workspace",
@@ -1338,7 +1352,9 @@ export async function registerWorkspaceMcp(
     call: async (caller, name, args) => {
       const before = pageBefore(items, caller, name, args);
       const result =
-        factory && FACTORY_TOOL_NAMES.has(name)
+        context && CONTEXT_TOOL_NAMES.has(name)
+          ? proposeContextChange(context, caller.groupId, caller.proposalOrigin ? await caller.proposalOrigin() : { refused: "This Catervas cannot tell where the call came from, so it cannot propose a context change." }, args)
+          : factory && FACTORY_TOOL_NAMES.has(name)
           ? factory.call(caller, name, args)
           : notices && name === "read_goal"
           ? notices.readGoal(caller)

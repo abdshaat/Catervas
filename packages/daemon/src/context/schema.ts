@@ -1,7 +1,8 @@
 import type { TableKind } from "../store.js";
 
 /*
- * The tables of the Context center (packages/core/src/context.ts). All four are workspace data. On the installed
+ * The tables of the Context center (packages/core/src/context.ts). All five are workspace data; context_settings holds
+ * the workspace's one setting, "Accept lessons by themselves", as a row that is off until a person switches it on. On the installed
  * version each row names its workspace and goes with it when the workspace is deleted. The cloud keeps the same
  * tables in each workspace's own storage, where there is no table of workspaces, so it asks for them without that tie.
  */
@@ -66,7 +67,13 @@ export function contextTables(options: { tiedToWorkspaces: boolean }): string {
      decided_by TEXT,
      applied_version INTEGER
    );
-   CREATE INDEX IF NOT EXISTS context_proposals_group ON context_proposals(group_id, state, created_at);`;
+   CREATE INDEX IF NOT EXISTS context_proposals_group ON context_proposals(group_id, state, created_at);
+   CREATE TABLE IF NOT EXISTS context_settings (
+     group_id TEXT PRIMARY KEY${options.tiedToWorkspaces ? " REFERENCES groups(id) ON DELETE CASCADE" : ""},
+     accept_lessons INTEGER NOT NULL DEFAULT 0,
+     changed_at INTEGER NOT NULL,
+     changed_by TEXT NOT NULL
+   );`;
 }
 
 /** The step of the daemon's database layout that makes the tables. */
@@ -79,4 +86,5 @@ export const CONTEXT_TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   context_items: "workspace",
   context_versions: "workspace",
   context_proposals: "workspace",
+  context_settings: "workspace",
 };

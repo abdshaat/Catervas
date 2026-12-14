@@ -4,7 +4,7 @@ import type { SqlDatabase } from "../sql.js";
 /*
  * The rows of the Context center (schema.ts). The service (context-center.ts) checks every value; these only keep
  * the rows. Every statement names the workspace, so that a file, a version or a proposal of one workspace is never
- * read or changed through another's. Nothing here reads two kinds of data: all four tables are workspace data.
+ * read or changed through another's. Nothing here reads two kinds of data: all five tables are workspace data.
  */
 
 export interface ContextFileRow {
@@ -239,5 +239,24 @@ export class ContextData {
       )
       .run(decision.state, decision.at, decision.by, decision.appliedVersion, decision.text ?? null, groupId, proposalId);
     return changed.changes > 0;
+  }
+
+  // The workspace's setting.
+
+  /** Whether "Accept lessons by themselves" is on, with who changed it last; null when nobody ever changed it (off). */
+  settings(groupId: string): { acceptLessons: boolean; changedAt: number; changedBy: string } | null {
+    const row = this.db.prepare(`SELECT accept_lessons, changed_at, changed_by FROM context_settings WHERE group_id = ?`).get(groupId) as
+      | { accept_lessons: number; changed_at: number; changed_by: string }
+      | undefined;
+    return row ? { acceptLessons: row.accept_lessons === 1, changedAt: row.changed_at, changedBy: row.changed_by } : null;
+  }
+
+  setSettings(groupId: string, settings: { acceptLessons: boolean; at: number; by: string }): void {
+    this.db
+      .prepare(
+        `INSERT INTO context_settings (group_id, accept_lessons, changed_at, changed_by) VALUES (?, ?, ?, ?)
+         ON CONFLICT(group_id) DO UPDATE SET accept_lessons = excluded.accept_lessons, changed_at = excluded.changed_at, changed_by = excluded.changed_by`,
+      )
+      .run(groupId, settings.acceptLessons ? 1 : 0, settings.at, settings.by);
   }
 }

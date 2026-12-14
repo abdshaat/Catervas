@@ -54,6 +54,15 @@ export interface ContextFileSummary {
   updatedBy: string;
 }
 
+/** The workspace's setting of the Context center. "Accept lessons by themselves" is off until a person switches it on. */
+export interface ContextSettings {
+  acceptLessons: boolean;
+  changedAt: number | null;
+  changedBy: string | null;
+}
+
+const SettingsBody = z.object({ acceptLessons: z.boolean() });
+
 export interface ContextList {
   files: ContextFileSummary[];
   sizes: ContextSizes;
@@ -313,6 +322,21 @@ export class ContextCenter {
     const row = this.row(groupId, fileId);
     if (row.kind !== "codemap-note" && row.kind !== "codemap-index") throw bad("Only a code map file can be marked old.");
     this.data.markOld(groupId, fileId, old);
+  }
+
+  // The setting.
+
+  settings(groupId: string): ContextSettings {
+    const kept = this.data.settings(groupId);
+    return kept ?? { acceptLessons: false, changedAt: null, changedBy: null };
+  }
+
+  /** Switch "Accept lessons by themselves" on or off. The body is `{ acceptLessons: boolean }`. */
+  changeSettings(groupId: string, body: unknown, by: string): ContextSettings {
+    const parsed = SettingsBody.safeParse(body ?? {});
+    if (!parsed.success) throw bad('Say whether "Accept lessons by themselves" is on: { "acceptLessons": true } or false.');
+    this.data.setSettings(groupId, { acceptLessons: parsed.data.acceptLessons, at: this.now(), by });
+    return this.settings(groupId);
   }
 
   // Proposals.

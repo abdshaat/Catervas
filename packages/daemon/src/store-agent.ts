@@ -691,6 +691,20 @@ export class AgentData {
     );
   }
 
+  /** The newest message written to the agent in a conversation, as it was sent, or null when none was (Context center). */
+  lastUserMessage(agentId: string, sessionId: string): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT payload FROM events INDEXED BY events_session_type
+          WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND json_extract(payload, '$.role') = 'user'
+         ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(agentId, sessionId) as { payload: string } | undefined;
+    if (!row) return null;
+    const text = (JSON.parse(row.payload) as { text?: unknown }).text;
+    return typeof text === "string" ? text : null;
+  }
+
   /** Whether anything has yet been said to the agent in a conversation. */
   hasUserMessage(agentId: string, sessionId: string): boolean {
     return (
