@@ -1,6 +1,8 @@
 import type { CardPack, CardsReceived, Mover } from "../../daemon/src/kanban-moves.js";
 import { DurableObject } from "cloudflare:workers";
-import type { GroupSpec, ModelAtLimit, ModelCenterView, ModelSource } from "@catervas/core";
+import type { GroupSpec, HttpFetch, ModelAtLimit, ModelCapability, ModelCenterView, ModelSource } from "@catervas/core";
+import { runCapabilityChecks, untestedResults } from "@catervas/core";
+import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
 import type { KanbanPerson } from "../../daemon/src/kanban.js";
@@ -209,7 +211,8 @@ export type ModelCenterChange =
   | { do: "try-again"; source: string }
   | { do: "remove"; source: string }
   | { do: "order"; order: string[] }
-  | { do: "at-limit"; atLimit: ModelAtLimit };
+  | { do: "at-limit"; atLimit: ModelAtLimit }
+  | { do: "test"; source: string };
 
 /** Why an agent's model call is refused when the only key kept is a subscription token that the deployment no longer takes. */
 export const TOKEN_NOT_TAKEN =
@@ -1145,6 +1148,9 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   }
 
   /** A change an Owner makes to the Model center. The answer is the Model center as it is after it. */
+  /** How a connection test reaches the maker. Tests replace it with a fixture. */
+  modelHttp: HttpFetch = nodeHttp;
+
   async changeModelCenter(change: ModelCenterChange, personId: string): Promise<Answer<ModelCenterView>> {
     return guarded(async () => {
       const center = this.center();
@@ -1167,6 +1173,23 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         case "at-limit":
           await center.setAtLimit(change.atLimit);
           break;
+        case "test": {
+          const source = await center.sourceOf(change.source);
+          const adapter = adapterOf(source.kind, this.modelHttp);
+          const secret = (await center.secretOf(change.source)) ?? "";
+          let found: ModelCapability;
+          if (adapter === null) {
+            const results = untestedResults();
+            results.authentication = { check: "authentication", status: "unsupported", detail: "Catervas has no connection test for this kind of access yet, so it is not shown to work.", at: Date.now() };
+            found = { version: 1, workspaceId: this.workspace.spec().id, sourceId: change.source, protocol: "oauth-subscription", results, usable: false };
+          } else {
+            found = await runCapabilityChecks(adapter, { workspaceId: this.workspace.spec().id, sourceId: change.source, secret });
+            // Each workspace's keys are kept in its own vault, in its own object, so this is true by how Cloud is built.
+            if (found.results.isolation.status === "passed") found.results.isolation.detail = "This workspace's keys are kept in its own vault, apart from every other workspace.";
+          }
+          await center.setCapability(change.source, found);
+          break;
+        }
       }
       this.tellModelCenter();
       return this.modelCenterView();

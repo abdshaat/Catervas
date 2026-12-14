@@ -19,6 +19,7 @@ import {
   type Right,
   type FirstReader,
 } from "@catervas/core";
+import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { ROUTE_ACCESS, type Access } from "../../daemon/src/access.js";
 import type { HarnessView } from "../../daemon/src/manager-shared.js";
 import { CatervasError } from "../../daemon/src/errors.js";
@@ -765,6 +766,7 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
       return { waiting, answered: answered.sort((a, b) => b.at - a.at).slice(0, 50) };
     });
     table.post("/api/agents", async (call: RouteRequest, reply) => {
+      if (ownModelCredentialIn(call.body) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
       const input = CreateAgentInput.parse(call.body);
       if (!input.groupId) throw new CatervasError(400, "In the cloud every agent is made in a workspace. Say which one.");
       await role(input.groupId, "manage-agents");
@@ -968,6 +970,9 @@ async function ownAnswer(person: Person, request: Request, env: CloudEnv, accoun
       if (body.tryAgain === true) await center(call.params.id, { do: "try-again", source: call.params.source })();
       return stubOf(call.params.id).modelCenterView();
     });
+    table.post<{ Params: { id: string; source: string } }>("/api/groups/:id/model-center/sources/:source/test", async (call) =>
+      center(call.params.id, { do: "test", source: call.params.source })(),
+    );
     table.delete<{ Params: { id: string; source: string } }>("/api/groups/:id/model-center/sources/:source", async (call) =>
       center(call.params.id, { do: "remove", source: call.params.source })(),
     );

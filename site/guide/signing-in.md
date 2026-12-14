@@ -34,6 +34,12 @@ The plan then shows under ChatGPT plan, named after its account.
 
 Several agents can use one ChatGPT plan at the same time. A ChatGPT sign-in must be renewed often, and OpenAI ends the old sign-in at each renewal. So Catervas alone keeps the plan's sign-in and renews it before it expires. Each agent gets only the current pass, and no agent renews it. As a result, no agent signs another agent out.
 
+### Test a key or a subscription
+
+Beside each key in the order is a **Test** button. It asks the key's maker for two things, separately: whether the key signs in, and whether the model then calls a tool the way Cato needs. A key can sign in and still fail the second, so Catervas shows both. The result stays with the key until you test it again. A kind of access that Catervas has no test for yet says so, and is never shown as working. A key is only ever sent to its own maker, and it never appears in the result.
+
+An agent has no model key of its own. A request that gives one agent its own key, sign-in or endpoint is refused, however it is sent.
+
 ### The order, and what happens at a limit
 
 The list **Order** says which key the agents use. Number 1, with the yellow badge, is the main one. Each number after it is a fallback. The list can be as long as you like. Move a key with the arrows. The minus takes a key out of the order. The key stays saved, and **Not in the order** lists it. Each new key joins the end of the order.

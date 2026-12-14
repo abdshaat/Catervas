@@ -6,6 +6,7 @@ import {
   modelOrderProblem,
   pickModelSource,
   type ModelAtLimit,
+  type ModelCapability,
   type ModelSource,
   type ModelSourceKind,
 } from "@catervas/core";
@@ -157,6 +158,35 @@ export class ModelCenter {
     const until = this.now() + MODEL_LIMIT_PAUSE_MS;
     const words = problem.replace(/\s+/g, " ").trim().slice(0, 240);
     this.write(groupId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: until, lastProblem: words } : each)) });
+  }
+
+  /** Keep what a connection test showed, with the source it was run on. */
+  setCapability(groupId: string, sourceId: string, capability: ModelCapability): void {
+    const saved = this.read(groupId);
+    this.find(saved, sourceId);
+    this.write(groupId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, capability } : each)) });
+  }
+
+  /** The secrets of every other workspace's sources of this kind, for the isolation check only. They go nowhere else. */
+  secretsOfOthers(groupId: string, groupIds: string[], kind: ModelSourceKind): string[] {
+    const found: string[] = [];
+    for (const other of groupIds) {
+      if (other === groupId) continue;
+      for (const source of this.read(other).sources) {
+        if (source.kind !== kind) continue;
+        const secret = this.vault.get(modelSecretKey(other, source.id));
+        if (secret !== undefined) found.push(secret);
+      }
+    }
+    return found;
+  }
+
+  /** The secret of one source of this workspace, for a check that talks to its maker. */
+  secretOf(groupId: string, sourceId: string): string {
+    this.find(this.read(groupId), sourceId);
+    const secret = this.vault.get(modelSecretKey(groupId, sourceId));
+    if (secret === undefined) throw new CatervasError(404, "That key or subscription is not in this workspace's Model center.");
+    return secret;
   }
 
   /** The person says to try it again now. */
