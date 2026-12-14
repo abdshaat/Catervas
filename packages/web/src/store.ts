@@ -68,7 +68,7 @@ import { nextPoll, readAfter } from "./polling";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
 import type { ModelKeyStatus, Spending, SpendingNotice } from "./workspaceKeys";
-import type { ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/core";
+import type { FactoryRun, ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/core";
 import type { CloudConnector, CloudGitHub, GitHubAttempt } from "./cloudSignIn";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
@@ -3271,6 +3271,23 @@ class Store {
     }
     await this.loadKanban(groupId);
     return { detail: await call<KanbanCardDetail>("GET", `/api/groups/${groupId}/kanban/cards/${cardId}`) };
+  }
+
+  /** The newest software factory run of an epic, or null when it has none or it cannot be read. */
+  async factoryRunOf(groupId: string, epicId: string): Promise<FactoryRun | null> {
+    const runs = await call<FactoryRun[]>("GET", `/api/groups/${groupId}/factory/runs`).catch(() => [] as FactoryRun[]);
+    return runs.find((run) => run.applicationId === epicId) ?? null;
+  }
+
+  /** Stop an epic's run for good. The answer is the stopped run, or why Catervas refused. */
+  async stopFactoryRun(groupId: string, epicId: string): Promise<{ run: FactoryRun } | { error: string }> {
+    try {
+      const run = await call<FactoryRun>("POST", `/api/groups/${groupId}/kanban/cards/${epicId}/factory-run/stop`, {});
+      await this.loadKanban(groupId);
+      return { run };
+    } catch (error) {
+      return { error: (error as Error).message };
+    }
   }
 
   /** A page's revision now, which an approval of a spec binds. Null when it cannot be read. */

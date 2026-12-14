@@ -132,8 +132,9 @@ export async function deliver(
   if (problem) throw new CatervasError(409, problem);
   const report = writeReport(`Run report: ${title} (${run.id})`, deliveryReport(run, facts, revision, input, title));
   const delivered = store.changeFactoryRun(groupId, run.id, (current) => {
-    const once = recordOperation(current, `deliver:${facts.number}:${revision}`, now);
-    return current.state === "delivered" ? current : deliverRun(once.run, now);
+    // The report's page is kept with the run, so that its card can open it.
+    const reported = recordOperation(recordOperation(current, `deliver:${facts.number}:${revision}`, now).run, `report:${report}`, now).run;
+    return current.state === "delivered" ? reported : deliverRun(reported, now);
   });
   return { run: delivered, report, pullRequest: facts };
 }
