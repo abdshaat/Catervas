@@ -274,6 +274,10 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/groups/:id/kanban/cards/:card/move": at("group", "write"),
   "POST /api/groups/:id/kanban/cards/:card/epic/start": at("group", "write"),
   "POST /api/groups/:id/kanban/cards/:card/epic/pause": at("group", "write"),
+  // The software factory: an Owner approves a spec revision, which starts one run (card kcard_ba550eaf53).
+  "POST /api/groups/:id/factory/runs": at("group", "manage-connections"),
+  "GET /api/groups/:id/factory/runs": at("group", "converse"),
+  "GET /api/groups/:id/factory/runs/:run": at("group", "converse"),
   // Checked again in the route: the person must be an Owner of both workspaces.
   "POST /api/groups/:id/kanban/move-to-workspace": at("group", "settings"),
   // The Design System (design-system.ts): everyone in the workspace who may change its pages reads and changes its

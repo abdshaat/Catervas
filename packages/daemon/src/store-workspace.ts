@@ -493,6 +493,26 @@ export class WorkspaceData {
       );
   }
 
+  /**
+   * Start a run, once. In one step, so that two approvals at the same moment cannot both pass: it is refused when a
+   * run of the same spec revision exists that did not fail or end, and when the workspace already has a run going,
+   * because one Cato does one run at a time. The refusal names the run that is in the way.
+   */
+  startFactoryRun(groupId: string, run: FactoryRun): FactoryRun {
+    this.db.transaction(() => {
+      const same = run.approval
+        ? (this.db
+            .prepare(`SELECT id FROM factory_runs WHERE group_id = ? AND spec_page = ? AND spec_revision = ? AND state NOT IN ('failed', 'cancelled') LIMIT 1`)
+            .get(groupId, run.approval.specPage, run.approval.specRevision) as { id: string } | undefined)
+        : undefined;
+      if (same) throw new FactoryError(`This spec revision was already approved: run ${same.id}.`);
+      const going = this.unfinishedFactoryRuns(groupId)[0];
+      if (going) throw new FactoryError(`Run ${going.id} is still going in this workspace. One Cato does one run at a time.`);
+      this.saveFactoryRun(groupId, run);
+    });
+    return run;
+  }
+
   factoryRun(groupId: string, runId: string): FactoryRun | null {
     const row = this.db.prepare(`SELECT data FROM factory_runs WHERE group_id = ? AND id = ?`).get(groupId, runId) as { data: string } | undefined;
     return row ? FactoryRun.parse(JSON.parse(row.data)) : null;

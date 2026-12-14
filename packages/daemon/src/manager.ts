@@ -6,6 +6,7 @@ import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
 import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
+import { FactoryStarter } from "./factory/start.js";
 import { FactoryTools } from "./factory/tools.js";
 import { nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
@@ -469,6 +470,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly modelHttp: HttpFetch;
   /** The software factory's run tools, over this computer's store. */
   readonly factoryTools: FactoryTools;
+  /** Starts a run from an Owner's approval of one spec revision. */
+  readonly factoryStarter: FactoryStarter;
   private readonly limits: Limits;
   private readonly costs: Usage;
   private readonly signIn: ConnectorSignIn;
@@ -539,6 +542,20 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.modelCenter = new ModelCenter(this.store, this.vault);
     this.modelHttp = options.modelHttp ?? nodeHttp;
     this.factoryTools = new FactoryTools(this.store);
+    this.factoryStarter = new FactoryStarter({
+      store: this.store,
+      page: (groupId, words) => {
+        const found = this.items.readPage(groupId, words);
+        return { id: found.item.id, name: found.name, revision: found.revision };
+      },
+      repositoryProblem: (groupId, repository) => {
+        const spec = this.store.listGroups().find((group) => group.spec.id === groupId)?.spec;
+        if (!spec?.github) return "No GitHub account is connected to this workspace. Connect one in the workspace's Settings, then approve again.";
+        if (spec.repositories !== null && !spec.repositories.includes(repository)) return `The workspace's GitHub account may not use ${repository}. Allow it in the workspace's Settings, then approve again.`;
+        return null;
+      },
+      modelReady: (groupId) => this.modelCenter.read(groupId).sources.some((source) => source.capability?.usable === true),
+    });
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;

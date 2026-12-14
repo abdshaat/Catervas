@@ -58,6 +58,7 @@ import { registerConnectorProxy } from "./proxy.js";
 import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
+import { registerFactoryRoutes } from "./factory/start.js";
 import { registerDomainMailRoutes } from "./domain-mail-routes.js";
 import { registerWhiteboardMcp } from "./whiteboard-mcp.js";
 import { registerJobsMcp } from "./jobs-mcp.js";
@@ -1181,6 +1182,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       const person = manager.people.person(personOf(request).id);
       return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
     },
+  });
+  // The software factory: an Owner's approval of one spec revision starts one run (factory/start.ts).
+  registerFactoryRoutes(routes, {
+    starter: (groupId) => {
+      manager.group(groupId);
+      return manager.factoryStarter;
+    },
+    whoAsks: (request) => ({ id: personOf(request).id }),
   });
   // A workspace's export on a schedule into storage the company owns. Only an Owner sets it; agents have no tool for it.
   routes.get<{ Params: Params }>("/api/groups/:id/export", async (request) => {

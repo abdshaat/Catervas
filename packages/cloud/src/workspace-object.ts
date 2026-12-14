@@ -2,6 +2,7 @@ import type { CardPack, CardsReceived, Mover } from "../../daemon/src/kanban-mov
 import { DurableObject } from "cloudflare:workers";
 import type { GroupSpec, HttpFetch, ModelAtLimit, ModelCapability, ModelCenterView, ModelSource } from "@catervas/core";
 import { runCapabilityChecks, untestedResults } from "@catervas/core";
+import { FactoryStarter, registerFactoryRoutes } from "../../daemon/src/factory/start.js";
 import { FactoryTools } from "../../daemon/src/factory/tools.js";
 import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
@@ -439,6 +440,33 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         if (!id) throw new CatervasError(401, "Not signed in.");
         const known = (ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? []).find((person) => person.id === id);
         return { id, name: known?.name ?? "Owner" };
+      },
+    });
+    // The software factory: an Owner's approval of one spec revision starts one run (factory/start.ts), as on a person's computer.
+    const starter = new FactoryStarter({
+      store: this.workspace.store,
+      page: (groupId, words) => {
+        this.workspace.mustBe(groupId);
+        const found = this.workspace.items.readPage(groupId, words);
+        return { id: found.item.id, name: found.name, revision: found.revision };
+      },
+      repositoryProblem: (groupId, repository) => {
+        const spec = this.workspace.spec();
+        if (spec.id !== groupId || !spec.github) return "No GitHub account is connected to this workspace. Connect one in the workspace's Settings, then approve again.";
+        if (spec.repositories !== null && !spec.repositories.includes(repository)) return `The workspace's GitHub account may not use ${repository}. Allow it in the workspace's Settings, then approve again.`;
+        return null;
+      },
+      modelReady: () => centerHasUsableSource(this.ctx.storage.kv),
+    });
+    registerFactoryRoutes(this.routes, {
+      starter: (id) => {
+        this.workspace.mustBe(id);
+        return starter;
+      },
+      whoAsks: (request) => {
+        const id = request.person?.id;
+        if (!id) throw new CatervasError(401, "Not signed in.");
+        return { id };
       },
     });
     // Email with the workspace's own domains (domain-mail-routes.ts). The cloud offers no Outlook mailbox, so the short
