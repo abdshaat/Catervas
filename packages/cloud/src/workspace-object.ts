@@ -39,7 +39,8 @@ import { objectSql } from "./sql-object.js";
 import { ObjectVault, type VaultEntry } from "./vault.js";
 import { AgentConnections, gitHubConfigOf, type Send } from "./agent-connections.js";
 import { Workspace, type WorkspaceNews } from "./workspace.js";
-import { CENTER_WORDS, CloudModelCenter, cloudModelKeyFrom, type CenterRoute, type CenterSignIn, type ModelCredential, type ModelKeyKind, type ModelWay, type NoCredential } from "./model-center-cloud.js";
+import { BlockerVerifier, hostChecks } from "../../daemon/src/factory/blockers.js";
+import { centerHasUsableSource, CENTER_WORDS, CloudModelCenter, cloudModelKeyFrom, type CenterRoute, type CenterSignIn, type ModelCredential, type ModelKeyKind, type ModelWay, type NoCredential } from "./model-center-cloud.js";
 import { chatGptAccountName, ChatGptRenewalError, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "../../daemon/src/chatgpt-pass.js";
 import { workspaceRoutes } from "./workspace-routes.js";
 import { cardsTouched, cloudCardWork, cloudCardWorkMarks, type CardWorkSource, type KeptEnd } from "./card-work-cloud.js";
@@ -410,6 +411,15 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
           async (agentId, sessionId) => (env.AGENTS ? env.AGENTS.get(env.AGENTS.idFromName(agentId)).cardConversationFacts(sessionId) : null),
           (agentId, sessionId, end) => this.keepCardEnd(agentId, sessionId, end),
         ),
+    });
+    // A blocker the person says is done is checked, and its agent told once (card kcard_2924ec8328).
+    new BlockerVerifier({
+      kanban: this.workspace.kanban,
+      tell: (groupId, agentId, words, shown, about) => this.workspace.notices.tellAboutCard(groupId, agentId, words, shown, about),
+      checks: hostChecks({
+        modelReady: () => centerHasUsableSource(this.ctx.storage.kv),
+        githubConnected: (groupId) => this.workspace.spec().id === groupId && this.workspace.spec().github != null,
+      }),
     });
     // The Design System app (design-system.ts), in the workspace's own database. A suggestion goes to the workspace's
     // agent you talk to, as a card given to it.

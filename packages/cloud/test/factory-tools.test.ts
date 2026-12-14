@@ -60,4 +60,23 @@ describe("the run tools on the Cloud host", () => {
     const status = JSON.parse(text(await tool(agentId, groupId, "tools/call", { name: "get_run_status", arguments: {} })));
     expect(status).toMatchObject({ evidence: { passed: 1, failed: 0 }, uncoveredRequirements: [] });
   });
+
+  it("report_blocker makes one card with the steps, refuses a repeat, a routine request and a secret asked for in the chat", async () => {
+    const groupId = (await call("POST", "/api/groups", { name: "Blockers cloud" })).body.id as string;
+    const agentId = (await call("POST", "/api/agents", { name: "Cato", harness: { id: "goose" }, groupId })).body.id as string;
+    const blocker = {
+      need: "secret",
+      what: "An Anthropic API key for this workspace",
+      why: "The build needs a model and the Model center has no key that signs in, so no step can run.",
+      destination: "The Model center, in the workspace's Settings",
+      steps: ["Open the workspace's Settings.", "Open the Model center and add the key.", "Press Test beside the key."],
+      check: "model-center-key",
+    };
+    const first = text(await tool(agentId, groupId, "tools/call", { name: "report_blocker", arguments: blocker }));
+    const card = JSON.parse(first).card as string;
+    expect(card).toMatch(/^kcard_/);
+    expect(text(await tool(agentId, groupId, "tools/call", { name: "report_blocker", arguments: blocker }))).toContain(card);
+    expect(text(await tool(agentId, groupId, "tools/call", { name: "report_blocker", arguments: { ...blocker, destination: "Reply here in the chat" } }))).toContain("never goes through the chat");
+    expect(text(await tool(agentId, groupId, "tools/call", { name: "report_blocker", arguments: { ...blocker, need: "permission", what: "Permission to merge the pull request", check: "github-account" } }))).toContain("not blockers");
+  });
 });
