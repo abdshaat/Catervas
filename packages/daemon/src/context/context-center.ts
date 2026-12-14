@@ -28,7 +28,7 @@ import {
 import { z } from "zod";
 import { CatervasError } from "../errors.js";
 import { newId } from "../names.js";
-import type { ContextData, ContextFileRow, ContextSave } from "./context-data.js";
+import type { ContextData, ContextFaultRow, ContextFileRow, ContextJobRow, ContextSave } from "./context-data.js";
 
 /*
  * The Context center of each workspace (packages/core/src/context.ts): its files, their versions and the changes
@@ -68,6 +68,14 @@ export interface ContextList {
   sizes: ContextSizes;
   limits: ContextLimits;
   waitingProposals: number;
+  /** The faults that repeat across the workspace's conversations (ContextCenter.faults). */
+  repeatedFaults: number;
+}
+
+/** The faults of a workspace. `repeats` counts, for each fault, each conversation after the first that hit it. */
+export interface ContextFaults {
+  repeats: number;
+  faults: ContextFaultRow[];
 }
 
 const ItemInput = z.object({
@@ -111,6 +119,7 @@ const tooBig = (message: string) => new CatervasError(413, message);
 export class ContextCenter {
   private readonly now: () => number;
   readonly limits: ContextLimits;
+  private readonly listeners: ((groupId: string) => void)[] = [];
 
   constructor(
     private readonly data: ContextData,
@@ -118,6 +127,24 @@ export class ContextCenter {
   ) {
     this.now = options.now ?? Date.now;
     this.limits = options.limits ?? CONTEXT_LIMITS;
+  }
+
+  /**
+   * Be told each time a file of a workspace gets a new version: a save, an approved proposal or the code map. The
+   * clean-up job listens, to start when a file nears its limit. A listener that fails never undoes the change.
+   */
+  onChanged(listener: (groupId: string) => void): void {
+    this.listeners.push(listener);
+  }
+
+  private changed(groupId: string): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(groupId);
+      } catch (error) {
+        console.error(`A listener of the Context center failed: ${(error as Error).message}`);
+      }
+    }
   }
 
   private today(): string {
@@ -192,6 +219,7 @@ export class ContextCenter {
       sizes: contextSizes(rows, this.limits),
       limits: this.limits,
       waitingProposals: this.data.proposals(groupId, "waiting").length,
+      repeatedFaults: this.faults(groupId).repeats,
     };
   }
 
@@ -293,6 +321,7 @@ export class ContextCenter {
       proposalId: null,
     });
     if (saved === null) throw new CatervasError(409, "Someone saved this file at the same moment. Open it again and make your change there.");
+    this.changed(groupId);
     return this.read(groupId, fileId);
   }
 
@@ -314,6 +343,7 @@ export class ContextCenter {
       const saved = this.data.saveFile(groupId, id, row.version, { ...this.firstSave(text, structure, items, file.describesCommit) });
       if (saved === null) throw new CatervasError(409, "The code map note changed at the same moment. Build it again.");
     }
+    this.changed(groupId);
     return this.read(groupId, id);
   }
 
@@ -445,7 +475,24 @@ export class ContextCenter {
     return Math.max(0, row.text.length - after.length) / row.text.length;
   }
 
-  private proposal(groupId: string, proposalId: string): ContextProposal {
+  /** The kind of an item a file holds now, or null when it holds no such item. */
+  itemKind(groupId: string, fileId: string, itemId: string | null): ContextItemKind | null {
+    if (itemId === null) return null;
+    return this.data.items(groupId, fileId).find((item) => item.id === itemId)?.kind ?? null;
+  }
+
+  /** The characters a file holds now, and would hold once this proposal is applied, or null when it cannot be applied now. */
+  sizeWith(groupId: string, proposalId: string): { now: number; after: number } | null {
+    const proposal = this.proposal(groupId, proposalId);
+    const row = this.row(groupId, proposal.fileId);
+    try {
+      return { now: row.text.length, after: this.applied(row, proposal).text.length };
+    } catch {
+      return null;
+    }
+  }
+
+  proposal(groupId: string, proposalId: string): ContextProposal {
     const proposal = this.data.proposal(groupId, proposalId);
     if (!proposal) throw new CatervasError(404, "That proposal is not in this workspace.");
     return proposal;
@@ -477,7 +524,47 @@ export class ContextCenter {
         throw new CatervasError(409, "This proposal was decided at the same moment.");
       }
     });
+    this.changed(groupId);
     return { proposal: this.proposal(groupId, proposalId), file: this.read(groupId, row.id) };
+  }
+
+  // The jobs Catervas makes itself, such as context-cleanup.
+
+  /** The job Catervas made under this name for the workspace, with its last run, or null. */
+  contextJob(groupId: string, name: string): ContextJobRow | null {
+    return this.data.contextJob(groupId, name);
+  }
+
+  /** The name of Catervas's own job whose last run is this run, or null for any other run: the proof of a run's origin. */
+  contextJobOfRun(groupId: string, runId: string | null | undefined): string | null {
+    return runId ? this.data.contextJobOfRun(groupId, runId) : null;
+  }
+
+  keepContextJob(groupId: string, name: string, jobId: string): void {
+    this.data.setContextJob(groupId, name, jobId);
+  }
+
+  contextJobStarted(groupId: string, name: string, runId: string, files: Record<string, number>): void {
+    this.data.contextJobStarted(groupId, name, { runId, at: this.now(), files });
+  }
+
+  // Faults that repeat (spec, "How the context improves itself", 7).
+
+  /**
+   * Record that a conversation hit a fault. The caller gives the fault a fixed key, the same each time the same fault
+   * comes back, such as the failing test's name; text is never matched loosely. A conversation counts once for each
+   * fault. Gives back whether this was new for that conversation.
+   */
+  recordFault(groupId: string, fault: { fault: string; conversation: string; text?: string; source?: string }): boolean {
+    const key = fault.fault.trim();
+    if (!key || !fault.conversation.trim()) throw bad("A fault needs its key and the conversation that hit it.");
+    return this.data.recordFault(groupId, { fault: key, conversation: fault.conversation, text: (fault.text ?? "").slice(0, 1000), source: fault.source ?? "", at: this.now() });
+  }
+
+  /** The workspace's faults. Each conversation after the first that hits the same fault adds one to `repeats`. */
+  faults(groupId: string): ContextFaults {
+    const faults = this.data.faults(groupId);
+    return { repeats: faults.reduce((total, fault) => total + fault.conversations - 1, 0), faults };
   }
 
   /** Refuse a waiting proposal. The file stays as it is. */

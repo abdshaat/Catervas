@@ -123,6 +123,7 @@ import type { GoogleApp } from "./google.js";
 import type { MicrosoftApp } from "./microsoft.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { proposalOrigin } from "./context/proposals.js";
+import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
 import { DiskProjectFolder } from "./project-folder.js";
 import { WHITEBOARD_CONNECTOR, type WhiteboardCaller, type WhiteboardHost } from "./whiteboard-mcp.js";
 import type { LoopBook } from "./loop-book.js";
@@ -652,6 +653,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.exports = this.workspaces.exports;
     this.designSystem = this.workspaces.designSystem;
     this.context = new ContextCenter(this.store.context);
+    // context-cleanup starts itself when a context file nears its limit, run by the workspace's Cato (context/cleanup.ts).
+    this.contextCleanup = new ContextCleanup(this.context, { book: this.jobBook, runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)) });
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
@@ -759,6 +762,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly designSystem: DesignSystem;
   /** Each workspace's Context center: the context files Cato reads, their versions and the changes Cato proposes. */
   readonly context: ContextCenter;
+  readonly contextCleanup: ContextCleanup;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
 
@@ -3288,6 +3292,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
           peer: conversation === undefined ? null : this.store.teamPeerOf(agentId, conversation),
           lastMessage: async () => (conversation === undefined ? null : this.store.lastUserMessage(agentId, conversation)),
+          contextJob: conversation === undefined ? null : this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(conversation)?.runId),
         }),
     };
   }

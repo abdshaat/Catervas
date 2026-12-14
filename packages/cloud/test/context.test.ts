@@ -54,7 +54,7 @@ describe("the Context center in the cloud", () => {
     const groupId = await workspace();
     const list = await call("ada", "GET", listUrl(groupId));
     expect(list.status).toBe(200);
-    expect(Object.keys(list.body).sort()).toEqual(["files", "limits", "sizes", "waitingProposals"]);
+    expect(Object.keys(list.body).sort()).toEqual(["files", "limits", "repeatedFaults", "sizes", "waitingProposals"]);
     expect(list.body.files.map((file: any) => [file.kind, file.name, file.version]).sort()).toEqual(
       [
         ["memory", "memory", 1],

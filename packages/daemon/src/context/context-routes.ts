@@ -38,6 +38,8 @@ export function registerContextRoutes(routes: RouteTable, host: ContextRoutesHos
     const state = request.query?.state && STATES.has(request.query.state) ? (request.query.state as ContextProposalState) : undefined;
     return { proposals: host.context(request.params.id).proposals(request.params.id, state) };
   });
+  // The faults that repeat across the workspace's conversations, with the count the Context center shows.
+  routes.get<{ Params: Params }>("/api/workspaces/:id/context/faults", async (request) => host.context(request.params.id).faults(request.params.id));
   // "Accept lessons by themselves": anyone in the workspace reads it, and only a person with the right to change the
   // workspace's settings switches it, because it lets Catervas approve a proposal without a person (access.ts).
   routes.get<{ Params: Params }>("/api/workspaces/:id/context/settings", async (request) => host.context(request.params.id).settings(request.params.id));

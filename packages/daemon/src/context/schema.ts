@@ -1,8 +1,11 @@
 import type { TableKind } from "../store.js";
 
 /*
- * The tables of the Context center (packages/core/src/context.ts). All five are workspace data; context_settings holds
- * the workspace's one setting, "Accept lessons by themselves", as a row that is off until a person switches it on. On the installed
+ * The tables of the Context center (packages/core/src/context.ts). All are workspace data; context_settings holds
+ * the workspace's one setting, "Accept lessons by themselves", as a row that is off until a person switches it on.
+ * context_jobs names the jobs Catervas made itself, such as context-cleanup, with the run it started last, which is
+ * the proof that a run's proposals come from that job (an agent can make a job of any name). context_faults records
+ * each fault once for each conversation that hit it, for the count of faults that repeat. On the installed
  * version each row names its workspace and goes with it when the workspace is deleted. The cloud keeps the same
  * tables in each workspace's own storage, where there is no table of workspaces, so it asks for them without that tie.
  */
@@ -73,6 +76,24 @@ export function contextTables(options: { tiedToWorkspaces: boolean }): string {
      accept_lessons INTEGER NOT NULL DEFAULT 0,
      changed_at INTEGER NOT NULL,
      changed_by TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS context_jobs (
+     ${group},
+     name TEXT NOT NULL,
+     job_id TEXT NOT NULL,
+     run_id TEXT,
+     started_at INTEGER,
+     files TEXT NOT NULL DEFAULT '{}',
+     PRIMARY KEY (group_id, name)
+   );
+   CREATE TABLE IF NOT EXISTS context_faults (
+     ${group},
+     fault TEXT NOT NULL,
+     conversation TEXT NOT NULL,
+     text TEXT NOT NULL DEFAULT '',
+     source TEXT NOT NULL DEFAULT '',
+     at INTEGER NOT NULL,
+     PRIMARY KEY (group_id, fault, conversation)
    );`;
 }
 
@@ -87,4 +108,6 @@ export const CONTEXT_TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   context_versions: "workspace",
   context_proposals: "workspace",
   context_settings: "workspace",
+  context_jobs: "workspace",
+  context_faults: "workspace",
 };

@@ -354,6 +354,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   private signInMade: ConnectorSignIn | null = null;
   /** The Design System app: the workspace's library of design systems, which people and agents read and change. */
   private readonly designSystem: DesignSystem;
+  private readonly context: ContextCenter;
   /** The mail of the workspace's own domains, made the first time it is asked for, once the vault opens. */
   private domainMailMade: Promise<DomainMail> | null = null;
   /** The alarm's wake-up that looks again when the hourly limit of a job that wakes for each email frees a place. */
@@ -462,7 +463,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       },
     });
     // The Context center (context.ts): the same store and routes as a person's own computer, in this object's storage.
-    registerCloudContext(this.routes, { workspace: this.workspace, people: () => ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? [] });
+    this.context = registerCloudContext(this.routes, { workspace: this.workspace, people: () => ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? [] });
     // Email with the workspace's own domains (domain-mail-routes.ts). The cloud offers no Outlook mailbox, so the short
     // view of the Outlook part says that it is not offered here, and the Email section of Settings shows only the domains.
     registerDomainMailRoutes(this.routes, {
@@ -1938,6 +1939,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
             inRun: conversation !== undefined && (this.workspace.jobs.owns(agentId, conversation) || this.workspace.store.runSessions(agentId).has(conversation)),
             peer: conversation === undefined ? null : this.workspace.store.teamPeerOf(agentId, conversation),
             lastMessage: async () => (conversation === undefined || !agents ? null : agents.get(agents.idFromName(agentId)).lastMessage(conversation)),
+            contextJob: conversation === undefined ? null : this.context.contextJobOfRun(this.workspace.specOrNull()?.id ?? "", this.workspace.store.runSessions(agentId).get(conversation)?.runId),
           }),
         // Questions as a card in the chat the call came from, as on a person's own computer. Nobody reads a run of a
         // job as it goes, so a card there would only make the run wait.
@@ -1991,7 +1993,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
             : "Catervas cannot tell which conversation this call came from, so it cannot show a card in the chat. Name the item in your reply instead.",
       };
       // The Design System's tools need no vault, so every workspace has them.
-    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem, factory, new ContextCenter(this.workspace.store.context));
+    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem, factory, this.context);
     await registerWhiteboardMcp(table, this.whiteboardHost(), (agentId) => {
       const found = mirror(agentId);
       return { agentId, agentName: found.name, groupId: groupId(), fullAccess: found.approvals === "auto-all", ask: (question, kind) => this.askOwner(agentId, question, kind) };

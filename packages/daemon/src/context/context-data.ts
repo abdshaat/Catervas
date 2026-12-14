@@ -4,7 +4,7 @@ import type { SqlDatabase } from "../sql.js";
 /*
  * The rows of the Context center (schema.ts). The service (context-center.ts) checks every value; these only keep
  * the rows. Every statement names the workspace, so that a file, a version or a proposal of one workspace is never
- * read or changed through another's. Nothing here reads two kinds of data: all five tables are workspace data.
+ * read or changed through another's. Nothing here reads two kinds of data: every table is workspace data.
  */
 
 export interface ContextFileRow {
@@ -259,4 +259,81 @@ export class ContextData {
       )
       .run(groupId, settings.acceptLessons ? 1 : 0, settings.at, settings.by);
   }
+
+  // The jobs Catervas made itself.
+
+  /** The job Catervas made under this name for the workspace, with the run it started last, or null. */
+  contextJob(groupId: string, name: string): ContextJobRow | null {
+    const row = this.db.prepare(`SELECT name, job_id, run_id, started_at, files FROM context_jobs WHERE group_id = ? AND name = ?`).get(groupId, name) as
+      | { name: string; job_id: string; run_id: string | null; started_at: number | null; files: string }
+      | undefined;
+    return row ? { name: row.name, jobId: row.job_id, runId: row.run_id, startedAt: row.started_at, files: JSON.parse(row.files) as Record<string, number> } : null;
+  }
+
+  /** The name of the job Catervas made whose run it started last is this run, or null. */
+  contextJobOfRun(groupId: string, runId: string): string | null {
+    const row = this.db.prepare(`SELECT name FROM context_jobs WHERE group_id = ? AND run_id = ?`).get(groupId, runId) as { name: string } | undefined;
+    return row?.name ?? null;
+  }
+
+  /** Keep the job Catervas made under this name. A job made again replaces the old one, and its last run is forgotten. */
+  setContextJob(groupId: string, name: string, jobId: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO context_jobs (group_id, name, job_id) VALUES (?, ?, ?)
+         ON CONFLICT(group_id, name) DO UPDATE SET job_id = excluded.job_id, run_id = NULL, started_at = NULL, files = '{}'`,
+      )
+      .run(groupId, name, jobId);
+  }
+
+  /** Record the run Catervas started of its job, with the size of each file the run works on, as it started. */
+  contextJobStarted(groupId: string, name: string, run: { runId: string; at: number; files: Record<string, number> }): void {
+    this.db
+      .prepare(`UPDATE context_jobs SET run_id = ?, started_at = ?, files = ? WHERE group_id = ? AND name = ?`)
+      .run(run.runId, run.at, JSON.stringify(run.files), groupId, name);
+  }
+
+  // Faults that repeat.
+
+  /** Record that a conversation hit a fault. False when this conversation already hit it, which counts once. */
+  recordFault(groupId: string, fault: { fault: string; conversation: string; text: string; source: string; at: number }): boolean {
+    const changed = this.db
+      .prepare(`INSERT OR IGNORE INTO context_faults (group_id, fault, conversation, text, source, at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(groupId, fault.fault, fault.conversation, fault.text, fault.source, fault.at);
+    return changed.changes > 0;
+  }
+
+  /** Each fault of the workspace, with how many conversations hit it, the newest first. */
+  faults(groupId: string): ContextFaultRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT fault, COUNT(*) AS conversations, MIN(at) AS first_at, MAX(at) AS last_at,
+           (SELECT text FROM context_faults AS newest WHERE newest.group_id = context_faults.group_id AND newest.fault = context_faults.fault ORDER BY at DESC LIMIT 1) AS text
+         FROM context_faults WHERE group_id = ? GROUP BY fault ORDER BY last_at DESC, fault`,
+      )
+      .all(groupId) as { fault: string; conversations: number; first_at: number; last_at: number; text: string }[];
+    return rows.map((row) => ({ fault: row.fault, text: row.text, conversations: row.conversations, firstAt: row.first_at, lastAt: row.last_at }));
+  }
+}
+
+/** A job Catervas made itself, as context_jobs keeps it. */
+export interface ContextJobRow {
+  name: string;
+  jobId: string;
+  /** The run Catervas started last, or null before the first. */
+  runId: string | null;
+  startedAt: number | null;
+  /** The characters of each file the last run works on, by the file's id, as the run started. */
+  files: Record<string, number>;
+}
+
+/** One fault, with the conversations that hit it. */
+export interface ContextFaultRow {
+  /** The fault's key, which the place that records it gives, such as "verify acme/shop: test billing.test.ts". */
+  fault: string;
+  /** What the newest conversation saw of it. */
+  text: string;
+  conversations: number;
+  firstAt: number;
+  lastAt: number;
 }
