@@ -411,6 +411,15 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
           async (agentId, sessionId) => (env.AGENTS ? env.AGENTS.get(env.AGENTS.idFromName(agentId)).cardConversationFacts(sessionId) : null),
           (agentId, sessionId, end) => this.keepCardEnd(agentId, sessionId, end),
         ),
+      // Every agent of a Cloud workspace works with the workspace's own GitHub sign-in; none listed means every one.
+      factoryReadiness: async () => {
+        const github = await this.gitHubStatus();
+        const center = await this.modelCenterView();
+        return {
+          github: { signedIn: github.signedIn, repositories: github.repositories.length > 0 ? github.repositories : null },
+          models: center.order.flatMap((id) => center.sources.filter((each) => each.id === id)).map((each) => ({ label: each.label, usable: each.capability?.usable ?? null })),
+        };
+      },
     });
     // A blocker the person says is done is checked, and its agent told once (card kcard_2924ec8328).
     new BlockerVerifier({

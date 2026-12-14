@@ -273,6 +273,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PATCH /api/groups/:id/kanban/cards/:card": at("group", "write"),
   "POST /api/groups/:id/kanban/cards/:card/move": at("group", "write"),
   "POST /api/groups/:id/kanban/cards/:card/epic/start": at("group", "write"),
+  "POST /api/groups/:id/kanban/cards/:card/factory-run": at("group", "settings"),
+  "GET /api/groups/:id/factory/runs": at("group", "write"),
   "POST /api/groups/:id/kanban/cards/:card/epic/pause": at("group", "write"),
   // Checked again in the route: the person must be an Owner of both workspaces.
   "POST /api/groups/:id/kanban/move-to-workspace": at("group", "settings"),
