@@ -126,6 +126,16 @@ describe("the plan of a software factory epic", () => {
     expect(await client.call<FactoryRun[]>("GET", `/api/groups/${shop.id}/factory/runs`)).toHaveLength(1);
   });
 
+  it("moves the plan with its epic to another workspace, and the old workspace keeps none", async () => {
+    const made = await tool("create_epic", { ...EXPENSES, title: "Moving" });
+    const store = (client.daemon.manager as unknown as { store: StartStore }).store;
+    expect(store.factoryPlan(shop.id, made.id)?.requirements).toHaveLength(4);
+    const other = await client.call<GroupView>("POST", "/api/groups", { name: "Other" });
+    await client.call("POST", `/api/groups/${shop.id}/kanban/move-to-workspace`, { cardIds: [made.id], toGroupId: other.id });
+    expect(store.factoryPlan(shop.id, made.id)).toBeNull();
+    expect(store.factoryPlan(other.id, made.id)?.covers[made.keys.signin]).toEqual(["R1"]);
+  });
+
   it("refuses an epic made without requirements", async () => {
     const plain = await tool("create_epic", { title: "Plain", spec_page: "Expense app: spec", cards: [{ key: "a", title: "A", done_when: ["works"] }] });
     expect(() => run(plain.id)).toThrow(/lists no requirements/);

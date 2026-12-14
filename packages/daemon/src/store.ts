@@ -1689,9 +1689,9 @@ const MIGRATIONS: string[] = [
    );`,
   // The plan of a software factory epic (card kcard_42d4c62df9): the spec's requirements and which task covers which,
   // as the validated record. It goes with its epic.
+  // It is kept by the epic's card id, as the other tables of a card are, so that a move carries it with the epic.
   `CREATE TABLE IF NOT EXISTS factory_plans (
-     epic_id TEXT PRIMARY KEY REFERENCES kanban_cards(id) ON DELETE CASCADE,
-     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     card_id TEXT PRIMARY KEY REFERENCES kanban_cards(id) ON DELETE CASCADE,
      data TEXT NOT NULL
    );`,
 ];

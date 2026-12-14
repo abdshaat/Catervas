@@ -191,7 +191,7 @@ function inChunks<T>(ids: string[], query: (ids: string[], marks: string) => T[]
  * The tables that hold something of one card, by its id in "card_id", apart from its comments and files, which are
  * packed on their own. A card whose row in email_pending_sends waits is never moved.
  */
-export const KANBAN_CARD_TABLES = ["kanban_card_people", "kanban_card_asks", "kanban_card_extras", "kanban_card_history", "kanban_sub_cards", "kanban_card_waits", "kanban_epics", "kanban_card_areas", "kanban_card_handovers"] as const;
+export const KANBAN_CARD_TABLES = ["kanban_card_people", "kanban_card_asks", "kanban_card_extras", "kanban_card_history", "kanban_sub_cards", "kanban_card_waits", "kanban_epics", "kanban_card_areas", "kanban_card_handovers", "factory_plans"] as const;
 
 /** Every table a packed card's rows are written into. */
 const KANBAN_PACK_TABLES: ReadonlySet<string> = new Set<string>(["kanban_cards", "kanban_comments", "kanban_comment_people", "kanban_card_files", ...KANBAN_CARD_TABLES]);
@@ -530,14 +530,16 @@ export class WorkspaceData {
   /** Keep the plan of a software factory epic, validated. It belongs to the workspace the epic is in. */
   saveFactoryPlan(groupId: string, epicId: string, plan: FactoryPlan): void {
     const checked = FactoryPlan.parse(plan);
-    this.db
-      .prepare(`INSERT INTO factory_plans (epic_id, group_id, data) VALUES (?, ?, ?) ON CONFLICT(epic_id) DO UPDATE SET data = excluded.data WHERE factory_plans.group_id = excluded.group_id`)
-      .run(epicId, groupId, JSON.stringify(checked));
+    const card = this.db.prepare(`SELECT 1 FROM kanban_cards WHERE id = ? AND group_id = ?`).get(epicId, groupId);
+    if (!card) throw new FactoryError("There is no such epic in this workspace.");
+    this.db.prepare(`INSERT INTO factory_plans (card_id, data) VALUES (?, ?) ON CONFLICT(card_id) DO UPDATE SET data = excluded.data`).run(epicId, JSON.stringify(checked));
   }
 
   /** The plan of an epic of this workspace, or null for an epic made without requirements. */
   factoryPlan(groupId: string, epicId: string): FactoryPlan | null {
-    const row = this.db.prepare(`SELECT data FROM factory_plans WHERE group_id = ? AND epic_id = ?`).get(groupId, epicId) as { data: string } | undefined;
+    const row = this.db
+      .prepare(`SELECT p.data FROM factory_plans p JOIN kanban_cards c ON c.id = p.card_id WHERE p.card_id = ? AND c.group_id = ?`)
+      .get(epicId, groupId) as { data: string } | undefined;
     return row ? FactoryPlan.parse(JSON.parse(row.data)) : null;
   }
 
