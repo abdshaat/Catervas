@@ -1232,6 +1232,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
     return reply.code(201).send(manager.startFactoryRun(id, card, request.body, personOf(request).id));
   });
+  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/factory-run/stop", async (request) => {
+    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
+    return manager.stopFactoryRun(id, card);
+  });
   routes.get<{ Params: Params }>("/api/groups/:id/factory/runs", async (request) => manager.factoryRuns((request.params as Required<Pick<Params, "id">>).id));
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/epic/pause", async (request) => {
     const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;

@@ -18,6 +18,7 @@ import { parseLoopSave, parseLoopTemplateDetails } from "../../daemon/src/loop-b
 import { RouteTable, type RouteRequest } from "../../daemon/src/routes.js";
 import type { Workspace } from "./workspace.js";
 import { startFactoryRun, type StartReadiness } from "../../daemon/src/factory/start.js";
+import type { FactoryRunner } from "../../daemon/src/factory/execute.js";
 
 /*
  * The calls a workspace's object answers, by the same methods, paths and bodies as the daemon's routes in
@@ -121,6 +122,8 @@ export interface CloudCardWorkRoutes {
   work(groupId: string, card: KanbanCardDetail): Promise<CardWork | null>;
   /** The workspace's GitHub sign-in and Model center, for starting a software factory run. Left out, no run starts. */
   factoryReadiness?(): Promise<StartReadiness>;
+  /** The runner that stops a run, where the host offers runs. */
+  factoryRunner?: FactoryRunner;
 }
 
 /** How many entries of a workspace's record of its agents' actions one read gives, as on a person's own computer. */
@@ -377,6 +380,12 @@ export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoute
     if (!cards?.factoryReadiness) throw new CatervasError(503, "This Catervas cannot start a software factory run.");
     // The epic checks the agent when it starts, in the same step as the run is saved.
     return reply.code(201).send(startFactoryRun(workspace.store, kanban, groupId, request.params.card!, request.body, personOf(request).id, await cards.factoryReadiness()));
+  });
+  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/factory-run/stop", async (request) => {
+    const groupId = mine(request.params.id);
+    const stopped = cards?.factoryRunner?.stop(groupId, request.params.card!);
+    if (!stopped) throw new CatervasError(404, "This epic has no run going.");
+    return stopped;
   });
   routes.get<{ Params: Params }>("/api/groups/:id/factory/runs", async (request) => workspace.store.factoryRuns(mine(request.params.id)));
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/epic/pause", async (request) => kanban.pauseEpic(mine(request.params.id), request.params.card!, personOf(request).id));

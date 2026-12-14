@@ -22,7 +22,7 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
   {
     name: "get_run_context",
     description:
-      "Read what you are building and which step is yours, for the software factory run of this workspace: the approved spec (its page and revision), the repository, branch and tests you must pass, the repair limit, what you may do, the requirements, your step (the one running, else the ones ready to start, among the steps whose card is given to you) and the handovers of the steps before it. Read it at the start of each step. Work only inside this scope.",
+      "Read what you are building and which step is yours, for the software factory run of this workspace: the approved spec (its page and revision), the repository, the target branch the work is merged into and the tests you must pass, the repair limit, what you may do, the requirements, your step (the one running, else the ones ready to start, among the steps whose card is given to you) and the hand-over notes of the steps yours waits for. Read it at the start of each step. Work only inside this scope.",
     inputSchema: { type: "object", properties: { run: RUN } },
   },
   {
@@ -34,7 +34,7 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
   {
     name: "record_evidence",
     description:
-      "Save the result of a check you ran for the step you are on: what was run and what happened, with the requirement it covers, the kind of check, passed or failed, the commit it was taken at (7 to 40 hex characters) and the spec revision from get_run_context. It is refused when the step is not yours or not running, the revision is not the approved one, the requirement or step is unknown, or the text holds a key. Saving the same result twice records it once. Never write a secret in the summary.",
+      "Save the result of a check you ran for the step you are on: what was run and what happened, with the requirement it covers, the kind of check, passed or failed, the commit it was taken at (7 to 40 hex characters) and the spec revision from get_run_context. Save a failed result only when this attempt cannot pass: Catervas then gives the task out again in a fresh conversation, up to the approval's repair limit, and ends the run as failed after it. It is refused when the step is not yours or not running, the revision is not the approved one, the requirement or step is unknown, or the text holds a key. Saving the same result twice records it once. Never write a secret in the summary.",
     inputSchema: {
       type: "object",
       properties: {
@@ -67,6 +67,8 @@ export interface FactoryToolsOptions {
   now?: () => number;
   /** The id of the agent a board card is given to, or null when it is given to nobody, to a person or is gone. */
   cardHolder?: (groupId: string, cardId: string) => string | null;
+  /** A failed attempt of a step: the host retries it or ends the run, and says what the agent does next. */
+  failedAttempt?: (groupId: string, run: FactoryRun, stepId: string) => { message: string };
   /** The current revision of a page of the workspace, or null when it is gone. */
   pageRevision?: (groupId: string, pageId: string) => number | null;
 }
@@ -90,7 +92,8 @@ export class FactoryTools {
     return this.options.cardHolder(caller.groupId, step.cardId) === caller.agentId;
   }
 
-  private find(groupId: string, args: Record<string, unknown>): FactoryRun {
+  private find(caller: RunCaller, args: Record<string, unknown>): FactoryRun {
+    const groupId = caller.groupId;
     const id = text(args.run);
     if (id !== undefined) {
       const run = this.store.factoryRun(groupId, id);
@@ -99,12 +102,15 @@ export class FactoryTools {
     }
     const going = this.store.unfinishedFactoryRuns(groupId);
     if (going.length === 0) throw new CatervasError(404, "There is no run going in this workspace.");
-    if (going.length > 1) throw new CatervasError(409, `More than one run is going. Say which: ${going.map((run) => run.id).join(", ")}.`);
-    return going[0]!;
+    if (going.length === 1) return going[0]!;
+    // Several runs at once, one for each epic: the one with a step given to the caller is the caller's.
+    const own = going.filter((run) => this.options.cardHolder && run.steps.some((step) => step.cardId !== null && step.state !== "verified" && this.owns(caller, step)));
+    if (own.length === 1) return own[0]!;
+    throw new CatervasError(409, `More than one run is going. Say which: ${going.map((run) => run.id).join(", ")}.`);
   }
 
   context(caller: RunCaller, args: Record<string, unknown>): unknown {
-    const run = this.find(caller.groupId, args);
+    const run = this.find(caller, args);
     if (!run.approval) throw new CatervasError(409, "This run is not approved yet, so it has no scope to work in.");
     const verified = new Set(run.steps.filter((step) => step.state === "verified").map((step) => step.id));
     const own = run.steps.filter((step) => this.owns(caller, step));
@@ -117,7 +123,8 @@ export class FactoryTools {
       : now === null ? "The approved spec page is gone. Work from this scope and report it."
       : now !== run.approval.specRevision ? `The spec page is at revision ${now} now, but revision ${run.approval.specRevision} was approved. Build only what revision ${run.approval.specRevision} says, and report the change.`
       : undefined;
-    const mine = (running.length > 0 ? running : ready).map((step) => ({ id: step.id, title: step.title, state: step.state, attempt: step.attempt, covers: step.covers, cardId: step.cardId }));
+    const mineSteps = running.length > 0 ? running : ready;
+    const mine = mineSteps.map((step) => ({ id: step.id, title: step.title, state: step.state, attempt: step.attempt, covers: step.covers, cardId: step.cardId }));
     return {
       run: run.id,
       state: run.state,
@@ -125,21 +132,22 @@ export class FactoryTools {
       approved: { specPage: run.approval.specPage, specRevision: run.approval.specRevision },
       ...(specNote && { specNote }),
       repository: run.approval.repository,
-      branch: run.approval.branch,
+      // The branch the work is merged into in the end. Each task works on the epic's own branch first.
+      targetBranch: run.approval.branch,
       tests: run.approval.tests,
       repairLimit: run.approval.repairLimit,
       mayDo: run.approval.operations,
       requirements: run.requirements,
       yourStep: mine,
+      // The hand-over notes of the steps your step waits for, which hold what they built and how to use it.
       handovers: run.steps
-        .filter((step) => step.state === "verified" && step.handover)
-        .slice(-3)
-        .map((step) => ({ step: step.id, handover: step.handover!.slice(0, 600) })),
+        .filter((step) => step.handover && mineSteps.some((each) => each.after.includes(step.id)))
+        .map((step) => ({ step: step.id, title: step.title, handover: step.handover!.slice(0, 1500) })),
     };
   }
 
   status(caller: RunCaller, args: Record<string, unknown>): unknown {
-    const run = this.find(caller.groupId, args);
+    const run = this.find(caller, args);
     const count = (state: string) => run.steps.filter((step) => step.state === state).length;
     const uncovered = run.requirements.filter((requirement) => !run.evidence.some((each) => each.requirementId === requirement.id && each.result === "passed")).map((each) => each.id);
     return {
@@ -153,7 +161,7 @@ export class FactoryTools {
 
   record(caller: RunCaller, args: Record<string, unknown>): unknown {
     const groupId = caller.groupId;
-    const run = this.find(groupId, args);
+    const run = this.find(caller, args);
     if (!run.approval) throw new CatervasError(409, "This run is not approved yet.");
     if (run.state !== "executing" && run.state !== "verifying") throw new CatervasError(409, `The run is ${run.state}, so it takes no evidence now.`);
     const summary = text(args.summary) ?? "";
@@ -193,6 +201,11 @@ export class FactoryTools {
       if (error instanceof FactoryError) throw new CatervasError(409, error.message);
       throw error;
     }
+    // Failed evidence ends this attempt: the task is given out again in a fresh conversation, up to the repair limit.
+    if (candidate.result === "failed" && this.options.failedAttempt) {
+      const saved = this.store.factoryRun(groupId, run.id)!;
+      return { message: `Evidence saved. ${this.options.failedAttempt(groupId, saved, stepId).message}`, evidence: id };
+    }
     return { message: "Evidence saved.", evidence: id };
   }
 
@@ -210,8 +223,10 @@ export class FactoryTools {
 export function workspaceFactoryTools(
   store: RunStore & { getItem(id: string): { groupId: string; kind: string; revision: number } | undefined },
   kanban: () => Pick<Kanban, "card">,
+  extra: Pick<FactoryToolsOptions, "failedAttempt"> = {},
 ): FactoryTools {
   return new FactoryTools(store, {
+    ...extra,
     cardHolder: (groupId, cardId) => {
       try {
         const assignee = kanban().card(groupId, cardId).assignee;
