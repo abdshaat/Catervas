@@ -21,6 +21,7 @@ const FILES: [string, TableKind][] = [
   ["store-workspace.ts", "workspace"],
   ["store-agent.ts", "agent"],
   ["page-store.ts", "workspace"],
+  ["context/context-data.ts", "workspace"],
 ];
 
 /** The statements written in a file: its template strings that read or write a table. The changes to the layout are left out. */

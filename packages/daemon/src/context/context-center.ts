@@ -1,0 +1,464 @@
+import { randomBytes } from "node:crypto";
+import {
+  CONTEXT_ITEM_ID,
+  CONTEXT_ITEM_KINDS,
+  CONTEXT_LIMITS,
+  CONTEXT_PROPOSAL_ACTIONS,
+  DEFAULT_WORKFLOWS,
+  ITEM_KINDS_OF_FILE,
+  ITEM_LIST_KINDS,
+  WORKFLOW_NAMES,
+  contextSizeRefusal,
+  contextSizes,
+  headingOf,
+  listFileText,
+  projectSections,
+  sectionsText,
+  type ContextFile,
+  type ContextItem,
+  type ContextItemKind,
+  type ContextKind,
+  type ContextLimits,
+  type ContextProposal,
+  type ContextProposalAction,
+  type ContextProposalState,
+  type ContextSizes,
+  type ContextVersion,
+} from "@catervas/core";
+import { z } from "zod";
+import { CatervasError } from "../errors.js";
+import { newId } from "../names.js";
+import type { ContextData, ContextFileRow, ContextSave } from "./context-data.js";
+
+/*
+ * The Context center of each workspace (packages/core/src/context.ts): its files, their versions and the changes
+ * Cato proposes. Every save and every approved proposal makes a new version, and nothing that breaks a size limit is
+ * saved. The same service runs on both hosts over the host's own database.
+ */
+
+/** Who writes what Catervas writes itself, such as the default workflows. */
+export const CATERVAS_AUTHOR = "Catervas";
+
+/** One file in the list, without its text. */
+export interface ContextFileSummary {
+  id: string;
+  kind: ContextKind;
+  name: string;
+  repository: string | null;
+  version: number;
+  characters: number;
+  limit: number;
+  describesCommit: string | null;
+  old: boolean;
+  updatedAt: number;
+  updatedBy: string;
+}
+
+export interface ContextList {
+  files: ContextFileSummary[];
+  sizes: ContextSizes;
+  limits: ContextLimits;
+  waitingProposals: number;
+}
+
+const ItemInput = z.object({
+  id: z.string().optional(),
+  text: z.string(),
+  kind: z.string().optional(),
+  source: z.string().optional(),
+  evidence: z.string().optional(),
+});
+
+const SaveBody = z.object({
+  /** The version the editor started from. A save over a newer version is refused. */
+  version: z.number().int().positive().optional(),
+  text: z.string().optional(),
+  structure: z.string().optional(),
+  items: z.array(ItemInput).optional(),
+});
+
+/** A proposal as the tool or a job gives it. */
+export interface ContextProposalInput {
+  file: string;
+  action: string;
+  item?: string | null;
+  text?: string;
+  reason: string;
+  evidence: string;
+  kind: string;
+  conversation?: string | null;
+  /** Who proposes it, such as "card kcard_…" or "job context-learn". */
+  source: string;
+}
+
+/** A new item's id: `ctx_` and 8 characters. */
+export function newItemId(): string {
+  return `ctx_${randomBytes(4).toString("hex")}`;
+}
+
+const bad = (message: string) => new CatervasError(400, message);
+const tooBig = (message: string) => new CatervasError(413, message);
+
+export class ContextCenter {
+  private readonly now: () => number;
+  readonly limits: ContextLimits;
+
+  constructor(
+    private readonly data: ContextData,
+    options: { now?: () => number; limits?: ContextLimits } = {},
+  ) {
+    this.now = options.now ?? Date.now;
+    this.limits = options.limits ?? CONTEXT_LIMITS;
+  }
+
+  private today(): string {
+    return new Date(this.now()).toISOString().slice(0, 10);
+  }
+
+  /**
+   * Make the files every workspace has, once: the project description and the memory, empty, and the three default
+   * workflows. Each starts at version 1, written by Catervas.
+   */
+  ensureDefaults(groupId: string): void {
+    const fixed: { kind: ContextKind; name: string; text: string; items: ContextItem[] | null }[] = [
+      { kind: "project", name: "project", text: "", items: null },
+      { kind: "memory", name: "memory", text: "", items: [] },
+      ...WORKFLOW_NAMES.map((name) => ({ kind: "workflow" as const, name, text: DEFAULT_WORKFLOWS[name].text, items: null })),
+    ];
+    this.data.inTransaction(() => {
+      for (const file of fixed) {
+        if (this.data.fileByName(groupId, file.kind, "", file.name)) continue;
+        this.data.createFile(groupId, { id: newId("ctxf"), kind: file.kind, name: file.name, repository: "" }, this.firstSave(file.text, null, file.items));
+      }
+    });
+  }
+
+  private firstSave(text: string, structure: string | null, items: ContextItem[] | null, describesCommit: string | null = null): ContextSave {
+    return { text, structure, items, describesCommit, old: false, at: this.now(), by: CATERVAS_AUTHOR, proposalId: null };
+  }
+
+  private fileOf(row: ContextFileRow): ContextFile {
+    const listed = ITEM_LIST_KINDS.includes(row.kind);
+    return {
+      id: row.id,
+      workspace: row.group_id,
+      kind: row.kind,
+      name: row.name,
+      repository: row.repository === "" ? null : row.repository,
+      text: row.text,
+      structure: row.kind === "codemap-note" ? (row.structure ?? "") : null,
+      items: listed ? this.data.items(row.group_id, row.id) : null,
+      version: row.version,
+      describesCommit: row.describes_commit,
+      old: row.old === 1,
+      updatedAt: row.updated_at,
+      updatedBy: row.updated_by,
+    };
+  }
+
+  private row(groupId: string, fileId: string): ContextFileRow {
+    const row = this.data.file(groupId, fileId);
+    if (!row) throw new CatervasError(404, "That context file is not in this workspace.");
+    return row;
+  }
+
+  /** The workspace's files, with their sizes against the limits. */
+  list(groupId: string): ContextList {
+    this.ensureDefaults(groupId);
+    const rows = this.data.files(groupId);
+    return {
+      files: rows.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        name: row.name,
+        repository: row.repository === "" ? null : row.repository,
+        version: row.version,
+        characters: row.text.length,
+        limit: this.limits.files[row.kind],
+        describesCommit: row.describes_commit,
+        old: row.old === 1,
+        updatedAt: row.updated_at,
+        updatedBy: row.updated_by,
+      })),
+      sizes: contextSizes(rows, this.limits),
+      limits: this.limits,
+      waitingProposals: this.data.proposals(groupId, "waiting").length,
+    };
+  }
+
+  /** One file, as its newest version holds it. */
+  read(groupId: string, fileId: string): ContextFile {
+    return this.fileOf(this.row(groupId, fileId));
+  }
+
+  /** A file by its kind and name, such as the project description or a workflow, made first when it is one every workspace has. */
+  byName(groupId: string, kind: ContextKind, name: string, repository: string | null = null): ContextFile | null {
+    if (kind === "project" || kind === "memory" || kind === "workflow") this.ensureDefaults(groupId);
+    const row = this.data.fileByName(groupId, kind, repository ?? "", name);
+    return row ? this.fileOf(row) : null;
+  }
+
+  versions(groupId: string, fileId: string): ContextVersion[] {
+    this.row(groupId, fileId);
+    return this.data.versions(groupId, fileId);
+  }
+
+  /** Refuse, with a sentence, unless the file's new text fits its limit and the shared limits. */
+  private checkSize(groupId: string, row: Pick<ContextFileRow, "id" | "kind">, text: string): void {
+    const refusal = contextSizeRefusal(this.data.files(groupId), { id: row.id, kind: row.kind, text }, this.limits);
+    if (refusal) throw tooBig(refusal);
+  }
+
+  /** Check one item's text and kind for a file of this kind. */
+  private checkItem(fileKind: ContextKind, text: string, kind: string): ContextItemKind {
+    const allowed = ITEM_KINDS_OF_FILE[fileKind] ?? [];
+    if (!allowed.includes(kind as ContextItemKind)) {
+      throw bad(`An item of ${fileKind === "memory" ? "the memory" : "a code map note"} is one of these kinds: ${allowed.join(", ")}. "${kind}" is not one of them.`);
+    }
+    if (!text.trim()) throw bad("An item needs its text.");
+    if (/\n\s*\n/.test(text.trim())) throw bad("An item is one paragraph. Write each thing to remember as an item of its own.");
+    if (text.trim().length > this.limits.item) throw tooBig(`An item can hold at most ${this.limits.item.toLocaleString("en-US")} characters.`);
+    return kind as ContextItemKind;
+  }
+
+  /** The items a person saved, each checked, with what an item already had kept where the save leaves it out. */
+  private itemsOf(groupId: string, row: ContextFileRow, given: z.infer<typeof ItemInput>[], by: string): ContextItem[] {
+    const current = new Map(this.data.items(groupId, row.id).map((item) => [item.id, item]));
+    const seen = new Set<string>();
+    const fallbackKind: ContextItemKind = row.kind === "memory" ? "person-rule" : "codemap";
+    return given.map((input) => {
+      const before = input.id ? current.get(input.id) : undefined;
+      if (input.id !== undefined && !CONTEXT_ITEM_ID.test(input.id)) throw bad(`"${input.id}" is not an item's id. An id is ctx_ and 8 letters or digits.`);
+      const id = input.id ?? newItemId();
+      if (seen.has(id)) throw bad(`The item ${id} is in the list twice.`);
+      seen.add(id);
+      const kind = this.checkItem(row.kind, input.text, input.kind ?? before?.kind ?? fallbackKind);
+      const text = input.text.trim();
+      const same = before && before.text === text && before.kind === kind;
+      return {
+        id,
+        text,
+        kind,
+        date: same ? before.date : this.today(),
+        source: input.source ?? before?.source ?? "person",
+        evidence: input.evidence ?? before?.evidence ?? "",
+      } satisfies ContextItem;
+    });
+  }
+
+  /**
+   * Save a file the person changed, as its next version. A save over the file's limit or over a shared limit is
+   * refused and keeps the file as it was, as is one over a version newer than the one the editor started from.
+   */
+  save(groupId: string, fileId: string, body: unknown, by: string): ContextFile {
+    const given = SaveBody.parse(body ?? {});
+    const row = this.row(groupId, fileId);
+    if (given.version !== undefined && given.version !== row.version) {
+      throw new CatervasError(409, `This file changed since you opened it: it is at version ${row.version} now. Open it again and make your change there.`);
+    }
+    let text: string;
+    let structure: string | null = null;
+    let items: ContextItem[] | null = null;
+    if (ITEM_LIST_KINDS.includes(row.kind)) {
+      if (!given.items) throw bad(`${row.kind === "memory" ? "The memory" : "A code map note"} is saved as its list of items.`);
+      items = this.itemsOf(groupId, row, given.items, by);
+      structure = row.kind === "codemap-note" ? (given.structure ?? row.structure ?? "") : null;
+      text = listFileText(row.kind, structure, items);
+    } else {
+      if (given.text === undefined) throw bad("A save needs the file's text.");
+      text = given.text;
+    }
+    this.checkSize(groupId, row, text);
+    const saved = this.data.saveFile(groupId, fileId, row.version, {
+      text,
+      structure,
+      items,
+      describesCommit: row.describes_commit,
+      old: row.old === 1,
+      at: this.now(),
+      by,
+      proposalId: null,
+    });
+    if (saved === null) throw new CatervasError(409, "Someone saved this file at the same moment. Open it again and make your change there.");
+    return this.read(groupId, fileId);
+  }
+
+  /**
+   * Save a code map index or the "Structure" part of a code map note, as the program that builds the code map writes
+   * them, with the commit they describe. The file is made when it is new, and it is current again afterwards.
+   */
+  saveCodemap(groupId: string, file: { kind: "codemap-index" | "codemap-note"; repository: string; name: string; text: string; describesCommit: string }): ContextFile {
+    if (!file.repository.trim()) throw bad("A code map file belongs to a repository.");
+    const row = this.data.fileByName(groupId, file.kind, file.repository, file.name);
+    const items = file.kind === "codemap-note" ? (row ? this.data.items(groupId, row.id) : []) : null;
+    const structure = file.kind === "codemap-note" ? file.text : null;
+    const text = file.kind === "codemap-note" ? listFileText(file.kind, structure, items ?? []) : file.text;
+    const id = row?.id ?? newId("ctxf");
+    this.checkSize(groupId, { id, kind: file.kind }, text);
+    if (!row) {
+      this.data.createFile(groupId, { id, kind: file.kind, name: file.name, repository: file.repository }, this.firstSave(text, structure, items, file.describesCommit));
+    } else {
+      const saved = this.data.saveFile(groupId, id, row.version, { ...this.firstSave(text, structure, items, file.describesCommit) });
+      if (saved === null) throw new CatervasError(409, "The code map note changed at the same moment. Build it again.");
+    }
+    return this.read(groupId, id);
+  }
+
+  /** Mark a code map file as old, when its folder changed after the commit it describes, or as current again. */
+  markOld(groupId: string, fileId: string, old: boolean): void {
+    const row = this.row(groupId, fileId);
+    if (row.kind !== "codemap-note" && row.kind !== "codemap-index") throw bad("Only a code map file can be marked old.");
+    this.data.markOld(groupId, fileId, old);
+  }
+
+  // Proposals.
+
+  proposals(groupId: string, state?: ContextProposalState): ContextProposal[] {
+    return this.data.proposals(groupId, state);
+  }
+
+  /**
+   * The file's text, structure and items once a proposal is applied, or a refusal when it cannot be: an item or a
+   * section that is not there, a new section without its heading, or more than one section or item at once.
+   */
+  private applied(row: ContextFileRow, proposal: Pick<ContextProposal, "action" | "item" | "text" | "kind" | "evidence" | "source">): Pick<ContextSave, "text" | "structure" | "items"> {
+    const text = proposal.text.trim();
+    if (row.kind === "project") {
+      const sections = projectSections(row.text);
+      const headings = text.split("\n").filter((line) => headingOf(line) !== null);
+      if (proposal.action !== "remove" && headings.length > 1) {
+        throw bad("A proposal changes one section of the project description. This text holds more than one heading, so it rewrites more than one section.");
+      }
+      const at = (heading: string) => {
+        const found = sections.filter((section) => section.heading === heading);
+        if (found.length === 0) throw new CatervasError(409, `The project description has no section "${heading}".`);
+        if (found.length > 1) throw new CatervasError(409, `The project description has ${found.length} sections named "${heading}", so the proposal cannot tell which one it means.`);
+        return sections.indexOf(found[0]!);
+      };
+      if (proposal.action === "add") {
+        const heading = headingOf(text.split("\n")[0] ?? "");
+        if (heading === null) throw bad('A new section of the project description starts with its heading, such as "## Users".');
+        if (sections.some((section) => section.heading === heading)) throw new CatervasError(409, `The project description already has a section "${heading}". Propose a change to it instead.`);
+        return { text: sectionsText([...sections, { heading, text }]), structure: null, items: null };
+      }
+      const index = at(proposal.item ?? "");
+      if (proposal.action === "remove") return { text: sectionsText(sections.filter((_, each) => each !== index)), structure: null, items: null };
+      const old = sections[index]!;
+      const firstLine = headingOf(text.split("\n")[0] ?? "");
+      const changed = firstLine !== null || old.heading === "" ? text : `${old.text.split("\n")[0]}\n\n${text}`;
+      return { text: sectionsText(sections.map((section, each) => (each === index ? { heading: firstLine ?? section.heading, text: changed } : section))), structure: null, items: null };
+    }
+    // The memory, or a code map note's "Notes".
+    const items = this.data.items(row.group_id, row.id);
+    let next: ContextItem[];
+    if (proposal.action === "add") {
+      this.checkItem(row.kind, text, proposal.kind);
+      next = [...items, { id: newItemId(), text, kind: proposal.kind, date: this.today(), source: proposal.source, evidence: proposal.evidence }];
+    } else {
+      const index = items.findIndex((item) => item.id === proposal.item);
+      if (index < 0) throw new CatervasError(409, `There is no item ${proposal.item ?? ""} in this file. It may have been removed.`);
+      if (proposal.action === "remove") next = items.filter((_, each) => each !== index);
+      else {
+        this.checkItem(row.kind, text, proposal.kind);
+        next = items.map((item, each) => (each === index ? { ...item, text, kind: proposal.kind, date: this.today(), evidence: proposal.evidence } : item));
+      }
+    }
+    const structure = row.kind === "codemap-note" ? (row.structure ?? "") : null;
+    return { text: listFileText(row.kind, structure, next), structure, items: next };
+  }
+
+  /**
+   * Record a proposal, which waits for the person. Refused: a kind that is not one of the four or does not fit the
+   * file, no evidence, an action that is not add, change or remove, a change to more than one item or section, and
+   * one that takes the file over its limit or the total over a shared limit.
+   */
+  propose(groupId: string, input: ContextProposalInput): ContextProposal {
+    const row = this.row(groupId, input.file);
+    if (!CONTEXT_ITEM_KINDS.includes(input.kind as ContextItemKind)) throw bad(`A proposal is one of these kinds: ${CONTEXT_ITEM_KINDS.join(", ")}.`);
+    const allowed = ITEM_KINDS_OF_FILE[row.kind];
+    if (!allowed) throw bad(row.kind === "workflow" ? "Only the person changes a workflow." : "The program that builds the code map writes its indexes. Propose a change to a note instead.");
+    if (!allowed.includes(input.kind as ContextItemKind)) throw bad(`This file takes proposals of these kinds: ${allowed.join(", ")}.`);
+    if (!CONTEXT_PROPOSAL_ACTIONS.includes(input.action as ContextProposalAction)) throw bad("A proposal adds, changes or removes one item: its action is add, change or remove.");
+    const action = input.action as ContextProposalAction;
+    if (!input.evidence?.trim()) throw bad("A proposal needs its evidence: a test, a pull request or a run that shows it holds.");
+    if (!input.reason?.trim()) throw bad("A proposal needs its reason.");
+    const item = action === "add" ? null : (input.item ?? "").trim();
+    if (action !== "add" && !item && row.kind !== "project") throw bad("Name the item to change or remove by its id.");
+    if (action !== "remove" && !input.text?.trim()) throw bad("A proposal to add or change an item needs its text.");
+    const proposal: ContextProposal = {
+      id: newId("ctxp"),
+      workspace: groupId,
+      fileId: row.id,
+      action,
+      item,
+      text: action === "remove" ? "" : (input.text ?? "").trim(),
+      reason: input.reason.trim(),
+      evidence: input.evidence.trim(),
+      kind: input.kind as ContextItemKind,
+      conversation: input.conversation ?? null,
+      source: input.source,
+      state: "waiting",
+      createdAt: this.now(),
+      decidedAt: null,
+      decidedBy: null,
+      appliedVersion: null,
+    };
+    this.checkSize(groupId, row, this.applied(row, proposal).text);
+    this.data.addProposal(proposal);
+    return proposal;
+  }
+
+  /** Share of the file's characters a proposal removes, for the rule that a large removal always waits for the person. */
+  removedShare(groupId: string, proposalId: string): number {
+    const proposal = this.proposal(groupId, proposalId);
+    const row = this.row(groupId, proposal.fileId);
+    if (row.text.length === 0) return 0;
+    const after = this.applied(row, proposal).text;
+    return Math.max(0, row.text.length - after.length) / row.text.length;
+  }
+
+  private proposal(groupId: string, proposalId: string): ContextProposal {
+    const proposal = this.data.proposal(groupId, proposalId);
+    if (!proposal) throw new CatervasError(404, "That proposal is not in this workspace.");
+    return proposal;
+  }
+
+  /**
+   * Approve a waiting proposal, which saves the file's next version with it. The person may change its text first.
+   * When the file changed since, the proposal is applied to the file as it is now, and a proposal that no longer fits
+   * stays waiting with the reason.
+   */
+  approve(groupId: string, proposalId: string, by: string, change: { text?: unknown } = {}): { proposal: ContextProposal; file: ContextFile } {
+    const proposal = this.proposal(groupId, proposalId);
+    if (proposal.state !== "waiting") throw new CatervasError(409, `This proposal is already ${proposal.state}.`);
+    const text = typeof change.text === "string" && change.text.trim() ? change.text.trim() : undefined;
+    const row = this.row(groupId, proposal.fileId);
+    const after = this.applied(row, { ...proposal, text: text ?? proposal.text });
+    this.checkSize(groupId, row, after.text);
+    this.data.inTransaction(() => {
+      const version = this.data.saveFile(groupId, row.id, row.version, {
+        ...after,
+        describesCommit: row.describes_commit,
+        old: row.old === 1,
+        at: this.now(),
+        by,
+        proposalId,
+      });
+      if (version === null) throw new CatervasError(409, "The file changed at the same moment. Approve the proposal again.");
+      if (!this.data.decideProposal(groupId, proposalId, { state: "approved", at: this.now(), by, text, appliedVersion: version })) {
+        throw new CatervasError(409, "This proposal was decided at the same moment.");
+      }
+    });
+    return { proposal: this.proposal(groupId, proposalId), file: this.read(groupId, row.id) };
+  }
+
+  /** Refuse a waiting proposal. The file stays as it is. */
+  refuse(groupId: string, proposalId: string, by: string): ContextProposal {
+    const proposal = this.proposal(groupId, proposalId);
+    if (proposal.state !== "waiting") throw new CatervasError(409, `This proposal is already ${proposal.state}.`);
+    if (!this.data.decideProposal(groupId, proposalId, { state: "refused", at: this.now(), by, appliedVersion: null })) {
+      throw new CatervasError(409, "This proposal was decided at the same moment.");
+    }
+    return this.proposal(groupId, proposalId);
+  }
+}

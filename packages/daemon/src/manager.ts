@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { ContextCenter } from "./context/context-center.js";
 import { HistoryTrim } from "./history-trim.js";
 import type { CardMoves } from "./kanban-moves.js";
 import { WorkspaceMail } from "./email-sources.js";
@@ -649,6 +650,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.cardMoves = this.workspaces.cardMoves;
     this.exports = this.workspaces.exports;
     this.designSystem = this.workspaces.designSystem;
+    this.context = new ContextCenter(this.store.context);
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
@@ -754,6 +756,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly exports: WorkspaceExports;
   /** Each workspace's Design System: the look and the voice of its project, under Apps. */
   readonly designSystem: DesignSystem;
+  /** Each workspace's Context center: the context files Cato reads, their versions and the changes Cato proposes. */
+  readonly context: ContextCenter;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
 
