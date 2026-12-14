@@ -1721,6 +1721,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.mail,
     manager.domainMail,
     manager.designSystem,
+    manager.factoryTools,
   );
   await registerWhiteboardMcp(routes, manager.whiteboards, (agentId, secret) => manager.whiteboardCaller(agentId, secret));
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);

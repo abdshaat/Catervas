@@ -1,0 +1,165 @@
+/**
+ * The factory tools Cato reads and writes a run with (MVP epic, card kcard_31962d3217): get_run_context for the
+ * approved scope and the agent's own step, get_run_status for how the run stands, and record_evidence for a result of
+ * the step the agent is on. Each answer is short. Every change goes through the store's single-step change, so a
+ * result is recorded once also across a restart, and evidence for another revision, run or step is refused.
+ */
+import { addEvidence, Evidence, FactoryError, type FactoryRun } from "@catervas/core";
+import { CatervasError } from "../errors.js";
+import type { McpTool } from "../mcp-server.js";
+
+/** The part of the workspace store that the tools use. Daemon and Cloud both give it. */
+export interface RunStore {
+  factoryRun(groupId: string, runId: string): FactoryRun | null;
+  unfinishedFactoryRuns(groupId: string): FactoryRun[];
+  changeFactoryRun(groupId: string, runId: string, change: (run: FactoryRun) => FactoryRun): FactoryRun;
+}
+
+const RUN = { type: "string", description: "The run's id. Leave it out when the workspace has one run going." };
+
+export const FACTORY_TOOLS: readonly McpTool[] = [
+  {
+    name: "get_run_context",
+    description:
+      "Read what you are building and which step is yours, for the software factory run of this workspace: the approved spec (its page and revision), the repository, branch and tests you must pass, the repair limit, what you may do, the requirements, your step (the one running, else the ones ready to start) and the handovers of the steps before it. Read it at the start of each step. Work only inside this scope.",
+    inputSchema: { type: "object", properties: { run: RUN } },
+  },
+  {
+    name: "get_run_status",
+    description:
+      "Read how the run stands in a few lines: its state, how many steps are waiting, running, verified or failed, the requirements that no passed evidence covers yet, and the count of passed and failed evidence.",
+    inputSchema: { type: "object", properties: { run: RUN } },
+  },
+  {
+    name: "record_evidence",
+    description:
+      "Save the result of a check you ran for the step you are on: what was run and what happened, with the requirement it covers, the kind of check, passed or failed, the commit it was taken at (7 to 40 hex characters) and the spec revision from get_run_context. It is refused when the step is not running, the revision is not the approved one, the requirement or step is unknown, or the text holds a key. Saving the same result twice records it once. Never write a secret in the summary.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        run: RUN,
+        step: { type: "string", description: "Your step's id, from get_run_context." },
+        requirement: { type: "string", description: "The id of the requirement this result covers." },
+        kind: { type: "string", enum: ["unit", "integration", "install", "journey", "negative", "deploy", "measurement"] },
+        result: { type: "string", enum: ["passed", "failed"] },
+        summary: { type: "string", description: "What was run and what happened, up to 1,000 characters." },
+        commit: { type: "string", description: "The commit the check ran at." },
+        spec_revision: { type: "number", description: "The approved spec's revision." },
+      },
+      required: ["step", "requirement", "kind", "result", "summary", "commit", "spec_revision"],
+    },
+  },
+];
+
+export const FACTORY_TOOL_NAMES: ReadonlySet<string> = new Set(FACTORY_TOOLS.map((tool) => tool.name));
+
+const SECRET = /\b(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})/;
+const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
+
+export class FactoryTools {
+  constructor(
+    private readonly store: RunStore,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  private find(groupId: string, args: Record<string, unknown>): FactoryRun {
+    const id = text(args.run);
+    if (id !== undefined) {
+      const run = this.store.factoryRun(groupId, id);
+      if (!run) throw new CatervasError(404, "There is no such run in this workspace.");
+      return run;
+    }
+    const going = this.store.unfinishedFactoryRuns(groupId);
+    if (going.length === 0) throw new CatervasError(404, "There is no run going in this workspace.");
+    if (going.length > 1) throw new CatervasError(409, `More than one run is going. Say which: ${going.map((run) => run.id).join(", ")}.`);
+    return going[0]!;
+  }
+
+  context(groupId: string, args: Record<string, unknown>): unknown {
+    const run = this.find(groupId, args);
+    if (!run.approval) throw new CatervasError(409, "This run is not approved yet, so it has no scope to work in.");
+    const verified = new Set(run.steps.filter((step) => step.state === "verified").map((step) => step.id));
+    const running = run.steps.filter((step) => step.state === "running");
+    const ready = run.steps.filter((step) => (step.state === "waiting" || step.state === "failed") && step.after.every((id) => verified.has(id)));
+    const mine = (running.length > 0 ? running : ready).map((step) => ({ id: step.id, title: step.title, state: step.state, attempt: step.attempt, covers: step.covers, cardId: step.cardId }));
+    return {
+      run: run.id,
+      state: run.state,
+      application: run.applicationId,
+      approved: { specPage: run.approval.specPage, specRevision: run.approval.specRevision },
+      repository: run.approval.repository,
+      branch: run.approval.branch,
+      tests: run.approval.tests,
+      repairLimit: run.approval.repairLimit,
+      mayDo: run.approval.operations,
+      requirements: run.requirements,
+      yourStep: mine,
+      handovers: run.steps
+        .filter((step) => step.state === "verified" && step.handover)
+        .slice(-3)
+        .map((step) => ({ step: step.id, handover: step.handover!.slice(0, 600) })),
+    };
+  }
+
+  status(groupId: string, args: Record<string, unknown>): unknown {
+    const run = this.find(groupId, args);
+    const count = (state: string) => run.steps.filter((step) => step.state === state).length;
+    const uncovered = run.requirements.filter((requirement) => !run.evidence.some((each) => each.requirementId === requirement.id && each.result === "passed")).map((each) => each.id);
+    return {
+      run: run.id,
+      state: run.state,
+      steps: { waiting: count("waiting"), running: count("running"), verified: count("verified"), failed: count("failed"), skipped: count("skipped") },
+      uncoveredRequirements: uncovered,
+      evidence: { passed: run.evidence.filter((each) => each.result === "passed").length, failed: run.evidence.filter((each) => each.result === "failed").length },
+    };
+  }
+
+  record(groupId: string, args: Record<string, unknown>): unknown {
+    const run = this.find(groupId, args);
+    if (!run.approval) throw new CatervasError(409, "This run is not approved yet.");
+    if (run.state !== "executing" && run.state !== "verifying") throw new CatervasError(409, `The run is ${run.state}, so it takes no evidence now.`);
+    const summary = text(args.summary) ?? "";
+    if (SECRET.test(summary)) throw new CatervasError(400, "The summary holds what looks like a key. Write what happened without it.");
+    const stepId = text(args.step) ?? "";
+    const step = run.steps.find((each) => each.id === stepId);
+    if (!step) throw new CatervasError(404, `There is no step ${stepId} in this run.`);
+    if (step.state !== "running") throw new CatervasError(409, `Step ${stepId} is ${step.state}, not running. Evidence is saved for the step you are on.`);
+    const requirementId = text(args.requirement) ?? "";
+    const commit = text(args.commit) ?? "";
+    const id = `${stepId}.${requirementId}.${step.attempt}.${String(args.kind)}.${commit.slice(0, 12)}`.replace(/[^\w.-]/g, "_");
+    if (run.evidence.some((each) => each.id === id)) return { message: "That result was already recorded.", evidence: id };
+    let candidate: Evidence;
+    try {
+      candidate = Evidence.parse({
+        id,
+        workspaceId: run.workspaceId,
+        applicationId: run.applicationId,
+        runId: run.id,
+        specRevision: args.spec_revision,
+        requirementId,
+        stepId,
+        attempt: step.attempt,
+        commit,
+        kind: args.kind,
+        result: args.result,
+        summary,
+        at: this.now(),
+      });
+    } catch {
+      throw new CatervasError(400, "The evidence is not complete: it needs a requirement, a kind, passed or failed, a commit of 7 to 40 hex characters, a spec revision and a summary of up to 1,000 characters.");
+    }
+    try {
+      this.store.changeFactoryRun(groupId, run.id, (current) => (current.evidence.some((each) => each.id === id) ? current : addEvidence(current, candidate, this.now())));
+    } catch (error) {
+      if (error instanceof FactoryError) throw new CatervasError(409, error.message);
+      throw error;
+    }
+    return { message: "Evidence saved.", evidence: id };
+  }
+
+  call(groupId: string, name: string, args: Record<string, unknown>): unknown {
+    if (name === "get_run_context") return this.context(groupId, args);
+    if (name === "get_run_status") return this.status(groupId, args);
+    return this.record(groupId, args);
+  }
+}

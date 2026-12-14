@@ -31,6 +31,7 @@ const OWNERS: readonly [RegExp, string][] = [
   [/(^|_)(email|emails|domain)(_|$)|^(send|write|reply_to)_email$|^change_email_draft$|^delete_email_draft$/, "Mailbox"],
   [/design_system/, "Design System"],
   [/goal/, "Goal"],
+  [/run_context|run_status|evidence/, "Software factory"],
   [/job|loop|finish_step/, "Jobs"],
   [/whiteboard|diagram/, "Whiteboard"],
   [/board_card|epic|task|column|finish_task/, "Board"],
@@ -52,7 +53,7 @@ export const PLANNED: Readonly<Record<string, { disposition: "combine" | "retire
 
 export function toolInventory(): ToolEntry[] {
   const exposed: { tool: McpTool; connection: ToolEntry["connection"] }[] = [
-    ...workspaceTools({ goal: true, mail: true, domainMail: true, designSystem: true }).map((tool) => ({ tool, connection: "catervas-workspace" as const })),
+    ...workspaceTools({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true }).map((tool) => ({ tool, connection: "catervas-workspace" as const })),
     ...JOBS_TEXT.tools(true).map((tool) => ({ tool, connection: "catervas-jobs" as const })),
     ...WHITEBOARD_TEXT.tools().map((tool) => ({ tool, connection: "catervas-whiteboard" as const })),
   ];
