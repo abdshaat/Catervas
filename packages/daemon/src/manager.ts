@@ -6,7 +6,7 @@ import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
 import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
-import { FactoryTools } from "./factory/tools.js";
+import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
 import { startFactoryRun, type StartReadiness } from "./factory/start.js";
 import type { FactoryRun } from "@catervas/core";
 import { nodeHttp, testModelSource } from "./model-checks.js";
@@ -540,7 +540,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.baseUrl = options.baseUrl;
     this.modelCenter = new ModelCenter(this.store, this.vault);
     this.modelHttp = options.modelHttp ?? nodeHttp;
-    this.factoryTools = new FactoryTools(this.store);
+    this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban);
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
