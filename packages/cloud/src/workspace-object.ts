@@ -12,6 +12,8 @@ import type { GroupView } from "../../daemon/src/manager-shared.js";
 import { answerFetch } from "../../daemon/src/routes-fetch.js";
 import { RouteTable } from "../../daemon/src/routes.js";
 import { overviewSources, registerWorkspaceMcp } from "../../daemon/src/workspace-mcp.js";
+import { ContextCenter } from "../../daemon/src/context/context-center.js";
+import { proposalOrigin } from "../../daemon/src/context/proposals.js";
 import { workspaceNote } from "../../daemon/src/workspace-context.js";
 import { clientExport, exportSourceOf } from "../../daemon/src/workspace-export.js";
 import { registerWhiteboardMcp, type WhiteboardHost } from "../../daemon/src/whiteboard-mcp.js";
@@ -1928,6 +1930,15 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         ask: (question, kind) => this.askOwner(agentId, question, kind),
         conversation: known ? conversation : null,
         inRun: known && this.workspace.jobs.owns(agentId, conversation),
+        // propose_context_change, decided from the conversation the header names, even one older than the mirror's
+        // newest 200: the card's link is kept here, and the person's words in the agent's own object.
+        proposalOrigin: () =>
+          proposalOrigin({
+            conversation: conversation ?? null,
+            inRun: conversation !== undefined && (this.workspace.jobs.owns(agentId, conversation) || this.workspace.store.runSessions(agentId).has(conversation)),
+            peer: conversation === undefined ? null : this.workspace.store.teamPeerOf(agentId, conversation),
+            lastMessage: async () => (conversation === undefined || !agents ? null : agents.get(agents.idFromName(agentId)).lastMessage(conversation)),
+          }),
         // Questions as a card in the chat the call came from, as on a person's own computer. Nobody reads a run of a
         // job as it goes, so a card there would only make the run wait.
         askInChat: !known || !agents
@@ -1980,7 +1991,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
             : "Catervas cannot tell which conversation this call came from, so it cannot show a card in the chat. Name the item in your reply instead.",
       };
       // The Design System's tools need no vault, so every workspace has them.
-    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem, factory);
+    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem, factory, new ContextCenter(this.workspace.store.context));
     await registerWhiteboardMcp(table, this.whiteboardHost(), (agentId) => {
       const found = mirror(agentId);
       return { agentId, agentName: found.name, groupId: groupId(), fullAccess: found.approvals === "auto-all", ask: (question, kind) => this.askOwner(agentId, question, kind) };
