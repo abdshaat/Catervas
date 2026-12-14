@@ -9,6 +9,7 @@ import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
 import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
 import { startFactoryRun, type StartReadiness } from "./factory/start.js";
 import { FactoryRunner } from "./factory/execute.js";
+import { deliver, reportWriter, type DeliveryInput } from "./factory/deliver.js";
 import type { FactoryRun } from "@catervas/core";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
@@ -546,7 +547,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.factoryRunner = new FactoryRunner(this.store, () => this.kanban, (groupId, agentId) =>
       this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
     );
-    this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban, { failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId) });
+    this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban, {
+      failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
+      deliver: (caller, run, input) => this.deliverFactoryRun(caller, run, input),
+    });
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
@@ -2418,6 +2422,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       spentUsd: this.store.spending(groupId, 1200).filter((row) => row.agentId === spec.id).reduce((sum, row) => sum + row.usd, 0),
     };
     return startFactoryRun(this.store, this.kanban, groupId, epicId, body, person, ready);
+  }
+
+  /**
+   * Deliver a verified software factory run (card kcard_bbc1c3f50d): the pull request is checked with the GitHub
+   * sign-in of the epic's agent, and the report page is written in the workspace.
+   */
+  private async deliverFactoryRun(caller: { groupId: string; agentId: string }, run: FactoryRun, input: DeliveryInput): Promise<unknown> {
+    const epic = this.store.listKanbanEpics([run.applicationId]).get(run.applicationId);
+    const spec = this.store.getAgent(epic?.agentId ?? caller.agentId)?.spec;
+    const github = spec ? this.uses(spec).github : null;
+    const get = github ? (route: string) => this.github.apiGet(github.accountId, route) : null;
+    const title = this.store.getKanbanCard(run.applicationId)?.title ?? run.applicationId;
+    const done = await deliver(this.store, caller.groupId, run, input, get, reportWriter(this.items, caller.groupId, spec?.name ?? "Catervas"), title, Date.now());
+    return {
+      message: `Delivered. The report is the page ${done.report}. Tell the person where it is, and write what a later run would need with add_knowledge.`,
+      run: done.run.id,
+      state: done.run.state,
+      pullRequest: { number: done.pullRequest.number, state: done.pullRequest.state, checks: done.pullRequest.checks },
+    };
   }
 
   /** Stop a software factory run for good: it is cancelled, and its epic gives out no more tasks. */

@@ -50,6 +50,21 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
       required: ["step", "requirement", "kind", "result", "summary", "commit", "spec_revision"],
     },
   },
+  {
+    name: "deliver_run",
+    description:
+      "Deliver a run once every task, the final check of the whole product included, is verified. Name the pull request that holds the proven work. Catervas asks GitHub about it and delivers only when its newest commit is the revision the final check proved, it goes into the approved branch, and no required check failed or still runs. Then Catervas writes one report page for the person: where the work is (open or merged; a merge is not a deployment), how to launch it, the proof of each requirement and what is left. Delivering again gives the same report. Afterwards, write what a later run would need with add_knowledge.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        run: RUN,
+        pull_request: { type: "string", description: "The pull request's link or number." },
+        launch: { type: "string", description: "How to install and launch the application from a clean copy, as numbered steps." },
+        limitations: { type: "string", description: "What is not done, not proven or limited. Write \"nothing known\" when there is nothing." },
+      },
+      required: ["pull_request", "launch", "limitations"],
+    },
+  },
 ];
 
 export const FACTORY_TOOL_NAMES: ReadonlySet<string> = new Set(FACTORY_TOOLS.map((tool) => tool.name));
@@ -67,6 +82,8 @@ export interface FactoryToolsOptions {
   now?: () => number;
   /** The id of the agent a board card is given to, or null when it is given to nobody, to a person or is gone. */
   cardHolder?: (groupId: string, cardId: string) => string | null;
+  /** Deliver a verified run with its pull request: the host checks it with GitHub and writes the report page. */
+  deliver?: (caller: RunCaller, run: FactoryRun, input: { pullRequest: unknown; launch: string; limitations: string }) => Promise<unknown>;
   /** A failed attempt of a step: the host retries it or ends the run, and says what the agent does next. */
   failedAttempt?: (groupId: string, run: FactoryRun, stepId: string) => { message: string };
   /** The current revision of a page of the workspace, or null when it is gone. */
@@ -210,6 +227,11 @@ export class FactoryTools {
   }
 
   call(caller: RunCaller, name: string, args: Record<string, unknown>): unknown {
+    if (name === "deliver_run") {
+      if (!this.options.deliver) throw new CatervasError(503, "This Catervas cannot deliver a run.");
+      const run = this.find(caller, args);
+      return this.options.deliver(caller, run, { pullRequest: args.pull_request, launch: text(args.launch) ?? "", limitations: text(args.limitations) ?? "" });
+    }
     if (name === "get_run_context") return this.context(caller, args);
     if (name === "get_run_status") return this.status(caller, args);
     return this.record(caller, args);
@@ -223,7 +245,7 @@ export class FactoryTools {
 export function workspaceFactoryTools(
   store: RunStore & { getItem(id: string): { groupId: string; kind: string; revision: number } | undefined },
   kanban: () => Pick<Kanban, "card">,
-  extra: Pick<FactoryToolsOptions, "failedAttempt"> = {},
+  extra: Pick<FactoryToolsOptions, "failedAttempt" | "deliver"> = {},
 ): FactoryTools {
   return new FactoryTools(store, {
     ...extra,

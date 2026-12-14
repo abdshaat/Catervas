@@ -140,6 +140,10 @@ describe("carrying out a software factory run", () => {
     }
     expect((await tool("finish_task", { card: finalId, note: "Every step of the finished check passed at abc9999." })).error).toBeUndefined();
     expect(runOf(epic.id).steps.find((step) => step.id === finalId)!.state).toBe("verified");
+    // Delivery asks GitHub about the pull request; this workspace has no GitHub sign-in, so it is refused.
+    const delivered = await tool("deliver_run", { run: run.id, pull_request: "7", launch: "pnpm start", limitations: "Nothing known." });
+    expect(delivered.error).toMatch(/no GitHub sign-in/);
+    expect(runOf(epic.id).state).toBe("verifying");
   });
 
   it("gives a failed attempt out again, and fails the run at the approval's limit without asking the person", async () => {
