@@ -34,7 +34,7 @@ const OWNERS: readonly [RegExp, string][] = [
   [/run_context|run_status|evidence/, "Software factory"],
   [/job|loop|finish_step/, "Jobs"],
   [/whiteboard|diagram/, "Whiteboard"],
-  [/board_card|epic|task|column|finish_task/, "Board"],
+  [/board_card|epic|task|column|finish_task|blocker|ask_the_person/, "Board"],
   [/table|field|records|spreadsheet/, "Spreadsheets"],
   [/chat|^give_file$|^ask_|sign_in/, "Conversation with the person"],
   [/page|knowledge|folder|item|search_pages/, "Pages and knowledge"],

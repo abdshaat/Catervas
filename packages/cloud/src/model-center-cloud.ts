@@ -134,6 +134,11 @@ export function restAfter(retryAfter: string | null): number {
   return Math.min(LONGEST_REST_MS, Math.max(SHORTEST_REST_MS, seconds * 1000));
 }
 
+/** Whether any source of the workspace's Model center has passed its connection test. Read as it is kept, with no waiting. */
+export function centerHasUsableSource(kv: CenterStorage): boolean {
+  return (kv.get<Saved>(CENTER_KEY)?.sources ?? []).some((source) => source.capability?.usable === true);
+}
+
 export class CloudModelCenter {
   constructor(
     private readonly kv: CenterStorage,

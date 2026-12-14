@@ -5,6 +5,7 @@ import { WorkspaceMail } from "./email-sources.js";
 import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
+import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
 import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
 import { nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
@@ -626,6 +627,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.kanban = this.workspaces.kanban;
     // Asked last of the answer actions, so that an answer one of them took over is not written down as a decision.
     this.kanban.onAnswer(new DecisionsRecorder(this.items));
+    // A blocker the person says is done is checked, and its agent is told once (card kcard_2924ec8328).
+    new BlockerVerifier({
+      kanban: this.kanban,
+      tell: (groupId, agentId, words, shown, about) => this.notices.tellAboutCard(groupId, agentId, words, shown, about),
+      checks: hostChecks({
+        modelReady: (groupId) => this.modelCenter.read(groupId).sources.some((source) => source.capability?.usable === true),
+        githubConnected: (groupId) => this.store.listGroups().some((group) => group.spec.id === groupId && group.spec.github != null),
+      }),
+    });
     this.files = this.workspaces.files;
     this.cardMoves = this.workspaces.cardMoves;
     this.exports = this.workspaces.exports;
