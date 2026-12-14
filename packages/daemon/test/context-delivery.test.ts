@@ -1,0 +1,203 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fakeAgentPath } from "@catervas/adapters";
+import { agentPaths, type ContextFile } from "@catervas/core";
+import type { ContextList } from "../src/context/context-center.js";
+import {
+  CONTEXT_HOME,
+  CONTEXT_TITLES,
+  CONTEXT_RUN_CHARACTERS,
+  COMPACTION_SUMMARY,
+  codemapNotePath,
+  contextRuns,
+  withGooseMemoryOff,
+  writeContextHome,
+} from "../src/context/delivery.js";
+import { Client, boot, tempHome } from "./helpers.js";
+
+/*
+ * Delivery of the Context center's files to Cato (card kcard_82613e87d2): before each conversation of a Cato agent,
+ * Catervas writes PROJECT.md, MEMORY.md and CODEMAP.md into Goose's settings folder, the code map notes and the layout
+ * of Goose's summary, and turns Goose's memory extension off.
+ */
+
+describe("turning Goose's memory extension off in its settings file", () => {
+  it("adds the extensions block to a file that has none", () => {
+    expect(withGooseMemoryOff("GOOSE_PROVIDER: openrouter\n")).toBe(
+      "GOOSE_PROVIDER: openrouter\nextensions:\n  memory:\n    enabled: false\n    type: builtin\n    name: memory\n",
+    );
+  });
+
+  it("sets enabled: false on a memory entry that is on, and leaves the other extensions as they are", () => {
+    const before = [
+      "extensions:",
+      "  developer:",
+      "    enabled: true",
+      "    type: platform",
+      "  memory:",
+      "    bundled: true",
+      "    enabled: true",
+      "    name: memory",
+      "    type: builtin",
+      "GOOSE_MODE: approve",
+      "",
+    ].join("\n");
+    expect(withGooseMemoryOff(before)).toBe(before.replace("    enabled: true\n    name: memory", "    enabled: false\n    name: memory"));
+  });
+
+  it("adds a memory entry, in the indent the file uses, when the extensions block has none", () => {
+    const before = "extensions:\n    developer:\n        enabled: true\nGOOSE_MODE: auto\n";
+    expect(withGooseMemoryOff(before)).toBe(
+      "extensions:\n    memory:\n      enabled: false\n      type: builtin\n      name: memory\n    developer:\n        enabled: true\nGOOSE_MODE: auto\n",
+    );
+  });
+
+  it("adds enabled: false to a memory entry that does not say", () => {
+    expect(withGooseMemoryOff("extensions:\n  memory:\n    type: builtin\n")).toBe("extensions:\n  memory:\n    enabled: false\n    type: builtin\n");
+  });
+
+  it("gives null when memory is already off, so that the file is not written again", () => {
+    expect(withGooseMemoryOff("extensions:\n  memory:\n    enabled: false # off\n    type: builtin\n")).toBeNull();
+  });
+
+  it("replaces an empty extensions written on one line, and leaves any other one-line form alone", () => {
+    expect(withGooseMemoryOff("extensions: {}\n")).toBe("extensions:\n  memory:\n    enabled: false\n    type: builtin\n    name: memory\n");
+    expect(withGooseMemoryOff("extensions: { memory: { enabled: true } }\n")).toBeNull();
+    expect(withGooseMemoryOff("extensions:\n  memory: { enabled: true, type: builtin }\n")).toBeNull();
+  });
+
+  it("does not take a key of another extension, or a deeper one, for the memory entry", () => {
+    const before = "extensions:\n  developer:\n    memory:\n      enabled: true\n";
+    expect(withGooseMemoryOff(before)).toBe("extensions:\n  memory:\n    enabled: false\n    type: builtin\n    name: memory\n  developer:\n    memory:\n      enabled: true\n");
+  });
+});
+
+describe("the paths and runs of the delivery", () => {
+  it("puts a note under its repository and area, and no name leads out of the folder", () => {
+    expect(codemapNotePath("ashaat-catervas/Catervas", "daemon")).toBe(".catervas/context/codemap/ashaat-catervas/Catervas/daemon.md");
+    expect(codemapNotePath("../../x", "../etc/passwd")).toBe(".catervas/context/codemap/-/-/x/-etc-passwd.md");
+    expect(codemapNotePath("", "a b")).toBe(".catervas/context/codemap/-/a-b.md");
+  });
+
+  it("splits a large delivery into runs, and only the last one removes, with every path kept", () => {
+    const write = Array.from({ length: 30 }, (_, at) => ({ path: `n/${at}.md`, content: "x".repeat(5_000) }));
+    const runs = contextRuns({ write, remove: ["gone.md"], owned: "n" });
+    expect(runs.length).toBeGreaterThan(1);
+    expect(runs.flatMap((run) => run.write)).toEqual(write);
+    for (const run of runs) expect(run.write.reduce((sum, file) => sum + file.path.length + file.content.length, 0)).toBeLessThanOrEqual(CONTEXT_RUN_CHARACTERS);
+    expect(runs.slice(0, -1).every((run) => run.remove.length === 0 && run.owned === undefined)).toBe(true);
+    expect(runs.at(-1)).toMatchObject({ remove: ["gone.md"], owned: "n", keep: write.map((file) => file.path) });
+  });
+
+  it("writes only what changed, removes what has no text, and keeps the notes folder to the list", () => {
+    const home = tempHome();
+    try {
+      const settings = path.join(home, CONTEXT_HOME.gooseSettings);
+      fs.mkdirSync(path.dirname(settings), { recursive: true });
+      fs.writeFileSync(settings, "extensions:\n  memory:\n    enabled: true\n");
+      fs.writeFileSync(path.join(home, CONTEXT_HOME.memory), "an old memory\n");
+      const old = path.join(home, CONTEXT_HOME.notes, "o", "r", "left.md");
+      fs.mkdirSync(path.dirname(old), { recursive: true });
+      fs.writeFileSync(old, "a note that left the store\n");
+      const wanted = { write: [{ path: CONTEXT_HOME.project, content: "# Shop\n" }, { path: `${CONTEXT_HOME.notes}/o/r/web.md`, content: "web\n" }], remove: [CONTEXT_HOME.memory], owned: CONTEXT_HOME.notes };
+      expect(writeContextHome(home, wanted).sort()).toEqual([CONTEXT_HOME.gooseSettings, CONTEXT_HOME.memory, CONTEXT_HOME.project, `${CONTEXT_HOME.notes}/o/r/left.md`, `${CONTEXT_HOME.notes}/o/r/web.md`].sort());
+      expect(fs.readFileSync(path.join(home, CONTEXT_HOME.project), "utf8")).toBe("# Shop\n");
+      expect(fs.existsSync(path.join(home, CONTEXT_HOME.memory))).toBe(false);
+      expect(fs.existsSync(old)).toBe(false);
+      expect(fs.readFileSync(settings, "utf8")).toContain("enabled: false");
+      // The second time nothing changed, so nothing is written.
+      expect(writeContextHome(home, wanted)).toEqual([]);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("writes no Goose settings file where there is none, because Goose then starts no memory extension", () => {
+    const home = tempHome();
+    try {
+      writeContextHome(home, { write: [], remove: [], owned: CONTEXT_HOME.notes });
+      expect(fs.existsSync(path.join(home, CONTEXT_HOME.gooseSettings))).toBe(false);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the context files in a Cato agent's home folder on the installed version", () => {
+  let home: string;
+  let client: Client;
+  const originalPath = process.env.PATH;
+
+  beforeAll(async () => {
+    home = tempHome();
+    const bin = path.join(home, "host-bin");
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(
+      path.join(bin, "cato-standin"),
+      `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "cato-standin 1.0.0"; exit 0; fi\nexec "${process.execPath}" "${fakeAgentPath}"\n`,
+      { mode: 0o755 },
+    );
+    process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
+    fs.mkdirSync(path.join(home, "manifests"), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, "manifests", "cato-standin.json"),
+      JSON.stringify({ id: "cato-standin", displayName: "Cato stand-in", binaries: ["cato-standin"], launch: { kind: "binary", args: [] }, cato: true }),
+    );
+    client = await boot(home);
+  });
+
+  afterAll(async () => {
+    await client.destroyAll();
+    await client.daemon.close();
+    process.env.PATH = originalPath;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it("writes no empty file with an empty store, opens the conversation, and writes the new memory before the next one", async () => {
+    const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Shop" });
+    const agent = await client.createAgent({ harness: { id: "cato-standin" }, groupId: group.id });
+    const profile = agentPaths(agent.id, home).home;
+    const inHome = (file: string) => path.join(profile, file);
+
+    const first = await client.newSession(agent.id);
+    expect(await client.ask(agent.id, first.id, "hello")).toBeTruthy();
+    expect(fs.existsSync(inHome(CONTEXT_HOME.project))).toBe(false);
+    expect(fs.existsSync(inHome(CONTEXT_HOME.memory))).toBe(false);
+    expect(fs.existsSync(inHome(CONTEXT_HOME.codemap))).toBe(false);
+    expect(fs.readFileSync(inHome(CONTEXT_HOME.compaction), "utf8")).toBe(COMPACTION_SUMMARY);
+
+    const list = await client.call<ContextList>("GET", `/api/workspaces/${group.id}/context`);
+    const memory = list.files.find((file) => file.kind === "memory")!;
+    const saved = await client.call<ContextFile>("PUT", `/api/workspaces/${group.id}/context/files/${memory.id}`, { items: [{ text: "Always answer in French.", kind: "person-rule" }] });
+    await client.newSession(agent.id);
+    expect(fs.readFileSync(inHome(CONTEXT_HOME.memory), "utf8")).toBe(`# ${CONTEXT_TITLES.memory}\n\n${saved.text}\n`);
+    expect(saved.text).toContain("Always answer in French.");
+
+    // Emptied again, the memory leaves the home folder at the next conversation.
+    await client.call("PUT", `/api/workspaces/${group.id}/context/files/${memory.id}`, { items: [] });
+    await client.newSession(agent.id);
+    expect(fs.existsSync(inHome(CONTEXT_HOME.memory))).toBe(false);
+  });
+
+  it("turns Goose's memory extension off in the agent's settings file when the agent starts again", async () => {
+    const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Garden" });
+    const agent = await client.createAgent({ harness: { id: "cato-standin" }, groupId: group.id });
+    const settings = path.join(agentPaths(agent.id, home).home, CONTEXT_HOME.gooseSettings);
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    fs.writeFileSync(settings, "extensions:\n  memory:\n    enabled: true\n    type: builtin\n    name: memory\n");
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    await client.waitForAgent(agent.id, (each) => each.state === "running");
+    expect(fs.readFileSync(settings, "utf8")).toBe("extensions:\n  memory:\n    enabled: false\n    type: builtin\n    name: memory\n");
+  });
+
+  it("writes nothing for an agent that is not on Cato", async () => {
+    const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Plain" });
+    const list = await client.call<ContextList>("GET", `/api/workspaces/${group.id}/context`);
+    const project = list.files.find((file) => file.kind === "project")!;
+    await client.call("PUT", `/api/workspaces/${group.id}/context/files/${project.id}`, { text: "# Plain\n\nA shop." });
+    const agent = await client.createAgent({ groupId: group.id });
+    await client.newSession(agent.id);
+    expect(fs.existsSync(path.join(agentPaths(agent.id, home).home, CONTEXT_HOME.project))).toBe(false);
+  });
+});

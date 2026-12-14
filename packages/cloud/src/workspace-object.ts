@@ -59,6 +59,8 @@ import { registerDomainMailRoutes } from "../../daemon/src/domain-mail-routes.js
 import { DesignSystem } from "../../daemon/src/design-system.js";
 import { registerDesignSystemRoutes } from "../../daemon/src/design-system-routes.js";
 import { registerCloudContext } from "./context.js";
+import { ContextCenter } from "../../daemon/src/context/context-center.js";
+import { contextHomeFiles, type ContextHome } from "../../daemon/src/context/delivery.js";
 import { chatAgentOf } from "../../daemon/src/notices.js";
 import type { Wakeups } from "../../daemon/src/wakeups.js";
 import { ObjectSecrets, vaultKeyBytes } from "./vault.js";
@@ -922,6 +924,15 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
    * job or a loop, whose steps say what to do, and when there is nothing to tell. A fault gives an empty note: the agent can
    * still read the same with read_workspace_overview, and the message must go either way.
    */
+  /**
+   * The context files a Cato agent of this workspace must find in its home folder before a conversation (Context
+   * center spec, "Delivery to Cato"; daemon context/delivery.ts). Null for an agent that is not this workspace's.
+   */
+  async contextHomeFor(agentId: string): Promise<ContextHome | null> {
+    if (!this.isAgent(agentId)) return null;
+    return contextHomeFiles(new ContextCenter(this.workspace.store.context), this.workspace.spec().id);
+  }
+
   async workspaceNoteFor(agentId: string, sessionId: string): Promise<string> {
     try {
       // A run of a job or a loop is left as it is (owner, 29 November 2026): its steps say what to do.
