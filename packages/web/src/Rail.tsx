@@ -48,6 +48,8 @@ import { BoardSymbol, ScheduleSymbol } from "./placeSymbols";
 import { SIGN_OUT_ADDRESS } from "./cloudWords";
 import { Button, Cato, FIELD, Logo, ROW, rowTone, Seal, StatusDot, statusOf, ThemeChoiceControl } from "./ui";
 import { HarnessLogo, ImportQuestion, WhereQuestion, type Where } from "./Welcome";
+import { workspacePrograms } from "./workspaceProgram";
+import { PROGRAM_WORDS } from "./WorkspaceProgram";
 import { FolderTree, NameForm as RenameForm } from "./Folders";
 import { PageTree, setPageOpen, SidebarHeading } from "./PageTree";
 import { pageTrail } from "./pageTree";
@@ -1095,7 +1097,9 @@ export function NewAgent({
   const chosen = group ?? groups.find((each) => each.id === groupId);
   const refusedHere = chosen ? addAgentRefusal(people[chosen.id], chosen.name) : null;
   const [asking, setAsking] = useState<HarnessView | null>(null);
-  const usable = harnesses.filter((harness) => harness.installed && harness.supported);
+  // Cato is offered before it is installed, because Catervas installs it when the agent is made (Cato build 3). The
+  // menu listed only installed programs until 13 December 2026, so Cato was missing on a computer without it.
+  const usable = workspacePrograms(harnesses);
   const [where, setWhere] = useState<Where | null>(null);
   /** Whether the agent being made only runs jobs. */
   const [jobsOnly, setJobsOnly] = useState(false);
@@ -1272,11 +1276,14 @@ export function NewAgent({
               {!refusedHere && usable.map((harness) => (
                 <button
                   key={harness.id}
-                  className="flex h-8 pointer-coarse:h-11 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] transition-colors hover:bg-hover"
+                  className="flex min-h-8 py-1 pointer-coarse:min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] transition-colors hover:bg-hover"
                   onClick={() => (choices.askWhere ? setAsking(harness) : create(harness.id, "docker", false))}
                 >
                   <HarnessLogo harness={harness} size={22} />
-                  <span className="font-medium">{harness.name}</span>
+                  <span>
+                    <span className="block font-medium">{harness.name}</span>
+                    {!harness.installed && <span className="block text-[12px] leading-snug text-ink-3">{PROGRAM_WORDS.install}</span>}
+                  </span>
                 </button>
               ))}
               {!refusedHere && usable.length > 0 && (
