@@ -221,7 +221,10 @@ export class ContextCenter {
     return kind as ContextItemKind;
   }
 
-  /** The items a person saved, each checked, with what an item already had kept where the save leaves it out. */
+  /**
+   * The items a person saved, each checked, with what an item already had kept where the save leaves it out. An item
+   * keeps its id only when this file holds it: item ids are unique across every file and workspace.
+   */
   private itemsOf(groupId: string, row: ContextFileRow, given: z.infer<typeof ItemInput>[], by: string): ContextItem[] {
     const current = new Map(this.data.items(groupId, row.id).map((item) => [item.id, item]));
     const seen = new Set<string>();
@@ -229,7 +232,8 @@ export class ContextCenter {
     return given.map((input) => {
       const before = input.id ? current.get(input.id) : undefined;
       if (input.id !== undefined && !CONTEXT_ITEM_ID.test(input.id)) throw bad(`"${input.id}" is not an item's id. An id is ctx_ and 8 letters or digits.`);
-      const id = input.id ?? newItemId();
+      // An id this file does not hold, such as one copied from another file, names a new item, which gets an id of its own.
+      const id = before ? before.id : newItemId();
       if (seen.has(id)) throw bad(`The item ${id} is in the list twice.`);
       seen.add(id);
       const kind = this.checkItem(row.kind, input.text, input.kind ?? before?.kind ?? fallbackKind);
