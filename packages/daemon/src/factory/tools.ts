@@ -6,6 +6,7 @@
  */
 import { addEvidence, Evidence, FactoryError, type FactoryRun } from "@catervas/core";
 import { CatervasError } from "../errors.js";
+import type { Kanban } from "../kanban.js";
 import type { McpTool } from "../mcp-server.js";
 
 /** The part of the workspace store that the tools use. Daemon and Cloud both give it. */
@@ -21,7 +22,7 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
   {
     name: "get_run_context",
     description:
-      "Read what you are building and which step is yours, for the software factory run of this workspace: the approved spec (its page and revision), the repository, branch and tests you must pass, the repair limit, what you may do, the requirements, your step (the one running, else the ones ready to start) and the handovers of the steps before it. Read it at the start of each step. Work only inside this scope.",
+      "Read what you are building and which step is yours, for the software factory run of this workspace: the approved spec (its page and revision), the repository, branch and tests you must pass, the repair limit, what you may do, the requirements, your step (the one running, else the ones ready to start, among the steps whose card is given to you) and the handovers of the steps before it. Read it at the start of each step. Work only inside this scope.",
     inputSchema: { type: "object", properties: { run: RUN } },
   },
   {
@@ -33,7 +34,7 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
   {
     name: "record_evidence",
     description:
-      "Save the result of a check you ran for the step you are on: what was run and what happened, with the requirement it covers, the kind of check, passed or failed, the commit it was taken at (7 to 40 hex characters) and the spec revision from get_run_context. It is refused when the step is not running, the revision is not the approved one, the requirement or step is unknown, or the text holds a key. Saving the same result twice records it once. Never write a secret in the summary.",
+      "Save the result of a check you ran for the step you are on: what was run and what happened, with the requirement it covers, the kind of check, passed or failed, the commit it was taken at (7 to 40 hex characters) and the spec revision from get_run_context. It is refused when the step is not yours or not running, the revision is not the approved one, the requirement or step is unknown, or the text holds a key. Saving the same result twice records it once. Never write a secret in the summary.",
     inputSchema: {
       type: "object",
       properties: {
@@ -56,11 +57,38 @@ export const FACTORY_TOOL_NAMES: ReadonlySet<string> = new Set(FACTORY_TOOLS.map
 const SECRET = /\b(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})/;
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
 
+/** Who asks: an agent, in its workspace. */
+export interface RunCaller {
+  groupId: string;
+  agentId: string;
+}
+
+export interface FactoryToolsOptions {
+  now?: () => number;
+  /** The id of the agent a board card is given to, or null when it is given to nobody, to a person or is gone. */
+  cardHolder?: (groupId: string, cardId: string) => string | null;
+  /** The current revision of a page of the workspace, or null when it is gone. */
+  pageRevision?: (groupId: string, pageId: string) => number | null;
+}
+
 export class FactoryTools {
+  private readonly now: () => number;
+
   constructor(
     private readonly store: RunStore,
-    private readonly now: () => number = Date.now,
-  ) {}
+    private readonly options: FactoryToolsOptions = {},
+  ) {
+    this.now = options.now ?? Date.now;
+  }
+
+  /**
+   * Whether a step is the caller's own: its board card is given to the calling agent. A step with no card belongs to
+   * whichever agent works the run, as does every step where the host cannot tell who holds a card.
+   */
+  private owns(caller: RunCaller, step: FactoryRun["steps"][number]): boolean {
+    if (step.cardId === null || !this.options.cardHolder) return true;
+    return this.options.cardHolder(caller.groupId, step.cardId) === caller.agentId;
+  }
 
   private find(groupId: string, args: Record<string, unknown>): FactoryRun {
     const id = text(args.run);
@@ -75,18 +103,27 @@ export class FactoryTools {
     return going[0]!;
   }
 
-  context(groupId: string, args: Record<string, unknown>): unknown {
-    const run = this.find(groupId, args);
+  context(caller: RunCaller, args: Record<string, unknown>): unknown {
+    const run = this.find(caller.groupId, args);
     if (!run.approval) throw new CatervasError(409, "This run is not approved yet, so it has no scope to work in.");
     const verified = new Set(run.steps.filter((step) => step.state === "verified").map((step) => step.id));
-    const running = run.steps.filter((step) => step.state === "running");
-    const ready = run.steps.filter((step) => (step.state === "waiting" || step.state === "failed") && step.after.every((id) => verified.has(id)));
+    const own = run.steps.filter((step) => this.owns(caller, step));
+    const running = own.filter((step) => step.state === "running");
+    const ready = own.filter((step) => (step.state === "waiting" || step.state === "failed") && step.after.every((id) => verified.has(id)));
+    // The spec may have changed since it was approved. The approved revision is the scope; a later one is not.
+    const now = this.options.pageRevision?.(caller.groupId, run.approval.specPage);
+    const specNote =
+      now === undefined ? undefined
+      : now === null ? "The approved spec page is gone. Work from this scope and report it."
+      : now !== run.approval.specRevision ? `The spec page is at revision ${now} now, but revision ${run.approval.specRevision} was approved. Build only what revision ${run.approval.specRevision} says, and report the change.`
+      : undefined;
     const mine = (running.length > 0 ? running : ready).map((step) => ({ id: step.id, title: step.title, state: step.state, attempt: step.attempt, covers: step.covers, cardId: step.cardId }));
     return {
       run: run.id,
       state: run.state,
       application: run.applicationId,
       approved: { specPage: run.approval.specPage, specRevision: run.approval.specRevision },
+      ...(specNote && { specNote }),
       repository: run.approval.repository,
       branch: run.approval.branch,
       tests: run.approval.tests,
@@ -101,8 +138,8 @@ export class FactoryTools {
     };
   }
 
-  status(groupId: string, args: Record<string, unknown>): unknown {
-    const run = this.find(groupId, args);
+  status(caller: RunCaller, args: Record<string, unknown>): unknown {
+    const run = this.find(caller.groupId, args);
     const count = (state: string) => run.steps.filter((step) => step.state === state).length;
     const uncovered = run.requirements.filter((requirement) => !run.evidence.some((each) => each.requirementId === requirement.id && each.result === "passed")).map((each) => each.id);
     return {
@@ -114,7 +151,8 @@ export class FactoryTools {
     };
   }
 
-  record(groupId: string, args: Record<string, unknown>): unknown {
+  record(caller: RunCaller, args: Record<string, unknown>): unknown {
+    const groupId = caller.groupId;
     const run = this.find(groupId, args);
     if (!run.approval) throw new CatervasError(409, "This run is not approved yet.");
     if (run.state !== "executing" && run.state !== "verifying") throw new CatervasError(409, `The run is ${run.state}, so it takes no evidence now.`);
@@ -124,6 +162,7 @@ export class FactoryTools {
     const step = run.steps.find((each) => each.id === stepId);
     if (!step) throw new CatervasError(404, `There is no step ${stepId} in this run.`);
     if (step.state !== "running") throw new CatervasError(409, `Step ${stepId} is ${step.state}, not running. Evidence is saved for the step you are on.`);
+    if (!this.owns(caller, step)) throw new CatervasError(403, `Step ${stepId} is the work of card ${step.cardId}, which is not given to you. Evidence is saved only for your own step.`);
     const requirementId = text(args.requirement) ?? "";
     const commit = text(args.commit) ?? "";
     const id = `${stepId}.${requirementId}.${step.attempt}.${String(args.kind)}.${commit.slice(0, 12)}`.replace(/[^\w.-]/g, "_");
@@ -157,9 +196,33 @@ export class FactoryTools {
     return { message: "Evidence saved.", evidence: id };
   }
 
-  call(groupId: string, name: string, args: Record<string, unknown>): unknown {
-    if (name === "get_run_context") return this.context(groupId, args);
-    if (name === "get_run_status") return this.status(groupId, args);
-    return this.record(groupId, args);
+  call(caller: RunCaller, name: string, args: Record<string, unknown>): unknown {
+    if (name === "get_run_context") return this.context(caller, args);
+    if (name === "get_run_status") return this.status(caller, args);
+    return this.record(caller, args);
   }
+}
+
+/**
+ * The run tools over a workspace's store and board, as both hosts build them: a step is the caller's when its card is
+ * given to the calling agent, and the spec's current revision is read from the page itself.
+ */
+export function workspaceFactoryTools(
+  store: RunStore & { getItem(id: string): { groupId: string; kind: string; revision: number } | undefined },
+  kanban: () => Pick<Kanban, "card">,
+): FactoryTools {
+  return new FactoryTools(store, {
+    cardHolder: (groupId, cardId) => {
+      try {
+        const assignee = kanban().card(groupId, cardId).assignee;
+        return assignee?.kind === "agent" ? assignee.id : null;
+      } catch {
+        return null;
+      }
+    },
+    pageRevision: (groupId, pageId) => {
+      const item = store.getItem(pageId);
+      return item && item.groupId === groupId && item.kind === "page" ? item.revision : null;
+    },
+  });
 }

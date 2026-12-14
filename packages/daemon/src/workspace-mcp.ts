@@ -1339,7 +1339,7 @@ export async function registerWorkspaceMcp(
       const before = pageBefore(items, caller, name, args);
       const result =
         factory && FACTORY_TOOL_NAMES.has(name)
-          ? factory.call(caller.groupId, name, args)
+          ? factory.call(caller, name, args)
           : notices && name === "read_goal"
           ? notices.readGoal(caller)
           : notices && name === "report_goal"

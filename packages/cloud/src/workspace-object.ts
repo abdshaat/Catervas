@@ -2,7 +2,7 @@ import type { CardPack, CardsReceived, Mover } from "../../daemon/src/kanban-mov
 import { DurableObject } from "cloudflare:workers";
 import type { GroupSpec, HttpFetch, ModelAtLimit, ModelCapability, ModelCenterView, ModelSource } from "@catervas/core";
 import { runCapabilityChecks, untestedResults } from "@catervas/core";
-import { FactoryTools } from "../../daemon/src/factory/tools.js";
+import { workspaceFactoryTools } from "../../daemon/src/factory/tools.js";
 import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
@@ -1867,7 +1867,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         : new UnreachableProjectFolder(() => "This deployment has no agents' containers, so no file can be read from one.");
     // The workspace connector also carries the goal's tools, and hands over with each answer what Catervas told the
     // agent while it was in the middle of a reply.
-    const factory = new FactoryTools(this.workspace.store);
+    const factory = workspaceFactoryTools(this.workspace.store, () => this.workspace.kanban);
     await registerWorkspaceMcp(table, this.workspace.items, this.workspace.files, this.workspace.kanban, (agentId, _secret, conversation) => {
       const found = mirror(agentId);
       // The card goes in the conversation the call came from, which the runner names. It is never guessed.

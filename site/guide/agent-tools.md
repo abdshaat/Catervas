@@ -107,6 +107,16 @@ Slides and creatives left Catervas on 13 December 2026, and their tools, such as
 | `update_job` | Changes a job. |
 | `delete_job` | Deletes a job. |
 
+### Software factory runs
+
+A run is the work of building an application from one spec that a person approved. These tools let the agent read the run and save what its checks showed.
+
+| Tool | What it does |
+| --- | --- |
+| `get_run_context` | Reads the approved scope of the run: the spec and its approved revision, the repository, the branch, the tests, the repair limit and what the agent may do. It also gives the agent's own step, which is the step whose card the agent holds. If the spec page changed after the approval, it says so. |
+| `get_run_status` | Reads how the run stands: its state, how many steps wait, run or passed, and which requirements have no passed check yet. |
+| `record_evidence` | Saves the result of one check for the agent's own running step. Catervas refuses the result if the step belongs to another agent, if the revision is not the approved one, or if the text holds a key. A repeated result is saved once. |
+
 ## catervas-whiteboard
 
 | Tool | What it does |
