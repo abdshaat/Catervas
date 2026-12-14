@@ -381,6 +381,13 @@ export const GroupSpec = z.preprocess(fromOlderGroup, z.object({
   kanban: KanbanRules.default(DEFAULT_KANBAN_RULES),
   /** The levels of access the person set for the workspace's connectors, by connector name, for every agent in it. */
   access: AccessByConnector.default({}),
+  /**
+   * The workspace's default Cato (MVP epic, card kcard_5edba8e6db). "no" is a workspace made before this existed, or
+   * one made without a first agent: Catervas never adds an agent to it. "pending" is a new workspace whose default
+   * Cato is owed, and Catervas makes it once, also after a restart. "made" means it was made, so that Catervas never
+   * makes a second one, even when the person later deletes the first.
+   */
+  defaultCato: z.enum(["no", "pending", "made"]).default("no"),
 }));
 export type GroupSpec = z.infer<typeof GroupSpec>;
 
