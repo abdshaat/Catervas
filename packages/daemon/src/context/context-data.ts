@@ -1,0 +1,243 @@
+import type { ContextItem, ContextItemKind, ContextKind, ContextProposal, ContextProposalAction, ContextProposalState, ContextVersion } from "@catervas/core";
+import type { SqlDatabase } from "../sql.js";
+
+/*
+ * The rows of the Context center (schema.ts). The service (context-center.ts) checks every value; these only keep
+ * the rows. Every statement names the workspace, so that a file, a version or a proposal of one workspace is never
+ * read or changed through another's. Nothing here reads two kinds of data: all four tables are workspace data.
+ */
+
+export interface ContextFileRow {
+  id: string;
+  group_id: string;
+  kind: ContextKind;
+  name: string;
+  repository: string;
+  text: string;
+  structure: string | null;
+  version: number;
+  describes_commit: string | null;
+  old: number;
+  updated_at: number;
+  updated_by: string;
+}
+
+interface ItemRow {
+  id: string;
+  text: string;
+  kind: ContextItemKind;
+  date: string;
+  source: string;
+  evidence: string;
+}
+
+interface VersionRow {
+  file_id: string;
+  version: number;
+  text: string;
+  structure: string | null;
+  items: string | null;
+  saved_at: number;
+  saved_by: string;
+  proposal_id: string | null;
+}
+
+interface ProposalRow {
+  id: string;
+  group_id: string;
+  file_id: string;
+  action: ContextProposalAction;
+  item: string | null;
+  text: string;
+  reason: string;
+  evidence: string;
+  kind: ContextItemKind;
+  conversation: string | null;
+  source: string;
+  state: ContextProposalState;
+  created_at: number;
+  decided_at: number | null;
+  decided_by: string | null;
+  applied_version: number | null;
+}
+
+/** What one save writes: the file's new text and, for a list kind, its items, as the next version. */
+export interface ContextSave {
+  text: string;
+  structure: string | null;
+  items: ContextItem[] | null;
+  describesCommit: string | null;
+  old: boolean;
+  at: number;
+  by: string;
+  proposalId: string | null;
+}
+
+const proposalOf = (row: ProposalRow): ContextProposal => ({
+  id: row.id,
+  workspace: row.group_id,
+  fileId: row.file_id,
+  action: row.action,
+  item: row.item,
+  text: row.text,
+  reason: row.reason,
+  evidence: row.evidence,
+  kind: row.kind,
+  conversation: row.conversation,
+  source: row.source,
+  state: row.state,
+  createdAt: row.created_at,
+  decidedAt: row.decided_at,
+  decidedBy: row.decided_by,
+  appliedVersion: row.applied_version,
+});
+
+export class ContextData {
+  constructor(private readonly db: SqlDatabase) {}
+
+  /** Do several changes as one: all of them, or, when one fails, none. */
+  inTransaction<T>(work: () => T): T {
+    return this.db.transaction(work);
+  }
+
+  files(groupId: string): ContextFileRow[] {
+    return this.db.prepare(`SELECT * FROM context_files WHERE group_id = ? ORDER BY kind, repository, name`).all(groupId) as ContextFileRow[];
+  }
+
+  file(groupId: string, fileId: string): ContextFileRow | undefined {
+    return this.db.prepare(`SELECT * FROM context_files WHERE group_id = ? AND id = ?`).get(groupId, fileId) as ContextFileRow | undefined;
+  }
+
+  fileByName(groupId: string, kind: ContextKind, repository: string, name: string): ContextFileRow | undefined {
+    return this.db.prepare(`SELECT * FROM context_files WHERE group_id = ? AND kind = ? AND repository = ? AND name = ?`).get(groupId, kind, repository, name) as
+      | ContextFileRow
+      | undefined;
+  }
+
+  /** The items of a file, in order. */
+  items(groupId: string, fileId: string): ContextItem[] {
+    return this.db
+      .prepare(`SELECT id, text, kind, date, source, evidence FROM context_items WHERE group_id = ? AND file_id = ? ORDER BY position`)
+      .all(groupId, fileId) as ItemRow[];
+  }
+
+  /** Make a file, with its first version. */
+  createFile(groupId: string, file: { id: string; kind: ContextKind; name: string; repository: string }, save: ContextSave): void {
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO context_files (id, group_id, kind, name, repository, text, structure, version, describes_commit, old, updated_at, updated_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+        )
+        .run(file.id, groupId, file.kind, file.name, file.repository, save.text, save.structure, save.describesCommit, save.old ? 1 : 0, save.at, save.by);
+      this.writeItems(groupId, file.id, save.items);
+      this.writeVersion(groupId, file.id, 1, save);
+    });
+  }
+
+  /**
+   * Save the next version of a file. It is refused, and changes nothing, when the file's version is no longer
+   * `expected`, so that two saves at once never make the same version. Gives back the new version, or null.
+   */
+  saveFile(groupId: string, fileId: string, expected: number, save: ContextSave): number | null {
+    return this.db.transaction(() => {
+      const next = expected + 1;
+      const changed = this.db
+        .prepare(
+          `UPDATE context_files SET text = ?, structure = ?, version = ?, describes_commit = ?, old = ?, updated_at = ?, updated_by = ?
+           WHERE group_id = ? AND id = ? AND version = ?`,
+        )
+        .run(save.text, save.structure, next, save.describesCommit, save.old ? 1 : 0, save.at, save.by, groupId, fileId, expected);
+      if (changed.changes === 0) return null;
+      this.writeItems(groupId, fileId, save.items);
+      this.writeVersion(groupId, fileId, next, save);
+      return next;
+    });
+  }
+
+  /** Mark a code map file as old, or as current again, with no new version: the mark is the program's, not the text's. */
+  markOld(groupId: string, fileId: string, old: boolean): void {
+    this.db.prepare(`UPDATE context_files SET old = ? WHERE group_id = ? AND id = ?`).run(old ? 1 : 0, groupId, fileId);
+  }
+
+  private writeItems(groupId: string, fileId: string, items: ContextItem[] | null): void {
+    if (items === null) return;
+    this.db.prepare(`DELETE FROM context_items WHERE group_id = ? AND file_id = ?`).run(groupId, fileId);
+    const insert = this.db.prepare(`INSERT INTO context_items (id, file_id, group_id, position, text, kind, date, source, evidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    items.forEach((item, position) => insert.run(item.id, fileId, groupId, position, item.text, item.kind, item.date, item.source, item.evidence));
+  }
+
+  private writeVersion(groupId: string, fileId: string, version: number, save: ContextSave): void {
+    this.db
+      .prepare(`INSERT INTO context_versions (file_id, group_id, version, text, structure, items, saved_at, saved_by, proposal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(fileId, groupId, version, save.text, save.structure, save.items === null ? null : JSON.stringify(save.items), save.at, save.by, save.proposalId);
+  }
+
+  /** Every version of a file, newest first. */
+  versions(groupId: string, fileId: string): ContextVersion[] {
+    const rows = this.db.prepare(`SELECT * FROM context_versions WHERE group_id = ? AND file_id = ? ORDER BY version DESC`).all(groupId, fileId) as VersionRow[];
+    return rows.map((row) => ({
+      fileId: row.file_id,
+      version: row.version,
+      text: row.text,
+      structure: row.structure,
+      items: row.items === null ? null : (JSON.parse(row.items) as ContextItem[]),
+      savedAt: row.saved_at,
+      savedBy: row.saved_by,
+      proposalId: row.proposal_id,
+    }));
+  }
+
+  // Proposals.
+
+  addProposal(proposal: ContextProposal): void {
+    this.db
+      .prepare(
+        `INSERT INTO context_proposals (id, group_id, file_id, action, item, text, reason, evidence, kind, conversation, source, state, created_at, decided_at, decided_by, applied_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        proposal.id,
+        proposal.workspace,
+        proposal.fileId,
+        proposal.action,
+        proposal.item,
+        proposal.text,
+        proposal.reason,
+        proposal.evidence,
+        proposal.kind,
+        proposal.conversation,
+        proposal.source,
+        proposal.state,
+        proposal.createdAt,
+        proposal.decidedAt,
+        proposal.decidedBy,
+        proposal.appliedVersion,
+      );
+  }
+
+  proposals(groupId: string, state?: ContextProposalState): ContextProposal[] {
+    const rows = (
+      state
+        ? this.db.prepare(`SELECT * FROM context_proposals WHERE group_id = ? AND state = ? ORDER BY created_at, rowid`).all(groupId, state)
+        : this.db.prepare(`SELECT * FROM context_proposals WHERE group_id = ? ORDER BY created_at, rowid`).all(groupId)
+    ) as ProposalRow[];
+    return rows.map(proposalOf);
+  }
+
+  proposal(groupId: string, proposalId: string): ContextProposal | undefined {
+    const row = this.db.prepare(`SELECT * FROM context_proposals WHERE group_id = ? AND id = ?`).get(groupId, proposalId) as ProposalRow | undefined;
+    return row && proposalOf(row);
+  }
+
+  /** Decide a waiting proposal. False when it was no longer waiting, so that it is decided only once. */
+  decideProposal(groupId: string, proposalId: string, decision: { state: "approved" | "refused"; at: number; by: string; text?: string; appliedVersion: number | null }): boolean {
+    const changed = this.db
+      .prepare(
+        `UPDATE context_proposals SET state = ?, decided_at = ?, decided_by = ?, applied_version = ?, text = COALESCE(?, text)
+         WHERE group_id = ? AND id = ? AND state = 'waiting'`,
+      )
+      .run(decision.state, decision.at, decision.by, decision.appliedVersion, decision.text ?? null, groupId, proposalId);
+    return changed.changes > 0;
+  }
+}

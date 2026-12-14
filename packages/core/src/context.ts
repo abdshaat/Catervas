@@ -1,0 +1,336 @@
+/**
+ * The Context center (epic kcard_00f632befa, spec "Context center: each project's context for Cato"): each
+ * workspace's own context for Cato, in four kinds of files that Catervas keeps, with every version. The project
+ * description, the code map indexes and the memory load on every call to the model, so together they stay within
+ * one shared limit; the code map notes and the workflows load only when Cato opens them.
+ *
+ * Both hosts keep the files the same way: the installed version in the daemon's database
+ * (packages/daemon/src/context/), the cloud in each workspace's own storage. The rules that decide what a save may
+ * hold are here, so that both refuse the same saves.
+ */
+
+/** The kinds of context file. */
+export const CONTEXT_KINDS = ["project", "codemap-index", "codemap-note", "workflow", "memory"] as const;
+export type ContextKind = (typeof CONTEXT_KINDS)[number];
+
+/** The kinds whose text loads on every call to the model, and so counts towards `CONTEXT_LIMITS.alwaysLoadedTotal`. */
+export const ALWAYS_LOADED_KINDS: readonly ContextKind[] = ["project", "codemap-index", "memory"];
+
+/** The kinds kept as a list of items: the memory, and the "Notes" part of each code map note. */
+export const ITEM_LIST_KINDS: readonly ContextKind[] = ["memory", "codemap-note"];
+
+/** The three default workflows, each a file of the kind `workflow` with this name. */
+export const WORKFLOW_NAMES = ["fix-bug", "new-feature", "new-app"] as const;
+export type WorkflowName = (typeof WORKFLOW_NAMES)[number];
+
+/** The kinds of item, and of proposal. A proposal of any other kind is refused. */
+export const CONTEXT_ITEM_KINDS = ["project-fact", "person-rule", "trap", "codemap"] as const;
+export type ContextItemKind = (typeof CONTEXT_ITEM_KINDS)[number];
+
+/** Which kinds of item each file takes. Files missing here take no proposals: the program writes the indexes, and the person the workflows. */
+export const ITEM_KINDS_OF_FILE: Partial<Record<ContextKind, readonly ContextItemKind[]>> = {
+  project: ["project-fact", "person-rule"],
+  memory: ["person-rule", "trap"],
+  "codemap-note": ["codemap", "trap"],
+};
+
+/** What a proposal does to one item, or to one section of the project description. */
+export const CONTEXT_PROPOSAL_ACTIONS = ["add", "change", "remove"] as const;
+export type ContextProposalAction = (typeof CONTEXT_PROPOSAL_ACTIONS)[number];
+
+export const CONTEXT_PROPOSAL_STATES = ["waiting", "approved", "refused"] as const;
+export type ContextProposalState = (typeof CONTEXT_PROPOSAL_STATES)[number];
+
+/** The size limits, in characters (UTF-16 code units, as JavaScript counts a string's length). */
+export const CONTEXT_LIMITS = {
+  /** The limit of one file of each kind. */
+  files: {
+    project: 4000,
+    "codemap-index": 4000,
+    "codemap-note": 6000,
+    workflow: 6000,
+    memory: 4000,
+  } satisfies Record<ContextKind, number>,
+  /** The code map indexes of all the workspace's repositories together. */
+  codemapIndexes: 4000,
+  /** The text that loads on every call: the project description, the code map indexes and the memory, together. */
+  alwaysLoadedTotal: 12000,
+  /** One item of the memory or of a note's "Notes". */
+  item: 1000,
+  /** `context-cleanup` starts when a file, or the total, is within this share of its limit. */
+  cleanupWithin: 0.1,
+  /** A proposal that removes more than this share of a file's characters always waits for the person. */
+  removalWaitsAbove: 0.2,
+  /** Verify's failing lines given to Cato are cut at this many characters. */
+  verifyFailure: 4000,
+};
+export type ContextLimits = typeof CONTEXT_LIMITS;
+
+/** An item's id: `ctx_` and 8 characters. */
+export const CONTEXT_ITEM_ID = /^ctx_[a-z0-9]{8}$/;
+
+/** One item of the memory or of a code map note's "Notes". */
+export interface ContextItem {
+  id: string;
+  text: string;
+  kind: ContextItemKind;
+  /** The day it was written, as year-month-day. */
+  date: string;
+  /** Who it came from: "person", "card kcard_…" or "job context-learn", for example. */
+  source: string;
+  /** What shows it holds: a test, a pull request or a run. Empty when the person wrote it. */
+  evidence: string;
+}
+
+/** One context file of a workspace, as its newest version holds it. */
+export interface ContextFile {
+  id: string;
+  workspace: string;
+  kind: ContextKind;
+  /** "project", "memory", the workflow's name, "index" for a code map index, or the area for a code map note. */
+  name: string;
+  /** The repository of a code map file, such as "ashaat-catervas/Catervas"; null for every other kind. */
+  repository: string | null;
+  /** The text Cato reads. For the memory and a code map note it is made from `items` (and `structure`). */
+  text: string;
+  /** The "Structure" part of a code map note, which the program writes; null for every other kind. */
+  structure: string | null;
+  /** The items of the memory or of a code map note; null for every other kind. */
+  items: ContextItem[] | null;
+  /** The number of the newest version, from 1. */
+  version: number;
+  /** The commit of the base branch that a code map file describes; null when none. */
+  describesCommit: string | null;
+  /** True for a code map note whose folder changed after `describesCommit`. */
+  old: boolean;
+  updatedAt: number;
+  updatedBy: string;
+}
+
+/** One saved version of a context file. */
+export interface ContextVersion {
+  fileId: string;
+  version: number;
+  text: string;
+  structure: string | null;
+  items: ContextItem[] | null;
+  savedAt: number;
+  /** The person's name, or "Catervas" for what Catervas wrote itself. */
+  savedBy: string;
+  /** The proposal this version applied, when it came from one. */
+  proposalId: string | null;
+}
+
+/** A change Cato or a job proposes to one item or one section, which waits for the person. */
+export interface ContextProposal {
+  id: string;
+  workspace: string;
+  fileId: string;
+  action: ContextProposalAction;
+  /** The item's id, or the section's heading, for `change` and `remove`; null for `add`. */
+  item: string | null;
+  /** The new text, for `add` and `change`; empty for `remove`. */
+  text: string;
+  reason: string;
+  evidence: string;
+  kind: ContextItemKind;
+  /** The conversation that proposed it, or null for a job. */
+  conversation: string | null;
+  /** Who proposed it, in the item's `source` form. */
+  source: string;
+  state: ContextProposalState;
+  createdAt: number;
+  decidedAt: number | null;
+  decidedBy: string | null;
+  /** The version of the file the approval made. */
+  appliedVersion: number | null;
+}
+
+/** The size of a workspace's context against its limits, which the list of files carries. */
+export interface ContextSizes {
+  alwaysLoaded: { characters: number; limit: number };
+  codemapIndexes: { characters: number; limit: number };
+}
+
+// Text made from items.
+
+/** One item as a line of the text Cato reads, with its id so that a proposal can name it. */
+export function itemLine(item: ContextItem): string {
+  const [first, ...rest] = item.text.trim().split("\n");
+  return [`- [${item.id} · ${item.kind} · ${item.date}] ${first}`, ...rest.map((line) => `  ${line}`)].join("\n");
+}
+
+/** The text of the memory, or of a note's "Notes": one line for each item. */
+export function itemsText(items: readonly ContextItem[]): string {
+  return items.map(itemLine).join("\n");
+}
+
+/** The whole text of a code map note: the program's "Structure", then the items of "Notes". */
+export function noteText(structure: string, items: readonly ContextItem[]): string {
+  const parts: string[] = [];
+  if (structure.trim()) parts.push(`## Structure\n\n${structure.trim()}`);
+  if (items.length > 0) parts.push(`## Notes\n\n${itemsText(items)}`);
+  return parts.join("\n\n");
+}
+
+/** The text of a file of a list kind, from its parts. */
+export function listFileText(kind: ContextKind, structure: string | null, items: readonly ContextItem[]): string {
+  return kind === "codemap-note" ? noteText(structure ?? "", items) : itemsText(items);
+}
+
+// Sections of the project description.
+
+/** One part of the project description under one heading. The text before the first heading has the heading "". */
+export interface ContextSection {
+  heading: string;
+  /** The section's text, from its heading line to the next heading. */
+  text: string;
+}
+
+const HEADING = /^#{1,6}\s+(.+?)\s*#*\s*$/;
+
+/** The heading's words of a line that is a Markdown heading, or null. */
+export function headingOf(line: string): string | null {
+  return HEADING.exec(line)?.[1]?.trim() ?? null;
+}
+
+/** The project description divided into its sections by their headings, in order. Headings inside code blocks are not headings. */
+export function projectSections(text: string): ContextSection[] {
+  const sections: ContextSection[] = [];
+  let current: { heading: string; lines: string[] } = { heading: "", lines: [] };
+  let inCode = false;
+  for (const line of text.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) inCode = !inCode;
+    const heading = inCode ? null : headingOf(line);
+    if (heading !== null) {
+      if (current.heading !== "" || current.lines.some((each) => each.trim())) sections.push({ heading: current.heading, text: current.lines.join("\n").trim() });
+      current = { heading, lines: [line] };
+    } else current.lines.push(line);
+  }
+  if (current.heading !== "" || current.lines.some((each) => each.trim())) sections.push({ heading: current.heading, text: current.lines.join("\n").trim() });
+  return sections;
+}
+
+/** The project description made again from its sections. */
+export function sectionsText(sections: readonly ContextSection[]): string {
+  return sections.map((section) => section.text).join("\n\n");
+}
+
+// Sizes.
+
+/** A file as the size check needs it. */
+export interface SizedFile {
+  id: string;
+  kind: ContextKind;
+  text: string;
+}
+
+/** The characters of the text that loads on every call, and of the code map indexes, in these files. */
+export function contextSizes(files: readonly SizedFile[], limits: ContextLimits = CONTEXT_LIMITS): ContextSizes {
+  const sum = (kinds: readonly ContextKind[]) => files.filter((file) => kinds.includes(file.kind)).reduce((total, file) => total + file.text.length, 0);
+  return {
+    alwaysLoaded: { characters: sum(ALWAYS_LOADED_KINDS), limit: limits.alwaysLoadedTotal },
+    codemapIndexes: { characters: sum(["codemap-index"]), limit: limits.codemapIndexes },
+  };
+}
+
+const KIND_NAMES: Record<ContextKind, string> = {
+  project: "The project description",
+  "codemap-index": "A code map index",
+  "codemap-note": "A code map note",
+  workflow: "A workflow",
+  memory: "The memory",
+};
+
+const number = (value: number) => value.toLocaleString("en-US");
+
+/**
+ * Why saving `text` into the file `saving` would break a limit, in a sentence for the person, or null when it fits.
+ * `files` are all the workspace's files as they are now; the one being saved is replaced by the new text, or added
+ * when it is new.
+ */
+export function contextSizeRefusal(files: readonly SizedFile[], saving: SizedFile, limits: ContextLimits = CONTEXT_LIMITS): string | null {
+  const limit = limits.files[saving.kind];
+  if (saving.text.length > limit) {
+    return `${KIND_NAMES[saving.kind]} can hold at most ${number(limit)} characters, and this text has ${number(saving.text.length)}. Make it shorter and save again.`;
+  }
+  const after = [...files.filter((file) => file.id !== saving.id), saving];
+  const sizes = contextSizes(after, limits);
+  if (saving.kind === "codemap-index" && sizes.codemapIndexes.characters > limits.codemapIndexes) {
+    return `The code map indexes of all repositories can hold at most ${number(limits.codemapIndexes)} characters together, and this change makes them ${number(sizes.codemapIndexes.characters)}.`;
+  }
+  if (ALWAYS_LOADED_KINDS.includes(saving.kind) && sizes.alwaysLoaded.characters > limits.alwaysLoadedTotal) {
+    return (
+      `The project description, the code map indexes and the memory load on every call to the model, and together they can hold at most ` +
+      `${number(limits.alwaysLoadedTotal)} characters. This change makes them ${number(sizes.alwaysLoaded.characters)}. Make one of them shorter first.`
+    );
+  }
+  return null;
+}
+
+// The default workflows.
+
+export interface ContextWorkflow {
+  /** The workflow's name as the Context center shows it. */
+  title: string;
+  /** One sentence on when Cato uses it, for the skill's description. */
+  description: string;
+  /** The steps, in Markdown. */
+  text: string;
+}
+
+const FIRST_STEPS = [
+  "1. Make a new worktree from the card's branch, or from the base branch for new work.",
+  "2. Read the card's handover and its acceptance checks, then the project description, the code map index and the notes of the areas that the work touches.",
+];
+const LAST_STEPS = (from: number) => [
+  `${from}. Open a pull request against the base branch, with the evidence. Catervas runs verify and the judge first.`,
+  `${from + 1}. Commit with a message that describes the work, and update the handover with \`write_card_handover\`: what is finished, what is open and what failed.`,
+  `${from + 2}. Propose what the next conversation must know with \`propose_context_change\`: one item at a time, each with its evidence.`,
+];
+
+/** The workflows a new workspace starts with. The person can change each one in the Context center. */
+export const DEFAULT_WORKFLOWS: Record<WorkflowName, ContextWorkflow> = {
+  "fix-bug": {
+    title: "Fix a bug",
+    description: "Use when a card asks you to fix a bug: reproduce it with a failing test first, then fix it.",
+    text: [
+      "# Fix a bug",
+      "",
+      ...FIRST_STEPS,
+      "3. Reproduce the bug, and write a test that fails before the fix. This test is the first acceptance check.",
+      "4. Run verify once before any change, and fix an old fault first.",
+      "5. Fix the bug, one acceptance check at a time, until the new test and every other test pass.",
+      "6. If the bug shows on a screen, open it in Chromium, try it as a person does and save screenshots as evidence.",
+      ...LAST_STEPS(7),
+    ].join("\n"),
+  },
+  "new-feature": {
+    title: "Build a feature",
+    description: "Use when a card asks you to build a feature or change how the product works.",
+    text: [
+      "# Build a feature",
+      "",
+      ...FIRST_STEPS,
+      "3. Run verify once before any change, and fix an old fault first.",
+      "4. Build the feature, one acceptance check at a time.",
+      "5. Write and run unit tests.",
+      "6. If the feature has a screen, open it in Chromium, try it as a person does and save screenshots as evidence.",
+      ...LAST_STEPS(7),
+    ].join("\n"),
+  },
+  "new-app": {
+    title: "Build a new application",
+    description: "Use when a card asks you to build a new application from an approved spec.",
+    text: [
+      "# Build a new application",
+      "",
+      "1. Start only from an approved spec. If there is none, ask the person for one first.",
+      "2. Make an epic from the spec, with one card for each part, and acceptance checks on each card.",
+      "3. Make a new repository or a new worktree from the base branch, and write the project description and the verify command first.",
+      "4. Work through the cards one at a time, each with the workflow \"Build a feature\".",
+      "5. For each part with a screen, open it in Chromium, try it as a person does and save screenshots as evidence.",
+      ...LAST_STEPS(6),
+    ].join("\n"),
+  },
+};

@@ -31,3 +31,4 @@ export * from "./factory.js";
 export * from "./model-adapters.js";
 export * from "./model-subscriptions.js";
 export * from "./model-ownership.js";
+export * from "./context.js";
