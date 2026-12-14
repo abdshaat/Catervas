@@ -27,3 +27,4 @@ export * from "./activity.js";
 export * from "./card-work.js";
 export * from "./model-center.js";
 export * from "./model-provider.js";
+export * from "./factory.js";
