@@ -92,6 +92,7 @@ export const KANBAN_TOOLS = [
       "Every card that holds no cards needs \"done_when\": one to three checks anyone can test, with at least one failure case, that pass with only this card and the cards it waits for done. If a check needs another card's work, make this card wait for it. A part with tasks needs none: Catervas moves it to Done when its tasks are, and the epic when its parts are.",
       "\"waits_for\": keys of cards that must be in Done first. Use it only where the work needs their result. A wait for a part is a wait for every task in it. No wait for itself, its own part or its own tasks, and no circle.",
       "Catervas adds the last part, \"Check the whole product\", which waits for every other part. Leave it out.",
+      "To build an application that a person will approve and Catervas will run: first read the workspace's knowledge pages and the repository's rules, such as AGENTS.md. List the spec's \"requirements\", give each task the ids it \"covers\" and \"fails_when\", what it must refuse, and start with a setup task. Every requirement needs a task that covers it with a failure check.",
       "Nothing is saved if a rule fails; the answer says what to change. The epic starts as a draft. When the person starts it, Catervas gives the ready tasks to the agent they chose, two at most at the same time, each in its own conversation.",
     ].join(" "),
     inputSchema: {
@@ -121,9 +122,16 @@ export const KANBAN_TOOLS = [
                 items: { type: "string" },
                 description: 'The folders, files or named pieces of the product it changes, such as "src/storage/" or "database tables". Two tasks that share an area never run at the same time, so give tasks separate areas where you can.',
               },
+              covers: { type: "array", items: { type: "string" }, description: "The ids of the requirements this task builds, on a task only." },
+              fails_when: { type: "array", items: { type: "string" }, description: 'What this task must refuse, each a check that must fail, such as "a manager cannot approve their own expense".' },
             },
             required: ["key", "title"],
           },
+        },
+        requirements: {
+          type: "array",
+          description: "For an application built from an approved spec: each requirement of the spec, with a short id.",
+          items: { type: "object", properties: { id: { type: "string", description: 'Such as "R1".' }, text: { type: "string" } }, required: ["id", "text"] },
         },
       },
       required: ["title", "spec_page", "cards"],
@@ -498,7 +506,12 @@ export function callKanbanTool(kanban: Kanban, caller: KanbanCaller, name: strin
             doneWhen: words(each.done_when, "done_when"),
             waitsFor: words(each.waits_for, "waits_for"),
             areas: words(each.areas, "areas"),
+            covers: words(each.covers, "covers"),
+            failsWhen: words(each.fails_when, "fails_when"),
           })),
+          ...(Array.isArray(args.requirements) && {
+            requirements: (args.requirements as Record<string, unknown>[]).map((each) => ({ id: typeof each?.id === "string" ? each.id : "", text: typeof each?.text === "string" ? each.text : "" })),
+          }),
         },
         agentName,
       );

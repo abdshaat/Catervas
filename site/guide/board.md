@@ -151,6 +151,10 @@ The approval holds the spec as it was when you opened the form. If someone chang
 - The workspace has no GitHub sign-in, or the repository is not connected to the workspace.
 - No model in the Model center passed its connection test. Press **Test** on a model in the Model center first.
 - The epic already has a run that is not finished.
+- The agent made the epic without the spec's requirements.
+- A requirement has no task that covers it, two tasks wait for each other, or a task waits for a card outside the epic.
+
+For an application, the agent lists the spec's requirements when it makes the epic. Each task names the requirements it builds and what it must refuse, such as "a manager cannot approve their own expense". The refusals show among the task's checks as "Refuses: …". When you approve, each task becomes a step of the run, and Catervas gives the first ready tasks to the agent.
 
 An agent can never approve a spec. A run can never deploy to production.
 

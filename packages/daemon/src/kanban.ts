@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { checkPlanCoverage } from "./factory/plan.js";
 import type { CardWork } from "@catervas/core";
 import { DEFAULT_KANBAN_RULES, DEFAULT_OWNER, type KanbanRules, type Role } from "@catervas/core";
 import { CatervasError } from "./errors.js";
@@ -146,6 +147,10 @@ export interface NewEpicCard {
   waitsFor?: string[];
   /** The folders, files or named pieces of the product it changes. */
   areas?: string[];
+  /** For an epic of the software factory: the ids of the spec's requirements this task covers. */
+  covers?: string[];
+  /** For an epic of the software factory: the cases this task must refuse, its negative checks. */
+  failsWhen?: string[];
 }
 
 /** A new epic: its title, the page of its spec, what it is, and its parts and tasks. */
@@ -154,6 +159,11 @@ export interface NewEpic {
   description?: string;
   specPage?: { id: string; name: string } | null;
   cards: NewEpicCard[];
+  /**
+   * For an epic of the software factory (card kcard_42d4c62df9): the spec's requirements. Every one must be covered
+   * by a task with a negative check, and Catervas keeps which task covers which, for the run's steps.
+   */
+  requirements?: { id: string; text: string }[];
 }
 
 /** An epic as read_epic gives it: its tree, how far it has come, and the tasks that can start now. */
@@ -638,6 +648,17 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
   createEpic(groupId: string, input: NewEpic, by: string | null, person: string | null = null): { epic: KanbanCardDetail; keys: Record<string, string> } {
     const cards = input.cards.map((card) => ({ ...card, key: (card.key ?? "").trim(), parent: card.parent?.trim() || undefined }));
     const plan = checkEpicPlan(cards);
+    const requirements = input.requirements && input.requirements.length > 0 ? input.requirements : null;
+    const holders = new Set(plan.filter((card) => card.parent).map((card) => card.parent!));
+    const clean = (list: string[] | undefined) => (list ?? []).map((each) => each.trim()).filter(Boolean);
+    if (requirements) {
+      checkPlanCoverage(
+        requirements,
+        plan.map((card) => ({ key: card.key, task: !holders.has(card.key), final: !card.parent && card.title === EPIC_FINAL_CHECK, covers: clean(card.covers), refusals: clean(card.failsWhen) })),
+      );
+    } else if (plan.some((card) => clean(card.covers).length > 0)) {
+      throw new CatervasError(400, 'A card names "covers", but the epic lists no "requirements". List the spec\'s requirements, or leave "covers" out.');
+    }
     if (this.store.countKanbanCards(groupId) + plan.length + 1 > KANBAN_LIMITS.cards) {
       throw new CatervasError(400, `This board has no room for ${plan.length + 1} more cards: a board holds at most ${KANBAN_LIMITS.cards.toLocaleString("en-US")}.`);
     }
@@ -652,7 +673,8 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
       );
       this.store.insertKanbanEpic(made.id, input.specPage?.id ?? null, input.specPage?.name ?? null);
       for (const card of plan) {
-        const checks = (card.doneWhen ?? []).map((check) => check.trim()).filter(Boolean);
+        // What a task must refuse shows among its checks too, so that whoever reads the card tests it.
+        const checks = [...clean(card.doneWhen), ...clean(card.failsWhen).map((each) => `Refuses: ${each}`)];
         const text = [card.description?.trim() ?? "", checks.length > 0 ? `## Done when\n\n${checks.map((check) => `- [ ] ${check}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
         ids[card.key] = this.addCard(groupId, { title: card.title, description: text, parentId: card.parent ? ids[card.parent]! : made.id }, by, null, person).id;
       }
@@ -660,6 +682,14 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
         if (card.waitsFor && card.waitsFor.length > 0) guarded(() => this.store.setKanbanWaits(ids[card.key]!, card.waitsFor!.map((key) => ids[key]!)));
         const areas = (card.areas ?? []).map(cleanArea).filter(Boolean).slice(0, 20);
         if (areas.length > 0) this.store.setKanbanAreas(ids[card.key]!, areas);
+      }
+      if (requirements) {
+        this.store.saveFactoryPlan(groupId, made.id, {
+          version: 1,
+          requirements: requirements.map((each) => ({ id: each.id.trim(), text: each.text.trim() })),
+          covers: Object.fromEntries(plan.filter((card) => clean(card.covers).length > 0).map((card) => [ids[card.key]!, clean(card.covers)])),
+          refusals: Object.fromEntries(plan.filter((card) => clean(card.failsWhen).length > 0).map((card) => [ids[card.key]!, clean(card.failsWhen)])),
+        });
       }
       this.store.addKanbanHistory(made.id, `made it an epic of ${plan.length} cards`, by, by === null ? person : null);
       return made;

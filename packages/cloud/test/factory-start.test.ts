@@ -42,7 +42,12 @@ describe("starting a run on the Cloud host", () => {
     const groupId = (await call("POST", "/api/groups", { name: "Factory start" })).body.id as string;
     const agentId = (await call("POST", "/api/agents", { name: "Cato", harness: { id: "goose" }, groupId })).body.id as string;
     const page = await tool(agentId, groupId, "create_page", { name: "Expense app: spec", markdown: "# Goal\n\nAn expense app." });
-    const made = await tool(agentId, groupId, "create_epic", { title: "Expense app", spec_page: "Expense app: spec", cards: [{ key: "a", title: "Sign in", done_when: ["A person signs in."] }] });
+    const made = await tool(agentId, groupId, "create_epic", {
+      title: "Expense app",
+      spec_page: "Expense app: spec",
+      requirements: [{ id: "R1", text: "A person signs in." }],
+      cards: [{ key: "a", title: "Sign in", done_when: ["A person signs in."], covers: ["R1"], fails_when: ["a wrong password"] }],
+    });
     const epicId = (made.epic?.id ?? made.id) as string;
     const revision = (await tool(agentId, groupId, "read_page", { page: page.id })).revision as number;
     const body = { agentId, specRevision: revision, repository: "acme/expenses", branch: "main", tests: ["pnpm test"], budgetCents: null, operations: ["write-branch"] };
@@ -67,13 +72,13 @@ describe("starting a run on the Cloud host", () => {
 
     const started = await start();
     expect(started.status).toBe(201);
-    expect(started.body).toMatchObject({ state: "approved", applicationId: epicId, approval: { specRevision: revision, repository: "acme/expenses", approvedBy: expect.any(String) } });
+    expect(started.body).toMatchObject({ state: "executing", steps: [{ covers: ["R1"] }, { title: "Check the whole product" }], applicationId: epicId, approval: { specRevision: revision, repository: "acme/expenses", approvedBy: expect.any(String) } });
     const epic = await call("GET", `/api/groups/${groupId}/kanban/cards/${epicId}`);
     expect(JSON.stringify(epic.body)).toMatch(/started the epic/);
 
     const again = await start();
     expect(again.status).toBe(409);
-    expect(again.body.error).toMatch(/already approved/);
+    expect(again.body.error).toMatch(/already executing/);
     expect((await call("GET", `/api/groups/${groupId}/factory/runs`)).body).toHaveLength(1);
   });
 });

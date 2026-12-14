@@ -8,9 +8,10 @@
  * Both hosts call startFactoryRun with what they know of the workspace's GitHub sign-in and Model center.
  */
 import { z } from "zod";
-import { approveRun, FINAL_RUN_STATES, newRun, type Approval, type FactoryRun } from "@catervas/core";
+import { approveRun, FINAL_RUN_STATES, moveRun, newRun, stepsProblem, type Approval, type FactoryRun } from "@catervas/core";
 import { CatervasError } from "../errors.js";
-import type { Kanban } from "../kanban.js";
+import { EPIC_FINAL_CHECK, type Kanban } from "../kanban.js";
+import { stepsFromEpic, type FactoryPlan } from "./plan.js";
 import type { KanbanEpicRecord } from "../store-workspace.js";
 
 /** Operations an approval may permit through this epic. Production is never one of them (MVP spec, "Not in this epic"). */
@@ -58,6 +59,7 @@ export interface StartStore {
   saveFactoryRun(groupId: string, run: FactoryRun): void;
   getItem(id: string): { groupId: string; kind: string; revision: number } | undefined;
   listKanbanEpics(cardIds: string[]): Map<string, KanbanEpicRecord>;
+  factoryPlan(groupId: string, epicId: string): FactoryPlan | null;
   inTransaction<T>(work: () => T): T;
 }
 
@@ -69,7 +71,7 @@ const unfinished = (run: FactoryRun) => !FINAL_RUN_STATES.includes(run.state);
  */
 export function startFactoryRun(
   store: StartStore,
-  kanban: Pick<Kanban, "startEpic">,
+  kanban: Pick<Kanban, "startEpic" | "readEpic">,
   groupId: string,
   epicId: string,
   input: unknown,
@@ -91,6 +93,10 @@ export function startFactoryRun(
   if (!page || page.groupId !== groupId || page.kind !== "page") throw new CatervasError(409, "The epic's spec page is gone, so there is nothing to approve.");
   if (page.revision !== body.specRevision) {
     throw new CatervasError(409, `The spec changed after you read it: it is at revision ${page.revision}, not ${body.specRevision}. Read it again and approve that revision.`);
+  }
+  const plan = store.factoryPlan(groupId, epicId);
+  if (!plan) {
+    throw new CatervasError(409, "This epic lists no requirements, so Catervas cannot check that its tasks build the whole spec. Ask the agent to make the epic again with create_epic and \"requirements\".");
   }
   const problems = readinessProblems(ready, body.repository);
   if (problems.length > 0) throw new CatervasError(409, problems.join(" "));
@@ -115,7 +121,15 @@ export function startFactoryRun(
     if (runs.some((run) => run.state === "delivered" && run.approval?.specRevision === body.specRevision)) {
       throw new CatervasError(409, `Revision ${body.specRevision} of this spec was already built and delivered. Change the spec to build again.`);
     }
-    const run = approveRun(newRun({ id: `run_${epicId.replace(/^kcard_/, "")}_${runs.length + 1}`, workspaceId: groupId, applicationId: epicId, now }), approval, now);
+    const id = `run_${epicId.replace(/^kcard_/, "")}_${runs.length + 1}`;
+    // Planning: the epic's tasks as they are now become the run's steps. A circle of waits, a requirement no step
+    // covers or a wait for a card outside the epic stops here, before anything runs.
+    const approved = approveRun(newRun({ id, workspaceId: groupId, applicationId: epicId, now, requirements: plan.requirements }), approval, now);
+    const planning = { ...moveRun(approved, "planning", now), steps: [] as FactoryRun["steps"] };
+    const tree = kanban.readEpic(groupId, epicId).tree;
+    const problem = stepsProblem({ ...planning, steps: stepsFromEpic(id, tree, plan, EPIC_FINAL_CHECK, false) });
+    if (problem) throw new CatervasError(409, `The epic's tasks cannot run as they are: ${problem} Change the epic's cards, then approve again.`);
+    const run = moveRun({ ...planning, steps: stepsFromEpic(id, tree, plan, EPIC_FINAL_CHECK) }, "executing", now);
     store.saveFactoryRun(groupId, run);
     // The epic starts on its one agent in the same step. If it cannot start, such as for an agent that only runs
     // jobs, nothing is saved.
