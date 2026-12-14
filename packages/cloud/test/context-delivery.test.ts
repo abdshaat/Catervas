@@ -104,7 +104,7 @@ describe("the context files in a Cato agent's container", () => {
     const saved = await call("PUT", `/api/workspaces/${groupId}/context/files/${memory}`, { items: [{ text: "Run the tests before each pull request.", kind: "person-rule" }] });
     const session = (await call("POST", `/api/agents/${id}/sessions`)).body.id as string;
     expect((await call("POST", `/api/agents/${id}/sessions/${session}/prompt`, { text: "hello" })).status).toBe(202);
-    const box = await until(() => chatBox(id, session)?.disk.home.get(CONTEXT_HOME.memory) !== undefined && chatBox(id, session));
+    const box = await until(() => (chatBox(id, session)?.disk.home.has(CONTEXT_HOME.memory) ? chatBox(id, session) : undefined));
     expect(box.disk.home.get(CONTEXT_HOME.memory)).toBe(`# ${CONTEXT_TITLES.memory}\n\n${saved.body.text}\n`);
     expect(box.disk.home.has(CONTEXT_HOME.project)).toBe(false);
   });
