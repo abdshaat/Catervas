@@ -166,6 +166,8 @@ While the run goes on, the agent works through the tasks in order, each in a new
 
 A task finishes only with proof. The agent must record a passed check of each requirement that the task builds, and a passed check of what the task must refuse. The last task, **Check the whole product**, needs proof on one version of the code: a clean install, the unit and integration tests, and for each requirement a user journey and a refusal case. A check that failed on that version stops the run from finishing, also when the unit tests passed. A result from an older version does not count.
 
+At the end, the agent delivers the run with its pull request. Catervas checks the pull request with GitHub first. The last commit of the pull request must be the version of the code that the final check proved. The pull request must go into the approved branch, and no required check may fail or wait. Then Catervas writes one page, "Run report", in the workspace. The page says where the work is, how to launch the application, the proof of each requirement and what is left. The page says "open" or "merged" for the pull request. The page says "deployed" only when the agent recorded a passed deployment of that version.
+
 An agent can never approve a spec. A run can never deploy to production.
 
 When every task of a part is in Done, Catervas moves the part to Done. When every part is in Done, the epic is done too. The card window of an epic has a link to its spec page.

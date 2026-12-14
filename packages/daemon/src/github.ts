@@ -466,6 +466,16 @@ export class GitHub {
   }
 
   /**
+   * A GET of GitHub's API with an account's sign-in, for the software factory's delivery check (card
+   * kcard_bbc1c3f50d). The status is null when the account has no sign-in or GitHub cannot be reached.
+   */
+  async apiGet(accountId: string, route: string): Promise<{ status: number | null; body: any }> {
+    const token = await this.token(accountId);
+    if (!token) return { status: null, body: null };
+    return this.get(route, token);
+  }
+
+  /**
    * The comments on a repository's pull requests made or changed since a moment, oldest first (card kcard_716c18fa97):
    * those in a pull request's conversation and those on a line of its changes. Answers with nothing when GitHub cannot
    * be reached or refuses, so that the watch tries again later.

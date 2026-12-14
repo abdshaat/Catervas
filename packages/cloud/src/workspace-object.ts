@@ -4,6 +4,7 @@ import type { GroupSpec, HttpFetch, ModelAtLimit, ModelCapability, ModelCenterVi
 import { runCapabilityChecks, untestedResults } from "@catervas/core";
 import { workspaceFactoryTools } from "../../daemon/src/factory/tools.js";
 import { FactoryRunner } from "../../daemon/src/factory/execute.js";
+import { deliver, reportWriter } from "../../daemon/src/factory/deliver.js";
 import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
@@ -1899,6 +1900,26 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     // agent while it was in the middle of a reply.
     const factory = workspaceFactoryTools(this.workspace.store, () => this.workspace.kanban, {
       failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
+      // Delivery is checked with the workspace's own GitHub sign-in, as every agent of a Cloud workspace uses it.
+      deliver: async (caller, run, input) => {
+        const token = await this.vault.get("github-token");
+        const api = this.env.GITHUB_API_URL || "https://api.github.com";
+        const get = token
+          ? async (route: string) => {
+              const answer = await fetch(`${api}${route}`, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "Catervas" } }).catch(() => null);
+              if (!answer) return { status: null, body: null };
+              return { status: answer.status, body: await answer.json().catch(() => null) };
+            }
+          : null;
+        const title = this.workspace.store.getKanbanCard(run.applicationId)?.title ?? run.applicationId;
+        const done = await deliver(this.workspace.store, caller.groupId, run, input, get, reportWriter(this.workspace.items, caller.groupId, mirror(caller.agentId).name), title, Date.now());
+        return {
+          message: `Delivered. The report is the page ${done.report}. Tell the person where it is, and write what a later run would need with add_knowledge.`,
+          run: done.run.id,
+          state: done.run.state,
+          pullRequest: { number: done.pullRequest.number, state: done.pullRequest.state, checks: done.pullRequest.checks },
+        };
+      },
     });
     await registerWorkspaceMcp(table, this.workspace.items, this.workspace.files, this.workspace.kanban, (agentId, _secret, conversation) => {
       const found = mirror(agentId);
