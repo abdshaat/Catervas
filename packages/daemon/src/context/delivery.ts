@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { WORKFLOW_NAMES, baseBranchOf, workflowSkill, workflowSkillName, type WorkflowName } from "@catervas/core";
 import type { ContextCenter } from "./context-center.js";
 
 /*
@@ -13,6 +14,9 @@ import type { ContextCenter } from "./context-center.js";
  *   tools. Catervas owns this folder: a note that left the store leaves the folder.
  * - `~/.goose/config/prompts/compaction_summary.md`, the layout of Goose's summary of a shortened conversation, which
  *   tells Cato to read its context again.
+ * - `~/.agents/skills/catervas-<workflow>/SKILL.md` for each workflow (fix-bug, new-feature, new-app), which Goose
+ *   lists by name and description and Cato opens when its task fits. The folder also holds other skills, so only
+ *   these three files are written or removed there.
  *
  * A file whose text is empty is not written, and a copy of it from an earlier start is removed, so that Cato never
  * reads a context the person emptied. Both hosts call `contextHomeFiles`: the installed version writes the answer with
@@ -26,6 +30,8 @@ export const CONTEXT_HOME = {
   codemap: ".goose/config/CODEMAP.md",
   notes: ".catervas/context/codemap",
   compaction: ".goose/config/prompts/compaction_summary.md",
+  /** Goose's folder of skills in the home folder (`~/.agents/skills`); each workflow is one skill in it. */
+  skills: ".agents/skills",
   /** Goose's own settings file, in which Catervas turns the memory extension off. */
   gooseSettings: ".goose/config/config.yaml",
 } as const;
@@ -69,6 +75,11 @@ function safePart(part: string): string {
 export function codemapNotePath(repository: string, area: string): string {
   const folders = repository.split("/").filter((part) => part !== "").map(safePart);
   return [CONTEXT_HOME.notes, ...(folders.length > 0 ? folders : ["-"]), `${safePart(area)}.md`].join("/");
+}
+
+/** The path of a workflow's skill from the agent's home folder: `.agents/skills/catervas-<workflow>/SKILL.md`. */
+export function workflowSkillPath(workflow: WorkflowName): string {
+  return `${CONTEXT_HOME.skills}/${workflowSkillName(workflow)}/SKILL.md`;
 }
 
 /**
@@ -169,7 +180,8 @@ export function contextHomeFiles(context: ContextCenter, groupId: string): Conte
     if (text.trim() === "") remove.push(where);
     else write.push({ path: where, content: `# ${title}\n\n${text.trim()}\n` });
   };
-  put(CONTEXT_HOME.project, CONTEXT_TITLES.project, context.byName(groupId, "project", "project")?.text ?? "");
+  const project = context.byName(groupId, "project", "project")?.text ?? "";
+  put(CONTEXT_HOME.project, CONTEXT_TITLES.project, project);
   put(CONTEXT_HOME.memory, CONTEXT_TITLES.memory, context.byName(groupId, "memory", "memory")?.text ?? "");
   const files = context.list(groupId).files;
   const indexes = files.filter((file) => file.kind === "codemap-index").map((file) => context.read(groupId, file.id));
@@ -179,6 +191,13 @@ export function contextHomeFiles(context: ContextCenter, groupId: string): Conte
     if (note.text.trim() !== "") write.push({ path: codemapNotePath(note.repository ?? "", note.name), content: `${note.text.trimEnd()}\n` });
   }
   write.push({ path: CONTEXT_HOME.compaction, content: COMPACTION_SUMMARY });
+  // Each workflow is a skill, with the base branch that the project description names. An emptied workflow leaves.
+  const baseBranch = baseBranchOf(project);
+  for (const workflow of WORKFLOW_NAMES) {
+    const text = context.byName(groupId, "workflow", workflow)?.text ?? "";
+    if (text.trim() === "") remove.push(workflowSkillPath(workflow));
+    else write.push({ path: workflowSkillPath(workflow), content: workflowSkill(workflow, text, baseBranch) });
+  }
   return { write, remove, owned: CONTEXT_HOME.notes };
 }
 
