@@ -34,7 +34,7 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
   {
     name: "record_evidence",
     description:
-      "Save the result of a check you ran for the step you are on: what was run and what happened, with the requirement it covers, the kind of check, passed or failed, the commit it was taken at (7 to 40 hex characters) and the spec revision from get_run_context. Save a failed result only when this attempt cannot pass: Catervas then gives the task out again in a fresh conversation, up to the approval's repair limit, and ends the run as failed after it. It is refused when the step is not yours or not running, the revision is not the approved one, the requirement or step is unknown, or the text holds a key. Saving the same result twice records it once. Never write a secret in the summary.",
+      "Save the result of a check you ran for the step you are on: what was run and what happened, with the requirement it covers, the kind of check, passed or failed, the commit it was taken at (7 to 40 hex characters) and the spec revision from get_run_context. Save a failed result only when this attempt cannot pass: Catervas then gives the task out again in a fresh conversation, up to the approval's repair limit, and ends the run as failed after it. It is refused when the step is not yours or not running, the revision is not the approved one, the requirement or step is unknown, or the text holds a key. Saving the same result twice records it once. finish_task needs proof from this attempt: a passed check of each requirement the task covers and a passed negative check. The final check of the whole product needs, at one commit, a passed clean install (kind install), unit and integration tests, and a passed journey and negative check of each requirement; results from other commits do not count. Never write a secret in the summary.",
     inputSchema: {
       type: "object",
       properties: {
@@ -173,7 +173,7 @@ export class FactoryTools {
     if (!this.owns(caller, step)) throw new CatervasError(403, `Step ${stepId} is the work of card ${step.cardId}, which is not given to you. Evidence is saved only for your own step.`);
     const requirementId = text(args.requirement) ?? "";
     const commit = text(args.commit) ?? "";
-    const id = `${stepId}.${requirementId}.${step.attempt}.${String(args.kind)}.${commit.slice(0, 12)}`.replace(/[^\w.-]/g, "_");
+    const id = `${stepId}.${requirementId}.${step.attempt}.${String(args.kind)}.${String(args.result)}.${commit.slice(0, 12)}`.replace(/[^\w.-]/g, "_");
     if (run.evidence.some((each) => each.id === id)) return { message: "That result was already recorded.", evidence: id };
     let candidate: Evidence;
     try {
