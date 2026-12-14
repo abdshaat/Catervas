@@ -2,6 +2,7 @@ import type { CardPack, CardsReceived, Mover } from "../../daemon/src/kanban-mov
 import { DurableObject } from "cloudflare:workers";
 import type { GroupSpec, HttpFetch, ModelAtLimit, ModelCapability, ModelCenterView, ModelSource } from "@catervas/core";
 import { runCapabilityChecks, untestedResults } from "@catervas/core";
+import { FactoryTools } from "../../daemon/src/factory/tools.js";
 import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
@@ -1866,6 +1867,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         : new UnreachableProjectFolder(() => "This deployment has no agents' containers, so no file can be read from one.");
     // The workspace connector also carries the goal's tools, and hands over with each answer what Catervas told the
     // agent while it was in the middle of a reply.
+    const factory = new FactoryTools(this.workspace.store);
     await registerWorkspaceMcp(table, this.workspace.items, this.workspace.files, this.workspace.kanban, (agentId, _secret, conversation) => {
       const found = mirror(agentId);
       // The card goes in the conversation the call came from, which the runner names. It is never guessed.
@@ -1943,7 +1945,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
             : "Catervas cannot tell which conversation this call came from, so it cannot show a card in the chat. Name the item in your reply instead.",
       };
       // The Design System's tools need no vault, so every workspace has them.
-    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem);
+    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem, factory);
     await registerWhiteboardMcp(table, this.whiteboardHost(), (agentId) => {
       const found = mirror(agentId);
       return { agentId, agentName: found.name, groupId: groupId(), fullAccess: found.approvals === "auto-all", ask: (question, kind) => this.askOwner(agentId, question, kind) };

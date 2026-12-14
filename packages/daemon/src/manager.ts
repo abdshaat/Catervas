@@ -5,6 +5,7 @@ import { WorkspaceMail } from "./email-sources.js";
 import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
+import { FactoryTools } from "./factory/tools.js";
 import { nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
@@ -465,6 +466,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly library: Library;
   private readonly vault: Secrets;
   private readonly modelHttp: HttpFetch;
+  /** The software factory's run tools, over this computer's store. */
+  readonly factoryTools: FactoryTools;
   private readonly limits: Limits;
   private readonly costs: Usage;
   private readonly signIn: ConnectorSignIn;
@@ -534,6 +537,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.baseUrl = options.baseUrl;
     this.modelCenter = new ModelCenter(this.store, this.vault);
     this.modelHttp = options.modelHttp ?? nodeHttp;
+    this.factoryTools = new FactoryTools(this.store);
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
