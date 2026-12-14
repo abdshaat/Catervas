@@ -25,6 +25,7 @@ import { askLabel } from "./AnswerCard";
 import { cardWorkHint, cardWorkStatus, pullRequestName, stepsDone } from "./cardWork";
 import { CARD_LEVELS, cardLevel, cardsIn, cardsUnder, dueWords, finishedColumnOf, insideChoices, subCardsOf, timeline, waitChoices, epicStateWords, today, type ShownPlace, type TimelineEntry } from "./kanbanBoard";
 import { MoveCards } from "./MoveCards";
+import { FactoryRunPanel } from "./FactoryRunPanel";
 import { PersonMark } from "./PersonMark";
 import { boardPeople, holderWords } from "./people";
 import { store, useCatervas } from "./store";
@@ -271,6 +272,7 @@ export function CardWindow({
               )}
             </p>
             {card.epic?.state === "draft" && card.epic.specPage && <FactoryApproval group={group} card={card} members={members} onRead={setDetail} />}
+            {card.epic && <FactoryRunPanel groupId={group.id} epicId={card.id} />}
 
             <label className="block">
               <span className="sr-only">Title</span>
