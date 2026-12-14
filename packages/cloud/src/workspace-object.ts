@@ -56,6 +56,7 @@ import { DomainMail } from "../../daemon/src/domain-mail.js";
 import { registerDomainMailRoutes } from "../../daemon/src/domain-mail-routes.js";
 import { DesignSystem } from "../../daemon/src/design-system.js";
 import { registerDesignSystemRoutes } from "../../daemon/src/design-system-routes.js";
+import { registerCloudContext } from "./context.js";
 import { chatAgentOf } from "../../daemon/src/notices.js";
 import type { Wakeups } from "../../daemon/src/wakeups.js";
 import { ObjectSecrets, vaultKeyBytes } from "./vault.js";
@@ -458,6 +459,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         return { id, name: known?.name ?? "Owner" };
       },
     });
+    // The Context center (context.ts): the same store and routes as a person's own computer, in this object's storage.
+    registerCloudContext(this.routes, { workspace: this.workspace, people: () => ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? [] });
     // Email with the workspace's own domains (domain-mail-routes.ts). The cloud offers no Outlook mailbox, so the short
     // view of the Outlook part says that it is not offered here, and the Email section of Settings shows only the domains.
     registerDomainMailRoutes(this.routes, {
