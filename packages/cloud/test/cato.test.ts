@@ -57,6 +57,16 @@ describe("Cato in the cloud", () => {
     expect(note).toContain('"Cato first-agent" is only the name of this agent in Catervas.');
   });
 
+  it("owes exactly one default Cato to a workspace made with a first agent, and never adds one to the others", async () => {
+    const made = (await call("POST", "/api/groups", { name: "Exactly one", firstAgent: true })).body.id as string;
+    const bare = (await call("POST", "/api/groups", { name: "Exactly none" })).body.id as string;
+    // Listing the workspaces again, as a retry or a reload does, makes no second agent.
+    await Promise.all([call("GET", "/api/groups"), call("GET", "/api/groups"), call("GET", "/api/groups")]);
+    const agents = (await call("GET", "/api/agents")).body as { harness: { id: string }; group: { id: string } | null }[];
+    expect(agents.filter((agent) => agent.group?.id === made && agent.harness.id === "goose")).toHaveLength(1);
+    expect(agents.filter((agent) => agent.group?.id === bare)).toHaveLength(0);
+  });
+
   it("keeps the guide away once a person switches it off, and gives it to an old Claude Code agent only when it moves to Cato", async () => {
     const { agentId } = await catoAgent();
     expect((await call("DELETE", `/api/agents/${agentId}/skills/${CATO_GUIDE_SKILL}`)).status).toBeLessThan(300);

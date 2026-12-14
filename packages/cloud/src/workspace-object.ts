@@ -1,6 +1,10 @@
 import type { CardPack, CardsReceived, Mover } from "../../daemon/src/kanban-moves.js";
 import { DurableObject } from "cloudflare:workers";
-import type { GroupSpec, ModelAtLimit, ModelCenterView, ModelSource } from "@catervas/core";
+import type { GroupSpec, HttpFetch, ModelAtLimit, ModelCapability, ModelCenterView, ModelSource } from "@catervas/core";
+import { runCapabilityChecks, untestedResults } from "@catervas/core";
+import { workspaceFactoryTools } from "../../daemon/src/factory/tools.js";
+import { FactoryRunner } from "../../daemon/src/factory/execute.js";
+import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
 import type { KanbanPerson } from "../../daemon/src/kanban.js";
@@ -36,7 +40,8 @@ import { objectSql } from "./sql-object.js";
 import { ObjectVault, type VaultEntry } from "./vault.js";
 import { AgentConnections, gitHubConfigOf, type Send } from "./agent-connections.js";
 import { Workspace, type WorkspaceNews } from "./workspace.js";
-import { CENTER_WORDS, CloudModelCenter, cloudModelKeyFrom, type CenterRoute, type CenterSignIn, type ModelCredential, type ModelKeyKind, type ModelWay, type NoCredential } from "./model-center-cloud.js";
+import { BlockerVerifier, hostChecks } from "../../daemon/src/factory/blockers.js";
+import { centerHasUsableSource, CENTER_WORDS, CloudModelCenter, cloudModelKeyFrom, type CenterRoute, type CenterSignIn, type ModelCredential, type ModelKeyKind, type ModelWay, type NoCredential } from "./model-center-cloud.js";
 import { chatGptAccountName, ChatGptRenewalError, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "../../daemon/src/chatgpt-pass.js";
 import { workspaceRoutes } from "./workspace-routes.js";
 import { cardsTouched, cloudCardWork, cloudCardWorkMarks, type CardWorkSource, type KeptEnd } from "./card-work-cloud.js";
@@ -209,7 +214,8 @@ export type ModelCenterChange =
   | { do: "try-again"; source: string }
   | { do: "remove"; source: string }
   | { do: "order"; order: string[] }
-  | { do: "at-limit"; atLimit: ModelAtLimit };
+  | { do: "at-limit"; atLimit: ModelAtLimit }
+  | { do: "test"; source: string };
 
 /** Why an agent's model call is refused when the only key kept is a subscription token that the deployment no longer takes. */
 export const TOKEN_NOT_TAKEN =
@@ -396,7 +402,12 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       made: (places) => this.note(places),
       keepAlive: (work) => ctx.waitUntil(work),
     });
+    // Each software factory run follows its epic's board (card kcard_4f38e34dcf). Catervas Cloud keeps no spending
+    // per agent yet, so a run's budget cannot be measured here and is not enforced.
+    this.factoryRunner = new FactoryRunner(this.workspace.store, () => this.workspace.kanban);
+    this.workspace.kanban.setRunHooks(this.factoryRunner.hooks());
     this.routes = workspaceRoutes(this.workspace, {
+      factoryRunner: this.factoryRunner,
       marks: (groupId) => cloudCardWorkMarks(this.cardSource(), groupId, this.workspace.kanban.finishedColumnId(groupId)),
       work: (groupId, card) =>
         cloudCardWork(
@@ -406,6 +417,26 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
           async (agentId, sessionId) => (env.AGENTS ? env.AGENTS.get(env.AGENTS.idFromName(agentId)).cardConversationFacts(sessionId) : null),
           (agentId, sessionId, end) => this.keepCardEnd(agentId, sessionId, end),
         ),
+      // Every agent of a Cloud workspace works with the workspace's own GitHub sign-in; none listed means every one.
+      factoryReadiness: async () => {
+        const github = await this.gitHubStatus();
+        const center = await this.modelCenterView();
+        return {
+          github: { signedIn: github.signedIn, repositories: github.repositories.length > 0 ? github.repositories : null },
+          models: center.order
+            .flatMap((id) => center.sources.filter((each) => each.id === id))
+            .map((each) => ({ label: each.label, usable: each.capability?.usable ?? null, testable: adapterOf(each.kind, this.modelHttp) !== null })),
+        };
+      },
+    });
+    // A blocker the person says is done is checked, and its agent told once (card kcard_2924ec8328).
+    new BlockerVerifier({
+      kanban: this.workspace.kanban,
+      tell: (groupId, agentId, words, shown, about) => this.workspace.notices.tellAboutCard(groupId, agentId, words, shown, about),
+      checks: hostChecks({
+        modelReady: () => centerHasUsableSource(this.ctx.storage.kv),
+        githubConnected: (groupId) => this.workspace.spec().id === groupId && this.workspace.spec().github != null,
+      }),
     });
     // The Design System app (design-system.ts), in the workspace's own database. A suggestion goes to the workspace's
     // agent you talk to, as a card given to it.
@@ -1145,6 +1176,12 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   }
 
   /** A change an Owner makes to the Model center. The answer is the Model center as it is after it. */
+  /** How a connection test reaches the maker. Tests replace it with a fixture. */
+  modelHttp: HttpFetch = nodeHttp;
+
+  /** Keeps each software factory run in line with its epic's board. */
+  private factoryRunner!: FactoryRunner;
+
   async changeModelCenter(change: ModelCenterChange, personId: string): Promise<Answer<ModelCenterView>> {
     return guarded(async () => {
       const center = this.center();
@@ -1167,6 +1204,23 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         case "at-limit":
           await center.setAtLimit(change.atLimit);
           break;
+        case "test": {
+          const source = await center.sourceOf(change.source);
+          const adapter = adapterOf(source.kind, this.modelHttp);
+          const secret = (await center.secretOf(change.source)) ?? "";
+          let found: ModelCapability;
+          if (adapter === null) {
+            const results = untestedResults();
+            results.authentication = { check: "authentication", status: "unsupported", detail: "Catervas has no connection test for this kind of access yet, so it is not shown to work.", at: Date.now() };
+            found = { version: 1, workspaceId: this.workspace.spec().id, sourceId: change.source, protocol: "oauth-subscription", results, usable: false };
+          } else {
+            found = await runCapabilityChecks(adapter, { workspaceId: this.workspace.spec().id, sourceId: change.source, secret });
+            // Each workspace's keys are kept in its own vault, in its own object, so this is true by how Cloud is built.
+            if (found.results.isolation.status === "passed") found.results.isolation.detail = "This workspace's keys are kept in its own vault, apart from every other workspace.";
+          }
+          await center.setCapability(change.source, found);
+          break;
+        }
       }
       this.tellModelCenter();
       return this.modelCenterView();
@@ -1843,6 +1897,9 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         : new UnreachableProjectFolder(() => "This deployment has no agents' containers, so no file can be read from one.");
     // The workspace connector also carries the goal's tools, and hands over with each answer what Catervas told the
     // agent while it was in the middle of a reply.
+    const factory = workspaceFactoryTools(this.workspace.store, () => this.workspace.kanban, {
+      failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
+    });
     await registerWorkspaceMcp(table, this.workspace.items, this.workspace.files, this.workspace.kanban, (agentId, _secret, conversation) => {
       const found = mirror(agentId);
       // The card goes in the conversation the call came from, which the runner names. It is never guessed.
@@ -1920,7 +1977,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
             : "Catervas cannot tell which conversation this call came from, so it cannot show a card in the chat. Name the item in your reply instead.",
       };
       // The Design System's tools need no vault, so every workspace has them.
-    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem);
+    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem, factory);
     await registerWhiteboardMcp(table, this.whiteboardHost(), (agentId) => {
       const found = mirror(agentId);
       return { agentId, agentName: found.name, groupId: groupId(), fullAccess: found.approvals === "auto-all", ask: (question, kind) => this.askOwner(agentId, question, kind) };

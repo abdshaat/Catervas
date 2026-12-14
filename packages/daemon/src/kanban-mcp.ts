@@ -1,4 +1,5 @@
 import { CatervasError } from "./errors.js";
+import { REPORT_BLOCKER_TOOL, reportBlocker } from "./factory/blockers.js";
 import { KANBAN_LIMITS, priorityName, type Kanban, type KanbanAssignee, type KanbanCardDetail, type KanbanCardView, type KanbanEpicNode, type KanbanPriority } from "./kanban.js";
 
 /*
@@ -15,7 +16,7 @@ import { KANBAN_LIMITS, priorityName, type Kanban, type KanbanAssignee, type Kan
  */
 export const KANBAN_INSTRUCTIONS = [
   '- Work to track, a task or something to do: a card on the board, with create_board_card. Give a card to yourself with given_to "me" when you take up its work. Move a card given to you with move_board_card, to "Doing" when you start and to "Done" when you finish, and say what you did on it with comment_on_board_card. A new column: create_board_column. read_task_board shows the board.',
-  "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat. A connector sign-in: ask_to_sign_in.",
+  "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat. A connector sign-in: ask_to_sign_in. A key, permission, account or payment that stops you and only they can give: report_blocker, never a question about merging or going on.",
 ].join("\n");
 
 const card = { type: "string", description: "The card's id, such as kcard_1a2b3c4d5e, or its exact title when only one card has it." };
@@ -91,6 +92,7 @@ export const KANBAN_TOOLS = [
       "Every card that holds no cards needs \"done_when\": one to three checks anyone can test, with at least one failure case, that pass with only this card and the cards it waits for done. If a check needs another card's work, make this card wait for it. A part with tasks needs none: Catervas moves it to Done when its tasks are, and the epic when its parts are.",
       "\"waits_for\": keys of cards that must be in Done first. Use it only where the work needs their result. A wait for a part is a wait for every task in it. No wait for itself, its own part or its own tasks, and no circle.",
       "Catervas adds the last part, \"Check the whole product\", which waits for every other part. Leave it out.",
+      "To build an application that a person will approve and Catervas will run: first read the workspace's knowledge pages and the repository's rules, such as AGENTS.md. List the spec's \"requirements\", give each task the ids it \"covers\" and \"fails_when\", what it must refuse, and start with a setup task. Every requirement needs a task that covers it with a failure check.",
       "Nothing is saved if a rule fails; the answer says what to change. The epic starts as a draft. When the person starts it, Catervas gives the ready tasks to the agent they chose, two at most at the same time, each in its own conversation.",
     ].join(" "),
     inputSchema: {
@@ -120,9 +122,16 @@ export const KANBAN_TOOLS = [
                 items: { type: "string" },
                 description: 'The folders, files or named pieces of the product it changes, such as "src/storage/" or "database tables". Two tasks that share an area never run at the same time, so give tasks separate areas where you can.',
               },
+              covers: { type: "array", items: { type: "string" }, description: "The ids of the requirements this task builds, on a task only." },
+              fails_when: { type: "array", items: { type: "string" }, description: 'What this task must refuse, each a check that must fail, such as "a manager cannot approve their own expense".' },
             },
             required: ["key", "title"],
           },
+        },
+        requirements: {
+          type: "array",
+          description: "For an application built from an approved spec: each requirement of the spec, with a short id.",
+          items: { type: "object", properties: { id: { type: "string", description: 'Such as "R1".' }, text: { type: "string" } }, required: ["id", "text"] },
         },
       },
       required: ["title", "spec_page", "cards"],
@@ -233,6 +242,7 @@ export const KANBAN_TOOLS = [
       required: ["name"],
     },
   },
+  REPORT_BLOCKER_TOOL,
 ] as const;
 
 export const KANBAN_TOOL_NAMES = new Set<string>(KANBAN_TOOLS.map((tool) => tool.name));
@@ -496,7 +506,12 @@ export function callKanbanTool(kanban: Kanban, caller: KanbanCaller, name: strin
             doneWhen: words(each.done_when, "done_when"),
             waitsFor: words(each.waits_for, "waits_for"),
             areas: words(each.areas, "areas"),
+            covers: words(each.covers, "covers"),
+            failsWhen: words(each.fails_when, "fails_when"),
           })),
+          ...(Array.isArray(args.requirements) && {
+            requirements: (args.requirements as Record<string, unknown>[]).map((each) => ({ id: typeof each?.id === "string" ? each.id : "", text: typeof each?.text === "string" ? each.text : "" })),
+          }),
         },
         agentName,
       );
@@ -540,6 +555,11 @@ export function callKanbanTool(kanban: Kanban, caller: KanbanCaller, name: strin
       // A card given to a person: what they write on it comes back to this conversation.
       if (made.assignee?.kind === "owner" || made.assignee?.kind === "person") kanban.follow(agentId, made.id, caller.conversation ?? null);
       return cardInFull(kanban, caller, made);
+    }
+    case "report_blocker": {
+      const asked = reportBlocker(kanban, groupId, self, caller.conversation ?? null, args);
+      caller.showAskedCard?.(groupId, asked.id);
+      return { message: `Reported on Waiting on you as card ${asked.id}. End your reply now: you are told once when the person has done it and Catervas has checked it.`, card: asked.id };
     }
     case "ask_the_person": {
       const kind = text(args, "kind")!;

@@ -2786,6 +2786,11 @@ class Store {
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("PATCH", `/api/groups/${groupId}/model-center/sources/${sourceId}`, { tryAgain: true }), "tryModelSourceAgain");
   }
 
+  /** Test a source against its maker: signs in, calls a tool. The answer is kept with the source. */
+  testModelSource(groupId: string, sourceId: string): Promise<boolean> {
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/sources/${sourceId}/test`), "testModelSource");
+  }
+
   removeModelSource(groupId: string, sourceId: string): Promise<boolean> {
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("DELETE", `/api/groups/${groupId}/model-center/sources/${sourceId}`), "removeModelSource");
   }
@@ -3254,6 +3259,23 @@ class Store {
     const started = await this.attempt(() => call<KanbanCardDetail>("POST", `/api/groups/${groupId}/kanban/cards/${cardId}/epic/start`, { agentId }));
     if (started) await this.loadKanban(groupId);
     return started;
+  }
+
+  /** Approve an epic's spec and start its software factory run. The answer is the epic as it is after it. */
+  async startFactoryRun(groupId: string, cardId: string, body: Record<string, unknown>): Promise<{ detail: KanbanCardDetail } | { error: string }> {
+    try {
+      await call<unknown>("POST", `/api/groups/${groupId}/kanban/cards/${cardId}/factory-run`, body);
+    } catch (error) {
+      // Shown in the form itself: the banner of the page sits behind the card's window.
+      return { error: (error as Error).message };
+    }
+    await this.loadKanban(groupId);
+    return { detail: await call<KanbanCardDetail>("GET", `/api/groups/${groupId}/kanban/cards/${cardId}`) };
+  }
+
+  /** A page's revision now, which an approval of a spec binds. Null when it cannot be read. */
+  async pageRevision(pageId: string): Promise<number | null> {
+    return call<{ revision: number }>("GET", `/api/items/${encodeURIComponent(pageId)}`).then((item) => item.revision, () => null);
   }
 
   /** Pause an epic: the tasks that run finish, and no new task starts. */

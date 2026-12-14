@@ -51,7 +51,7 @@ import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
 import { CatervasError, type AgentManager, type AgentView, type BoardView, type GroupView } from "./manager.js";
 import { AccessChange, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, refusalSentence } from "@catervas/core";
-import { MODEL_SOURCE_KINDS } from "@catervas/core";
+import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import type { WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
 import { registerConnectorProxy } from "./proxy.js";
@@ -345,9 +345,7 @@ function eventFrame(agentId: string, stored: StoredEvent): string {
  * workspace's, in its Model center. A request that still names a saved account is refused, not quietly ignored.
  */
 function refuseOwnModelAccount(body: unknown): void {
-  if (body && typeof body === "object" && "harnessAccountId" in body && (body as { harnessAccountId?: unknown }).harnessAccountId != null) {
-    throw new CatervasError(400, "An agent has no model account of its own. Add the key to the workspace's Model center, in its Settings.");
-  }
+  if (ownModelCredentialIn(body) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
 }
 
 export async function buildApi(options: ApiOptions): Promise<Api> {
@@ -1095,6 +1093,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (body.tryAgain) manager.modelCenter.clearLimit(request.params.id, request.params.source);
       return changedCenter(request.params.id);
     });
+    routes.post<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source/test", async (request) =>
+      manager.testModelSource(request.params.id, request.params.source),
+    );
     routes.delete<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source", async (request) => {
       manager.group(request.params.id);
       manager.modelCenter.remove(request.params.id, request.params.source);
@@ -1226,6 +1227,16 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const body = z.object({ agentId: z.string().max(100) }).parse(request.body);
     return manager.kanban.startEpic(id, card, body.agentId, personOf(request).id);
   });
+  // A person approves an epic's spec and starts its software factory run (card kcard_ba550eaf53).
+  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/factory-run", async (request, reply) => {
+    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
+    return reply.code(201).send(manager.startFactoryRun(id, card, request.body, personOf(request).id));
+  });
+  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/factory-run/stop", async (request) => {
+    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
+    return manager.stopFactoryRun(id, card);
+  });
+  routes.get<{ Params: Params }>("/api/groups/:id/factory/runs", async (request) => manager.factoryRuns((request.params as Required<Pick<Params, "id">>).id));
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/epic/pause", async (request) => {
     const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
     manager.group(id);
@@ -1720,6 +1731,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.mail,
     manager.domainMail,
     manager.designSystem,
+    manager.factoryTools,
   );
   await registerWhiteboardMcp(routes, manager.whiteboards, (agentId, secret) => manager.whiteboardCaller(agentId, secret));
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);

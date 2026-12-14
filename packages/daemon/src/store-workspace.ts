@@ -1,8 +1,12 @@
 import { randomBytes } from "node:crypto";
+import { FactoryPlan } from "./factory/plan.js";
 import type { ActivityKind, ActivityPage, WorkspaceActivity } from "@catervas/core";
 import fs from "node:fs";
 import {
   BoardDoc,
+  FactoryError,
+  FactoryRun,
+  MaintenancePolicy,
   Workflow,
   type BoardScope,
   type GoalState,
@@ -187,7 +191,7 @@ function inChunks<T>(ids: string[], query: (ids: string[], marks: string) => T[]
  * The tables that hold something of one card, by its id in "card_id", apart from its comments and files, which are
  * packed on their own. A card whose row in email_pending_sends waits is never moved.
  */
-export const KANBAN_CARD_TABLES = ["kanban_card_people", "kanban_card_asks", "kanban_card_extras", "kanban_card_history", "kanban_sub_cards", "kanban_card_waits", "kanban_epics", "kanban_card_areas", "kanban_card_handovers"] as const;
+export const KANBAN_CARD_TABLES = ["kanban_card_people", "kanban_card_asks", "kanban_card_extras", "kanban_card_history", "kanban_sub_cards", "kanban_card_waits", "kanban_epics", "kanban_card_areas", "kanban_card_handovers", "factory_plans"] as const;
 
 /** Every table a packed card's rows are written into. */
 const KANBAN_PACK_TABLES: ReadonlySet<string> = new Set<string>(["kanban_cards", "kanban_comments", "kanban_comment_people", "kanban_card_files", ...KANBAN_CARD_TABLES]);
@@ -461,6 +465,114 @@ export class WorkspaceData {
   acting: { id: string; name: string } | null = null;
 
   constructor(private readonly db: SqlDatabase) {}
+
+  // The software factory's runs and policies (card kcard_a1c469168f). A run is kept as the validated record, and
+  // every statement names the workspace, so that one never reaches another's run.
+
+  /** Keep a run, new or changed. The record is validated on the way in, and it must belong to the workspace. */
+  saveFactoryRun(groupId: string, run: FactoryRun): void {
+    const checked = FactoryRun.parse(run);
+    if (checked.workspaceId !== groupId) throw new FactoryError("The run belongs to another workspace.");
+    this.db
+      .prepare(
+        `INSERT INTO factory_runs (id, group_id, application_id, state, spec_page, spec_revision, data, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET state = excluded.state, spec_page = excluded.spec_page, spec_revision = excluded.spec_revision,
+           data = excluded.data, updated_at = excluded.updated_at
+         WHERE factory_runs.group_id = excluded.group_id`,
+      )
+      .run(
+        checked.id,
+        groupId,
+        checked.applicationId,
+        checked.state,
+        checked.approval?.specPage ?? null,
+        checked.approval?.specRevision ?? null,
+        JSON.stringify(checked),
+        checked.createdAt,
+        checked.updatedAt,
+      );
+  }
+
+  factoryRun(groupId: string, runId: string): FactoryRun | null {
+    const row = this.db.prepare(`SELECT data FROM factory_runs WHERE group_id = ? AND id = ?`).get(groupId, runId) as { data: string } | undefined;
+    return row ? FactoryRun.parse(JSON.parse(row.data)) : null;
+  }
+
+  /** A workspace's runs, newest first, optionally of one application. */
+  factoryRuns(groupId: string, applicationId?: string): FactoryRun[] {
+    const rows = (
+      applicationId === undefined
+        ? this.db.prepare(`SELECT data FROM factory_runs WHERE group_id = ? ORDER BY updated_at DESC, id`).all(groupId)
+        : this.db.prepare(`SELECT data FROM factory_runs WHERE group_id = ? AND application_id = ? ORDER BY updated_at DESC, id`).all(groupId, applicationId)
+    ) as { data: string }[];
+    return rows.map((row) => FactoryRun.parse(JSON.parse(row.data)));
+  }
+
+  /**
+   * Change one run as a single step that nothing else can interleave: read it, let `change` return the new record,
+   * save it. A change that throws saves nothing. This is how an operation is recorded once, also across a restart.
+   */
+  changeFactoryRun(groupId: string, runId: string, change: (run: FactoryRun) => FactoryRun): FactoryRun {
+    let result!: FactoryRun;
+    this.db.transaction(() => {
+      const run = this.factoryRun(groupId, runId);
+      if (!run) throw new FactoryError(`There is no run ${runId} in this workspace.`);
+      result = change(run);
+      if (result.id !== run.id || result.workspaceId !== run.workspaceId || result.applicationId !== run.applicationId) {
+        throw new FactoryError("A run keeps its id, workspace and application.");
+      }
+      this.saveFactoryRun(groupId, result);
+    });
+    return result;
+  }
+
+  /** Keep the plan of a software factory epic, validated. It belongs to the workspace the epic is in. */
+  saveFactoryPlan(groupId: string, epicId: string, plan: FactoryPlan): void {
+    const checked = FactoryPlan.parse(plan);
+    const card = this.db.prepare(`SELECT 1 FROM kanban_cards WHERE id = ? AND group_id = ?`).get(epicId, groupId);
+    if (!card) throw new FactoryError("There is no such epic in this workspace.");
+    this.db.prepare(`INSERT INTO factory_plans (card_id, data) VALUES (?, ?) ON CONFLICT(card_id) DO UPDATE SET data = excluded.data`).run(epicId, JSON.stringify(checked));
+  }
+
+  /** The plan of an epic of this workspace, or null for an epic made without requirements. */
+  factoryPlan(groupId: string, epicId: string): FactoryPlan | null {
+    const row = this.db
+      .prepare(`SELECT p.data FROM factory_plans p JOIN kanban_cards c ON c.id = p.card_id WHERE p.card_id = ? AND c.group_id = ?`)
+      .get(epicId, groupId) as { data: string } | undefined;
+    return row ? FactoryPlan.parse(JSON.parse(row.data)) : null;
+  }
+
+  /** The runs that have not reached a final state, which Catervas takes up again after a restart. */
+  unfinishedFactoryRuns(groupId: string): FactoryRun[] {
+    return this.factoryRuns(groupId).filter((run) => !["delivered", "failed", "cancelled"].includes(run.state));
+  }
+
+  saveMaintenancePolicy(groupId: string, policy: MaintenancePolicy): void {
+    const checked = MaintenancePolicy.parse(policy);
+    if (checked.workspaceId !== groupId) throw new FactoryError("The policy belongs to another workspace.");
+    this.db
+      .prepare(
+        `INSERT INTO factory_policies (group_id, application_id, data) VALUES (?, ?, ?)
+         ON CONFLICT(group_id, application_id) DO UPDATE SET data = excluded.data`,
+      )
+      .run(groupId, checked.applicationId, JSON.stringify(checked));
+  }
+
+  maintenancePolicy(groupId: string, applicationId: string): MaintenancePolicy | null {
+    const row = this.db.prepare(`SELECT data FROM factory_policies WHERE group_id = ? AND application_id = ?`).get(groupId, applicationId) as { data: string } | undefined;
+    return row ? MaintenancePolicy.parse(JSON.parse(row.data)) : null;
+  }
+
+  /** When the last successful health check ran, for catching up on checks missed while Catervas was down. */
+  lastFactoryCheck(groupId: string, applicationId: string): number | null {
+    const row = this.db.prepare(`SELECT last_check_at FROM factory_policies WHERE group_id = ? AND application_id = ?`).get(groupId, applicationId) as { last_check_at: number | null } | undefined;
+    return row?.last_check_at ?? null;
+  }
+
+  setLastFactoryCheck(groupId: string, applicationId: string, at: number): void {
+    this.db.prepare(`UPDATE factory_policies SET last_check_at = ? WHERE group_id = ? AND application_id = ?`).run(at, groupId, applicationId);
+  }
 
   // The Design System app (design-system.ts): a library of design systems in each workspace. The service checks
   // every value; these only keep the rows. Every statement names the workspace, so that one never reaches another's.

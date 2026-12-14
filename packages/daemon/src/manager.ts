@@ -5,6 +5,14 @@ import { WorkspaceMail } from "./email-sources.js";
 import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
 import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
+import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
+import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
+import { startFactoryRun, type StartReadiness } from "./factory/start.js";
+import { FactoryRunner } from "./factory/execute.js";
+import type { FactoryRun } from "@catervas/core";
+import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
+import type { HttpFetch } from "@catervas/core";
+import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
@@ -350,6 +358,8 @@ export interface ManagerOptions {
   host: HostInfo;
   library: Library;
   vault: Secrets;
+  /** How the connection tests of the Model center reach the makers; tests give a fixture. */
+  modelHttp?: HttpFetch;
   signIn: ConnectorSignIn;
   github: GitHub;
   /** Where repositories are cloned from, and the program git calls for an agent's sign-in. */
@@ -459,6 +469,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly host: HostInfo;
   private readonly library: Library;
   private readonly vault: Secrets;
+  private readonly modelHttp: HttpFetch;
+  /** The software factory's run tools, over this computer's store. */
+  readonly factoryTools: FactoryTools;
+  /** Keeps each software factory run in line with its epic's board (card kcard_4f38e34dcf). */
+  readonly factoryRunner: FactoryRunner;
   private readonly limits: Limits;
   private readonly costs: Usage;
   private readonly signIn: ConnectorSignIn;
@@ -527,6 +542,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.credentialHelper = options.credentialHelper;
     this.baseUrl = options.baseUrl;
     this.modelCenter = new ModelCenter(this.store, this.vault);
+    this.modelHttp = options.modelHttp ?? nodeHttp;
+    this.factoryRunner = new FactoryRunner(this.store, () => this.kanban, (groupId, agentId) =>
+      this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
+    );
+    this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban, { failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId) });
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
@@ -615,6 +635,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.kanban = this.workspaces.kanban;
     // Asked last of the answer actions, so that an answer one of them took over is not written down as a decision.
     this.kanban.onAnswer(new DecisionsRecorder(this.items));
+    this.kanban.setRunHooks(this.factoryRunner.hooks());
+    // A blocker the person says is done is checked, and its agent is told once (card kcard_2924ec8328).
+    new BlockerVerifier({
+      kanban: this.kanban,
+      tell: (groupId, agentId, words, shown, about) => this.notices.tellAboutCard(groupId, agentId, words, shown, about),
+      checks: hostChecks({
+        modelReady: (groupId) => this.modelCenter.read(groupId).sources.some((source) => source.capability?.usable === true),
+        githubConnected: (groupId) => this.store.listGroups().some((group) => group.spec.id === groupId && group.spec.github != null),
+      }),
+    });
     this.files = this.workspaces.files;
     this.cardMoves = this.workspaces.cardMoves;
     this.exports = this.workspaces.exports;
@@ -1043,6 +1073,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     input: CreateAgentInput,
     options: { defaultInstructions?: boolean; ownerId?: string } = {},
   ): Promise<AgentView> {
+    if (ownModelCredentialIn(input) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
     const { adapter } = await this.usable(input.harness.id, input.runtime?.type ?? "local");
     const taken = new Set(this.store.listAgents().map((record) => record.spec.name));
     if (input.name !== undefined && taken.has(input.name)) {
@@ -1474,6 +1505,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (input.firstAgent) {
       try {
         agent = await this.createWorkspaceAgent(group.id, group.name, ownerId, input.agentHarness, space);
+        if (this.workspaces.groupSpec(group.id).defaultCato === "pending") this.markDefaultCato(group.id, "made");
       } catch (error) {
         console.error(`Could not make the first agent of the workspace "${group.name}": ${(error as Error).message}`);
       }
@@ -1489,6 +1521,31 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (agent) this.giveSpaceJobs(group.id, agent.id, space);
     }
     return this.views.group(group.id);
+  }
+
+  private markDefaultCato(groupId: string, state: "pending" | "made"): void {
+    this.store.saveGroup({ ...this.workspaces.groupSpec(groupId), defaultCato: state });
+  }
+
+  private readonly makingDefaultCato = new Set<string>();
+
+  /**
+   * Make the default Cato that a new workspace still owes (card kcard_5edba8e6db): for a workspace marked "pending"
+   * whose first agent could not be made, or whose Catervas went down before it was made. It makes at most one, also
+   * when called twice at once, and never for a workspace made before the marker or one whose Cato was made once.
+   */
+  async ensureDefaultCato(groupId: string): Promise<void> {
+    if (this.makingDefaultCato.has(groupId)) return;
+    this.makingDefaultCato.add(groupId);
+    try {
+      const spec = this.workspaces.groupSpec(groupId);
+      if (spec.defaultCato !== "pending") return;
+      const owned = this.workspaces.members(groupId).some((member) => !member.jobsOnly && member.harness.id === "goose");
+      if (!owned) await this.createWorkspaceAgent(groupId, spec.name, spec.ownerId, undefined, null);
+      this.markDefaultCato(groupId, "made");
+    } finally {
+      this.makingDefaultCato.delete(groupId);
+    }
   }
 
   /** Save a ready-made space's jobs, switched off, run by the workspace's first agent. One that is refused is only logged. */
@@ -1508,10 +1565,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * their most recent agent on that same program; with none, it runs on this computer. No sign-in is copied: the agent
    * thinks with the new workspace's Model center (owner, 13 December 2026).
    */
-  private workspaceAgentPlan(harnessId: string | undefined, ownerId: string): { harness: string; runtime: AgentSpec["runtime"]["type"] } {
+  private workspaceAgentPlan(harnessId: string | undefined, ownerId: string, defaultCato = false): { harness: string; runtime: AgentSpec["runtime"]["type"] } {
     // The agents are listed oldest first, so the last of the person's own is their most recent.
     const mine = this.store.listAgents().filter((record) => record.spec.ownerId === ownerId && !record.spec.jobsOnly);
-    const harness = harnessId ?? mine.at(-1)?.spec.harness.id ?? "goose";
+    const harness = harnessId ?? (defaultCato ? "goose" : mine.at(-1)?.spec.harness.id ?? "goose");
     const like = mine.filter((record) => record.spec.harness.id === harness).at(-1)?.spec;
     return { harness, runtime: like?.runtime.type ?? "local" };
   }
@@ -1523,7 +1580,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     harnessId?: string,
     space: ReadyMadeSpace | null = null,
   ): Promise<AgentView> {
-    const plan = this.workspaceAgentPlan(harnessId, ownerId);
+    const plan = this.workspaceAgentPlan(harnessId, ownerId, this.workspaces.groupSpec(groupId).defaultCato !== "no");
     const name = workspaceAgentName(workspaceName, new Set(this.store.listAgents().map((record) => record.spec.name)));
     const input: CreateAgentInput = {
       name,
@@ -2339,6 +2396,49 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (beforeMark !== null) fs.writeFileSync(mark, beforeMark, { mode: 0o600 });
       this.emit("model-center", groupId);
     }
+    return this.modelCenterView(groupId);
+  }
+
+  /**
+   * Approve an epic's spec and start its software factory run (card kcard_ba550eaf53). The readiness is the chosen
+   * agent's GitHub sign-in and the workspace's Model center, as this computer has them.
+   */
+  startFactoryRun(groupId: string, epicId: string, body: unknown, person: string | null): FactoryRun {
+    this.group(groupId);
+    const agentId = (body as { agentId?: unknown } | null)?.agentId;
+    const spec = typeof agentId === "string" ? this.store.getAgent(agentId)?.spec : undefined;
+    if (!spec || spec.group?.groupId !== groupId) throw new CatervasError(404, "There is no such agent in this workspace.");
+    const github = this.uses(spec).github;
+    const center = this.modelCenter.read(groupId);
+    const ready: StartReadiness = {
+      github: { signedIn: github !== null, repositories: github?.repositories ?? null },
+      models: center.order
+        .map((id) => center.sources.find((each) => each.id === id)!)
+        .map((each) => ({ label: each.label, usable: each.capability?.usable ?? null, testable: adapterOf(each.kind, this.modelHttp) !== null })),
+      spentUsd: this.store.spending(groupId, 1200).filter((row) => row.agentId === spec.id).reduce((sum, row) => sum + row.usd, 0),
+    };
+    return startFactoryRun(this.store, this.kanban, groupId, epicId, body, person, ready);
+  }
+
+  /** Stop a software factory run for good: it is cancelled, and its epic gives out no more tasks. */
+  stopFactoryRun(groupId: string, epicId: string): FactoryRun {
+    this.group(groupId);
+    const stopped = this.factoryRunner.stop(groupId, epicId);
+    if (!stopped) throw new CatervasError(404, "This epic has no run going.");
+    return stopped;
+  }
+
+  /** A workspace's software factory runs, newest first. */
+  factoryRuns(groupId: string): FactoryRun[] {
+    this.group(groupId);
+    return this.store.factoryRuns(groupId);
+  }
+
+  /** Test one source of a workspace's Model center against its maker and keep what it showed. */
+  async testModelSource(groupId: string, sourceId: string): Promise<ModelCenterView> {
+    this.group(groupId);
+    await testModelSource(this.modelCenter, groupId, this.store.listGroups().map((each) => each.spec.id), sourceId, this.modelHttp);
+    this.emit("model-center", groupId);
     return this.modelCenterView(groupId);
   }
 
@@ -3889,6 +3989,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   update(id: string, input: UpdateAgentInput): AgentView {
+    if (ownModelCredentialIn(input) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
     const record = this.record(id);
     if (input.name !== undefined && input.name !== record.spec.name) {
       const taken = this.store.listAgents().some((other) => other.spec.name === input.name);
@@ -4332,6 +4433,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const handed = handOverJobsFromVisibility(this.store, this.jobBook, (groupId) => this.workspaces.members(groupId));
     if (handed > 0) console.log(`Catervas gave ${handed === 1 ? "1 job" : `${handed} jobs`} that belonged to Visibility to their workspace's first agent, switched off.`);
     for (const { spec } of this.store.listGroups()) forgetVisibilitySecrets(this.vault, spec.id);
+    // A new workspace whose default Cato was owed when Catervas went down gets it now, once.
+    for (const { spec } of this.store.listGroups()) {
+      if (spec.defaultCato !== "pending") continue;
+      await this.ensureDefaultCato(spec.id).catch((error) => console.error(`Could not make the default Cato of "${spec.name}": ${(error as Error).message}`));
+    }
     // Agents made before Catervas gave every agent the skills for attached files get them now, once.
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
     // Agents on Cato made before the guide existed get it now, once.
@@ -4390,6 +4496,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         void this.start(spec.id).catch(() => undefined);
       } else if (spec.autostart && !spec.jobsOnly) {
         void this.start(spec.id).catch(() => undefined);
+      }
+    }
+    // Every running epic is taken up again: its run follows its board, and its ready tasks are given out. A task
+    // given out before Catervas went down stays with its conversation and is not given a second time.
+    for (const { spec } of this.store.listGroups()) {
+      try {
+        this.kanban.resumeEpics(spec.id);
+      } catch (error) {
+        console.error(`Could not take up the epics of "${spec.name}": ${(error as Error).message}`);
       }
     }
   }

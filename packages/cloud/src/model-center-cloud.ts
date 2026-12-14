@@ -5,6 +5,7 @@ import {
   modelSourceLabel,
   pickModelSource,
   type ModelAtLimit,
+  type ModelCapability,
   type ModelCenterView,
   type ModelSource,
   type ModelSourceKind,
@@ -131,6 +132,11 @@ export function restAfter(retryAfter: string | null): number {
   const seconds = retryAfter === null ? NaN : Number(retryAfter);
   if (!Number.isFinite(seconds) || seconds <= 0) return LONGEST_REST_MS;
   return Math.min(LONGEST_REST_MS, Math.max(SHORTEST_REST_MS, seconds * 1000));
+}
+
+/** Whether any source of the workspace's Model center has passed its connection test. Read as it is kept, with no waiting. */
+export function centerHasUsableSource(kv: CenterStorage): boolean {
+  return (kv.get<Saved>(CENTER_KEY)?.sources ?? []).some((source) => source.capability?.usable === true);
 }
 
 export class CloudModelCenter {
@@ -285,6 +291,18 @@ export class CloudModelCenter {
     const saved = await this.read();
     this.find(saved, sourceId);
     this.write({ ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: null, lastProblem: null } : each)) });
+  }
+
+  /** Keep what a connection test showed with its source. */
+  async setCapability(sourceId: string, capability: ModelCapability): Promise<void> {
+    const saved = await this.read();
+    this.find(saved, sourceId);
+    this.write({ ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, capability } : each)) });
+  }
+
+  /** The kind of a source of this workspace, or a refusal that says nothing of other workspaces' sources. */
+  async sourceOf(sourceId: string): Promise<ModelSource> {
+    return this.find(await this.read(), sourceId);
   }
 
   /** The maker refused a call for a limit: the source rests for the time given, then counts as usable again. */

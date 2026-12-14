@@ -1,4 +1,5 @@
 import type { RouteTable } from "./routes.js";
+import { FACTORY_TOOL_NAMES, FACTORY_TOOLS, type FactoryTools } from "./factory/tools.js";
 import { GOAL_REPORT_LIMIT, attachmentSize, readChatQuestions, type ChatQuestion, type ToolKind } from "@catervas/core";
 import type { WorkspaceFiles, WorkspaceFileSummary } from "./files.js";
 import { CatervasError } from "./errors.js";
@@ -29,6 +30,8 @@ export interface WorkspaceOffers {
   domainMail?: boolean;
   /** The Design System under Apps, read and changed with the design system tools. */
   designSystem?: boolean;
+  /** The software factory's run tools, read and written by the Cato that builds from an approved spec. */
+  factory?: boolean;
 }
 
 /**
@@ -63,6 +66,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     ...(offers.designSystem
       ? ["- Before you design a site, app or screen: read_design_system; fill gaps with write_design_system."]
       : []),
+    ...(offers.factory ? ["- A software factory run from an approved spec: get_run_context for your scope and step, get_run_status, and record_evidence for each check you ran."] : []),
     "- What is going on in the workspace now, before you take up a card or plan: read_workspace_overview.",
     "",
     "For all of these tools:",
@@ -1274,8 +1278,8 @@ async function callTool(
  * person's own computer does: its instructions and its tools. Kept for the tests that check their words.
  */
 export const WORKSPACE_TEXT = {
-  instructions: () => workspaceInstructions({ goal: true, mail: true, domainMail: true, designSystem: true }),
-  tools: () => workspaceTools({ goal: true, mail: true, domainMail: true, designSystem: true }),
+  instructions: () => workspaceInstructions({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true }),
+  tools: () => workspaceTools({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true }),
 };
 
 /** What the workspace's overview is made from, as this connector has it. */
@@ -1296,7 +1300,7 @@ export function overviewSources(
 
 /** The tools a host offers its agents, from what it offers. */
 export function workspaceTools(offers: WorkspaceOffers): readonly McpTool[] {
-  return [...BASE_TOOLS, ...(offers.mail ? EMAIL_TOOLS : []), ...(offers.domainMail ? DOMAIN_MAIL_TOOLS : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : [])];
+  return [...BASE_TOOLS, ...(offers.mail ? EMAIL_TOOLS : []), ...(offers.domainMail ? DOMAIN_MAIL_TOOLS : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : [])];
 }
 
 export async function registerWorkspaceMcp(
@@ -1313,12 +1317,15 @@ export async function registerWorkspaceMcp(
   domainMail?: DomainMail,
   /** Each workspace's Design System, where the host offers it. Without it, its tools are left out. */
   designSystem?: WorkspaceDesignSystem,
+  /** The software factory's run tools, where the host offers them. Without it, they are left out. */
+  factory?: FactoryTools,
 ): Promise<void> {
   const offers: WorkspaceOffers = {
     goal: notices !== undefined,
     mail: mail !== undefined,
     domainMail: domainMail !== undefined,
     designSystem: designSystem !== undefined,
+    factory: factory !== undefined,
   };
   await registerMcpServer(app, {
     path: "/agent/:agentId/workspace",
@@ -1331,7 +1338,9 @@ export async function registerWorkspaceMcp(
     call: async (caller, name, args) => {
       const before = pageBefore(items, caller, name, args);
       const result =
-        notices && name === "read_goal"
+        factory && FACTORY_TOOL_NAMES.has(name)
+          ? factory.call(caller, name, args)
+          : notices && name === "read_goal"
           ? notices.readGoal(caller)
           : notices && name === "report_goal"
             ? notices.reportGoal(caller, { state: args.state, summary: args.summary })
