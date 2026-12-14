@@ -134,6 +134,26 @@ When an agent finishes a task, it writes a **hand-over note**: what it built, wh
 
 To stop the epic for a while, press **Pause**. The tasks that run finish, and no new task starts until you press **Start again**. A question from a task waits for you on **Waiting on you**, and only the tasks that wait for that task stop.
 
+### Approving a spec to build an application
+
+To build an application from the epic's spec, approve the spec instead of a plain start. Your approval tells the agent what it may build and what it may do.
+
+1. Read the spec page of the epic.
+2. Open the epic and press **Approve the spec and build it**.
+3. Choose the agent, the repository and the branch.
+4. Write the test commands that the work must pass, one on each line.
+5. If you want a limit on spending, write a budget in dollars.
+6. Tick what the agent may do: write to a branch, open a pull request, merge it or deploy to a test target.
+7. Press **Approve and build**.
+
+The approval holds the spec as it was when you opened the form. If someone changes the spec after that, Catervas refuses the approval, and you must read the spec again. Catervas also refuses the approval in these cases:
+
+- The workspace has no GitHub sign-in, or the repository is not connected to the workspace.
+- No model in the Model center passed its connection test. Press **Test** on a model in the Model center first.
+- The epic already has a run that is not finished.
+
+An agent can never approve a spec. A run can never deploy to production.
+
 When every task of a part is in Done, Catervas moves the part to Done. When every part is in Done, the epic is done too. The card window of an epic has a link to its spec page.
 
 A board holds up to 10,000 cards, sub-cards included.

@@ -7,6 +7,8 @@ import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
 import type { EmailWake } from "@catervas/core";
 import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
 import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
+import { startFactoryRun, type StartReadiness } from "./factory/start.js";
+import type { FactoryRun } from "@catervas/core";
 import { nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
@@ -2388,6 +2390,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.emit("model-center", groupId);
     }
     return this.modelCenterView(groupId);
+  }
+
+  /**
+   * Approve an epic's spec and start its software factory run (card kcard_ba550eaf53). The readiness is the chosen
+   * agent's GitHub sign-in and the workspace's Model center, as this computer has them.
+   */
+  startFactoryRun(groupId: string, epicId: string, body: unknown, person: string | null): FactoryRun {
+    this.group(groupId);
+    const agentId = (body as { agentId?: unknown } | null)?.agentId;
+    const spec = typeof agentId === "string" ? this.store.getAgent(agentId)?.spec : undefined;
+    if (!spec || spec.group?.groupId !== groupId) throw new CatervasError(404, "There is no such agent in this workspace.");
+    const github = this.uses(spec).github;
+    const center = this.modelCenter.read(groupId);
+    const ready: StartReadiness = {
+      github: { signedIn: github !== null, repositories: github?.repositories ?? null },
+      models: center.order.map((id) => center.sources.find((each) => each.id === id)!).map((each) => ({ label: each.label, usable: each.capability?.usable ?? null })),
+    };
+    return startFactoryRun(this.store, this.kanban, groupId, epicId, body, person, ready);
+  }
+
+  /** A workspace's software factory runs, newest first. */
+  factoryRuns(groupId: string): FactoryRun[] {
+    this.group(groupId);
+    return this.store.factoryRuns(groupId);
   }
 
   /** Test one source of a workspace's Model center against its maker and keep what it showed. */

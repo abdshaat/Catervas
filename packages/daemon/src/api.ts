@@ -1227,6 +1227,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const body = z.object({ agentId: z.string().max(100) }).parse(request.body);
     return manager.kanban.startEpic(id, card, body.agentId, personOf(request).id);
   });
+  // A person approves an epic's spec and starts its software factory run (card kcard_ba550eaf53).
+  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/factory-run", async (request, reply) => {
+    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
+    return reply.code(201).send(manager.startFactoryRun(id, card, request.body, personOf(request).id));
+  });
+  routes.get<{ Params: Params }>("/api/groups/:id/factory/runs", async (request) => manager.factoryRuns((request.params as Required<Pick<Params, "id">>).id));
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/epic/pause", async (request) => {
     const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
     manager.group(id);
