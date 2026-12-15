@@ -38,6 +38,13 @@ export class StandInBox implements AgentBox {
   static codemapRead: unknown = null;
   /** Each tarball the code map's reader was given, as bytes, by every stand-in container. */
   static readonly codemapTarballs: Uint8Array[] = [];
+  /**
+   * A test's answer to the commands of the box program's /run, such as the git, gh and verify commands of the fixed
+   * steps around Cato's work (daemon context/fixed-steps.ts), as a real container with that repository would give
+   * them. Null, or null from it, answers as before. Each command it was asked is kept in `ran`.
+   */
+  static runs: ((command: string, args: string[], cwd: string) => { code: number | null; output: string } | null) | null = null;
+  static readonly ran: { command: string; args: string[]; cwd: string }[] = [];
 
   static for(key: string, bucket: R2Bucket): StandInBox {
     let box = StandInBox.all.get(key);
@@ -312,6 +319,12 @@ export class StandInBox implements AgentBox {
         return Response.json(StandInBox.codemapRead);
       }
       case "/run": {
+        const asked = { command: String(body.command), args: (body.args as string[] | undefined) ?? [], cwd: String(body.cwd ?? "") };
+        const scripted = StandInBox.runs?.(asked.command, asked.args, asked.cwd) ?? null;
+        if (scripted) {
+          StandInBox.ran.push(asked);
+          return Response.json(scripted);
+        }
         // As a shell would for the two commands Catervas runs on files of the home folder: read one, or remove them.
         const args = ((body.args as string[] | undefined) ?? []).filter((each) => !each.startsWith("-"));
         if (body.command === "cat") {

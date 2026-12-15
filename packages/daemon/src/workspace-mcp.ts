@@ -17,6 +17,7 @@ import { EMAIL_INSTRUCTIONS, EMAIL_TOOL_NAMES, EMAIL_TOOLS, callEmailTool } from
 import { DOMAIN_MAIL_INSTRUCTIONS, DOMAIN_MAIL_TOOL_NAMES, DOMAIN_MAIL_TOOLS, callDomainMailTool } from "./domain-mail-mcp.js";
 import type { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_TOOL_NAMES, CONTEXT_TOOLS, proposeContextChange, type ProposalOrigin } from "./context/proposals.js";
+import { OPEN_PULL_REQUEST_TOOL, callOpenPullRequest, type FixedSteps } from "./context/fixed-steps.js";
 import { CARD_PROGRESS_TOOL_NAMES, CARD_PROGRESS_TOOLS, callCardProgressTool, type ConversationCards } from "./context/card-progress-tools.js";
 import type { DomainMail } from "./domain-mail.js";
 import type { WorkspaceMail } from "./email-sources.js";
@@ -40,6 +41,8 @@ export interface WorkspaceOffers {
    * and the tools for the card's acceptance checks and handover (context/card-progress-tools.ts).
    */
   context?: boolean;
+  /** open_pull_request, the fixed steps' way to a card's pull request: verify first (context/fixed-steps.ts). */
+  fixedSteps?: boolean;
 }
 
 /**
@@ -1300,8 +1303,8 @@ async function callTool(
  * person's own computer does: its instructions and its tools. Kept for the tests that check their words.
  */
 export const WORKSPACE_TEXT = {
-  instructions: () => workspaceInstructions({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true, context: true }),
-  tools: () => workspaceTools({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true, context: true }),
+  instructions: () => workspaceInstructions({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true, context: true, fixedSteps: true }),
+  tools: () => workspaceTools({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true, context: true, fixedSteps: true }),
 };
 
 /** What the workspace's overview is made from, as this connector has it. */
@@ -1322,7 +1325,7 @@ export function overviewSources(
 
 /** The tools a host offers its agents, from what it offers. */
 export function workspaceTools(offers: WorkspaceOffers): readonly McpTool[] {
-  return [...BASE_TOOLS, ...(offers.mail ? EMAIL_TOOLS : []), ...(offers.domainMail ? DOMAIN_MAIL_TOOLS : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : []), ...(offers.context ? [...CONTEXT_TOOLS, ...CARD_PROGRESS_TOOLS] : [])];
+  return [...BASE_TOOLS, ...(offers.mail ? EMAIL_TOOLS : []), ...(offers.domainMail ? DOMAIN_MAIL_TOOLS : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : []), ...(offers.context ? [...CONTEXT_TOOLS, ...CARD_PROGRESS_TOOLS] : []), ...(offers.fixedSteps ? [OPEN_PULL_REQUEST_TOOL] : [])];
 }
 
 export async function registerWorkspaceMcp(
@@ -1343,6 +1346,8 @@ export async function registerWorkspaceMcp(
   factory?: FactoryTools,
   /** The workspace's Context center, where the host offers it. Without it, propose_context_change is left out. */
   context?: ContextCenter,
+  /** The fixed steps around Cato's work, where the host runs them. Without them, open_pull_request is left out. */
+  fixedSteps?: FixedSteps,
 ): Promise<void> {
   const offers: WorkspaceOffers = {
     goal: notices !== undefined,
@@ -1351,6 +1356,7 @@ export async function registerWorkspaceMcp(
     designSystem: designSystem !== undefined,
     factory: factory !== undefined,
     context: context !== undefined,
+    fixedSteps: fixedSteps !== undefined,
   };
   await registerMcpServer(app, {
     path: "/agent/:agentId/workspace",
@@ -1363,7 +1369,9 @@ export async function registerWorkspaceMcp(
     call: async (caller, name, args) => {
       const before = pageBefore(items, caller, name, args);
       const result =
-        context && CARD_PROGRESS_TOOL_NAMES.has(name)
+        fixedSteps && name === OPEN_PULL_REQUEST_TOOL.name
+          ? await callOpenPullRequest(fixedSteps, caller, args)
+          : context && CARD_PROGRESS_TOOL_NAMES.has(name)
           ? callCardProgressTool(context, caller.groupId, caller.agentName, caller.conversationCards, name, args)
           : context && CONTEXT_TOOL_NAMES.has(name)
           ? proposeContextChange(context, caller.groupId, caller.proposalOrigin ? await caller.proposalOrigin() : { refused: "This Catervas cannot tell where the call came from, so it cannot propose a context change." }, args)

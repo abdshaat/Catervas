@@ -82,7 +82,7 @@ export const CARD_PROGRESS_TOOL_NAMES: ReadonlySet<string> = new Set(CARD_PROGRE
 const SECRET = /\b(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})/;
 
 /** The card this call acts on: the conversation's card, or one of its cards when the call names it. */
-function cardOf(cards: ConversationCards | undefined, named: unknown): string {
+export function cardOf(cards: ConversationCards | undefined, named: unknown): string {
   const found = cards ? cards() : "This Catervas cannot tell which conversation this call came from, so it cannot find the card.";
   if (typeof found === "string") throw new CatervasError(409, found);
   const asked = typeof named === "string" && named.trim() !== "" ? named.trim() : null;

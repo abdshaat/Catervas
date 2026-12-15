@@ -130,6 +130,7 @@ import { ContextLearn, recordFailedAttempt } from "./context/learn.js";
 import { CodemapBuilder } from "./context/codemap/builder.js";
 import { githubSource } from "./context/codemap/github-source.js";
 import { CodemapCheck, githubTree } from "./context/codemap/check.js";
+import { FixedSteps } from "./context/fixed-steps.js";
 import { timerWakeups } from "./wakeups.js";
 import { DiskProjectFolder } from "./project-folder.js";
 import { WHITEBOARD_CONNECTOR, type WhiteboardCaller, type WhiteboardHost } from "./whiteboard-mcp.js";
@@ -696,6 +697,29 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       log: (line) => console.warn(`catervas: ${line}`),
     });
     this.codemapCheck.start();
+    // The fixed steps around Cato's work on a card run in the agent's own environment (context/fixed-steps.ts).
+    this.fixedSteps = new FixedSteps(
+      {
+        groupOf: (agentId) => this.store.getAgent(agentId)?.spec.group?.groupId ?? null,
+        isCato: (agentId) => {
+          const record = this.store.getAgent(agentId);
+          return Boolean(record && getAdapter(record.spec.harness.id)?.cato);
+        },
+        members: (groupId) => this.workspaces.members(groupId).map(({ id, name }) => ({ id, name })),
+        cardsOf: (agentId, sessionId) => this.store.cardsOfConversation(agentId, sessionId),
+        lastMessage: async (agentId, sessionId) => this.store.lastUserMessage(agentId, sessionId),
+        project: (agentId) => agentPaths(agentId, this.catervasHome).workspace,
+        run: (agentId, command, args, options) => {
+          const { spec } = this.record(agentId);
+          this.writeGitIdentity(spec);
+          return this.runtime(spec).run(spec, command, args, { cwd: options.cwd, env: this.agentEnv(spec), timeoutMs: options.timeoutMs, outputLimit: 200_000 });
+        },
+      },
+      this.context,
+      this.kanban,
+      this.notices,
+    );
+    this.fixedSteps.guardFinish();
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
@@ -808,6 +832,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Builds the code map of each repository a workspace connects. */
   readonly codemap: CodemapBuilder;
   readonly codemapCheck: CodemapCheck;
+  /** The fixed steps around Cato's work on a card: verify, the finish refusal, the forgotten pull request and the repair limit. */
+  readonly fixedSteps: FixedSteps;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
 
@@ -5582,6 +5608,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.tellCardWork(agentId, stored);
     const news = turnNews(stored);
     if (news) this.notices.onEvent(agentId, news);
+    if (news) this.fixedSteps?.onTurnNews(agentId, news);
     this.allowCatervasTool(agentId, stored);
     // A restart that was waiting for the agent's task to end can happen now.
     const waiting = this.restartWhenIdle.get(agentId);

@@ -14,6 +14,8 @@
  * writes once for the tasks that wait for it (kanban_card_handovers).
  */
 
+import { cardBranch } from "./fixed-steps.js";
+
 export const ACCEPTANCE_STATES = ["open", "passed", "failed"] as const;
 export type AcceptanceState = (typeof ACCEPTANCE_STATES)[number];
 
@@ -122,6 +124,8 @@ export function cardWorkNote(cardId: string, handover: Handover | null, checks: 
   if (lines.length > 0) lines.push("");
   lines.push(
     `Before this conversation ends, write how the card's work stands with write_card_handover: what is finished, what is open and what failed, with the last commit. A later conversation of the card reads it first.`,
+    "",
+    `If the card needs code, do the work on the branch \`${cardBranch(cardId)}\`, in a worktree of your own, and open its pull request with open_pull_request: Catervas runs the repository's verify command first. If a conversation ends with commits on that branch and no pull request, Catervas opens one.`,
   );
   return lines.join("\n");
 }
