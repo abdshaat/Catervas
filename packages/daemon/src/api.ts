@@ -59,6 +59,7 @@ import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
 import { registerContextRoutes } from "./context/context-routes.js";
+import { registerCodemapRoutes } from "./context/codemap/routes.js";
 import { registerDomainMailRoutes } from "./domain-mail-routes.js";
 import { registerWhiteboardMcp } from "./whiteboard-mcp.js";
 import { registerJobsMcp } from "./jobs-mcp.js";
@@ -1192,6 +1193,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     whoAsks: (request) => {
       const person = manager.people.person(personOf(request).id);
       return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
+    },
+  });
+  // The code map of each repository the workspace connects (context/codemap/).
+  registerCodemapRoutes(routes, {
+    codemap: (groupId) => {
+      manager.group(groupId);
+      return manager.codemap;
     },
   });
   // A workspace's export on a schedule into storage the company owns. Only an Owner sets it; agents have no tool for it.
