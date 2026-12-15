@@ -319,6 +319,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "DELETE /api/workspaces/:id/cards/:cardId/checks/:checkId": at("group", "write"),
   "GET /api/workspaces/:id/cards/:cardId/handover": at("group", "write"),
   "PUT /api/workspaces/:id/cards/:cardId/handover": at("group", "write"),
+  // The code map: anyone who changes the context may read it and build it again for a connected repository.
+  "GET /api/workspaces/:id/context/codemap": at("group", "write"),
+  "POST /api/workspaces/:id/context/codemap/build": at("group", "write"),
   "GET /api/groups/:id/export": at("group", "settings"),
   "PUT /api/groups/:id/export": at("group", "settings"),
   "DELETE /api/groups/:id/export": at("group", "settings"),

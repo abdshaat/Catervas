@@ -127,6 +127,8 @@ import { proposalOrigin } from "./context/proposals.js";
 import { conversationCards } from "./context/card-progress-tools.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
 import { ContextLearn, recordFailedAttempt } from "./context/learn.js";
+import { CodemapBuilder } from "./context/codemap/builder.js";
+import { githubSource } from "./context/codemap/github-source.js";
 import { timerWakeups } from "./wakeups.js";
 import { DiskProjectFolder } from "./project-folder.js";
 import { WHITEBOARD_CONNECTOR, type WhiteboardCaller, type WhiteboardHost } from "./whiteboard-mcp.js";
@@ -670,6 +672,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       wakeupsFor: timerWakeups(this.store),
     });
     this.contextLearn.start();
+    // "Build the code map" of a connected repository, with tree-sitter and no model (context/codemap/).
+    this.codemap = new CodemapBuilder({
+      context: this.context,
+      connection: (groupId) => {
+        const spec = this.workspaces.groupSpec(groupId);
+        return spec.github ? { accountId: spec.github.accountId, repositories: spec.repositories ?? null } : null;
+      },
+      source: (accountId) => githubSource((route, accept) => this.github.download(accountId, route, accept)),
+      parser: async () => (await import("./context/codemap/tree-sitter.js")).treeSitterParser(),
+    });
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
@@ -779,6 +791,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly context: ContextCenter;
   readonly contextCleanup: ContextCleanup;
   readonly contextLearn: ContextLearn;
+  /** Builds the code map of each repository a workspace connects. */
+  readonly codemap: CodemapBuilder;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
 

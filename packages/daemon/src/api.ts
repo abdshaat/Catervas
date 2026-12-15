@@ -59,6 +59,7 @@ import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
 import { registerContextRoutes } from "./context/context-routes.js";
+import { registerCodemapRoutes } from "./context/codemap/routes.js";
 import { registerCatoSeesRoutes } from "./context/sees.js";
 import { getAdapter } from "@catervas/adapters";
 import { registerDomainMailRoutes } from "./domain-mail-routes.js";
@@ -1194,6 +1195,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     whoAsks: (request) => {
       const person = manager.people.person(personOf(request).id);
       return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
+    },
+  });
+  // The code map of each repository the workspace connects (context/codemap/).
+  registerCodemapRoutes(routes, {
+    codemap: (groupId) => {
+      manager.group(groupId);
+      return manager.codemap;
     },
   });
   // "What Cato sees" (context/sees.ts): only this workspace's Cato agents that the caller may see, and only what
