@@ -128,6 +128,7 @@ import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
 import { ContextLearn, recordFailedAttempt } from "./context/learn.js";
 import { CodemapBuilder } from "./context/codemap/builder.js";
 import { githubSource } from "./context/codemap/github-source.js";
+import { CodemapCheck, githubTree } from "./context/codemap/check.js";
 import { timerWakeups } from "./wakeups.js";
 import { DiskProjectFolder } from "./project-folder.js";
 import { WHITEBOARD_CONNECTOR, type WhiteboardCaller, type WhiteboardHost } from "./whiteboard-mcp.js";
@@ -681,6 +682,19 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       source: (accountId) => githubSource((route, accept) => this.github.download(accountId, route, accept)),
       parser: async () => (await import("./context/codemap/tree-sitter.js")).treeSitterParser(),
     });
+    // context-codemap-check: after each merge to a mapped repository's base branch, build its map again and mark the
+    // notes that fell behind as old, with no model (context/codemap/check.ts).
+    this.codemapCheck = new CodemapCheck({
+      context: this.context,
+      builder: this.codemap,
+      workspaces: () => this.store.listGroups().map((group) => group.spec.id),
+      source: (accountId) => {
+        const get = (route: string, accept: string) => this.github.download(accountId, route, accept);
+        return { commitOf: githubSource(get).commitOf, tree: (repository, commit) => githubTree(get, repository, commit) };
+      },
+      log: (line) => console.warn(`catervas: ${line}`),
+    });
+    this.codemapCheck.start();
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
@@ -792,6 +806,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly contextLearn: ContextLearn;
   /** Builds the code map of each repository a workspace connects. */
   readonly codemap: CodemapBuilder;
+  readonly codemapCheck: CodemapCheck;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
 
@@ -4583,6 +4598,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.emailJobs.close();
     this.historyTrim.close();
     this.contextLearn.close();
+    this.codemapCheck.close();
     this.notices.close();
     this.domainMail.stop();
     this.detaching = true;
