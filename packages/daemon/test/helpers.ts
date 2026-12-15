@@ -194,7 +194,8 @@ function send(url: string, method: string, headers: Record<string, string>, body
 export function reply(events: StoredEvent[]): string {
   return events
     .map((stored) => stored.event)
-    .filter((event) => event.type === "message.delta" && event.role === "assistant")
+    // What a subagent said is not part of the reply (card kcard_e92066c12f).
+    .filter((event) => event.type === "message.delta" && event.role === "assistant" && event.parent === undefined)
     .map((event) => (event.type === "message.delta" ? event.text : ""))
     .join("");
 }
