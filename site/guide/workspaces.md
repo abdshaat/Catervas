@@ -137,7 +137,7 @@ If an agent has no sets, its row shows **Add a set**. **Add a set** opens the re
 
 **Home** on the dark bar on the left opens a workspace's Home, which starts on its **Overview**. The Overview opens with a greeting and a large message box in the middle of the page. Below them are a few cards that show at a glance how the workspace stands. On a wide screen the cards sit three in a row, and on a narrower screen two.
 
-The row of tabs across the top of a workspace's Home holds only **Overview**, **Board**, **Pages** and **Sheets**. Every other tab is behind the **+** at the end of the row, such as **List**, **Schedule**, **Goal**, **Whiteboards**, **All files** and **Shared access**. When you choose one there, it joins the row and opens. It stays in the row until you choose it again under **Added to the row** in the same menu.
+The row of tabs across the top of a workspace's Home holds only **Overview**, **Board**, **Pages** and **Sheets**. Every other tab is behind the **+** at the end of the row, such as **List**, **Schedule**, **Goal**, **Whiteboards**, **[Context](/guide/context-center)**, **All files** and **Shared access**. When you choose one there, it joins the row and opens. It stays in the row until you choose it again under **Added to the row** in the same menu.
 
 A tab that you open from another place shows in the row while it is open, even if you never added it. An example is **Schedule** from the sidebar. Catervas remembers the tabs that you added in this browser, for every workspace.
 

@@ -4170,7 +4170,7 @@ const MOVES: (keyof State)[] = [
 ];
 
 /** The tabs of a workspace's page. */
-export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "jobs" | "activity" | "pages" | "files" | "whiteboards" | "design-system" | "items" | "access" | "members" | "keys" | "settings";
+export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "jobs" | "activity" | "pages" | "files" | "whiteboards" | "design-system" | "context" | "items" | "access" | "members" | "keys" | "settings";
 
 export const store = new Store();
 
