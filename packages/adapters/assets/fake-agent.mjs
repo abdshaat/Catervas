@@ -33,9 +33,10 @@
 //   listen-with-helper    the same, plus a helper port outside the agent's block, as
 //                         dev tools open for a debugger; replies "<PORT> <helper port>"
 //   spend <dollars>       report what the conversation has cost so far, a running total, as Claude Code's bridge does
-//   subagent <words>      start a subagent with Claude Code's Agent tool and wait for it: its thought, one command and
-//                         its words come marked with the Agent call (_meta.claudeCode.parentToolUseId), the last update of
-//                         its command without the mark, as Claude Code's helper sends them (claude-agent-acp 0.102.0)
+//   subagent <words>      start a subagent with Claude Code's Agent tool and wait for it: its thought, one command, its
+//                         words and its SubagentHandback report come marked with the Agent call
+//                         (_meta.claudeCode.parentToolUseId), the last update of its command without the mark, as Claude
+//                         Code's helper sends them (claude-agent-acp 0.102.0, Claude Code 2.1.329)
 //   subagent-background <ms> [fail]  start a subagent in the background: the Agent call finishes at once with an agent
 //                         id, the reply ends, the subagent works for <ms>, then its end is written to the conversation's
 //                         record and the harness takes the conversation up by itself; with "fail" its command fails
@@ -800,7 +801,13 @@ async function runPrompt(sessionId, text) {
       // A late update of the subagent's call that lost its mark, as a progress beat after the subagent finished does.
       update(sessionId, { toolCallId: command, sessionUpdate: "tool_call_update", status: "completed", rawOutput: "a.txt\nb.txt" });
       update(sessionId, { _meta: child, sessionUpdate: "agent_message_chunk", content: { type: "text", text: "There are 2 files." } });
-      update(sessionId, { _meta: agentMeta({ toolResponse: { status: "completed", content: [{ type: "text", text: "There are 2 files." }] } }), toolCallId: agentCall, sessionUpdate: "tool_call_update", status: "completed", content: [{ type: "content", content: { type: "text", text: "There are 2 files." } }] });
+      // Claude Code 2.1.329's subagent hands its report back with the tool SubagentHandback, and the Agent call's own
+      // answer only says that the report was delivered (real-agent check, 15 December 2026).
+      const handback = `toolu_handback_${Date.now().toString(36)}`;
+      const handMeta = { claudeCode: { toolName: "SubagentHandback", parentToolUseId: agentCall } };
+      update(sessionId, { _meta: handMeta, toolCallId: handback, sessionUpdate: "tool_call", rawInput: { message: "There are 2 files." }, status: "pending", title: "SubagentHandback", kind: "other" });
+      update(sessionId, { _meta: handMeta, toolCallId: handback, sessionUpdate: "tool_call_update", status: "completed", content: [{ type: "content", content: { type: "text", text: '{"success":true,"message":"Report delivered to your caller."}' } }] });
+      update(sessionId, { _meta: agentMeta(), toolCallId: agentCall, sessionUpdate: "tool_call_update", status: "completed", content: [{ type: "content", content: { type: "text", text: 'This agent\'s report was delivered to you as a message from "a19e223700f938943".' } }] });
       say(sessionId, "The helper found 2 files.");
       return "end_turn";
     }

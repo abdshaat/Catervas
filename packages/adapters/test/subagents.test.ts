@@ -40,7 +40,7 @@ describe("a subagent's steps", () => {
     expect(agentCall?.type).toBe("tool.call");
     const id = (agentCall as Extract<AgentEvent, { type: "tool.call" }>).id;
     const child = events.filter((event) => "parent" in event && event.parent === id);
-    expect(child.map((event) => event.type)).toEqual(["thought.delta", "tool.call", "tool.update", "tool.update", "message.delta"]);
+    expect(child.map((event) => event.type)).toEqual(["thought.delta", "tool.call", "tool.update", "tool.update", "message.delta", "tool.call", "tool.update"]);
     // The last update of the subagent's command came without the mark, and still went with its call.
     expect(child[3]).toMatchObject({ type: "tool.update", status: "ok", parent: id });
     const main = events.filter((event) => event.type === "message.delta" && event.role === "assistant" && event.parent === undefined);

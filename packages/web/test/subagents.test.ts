@@ -99,6 +99,25 @@ describe("the subagents of a conversation", () => {
     expect(one).toMatchObject({ name: "Summarise the README", kind: "Cato helper", state: "done", result: "The README explains how to start.", reported: false });
   });
 
+  it("take the report a Claude Code 2.1.329 subagent hands back as its answer and its words, not as a step (real run, 15 December 2026)", () => {
+    // The shape a real Claude Code (Haiku) sent through Catervas in the real-agent check.
+    const real: AgentEvent[] = [
+      { type: "message.delta", role: "user", text: "Use your Agent tool twice" },
+      { type: "turn.start" },
+      { type: "tool.call", id: "toolu_hello", name: "Task", kind: "think", input: {} },
+      { type: "tool.update", id: "toolu_hello", status: "running", name: "Say hello", input: { description: "Say hello", prompt: "Reply with the single word hello.", run_in_background: false } },
+      { type: "tool.call", id: "toolu_hb", name: "SubagentHandback", kind: "other", input: { message: "hello" }, parent: "toolu_hello" },
+      { type: "tool.update", id: "toolu_hb", status: "ok", output: { content: [{ type: "content", content: { type: "text", text: "{\"success\":true}" } }] }, parent: "toolu_hello" },
+      { type: "tool.update", id: "toolu_hello", status: "ok", output: { content: [{ type: "content", content: { type: "text", text: "This agent's report was delivered to you as a message from \"a19e\"" } }] } },
+      { type: "message.delta", role: "assistant", text: "The second subagent replied hello." },
+      { type: "turn.end", reason: "done" },
+    ];
+    const [one] = subagentsOf(history(real), "s1", false, false);
+    expect(one).toMatchObject({ name: "Say hello", state: "done", steps: 0, result: "hello", reported: true });
+    const thread = subagentThread(history(real), "s1", one!);
+    expect(thread.items).toEqual([{ kind: "assistant", key: 5, text: "hello" }]);
+  });
+
   it("leave ordinary steps alone", () => {
     const plain: AgentEvent[] = [{ type: "tool.call", id: "r1", name: "Read notes.md", kind: "read", input: { file_path: "notes.md" } }];
     expect(subagentsOf(history(plain), "s1", false, false)).toEqual([]);

@@ -31,7 +31,7 @@ describe("a conversation whose agent starts subagents", () => {
     expect(launch).toBeDefined();
     const id = (launch as { id: string }).id;
     const marked = events.filter((event) => "parent" in event && event.parent === id).map((event) => event.type);
-    expect(marked).toEqual(["thought.delta", "tool.call", "tool.update", "tool.update", "message.delta"]);
+    expect(marked).toEqual(["thought.delta", "tool.call", "tool.update", "tool.update", "message.delta", "tool.call", "tool.update"]);
   });
 
   it("waits on a subagent in the background after the reply ended, and its steps come later, marked, until it ends", async () => {

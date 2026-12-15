@@ -87,6 +87,17 @@ export function outputText(output: unknown): string | null {
 /** Claude Code's answer to a launch in the background, which is a note for the model and not the subagent's answer. */
 const LAUNCH_NOTE = /^Async agent launched successfully/;
 
+/** Claude Code's answer to a call whose subagent handed its report back with SubagentHandback, which is a note too. */
+const HANDED_NOTE = /^This agent's report was delivered to you/;
+
+/**
+ * Claude Code 2.1.329's subagent hands its report back with the tool SubagentHandback, whose input `message` is the
+ * report (real check, 15 December 2026). Its words never come as text, so this call is the subagent's answer.
+ */
+export function isHandback(name: string): boolean {
+  return name.trim() === "SubagentHandback";
+}
+
 /**
  * Every subagent the conversation's main agent started, in the order they started, with what is known of each.
  * `busy` and `waitingForResult` say whether the conversation still works or waits: a background subagent that never
@@ -96,15 +107,17 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
   const own = events.filter((stored) => stored.sessionId === sessionId);
   const calls = new Map<string, Call>();
   const marked = new Set<string>();
-  const childSteps = new Map<string, { count: number; latest: string | null; running: Set<string>; last: number; failed: boolean; said: boolean }>();
+  const childSteps = new Map<string, { count: number; latest: string | null; running: Set<string>; last: number; failed: boolean; said: boolean; report: string | null }>();
   const waits: { seq: number; ids: Set<string> }[] = [];
   for (const { event, seq, ts } of own) {
     const parent = "parent" in event ? event.parent : undefined;
     if (parent !== undefined) {
       marked.add(parent);
-      const child = childSteps.get(parent) ?? { count: 0, latest: null, running: new Set<string>(), last: ts, failed: false, said: false };
+      const child = childSteps.get(parent) ?? { count: 0, latest: null, running: new Set<string>(), last: ts, failed: false, said: false, report: null };
       child.last = ts;
-      if (event.type === "tool.call") {
+      if (event.type === "tool.call" && isHandback(event.name)) {
+        child.report = words(record(event.input).message) ?? child.report;
+      } else if (event.type === "tool.call") {
         child.count += 1;
         child.latest = event.name;
         child.running.add(event.id);
@@ -139,6 +152,7 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
     const said = outputText(call.output);
     // A launch in the background, also in a conversation from before the call carried the subagent's id.
     const launchNote = said !== null && LAUNCH_NOTE.test(said);
+    const handedNote = said !== null && HANDED_NOTE.test(said);
     const task = call.task ?? (launchNote ? (/agentId:\s*([A-Za-z0-9_-]+)/.exec(said!)?.[1] ?? null) : null);
     const background = call.input.run_in_background === true || task !== null || launchNote;
     let state: Subagent["state"];
@@ -175,7 +189,7 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       latest: state === "working" ? (child?.latest ?? null) : null,
       started: call.ts,
       ended,
-      result: launchNote ? null : said,
+      result: child?.report ?? (launchNote || handedNote ? null : said),
       reported: child !== undefined,
     });
   }
@@ -188,10 +202,16 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
  */
 export function subagentThread(events: StoredEvent[], sessionId: string, subagent: Subagent): Transcript {
   const thread = buildTranscript(events, sessionId, subagent.id);
+  // The report a subagent handed back is what it said, so it reads as its words, not as a step.
+  const items = thread.items.map((item) => {
+    if (item.kind !== "tool" || !isHandback(item.name)) return item;
+    const report = words(record(item.input).message);
+    return report === null ? item : ({ kind: "assistant", key: item.key, text: report } as const);
+  });
   if (subagent.state !== "working") {
-    for (const item of thread.items) if (item.kind === "tool" && (item.status === "waiting" || item.status === "running")) item.status = "unfinished";
+    for (const item of items) if (item.kind === "tool" && (item.status === "waiting" || item.status === "running")) item.status = "unfinished";
   }
-  return { items: thread.items, busy: subagent.state === "working" };
+  return { items, busy: subagent.state === "working" };
 }
 
 /** How long a subagent took or has taken so far, such as "45 s" or "3 min". */
