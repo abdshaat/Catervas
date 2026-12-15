@@ -234,7 +234,7 @@ On a wide screen, the chat splits into two halves: the conversation on the left 
 
 A subagent in the background works on after the agent's reply ends. Its state stays **Working** until it ends.
 
-Cato passes on only what it asked its helper and the helper's answer, not the helper's steps. So the thread of a Cato helper shows those two items.
+Today Catervas shows the subagents of Claude Code in this way.
 
 ## Approvals
 

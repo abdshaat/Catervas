@@ -118,6 +118,38 @@ describe("the subagents of a conversation", () => {
     expect(thread.items).toEqual([{ kind: "assistant", key: 5, text: "hello" }]);
   });
 
+  it("show a subagent as soon as it starts, before its first step, when Claude Code gave no kind and renamed the call", () => {
+    const starting: AgentEvent[] = [
+      { type: "message.delta", role: "user", text: "Say hello through a subagent" },
+      { type: "turn.start" },
+      { type: "tool.call", id: "toolu_new", name: "Task", kind: "think", input: {} },
+      { type: "tool.update", id: "toolu_new", status: "running", name: "Say hello", input: { description: "Say hello", prompt: "Reply hello." } },
+    ];
+    expect(subagentsOf(history(starting), "s1", true, false)[0]).toMatchObject({ id: "toolu_new", name: "Say hello", state: "working", steps: 0 });
+  });
+
+  it("in the background show as stopped, not working, when the conversation no longer waits but the subagent never left the list", () => {
+    const cut: AgentEvent[] = [
+      { type: "tool.call", id: "agent4", name: "Check", kind: "think", input: { description: "Check", prompt: "Check.", run_in_background: true } },
+      { type: "waiting.update", items: [{ kind: "agent", id: "a9", until: null }] },
+      { type: "tool.update", id: "agent4", status: "ok", task: "a9" },
+      { type: "turn.end", reason: "done" },
+    ];
+    expect(subagentsOf(history(cut), "s1", false, true)[0]?.state).toBe("working");
+    expect(subagentsOf(history(cut), "s1", false, false)[0]?.state).toBe("stopped");
+  });
+
+  it("list a subagent whose start is in a turn not loaded yet, from its steps, so that they show somewhere", () => {
+    const later: AgentEvent[] = [
+      { type: "message.delta", role: "user", text: "And now?" },
+      { type: "tool.call", id: "t9", name: "pnpm test", kind: "execute", parent: "agent_old" },
+      { type: "tool.call", id: "h9", name: "SubagentHandback", kind: "other", input: { message: "All passed." }, parent: "agent_old" },
+    ];
+    const [one] = subagentsOf(history(later), "s1", false, false);
+    expect(one).toMatchObject({ id: "agent_old", name: "Subagent", state: "done", steps: 1, result: "All passed." });
+    expect(subagentThread(history(later), "s1", one!).items.map((item) => item.kind)).toEqual(["tool", "assistant"]);
+  });
+
   it("leave ordinary steps alone", () => {
     const plain: AgentEvent[] = [{ type: "tool.call", id: "r1", name: "Read notes.md", kind: "read", input: { file_path: "notes.md" } }];
     expect(subagentsOf(history(plain), "s1", false, false)).toEqual([]);

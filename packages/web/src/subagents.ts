@@ -44,6 +44,8 @@ const KIND_WORDS: Record<string, string> = {
 
 type Call = {
   id: string;
+  /** The name the call first had, such as Claude Code's "Task", before the harness renamed it after its description. */
+  first: string;
   name: string;
   input: Record<string, unknown>;
   status: "waiting" | "running" | "ok" | "failed";
@@ -58,11 +60,15 @@ type Call = {
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const words = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value.trim() : null);
 
-/** Whether a call started a subagent, by what went into it: Claude Code's Agent tool, or Goose's delegate. */
+/**
+ * Whether a call started a subagent, by what went into it: Claude Code's Agent tool, or Goose's delegate. A real Claude
+ * Code (Haiku, 15 December 2026) named the call "Task", then renamed it after its description, and gave no
+ * subagent_type, so the first name counts, so that a subagent shows before its first step.
+ */
 function startsSubagent(call: Call, marked: Set<string>): boolean {
-  if (marked.has(call.id)) return true;
+  if (marked.has(call.id) || call.task !== null) return true;
   if (words(call.input.subagent_type) !== null) return true;
-  if (/^(Agent|Task)$/.test(call.name) && words(call.input.prompt) !== null) return true;
+  if ((/^(Agent|Task)$/.test(call.first) || /^(Agent|Task)$/.test(call.name)) && (words(call.input.prompt) !== null || words(call.input.description) !== null)) return true;
   return /delegate/i.test(call.name) && (words(call.input.instructions) !== null || words(call.input.source) !== null);
 }
 
@@ -133,7 +139,7 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       for (const call of calls.values()) if (call.status === "waiting" || call.status === "running") call.finishedInTurn = false;
     } else if (event.type === "waiting.update") waits.push({ seq, ids: new Set(event.items.map((item) => item.id)) });
     else if (event.type === "tool.call") {
-      calls.set(event.id, { id: event.id, name: event.name, input: record(event.input), status: "waiting", output: undefined, task: null, seq, ts, endTs: null, finishedInTurn: true });
+      calls.set(event.id, { id: event.id, first: event.name, name: event.name, input: record(event.input), status: "waiting", output: undefined, task: null, seq, ts, endTs: null, finishedInTurn: true });
     } else if (event.type === "tool.update") {
       const call = calls.get(event.id);
       if (!call) continue;
@@ -163,8 +169,10 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       const after = waits.filter((wait) => wait.seq > call.seq);
       const last = after.at(-1);
       const gone = task !== null && last !== undefined && !last.ids.has(task);
-      const working = gone ? false : task !== null && last !== undefined ? true : busy || waitingForResult;
-      state = working ? "working" : child?.failed ? "failed" : "done";
+      // Still on the waiting list, but the conversation no longer waits: the agent stopped before the subagent ended.
+      const cut = task !== null && last !== undefined && last.ids.has(task) && !busy && !waitingForResult;
+      const working = !gone && !cut && (busy || waitingForResult);
+      state = working ? "working" : cut ? "stopped" : child?.failed ? "failed" : "done";
       ended = working ? null : (child?.last ?? call.endTs);
     } else if (call.status === "ok") state = "done";
     else if (call.status === "failed") state = "failed";
@@ -191,6 +199,27 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       ended,
       result: child?.report ?? (launchNote || handedNote ? null : said),
       reported: child !== undefined,
+    });
+  }
+  // A subagent whose start is in a turn not loaded yet, such as one started in the background some turns ago: its
+  // steps are kept out of the main chat, so it is listed from them, until the turn with its start loads.
+  for (const [id, child] of childSteps) {
+    if (calls.has(id)) continue;
+    const first = own.find((stored) => "parent" in stored.event && stored.event.parent === id);
+    const working = busy || waitingForResult;
+    list.unshift({
+      id,
+      name: "Subagent",
+      kind: null,
+      instructions: null,
+      background: true,
+      state: working ? "working" : child.failed ? "failed" : "done",
+      steps: child.count,
+      latest: working ? child.latest : null,
+      started: first?.ts ?? child.last,
+      ended: working ? null : child.last,
+      result: child.report,
+      reported: true,
     });
   }
   return list;
