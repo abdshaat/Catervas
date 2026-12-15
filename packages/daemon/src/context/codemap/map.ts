@@ -76,7 +76,15 @@ const NAMES_PER_FILE = 8;
 
 /** The files the code map needs the text of: code within this size, and the files that name packages and tests. */
 export const MAX_SOURCE_BYTES = 1_000_000;
-const MANIFESTS = new Set(["package.json", "go.mod", "Cargo.toml", "pyproject.toml", "setup.cfg", "pytest.ini", "tox.ini", "pnpm-lock.yaml", "yarn.lock", "package-lock.json"]);
+/** The files whose text the map reads: the package lists and the test settings. */
+const MAP_TEXTS = new Set(["package.json", "go.mod", "Cargo.toml", "pyproject.toml", "setup.cfg", "pytest.ini", "tox.ini"]);
+/** Also read on the installed version, though the map only tests that the lock files are there. */
+const MANIFESTS = new Set([...MAP_TEXTS, "pnpm-lock.yaml", "yarn.lock", "package-lock.json"]);
+
+/** Whether buildCodemap reads the text of this file. It never reads a code file's text, which only the parser needs. */
+export function mapReadsText(file: string): boolean {
+  return MAP_TEXTS.has(baseName(file)) && mappedPath(file);
+}
 
 function ending(file: string): string {
   const slash = file.lastIndexOf("/");

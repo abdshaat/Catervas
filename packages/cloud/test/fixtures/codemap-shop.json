@@ -1,0 +1,142 @@
+{
+  "repository": "acme/shop",
+  "commit": "5555555555555555555555555555555555555555",
+  "tarball": "H4sIAAAAAAAAA+2aXW/aMBSGuc6vOPIuAAmCIR9oQZ02ab3YxW5aafducIrbxI5sB1FF/Pcp4WNdQpetylLa+rkBiQ9HOn6O3xMgYULHaiXSsbdj0msdjDH2Xbd8xBhXH+vPp9j1/B547V9KnUxpInsYd7HWGUJq9U9JeE9uqX2nBG9njcb6O36l/rO56/egk5q88/rniJOEogAVewCNUCrZmmiKAi0zun3pqzP8b074z9NkHIvw3n4gSdzGGo3+z+YV/52Z6xr/u6AodMRi+oNKxQQPoP/Rxn3rpS/L0BF1/68uv3z9fmkny9bWaM5/Vf+nc8cz/nfBB7heidT4/l55Mv+rCUlZO8NAk//T6azivzebY+N/Fxzz/+diExQ1RyOUEMaLkUCGE8aXdGNrhUZIhZKlWqEgR5oqjQK0ZsUTkBlHWzMrvEoa/H+8BZ69RqP/fvX+jzfzHON/F7AkFVJDDqlkIYUtRFIksO8GoZAULSy6Kd8TZTzUTHBQVK7pYBgAz5IbKiEHSXUm+e47BtPhAraHD4UxUQqui09IyLcmaJwZf+G/FJmmaiLkkkr1nD7w7+e/P/fN+d8JR/9LqY/+2/a+7d+pXw0gFFxp2O0DuIDBEC4+HZrBwpj9KvmD/0X3b2UAaJz/Pad6/rvm/O+GSv4vT/zTA4AJ+G+RJv/bGAAaz//a73+ea+7/dUM12+8iPD9k+xMhnz9K94xrKiMSUvimaQI5FM0kAKUl47dg0v75U/dfCxGriaRFge30oYU1mv2v/f7n4bnxvwv2+V8oqwz+ZfHtFY3TIuPvX4wSbVlLGsFNxuLlYBhYAHBoB1GiB0PL2s35V+Wu2b2eEqVMAzh3nvJ/vwVaaQCN+d+pzv+O75j5vxMKrUuFf5O6vzF/ATAYDIa3zU8UOZ+WAC4AAA==",
+  "read": {
+    "files": [
+      {
+        "path": "package.json",
+        "size": 30,
+        "text": "{\"name\":\"shop\",\"private\":true}"
+      },
+      {
+        "path": "pnpm-lock.yaml",
+        "size": 23,
+        "text": null
+      },
+      {
+        "path": "README.md",
+        "size": 7,
+        "text": null
+      },
+      {
+        "path": "packages/api/package.json",
+        "size": 74,
+        "text": "{\"name\":\"@shop/api\",\"main\":\"src/index.ts\",\"scripts\":{\"test\":\"vitest run\"}}"
+      },
+      {
+        "path": "packages/api/src/index.ts",
+        "size": 112,
+        "text": null
+      },
+      {
+        "path": "packages/api/src/routes/orders.ts",
+        "size": 74,
+        "text": null
+      },
+      {
+        "path": "packages/core/package.json",
+        "size": 43,
+        "text": "{\"name\":\"@shop/core\",\"main\":\"src/index.ts\"}"
+      },
+      {
+        "path": "packages/core/src/index.ts",
+        "size": 94,
+        "text": null
+      },
+      {
+        "path": "tools/report.py",
+        "size": 95,
+        "text": null
+      },
+      {
+        "path": "tools/helpers.py",
+        "size": 26,
+        "text": null
+      }
+    ],
+    "parsed": [
+      [
+        "packages/api/src/index.ts",
+        {
+          "names": [
+            "serve",
+            "Server"
+          ],
+          "imports": [
+            "@shop/core"
+          ]
+        }
+      ],
+      [
+        "packages/api/src/routes/orders.ts",
+        {
+          "names": [
+            "orders"
+          ],
+          "imports": [
+            "../index.js"
+          ]
+        }
+      ],
+      [
+        "packages/core/src/index.ts",
+        {
+          "names": [
+            "price",
+            "Item"
+          ],
+          "imports": []
+        }
+      ],
+      [
+        "tools/report.py",
+        {
+          "names": [
+            "build",
+            "Report"
+          ],
+          "imports": [
+            "os",
+            "tools.helpers"
+          ]
+        }
+      ],
+      [
+        "tools/helpers.py",
+        {
+          "names": [
+            "fmt"
+          ],
+          "imports": []
+        }
+      ]
+    ]
+  },
+  "index": {
+    "text": "Built from main at 5555555. Read an area's note before you change its code.\n- packages-api: folder `packages/api/`, entry `packages/api/src/index.ts`, test with `pnpm --filter @shop/api test`, note ~/.catervas/context/codemap/acme/shop/packages-api.md\n- packages-core: folder `packages/core/`, entry `packages/core/src/index.ts`, note ~/.catervas/context/codemap/acme/shop/packages-core.md\n- tools: folder `tools/`, note ~/.catervas/context/codemap/acme/shop/tools.md",
+    "describesCommit": "5555555555555555555555555555555555555555"
+  },
+  "notes": [
+    {
+      "name": "packages-api",
+      "text": "## Structure\n\nFolder `packages/api/`: 2 source files (TypeScript 2).\nEntry `packages/api/src/index.ts`, test with `pnpm --filter @shop/api test`.\nUses the areas: packages-core.\n\nMain files, most used first:\n- `packages/api/src/index.ts`: serve, Server\n- `packages/api/src/routes/orders.ts`: orders",
+      "describesCommit": "5555555555555555555555555555555555555555"
+    },
+    {
+      "name": "packages-core",
+      "text": "## Structure\n\nFolder `packages/core/`: 1 source file (TypeScript 1).\nEntry `packages/core/src/index.ts`.\nUsed by the areas: packages-api.\n\nMain files, most used first:\n- `packages/core/src/index.ts`: price, Item",
+      "describesCommit": "5555555555555555555555555555555555555555"
+    },
+    {
+      "name": "tools",
+      "text": "## Structure\n\nFolder `tools/`: 2 source files (Python 2).\n\nMain files, most used first:\n- `tools/helpers.py`: fmt\n- `tools/report.py`: build, Report",
+      "describesCommit": "5555555555555555555555555555555555555555"
+    }
+  ],
+  "counts": {
+    "files": 10,
+    "sources": 5,
+    "parsed": 5
+  }
+}

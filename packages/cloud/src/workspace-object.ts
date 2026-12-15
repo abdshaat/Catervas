@@ -61,6 +61,7 @@ import { registerDomainMailRoutes } from "../../daemon/src/domain-mail-routes.js
 import { DesignSystem } from "../../daemon/src/design-system.js";
 import { registerDesignSystemRoutes } from "../../daemon/src/design-system-routes.js";
 import { registerCloudContext } from "./context.js";
+import { registerCloudCodemap } from "./codemap.js";
 import { registerCatoSeesRoutes } from "../../daemon/src/context/sees.js";
 import { contextHomeFiles, type ContextHome } from "../../daemon/src/context/delivery.js";
 import { chatAgentOf } from "../../daemon/src/notices.js";
@@ -497,6 +498,31 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         return agents.get(agents.idFromName(agentId)).contextReport(sessionId);
       },
       delivered: (groupId) => contextHomeFiles(this.context, groupId),
+    });
+    // "Build the code map" (codemap.ts): built and saved here, read in a container of one of the workspace's agents.
+    registerCloudCodemap(this.routes, {
+      workspace: this.workspace,
+      context: this.context,
+      gitHub: () => ({ signedIn: this.vault.entry("github-token") !== null, repositories: ctx.storage.kv.get<string[]>(GITHUB_REPOSITORIES) ?? [] }),
+      gitHubToken: async () => this.gitHubSignIn().gitHubToken(await gitHubConfigOf(env)),
+      gitHubApiUrl: async () => (await gitHubConfigOf(env)).apiUrl,
+      send: (input, init) => (this.pieces().send ?? ((each, options) => fetch(each, options)))(input, init),
+      // An agent whose container already runs reads first, so that a build wakes no container when one is awake.
+      readers: (groupId) => {
+        const running = new Set(this.running());
+        const catos = this.workspace.members(groupId).filter((member) => member.harness.id === "goose").map((member) => member.id);
+        return [...catos.filter((id) => running.has(id)), ...catos.filter((id) => !running.has(id))];
+      },
+      readyIn: async (agentId) => {
+        const agents = env.AGENTS;
+        if (!agents) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");
+        return agents.get(agents.idFromName(agentId)).readyForCodemap();
+      },
+      readIn: async (agentId, tarball) => {
+        const agents = env.AGENTS;
+        if (!agents) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");
+        return agents.get(agents.idFromName(agentId)).readCodemap(tarball);
+      },
     });
     // Email with the workspace's own domains (domain-mail-routes.ts). The cloud offers no Outlook mailbox, so the short
     // view of the Outlook part says that it is not offered here, and the Email section of Settings shows only the domains.

@@ -1,6 +1,7 @@
 import type { LaunchSpec } from "../../adapters/src/types.js";
 import type { AgentSpec, RunnerAddress, RunnerLaunch } from "@catervas/core";
 import type { AgentTerminal, AgentUsage, RuntimeDriver, StartOptions, TerminalOptions } from "../../runtimes/src/types.js";
+import { CatervasError } from "../../daemon/src/errors.js";
 import type { AgentBox, BoxStart } from "./agent-box.js";
 
 /** Where things are inside every agent's container on Cloudflare, the same for each. */
@@ -192,6 +193,17 @@ export class CloudflareDriver implements RuntimeDriver {
 
   async run(_agent: AgentSpec, command: string, args: string[], options: { cwd: string; env?: Record<string, string> }): Promise<{ code: number | null; output: string }> {
     return (await this.post("/run", { command, args, cwd: options.cwd, env: options.env ?? {} })) as { code: number | null; output: string };
+  }
+
+  /**
+   * The code map's read of one commit (box program's POST /codemap): GitHub's tarball goes in as it arrives, and the
+   * slim read comes back as JSON (daemon context/codemap/read.ts). A refusal keeps the status the reader gave.
+   */
+  async codemap(tarball: ReadableStream<Uint8Array>): Promise<unknown> {
+    const answer = await this.box.call("/codemap", { method: "POST", body: tarball, headers: { "content-type": "application/gzip" } });
+    const read = (await answer.json().catch(() => null)) as { error?: string; status?: number } | null;
+    if (!answer.ok) throw new CatervasError(read?.status ?? answer.status, read?.error ?? `The container answered ${answer.status} to the code map.`);
+    return read;
   }
 
   /** How the container stands: memory, the out-of-memory counter, the disk and the commands running. */

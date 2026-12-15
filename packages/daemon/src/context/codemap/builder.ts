@@ -2,8 +2,9 @@ import { ALWAYS_LOADED_KINDS, CONTEXT_LIMITS, baseBranchOf, noteText, type Conte
 import { CatervasError } from "../../errors.js";
 import type { ContextCenter } from "../context-center.js";
 import { codemapNotePath } from "../delivery.js";
-import { buildCodemap, isSource, missingPaths, type CodeParser, type ParsedFile } from "./map.js";
+import { buildCodemap, missingPaths, type CodeParser } from "./map.js";
 import type { CodemapSource } from "./github-source.js";
+import { parseFiles, readFromWire, slimRead, type RepositoryRead } from "./read.js";
 
 /*
  * "Build the code map" of one repository that the workspace connects (task kcard_ba01fb968f). Catervas reads the
@@ -19,8 +20,13 @@ export interface CodemapHost {
   connection(groupId: string): { accountId: string; repositories: string[] | null } | null;
   /** Where the code of the workspace's repositories is read, with its account. */
   source(accountId: string): CodemapSource;
-  /** The parser, made when a build needs it. */
-  parser(): Promise<CodeParser>;
+  /** The parser, made when a build needs it. Not needed where `read` is given. */
+  parser?(): Promise<CodeParser>;
+  /**
+   * Read the files of `commit` and parse them somewhere else, as the cloud does in a container (box-main.ts). Left
+   * out, the builder reads them from `source` and parses them with `parser`, in this program.
+   */
+  read?(accountId: string, repository: string, commit: string): Promise<RepositoryRead>;
   limits?: ContextLimits;
 }
 
@@ -128,22 +134,8 @@ export class CodemapBuilder {
     const branch = baseBranchOf(context.byName(groupId, "project", "project")?.text ?? "");
     const source = this.host.source(accountId);
     const commit = await source.commitOf(repository, branch);
-    const files = await source.files(repository, commit);
-
-    const parser = await this.host.parser();
-    const parsed = new Map<string, ParsedFile>();
-    try {
-      let since = 0;
-      for (const file of files) {
-        if (file.text === null || !isSource(file.path) || parser.grammarOf(file.path) === null) continue;
-        const result = await parser.parse(file.path, file.text);
-        if (result) parsed.set(file.path, result);
-        // Parsing runs on the daemon's one thread, so other work gets a turn between every few files.
-        if (++since % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
-      }
-    } finally {
-      parser.close?.();
-    }
+    // Both hosts give buildCodemap the same slim read: the file list, the manifests' text and the parsed names.
+    const { files, parsed } = readFromWire(slimRead(await this.read(accountId, repository, commit, source)));
 
     const indexBudget = this.indexBudget(groupId, repository, connectedCount);
     const noteLimit = belowCleanup(this.limits.files["codemap-note"], this.limits);
@@ -191,6 +183,16 @@ export class CodemapBuilder {
       old.push(file.name);
     }
     return { repository, branch, commit, index: { id: index.id, characters: index.text.length }, areas, left: map.left, old, counts: map.counts };
+  }
+
+  /** The files of `commit` and what the parser read in them, from the host's `read` or in this program. */
+  private async read(accountId: string, repository: string, commit: string, source: CodemapSource): Promise<RepositoryRead> {
+    if (this.host.read) return this.host.read(accountId, repository, commit);
+    if (!this.host.parser) throw new CatervasError(500, "This Catervas has no parser for the code map.");
+    const files = await source.files(repository, commit);
+    // Parsing runs on the daemon's one thread, so other work gets a turn between every few files.
+    const parsed = await parseFiles(files, await this.host.parser(), () => new Promise((resolve) => setImmediate(resolve)));
+    return { files, parsed };
   }
 
   /**
