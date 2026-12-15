@@ -10,7 +10,7 @@ import { CONTEXT_HOME, type ContextHome } from "./delivery.js";
  * model (real goose-acp 1.62.0 with a made-up key, 15 December 2026). Goose puts every instruction file into one
  * segment, "Hint files", so the report alone cannot tell the project description, the memory and the code map apart.
  * Catervas divides that segment's count by each file's share of its characters, from the texts it delivered
- * (`contextHomeFiles`), and the rest of the segment is "Other instruction files" (Catervas's note, AGENTS.md). These
+ * (`CatoSeesHost.delivered`), and the rest of the segment is "Other instruction files" (Catervas's note, AGENTS.md). These
  * three counts are estimates, and the view says so.
  *
  * Nothing here is kept: each call asks Goose again, so a conversation that stopped shows no old numbers.
@@ -171,8 +171,12 @@ export interface CatoSeesHost {
    * caller may see, or the conversation is not open in its program now. `undefined` is a runner with no answer.
    */
   report(groupId: string, agentId: string, sessionId: string, request: RouteRequest): Promise<unknown | null>;
-  /** What Catervas delivers to the workspace's Cato agents (`contextHomeFiles`). */
-  delivered(groupId: string): ContextHome;
+  /**
+   * The three context files as the agent reads them now: on the installed version from its home folder, which Catervas
+   * writes only at a start and before a conversation, so that a change since then is not counted; in the cloud, from
+   * the store (`contextHomeFiles`), because the files are in the container.
+   */
+  delivered(groupId: string, agentId: string): Pick<ContextHome, "write">;
 }
 
 type Params = { id: string };
@@ -189,9 +193,9 @@ export function registerCatoSeesRoutes(routes: RouteTable, host: CatoSeesHost): 
     try {
       raw = await host.report(id, agentId, sessionId, request);
     } catch (error) {
-      return { state: "cannot", reason: `Cato's program refused the report: ${(error as Error).message}` };
+      return { state: "cannot", reason: `Cato's program did not give its numbers. It said: ${(error as Error).message}` };
     }
     if (raw === null) return { state: "ended" };
-    return catoSeesReport(raw, host.delivered(id));
+    return catoSeesReport(raw, host.delivered(id, agentId));
   });
 }

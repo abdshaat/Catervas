@@ -171,6 +171,13 @@ describe("the routes of What Cato sees on the installed version", () => {
     }
     expect(view.parts.reduce((sum, part) => sum + part.tokens, 0)).toBe(view.totalTokens);
 
+    // A memory emptied during the conversation still counts, because Cato reads the file written when it opened.
+    const memory = (await owner.call<{ files: { id: string; kind: string }[] }>("GET", `/api/workspaces/${shop.id}/context`)).files.find((file) => file.kind === "memory")!;
+    await owner.call("PUT", `/api/workspaces/${shop.id}/context/files/${memory.id}`, { items: [] });
+    const after = await report(shop.id, agent.id, session.id);
+    if (after.state !== "report") throw new Error(JSON.stringify(after));
+    expect(after.parts.find((each) => each.key === "memory")).toEqual(view.parts.find((each) => each.key === "memory"));
+
     // Stopped, the agent's program has nothing open: no conversation is listed and the report has no numbers.
     await owner.call("POST", `/api/agents/${agent.id}/stop`);
     await owner.waitForAgent(agent.id, (each) => each.state !== "running");

@@ -61,7 +61,6 @@ import { registerDesignSystemRoutes } from "./design-system-routes.js";
 import { registerContextRoutes } from "./context/context-routes.js";
 import { registerCatoSeesRoutes } from "./context/sees.js";
 import { getAdapter } from "@catervas/adapters";
-import { contextHomeFiles } from "./context/delivery.js";
 import { registerDomainMailRoutes } from "./domain-mail-routes.js";
 import { registerWhiteboardMcp } from "./whiteboard-mcp.js";
 import { registerJobsMcp } from "./jobs-mcp.js";
@@ -1215,7 +1214,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.group(groupId);
       return catoOf(groupId, agentId, request) ? manager.contextReport(agentId, sessionId) : null;
     },
-    delivered: (groupId) => contextHomeFiles(manager.context, groupId),
+    delivered: (_groupId, agentId) => ({ write: manager.contextFilesRead(agentId) }),
   });
   // A workspace's export on a schedule into storage the company owns. Only an Owner sets it; agents have no tool for it.
   routes.get<{ Params: Params }>("/api/groups/:id/export", async (request) => {

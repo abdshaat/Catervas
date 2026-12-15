@@ -1,6 +1,6 @@
 import WebSocket from "ws";
 import { ContextCenter } from "./context/context-center.js";
-import { contextHomeFiles, writeContextHome } from "./context/delivery.js";
+import { CONTEXT_HOME, contextHomeFiles, writeContextHome } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import type { CardMoves } from "./kanban-moves.js";
 import { WorkspaceMail } from "./email-sources.js";
@@ -4902,7 +4902,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.store
       .listSessions(agentId)
       .filter((session) => session.epoch === record.epoch)
+      // Working ones first, then the most recently used, so that a Cato that ran for days does not bury the newest.
+      .sort((a, b) => Number(live.busy.has(b.id)) - Number(live.busy.has(a.id)) || (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
       .map((session) => ({ sessionId: session.id, title: session.title, busy: live.busy.has(session.id) }));
+  }
+
+  /** The three context files as they are in the agent's home folder now, which is what Goose reads (context/delivery.ts). */
+  contextFilesRead(agentId: string): { path: string; content: string }[] {
+    const home = agentPaths(agentId, this.catervasHome).home;
+    return [CONTEXT_HOME.project, CONTEXT_HOME.memory, CONTEXT_HOME.codemap].flatMap((file) => {
+      try {
+        return [{ path: file, content: fs.readFileSync(path.join(home, file), "utf8") }];
+      } catch {
+        return [];
+      }
+    });
   }
 
   async contextReport(agentId: string, sessionId: string): Promise<unknown | null> {

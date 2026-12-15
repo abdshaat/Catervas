@@ -5085,6 +5085,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
     if (this.agentIdOrNull() === null) return [];
     return this.sessions()
       .filter((session) => session.live)
+      .sort((a, b) => Number(b.busy) - Number(a.busy) || b.lastActiveAt - a.lastActiveAt)
       .map((session) => ({ sessionId: session.id, title: session.title, busy: session.busy }));
   }
 

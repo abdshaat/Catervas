@@ -226,7 +226,10 @@ export function ContextCenterSees({ groupId }: { groupId: string }) {
 
   useEffect(() => {
     void look(chosenKey);
-    const timer = setInterval(() => void look(chosenKey), SEES_EVERY_MS);
+    // A tab in the background asks nothing; it looks again as soon as it is seen.
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void look(chosenKey);
+    }, SEES_EVERY_MS);
     return () => clearInterval(timer);
   }, [look, chosenKey]);
 
