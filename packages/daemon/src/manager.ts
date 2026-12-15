@@ -4891,6 +4891,31 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
+   * "What Cato sees" (context/sees.ts): the conversations that the agent's program has open now, and Goose's report of
+   * one of them. Nothing is kept, so a conversation that stopped gives null and shows no old numbers. An agent that
+   * is not running is never started for it.
+   */
+  openConversations(agentId: string): { sessionId: string; title: string | null; busy: boolean }[] {
+    const record = this.record(agentId);
+    const live = this.live.get(agentId);
+    if (record.state !== "running" || !live?.client || live.client.isClosed) return [];
+    return this.store
+      .listSessions(agentId)
+      .filter((session) => session.epoch === record.epoch)
+      .map((session) => ({ sessionId: session.id, title: session.title, busy: live.busy.has(session.id) }));
+  }
+
+  async contextReport(agentId: string, sessionId: string): Promise<unknown | null> {
+    const record = this.record(agentId);
+    const stored = this.store.getSession(agentId, sessionId);
+    const live = this.live.get(agentId);
+    if (!stored || record.state !== "running" || stored.epoch !== record.epoch || !live?.client || live.client.isClosed) return null;
+    const answer = (await live.client.request("session.contextReport", { sessionId: stored.harnessSessionId })) as { report?: unknown } | undefined;
+    // A runner from before this request answers nothing for it.
+    return answer?.report;
+  }
+
+  /**
    * Hand the agent Catervas's notices as one message, and note their numbers as accepted once the agent's runner
    * has taken it. A hand-over of only numbers accepted before is ignored, so that a notice engine that went down
    * after the agent took the message, and before it wrote that down, can safely hand it over again. A message

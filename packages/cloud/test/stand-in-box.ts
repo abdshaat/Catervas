@@ -705,6 +705,26 @@ export class StandInRunner {
         this.emit(sessionId, { type: "message.delta", role: "user", text, steer: true });
         return { outcome: "injected" };
       }
+      case "session.contextReport": {
+        // As goose-acp 1.62.0 answers `_goose/unstable/context/report`, with no call to the model and also during a
+        // turn: the instruction files of Goose's settings folder as one segment "Hint files", joined as Goose joins
+        // them. Tokens are counted as a quarter of the characters (fake-agent.mjs answers the same way).
+        const { sessionId } = frame.params;
+        if (!this.modes.has(sessionId)) throw Object.assign(new Error(`Internal error: Session not found: ${sessionId}`), { refused: true });
+        const names = [".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"];
+        const read = names.map((name) => this.box.disk.home.get(`.goose/config/${name}`)).filter((text): text is string => text !== undefined);
+        const tokens = (text: string) => Math.ceil([...text].length / 4);
+        const segments: { category: string; label: string; tokenCount: number; contentPreview?: string }[] = [{ category: "system_prompt", label: "Base system prompt", tokenCount: 180 }];
+        if (read.length > 0) {
+          const hints = `\n### Global Hints\nThese are my global goose hints.\n${read.join("\n")}`;
+          const all = [...hints];
+          const preview = all.length <= 2000 ? hints : `${all.slice(0, 2000).join("")}… (+${all.length - 2000} more chars)`;
+          segments.push({ category: "additional_instructions", label: "Hint files", tokenCount: tokens(hints), contentPreview: preview });
+        }
+        segments.push({ category: "messages", label: "User messages", tokenCount: 12 });
+        const report = { model: { provider: "stand-in", modelName: "stand-in-model", contextLimit: 200000 }, totalTokens: segments.reduce((sum, each) => sum + each.tokenCount, 0), segments, providerManagesContext: false, autoCompactionPending: false };
+        return { report };
+      }
       case "session.cancel":
         for (const resolve of this.waiting.values()) resolve(null);
         return {};

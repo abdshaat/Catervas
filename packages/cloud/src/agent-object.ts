@@ -5076,6 +5076,29 @@ export class AgentObject extends DurableObject<CloudEnv> {
    * how its newest reply ended, when it last changed, and the texts that name a pull request. Read from the chat record
    * alone, so the agent's container is never woken for it. Null for a conversation the agent does not have.
    */
+  /**
+   * "What Cato sees" (daemon context/sees.ts), called by the workspace's object: the conversations whose runner is
+   * connected now, and Goose's report of one of them. Neither wakes a sleeping container: a conversation whose
+   * container sleeps is not running, and gives no numbers. Nothing is kept.
+   */
+  async openConversations(): Promise<{ sessionId: string; title: string | null; busy: boolean }[]> {
+    if (this.agentIdOrNull() === null) return [];
+    return this.sessions()
+      .filter((session) => session.live)
+      .map((session) => ({ sessionId: session.id, title: session.title, busy: session.busy }));
+  }
+
+  async contextReport(sessionId: string): Promise<unknown | null> {
+    const agentId = this.agentIdOrNull();
+    const stored = agentId === null ? null : this.store.getSession(agentId, sessionId);
+    if (!stored) return null;
+    const link = this.perConversation() ? (this.chatLinked(sessionId) ? this.linkFor(sessionId) : null) : this.box?.running === true ? this.link : null;
+    if (!link || link.isClosed || stored.epoch !== this.epochOf(sessionId)) return null;
+    const answer = (await link.request("session.contextReport", { sessionId: stored.harnessSessionId })) as { report?: unknown } | undefined;
+    // A runner from before this request answers nothing for it.
+    return answer?.report;
+  }
+
   async cardConversationFacts(sessionId: string): Promise<CardConversationFacts | null> {
     const agentId = this.agentIdOrNull();
     if (agentId === null || !this.store.getSession(agentId, sessionId)) return null;

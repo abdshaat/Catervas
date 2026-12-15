@@ -59,6 +59,7 @@ import { registerDomainMailRoutes } from "../../daemon/src/domain-mail-routes.js
 import { DesignSystem } from "../../daemon/src/design-system.js";
 import { registerDesignSystemRoutes } from "../../daemon/src/design-system-routes.js";
 import { registerCloudContext } from "./context.js";
+import { registerCatoSeesRoutes } from "../../daemon/src/context/sees.js";
 import { contextHomeFiles, type ContextHome } from "../../daemon/src/context/delivery.js";
 import { chatAgentOf } from "../../daemon/src/notices.js";
 import type { Wakeups } from "../../daemon/src/wakeups.js";
@@ -465,6 +466,31 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     });
     // The Context center (context.ts): the same store and routes as a person's own computer, in this object's storage.
     this.context = registerCloudContext(this.routes, { workspace: this.workspace, people: () => ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? [] });
+    // What Cato sees (daemon context/sees.ts): this workspace's Cato agents only, and only conversations whose container
+    // is awake. The Worker already refused anyone who is not in the workspace.
+    const catoOf = (groupId: string, agentId: string) => this.workspace.members(groupId).some((member) => member.id === agentId && member.harness.id === "goose");
+    registerCatoSeesRoutes(this.routes, {
+      conversations: async (groupId) => {
+        this.workspace.mustBe(groupId);
+        const agents = env.AGENTS;
+        if (!agents) return [];
+        const catos = this.workspace.members(groupId).filter((member) => member.harness.id === "goose");
+        const lists = await Promise.all(
+          catos.map(async (member) => {
+            const open = await agents.get(agents.idFromName(member.id)).openConversations().catch(() => []);
+            return open.map((each) => ({ agentId: member.id, agentName: member.name, ...each }));
+          }),
+        );
+        return lists.flat();
+      },
+      report: async (groupId, agentId, sessionId) => {
+        this.workspace.mustBe(groupId);
+        const agents = env.AGENTS;
+        if (!agents || !catoOf(groupId, agentId)) return null;
+        return agents.get(agents.idFromName(agentId)).contextReport(sessionId);
+      },
+      delivered: (groupId) => contextHomeFiles(this.context, groupId),
+    });
     // Email with the workspace's own domains (domain-mail-routes.ts). The cloud offers no Outlook mailbox, so the short
     // view of the Outlook part says that it is not offered here, and the Email section of Settings shows only the domains.
     registerDomainMailRoutes(this.routes, {
