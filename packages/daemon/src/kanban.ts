@@ -758,6 +758,7 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     if (clean.length > KANBAN_LIMITS.handover) throw new CatervasError(400, `A hand-over note can be at most ${KANBAN_LIMITS.handover} characters. Put longer detail in a page or a pull request, and name it.`);
     const finished = finishedColumn(this.columns(groupId));
     if (!finished) throw new CatervasError(400, "This board has no finished column, such as Done.");
+    this.guardFinish(groupId, record.id, finished.id, by);
     this.store.setKanbanHandover(record.id, clean, by);
     this.store.addKanbanHistory(record.id, "wrote the hand-over note", by, by === null ? person : null);
     return this.moveCard(groupId, record.id, finished.id, null, by, person);
@@ -782,6 +783,26 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
   /** Let the software factory keep each epic's run in line with its board. */
   setRunHooks(hooks: EpicRunHooks): void {
     this.runHooks = hooks;
+  }
+
+  /**
+   * Have something refuse an agent's move of a card to the finished column, such as the fixed steps around Cato's work
+   * (context/fixed-steps.ts), which refuse while an acceptance check is open or failed. The guard gets the agent's
+   * name and gives the refusal, or null. Moves by a person and by Catervas itself are never asked about.
+   */
+  setFinishGuard(guard: (groupId: string, cardId: string, by: string) => string | null): void {
+    this.finishGuard = guard;
+  }
+
+  private finishGuard: ((groupId: string, cardId: string, by: string) => string | null) | null = null;
+
+  /** Throw the finish guard's refusal for an agent's move of a card to the finished column. */
+  private guardFinish(groupId: string, cardId: string, columnId: string, by: string | null): void {
+    if (by === null || by === "Catervas" || !this.finishGuard) return;
+    const record = this.cardRecord(groupId, cardId);
+    if (record.columnId === columnId || finishedColumn(this.columns(groupId))?.id !== columnId) return;
+    const refusal = this.finishGuard(groupId, record.id, by);
+    if (refusal) throw new CatervasError(409, refusal);
   }
 
   /**
@@ -1106,6 +1127,7 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
   moveCard(groupId: string, cardId: string, columnId: string, place: KanbanPlace | null, by: string | null, person: string | null = null): KanbanCardDetail {
     const record = this.cardRecord(groupId, cardId);
     const column = this.column(groupId, columnId);
+    this.guardFinish(groupId, record.id, column.id, by);
     // An agent finishes a task of an epic with a hand-over note, so that the tasks after it know what it built.
     if (by !== null && by !== "Catervas" && record.parentId && column.id !== record.columnId && column.id === finishedColumn(this.columns(groupId))?.id) {
       if (this.store.listKanbanSubCardsOf([record.id]).length === 0 && this.epicOf(groupId, record.id) && !this.store.listKanbanHandovers([record.id]).has(record.id)) {

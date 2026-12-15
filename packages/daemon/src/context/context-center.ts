@@ -29,7 +29,7 @@ import { z } from "zod";
 import { CatervasError } from "../errors.js";
 import { newId } from "../names.js";
 import { CardProgress } from "./card-progress.js";
-import type { ContextData, ContextFaultRecord, ContextFaultRow, ContextFileRow, ContextJobRow, ContextSave } from "./context-data.js";
+import type { CardFixedSteps, ContextData, ContextFaultRecord, ContextFaultRow, ContextFileRow, ContextJobRow, ContextSave } from "./context-data.js";
 
 /*
  * The Context center of each workspace (packages/core/src/context.ts): its files, their versions and the changes
@@ -132,6 +132,16 @@ export class ContextCenter {
     this.now = options.now ?? Date.now;
     this.limits = options.limits ?? CONTEXT_LIMITS;
     this.cards = new CardProgress(data, this.now);
+  }
+
+  /** The state of the fixed steps around a card's work (fixed-steps.ts), or null before any step ran. */
+  fixedSteps(groupId: string, cardId: string): CardFixedSteps | null {
+    return this.data.fixedSteps(groupId, cardId);
+  }
+
+  /** Keep the state of the fixed steps around a card's work. */
+  keepFixedSteps(groupId: string, state: CardFixedSteps): void {
+    this.data.setFixedSteps(groupId, state);
   }
 
   /**

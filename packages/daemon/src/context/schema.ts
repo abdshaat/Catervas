@@ -13,7 +13,9 @@ import type { TableKind } from "../store.js";
  * acceptance_checks and card_handovers (core acceptance.ts) belong to a board card, not to the workspace: they are
  * kept by the card's id, go with the card when it is deleted, and are packed with it when it moves to another
  * workspace (KANBAN_CARD_TABLES in store-workspace.ts). They name no workspace, because a moved card's rows are
- * copied unchanged; every statement finds the card's workspace through kanban_cards.
+ * copied unchanged; every statement finds the card's workspace through kanban_cards. card_fixed_steps keeps the state of
+ * the fixed steps around Cato's work on the card (context/fixed-steps.ts): the last verify run, the failed verify runs
+ * since the last pass, whether Catervas stopped the work, and the card's pull request.
  */
 
 /** The statements that make the Context center's tables. Each may run twice. */
@@ -129,6 +131,19 @@ export function contextTables(options: { tiedToWorkspaces: boolean }): string {
      last_commit TEXT,
      updated_at INTEGER NOT NULL,
      updated_by TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS card_fixed_steps (
+     ${card.replace("NOT NULL", "PRIMARY KEY")},
+     verified_commit TEXT,
+     verify_passed INTEGER,
+     verify_command TEXT,
+     verify_failing TEXT NOT NULL DEFAULT '',
+     verified_at INTEGER,
+     failures INTEGER NOT NULL DEFAULT 0,
+     stopped_at INTEGER,
+     stop_cause TEXT,
+     pull_request TEXT,
+     pull_request_by TEXT
    );`;
 }
 
@@ -148,4 +163,5 @@ export const CONTEXT_TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   context_learn_runs: "workspace",
   acceptance_checks: "workspace",
   card_handovers: "workspace",
+  card_fixed_steps: "workspace",
 };
