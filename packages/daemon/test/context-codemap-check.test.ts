@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ContextFile } from "@catervas/core";
 import { startDaemon, type GitHubAccount, type GroupView, type SignInAttempt } from "../src/index.js";
 import type { ContextList } from "../src/context/context-center.js";
-import { changedPaths, ownerOf, whyOld, type CodemapBuild, type CodemapCheckResult, type NoteBefore, type RepoTree } from "../src/context/codemap/index.js";
+import { compareLists, ownerOf, whyOld, type CodemapBuild, type CodemapCheckResult, type NoteBefore, type RepoTree } from "../src/context/codemap/index.js";
 import { FakeGitHub } from "./fakes.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
@@ -116,7 +116,7 @@ describe("which note a changed path belongs to", () => {
 describe("why a note is old", () => {
   const tree = (paths: Record<string, string>): RepoTree => new Map(Object.entries(paths));
   const note = (items: string[], structure = ""): NoteBefore => ({ area: "tools", describesCommit: commit(1), old: false, structure, items });
-  const lists = (before: RepoTree | null, after: RepoTree) => ({ before, after, changed: before ? changedPaths(before, after) : [], areaFolders: ["tools", "docs"], leftFolders: [] });
+  const lists = (before: RepoTree | null, after: RepoTree) => (before === null ? null : compareLists(before, after, ["tools", "docs"]));
 
   it("marks a note that names a deleted file even when its own folder did not change", () => {
     const before = tree({ "tools/a.py": "1", "lib/old.py": "2" });
@@ -127,6 +127,13 @@ describe("why a note is old", () => {
   it("never counts a command between backticks as a deleted file", () => {
     const same = tree({ "tools/a.py": "1" });
     expect(whyOld(note(["Run `pnpm test` before a pull request.", "See `tools/a.py`."]), "tools", lists(same, same))).toBeNull();
+  });
+
+  it("moves no note for a change in a hidden or installed folder inside an area", () => {
+    const before = tree({ "tools/a.py": "1", "tools/node_modules/x/index.js": "1", "tools/.cache/y": "1" });
+    const after = tree({ "tools/a.py": "1", "tools/node_modules/x/index.js": "2", "tools/.cache/y": "2" });
+    expect(whyOld(note([]), "tools", lists(before, after))).toBeNull();
+    expect(whyOld(note([]), "tools", lists(before, tree({ ...Object.fromEntries(before), "tools/a.py": "2" })))).toEqual({ why: "folder changed", path: "tools/a.py" });
   });
 
   it("marks every note when the two commits cannot be compared, and keeps an earlier mark", () => {
@@ -200,6 +207,22 @@ describe("the check after a merge", () => {
     } finally {
       github.treesCut = false;
     }
+  });
+
+  it("keeps the map as it was when GitHub fails to give a file list, so the next check still sees the merge", async () => {
+    await client.call("POST", `/api/workspaces/${space.id}/context/codemap/build`, { repository: "me/Shop" });
+    const from = (await notes())[0]!.describesCommit;
+    const to = merge({ "tools/report.py": "def build():\n    return 3\n" });
+    github.treesFail = true;
+    try {
+      expect(await check()).toEqual([{ repository: "me/Shop", skipped: expect.stringContaining("GitHub did not send the file list") }]);
+    } finally {
+      github.treesFail = false;
+    }
+    // Nothing was built, so every note still describes the earlier commit, and the next check marks the change.
+    for (const file of await notes()) expect(file.describesCommit).toBe(from);
+    const results = await check();
+    expect(results).toEqual([{ repository: "me/Shop", from, to, old: [{ area: "tools", why: "folder changed", path: "tools/report.py" }], gone: [] }]);
   });
 
   it("leaves alone a repository the workspace no longer connects, and one with no code map", async () => {
