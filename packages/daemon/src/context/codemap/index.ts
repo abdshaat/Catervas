@@ -7,4 +7,4 @@ export { buildCodemap, codemapPaths, isSource, missingPaths, needsText, SOURCE_L
 export { parseFiles, readFromWire, slimRead, type RepositoryRead, type RepositoryReadWire } from "./read.js";
 export { registerCodemapRoutes, type CodemapRoutesHost } from "./routes.js";
 export { untarGz, writablePath, MAX_PATH_LENGTH, type RepoFile } from "./tar.js";
-export { CHECK_EVERY_MS, CODEMAP_CHECK_JOB, CodemapCheck, changedPaths, githubTree, ownerOf, whyOld, type CodemapCheckHost, type CodemapCheckResult, type CodemapTreeSource, type NoteBefore, type OldReason, type RepoTree } from "./check.js";
+export { CHECK_EVERY_MS, CODEMAP_CHECK_JOB, CodemapCheck, changedPaths, compareLists, githubTree, ownerOf, owners, whyOld, type Comparison, type CodemapCheckHost, type CodemapCheckResult, type CodemapTreeSource, type NoteBefore, type OldReason, type RepoTree } from "./check.js";

@@ -350,6 +350,8 @@ export class FakeGitHub {
 
   /** Whether GitHub says that each file list it sends is cut, as for a tree of more than 100,000 entries. */
   treesCut = false;
+  /** Whether GitHub answers each request for a file list with a fault of its own. */
+  treesFail = false;
 
   /** Pull requests as GitHub describes them, by "owner/name#number". */
   private readonly pulls = new Map<string, { state: string; draft: boolean; merged: boolean }>();
@@ -468,6 +470,7 @@ export class FakeGitHub {
     if (tree) {
       this.codeCalls.push(request.url ?? "");
       if (!login) return json({ message: "Requires authentication" }, 401);
+      if (this.treesFail) return json({ message: "Server Error" }, 500);
       const found = this.repositoriesOf(login).some((each) => each.fullName.toLowerCase() === tree[1]!.toLowerCase());
       const files = found ? this.code.get(tree[1]!.toLowerCase())?.commits.get(tree[2]!) : undefined;
       if (!files) return json({ message: "Not Found" }, 404);
