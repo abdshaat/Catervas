@@ -39,8 +39,8 @@ export function registerCloudContext(routes: RouteTable, host: CloudContextHost)
   const context = new ContextCenter(host.workspace.store.context);
   const runner = (groupId: string) => workspaceRunner(host.workspace.members(groupId));
   new ContextCleanup(context, { book: host.workspace.jobBook, runner });
+  // Started by the object only while it holds a workspace, beside the jobs and the notices (WorkspaceObject).
   const learn = new ContextLearn(context, { book: host.workspace.jobBook, runner, wakeupsFor: host.wakeupsFor });
-  learn.start();
   registerContextRoutes(routes, {
     context: (groupId) => {
       host.workspace.mustBe(groupId);

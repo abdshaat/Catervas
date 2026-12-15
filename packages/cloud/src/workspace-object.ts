@@ -500,7 +500,11 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     if (this.workspace.specOrNull()) this.afterVisibilityLeft();
     // An object woken for any reason carries on with what its notices and jobs were doing.
-    if (this.workspace.specOrNull()) this.workspace.boot();
+    if (this.workspace.specOrNull()) {
+      this.workspace.boot();
+      // context-learn's weekly look, a wake-up of this object's alarm (daemon context/learn.ts).
+      this.contextLearn.start();
+    }
   }
 
   /** The pieces plugged in. The built-in ones allow everything, write usage to the log and reach no agent. */
@@ -615,6 +619,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     this.ctx.storage.kv.put(PEOPLE_KEY, people);
     const view = this.workspace.setUp(spec);
     this.workspace.boot();
+    this.contextLearn.start();
     this.workspace.changed();
     await this.settle();
     return view;
@@ -779,6 +784,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     } catch {
       // Emptied already by an earlier forget, in this same run of the object.
     }
+    // context-learn's scope is closed too, so that a second forget, which finds no tables, has no scope left to read.
+    this.contextLearn.close();
     this.emailJobWakeups.close();
     this.workspace.close();
     for (const socket of this.ctx.getWebSockets()) socket.close(1000, "This workspace was deleted.");
