@@ -348,6 +348,9 @@ export class FakeGitHub {
     this.code.set(repo.toLowerCase(), entry);
   }
 
+  /** Whether GitHub says that each file list it sends is cut, as for a tree of more than 100,000 entries. */
+  treesCut = false;
+
   /** Pull requests as GitHub describes them, by "owner/name#number". */
   private readonly pulls = new Map<string, { state: string; draft: boolean; merged: boolean }>();
 
@@ -459,6 +462,29 @@ export class FakeGitHub {
       const [owner, name] = code[1]!.split("/");
       response.writeHead(200, { "content-type": "application/x-gzip" });
       return response.end(tarGz(`${owner}-${name}-${ref.slice(0, 7)}`, files));
+    }
+    // The file list at a commit, as GitHub's git tree with recursive=1 gives it: each file and folder with a hash.
+    const tree = /^\/repos\/([^/]+\/[^/]+)\/git\/trees\/([^/?]+)$/.exec(request.url?.split("?")[0] ?? "");
+    if (tree) {
+      this.codeCalls.push(request.url ?? "");
+      if (!login) return json({ message: "Requires authentication" }, 401);
+      const found = this.repositoriesOf(login).some((each) => each.fullName.toLowerCase() === tree[1]!.toLowerCase());
+      const files = found ? this.code.get(tree[1]!.toLowerCase())?.commits.get(tree[2]!) : undefined;
+      if (!files) return json({ message: "Not Found" }, 404);
+      const folders = new Set<string>();
+      for (const path of Object.keys(files)) {
+        const parts = path.split("/");
+        for (let at = 1; at < parts.length; at++) folders.add(parts.slice(0, at).join("/"));
+      }
+      const hash = (text: string) => createHash("sha1").update(text).digest("hex");
+      return json({
+        sha: tree[2],
+        truncated: this.treesCut,
+        tree: [
+          ...[...folders].map((path) => ({ path, type: "tree", mode: "040000", sha: hash(`tree ${path}`) })),
+          ...Object.entries(files).map(([path, text]) => ({ path, type: "blob", mode: "100644", sha: hash(text) })),
+        ],
+      });
     }
     const pull = /^\/repos\/(.+)\/pulls\/(\d+)$/.exec(request.url ?? "");
     if (pull) {
