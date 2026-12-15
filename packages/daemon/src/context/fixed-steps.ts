@@ -1,5 +1,6 @@
 import {
   ACCEPTANCE_SETTERS,
+  VERIFY_FAILED_END,
   FIXED_STEP_LIMITS,
   REPAIR_LIMIT,
   baseBranchOf,
@@ -37,12 +38,21 @@ import type { CardFixedSteps } from "./context-data.js";
  *   commits on the card's branch, Catervas runs verify if no run passed at that commit. A failure goes to Cato in the
  *   card's conversation. A pass with no pull request opens the forgotten pull request, and Catervas says so on the card.
  * - A move of a card to the finished column by an agent on Cato (Kanban.setFinishGuard): refused while a check is
- *   open or failed. A person's move is never refused, because the person is one of those who mark checks.
+ *   open or failed, on a card whose code work verify has checked (its row holds a verify command). Only verify marks a
+ *   check, and no screen marks one yet, so a card with no code, or a project whose description names no verify command,
+ *   is not refused: it would never be finished. A person's move is never refused.
  *
- * The repair limit. Each failed verify of a new commit counts once, and so does a reply that ends on a commit that
- * already failed, because Cato then ended without a repair. Once the failures pass REPAIR_LIMIT, the first being the
- * fault itself, Catervas stops the card's work: it writes the cause on the card, gives the card to the person, and runs
- * no more steps for it until the card is given to an agent again. A pass counts the failures from zero again.
+ * The base branch. A task of an epic opens its pull request into the epic's branch (Kanban.epicBranchOf), which
+ * Catervas makes from the project's base branch when GitHub does not have it yet. Every other card uses the project's
+ * base branch (baseBranchOf).
+ *
+ * The repair limit. Each failed commit counts once. A reply that ends on a commit that already failed counts too, but
+ * only when Catervas's own message about the failure started that reply, because that reply was the repair that did
+ * not come. A reply to a person on the same commit, and open_pull_request on the same commit, count nothing.
+ * Catervas tells Cato about a failed commit once (toldCommit), and again after each counted reply. Once the failures pass REPAIR_LIMIT,
+ * the first being the fault itself, Catervas stops the card's work: it writes the cause on the card, gives the card to
+ * the person, and runs no more steps for it until the card is given to an agent again. A pass counts from zero again.
+ * The judge of the next task adds its refusals with addRepair.
  */
 
 /** What the fixed steps need of the host. */
@@ -58,13 +68,23 @@ export interface FixedStepsHost {
    * also be the one where the agent last heard from Catervas, so its first peer is not always its card.
    */
   cardsOf(agentId: string, sessionId: string): string[];
+  /** The newest message given to the agent in a conversation, by a person or by Catervas, or null. */
+  lastMessage(agentId: string, sessionId: string): Promise<string | null>;
   /** The agent's project folder on its own computer, where its repositories and worktrees are. */
   project(agentId: string): string;
   /**
    * Run a program in the agent's own environment, as its own commands run, in a folder of its computer. `conversation`
    * is the card's conversation, for a host that gives each conversation its own container.
    */
-  run(agentId: string, command: string, args: string[], options: { cwd: string; timeoutMs: number; conversation: string | null }): Promise<{ code: number | null; output: string }>;
+  run(agentId: string, command: string, args: string[], options: { cwd: string; timeoutMs: number; conversation: string | null }): Promise<RunAnswer>;
+}
+
+/** What a command gave: its exit code (null when it was stopped), what it printed, and `notRun` when it never started. */
+export interface RunAnswer {
+  code: number | null;
+  output: string;
+  /** The command did not run at all, such as when the agent's container is asleep. Never counts as a failure. */
+  notRun?: boolean;
 }
 
 /** The card's branch as Catervas found it in the agent's project folder. */
@@ -79,7 +99,12 @@ export interface CardWorkCopy {
   head: string;
   /** owner/name of the origin remote on GitHub. */
   repository: string;
+  /** The branch the pull request goes into: the epic's branch for a task of an epic, else the project's base branch. */
   base: string;
+  /** The project's base branch, from which Catervas makes an epic's branch that GitHub does not have yet. */
+  projectBase: string;
+  /** Whether GitHub has the base branch. */
+  baseOnRemote: boolean;
   /** Commits on the branch that the base branch does not have. */
   ahead: number;
   /** Files changed and not committed, in a checked-out worktree. */
@@ -88,8 +113,9 @@ export interface CardWorkCopy {
 
 export type VerifyResult =
   | { kind: "passed"; command: string; commit: string; output: string }
-  | { kind: "failed"; command: string; commit: string; failing: string; failures: number; stopped: boolean }
+  | { kind: "failed"; command: string; commit: string; failing: string; failures: number; stopped: boolean; counted: boolean }
   | { kind: "no-command"; commit: string }
+  | { kind: "not-run"; why: string }
   | { kind: "stopped"; cause: string };
 
 // Finds the card's branch: in a worktree that has it checked out, else in a repository that holds it. The answer is
@@ -107,12 +133,17 @@ find . -maxdepth 4 \\( -name node_modules -o -name .pnpm-store -o -name .cache \
   exit 3
 }`;
 
-// Facts about the branch in the folder found: $1 the branch, $2 the base branch, $3 1 when the folder has it checked out.
-const FACTS_SCRIPT = `branch="$1"; base="$2"
+// Facts about the branch in the folder found: $1 the branch, $2 the base branch, $3 1 when the folder has it checked
+// out, $4 the project's base branch, which an epic's branch is made from when GitHub does not have it yet.
+const FACTS_SCRIPT = `branch="$1"; base="$2"; project="$4"
 git fetch --quiet origin "$base" >/dev/null 2>&1 || true
+[ "$project" != "$base" ] && { git fetch --quiet origin "$project" >/dev/null 2>&1 || true; }
 printf 'head=%s\\n' "$(git rev-parse "refs/heads/$branch")"
 printf 'origin=%s\\n' "$(git config --get remote.origin.url 2>/dev/null)"
-if git rev-parse --verify -q "refs/remotes/origin/$base" >/dev/null; then from="origin/$base"; else from="$base"; fi
+if git ls-remote --exit-code --heads origin "$base" >/dev/null 2>&1; then echo onremote=1; else echo onremote=0; fi
+if git rev-parse --verify -q "refs/remotes/origin/$base" >/dev/null; then from="origin/$base"
+elif git rev-parse --verify -q "refs/remotes/origin/$project" >/dev/null; then from="origin/$project"
+else from="$base"; fi
 printf 'ahead=%s\\n' "$(git rev-list --count "$from..refs/heads/$branch" 2>/dev/null || echo 0)"
 if [ "$3" = 1 ]; then printf 'uncommitted=%s\\n' "$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"; else echo uncommitted=0; fi`;
 
@@ -132,6 +163,9 @@ export function repositoryOfRemote(remote: string): string | null {
 }
 
 const MINUTE = 60_000;
+
+/** Words at the start of Catervas's message about a failed verify (core verifyFailedWords), by which its reply is known. */
+const VERIFY_FAILED_MARK = "Catervas ran the verify command";
 
 export class FixedSteps {
   private readonly running = new Map<string, Promise<unknown>>();
@@ -159,6 +193,8 @@ export class FixedSteps {
   finishRefusalFor(groupId: string, cardId: string, by: string): string | null {
     const agent = this.host.members(groupId).find((member) => member.name === by);
     if (!agent || !this.host.isCato(agent.id)) return null;
+    // Only a card whose code work verify checked: no other step marks a check, and no screen does yet.
+    if (this.context.fixedSteps(groupId, cardId)?.verifyCommand == null) return null;
     const card = this.kanban.card(groupId, cardId);
     return finishRefusal(card.title, this.context.cards.checks(groupId, cardId));
   }
@@ -174,6 +210,7 @@ export class FixedSteps {
         verifyFailing: "",
         verifiedAt: null,
         failures: 0,
+        toldCommit: null,
         stoppedAt: null,
         stopCause: null,
         pullRequest: null,
@@ -202,8 +239,9 @@ export class FixedSteps {
     if (!where.folder) return null;
     const checkedOut = where.checkedout === "1";
     const description = this.context.byName(groupId, "project", "project")?.text ?? "";
-    const base = baseBranchOf(description);
-    const facts = lines((await this.host.run(agentId, "sh", ["-c", FACTS_SCRIPT, "sh", branch, base, checkedOut ? "1" : "0"], { cwd: where.folder, timeoutMs: 2 * MINUTE, conversation })).output);
+    const projectBase = baseBranchOf(description);
+    const base = this.kanban.epicBranchOf(groupId, cardId) ?? projectBase;
+    const facts = lines((await this.host.run(agentId, "sh", ["-c", FACTS_SCRIPT, "sh", branch, base, checkedOut ? "1" : "0", projectBase], { cwd: where.folder, timeoutMs: 2 * MINUTE, conversation })).output);
     const repository = repositoryOfRemote(facts.origin ?? "");
     if (!facts.head || !/^[0-9a-f]{40}$/.test(facts.head) || !repository) return null;
     return {
@@ -214,17 +252,20 @@ export class FixedSteps {
       head: facts.head,
       repository,
       base,
+      projectBase,
+      baseOnRemote: facts.onremote === "1",
       ahead: Number.parseInt(facts.ahead ?? "0", 10) || 0,
       uncommitted: Number.parseInt(facts.uncommitted ?? "0", 10) || 0,
     };
   }
 
   /**
-   * Run the repository's verify command at the branch's last commit, unless a run already passed there. `repeat`
-   * says what a commit that already failed counts as: a failed repair (the end of a reply) or nothing (a second
-   * open_pull_request on the same commit, which gets the same lines again).
+   * Run the repository's verify command at the branch's last commit, unless a run already passed there. A new failed
+   * commit counts as one failure. A commit that already failed is not run again: from open_pull_request (`by` "tool")
+   * it gives the same lines and counts nothing; from the end of a reply it counts only when Catervas's message about
+   * the failure started that reply (`startedByVerify`).
    */
-  async verify(groupId: string, cardId: string, agentId: string, copy: CardWorkCopy, conversation: string | null, repeat: "counts" | "free"): Promise<VerifyResult> {
+  async verify(groupId: string, cardId: string, agentId: string, copy: CardWorkCopy, conversation: string | null, by: "reply" | "tool", startedByVerify = false): Promise<VerifyResult> {
     const before = this.state(groupId, cardId);
     if (before.stoppedAt) return { kind: "stopped", cause: before.stopCause ?? "Catervas stopped the work on this card." };
     if (before.verifiedCommit === copy.head && before.verifyPassed === true) return { kind: "passed", command: before.verifyCommand ?? "", commit: copy.head, output: "" };
@@ -233,24 +274,37 @@ export class FixedSteps {
     if (command === null) return { kind: "no-command", commit: copy.head };
     let failing: string;
     if (before.verifiedCommit === copy.head && before.verifyPassed === false && before.verifyCommand === command) {
-      if (repeat === "free") return { kind: "failed", command, commit: copy.head, failing: before.verifyFailing, failures: before.failures, stopped: false };
+      if (by === "tool" || !startedByVerify) return { kind: "failed", command, commit: copy.head, failing: before.verifyFailing, failures: before.failures, stopped: false, counted: false };
       failing = before.verifyFailing;
     } else {
       const result = await this.inCheckout(agentId, copy, (folder) => this.host.run(agentId, "sh", ["-c", command], { cwd: folder, timeoutMs: FIXED_STEP_LIMITS.verifyMs, conversation: copy.conversation }));
+      // A command that never started, such as in a container that sleeps, says nothing about the work.
+      if (result.notRun) return { kind: "not-run", why: result.output };
       if (result.code === 0) {
-        this.keep(groupId, { ...before, verifiedCommit: copy.head, verifyPassed: true, verifyCommand: command, verifyFailing: "", verifiedAt: this.now(), failures: 0 });
+        this.keep(groupId, { ...before, verifiedCommit: copy.head, verifyPassed: true, verifyCommand: command, verifyFailing: "", verifiedAt: this.now(), failures: 0, toldCommit: null });
         return { kind: "passed", command, commit: copy.head, output: result.output };
       }
-      failing = failingLines(result.output || `The command ended with exit code ${result.code ?? "unknown (it was stopped)"} and printed nothing.`);
+      failing = failingLines(result.output || `The command ended with exit code ${result.code ?? "unknown (it was stopped at its time limit)"} and printed nothing.`);
+      this.keep(groupId, { ...before, verifiedCommit: copy.head, verifyPassed: false, verifyCommand: command, verifyFailing: failing, verifiedAt: this.now() });
     }
+    const counted = this.addRepair(groupId, cardId, conversation, stoppedWords({ command, commit: copy.head, failing }), `Verify failed: ${failing.slice(0, 400)}`);
+    return { kind: "failed", command, commit: copy.head, failing, failures: counted.failures, stopped: counted.stopped, counted: true };
+  }
+
+  /**
+   * Count one failed repair of the card's work, such as a failed verify or, in the next task, a refusal of the judge.
+   * Past REPAIR_LIMIT, Catervas stops the card's work with `cause` (at most 600 characters) on the card. `fault` is the
+   * line the learning job reads (context/learn.ts reads context_faults).
+   */
+  addRepair(groupId: string, cardId: string, conversation: string | null, cause: string, fault: string): { failures: number; stopped: boolean } {
+    const before = this.state(groupId, cardId);
+    if (before.stoppedAt) return { failures: before.failures, stopped: true };
     const failures = before.failures + 1;
     const stopped = failures > REPAIR_LIMIT;
-    const cause = stopped ? stoppedWords({ command, commit: copy.head, failing }) : null;
-    this.keep(groupId, { ...before, verifiedCommit: copy.head, verifyPassed: false, verifyCommand: command, verifyFailing: failing, verifiedAt: this.now(), failures, stoppedAt: stopped ? this.now() : null, stopCause: cause });
-    // The learning job counts a fault that repeats across conversations (context/learn.ts reads context_faults).
-    if (conversation) this.context.recordFault(groupId, { fault: `verify ${cardId}`, conversation, text: `Verify failed (${failures} of ${REPAIR_LIMIT + 1}): ${failing.slice(0, 400)}`, source: `card ${cardId}` });
-    if (stopped) this.stop(groupId, cardId, cause!);
-    return { kind: "failed", command, commit: copy.head, failing, failures, stopped };
+    this.keep(groupId, { ...before, failures, stoppedAt: stopped ? this.now() : null, stopCause: stopped ? cause : null });
+    if (conversation) this.context.recordFault(groupId, { fault: `repair ${cardId}`, conversation, text: `${fault} (failure ${failures} of ${REPAIR_LIMIT + 1})`, source: `card ${cardId}` });
+    if (stopped) this.stop(groupId, cardId, cause);
+    return { failures, stopped };
   }
 
   /** Stop the card's work: the cause goes on the card, and the card goes to the person. */
@@ -293,6 +347,11 @@ export class FixedSteps {
 
   /** Push the branch and open its pull request against the base branch. Gives its address. */
   private async openPullRequest(agentId: string, copy: CardWorkCopy, title: string, body: string): Promise<string> {
+    // An epic's branch that GitHub does not have yet is made from the project's base branch, as the epic's words ask.
+    if (!copy.baseOnRemote && copy.base !== copy.projectBase) {
+      const made = await this.host.run(agentId, "git", ["push", "--quiet", "origin", `refs/remotes/origin/${copy.projectBase}:refs/heads/${copy.base}`], { cwd: copy.folder, timeoutMs: 5 * MINUTE, conversation: copy.conversation });
+      if (made.code !== 0) throw new CatervasError(502, `Catervas could not make the branch ${copy.base} from ${copy.projectBase}: ${made.output.trim().split("\n").pop() ?? ""}`);
+    }
     const pushed = await this.host.run(agentId, "git", ["push", "--quiet", "origin", `refs/heads/${copy.branch}:refs/heads/${copy.branch}`], { cwd: copy.folder, timeoutMs: 5 * MINUTE, conversation: copy.conversation });
     if (pushed.code !== 0) throw new CatervasError(502, `Catervas could not push ${copy.branch}: ${pushed.output.trim().split("\n").pop() ?? ""}`);
     const made = await this.host.run(agentId, "gh", ["pr", "create", "--repo", copy.repository, "--base", copy.base, "--head", copy.branch, "--title", title.slice(0, 250), "--body", body.slice(0, 60_000)], {
@@ -356,10 +415,15 @@ export class FixedSteps {
     this.restart(groupId, cardId);
     const copy = await this.locate(groupId, agentId, cardId, conversation);
     if (!copy || copy.ahead === 0) return;
-    const verified = await this.verify(groupId, cardId, agentId, copy, conversation, "counts");
-    if (verified.kind === "stopped") return;
+    const last = await this.host.lastMessage(agentId, conversation).catch(() => null);
+    const startedByVerify = last !== null && (last.includes(VERIFY_FAILED_MARK) || last.includes(VERIFY_FAILED_END));
+    const verified = await this.verify(groupId, cardId, agentId, copy, conversation, "reply", startedByVerify);
+    if (verified.kind === "stopped" || verified.kind === "not-run") return;
     if (verified.kind === "failed") {
       if (verified.stopped) return;
+      // Catervas tells Cato about a failed commit once, and again after each reply to that message that did not repair it.
+      if (!verified.counted && this.state(groupId, cardId).toldCommit === verified.commit) return;
+      this.keep(groupId, { ...this.state(groupId, cardId), toldCommit: verified.commit });
       const words = verifyFailedWords({ command: verified.command, commit: verified.commit, failing: verified.failing, repair: verified.failures });
       this.notices.tellAboutCard(groupId, agentId, words, `Verify failed on card "${card.title}"; repair ${verified.failures} of ${REPAIR_LIMIT}.`, { cardId });
       return;
@@ -404,8 +468,9 @@ export class FixedSteps {
       const copy = await this.locate(groupId, agentId, cardId, conversation);
       if (!copy) throw new CatervasError(409, `Catervas found no branch ${cardBranch(cardId)} in a repository of your project folder. Make a worktree on that branch, commit the work there, and call open_pull_request again.`);
       if (copy.ahead === 0) throw new CatervasError(409, `The branch ${copy.branch} has no commit that ${copy.base} lacks. Commit the work first.`);
-      const verified = await this.verify(groupId, cardId, agentId, copy, conversation, "free");
+      const verified = await this.verify(groupId, cardId, agentId, copy, conversation, "tool");
       if (verified.kind === "stopped") throw new CatervasError(409, `${verified.cause} Stop here and wait for the person.`);
+      if (verified.kind === "not-run") throw new CatervasError(503, `Catervas could not run verify: ${verified.why} Try open_pull_request again in a moment.`);
       if (verified.kind === "failed") {
         if (verified.stopped) return `Verify failed again, so Catervas stopped the work on this card and gave it to the person. Stop here.\n\nThe failing lines:\n${verified.failing}`;
         return `${verifyFailedWords({ command: verified.command, commit: verified.commit, failing: verified.failing, repair: verified.failures })}\n\nNo pull request was opened.`;
@@ -444,7 +509,7 @@ export const OPEN_PULL_REQUEST_TOOL: McpTool = {
   name: "open_pull_request",
   description:
     "Open the pull request of the card that opened this conversation. The work must be committed on the branch card/<card id>, in a worktree of your project folder. " +
-    "Catervas first runs the repository's verify command, from the project description, at the branch's last commit. If it fails, you get the failing lines and no pull request opens: fix, commit and call this again. " +
+    "Catervas first runs the repository's verify command, from the project description, at the branch's last commit. The pull request goes into the base branch, or into the epic's branch for a task of an epic. If it fails, you get the failing lines and no pull request opens: fix, commit and call this again. " +
     "After 3 failed repairs Catervas stops the card's work. If verify passes, Catervas pushes the branch, opens the pull request against the base branch, and marks passed each acceptance check you name with its evidence. " +
     "Use this, not gh, for the card's pull request.",
   inputSchema: {

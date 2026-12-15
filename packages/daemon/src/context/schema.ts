@@ -140,6 +140,7 @@ export function contextTables(options: { tiedToWorkspaces: boolean }): string {
      verify_failing TEXT NOT NULL DEFAULT '',
      verified_at INTEGER,
      failures INTEGER NOT NULL DEFAULT 0,
+     told_commit TEXT,
      stopped_at INTEGER,
      stop_cause TEXT,
      pull_request TEXT,

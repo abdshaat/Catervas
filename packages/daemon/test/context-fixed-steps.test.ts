@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
 import {
   FIXED_STEP_LIMITS,
@@ -174,6 +174,11 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     git(repo, "push", "--quiet", "origin", "main");
   });
 
+  afterEach(async () => {
+    await steps().settled();
+    client.daemon.manager.notices.release(group.id, "test");
+  });
+
   afterAll(async () => {
     await client.destroyAll();
     await client.daemon.close();
@@ -185,11 +190,6 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     const made = await newCard({ title: "Show tax on invoices", description: "- [ ] The total shows the tax\n- [ ] A test covers it", assignee: cato.id });
     const sessionId = await conversationOf(made.id);
     expect((await checks(made.id)).map((each) => each.state)).toEqual(["open", "open"]);
-
-    // Cato tries to finish the card with its checks open: both ways are refused, and the card stays where it is.
-    expect(await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" })).toMatch(/cannot be finished yet: 2 acceptance checks are not passed/);
-    expect(await tool(cato.id, sessionId, "finish_task", { card: made.id, note: "Built." })).toMatch(/cannot be finished yet/);
-    expect((await card(made.id)).columnId).toBe(made.columnId);
 
     // Cato commits on the card's branch and ends a reply with no pull request: Catervas runs verify and opens one.
     workOn(made.id, true);
@@ -205,6 +205,11 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     await client.ask(cato.id, sessionId, "Anything else?");
     await steps().settled();
     expect(ghLog().match(/^pr create/gm)).toHaveLength(1);
+
+    // Cato tries to finish the card with its checks open: both ways are refused, and the card stays where it is.
+    expect(await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" })).toMatch(/cannot be finished yet: 2 acceptance checks are not passed/);
+    expect(await tool(cato.id, sessionId, "finish_task", { card: made.id, note: "Built." })).toMatch(/cannot be finished yet/);
+    expect((await card(made.id)).columnId).toBe(made.columnId);
 
     // A person's move is never refused: the person is one of those who mark checks.
     expect((await client.call<KanbanCardDetail>("POST", `/api/groups/${group.id}/kanban/cards/${made.id}/move`, { columnId: (await done()).id })).columnId).toBe((await done()).id);
@@ -225,9 +230,10 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     expect(failed).toContain("No pull request was opened.");
     expect(failed).not.toContain("ok 1 total");
     expect((await checks(made.id))[0]!.state).toBe("open");
-    // The reply that called the tool ended on the commit that failed, without a repair: that counts as one.
+    // The reply that called the tool ended on the commit that failed. Cato saw the lines in the tool's answer, so the
+    // end of that reply counts nothing: Catervas only tells Cato about the commit in the conversation.
     await steps().settled();
-    expect(steps().state(group.id, made.id).failures).toBe(2);
+    expect(steps().state(group.id, made.id)).toMatchObject({ failures: 1, toldCommit: expect.stringMatching(/^[0-9a-f]{40}$/) });
 
     fs.writeFileSync(path.join(folder, "fixed"), "yes\n");
     git(folder, "add", "-A");
@@ -271,6 +277,54 @@ describe("the fixed steps around Cato's work on the installed version", () => {
 
     // A stopped card gets no more steps; open_pull_request says to stop.
     expect(await tool(cato.id, sessionId, "open_pull_request", { title: "x", body: "y" })).toMatch(/given to the person|stopped the work/);
+  });
+
+  it(`counts each failed commit once through open_pull_request, and stops at the ${REPAIR_LIMIT + 1}th`, async () => {
+    const made = await newCard({ title: "Show the currency", description: "- [ ] The page shows the currency", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    const folder = workOn(made.id, false);
+    client.daemon.manager.notices.hold(group.id, "test");
+    for (let attempt = 1; attempt <= REPAIR_LIMIT + 1; attempt++) {
+      if (attempt > 1) {
+        fs.writeFileSync(path.join(folder, "invoice.ts"), `export const tax = ${20 + attempt};\n`);
+        git(folder, "commit", "--quiet", "-am", `Try ${attempt}`);
+      }
+      const answer = await tool(cato.id, sessionId, "open_pull_request", { title: "Currency", body: "Shows it." });
+      // A second call on the same commit gives the same lines and counts nothing.
+      if (attempt === 1) expect(await tool(cato.id, sessionId, "open_pull_request", { title: "Currency", body: "Shows it." })).toContain(`repair 1 of ${REPAIR_LIMIT}`);
+      await steps().settled();
+      expect(steps().state(group.id, made.id).failures).toBe(attempt);
+      if (attempt <= REPAIR_LIMIT) expect(answer).toContain(`This is repair ${attempt} of ${REPAIR_LIMIT}`);
+      else expect(answer).toMatch(/Catervas stopped the work on this card and gave it to the person/);
+    }
+    expect((await card(made.id)).assignee).toMatchObject({ kind: "owner" });
+    client.daemon.manager.notices.release(group.id, "test");
+  });
+
+  it("opens a task of an epic's pull request into the epic's branch, made from the base branch when GitHub lacks it", async () => {
+    await tool(cato.id, (await client.newSession(cato.id)).id, "create_page", { name: "Tax spec", markdown: "# Goal\n\nShow the tax." });
+    const helperSession = (await client.newSession(cato.id)).id;
+    const epic = JSON.parse(await tool(cato.id, helperSession, "create_epic", { title: "Tax epic", spec_page: "Tax spec", cards: [{ key: "a", title: "Show the tax line", done_when: ["the invoice shows a tax line"] }] }));
+    const task = epic.keys.a as string;
+    await client.call("PATCH", `/api/groups/${group.id}/kanban/cards/${task}`, { assignee: cato.id });
+    const sessionId = await conversationOf(task);
+    const branch = client.daemon.manager.kanban.epicBranchOf(group.id, task)!;
+    expect(branch).toMatch(/^epic-tax-epic-/);
+    workOn(task, true);
+    const [check] = await checks(task);
+    const opened = await tool(cato.id, sessionId, "open_pull_request", { title: "Tax line", body: "Adds it.", checks: [{ check: check!.id, evidence: "invoice.test.ts passed." }] });
+    expect(opened).toContain("The pull request is open");
+    expect(ghLog()).toMatch(new RegExp(`^pr create --repo acme/shop --base ${branch} --head ${cardBranch(task)} `, "m"));
+    // The epic's branch was made on the remote from main.
+    expect(git(bare, "rev-parse", branch)).toBe(git(bare, "rev-parse", "main"));
+    expect(await tool(cato.id, sessionId, "finish_task", { card: task, note: "The tax line shows." })).not.toMatch(/cannot be finished/);
+  });
+
+  it("does not refuse Cato's finish of a card with no code, or with no verify command", async () => {
+    const made = await newCard({ title: "Write the release notes", description: "- [ ] The notes are written", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    expect(await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" })).not.toMatch(/cannot be finished/);
+    expect((await card(made.id)).columnId).toBe((await done()).id);
   });
 
   it("leaves another program's moves alone", async () => {

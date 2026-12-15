@@ -5125,10 +5125,10 @@ export class AgentObject extends DurableObject<CloudEnv> {
    * proxy, in its home folder. A container that does not run is not woken: the steps run after a reply or during a tool
    * call, when it runs. The box keeps no time limit of its own, so `timeout` stops a command that runs too long.
    */
-  async runForCard(sessionId: string | null, command: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number | null; output: string }> {
+  async runForCard(sessionId: string | null, command: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number | null; output: string; notRun?: boolean }> {
     const record = this.record();
     const driver = sessionId !== null ? this.driverFor(sessionId) : this.perConversation() ? null : this.driver;
-    if (!driver || (!this.perConversation() && this.box?.running !== true)) return { code: null, output: "The agent's container does not run." };
+    if (!driver || (!this.perConversation() && this.box?.running !== true)) return { code: null, output: "The agent's container does not run.", notRun: true };
     const own = Object.fromEntries(Object.entries(this.made.env(record.spec)).filter(([name]) => name.startsWith("GH_") || name.startsWith("GIT_")));
     return driver.run(record.spec, "timeout", [String(Math.max(1, Math.ceil(timeoutMs / 1000))), command, ...args], { cwd, env: { ...own, HOME: IN_BOX.home } });
   }

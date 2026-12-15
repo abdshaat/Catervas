@@ -124,6 +124,12 @@ export function finishRefusal(title: string, checks: readonly AcceptanceCheck[])
   );
 }
 
+/**
+ * The last line of Catervas's message about a failed verify. Catervas knows the reply to that message by its first or its
+ * last words, because a long message can be kept in several pieces.
+ */
+export const VERIFY_FAILED_END = "(Catervas's verify step sent this message.)";
+
 /** What Catervas tells Cato in the card's conversation after a failed verify. */
 export function verifyFailedWords(args: { command: string; commit: string; failing: string; repair: number }): string {
   return [
@@ -132,6 +138,8 @@ export function verifyFailedWords(args: { command: string; commit: string; faili
     "",
     "The failing lines:",
     args.failing,
+    "",
+    VERIFY_FAILED_END,
   ].join("\n");
 }
 

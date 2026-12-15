@@ -90,11 +90,13 @@ Catervas runs four steps around Cato's work on a card. Cato cannot skip them, be
 Cato does the code work of a card on the branch `card/` followed by the card's id, such as `card/kcard_1a2b3c4d5e`. The card's first message names this branch.
 
 - **Verify before a pull request.** Write the verify command of each repository in the project description, such as "Verify command: `pnpm lint && pnpm test`". When Cato asks for the card's pull request, Catervas first runs this command on the last commit of the card's branch. If the command fails, Cato gets only the lines that show the failure, at most 4,000 characters, and no pull request opens.
-- **Checks before Done.** Catervas does not let Cato move a card to Done while one of the card's acceptance checks is open or failed. Verify marks a check as passed when the pull request opens and Cato names the check with its evidence. You can always move a card yourself.
+- **Checks before Done.** After verify runs on a card's code, Catervas does not let Cato move the card to Done while one of the card's acceptance checks is open or failed. Verify marks a check as passed when the pull request opens and Cato names the check with its evidence. You can always move a card yourself.
 - **A pull request that is not forgotten.** When Cato ends a reply with commits on the card's branch and no pull request, Catervas runs verify. If verify passes, Catervas opens the pull request and writes its address on the card.
-- **A limit on repairs.** Each failed verify counts as one repair. After three failed repairs, Catervas stops the work on the card, writes the cause on the card and gives the card to you. Give the card to Cato again when you want the work to go on.
+- **A limit on repairs.** Each commit that fails verify counts as one repair. A reply to Catervas's message about the failure that does not fix it also counts. After three failed repairs, Catervas stops the work on the card, writes the cause on the card and gives the card to you. Give the card to Cato again when you want the work to go on.
 
-If the project description has no verify command for a repository, Catervas opens the pull request without verify and says so on the pull request.
+For a task of an epic, the pull request goes into the epic's branch.
+
+If the project description has no verify command for a repository, Catervas opens the pull request without verify and says so on the pull request. Catervas then does not stop Cato from moving the card to Done, because nothing can mark its checks. A card with no code is not stopped either.
 
 ## What Cato sees
 

@@ -492,10 +492,11 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         },
         members: (groupId) => this.workspace.members(groupId).map(({ id, name }) => ({ id, name })),
         cardsOf: (agentId, sessionId) => (this.workspace.specOrNull() ? this.workspace.store.cardsOfConversation(agentId, sessionId) : []),
+        lastMessage: async (agentId, sessionId) => (env.AGENTS ? env.AGENTS.get(env.AGENTS.idFromName(agentId)).lastMessage(sessionId) : null),
         project: () => IN_BOX.project,
         run: async (agentId, command, args, options) => {
           const agents = env.AGENTS;
-          if (!agents) return { code: null, output: "This deployment gives agents no containers." };
+          if (!agents) return { code: null, output: "This deployment gives agents no containers.", notRun: true };
           return agents.get(agents.idFromName(agentId)).runForCard(options.conversation, command, args, options.cwd, options.timeoutMs);
         },
       },

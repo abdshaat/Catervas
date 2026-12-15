@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { checkPlanCoverage } from "./factory/plan.js";
 import type { CardWork } from "@catervas/core";
-import { DEFAULT_KANBAN_RULES, DEFAULT_OWNER, type KanbanRules, type Role } from "@catervas/core";
+import { DEFAULT_KANBAN_RULES, DEFAULT_OWNER, cardBranch, type KanbanRules, type Role } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
 import { CardProgress } from "./context/card-progress.js";
@@ -858,6 +858,14 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
    * What the agent reads first when it is given a task of an epic: the spec page, the epic's branch, the areas it may
    * change, the hand-over notes of the cards it waited for, and how to finish. Empty for a card outside an epic.
    */
+  /** The branch of the epic a card is a task of (epicBranch), or null for a card outside an epic. */
+  epicBranchOf(groupId: string, cardId: string): string | null {
+    let top = this.store.getKanbanCard(cardId);
+    if (!top || top.groupId !== groupId || !top.parentId) return null;
+    for (let steps = 0; top?.parentId && steps < 8; steps++) top = this.store.getKanbanCard(top.parentId);
+    return top && this.store.listKanbanEpics([top.id]).has(top.id) ? epicBranch(top.title, top.id) : null;
+  }
+
   epicTaskWords(groupId: string, card: KanbanCardDetail): string[] {
     if (!card.parentId) return [];
     let top = this.store.getKanbanCard(card.id);
@@ -895,7 +903,7 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
       "",
       `This card is a task of the epic "${top.title}" (card ${top.id}). You do the epic's work, and other tasks of it may run at the same time in other conversations.`,
       epic.specName ? `Read its spec first, the page "${epic.specName}", with read_page. Ask the person only about choices the spec's Decisions leave open; make small choices yourself and write them in your hand-over note.` : "",
-      `If the work is code, it goes on the epic's branch, ${epicBranch(top.title, top.id)}. Make that branch from the repository's main branch if it does not exist yet. Work in a git worktree of your own, never in a folder another task may use at the same time: make it from the epic's branch with a branch of your own, open a pull request into the epic's branch, and merge it when its checks pass, before you finish the task.`,
+      `If the work is code, it goes on the epic's branch, ${epicBranch(top.title, top.id)}. Make that branch from the repository's main branch if it does not exist yet. Work in a git worktree of your own, never in a folder another task may use at the same time: make it from the epic's branch with the branch ${cardBranch(card.id)}, open a pull request into the epic's branch with open_pull_request, which runs the verify command first, and merge it when its checks pass, before you finish the task.`,
       card.areas.length > 0 ? `Change only these areas, so that you do not get in the way of the other tasks: ${card.areas.join(", ")}.` : "",
       ...noteLines,
       ...runLines,

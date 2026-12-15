@@ -707,6 +707,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         },
         members: (groupId) => this.workspaces.members(groupId).map(({ id, name }) => ({ id, name })),
         cardsOf: (agentId, sessionId) => this.store.cardsOfConversation(agentId, sessionId),
+        lastMessage: async (agentId, sessionId) => this.store.lastUserMessage(agentId, sessionId),
         project: (agentId) => agentPaths(agentId, this.catervasHome).workspace,
         run: (agentId, command, args, options) => {
           const { spec } = this.record(agentId);

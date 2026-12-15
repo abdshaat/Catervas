@@ -98,9 +98,6 @@ describe("the fixed steps around Cato's work in the cloud", () => {
       .id as string;
     const conversation = await until(() => inWorkspace(groupId, (store) => store.teamConversation(agentId, `card:${card}`)));
 
-    expect(await tool(agentId, groupId, conversation, "move_board_card", { card, column: "Done" })).toMatchObject({ refused: true, text: expect.stringMatching(/cannot be finished yet: 2 acceptance checks are not passed/) });
-    expect(await tool(agentId, groupId, conversation, "finish_task", { card, note: "Built." })).toMatchObject({ refused: true, text: expect.stringMatching(/cannot be finished yet/) });
-
     // The conversation ends a reply with a commit on the card's branch and no pull request.
     container(card, "passes");
     expect((await call("ada", "POST", `/api/agents/${agentId}/sessions/${conversation}/prompt`, { text: "I committed the tax." })).status).toBe(202);
@@ -115,6 +112,10 @@ describe("the fixed steps around Cato's work in the cloud", () => {
     expect(StandInBox.ran.some((each) => each.args[1] === "git" && each.args[2] === "push")).toBe(true);
     // Every command had a time limit.
     expect(StandInBox.ran.every((each) => each.command === "timeout" && Number(each.args[0]) > 0)).toBe(true);
+
+    // Cato tries to finish the card with its checks open: both ways are refused.
+    expect(await tool(agentId, groupId, conversation, "move_board_card", { card, column: "Done" })).toMatchObject({ refused: true, text: expect.stringMatching(/cannot be finished yet: 2 acceptance checks are not passed/) });
+    expect(await tool(agentId, groupId, conversation, "finish_task", { card, note: "Built." })).toMatchObject({ refused: true, text: expect.stringMatching(/cannot be finished yet/) });
 
     // A person's move is never refused.
     const columns = (await call("ada", "GET", `/api/groups/${groupId}/kanban`)).body.columns as { id: string; name: string }[];

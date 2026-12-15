@@ -421,6 +421,7 @@ export class ContextData {
       verifyFailing: row.verify_failing,
       verifiedAt: row.verified_at,
       failures: row.failures,
+      toldCommit: row.told_commit,
       stoppedAt: row.stopped_at,
       stopCause: row.stop_cause,
       pullRequest: row.pull_request,
@@ -432,11 +433,11 @@ export class ContextData {
   setFixedSteps(groupId: string, state: CardFixedSteps): void {
     this.db
       .prepare(
-        `INSERT INTO card_fixed_steps (card_id, verified_commit, verify_passed, verify_command, verify_failing, verified_at, failures, stopped_at, stop_cause, pull_request, pull_request_by)
-         SELECT k.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM kanban_cards k WHERE k.id = ? AND k.group_id = ?
+        `INSERT INTO card_fixed_steps (card_id, verified_commit, verify_passed, verify_command, verify_failing, verified_at, failures, told_commit, stopped_at, stop_cause, pull_request, pull_request_by)
+         SELECT k.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM kanban_cards k WHERE k.id = ? AND k.group_id = ?
          ON CONFLICT(card_id) DO UPDATE SET verified_commit = excluded.verified_commit, verify_passed = excluded.verify_passed,
            verify_command = excluded.verify_command, verify_failing = excluded.verify_failing, verified_at = excluded.verified_at,
-           failures = excluded.failures, stopped_at = excluded.stopped_at, stop_cause = excluded.stop_cause,
+           failures = excluded.failures, told_commit = excluded.told_commit, stopped_at = excluded.stopped_at, stop_cause = excluded.stop_cause,
            pull_request = excluded.pull_request, pull_request_by = excluded.pull_request_by`,
       )
       .run(
@@ -446,6 +447,7 @@ export class ContextData {
         state.verifyFailing,
         state.verifiedAt,
         state.failures,
+        state.toldCommit,
         state.stoppedAt,
         state.stopCause,
         state.pullRequest,
@@ -468,6 +470,8 @@ export interface CardFixedSteps {
   verifiedAt: number | null;
   /** Failed verify runs since the last pass: the fault, then each failed repair. */
   failures: number;
+  /** The failed commit that Catervas last told Cato about in the card's conversation, or null. */
+  toldCommit: string | null;
   /** When Catervas stopped the card's work after the repair limit, and why. */
   stoppedAt: number | null;
   stopCause: string | null;
@@ -484,6 +488,7 @@ interface FixedStepsRow {
   verify_failing: string;
   verified_at: number | null;
   failures: number;
+  told_commit: string | null;
   stopped_at: number | null;
   stop_cause: string | null;
   pull_request: string | null;
