@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { approveRun, FactoryError, moveRun, moveStep, newRun, type Approval, type ContextFile, type ContextProposal, type FactoryRun } from "@catervas/core";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import type { ContextFaults, ContextList } from "../src/context/context-center.js";
-import { ContextLearn, LEARN_EVERY_MS, LEARN_JOB, LEARN_SOURCE, learnRuns, recordFailedAttempt } from "../src/context/learn.js";
+import { ContextLearn, LEARN_EVERY_MS, LEARN_JOB, LEARN_SOURCE, learnRuns, learnStep, recordFailedAttempt, type LearnRun } from "../src/context/learn.js";
 import { FactoryTools, type RunStore } from "../src/factory/tools.js";
 import type { Wakeups, WakeupsFor } from "../src/wakeups.js";
 import { Client, tempHome } from "./helpers.js";
@@ -29,6 +29,24 @@ describe("the runs context-learn reads", () => {
       ["sess_b", "card kcard_1", 20, 1],
       ["sess_a", "card kcard_1", 12, 2],
     ]);
+  });
+
+  it("leaves the oldest runs out of a step that would be too long, never the rules or the memory's traps at its end", () => {
+    const runs: LearnRun[] = Array.from({ length: 30 }, (_, index) => ({
+      conversation: `sess_${index}`,
+      source: "card kcard_1",
+      at: 1_000 - index,
+      faults: [{ fault: `task kcard_1: requirement R${index}`, text: "x".repeat(600) }],
+    }));
+    const { text, listed } = learnStep(runs, { traps: ["- [ctx_aaaaaaaa · trap · 2026-12-14] Set TEST_DB before the tests."], notes: ["acme/shop/billing"] });
+    expect(text.length).toBeLessThanOrEqual(9_800);
+    expect(listed.length).toBeGreaterThan(1);
+    expect(listed.length).toBeLessThan(30);
+    expect(listed.map((run) => run.conversation)).toEqual(runs.slice(0, listed.length).map((run) => run.conversation));
+    expect(text).toContain(`${listed.length} are listed, the newest of 30`);
+    expect(text).toContain("Set TEST_DB before the tests.");
+    expect(text.endsWith("The code map notes: acme/shop/billing.")).toBe(true);
+    expect(text).not.toContain(`conversation sess_${listed.length} `);
   });
 });
 
@@ -90,7 +108,7 @@ describe("context-learn on the installed version", () => {
     };
     const tools = new FactoryTools(store, {
       cardHolder: () => agent.id,
-      failed: (groupId, failure) => recordFailedAttempt(client.daemon.manager.context, groupId, failure),
+      failed: (groupId, failure) => recordFailedAttempt(client.daemon.manager.context, groupId, failure, (agentId, conversation) => client.daemon.manager.store.teamPeerOf(agentId, conversation)),
       // As FactoryRunner.failAttempt does: the step fails, and is given out again in a fresh conversation.
       failedAttempt: (_groupId, _run, stepId) => {
         run = moveStep(run, stepId, "failed", 6);
@@ -99,7 +117,9 @@ describe("context-learn on the installed version", () => {
     });
     return {
       tools,
-      attempt: (conversation: string, summary: string, commit: string) => {
+      /** An attempt in a fresh conversation, which Catervas links to the card as it gives the task out again. */
+      attempt: (conversation: string, summary: string, commit: string, linked = true) => {
+        if (linked) client.daemon.manager.store.setTeamConversation(agent.id, "card:kcard_login", conversation);
         run = moveStep(run, "s1", "running", 5);
         return tools.record({ groupId: group.id, agentId: agent.id, conversation }, { step: "s1", requirement: "R1", kind: "unit", result: "failed", summary, commit, spec_revision: 1 });
       },
@@ -169,9 +189,10 @@ describe("context-learn on the installed version", () => {
     expect(records[0]!.text).toMatch(/^Attempt 1 failed, so the task needed a repair\. pnpm test failed/);
     // The repair limit of this approval is 1, so the second attempt used it.
     expect(records[1]!.text).toMatch(/^Attempt 2 failed and used the repair limit, so the run stopped\./);
-    // A call whose conversation Catervas cannot tell records nothing.
+    // A conversation that is not the card's records nothing, and neither does a call whose conversation is unknown.
+    factory().attempt("sess_faults_other", "pnpm test failed.", "ccc3333", false);
     expect(() =>
-      recordFailedAttempt(client.daemon.manager.context, group.id, { run: { steps: [] } as unknown as FactoryRun, stepId: "s1", evidence: { requirementId: "R1", attempt: 1, summary: "x" }, conversation: null }),
+      recordFailedAttempt(client.daemon.manager.context, group.id, { run: { steps: [] } as unknown as FactoryRun, stepId: "s1", agentId: agent.id, evidence: { requirementId: "R1", attempt: 1, summary: "x" }, conversation: null }, () => null),
     ).not.toThrow();
     expect(client.daemon.manager.context.faultRecords(group.id, 0)).toHaveLength(2);
   });
@@ -232,7 +253,7 @@ describe("context-learn on the installed version", () => {
     // One trap: the same runs do not back a second proposal.
     const again = await callTool(conversation, "propose_context_change", { ...trap, text: "Set TEST_DB before the tests." });
     expect(again.isError).toBe(true);
-    expect(again.text).toMatch(/already back the proposal/);
+    expect(again.text).toMatch(/already back the proposal .* \(waiting\)/);
 
     const waiting = await proposals("waiting");
     expect(waiting).toHaveLength(1);
@@ -248,6 +269,31 @@ describe("context-learn on the installed version", () => {
     // No second run within a week of the last. The Context center records the start by its own clock, the real one.
     const startedAt = client.daemon.manager.context.contextJob(group.id, LEARN_JOB)!.startedAt!;
     expect(clock.learn.check(group.id, startedAt + 3 * DAY)).toEqual({ skipped: "The learning job ran less than a week ago." });
+  });
+
+  it("records a failed attempt saved through the workspace connector in the card's conversation, as the daemon wires record_evidence", async () => {
+    group = await client.call<GroupView>("POST", "/api/groups", { name: "Wired" });
+    agent = await client.createAgent({ name: "cato-wired", groupId: group.id });
+    const manager = client.daemon.manager;
+    const card = manager.kanban.addCard(group.id, { title: "Sign in", assignee: agent.id }, null);
+    const approval: Approval = {
+      approvedBy: "p1", approvedAt: 1, specPage: "page_spec", specRevision: 1, repository: "acme/shop", branch: "main",
+      tests: ["pnpm test"], repairLimit: 3, budgetCents: null, operations: [],
+    };
+    let run: FactoryRun = approveRun(newRun({ id: "run_wired", workspaceId: group.id, applicationId: "app_wired", now: 1, requirements: [{ id: "R1", text: "Sign in" }] }), approval, 2);
+    run = { ...run, steps: [{ id: "s1", runId: "run_wired", title: "Sign in", cardId: card.id, after: [], covers: ["R1"], state: "running", attempt: 1, handover: null }] };
+    manager.store.saveFactoryRun(group.id, moveRun(moveRun(run, "planning", 3), "executing", 4));
+    const session = await client.newSession(agent.id);
+    manager.store.setTeamConversation(agent.id, `card:${card.id}`, session.id);
+
+    const answer = await callTool(session.id, "record_evidence", { run: "run_wired", step: "s1", requirement: "R1", kind: "unit", result: "failed", summary: "pnpm test failed: TEST_DB is missing.", commit: "abc1234", spec_revision: 1 });
+    expect(answer.isError).toBeFalsy();
+    expect(answer.text).toMatch(/Evidence saved/);
+    expect(manager.context.faultRecords(group.id, 0)).toMatchObject([
+      { fault: `task ${card.id}: requirement R1`, conversation: session.id, source: `card ${card.id}`, text: expect.stringMatching(/^Attempt 1 failed, so the task needed a repair\. pnpm test failed: TEST_DB is missing\./) },
+    ]);
+    // The first fault set the weekly look of the daemon's own learning job.
+    expect(manager.contextLearn.armed(group.id)).toBe(true);
   });
 
   it("starts no run when only one conversation failed", async () => {

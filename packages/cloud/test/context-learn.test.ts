@@ -3,6 +3,8 @@ import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { ContextCenter } from "../../daemon/src/context/context-center.js";
 import type { ContextLearn } from "../../daemon/src/context/learn.js";
+import { approveRun, moveRun, newRun, type Approval, type FactoryRun } from "@catervas/core";
+import type { Kanban } from "../../daemon/src/kanban.js";
 import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
 import type { Store } from "../../daemon/src/store.js";
 import type { ProxyProps } from "../src/proxy.js";
@@ -38,7 +40,7 @@ async function propose(agentId: string, groupId: string, conversation: string, a
   return { text: body.result?.content?.[0]?.text ?? body.error?.message ?? "", refused: body.result?.isError === true || body.error !== undefined };
 }
 
-type Instance = { workspace: { store: Store }; context: ContextCenter; contextLearn: ContextLearn };
+type Instance = { workspace: { store: Store; kanban: Kanban }; context: ContextCenter; contextLearn: ContextLearn; ctx: DurableObjectState };
 const inWorkspace = <T>(groupId: string, work: (instance: Instance) => T | Promise<T>) =>
   runInDurableObject(env.WORKSPACES.get(env.WORKSPACES.idFromName(groupId)), async (instance: unknown) => work(instance as Instance));
 
@@ -87,5 +89,45 @@ describe("context-learn in the cloud", () => {
     expect(JSON.parse(proposed.text).state).toBe("waiting");
     const waiting = (await call("GET", context(groupId, "/proposals?state=waiting"))).body.proposals as any[];
     expect(waiting.map((each) => [each.action, each.kind, each.source])).toEqual([["add", "trap", "job context-learn"]]);
+  });
+
+  it("records a failed attempt saved through the workspace connector in the card's conversation", async () => {
+    const groupId = (await call("POST", "/api/groups", { name: "Wired" })).body.id as string;
+    const agentId = (await call("POST", "/api/agents", { name: "Cato", harness: { id: "goose" }, groupId })).body.id as string;
+    const session = (await call("POST", `/api/agents/${agentId}/sessions`)).body.id as string;
+    // The workspace trusts a conversation its copy of the agent knows: wait until the agent's object has told it.
+    for (let tries = 0; tries < 100; tries++) {
+      const known = await inWorkspace(groupId, (instance) => {
+        const mirrors = instance.ctx.storage.kv.get<Record<string, { sessions?: string[] }>>("catervas.agents") ?? {};
+        return (mirrors[agentId]?.sessions ?? []).includes(session);
+      });
+      if (known) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const approval: Approval = {
+      approvedBy: "p1", approvedAt: 1, specPage: "page_spec", specRevision: 1, repository: "acme/shop", branch: "main",
+      tests: ["pnpm test"], repairLimit: 3, budgetCents: null, operations: [],
+    };
+    const cardId = await inWorkspace(groupId, (instance) => {
+      const card = instance.workspace.kanban.addCard(groupId, { title: "Sign in", assignee: agentId }, null);
+      let run: FactoryRun = approveRun(newRun({ id: "run_wired", workspaceId: groupId, applicationId: "app_wired", now: 1, requirements: [{ id: "R1", text: "Sign in" }] }), approval, 2);
+      run = { ...run, steps: [{ id: "s1", runId: "run_wired", title: "Sign in", cardId: card.id, after: [], covers: ["R1"], state: "running", attempt: 1, handover: null }] };
+      instance.workspace.store.saveFactoryRun(groupId, moveRun(moveRun(run, "planning", 3), "executing", 4));
+      instance.workspace.store.setTeamConversation(agentId, `card:${card.id}`, session);
+      return card.id;
+    });
+
+    const answer = await proxyFor({ agentId, groupId, to: "tools" }).fetch("http://catervas.internal/workspace", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json", "x-catervas-conversation": session },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "record_evidence", arguments: { run: "run_wired", step: "s1", requirement: "R1", kind: "unit", result: "failed", summary: "pnpm test failed: TEST_DB is missing.", commit: "abc1234", spec_revision: 1 } },
+      }),
+    });
+    expect(JSON.stringify(await answer.json())).toContain("Evidence saved");
+    const records = await inWorkspace(groupId, (instance) => instance.context.faultRecords(groupId, 0));
+    expect(records).toMatchObject([{ fault: `task ${cardId}: requirement R1`, conversation: session, source: `card ${cardId}` }]);
+    expect(await inWorkspace(groupId, (instance) => instance.workspace.store.wakeups("context-learn").map((each) => each.key))).toEqual([groupId]);
   });
 });

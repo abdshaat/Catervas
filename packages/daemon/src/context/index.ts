@@ -3,4 +3,4 @@ export { ContextData, type ContextFaultRecord, type ContextFaultRow, type Contex
 export { registerContextRoutes, type ContextRoutesHost } from "./context-routes.js";
 export { contextTables, CONTEXT_TABLES_STEP_SQL, CONTEXT_TABLE_KINDS } from "./schema.js";
 export { ContextCleanup, CLEANUP_JOB, CLEANUP_SOURCE, CLEANUP_GAP_MS, cleanupStepText, type CleanupHost } from "./cleanup.js";
-export { ContextLearn, LEARN_JOB, LEARN_SOURCE, LEARN_EVERY_MS, LEARN_LOOKBACK_MS, learnRuns, learnStepText, recordFailedAttempt, refuseLearn, type LearnHost, type LearnRun } from "./learn.js";
+export { ContextLearn, LEARN_JOB, LEARN_SOURCE, LEARN_EVERY_MS, LEARN_LOOKBACK_MS, learnRuns, learnStep, recordFailedAttempt, refuseLearn, type LearnHost, type LearnRun } from "./learn.js";

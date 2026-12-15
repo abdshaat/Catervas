@@ -76,7 +76,7 @@ const cut = (text: string, most: number) => (text.length <= most ? text : `${tex
 
 const RULES = [
   "Rules:",
-  "- Group the runs whose faults have the same cause, even when their words differ. Propose one trap for each group of at least two runs: propose_context_change with action add, kind trap.",
+  "- Group the runs whose faults have the same cause, even when their words differ. Propose one trap for each group of at least two runs: propose_context_change with action add, kind trap. When the same runs share two causes, write both in one trap, because Catervas takes one trap for each group of runs.",
   '- Put the trap in the memory (file "memory"), or in the code map note of the one area it belongs to (file "repository/area", as the code map index names it).',
   "- Write the trap in one or two sentences: what goes wrong, and what to do instead. Write no card ids, dates or names of conversations in it.",
   '- In evidence, name each run of the group by its conversation, as "conversation <id> (<card>): <what failed>". Catervas refuses a trap that names fewer than two of the runs listed here.',
@@ -86,30 +86,47 @@ const RULES = [
 ].join("\n");
 
 /** The step's text: the rules, the runs and their faults, and what the context already holds. */
-export function learnStepText(runs: readonly LearnRun[], context: { traps: string[]; notes: string[] }): string {
-  const listed = runs.flatMap((run, index) => [
-    `Run ${index + 1}: conversation ${run.conversation}${run.source ? ` (${run.source})` : ""}, ${day(run.at)}`,
-    ...run.faults.map((fault) => `  - ${fault.fault}${fault.text ? `: ${cut(fault.text.replace(/\s+/g, " ").trim(), FAULT_TEXT_KEPT)}` : ""}`),
-  ]);
-  return [
-    `Learn from the card conversations of this workspace that failed, hit the repair limit or needed a repair in the last four weeks. There are ${runs.length}.`,
-    "",
-    RULES,
-    "",
-    "The runs, the newest first, with the faults each recorded:",
-    ...listed,
+/** The most characters of a job step (WORKFLOW_LIMITS.text, with room to spare). */
+const STEP_LIMIT = 9_800;
+
+/**
+ * The step's text: the rules, the runs and their faults, and what the context already holds. The runs that do not fit
+ * are left out from the oldest, never the rules or the context at the end. Gives back the runs it lists too, which are
+ * the only ones a proposal of the run may name.
+ */
+export function learnStep(runs: readonly LearnRun[], context: { traps: string[]; notes: string[] }, limit = STEP_LIMIT): { text: string; listed: LearnRun[] } {
+  const block = (run: LearnRun, index: number) =>
+    [
+      `Run ${index + 1}: conversation ${run.conversation}${run.source ? ` (${run.source})` : ""}, ${day(run.at)}`,
+      ...run.faults.map((fault) => `  - ${fault.fault}${fault.text ? `: ${cut(fault.text.replace(/\s+/g, " ").trim(), FAULT_TEXT_KEPT)}` : ""}`),
+    ].join("\n");
+  const end = [
     "",
     context.traps.length > 0 ? "The traps the memory holds now:" : "The memory holds no trap yet.",
     ...context.traps,
     ...(context.notes.length > 0 ? ["", `The code map notes: ${context.notes.join(", ")}.`] : []),
   ].join("\n");
-}
-
-/** A step's text fits a job step; a longer one is cut at its last whole line. */
-function fitStep(text: string, limit = 9_800): string {
-  if (text.length <= limit) return text;
-  const part = text.slice(0, limit);
-  return `${part.slice(0, part.lastIndexOf("\n"))}\n(More did not fit here.)`;
+  const listed: LearnRun[] = [];
+  const blocks: string[] = [];
+  let used = RULES.length + end.length + 400;
+  for (const run of runs) {
+    const text = block(run, listed.length);
+    if (used + text.length + 1 > limit) break;
+    used += text.length + 1;
+    listed.push(run);
+    blocks.push(text);
+  }
+  const text = [
+    `Learn from the card conversations of this workspace that failed, hit the repair limit or needed a repair in the last four weeks. ${listed.length} are listed${listed.length < runs.length ? `, the newest of ${runs.length}` : ""}.`,
+    "",
+    RULES,
+    "",
+    "The runs, the newest first, with the faults each recorded:",
+    ...blocks,
+    end,
+  ].join("\n");
+  // The memory's traps alone can take a step over its limit: cut them at a whole line, keeping the rules and the runs.
+  return { text: text.length <= limit ? text : `${text.slice(0, text.lastIndexOf("\n", limit - 30))}\n(More traps did not fit.)`, listed };
 }
 
 export type LearnCheck = { runId: string; conversations: string[] } | { skipped: string };
@@ -186,9 +203,9 @@ export class ContextLearn {
     const runner = this.host.runner(groupId);
     if (runner === null) return { skipped: "The workspace has no agent to run the learning job." };
     try {
-      const jobId = this.writeJob(groupId, runner, runs, kept?.jobId ?? null);
+      const { jobId, listed } = this.writeJob(groupId, runner, runs, kept?.jobId ?? null);
       const run = this.host.book.runNow(jobId, { groupId });
-      const conversations = runs.map((each) => each.conversation);
+      const conversations = listed.map((each) => each.conversation);
       this.center.contextJobStarted(groupId, LEARN_JOB, run.id, {});
       this.center.learnRunStarted(groupId, run.id, conversations);
       return { runId: run.id, conversations };
@@ -198,25 +215,27 @@ export class ContextLearn {
     }
   }
 
-  /** Make the job, or write its step again from the runs as they are now. Gives back its id. */
-  private writeJob(groupId: string, runner: string, runs: LearnRun[], jobId: string | null): string {
+  /** Make the job, or write its step again from the runs as they are now. Gives back its id and the runs its step lists. */
+  private writeJob(groupId: string, runner: string, runs: LearnRun[], jobId: string | null): { jobId: string; listed: LearnRun[] } {
     const files = this.center.list(groupId).files;
     const memory = files.find((file) => file.kind === "memory");
     const traps = memory ? (this.center.read(groupId, memory.id).items ?? []).filter((item) => item.kind === "trap").map(itemLine) : [];
     const notes = files.filter((file) => file.kind === "codemap-note").map((file) => `${file.repository}/${file.name}`);
+    const step = learnStep(runs, { traps, notes });
     const input = parseJobSave({
       name: LEARN_JOB,
       // Catervas starts it itself; it stays off, so that it never wakes on this schedule (a job needs one way to wake).
+      // A person who switches it on gets runs with old steps, which cannot propose: only the run Catervas started can.
       schedule: { days: ["monday"], time: "03:00" },
-      steps: [{ key: "learn", kind: "task", title: "Learn from the faults that repeat", instructions: fitStep(learnStepText(runs, { traps, notes })) }],
+      steps: [{ key: "learn", kind: "task", title: "Learn from the faults that repeat", instructions: step.text }],
       runner,
     });
     const exists = jobId !== null && this.host.book.list({ groupId }).some((job) => job.id === jobId);
-    if (exists) return this.host.book.save(jobId, input, { groupId }).id;
+    if (exists) return { jobId: this.host.book.save(jobId, input, { groupId }).id, listed: step.listed };
     // A person deleted it, or it was never made: Catervas makes it again, because the Context center needs it.
     const made = this.host.book.create({ groupId }, input, { on: false });
     this.center.keepContextJob(groupId, LEARN_JOB, made.id);
-    return made.id;
+    return { jobId: made.id, listed: step.listed };
   }
 }
 
@@ -229,7 +248,8 @@ function named(conversations: readonly string[], text: string): string[] {
 
 /**
  * Why a proposal of context-learn is refused, or null: it only adds traps, in the memory or a code map note, each with
- * at least two of its run's conversations as evidence, and never a group of runs that an earlier proposal stands on.
+ * at least two of its run's conversations as evidence, and never a group of runs that an earlier proposal stands on,
+ * whatever the person decided about it.
  */
 export function refuseLearn(center: ContextCenter, groupId: string, file: Pick<ContextFile, "kind">, args: Record<string, unknown>): string | null {
   if (args.action !== "add") return "The learning job only adds trap items: use action add.";
@@ -244,8 +264,8 @@ export function refuseLearn(center: ContextCenter, groupId: string, file: Pick<C
   }
   const earlier = center
     .proposals(groupId)
-    .find((proposal) => proposal.source === LEARN_SOURCE && (proposal.state === "waiting" || proposal.state === "approved") && cited.every((conversation) => named([conversation], proposal.evidence).length > 0));
-  if (earlier) return `These runs already back the proposal ${earlier.id}, so this trap is not proposed again.`;
+    .find((proposal) => proposal.source === LEARN_SOURCE && cited.every((conversation) => named([conversation], proposal.evidence).length > 0));
+  if (earlier) return `These runs already back the proposal ${earlier.id} (${earlier.state}), so this trap is not proposed again.`;
   return null;
 }
 
@@ -253,15 +273,19 @@ export function refuseLearn(center: ContextCenter, groupId: string, file: Pick<C
  * Record a failed attempt of a software factory task as a fault of the conversation that made it, so that the count of
  * faults that repeat and context-learn see it. The same requirement failing in the same task gives the same key, so
  * that each repair in a fresh conversation counts as the fault repeating. The attempt that used the repair limit says so.
+ * Nothing is recorded unless the conversation is the one the task's card is linked to.
  */
 export function recordFailedAttempt(
   center: ContextCenter,
   groupId: string,
-  failure: { run: FactoryRun; stepId: string; evidence: Pick<Evidence, "requirementId" | "attempt" | "summary">; conversation: string | null | undefined },
+  failure: { run: FactoryRun; stepId: string; agentId: string; evidence: Pick<Evidence, "requirementId" | "attempt" | "summary">; conversation: string | null | undefined },
+  /** Whom a conversation of an agent is with, such as "card:<id>" (store.teamPeerOf). */
+  peerOf: (agentId: string, conversation: string) => string | null,
 ): void {
-  if (!failure.conversation) return;
   const step = failure.run.steps.find((each) => each.id === failure.stepId);
-  const task = step?.cardId ?? `${failure.run.id}/${failure.stepId}`;
+  // Only the card's own conversation: the conversation a call names is not trusted by itself.
+  if (!failure.conversation || !step?.cardId || peerOf(failure.agentId, failure.conversation) !== `card:${step.cardId}`) return;
+  const task = step.cardId;
   const limit = failure.run.approval?.repairLimit ?? 3;
   const outcome =
     failure.evidence.attempt > limit
@@ -272,7 +296,7 @@ export function recordFailedAttempt(
       fault: `task ${task}: requirement ${failure.evidence.requirementId}`,
       conversation: failure.conversation,
       text: `${outcome} ${failure.evidence.summary}`,
-      source: step?.cardId ? `card ${step.cardId}` : `factory run ${failure.run.id}`,
+      source: `card ${step.cardId}`,
     });
   } catch (error) {
     // A fault that cannot be recorded never stops the attempt's own handling.

@@ -72,7 +72,7 @@ export interface FactoryToolsOptions {
   /** A failed attempt of a step: the host retries it or ends the run, and says what the agent does next. */
   failedAttempt?: (groupId: string, run: FactoryRun, stepId: string) => { message: string };
   /** Failed evidence was saved, from this conversation: the host records it as a fault (context/learn.ts recordFailedAttempt). */
-  failed?: (groupId: string, failure: { run: FactoryRun; stepId: string; evidence: Evidence; conversation: string | null | undefined }) => void;
+  failed?: (groupId: string, failure: { run: FactoryRun; stepId: string; agentId: string; evidence: Evidence; conversation: string | null | undefined }) => void;
   /** The current revision of a page of the workspace, or null when it is gone. */
   pageRevision?: (groupId: string, pageId: string) => number | null;
 }
@@ -206,7 +206,7 @@ export class FactoryTools {
       throw error;
     }
     // Failed evidence ends this attempt: the task is given out again in a fresh conversation, up to the repair limit.
-    if (candidate.result === "failed") this.options.failed?.(groupId, { run: this.store.factoryRun(groupId, run.id)!, stepId, evidence: candidate, conversation: caller.conversation });
+    if (candidate.result === "failed") this.options.failed?.(groupId, { run: this.store.factoryRun(groupId, run.id)!, stepId, agentId: caller.agentId, evidence: candidate, conversation: caller.conversation });
     if (candidate.result === "failed" && this.options.failedAttempt) {
       const saved = this.store.factoryRun(groupId, run.id)!;
       return { message: `Evidence saved. ${this.options.failedAttempt(groupId, saved, stepId).message}`, evidence: id };

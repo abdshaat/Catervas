@@ -1929,7 +1929,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     const factory = workspaceFactoryTools(this.workspace.store, () => this.workspace.kanban, {
       failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
       // A failed attempt is a fault of its conversation, for the count of faults that repeat and context-learn.
-      failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure),
+      failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure, (agentId, conversation) => this.workspace.store.teamPeerOf(agentId, conversation)),
     });
     await registerWorkspaceMcp(table, this.workspace.items, this.workspace.files, this.workspace.kanban, (agentId, _secret, conversation) => {
       const found = mirror(agentId);

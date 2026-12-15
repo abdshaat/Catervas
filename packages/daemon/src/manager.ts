@@ -555,7 +555,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban, {
       failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
       // A failed attempt is a fault of its conversation, for the count of faults that repeat and context-learn.
-      failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure),
+      failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure, (agentId, conversation) => this.store.teamPeerOf(agentId, conversation)),
     });
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
