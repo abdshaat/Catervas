@@ -388,6 +388,8 @@ export class WorkspaceManager {
       goal: NO_GOAL,
       kanban: DEFAULT_KANBAN_RULES,
       access: {},
+      // A first agent on the default program (no program chosen) is the workspace's one default Cato, owed until made.
+      defaultCato: input.firstAgent && input.agentHarness === undefined ? "pending" : "no",
     };
     // A new workspace starts with no whiteboard; one is made only when asked for.
     this.store.saveGroup(spec);

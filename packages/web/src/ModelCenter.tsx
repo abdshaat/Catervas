@@ -190,10 +190,32 @@ function SourceState({ source, now, groupId }: { source: ModelSource; now: numbe
       </span>
     );
   }
+  const found = source.capability;
+  const tested = found !== undefined;
+  const words = !tested
+    ? "Ready"
+    : found.usable
+      ? "Works: signed in and called a tool"
+      : found.results.authentication.status === "failed"
+        ? "Not signed in: check the key"
+        : found.results.authentication.status === "unsupported"
+          ? "No test for this kind yet"
+          : "Signed in, but a tool call failed";
+  // What to do next, in the maker's terms: the first result that did not pass says why.
+  const why = tested && !found.usable ? Object.values(found.results).find((each) => each.status === "failed" || each.status === "unsupported")?.detail : undefined;
   return (
-    <span className="inline-flex items-center gap-1 text-[12px] font-medium text-run-ink">
+    <span className={`inline-flex flex-wrap items-center gap-1.5 text-[12px] font-medium ${tested && !found.usable ? "text-wait-ink" : "text-run-ink"}`} title={why}>
       <Check size={14} aria-hidden strokeWidth={2.4} />
-      Ready
+      {words}
+      <button
+        type="button"
+        onClick={() => void store.testModelSource(groupId, source.id)}
+        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-ink-2 hover:bg-hover hover:text-ink"
+        aria-label={`Test ${source.label}`}
+      >
+        <RotateCcw size={12} aria-hidden />
+        {tested ? "Test again" : "Test"}
+      </button>
     </span>
   );
 }

@@ -51,11 +51,13 @@ describe("a new workspace's agent and Welcome page", () => {
     const group = await newWorkspace({ name: "R&D (EU)", welcomePage: true, firstAgent: true });
     expect(group.members).toHaveLength(1);
     const agent = await client.agent(group.members[0]!);
-    expect(agent).toMatchObject({ name: "RD EU-agent", harness: { id: "fake" }, runtime: { type: "local" }, group: { id: group.id } });
+    expect(agent).toMatchObject({ name: "RD EU-agent", harness: { id: "goose" }, runtime: { type: "local" }, group: { id: group.id } });
     // It is started, ready for its first conversation.
     expect(agent.state).toBe("running");
 
-    const page = await workspaceTool(agent, "read_page", { page: "Welcome" });
+    // The default Cato has no model in this test, so a stand-in agent in the workspace reads the page.
+    const reader = await client.createAgent({ name: "RD-reader", groupId: group.id });
+    const page = await workspaceTool(reader, "read_page", { page: "Welcome" });
     expect(page).toMatchObject({ name: "Welcome", emoji: "👋", inside: null });
     // Markdown given back marks the "&" as plain text; the page itself shows "R&D (EU)".
     expect(page.markdown).toMatch(/This is \*\*R\\?&D \(EU\)\*\*/);
@@ -86,21 +88,38 @@ describe("a new workspace's agent and Welcome page", () => {
     expect((await client.agent(group.members[0]!)).name).toBe("Acme-agent-2");
   });
 
-  it("still makes the workspace and its page when the agent cannot be made", async () => {
-    // The most recent agent's program is made unknown, as if it had been taken off this computer since.
-    const recent = await client.createAgent({ name: "gone-program", start: false });
-    const store = (client.daemon.manager as unknown as { store: Store }).store;
-    const spec = store.getAgent(recent.id)!.spec;
-    store.updateSpec({ ...spec, harness: { id: "no-such-program" } });
+  it("still makes the workspace and its page when the agent cannot be made, then makes exactly one default Cato later", async () => {
+    const manager = client.daemon.manager as unknown as { create: (...args: unknown[]) => Promise<unknown>; ensureDefaultCato: (id: string) => Promise<void> };
+    const create = manager.create.bind(manager);
+    manager.create = async () => {
+      throw new Error("no room for another agent");
+    };
+    let group: GroupView;
     try {
-      const group = await newWorkspace({ name: "Unlucky", welcomePage: true, firstAgent: true });
-      expect(group.members).toHaveLength(0);
-      const agent = await client.createAgent({ name: "Unlucky-reader", groupId: group.id });
-      const page = await workspaceTool(agent, "read_page", { page: "Welcome" });
-      expect(page.markdown).toContain("If there is none yet, add one from the workspace's Home.");
+      group = await newWorkspace({ name: "Unlucky", welcomePage: true, firstAgent: true });
     } finally {
-      store.updateSpec(spec);
+      manager.create = create;
     }
+    expect(group.members).toHaveLength(0);
+    const agent = await client.createAgent({ name: "Unlucky-reader", groupId: group.id });
+    const page = await workspaceTool(agent, "read_page", { page: "Welcome" });
+    expect(page.markdown).toContain("If there is none yet, add one from the workspace's Home.");
+    await client.call("DELETE", `/api/agents/${agent.id}`);
+    // Called twice at once, as a retry and a restart could, it still makes one.
+    await Promise.all([manager.ensureDefaultCato(group.id), manager.ensureDefaultCato(group.id)]);
+    await manager.ensureDefaultCato(group.id);
+    const members = await Promise.all(((await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!.members).map((id) => client.agent(id)));
+    expect(members.filter((member) => member.harness.id === "goose")).toHaveLength(1);
+    // Once made, deleting it does not bring a second one.
+    await client.call("DELETE", `/api/agents/${members[0]!.id}`);
+    await manager.ensureDefaultCato(group.id);
+    expect((await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!.members).toHaveLength(0);
+  });
+
+  it("leaves a workspace made without a first agent alone", async () => {
+    const group = await newWorkspace({ name: "Left alone" });
+    await (client.daemon.manager as unknown as { ensureDefaultCato: (id: string) => Promise<void> }).ensureDefaultCato(group.id);
+    expect((await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!.members).toHaveLength(0);
   });
 
   it("gives only the page when the agent is made afterwards, as on the first screen", async () => {

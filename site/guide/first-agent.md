@@ -35,7 +35,7 @@ The first time you open the dashboard, it lists Cato first, then the other agent
 
 ## 1. Choose an agent program
 
-Press **Start an agent** next to the program that you want, such as Cato. Your first agent always goes into a workspace. This workspace is the one that you made on **Set up your first project**.
+Press **Start an agent** next to the program that you want, such as Cato. Your first agent always goes into a workspace. This workspace is the one that you made on **Set up your first project**. Every new workspace that starts with an agent gets one Cato, whatever program your other agents use. If Catervas cannot make it at once, it makes it when it starts again. It never makes a second one, and it never adds one to a workspace that you made earlier.
 
 An agent made with a new workspace takes its name from the workspace, such as "My first workspace-agent". The new workspace starts with a page called **Welcome** that introduces the main places. A workspace made on **Set up your first project** gets a Cato agent on this computer at once, unless you chose another program. The checklist's step **Add an agent to it** then ticks itself.
 

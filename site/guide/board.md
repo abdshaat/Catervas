@@ -134,6 +134,53 @@ When an agent finishes a task, it writes a **hand-over note**: what it built, wh
 
 To stop the epic for a while, press **Pause**. The tasks that run finish, and no new task starts until you press **Start again**. A question from a task waits for you on **Waiting on you**, and only the tasks that wait for that task stop.
 
+### Approving a spec to build an application
+
+To build an application from the epic's spec, approve the spec instead of a plain start. Your approval tells the agent what it may build and what it may do.
+
+1. Read the spec page of the epic.
+2. Open the epic and press **Approve the spec and build it**.
+3. Choose the agent, the repository and the branch.
+4. Write the test commands that the work must pass, one on each line.
+5. If you want a limit on spending, write a budget in dollars.
+6. Tick what the agent may do: write to a branch, open a pull request, merge it or deploy to a test target.
+7. Press **Approve and build**.
+
+The approval holds the spec as it was when you opened the form. If someone changes the spec after that, Catervas refuses the approval, and you must read the spec again. Catervas also refuses the approval in these cases:
+
+- The workspace has no GitHub sign-in, or the repository is not connected to the workspace.
+- No model in the Model center passed its connection test. Press **Test** on a model in the Model center first.
+- The epic already has a run that is not finished.
+- The agent made the epic without the spec's requirements.
+- A requirement has no task that covers it, two tasks wait for each other, or a task waits for a card outside the epic.
+
+For an application, the agent lists the spec's requirements when it makes the epic. Each task names the requirements it builds and what it must refuse, such as "a manager cannot approve their own expense". The refusals show among the task's checks as "Refuses: …". When you approve, each task becomes a step of the run, and Catervas gives the first ready tasks to the agent.
+
+While the run goes on, the agent works through the tasks in order, each in a new conversation, and reads the hand-over notes of the tasks before it. It records the result of each check. These rules apply to the run:
+
+- If an attempt at a task fails, Catervas gives the task to the agent again in a fresh conversation. After the number of repairs you allowed, the run stops as failed, and the agent tells you what failed.
+- If you set a budget, the run pauses when the agent's spending since the approval reaches it. This rule works only on your own computer, because Catervas Cloud does not record spending yet.
+- **Pause** on the epic pauses the run, and **Start again** continues it without a new approval.
+- The plain **Start** button does not start an epic that builds an application from a spec. Use **Approve the spec and build it**.
+- If Catervas restarts, the run continues where it was, and Catervas gives no task out twice.
+
+A task finishes only with proof. The agent must record a passed check of each requirement that the task builds, and a passed check of what the task must refuse. The last task, **Check the whole product**, needs proof on one version of the code: a clean install, the unit and integration tests, and for each requirement a user journey and a refusal case. A check that failed on that version stops the run from finishing, also when the unit tests passed. A result from an older version does not count.
+
+At the end, the agent delivers the run with its pull request. Catervas checks the pull request with GitHub first. The last commit of the pull request must be the version of the code that the final check proved. The pull request must go into the approved branch, and no required check may fail or wait. Then Catervas writes one page, "Run report", in the workspace. The page says where the work is, how to launch the application, the proof of each requirement and what is left. The page says "open" or "merged" for the pull request. The page says "deployed" only when the agent recorded a passed deployment of that version.
+
+The epic's card shows the run while it goes on and after it ends:
+
+- A line in words says where the run stands. It says "Delivered" only when the run is delivered.
+- A bar shows how many requirements have a passed check.
+- The approved scope shows the spec revision, the repository and branch, the tests, what the agent may do and the budget.
+- Each task shows its state and its attempt.
+- Under **Evidence of each requirement**, each check shows its result, the version of the code and what happened.
+- When the run is delivered, **Open the run report** opens the report page.
+
+To end a run for good, press **Stop** on the card, then **Stop the run**. No task is given out after that, and a new run needs a new approval. Any person of the workspace can stop a run. Only an Owner can approve one.
+
+An agent can never approve a spec. A run can never deploy to production.
+
 When every task of a part is in Done, Catervas moves the part to Done. When every part is in Done, the epic is done too. The card window of an epic has a link to its spec page.
 
 A board holds up to 10,000 cards, sub-cards included.

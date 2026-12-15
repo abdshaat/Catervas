@@ -25,6 +25,7 @@ import { askLabel } from "./AnswerCard";
 import { cardWorkHint, cardWorkStatus, pullRequestName, stepsDone } from "./cardWork";
 import { CARD_LEVELS, cardLevel, cardsIn, cardsUnder, dueWords, finishedColumnOf, insideChoices, subCardsOf, timeline, waitChoices, epicStateWords, today, type ShownPlace, type TimelineEntry } from "./kanbanBoard";
 import { MoveCards } from "./MoveCards";
+import { FactoryRunPanel } from "./FactoryRunPanel";
 import { PersonMark } from "./PersonMark";
 import { boardPeople, holderWords } from "./people";
 import { store, useCatervas } from "./store";
@@ -270,6 +271,8 @@ export function CardWindow({
                 </span>
               )}
             </p>
+            {card.epic?.state === "draft" && card.epic.specPage && <FactoryApproval group={group} card={card} members={members} onRead={setDetail} />}
+            {card.epic && <FactoryRunPanel groupId={group.id} epicId={card.id} />}
 
             <label className="block">
               <span className="sr-only">Title</span>
@@ -592,6 +595,128 @@ function EpicRun({ group, card, members, onRead }: { group: GroupView; card: Kan
         {state === "paused" ? "Start again" : "Start"}
       </Button>
     </span>
+  );
+}
+
+/**
+ * Approve an epic's spec and build it (MVP epic, card kcard_ba550eaf53): one approval binds the spec's revision as it
+ * is now, the repository, the branch, the tests, the budget and what the agent may do, and starts the epic on one
+ * agent. Catervas refuses it when the spec changed after this form read it, or GitHub or a tested model is missing.
+ */
+function FactoryApproval({ group, card, members, onRead }: { group: GroupView; card: KanbanCardView; members: AgentView[]; onRead: (detail: KanbanCardDetail) => void }) {
+  const choices = members.filter((member) => !member.jobsOnly);
+  const repositories = group.connectedRepositories ?? [];
+  const [open, setOpen] = useState(false);
+  const [revision, setRevision] = useState<number | null>(null);
+  const [agentId, setAgentId] = useState(choices[0]?.id ?? "");
+  const [repository, setRepository] = useState(repositories[0] ?? "");
+  const [branch, setBranch] = useState("main");
+  const [tests, setTests] = useState("pnpm test");
+  const [budget, setBudget] = useState("");
+  const [operations, setOperations] = useState<string[]>(["write-branch", "open-pull-request"]);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const specId = card.epic?.specPage?.id;
+  useEffect(() => {
+    if (open && specId) void store.pageRevision(specId).then(setRevision);
+  }, [open, specId]);
+  if (!open) {
+    return (
+      <Button dense icon={<Play size={13} aria-hidden />} onClick={() => setOpen(true)}>
+        Approve the spec and build it
+      </Button>
+    );
+  }
+  const OPERATIONS: [string, string][] = [
+    ["write-branch", "Write to a branch"],
+    ["open-pull-request", "Open a pull request"],
+    ["merge", "Merge its pull request"],
+    ["deploy-test", "Deploy to a test target"],
+  ];
+  const dollars = budget.trim() === "" ? null : Number(budget);
+  const ready = revision !== null && agentId !== "" && /^[\w.-]+\/[\w.-]+$/.test(repository) && branch.trim() !== "" && tests.trim() !== "" && (dollars === null || (Number.isFinite(dollars) && dollars >= 0));
+  const approve = () => {
+    setBusy(true);
+    setRefused(null);
+    void store
+      .startFactoryRun(group.id, card.id, {
+        agentId,
+        specRevision: revision,
+        repository,
+        branch: branch.trim(),
+        tests: tests.split("\n").map((line) => line.trim()).filter(Boolean),
+        budgetCents: dollars === null ? null : Math.round(dollars * 100),
+        operations,
+      })
+      .then((answer) => ("error" in answer ? setRefused(answer.error) : onRead(answer.detail)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <section aria-label="Approve the spec and build it" className="space-y-2 rounded-md border border-line p-3 text-[13px]">
+      <p className="text-ink-2">
+        {revision === null ? "Reading the spec…" : `You approve revision ${revision} of "${card.epic?.specPage?.name}". If the spec changes after this, Catervas refuses the approval.`}
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="flex flex-col gap-1">
+          <span className="text-ink-3">Agent</span>
+          <select className={`${FIELD} h-8`} value={agentId} onChange={(event) => setAgentId(event.target.value)}>
+            {choices.map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-ink-3">Repository</span>
+          {repositories.length > 0 ? (
+            <select className={`${FIELD} h-8`} value={repository} onChange={(event) => setRepository(event.target.value)}>
+              {repositories.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input className={`${FIELD} h-8`} placeholder="owner/name" value={repository} onChange={(event) => setRepository(event.target.value.trim())} />
+          )}
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-ink-3">Branch</span>
+          <input className={`${FIELD} h-8`} value={branch} onChange={(event) => setBranch(event.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-ink-3">Budget in dollars (empty for none)</span>
+          <input className={`${FIELD} h-8`} inputMode="decimal" value={budget} onChange={(event) => setBudget(event.target.value)} />
+        </label>
+      </div>
+      <label className="flex flex-col gap-1">
+        <span className="text-ink-3">Tests the work must pass, one command a line</span>
+        <textarea rows={2} className={`${FIELD} py-1`} value={tests} onChange={(event) => setTests(event.target.value)} />
+      </label>
+      <fieldset className="flex flex-wrap gap-3">
+        <legend className="sr-only">What the agent may do</legend>
+        {OPERATIONS.map(([id, words]) => (
+          <label key={id} className="flex items-center gap-1">
+            <input type="checkbox" checked={operations.includes(id)} onChange={(event) => setOperations(event.target.checked ? [...operations, id] : operations.filter((each) => each !== id))} />
+            {words}
+          </label>
+        ))}
+      </fieldset>
+      {refused && (
+        <p role="alert" className="rounded-md bg-wait-soft px-2 py-1.5 text-wait-ink">
+          {refused}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button dense icon={<Play size={13} aria-hidden />} disabled={!ready || busy} onClick={approve}>
+          Approve and build
+        </Button>
+        <Button dense onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </section>
   );
 }
 

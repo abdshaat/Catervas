@@ -1665,6 +1665,35 @@ const MIGRATIONS: string[] = [
      (SELECT id FROM workspace_activity WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design'));
    DELETE FROM workspace_activity WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design');
    DELETE FROM workspace_items WHERE kind = 'design';`,
+  // The software factory's runs (MVP epic, card kcard_a1c469168f): one row for each run of Cato from an approved spec,
+  // holding the validated record as JSON, and a table of the evidence of each run, so that evidence is listed
+  // without reading the run. Both are the workspace's own, and a workspace's rows go with it.
+  `CREATE TABLE IF NOT EXISTS factory_runs (
+     id TEXT PRIMARY KEY,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     application_id TEXT NOT NULL,
+     state TEXT NOT NULL,
+     spec_page TEXT,
+     spec_revision INTEGER,
+     data TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS factory_runs_group ON factory_runs(group_id, application_id, updated_at);
+   CREATE TABLE IF NOT EXISTS factory_policies (
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     application_id TEXT NOT NULL,
+     data TEXT NOT NULL,
+     last_check_at INTEGER,
+     PRIMARY KEY (group_id, application_id)
+   );`,
+  // The plan of a software factory epic (card kcard_42d4c62df9): the spec's requirements and which task covers which,
+  // as the validated record. It goes with its epic.
+  // It is kept by the epic's card id, as the other tables of a card are, so that a move carries it with the epic.
+  `CREATE TABLE IF NOT EXISTS factory_plans (
+     card_id TEXT PRIMARY KEY REFERENCES kanban_cards(id) ON DELETE CASCADE,
+     data TEXT NOT NULL
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2534,6 +2563,9 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   design_system_entries: "workspace",
   design_system_comments: "workspace",
   design_systems: "workspace",
+  factory_plans: "workspace",
+  factory_policies: "workspace",
+  factory_runs: "workspace",
   design_systems_sections: "workspace",
   design_systems_entries: "workspace",
   design_systems_comments: "workspace",

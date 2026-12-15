@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { checkPlanCoverage } from "./factory/plan.js";
 import type { CardWork } from "@catervas/core";
 import { DEFAULT_KANBAN_RULES, DEFAULT_OWNER, type KanbanRules, type Role } from "@catervas/core";
 import { CatervasError } from "./errors.js";
@@ -146,6 +147,10 @@ export interface NewEpicCard {
   waitsFor?: string[];
   /** The folders, files or named pieces of the product it changes. */
   areas?: string[];
+  /** For an epic of the software factory: the ids of the spec's requirements this task covers. */
+  covers?: string[];
+  /** For an epic of the software factory: the cases this task must refuse, its negative checks. */
+  failsWhen?: string[];
 }
 
 /** A new epic: its title, the page of its spec, what it is, and its parts and tasks. */
@@ -154,6 +159,11 @@ export interface NewEpic {
   description?: string;
   specPage?: { id: string; name: string } | null;
   cards: NewEpicCard[];
+  /**
+   * For an epic of the software factory (card kcard_42d4c62df9): the spec's requirements. Every one must be covered
+   * by a task with a negative check, and Catervas keeps which task covers which, for the run's steps.
+   */
+  requirements?: { id: string; text: string }[];
 }
 
 /** An epic as read_epic gives it: its tree, how far it has come, and the tasks that can start now. */
@@ -162,6 +172,23 @@ export interface KanbanEpicTree {
   tasks: { total: number; done: number };
   tree: KanbanEpicNode[];
   readyNow: KanbanCardView[];
+}
+
+/**
+ * What the software factory says about an epic's run (factory/execute.ts): whether the epic may start or give out a
+ * task, and what happens to the run when the epic changes. Without it, every epic runs as an ordinary one.
+ */
+export interface EpicRunHooks {
+  /** Why the epic may not start now, or null. */
+  mayStart(groupId: string, epicId: string): string | null;
+  /** Why the epic may not give out a task now, or null. */
+  mayDispatch(groupId: string, epicId: string): string | null;
+  /** Bring the epic's run in line with its board. Safe to call any number of times. */
+  reconcile(groupId: string, epicId: string): void;
+  started(groupId: string, epicId: string): void;
+  paused(groupId: string, epicId: string): void;
+  /** Why a task of the epic may not finish yet, such as missing proof, or null. */
+  mayFinish(groupId: string, epicId: string, cardId: string): string | null;
 }
 
 /** One card in an epic's tree, with the cards inside it. */
@@ -638,6 +665,17 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
   createEpic(groupId: string, input: NewEpic, by: string | null, person: string | null = null): { epic: KanbanCardDetail; keys: Record<string, string> } {
     const cards = input.cards.map((card) => ({ ...card, key: (card.key ?? "").trim(), parent: card.parent?.trim() || undefined }));
     const plan = checkEpicPlan(cards);
+    const requirements = input.requirements && input.requirements.length > 0 ? input.requirements : null;
+    const holders = new Set(plan.filter((card) => card.parent).map((card) => card.parent!));
+    const clean = (list: string[] | undefined) => (list ?? []).map((each) => each.trim()).filter(Boolean);
+    if (requirements) {
+      checkPlanCoverage(
+        requirements,
+        plan.map((card) => ({ key: card.key, task: !holders.has(card.key), final: !card.parent && card.title === EPIC_FINAL_CHECK, covers: clean(card.covers), refusals: clean(card.failsWhen) })),
+      );
+    } else if (plan.some((card) => clean(card.covers).length > 0)) {
+      throw new CatervasError(400, 'A card names "covers", but the epic lists no "requirements". List the spec\'s requirements, or leave "covers" out.');
+    }
     if (this.store.countKanbanCards(groupId) + plan.length + 1 > KANBAN_LIMITS.cards) {
       throw new CatervasError(400, `This board has no room for ${plan.length + 1} more cards: a board holds at most ${KANBAN_LIMITS.cards.toLocaleString("en-US")}.`);
     }
@@ -652,7 +690,8 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
       );
       this.store.insertKanbanEpic(made.id, input.specPage?.id ?? null, input.specPage?.name ?? null);
       for (const card of plan) {
-        const checks = (card.doneWhen ?? []).map((check) => check.trim()).filter(Boolean);
+        // What a task must refuse shows among its checks too, so that whoever reads the card tests it.
+        const checks = [...clean(card.doneWhen), ...clean(card.failsWhen).map((each) => `Refuses: ${each}`)];
         const text = [card.description?.trim() ?? "", checks.length > 0 ? `## Done when\n\n${checks.map((check) => `- [ ] ${check}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
         ids[card.key] = this.addCard(groupId, { title: card.title, description: text, parentId: card.parent ? ids[card.parent]! : made.id }, by, null, person).id;
       }
@@ -660,6 +699,14 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
         if (card.waitsFor && card.waitsFor.length > 0) guarded(() => this.store.setKanbanWaits(ids[card.key]!, card.waitsFor!.map((key) => ids[key]!)));
         const areas = (card.areas ?? []).map(cleanArea).filter(Boolean).slice(0, 20);
         if (areas.length > 0) this.store.setKanbanAreas(ids[card.key]!, areas);
+      }
+      if (requirements) {
+        this.store.saveFactoryPlan(groupId, made.id, {
+          version: 1,
+          requirements: requirements.map((each) => ({ id: each.id.trim(), text: each.text.trim() })),
+          covers: Object.fromEntries(plan.filter((card) => clean(card.covers).length > 0).map((card) => [ids[card.key]!, clean(card.covers)])),
+          refusals: Object.fromEntries(plan.filter((card) => clean(card.failsWhen).length > 0).map((card) => [ids[card.key]!, clean(card.failsWhen)])),
+        });
       }
       this.store.addKanbanHistory(made.id, `made it an epic of ${plan.length} cards`, by, by === null ? person : null);
       return made;
@@ -682,8 +729,11 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     const agent = this.members(groupId).find((member) => member.id === agentId);
     if (!agent) throw new CatervasError(404, "There is no such agent in this workspace.");
     if (agent.jobsOnly) throw new CatervasError(400, `${agent.name} only runs jobs, so it cannot work on an epic. Choose an agent you talk to.`);
+    const refused = this.runHooks?.mayStart(groupId, record.id);
+    if (refused) throw new CatervasError(409, refused);
     this.store.setKanbanEpicState(record.id, "running", agent.id);
     this.store.addKanbanHistory(record.id, `started the epic, with ${agent.name} doing its work`, null, person);
+    this.runHooks?.started(groupId, record.id);
     this.changed(groupId);
     this.fillEpic(groupId, record.id, person);
     return this.card(groupId, record.id);
@@ -696,6 +746,7 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     if (!epic || epic.state !== "running") throw new CatervasError(400, `"${record.title}" is not running, so it cannot be paused.`);
     this.store.setKanbanEpicState(record.id, "paused");
     this.store.addKanbanHistory(record.id, "paused the epic", null, person);
+    this.runHooks?.paused(groupId, record.id);
     this.changed(groupId);
     return this.card(groupId, record.id);
   }
@@ -706,6 +757,11 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     const clean = note.trim();
     if (clean.length === 0) throw new CatervasError(400, "Write the hand-over note: what you built, where it is, how to use it, and the small choices you made.");
     if (clean.length > KANBAN_LIMITS.handover) throw new CatervasError(400, `A hand-over note can be at most ${KANBAN_LIMITS.handover} characters. Put longer detail in a page or a pull request, and name it.`);
+    // A task of a software factory run finishes only with its proof (card kcard_12eec4c01d).
+    let top = this.store.getKanbanCard(record.id);
+    for (let steps = 0; top?.parentId && steps < 8; steps++) top = this.store.getKanbanCard(top.parentId);
+    const unproven = top && top.id !== record.id ? this.runHooks?.mayFinish(groupId, top.id, record.id) : null;
+    if (unproven) throw new CatervasError(409, unproven);
     const finished = finishedColumn(this.columns(groupId));
     if (!finished) throw new CatervasError(400, "This board has no finished column, such as Done.");
     this.store.setKanbanHandover(record.id, clean, by);
@@ -717,11 +773,36 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
   private fillEpicOf(groupId: string, cardId: string): void {
     let at = this.store.getKanbanCard(cardId);
     for (let steps = 0; at?.parentId && steps < 8; steps++) at = this.store.getKanbanCard(at.parentId);
-    if (at && this.store.listKanbanEpics([at.id]).get(at.id)?.state === "running") this.fillEpic(groupId, at.id, null);
+    const epic = at ? this.store.listKanbanEpics([at.id]).get(at.id) : undefined;
+    if (!at || !epic) return;
+    // The run follows the board also when the epic is paused or done, such as for its last task.
+    this.runHooks?.reconcile(groupId, at.id);
+    if (epic.state === "running") this.fillEpic(groupId, at.id, null);
   }
 
   /** Set while an epic hands out tasks, so that giving a task does not start another round inside it. */
   private filling = new Set<string>();
+
+  private runHooks: EpicRunHooks | null = null;
+
+  /** Let the software factory keep each epic's run in line with its board. */
+  setRunHooks(hooks: EpicRunHooks): void {
+    this.runHooks = hooks;
+  }
+
+  /**
+   * Take up every running epic of a workspace again, such as after Catervas restarted: each epic's run is brought in
+   * line with its board, and its ready tasks are given out. A task already given out is not given again.
+   */
+  resumeEpics(groupId: string): void {
+    for (const card of this.board(groupId).cards) {
+      if (card.parentId) continue;
+      const epic = this.store.listKanbanEpics([card.id]).get(card.id);
+      if (!epic) continue;
+      this.runHooks?.reconcile(groupId, card.id);
+      if (epic.state === "running") this.fillEpic(groupId, card.id, null);
+    }
+  }
 
   /**
    * Give the ready tasks of a running epic to its agent, up to KANBAN_LIMITS.epicAtOnce running at the same time. A
@@ -732,6 +813,8 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     if (this.filling.has(epicId)) return;
     const epic = this.store.listKanbanEpics([epicId]).get(epicId);
     if (!epic || epic.state !== "running" || !epic.agentId) return;
+    // A factory epic gives out a task only while its approved run executes and its budget lasts.
+    if (this.runHooks?.mayDispatch(groupId, epicId)) return;
     this.filling.add(epicId);
     try {
       const read = this.readEpic(groupId, epicId);
@@ -783,6 +866,16 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
       const title = this.store.getKanbanCard(id)?.title ?? id;
       return note ? ["", `Hand-over note of "${title}" (card ${id}):`, note.note] : [];
     });
+    // A task of a software factory run (card kcard_4f38e34dcf): the run's tools, its evidence and its retry rule.
+    const run = this.store.factoryPlan(groupId, top.id) ? this.store.factoryRuns(groupId, top.id).find((each) => !["delivered", "failed", "cancelled"].includes(each.state)) : undefined;
+    const runLines = run
+      ? [
+          "",
+          `This task is step ${card.id} of the software factory run ${run.id}, from the approved spec. First call get_run_context with run "${run.id}": it gives the approved scope, the tests and what you may do. Work only inside that scope.`,
+          `Record each check you ran with record_evidence (run "${run.id}", step "${card.id}"), for each requirement this task covers, and for each case it must refuse. Record a failed result only when this attempt cannot pass after your repairs: Catervas then starts a fresh attempt in a new conversation, up to the approval's limit. Then end this conversation.`,
+          "Never give this card to the person and never ask for routine help, a review or a go-ahead. Only what a person alone can give, such as a missing key or permission, goes to report_blocker.",
+        ]
+      : [];
     return [
       "",
       `This card is a task of the epic "${top.title}" (card ${top.id}). You do the epic's work, and other tasks of it may run at the same time in other conversations.`,
@@ -790,9 +883,12 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
       `If the work is code, it goes on the epic's branch, ${epicBranch(top.title, top.id)}. Make that branch from the repository's main branch if it does not exist yet. Work in a git worktree of your own, never in a folder another task may use at the same time: make it from the epic's branch with a branch of your own, open a pull request into the epic's branch, and merge it when its checks pass, before you finish the task.`,
       card.areas.length > 0 ? `Change only these areas, so that you do not get in the way of the other tasks: ${card.areas.join(", ")}.` : "",
       ...noteLines,
+      ...runLines,
       "",
       "When the task is done and its \"Done when\" checks pass, call finish_task with a hand-over note for the tasks after it: what you built, where it is, how to use it, what they must call and must not change, and the small choices you made.",
-      "If you cannot finish it, for example because a check needs the work of a task that is not done yet, do not leave the card in Doing, where it keeps a place the epic needs: write why with comment_on_board_card, then give the card to the person with change_board_card.",
+      run
+        ? ""
+        : "If you cannot finish it, for example because a check needs the work of a task that is not done yet, do not leave the card in Doing, where it keeps a place the epic needs: write why with comment_on_board_card, then give the card to the person with change_board_card.",
     ].filter((line, index, all) => line !== "" || all[index - 1] !== "");
   }
 

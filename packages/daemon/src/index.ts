@@ -142,6 +142,8 @@ export const CLOSE_GRACE_MS = 2000;
 const INSTALLATION_KEY = "install/relay-installation";
 
 export interface DaemonOptions {
+  /** How the Model center's connection tests reach the makers. Tests give a fixture. */
+  modelHttp?: import("@catervas/core").HttpFetch;
   home?: string;
   /** A stand-in for the install of a program a kind of key needs, such as Claude Code for Cato, for tests. */
   ensureHelper?: import("./manager.js").ManagerOptions["ensureHelper"];
@@ -357,6 +359,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     cloudflareOffered: async () => (signInRelay ? (await signInRelay.apps()).cloudflare : false),
     ...(options.domainMail && { domainMail: options.domainMail }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
+    ...(options.modelHttp && { modelHttp: options.modelHttp }),
     catervasHome: home,
     store,
     runtimes: { local, ...(docker && { docker }) },
