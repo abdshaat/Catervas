@@ -1,4 +1,6 @@
 import { ContextCleanup, workspaceRunner } from "../../daemon/src/context/cleanup.js";
+import { ContextLearn } from "../../daemon/src/context/learn.js";
+import type { WakeupsFor } from "../../daemon/src/wakeups.js";
 import { ContextCenter } from "../../daemon/src/context/context-center.js";
 import { registerContextRoutes } from "../../daemon/src/context/context-routes.js";
 import { CatervasError } from "../../daemon/src/errors.js";
@@ -20,19 +22,25 @@ import type { Workspace } from "./workspace.js";
  * - The checks. ContextCenter (daemon context-center.ts) is the one place that checks a save, its limits and its
  *   version, on both hosts, so the answers and the refusals are the same.
  * - One Context center for the object. The routes and the workspace connector use the same one, so that the job
- *   context-cleanup (daemon context/cleanup.ts), which listens to it, hears every change.
+ *   context-cleanup (daemon context/cleanup.ts), which listens to it, hears every change, and context-learn (daemon
+ *   context/learn.ts) hears every fault. context-learn's weekly look is a wake-up of the object's alarm.
  */
 
 export interface CloudContextHost {
   workspace: Workspace;
   /** The people of the workspace, as the Worker last gave them, to name the person who saves or decides. */
   people(): KanbanPerson[];
+  /** The object's wake-ups, served by its one alarm, for the weekly look of context-learn. */
+  wakeupsFor: WakeupsFor;
 }
 
-/** Serve the Context center's routes from a workspace's object. Gives back the Context center, for later callers. */
-export function registerCloudContext(routes: RouteTable, host: CloudContextHost): ContextCenter {
+/** Serve the Context center's routes from a workspace's object. Gives back the Context center and its learning job, for later callers. */
+export function registerCloudContext(routes: RouteTable, host: CloudContextHost): { context: ContextCenter; learn: ContextLearn } {
   const context = new ContextCenter(host.workspace.store.context);
-  new ContextCleanup(context, { book: host.workspace.jobBook, runner: (groupId) => workspaceRunner(host.workspace.members(groupId)) });
+  const runner = (groupId: string) => workspaceRunner(host.workspace.members(groupId));
+  new ContextCleanup(context, { book: host.workspace.jobBook, runner });
+  // Started by the object only while it holds a workspace, beside the jobs and the notices (WorkspaceObject).
+  const learn = new ContextLearn(context, { book: host.workspace.jobBook, runner, wakeupsFor: host.wakeupsFor });
   registerContextRoutes(routes, {
     context: (groupId) => {
       host.workspace.mustBe(groupId);
@@ -45,5 +53,5 @@ export function registerCloudContext(routes: RouteTable, host: CloudContextHost)
       return { id, name: known?.name ?? "Owner" };
     },
   });
-  return context;
+  return { context, learn };
 }

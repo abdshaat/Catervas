@@ -303,6 +303,28 @@ export class ContextData {
     return changed.changes > 0;
   }
 
+  /** Each record of a fault made at or after `since`, oldest first: one row for each fault and conversation. */
+  faultRecords(groupId: string, since: number): ContextFaultRecord[] {
+    return this.db
+      .prepare(`SELECT fault, conversation, text, source, at FROM context_faults WHERE group_id = ? AND at >= ? ORDER BY at, conversation, fault`)
+      .all(groupId, since) as ContextFaultRecord[];
+  }
+
+  // The runs of context-learn.
+
+  /** Keep the conversations a run of context-learn was started with. */
+  setLearnRun(groupId: string, runId: string, conversations: readonly string[]): void {
+    const insert = this.db.prepare(`INSERT OR IGNORE INTO context_learn_runs (group_id, run_id, conversation) VALUES (?, ?, ?)`);
+    for (const conversation of conversations) insert.run(groupId, runId, conversation);
+  }
+
+  /** The conversations a run of context-learn was started with, or none for another run. */
+  learnRun(groupId: string, runId: string): string[] {
+    return (this.db.prepare(`SELECT conversation FROM context_learn_runs WHERE group_id = ? AND run_id = ? ORDER BY conversation`).all(groupId, runId) as { conversation: string }[]).map(
+      (row) => row.conversation,
+    );
+  }
+
   /** Each fault of the workspace, with how many conversations hit it, the newest first. */
   faults(groupId: string): ContextFaultRow[] {
     const rows = this.db
@@ -325,6 +347,15 @@ export interface ContextJobRow {
   startedAt: number | null;
   /** The characters of each file the last run works on, by the file's id, as the run started. */
   files: Record<string, number>;
+}
+
+/** One conversation that hit one fault, as context_faults keeps it. */
+export interface ContextFaultRecord {
+  fault: string;
+  conversation: string;
+  text: string;
+  source: string;
+  at: number;
 }
 
 /** One fault, with the conversations that hit it. */

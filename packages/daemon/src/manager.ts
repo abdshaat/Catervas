@@ -125,6 +125,8 @@ import type { MicrosoftApp } from "./microsoft.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { proposalOrigin } from "./context/proposals.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
+import { ContextLearn, recordFailedAttempt } from "./context/learn.js";
+import { timerWakeups } from "./wakeups.js";
 import { DiskProjectFolder } from "./project-folder.js";
 import { WHITEBOARD_CONNECTOR, type WhiteboardCaller, type WhiteboardHost } from "./whiteboard-mcp.js";
 import type { LoopBook } from "./loop-book.js";
@@ -550,7 +552,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.factoryRunner = new FactoryRunner(this.store, () => this.kanban, (groupId, agentId) =>
       this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
     );
-    this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban, { failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId) });
+    this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban, {
+      failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
+      // A failed attempt is a fault of its conversation, for the count of faults that repeat and context-learn.
+      failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure, (agentId, conversation) => this.store.teamPeerOf(agentId, conversation)),
+    });
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
@@ -656,6 +662,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.context = new ContextCenter(this.store.context);
     // context-cleanup starts itself when a context file nears its limit, run by the workspace's Cato (context/cleanup.ts).
     this.contextCleanup = new ContextCleanup(this.context, { book: this.jobBook, runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)) });
+    // context-learn looks once a week at the conversations that failed, set off by the first fault (context/learn.ts).
+    this.contextLearn = new ContextLearn(this.context, {
+      book: this.jobBook,
+      runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)),
+      wakeupsFor: timerWakeups(this.store),
+    });
+    this.contextLearn.start();
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
@@ -764,6 +777,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Each workspace's Context center: the context files Cato reads, their versions and the changes Cato proposes. */
   readonly context: ContextCenter;
   readonly contextCleanup: ContextCleanup;
+  readonly contextLearn: ContextLearn;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
 
@@ -4554,6 +4568,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.workspaces.pullRequestComments.close();
     this.emailJobs.close();
     this.historyTrim.close();
+    this.contextLearn.close();
     this.notices.close();
     this.domainMail.stop();
     this.detaching = true;

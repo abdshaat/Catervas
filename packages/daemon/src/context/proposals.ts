@@ -2,6 +2,7 @@ import { PEOPLE_NOTE_START, withoutWorkspaceNote, type ContextFile, type Context
 import { CatervasError } from "../errors.js";
 import type { McpTool } from "../mcp-server.js";
 import { cleanupWaits, CLEANUP_SOURCE, refuseCleanup } from "./cleanup.js";
+import { LEARN_SOURCE, refuseLearn } from "./learn.js";
 import { CATERVAS_AUTHOR, type ContextCenter } from "./context-center.js";
 
 /*
@@ -13,7 +14,7 @@ import { CATERVAS_AUTHOR, type ContextCenter } from "./context-center.js";
  *   may propose only when the person's newest message there asks the agent to remember something, and the proposal
  *   then records the person's words as its evidence. Catervas reads those words from the conversation itself, never
  *   from the tool's arguments. A run of a job or a loop is refused, except the run Catervas itself started last of a job
- *   it made, such as context-cleanup (cleanup.ts): the host finds that run in context_jobs, by its id, because an
+ *   it made, such as context-cleanup (cleanup.ts) and context-learn (learn.ts): the host finds that run in context_jobs, by its id, because an
  *   agent can make a job of any name, so a name is no proof.
  * - What may be proposed: ContextCenter.propose checks the kind, the evidence, one item or section, and the limits.
  * - Approval. A proposal waits for the person, unless the workspace's setting "Accept lessons by themselves" is on.
@@ -212,6 +213,10 @@ export function proposeContextChange(center: ContextCenter, groupId: string, ori
   const source = origin.from === "card" ? `card ${origin.cardId}` : origin.from === "person" ? "person" : `job ${origin.job}`;
   if (source === CLEANUP_SOURCE) {
     const refused = refuseCleanup(center, groupId, file, args.action);
+    if (refused !== null) throw new CatervasError(400, refused);
+  }
+  if (source === LEARN_SOURCE) {
+    const refused = refuseLearn(center, groupId, file, args);
     if (refused !== null) throw new CatervasError(400, refused);
   }
   const recorded = center.propose(groupId, {
