@@ -312,6 +312,13 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   // "Accept lessons by themselves" lets Catervas approve a proposal with no person, so switching it needs the settings right.
   "GET /api/workspaces/:id/context/settings": at("group", "write"),
   "PUT /api/workspaces/:id/context/settings": at("group", "settings"),
+  // A card's acceptance checks and handover: anyone who may change the board reads and changes them.
+  "GET /api/workspaces/:id/cards/:cardId/checks": at("group", "write"),
+  "POST /api/workspaces/:id/cards/:cardId/checks": at("group", "write"),
+  "PUT /api/workspaces/:id/cards/:cardId/checks/:checkId": at("group", "write"),
+  "DELETE /api/workspaces/:id/cards/:cardId/checks/:checkId": at("group", "write"),
+  "GET /api/workspaces/:id/cards/:cardId/handover": at("group", "write"),
+  "PUT /api/workspaces/:id/cards/:cardId/handover": at("group", "write"),
   // The code map: anyone who changes the context may read it and build it again for a connected repository.
   "GET /api/workspaces/:id/context/codemap": at("group", "write"),
   "POST /api/workspaces/:id/context/codemap/build": at("group", "write"),

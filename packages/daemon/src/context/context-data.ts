@@ -1,4 +1,4 @@
-import type { ContextItem, ContextItemKind, ContextKind, ContextProposal, ContextProposalAction, ContextProposalState, ContextVersion } from "@catervas/core";
+import type { AcceptanceCheck, AcceptanceState, ContextItem, ContextItemKind, ContextKind, ContextProposal, ContextProposalAction, ContextProposalState, ContextVersion, Handover } from "@catervas/core";
 import type { SqlDatabase } from "../sql.js";
 
 /*
@@ -336,6 +336,107 @@ export class ContextData {
       .all(groupId) as { fault: string; conversations: number; first_at: number; last_at: number; text: string }[];
     return rows.map((row) => ({ fault: row.fault, text: row.text, conversations: row.conversations, firstAt: row.first_at, lastAt: row.last_at }));
   }
+
+  // A card's acceptance checks and handover. They are kept by the card, and each statement finds the card's
+  // workspace through kanban_cards, so that a card of another workspace is never read or changed through this one.
+
+  /** Whether the card is on this workspace's board. */
+  hasCard(groupId: string, cardId: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM kanban_cards WHERE id = ? AND group_id = ?`).get(cardId, groupId) !== undefined;
+  }
+
+  /** The card's checks, in their order. */
+  checks(groupId: string, cardId: string): AcceptanceCheck[] {
+    const rows = this.db
+      .prepare(
+        `SELECT a.* FROM acceptance_checks a JOIN kanban_cards k ON k.id = a.card_id WHERE a.card_id = ? AND k.group_id = ? ORDER BY a.position, a.created_at, a.id`,
+      )
+      .all(cardId, groupId) as CheckRow[];
+    return rows.map((row, index) => checkOf(row, index + 1));
+  }
+
+  addCheck(groupId: string, check: { id: string; card: string; requirement: string; howToCheck: string; at: number; by: string }): void {
+    this.db
+      .prepare(
+        `INSERT INTO acceptance_checks (id, card_id, position, requirement, how_to_check, state, evidence, set_by, created_at, created_by, updated_at)
+         SELECT ?, k.id, COALESCE((SELECT MAX(position) FROM acceptance_checks WHERE card_id = k.id), 0) + 1, ?, ?, 'open', '', NULL, ?, ?, ?
+         FROM kanban_cards k WHERE k.id = ? AND k.group_id = ?`,
+      )
+      .run(check.id, check.requirement, check.howToCheck, check.at, check.by, check.at, check.card, groupId);
+  }
+
+  /** Change one check. Gives whether the card and the check were there. */
+  changeCheck(
+    groupId: string,
+    cardId: string,
+    checkId: string,
+    change: { requirement: string; howToCheck: string; state: AcceptanceState; evidence: string; setBy: string | null; at: number },
+  ): boolean {
+    return (
+      this.db
+        .prepare(
+          `UPDATE acceptance_checks SET requirement = ?, how_to_check = ?, state = ?, evidence = ?, set_by = ?, updated_at = ?
+           WHERE id = ? AND card_id = ? AND card_id IN (SELECT id FROM kanban_cards WHERE group_id = ?)`,
+        )
+        .run(change.requirement, change.howToCheck, change.state, change.evidence, change.setBy, change.at, checkId, cardId, groupId).changes > 0
+    );
+  }
+
+  removeCheck(groupId: string, cardId: string, checkId: string): boolean {
+    return (
+      this.db
+        .prepare(`DELETE FROM acceptance_checks WHERE id = ? AND card_id = ? AND card_id IN (SELECT id FROM kanban_cards WHERE group_id = ?)`)
+        .run(checkId, cardId, groupId).changes > 0
+    );
+  }
+
+  handover(groupId: string, cardId: string): Handover | null {
+    const row = this.db
+      .prepare(`SELECT h.* FROM card_handovers h JOIN kanban_cards k ON k.id = h.card_id WHERE h.card_id = ? AND k.group_id = ?`)
+      .get(cardId, groupId) as { card_id: string; note: string; last_commit: string | null; updated_at: number; updated_by: string } | undefined;
+    return row ? { card: row.card_id, note: row.note, lastCommit: row.last_commit, updatedAt: row.updated_at, updatedBy: row.updated_by } : null;
+  }
+
+  setHandover(groupId: string, handover: Handover): void {
+    this.db
+      .prepare(
+        `INSERT INTO card_handovers (card_id, note, last_commit, updated_at, updated_by)
+         SELECT k.id, ?, ?, ?, ? FROM kanban_cards k WHERE k.id = ? AND k.group_id = ?
+         ON CONFLICT(card_id) DO UPDATE SET note = excluded.note, last_commit = excluded.last_commit, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+      )
+      .run(handover.note, handover.lastCommit, handover.updatedAt, handover.updatedBy, handover.card, groupId);
+  }
+}
+
+interface CheckRow {
+  id: string;
+  card_id: string;
+  position: number;
+  requirement: string;
+  how_to_check: string;
+  state: AcceptanceState;
+  evidence: string;
+  set_by: string | null;
+  created_at: number;
+  created_by: string;
+  updated_at: number;
+}
+
+/** A check as the card's list gives it: its place is counted from 1 in the list's order, so a removal leaves no gap. */
+function checkOf(row: CheckRow, position: number): AcceptanceCheck {
+  return {
+    card: row.card_id,
+    id: row.id,
+    position,
+    requirement: row.requirement,
+    howToCheck: row.how_to_check,
+    state: row.state,
+    evidence: row.evidence,
+    setBy: row.set_by,
+    createdAt: row.created_at,
+    createdBy: row.created_by,
+    updatedAt: row.updated_at,
+  };
 }
 
 /** A job Catervas made itself, as context_jobs keeps it. */
