@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { RepoFile } from "./tar.js";
+import { writablePath, type RepoFile } from "./tar.js";
 
 /*
  * The code map of one repository at one commit, made by a program with no model (spec "Context center", section
@@ -95,6 +95,7 @@ function folderOf(file: string): string {
 
 /** Whether a path belongs to the project's own files: not in a hidden, installed or built folder. */
 export function mappedPath(file: string): boolean {
+  if (!writablePath(file)) return false;
   const parts = file.split("/");
   return !parts.slice(0, -1).some((part) => part.startsWith(".") || IGNORED_FOLDERS.has(part));
 }

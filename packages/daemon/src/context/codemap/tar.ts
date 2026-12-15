@@ -1,3 +1,4 @@
+import { promisify } from "node:util";
 import zlib from "node:zlib";
 import { CatervasError } from "../../errors.js";
 
@@ -24,6 +25,15 @@ export interface UntarLimits {
 }
 
 const BLOCK = 512;
+const gunzip = promisify(zlib.gunzip);
+
+/** The longest path kept. A longer one, or one with a backtick or a control character, is left out of the map. */
+export const MAX_PATH_LENGTH = 300;
+
+/** Whether a path can be written into the code map as it is: no backtick, which marks a path there, and no control character. */
+export function writablePath(path: string): boolean {
+  return path.length <= MAX_PATH_LENGTH && !/[`\u0000-\u001f\u007f]/.test(path);
+}
 
 function field(block: Buffer, start: number, length: number): string {
   const end = block.indexOf(0, start);
@@ -52,11 +62,11 @@ function paxPath(body: Buffer): string | null {
   return found;
 }
 
-/** The repository's files from the bytes of a .tar.gz, in the order the tar holds them. */
-export function untarGz(bytes: Uint8Array, limits: UntarLimits): RepoFile[] {
+/** The repository's files from the bytes of a .tar.gz, in the order the tar holds them. Unpacking does not hold up the daemon. */
+export async function untarGz(bytes: Uint8Array, limits: UntarLimits): Promise<RepoFile[]> {
   let tar: Buffer;
   try {
-    tar = zlib.gunzipSync(bytes, { maxOutputLength: limits.maxUnpacked });
+    tar = await gunzip(bytes, { maxOutputLength: limits.maxUnpacked });
   } catch (error) {
     const code = (error as { code?: string }).code;
     if (code === "ERR_BUFFER_TOO_LARGE" || (error instanceof RangeError)) {
@@ -87,7 +97,7 @@ export function untarGz(bytes: Uint8Array, limits: UntarLimits): RepoFile[] {
     if (type !== "0" && type !== "\0" && type !== "7") continue;
     const slash = name.indexOf("/");
     const path = slash === -1 ? "" : name.slice(slash + 1);
-    if (path === "" || path.endsWith("/") || path.split("/").some((part) => part === ".." || part === ".")) continue;
+    if (path === "" || path.endsWith("/") || !writablePath(path) || path.split("/").some((part) => part === ".." || part === ".")) continue;
     if (files.length >= limits.maxFiles) {
       throw new CatervasError(413, `This repository is too large to map: it holds more than ${limits.maxFiles.toLocaleString("en-US")} files.`);
     }

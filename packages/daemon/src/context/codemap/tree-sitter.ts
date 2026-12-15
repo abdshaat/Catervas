@@ -179,22 +179,38 @@ function readTree(tree: Tree, grammar: string): ParsedFile {
   return { names: [...new Set(listed)], imports: [...new Set(imports)] };
 }
 
-/** Make the tree-sitter parser. It loads each grammar the first time a file needs it. */
+type Sitter = typeof import("@vscode/tree-sitter-wasm");
+
+/** The runtime and each grammar, loaded once for the daemon's life, as each is compiled from WebAssembly. */
+let loaded: Promise<{ sitter: Sitter; language(grammar: string): Promise<Language | null> }> | null = null;
+
+function loadSitter() {
+  loaded ??= (async () => {
+    const require = createRequire(import.meta.url);
+    const sitter = require("@vscode/tree-sitter-wasm") as Sitter;
+    await sitter.Parser.init();
+    const languages = new Map<string, Promise<Language | null>>();
+    return {
+      sitter,
+      language(grammar: string) {
+        let language = languages.get(grammar);
+        if (!language) {
+          const file = require.resolve(`@vscode/tree-sitter-wasm/wasm/tree-sitter-${grammar}.wasm`);
+          language = sitter.Language.load(file).catch(() => null);
+          languages.set(grammar, language);
+        }
+        return language;
+      },
+    };
+  })();
+  loaded.catch(() => (loaded = null));
+  return loaded;
+}
+
+/** Make a tree-sitter parser for one build. It loads each grammar the first time any build needs it. */
 export async function treeSitterParser(): Promise<CodeParser> {
-  const require = createRequire(import.meta.url);
-  const sitter = require("@vscode/tree-sitter-wasm") as typeof import("@vscode/tree-sitter-wasm");
-  await sitter.Parser.init();
+  const { sitter, language: load } = await loadSitter();
   const parser: Parser = new sitter.Parser();
-  const languages = new Map<string, Promise<Language | null>>();
-  const load = (grammar: string) => {
-    let language = languages.get(grammar);
-    if (!language) {
-      const file = require.resolve(`@vscode/tree-sitter-wasm/wasm/tree-sitter-${grammar}.wasm`);
-      language = sitter.Language.load(file).catch(() => null);
-      languages.set(grammar, language);
-    }
-    return language;
-  };
   return {
     grammarOf: (path) => GRAMMARS[ending(path)] ?? null,
     async parse(path, text) {

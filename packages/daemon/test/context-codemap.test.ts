@@ -6,7 +6,7 @@ import type { ContextList } from "../src/context/context-center.js";
 import { CLEANUP_JOB } from "../src/context/cleanup.js";
 import { LEARN_JOB } from "../src/context/learn.js";
 import { codemapNotePath, contextHomeFiles } from "../src/context/delivery.js";
-import { buildCodemap, codemapPaths, missingPaths, untarGz, type CodemapBuild, type CodemapRepository, type ParsedFile } from "../src/context/codemap/index.js";
+import { STRUCTURE_MAX, buildCodemap, codemapPaths, isSource, missingPaths, untarGz, type CodemapBuild, type CodemapRepository, type ParsedFile } from "../src/context/codemap/index.js";
 import { treeSitterParser } from "../src/context/codemap/tree-sitter.js";
 import { FakeGitHub, tarGz } from "./fakes.js";
 import { Client, sleep, tempHome } from "./helpers.js";
@@ -83,8 +83,8 @@ afterAll(async () => {
 });
 
 describe("GitHub's tarball", () => {
-  it("gives every file without GitHub's top folder, a long path from its pax header, and text only where asked", () => {
-    const read = untarGz(tarGz("me-shop-1111111", { "a.ts": "export const a = 1;\n", [LONG]: "def deep(): pass\n", "logo.bin": "\0\0\0" }), {
+  it("gives every file without GitHub's top folder, a long path from its pax header, and text only where asked", async () => {
+    const read = await untarGz(tarGz("me-shop-1111111", { "a.ts": "export const a = 1;\n", [LONG]: "def deep(): pass\n", "logo.bin": "\0\0\0" }), {
       maxUnpacked: 1_000_000,
       maxFiles: 10,
       readText: (path) => !path.endsWith(".md"),
@@ -92,7 +92,16 @@ describe("GitHub's tarball", () => {
     expect(read.map((file) => file.path)).toEqual(["a.ts", LONG, "logo.bin"]);
     expect(read[0]!.text).toBe("export const a = 1;\n");
     expect(read[2]!.text).toBeNull();
-    expect(() => untarGz(tarGz("x", { "a.ts": "1", "b.ts": "2" }), { maxUnpacked: 1_000_000, maxFiles: 1, readText: () => true })).toThrow(/more than 1 files/);
+    await expect(untarGz(tarGz("x", { "a.ts": "1", "b.ts": "2" }), { maxUnpacked: 1_000_000, maxFiles: 1, readText: () => true })).rejects.toThrow(/more than 1 files/);
+  });
+
+  it("leaves out a path that cannot be written into the map: one with a backtick or a control character, or a very long one", async () => {
+    const read = await untarGz(
+      tarGz("x", { "ok.ts": "1", "bad`name.ts": "2", "line\nbreak.ts": "3", [`${"a/".repeat(160)}long.ts`]: "4" }),
+      { maxUnpacked: 1_000_000, maxFiles: 10, readText: () => true },
+    );
+    expect(read.map((file) => file.path)).toEqual(["ok.ts"]);
+    expect(isSource("bad`name.ts")).toBe(false);
   });
 });
 
@@ -272,5 +281,50 @@ describe("building the code map of a connected repository", () => {
 
     await client.call("PUT", `/api/workspaces/${space.id}/context/files/${project.id}`, { text: "# Shop\n\nBase branch: `gone`" });
     expect(await refusal(build(space, "me/Shop"))).toMatchObject({ status: 409, message: expect.stringContaining('no branch "gone"') });
+  });
+
+  it("keeps a large area's whole note below the size at which the clean-up job starts, with Cato's items in it", async () => {
+    const big: Record<string, string> = { "package.json": JSON.stringify({ name: "big" }) };
+    for (let n = 0; n < 300; n++) {
+      big[`lib/module_${String(n).padStart(3, "0")}.ts`] = `export function first${n}() {}\nexport function second${n}() {}\nexport class Third${n} {}\n`;
+    }
+    github.setRepositories("me", [
+      { fullName: "me/Shop", private: true },
+      { fullName: "me/other", private: true },
+      { fullName: "me/big", private: true },
+    ]);
+    github.setCode("me/big", "main", "4".repeat(40), big);
+    const project = (await files(space)).find((file) => file.kind === "project")!;
+    await client.call("PUT", `/api/workspaces/${space.id}/context/files/${project.id}`, { text: "# Shop" });
+    await client.call("PUT", `/api/groups/${space.id}/repositories`, { repositories: ["me/Shop", "me/big"] });
+
+    const first = await build(space, "me/big");
+    expect(first.areas.map((area) => area.area)).toEqual(["lib"]);
+    const note = await read(space, first.areas[0]!.noteId);
+    // Without items, the program's part stops at its own cap, so that room stays for Cato's items.
+    expect(note.structure!.length).toBeLessThanOrEqual(STRUCTURE_MAX);
+    expect(note.structure!.length).toBeGreaterThan(STRUCTURE_MAX - 200);
+    const items = Array.from({ length: 3 }, (_, n) => ({ text: `Trap ${n}: ${"keep the order of the modules. ".repeat(24)}`, kind: "trap", date: "2026-12-14", source: "card kcard_x", evidence: "PR 2" }));
+    await client.call("PUT", `/api/workspaces/${space.id}/context/files/${note.id}`, { version: note.version, structure: note.structure, items });
+
+    const second = await build(space, "me/big");
+    const after = await read(space, second.areas[0]!.noteId);
+    expect(after.items).toHaveLength(3);
+    expect(after.text.length).toBeLessThanOrEqual(5399);
+    expect(after.structure!.length).toBeLessThan(note.structure!.length);
+    expect(after.text.length).toBeGreaterThan(5000);
+    expect(after.structure).toMatch(/And \d+ more files\.$/);
+    expect(client.daemon.manager.context.contextJob(space.id, CLEANUP_JOB)).toBeNull();
+  });
+
+  it("gives each connected repository an equal part of the indexes' shared limit", async () => {
+    await build(space, "me/Shop");
+    const indexes = (await files(space)).filter((file) => file.kind === "codemap-index");
+    expect(indexes.map((file) => file.repository).sort()).toEqual(["me/Shop", "me/big"]);
+    for (const index of indexes) expect(index.characters).toBeLessThanOrEqual(2000);
+    expect(indexes.reduce((sum, file) => sum + file.characters, 0)).toBeLessThan(4000);
+    const sizes = (await client.call<ContextList>("GET", `/api/workspaces/${space.id}/context`)).sizes;
+    expect(sizes.codemapIndexes.characters).toBeLessThan(4000);
+    expect(sizes.alwaysLoaded.characters).toBeLessThan(10800);
   });
 });

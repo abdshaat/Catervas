@@ -1,7 +1,7 @@
 // The code map of each connected repository (task kcard_ba01fb968f). Only the installed version uses this folder for
 // now: the parser (tree-sitter.ts) is loaded with a dynamic import, so nothing here reaches the cloud's bundle.
-export { CodemapBuilder, type CodemapBuild, type CodemapBuiltArea, type CodemapHost, type CodemapRepository } from "./builder.js";
+export { CodemapBuilder, STRUCTURE_MAX, type CodemapBuild, type CodemapBuiltArea, type CodemapHost, type CodemapRepository } from "./builder.js";
 export { githubSource, MAX_FILES, MAX_TARBALL_BYTES, MAX_UNPACKED_BYTES, type CodemapSource, type GitHubGet } from "./github-source.js";
 export { buildCodemap, codemapPaths, isSource, missingPaths, needsText, SOURCE_LANGUAGES, type CodeParser, type CodemapInput, type CodemapNote, type CodemapResult, type ParsedFile } from "./map.js";
 export { registerCodemapRoutes, type CodemapRoutesHost } from "./routes.js";
-export { untarGz, type RepoFile } from "./tar.js";
+export { untarGz, writablePath, MAX_PATH_LENGTH, type RepoFile } from "./tar.js";

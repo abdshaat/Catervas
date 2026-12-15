@@ -67,7 +67,7 @@ export function githubSource(get: GitHubGet): CodemapSource {
       const response = await get(`/repos/${repoRoute(repository)}/tarball/${commit}`, "application/vnd.github+json");
       if (!response.ok) throw new CatervasError(502, `GitHub did not send the files of ${repository} at ${commit.slice(0, 7)}.`);
       const bytes = await bodyWithin(response, MAX_TARBALL_BYTES);
-      return untarGz(bytes, { maxUnpacked: MAX_UNPACKED_BYTES, maxFiles: MAX_FILES, readText: needsText });
+      return await untarGz(bytes, { maxUnpacked: MAX_UNPACKED_BYTES, maxFiles: MAX_FILES, readText: needsText });
     },
   };
 }

@@ -62,6 +62,12 @@ function belowCleanup(limit: number, limits: ContextLimits): number {
   return Math.ceil(limit * (1 - limits.cleanupWithin)) - 1;
 }
 
+/**
+ * The most characters of a note's "Structure" part, so that the rest of the note, below the clean-up size, stays free
+ * for Cato's items in "Notes". With items in the note, the part is smaller still.
+ */
+export const STRUCTURE_MAX = 3500;
+
 export class CodemapBuilder {
   private readonly running = new Set<string>();
   private readonly limits: ContextLimits;
@@ -127,10 +133,13 @@ export class CodemapBuilder {
     const parser = await this.host.parser();
     const parsed = new Map<string, ParsedFile>();
     try {
+      let since = 0;
       for (const file of files) {
         if (file.text === null || !isSource(file.path) || parser.grammarOf(file.path) === null) continue;
         const result = await parser.parse(file.path, file.text);
         if (result) parsed.set(file.path, result);
+        // Parsing runs on the daemon's one thread, so other work gets a turn between every few files.
+        if (++since % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
       }
     } finally {
       parser.close?.();
@@ -143,7 +152,7 @@ export class CodemapBuilder {
       const items = itemsOf(area);
       // The whole note is "## Structure\n\n" + structure, then "\n\n" and the items' part, as noteText makes it.
       const itemsPart = items.length > 0 ? noteText("", items).length + 2 : 0;
-      return Math.max(0, noteLimit - itemsPart - "## Structure\n\n".length);
+      return Math.max(0, Math.min(STRUCTURE_MAX, noteLimit - itemsPart - "## Structure\n\n".length));
     };
     const map = buildCodemap({
       repository,
