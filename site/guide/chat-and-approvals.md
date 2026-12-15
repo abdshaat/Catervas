@@ -206,6 +206,7 @@ If you press **Wake up** while the limit is reached, Catervas refuses at once. N
 
 When a conversation has content, a panel on the right of the chat shows the progress of the work. To fold a part at the top of the panel, click its name. The checkpoints card stays at the bottom of the panel, where you can always see it.
 
+- **Subagents** lists each helper agent that the agent started in this conversation, when it started one. Each row shows the helper's task, its state (Working, Done, Failed or Stopped), its kind, its number of steps and how long it took. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
 - **To do** shows the agent's own to-do list, when it keeps one. A tick shows beside each item that is done.
 - **Outputs** lists everything that the conversation made or changed, newest first. These items are pages and spreadsheets of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
 - **Used in this conversation** shows the files that you attached and the connectors that the agent used, with their logos. It also shows how many web searches the agent made, how many web pages it read, and the skills that it used.
@@ -218,6 +219,22 @@ While the agent works, the last row shows what it does now. When the agent progr
 Outputs and Used cover the whole conversation, also the earlier parts that you did not scroll to. To close the panel, press the ✕ at its top. To show it again, press the **Progress** button beside **New conversation** above the chat. Your browser remembers your choice. In a narrower window, the panel starts closed, and the **Progress** button opens it over the chat.
 
 An agent in the cloud shows the panel in the same way, and Catervas makes the panel from the whole conversation.
+
+### Subagents
+
+Some agent programs can give part of a task to a helper agent, called a subagent. For example, Claude Code can send a subagent to search the code while it writes a plan. Catervas shows each subagent in three places:
+
+- In the chat, where the agent started it, as a card with the subagent's task and state.
+- In the panel beside the chat, in the part **Subagents**.
+- In the subagent's own thread, which opens when you click the card or its row in the panel.
+
+The thread shows what the agent asked the subagent to do, then the subagent's thoughts, steps and words, in the same form as the chat. It updates while the subagent works. The main chat shows only the main agent's own words and steps. You cannot write to a subagent, so its thread has no message box. When a subagent needs your permission, the question shows in the main chat, where you answer it.
+
+On a wide screen, the chat splits into two halves: the conversation on the left and the thread on the right. The panel beside the chat steps aside while a thread is open, unless the screen is very wide. To see another subagent, use the arrows at the top of the thread. To close the thread, press the ✕ or the Esc key. In a narrower window, the thread opens over the chat, and the ✕ takes you back.
+
+A subagent in the background works on after the agent's reply ends. Its state stays **Working** until it ends.
+
+Today Catervas shows the subagents of Claude Code in this way.
 
 ## Approvals
 

@@ -369,6 +369,15 @@ export class AcpConnection implements HarnessConnection {
     return { systemPrompt: { mode: "append", content: [{ type: "text", text: this.systemPrompt }] } };
   }
 
+  /**
+   * Claude Code's helper passes on what a subagent says only when asked to, with the session option
+   * `forwardSubagentText` (claude-agent-acp 0.102.0). Without it the person sees a subagent's steps and never its words
+   * (card kcard_e92066c12f). Each piece comes marked with the subagent's Agent call, so it is kept out of the main reply.
+   */
+  private subagentTextParams(): { _meta?: { claudeCode: { options: { forwardSubagentText: true } } } } {
+    return this.harnessId === "claude-code" ? { _meta: { claudeCode: { options: { forwardSubagentText: true } } } } : {};
+  }
+
   /** Open a conversation. */
   async newSession(
     cwd: string,
@@ -380,6 +389,7 @@ export class AcpConnection implements HarnessConnection {
       cwd,
       mcpServers: this.usableServers(conversation, extraServers),
       ...this.systemPromptParams(),
+      ...this.subagentTextParams(),
     });
     if (!result || typeof result.sessionId !== "string") {
       throw new Error("The harness did not return a session id.");
@@ -411,6 +421,7 @@ export class AcpConnection implements HarnessConnection {
         cwd,
         mcpServers: this.usableServers(conversation, extraServers),
         ...this.systemPromptParams(),
+        ...this.subagentTextParams(),
       });
     } finally {
       this.replaying.delete(sessionId);
@@ -749,9 +760,45 @@ export class AcpConnection implements HarnessConnection {
     }
     if (sessionId !== null) this.noteWaiting(sessionId, update);
     if (sessionId !== null) this.noteRateLimit(sessionId, update);
-    const events = this.translate(update);
+    const events = this.withParent(update, this.translate(update));
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
+  }
+
+  /** The subagent that made each tool call, by the call's id, for the most recent calls. */
+  private parentOf = new Map<string, string>();
+
+  /**
+   * Mark what a subagent said or did with the tool call that started it. Claude Code's helper marks each update of a
+   * subagent with `_meta.claudeCode.parentToolUseId`; a later update of a call can lose the mark, so an update goes
+   * with its call. A subagent's to-do list would take the place of the main agent's, and its instructions are in its Agent call, so
+   * both are kept only as raw.
+   */
+  private withParent(update: any, events: AgentEvent[]): AgentEvent[] {
+    const marked = update?._meta?.claudeCode?.parentToolUseId;
+    const mark = typeof marked === "string" && marked !== "" ? marked : undefined;
+    const out: AgentEvent[] = [];
+    for (const event of events) {
+      if (event.type === "tool.call") {
+        if (mark !== undefined) {
+          this.parentOf.delete(event.id);
+          this.parentOf.set(event.id, mark);
+          if (this.parentOf.size > STATUSES_KEPT) this.parentOf.delete(this.parentOf.keys().next().value!);
+        }
+        out.push(mark !== undefined ? { ...event, parent: mark } : event);
+      } else if (event.type === "tool.update") {
+        const parent = mark ?? this.parentOf.get(event.id);
+        out.push(parent !== undefined ? { ...event, parent } : event);
+      } else if (event.type === "message.delta" || event.type === "thought.delta") {
+        // A subagent's own instructions are in its Agent call already, and a message from the person in the middle of
+        // the conversation would begin a new turn wherever the conversation is read by its messages.
+        if (event.type === "message.delta" && event.role === "user" && mark !== undefined) continue;
+        out.push(mark !== undefined ? { ...event, parent: mark } : event);
+      } else if (event.type === "plan.update" && mark !== undefined) {
+        continue;
+      } else out.push(event);
+    }
+    return out;
   }
 
   /**
@@ -882,11 +929,15 @@ export class AcpConnection implements HarnessConnection {
           update.content !== undefined || update.rawOutput !== undefined
             ? { content: update.content, raw: update.rawOutput }
             : undefined;
+        // A subagent started in the background: its id in the waiting list, which it leaves when it ends.
+        const response = update._meta?.claudeCode?.toolResponse;
+        const task = response && response.isAsync === true && typeof response.agentId === "string" && response.agentId !== "" ? (response.agentId as string) : undefined;
         return [
           {
             type: "tool.update",
             id: String(update.toolCallId),
             status: this.statusOf(String(update.toolCallId), update.status),
+            ...(task !== undefined && { task }),
             // A harness often names a call before it knows the details, then corrects the name.
             ...(typeof update.title === "string" && update.title !== "" && { name: update.title }),
             ...(this.lateInput(String(update.toolCallId), update.rawInput, update.status) !== undefined && { input: update.rawInput }),

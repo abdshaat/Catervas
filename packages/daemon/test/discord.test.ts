@@ -106,6 +106,14 @@ describe("talking to an agent from Discord", () => {
     expect(discord.texts("billing-bot").some((text) => text.includes("stream 3 5"))).toBe(false);
   });
 
+  it("shows the main agent's reply without what a subagent said or did", async () => {
+    await discord.say("docs", "subagent Count files");
+    await shows("docs", "The helper found 2 files.");
+    const said = discord.texts("docs").join("\n");
+    expect(said).not.toContain("There are 2 files.");
+    expect(said).not.toContain("Using: ls");
+  });
+
   it("keeps each agent's conversation in its own channel", async () => {
     await discord.say("docs", "only for docs");
     await shows("docs", "echo: only for docs");

@@ -122,7 +122,12 @@ export function needsSignIn(events: StoredEvent[]): boolean {
   return false;
 }
 
-export function buildTranscript(events: StoredEvent[], sessionId: string): Transcript {
+/**
+ * With `subagent`, the thread of that subagent only: what it said and did, without the turns of the main agent, whose
+ * end does not end a subagent that works in the background. Without it, the main conversation, which leaves out what
+ * a subagent said and did; an approval a subagent needs stays here, where the person answers it.
+ */
+export function buildTranscript(events: StoredEvent[], sessionId: string, subagent?: string): Transcript {
   const items: ChatItem[] = [];
   const tools = new Map<string, Extract<ChatItem, { kind: "tool" }>>();
   const permissions = new Map<string, Extract<ChatItem, { kind: "permission" }>>();
@@ -146,6 +151,10 @@ export function buildTranscript(events: StoredEvent[], sessionId: string): Trans
   for (const stored of events) {
     if (stored.sessionId !== sessionId) continue;
     const { event, seq } = stored;
+    const parent = "parent" in event ? event.parent : undefined;
+    if (subagent === undefined ? parent !== undefined : parent !== subagent) continue;
+    // In a subagent's thread only its words, thoughts and steps are shown.
+    if (subagent !== undefined && !(event.type === "message.delta" || event.type === "thought.delta" || event.type === "tool.call" || event.type === "tool.update")) continue;
     const last = items[items.length - 1];
     switch (event.type) {
       case "message.delta":

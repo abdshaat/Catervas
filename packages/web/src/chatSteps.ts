@@ -224,7 +224,8 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
     if (event.type === "turn.start") busy = true;
     else if (event.type === "turn.end") busy = false;
     else if (event.type === "usage" && event.costUsd !== undefined) cost += event.costUsd;
-    else if (event.type === "tool.call") tools.set(event.id, { name: event.name, kind: event.kind, status: "running", at: ts, order: tools.size });
+    // A subagent's own steps are in its thread beside the chat; its Agent call is the main agent's step.
+    else if (event.type === "tool.call" && event.parent === undefined) tools.set(event.id, { name: event.name, kind: event.kind, status: "running", at: ts, order: tools.size });
     else if (event.type === "tool.update") {
       const tool = tools.get(event.id);
       if (!tool) continue;
@@ -233,6 +234,8 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
       if (event.status !== "running") tool.at = ts;
     }
   }
+  // The calls that started a subagent: those that a later step names as its subagent's.
+  const subagentIds = new Set(reply.flatMap(({ event }) => ("parent" in event && event.parent !== undefined ? [event.parent] : [])));
   const finished = [...tools.entries()].filter(([, tool]) => tool.status === "ok" || tool.status === "failed" || !busy);
   const steps: CheckpointStep[] = [];
   let run: { key: string; count: number; step: CheckpointStep } | null = null;
@@ -249,7 +252,7 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
     const named = connectorTool(tool.name);
     const step: CheckpointStep = {
       id,
-      title: stepWords({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }),
+      title: subagentIds.has(id) ? `Subagent: ${tool.name}` : stepWords({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }),
       mark: named && !named.connector.startsWith("catervas-") ? { connector: named.connector } : { kind: tool.kind, ...(named && { tool: named.tool }) },
       at: clockOf(tool.at - start),
       ...(key === "edit" && { files: 1 }),

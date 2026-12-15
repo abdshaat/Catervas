@@ -34,7 +34,7 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
   {
     name: "record_evidence",
     description:
-      "Save the result of a check you ran for the step you are on: what was run and what happened, with the requirement it covers, the kind of check, passed or failed, the commit it was taken at (7 to 40 hex characters) and the spec revision from get_run_context. Save a failed result only when this attempt cannot pass: Catervas then gives the task out again in a fresh conversation, up to the approval's repair limit, and ends the run as failed after it. It is refused when the step is not yours or not running, the revision is not the approved one, the requirement or step is unknown, or the text holds a key. Saving the same result twice records it once. Never write a secret in the summary.",
+      "Save the result of a check you ran for the step you are on: what was run and what happened, with the requirement it covers, the kind of check, passed or failed, the commit it was taken at (7 to 40 hex characters) and the spec revision from get_run_context. Save a failed result only when this attempt cannot pass: Catervas then gives the task out again in a fresh conversation, up to the approval's repair limit, and ends the run as failed after it. It is refused when the step is not yours or not running, the revision is not the approved one, the requirement or step is unknown, or the text holds a key. Saving the same result twice records it once. finish_task needs proof from this attempt: a passed check of each requirement the task covers and a passed negative check. The final check of the whole product needs, at one commit, a passed clean install (kind install), unit and integration tests, and a passed journey and negative check of each requirement; results from other commits do not count. Never write a secret in the summary.",
     inputSchema: {
       type: "object",
       properties: {
@@ -48,6 +48,21 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
         spec_revision: { type: "number", description: "The approved spec's revision." },
       },
       required: ["step", "requirement", "kind", "result", "summary", "commit", "spec_revision"],
+    },
+  },
+  {
+    name: "deliver_run",
+    description:
+      "Deliver a run once every task, the final check of the whole product included, is verified. Name the pull request that holds the proven work. Catervas asks GitHub about it and delivers only when its newest commit is the revision the final check proved, it goes into the approved branch, and no required check failed or still runs. Then Catervas writes one report page for the person: where the work is (open or merged; a merge is not a deployment), how to launch it, the proof of each requirement and what is left. Delivering again gives the same report. Afterwards, write what a later run would need with add_knowledge.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        run: RUN,
+        pull_request: { type: "string", description: "The pull request's link or number." },
+        launch: { type: "string", description: "How to install and launch the application from a clean copy, as numbered steps." },
+        limitations: { type: "string", description: "What is not done, not proven or limited. Write \"nothing known\" when there is nothing." },
+      },
+      required: ["pull_request", "launch", "limitations"],
     },
   },
 ];
@@ -69,6 +84,8 @@ export interface FactoryToolsOptions {
   now?: () => number;
   /** The id of the agent a board card is given to, or null when it is given to nobody, to a person or is gone. */
   cardHolder?: (groupId: string, cardId: string) => string | null;
+  /** Deliver a verified run with its pull request: the host checks it with GitHub and writes the report page. */
+  deliver?: (caller: RunCaller, run: FactoryRun, input: { pullRequest: unknown; launch: string; limitations: string }) => Promise<unknown>;
   /** A failed attempt of a step: the host retries it or ends the run, and says what the agent does next. */
   failedAttempt?: (groupId: string, run: FactoryRun, stepId: string) => { message: string };
   /** Failed evidence was saved, from this conversation: the host records it as a fault (context/learn.ts recordFailedAttempt). */
@@ -177,7 +194,7 @@ export class FactoryTools {
     if (!this.owns(caller, step)) throw new CatervasError(403, `Step ${stepId} is the work of card ${step.cardId}, which is not given to you. Evidence is saved only for your own step.`);
     const requirementId = text(args.requirement) ?? "";
     const commit = text(args.commit) ?? "";
-    const id = `${stepId}.${requirementId}.${step.attempt}.${String(args.kind)}.${commit.slice(0, 12)}`.replace(/[^\w.-]/g, "_");
+    const id = `${stepId}.${requirementId}.${step.attempt}.${String(args.kind)}.${String(args.result)}.${commit.slice(0, 12)}`.replace(/[^\w.-]/g, "_");
     if (run.evidence.some((each) => each.id === id)) return { message: "That result was already recorded.", evidence: id };
     let candidate: Evidence;
     try {
@@ -215,6 +232,11 @@ export class FactoryTools {
   }
 
   call(caller: RunCaller, name: string, args: Record<string, unknown>): unknown {
+    if (name === "deliver_run") {
+      if (!this.options.deliver) throw new CatervasError(503, "This Catervas cannot deliver a run.");
+      const run = this.find(caller, args);
+      return this.options.deliver(caller, run, { pullRequest: args.pull_request, launch: text(args.launch) ?? "", limitations: text(args.limitations) ?? "" });
+    }
     if (name === "get_run_context") return this.context(caller, args);
     if (name === "get_run_status") return this.status(caller, args);
     return this.record(caller, args);
@@ -228,7 +250,7 @@ export class FactoryTools {
 export function workspaceFactoryTools(
   store: RunStore & { getItem(id: string): { groupId: string; kind: string; revision: number } | undefined },
   kanban: () => Pick<Kanban, "card">,
-  extra: Pick<FactoryToolsOptions, "failedAttempt" | "failed"> = {},
+  extra: Pick<FactoryToolsOptions, "failedAttempt" | "failed" | "deliver"> = {},
 ): FactoryTools {
   return new FactoryTools(store, {
     ...extra,

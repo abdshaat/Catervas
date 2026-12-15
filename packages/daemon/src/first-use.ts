@@ -126,7 +126,7 @@ export class FirstUse extends EventEmitter<{ changed: [FirstUseView] }> {
   /** Called for every event an agent sends. Only a reply that has text in it counts. */
   observe(agentId: string, stored: StoredEvent): void {
     const { event } = stored;
-    if (event.type !== "message.delta" || event.role !== "assistant") return;
+    if (event.type !== "message.delta" || event.role !== "assistant" || event.parent !== undefined) return;
     const view = this.view();
     // Replies matter only while there is a checklist to tick.
     if (!view.asked || view.use === null || view.hidden) return;

@@ -10,6 +10,8 @@ import { LOGOS } from "./logos";
 import { goneWords, itemCardLook, KIND_WORD, leftCatervas, useItemNow } from "./ChangedItemCard";
 import { ServiceLogo } from "./Catalog";
 import { store } from "./store";
+import { SubagentRows } from "./SubagentThread";
+import type { Subagent } from "./subagents";
 import { Button } from "./ui";
 
 /** How many of the latest steps show before the earlier ones fold away. */
@@ -60,6 +62,9 @@ export function ChatPanel({
   events,
   sessionId,
   overview,
+  subagents = [],
+  openSubagent = null,
+  onOpenSubagent,
   onClose,
 }: {
   agent: AgentView;
@@ -67,6 +72,11 @@ export function ChatPanel({
   events: StoredEvent[];
   sessionId: string;
   overview: ConversationOverview;
+  /** The subagents the conversation's agent started, listed at the top (owner, 15 December 2026). */
+  subagents?: Subagent[];
+  /** The one whose thread is open beside the chat. */
+  openSubagent?: string | null;
+  onOpenSubagent?: (id: string) => void;
   onClose: () => void;
 }) {
   // The agent's own to-do list, when it keeps one; the steps it took are on the checkpoints card below.
@@ -92,6 +102,11 @@ export function ChatPanel({
         <h2 className="flex-1 text-[14px] font-semibold text-ink">Progress</h2>
         <Button dense iconOnly variant="quiet" aria-label="Close the panel" title="Close the panel" icon={<X size={15} aria-hidden />} onClick={onClose} />
       </div>
+      {subagents.length > 0 && onOpenSubagent && (
+        <Section title={`Subagents · ${subagents.length}`}>
+          <SubagentRows subagents={subagents} openId={openSubagent} onOpen={onOpenSubagent} />
+        </Section>
+      )}
       {todo.length > 0 && (
         <Section title="To do">
           <Steps steps={todo} />

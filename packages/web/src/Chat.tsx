@@ -12,6 +12,8 @@ import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploa
 import { FileChip, GivenFileCard } from "./FileChip";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
+import { SubagentCard, SubagentThread } from "./SubagentThread";
+import { subagentsOf } from "./subagents";
 import { choosePanel, panelAvailable, usePanelChoice } from "./chatPanelChoice";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
@@ -70,7 +72,25 @@ export function Chat({
   const overview = useConversationOverview(agent.id, sessionId, transcript.busy, events);
   const showPanel = !embedded && sessionId !== null && panelHasContent(transcript.items, overview);
   const panel = usePanelChoice();
+  // The subagents the agent started, and the one whose thread is open beside the chat (owner, 15 December 2026).
+  const subagents = useMemo(
+    () => (sessionId ? subagentsOf(events, sessionId, transcript.busy, session?.waitingForResult ?? false) : []),
+    [events, sessionId, transcript.busy, session?.waitingForResult],
+  );
+  const subagentById = useMemo(() => new Map(subagents.map((subagent) => [subagent.id, subagent])), [subagents]);
+  const [threadOf, setThreadOf] = useState<{ key: string; id: string } | null>(null);
+  const conversationKey = `${agent.id}:${sessionId ?? ""}`;
+  const thread = !embedded && threadOf?.key === conversationKey ? (subagentById.get(threadOf.id) ?? null) : null;
+  const openThread = useCallback((id: string) => setThreadOf({ key: conversationKey, id }), [conversationKey]);
+  const closeThread = useCallback(() => setThreadOf(null), []);
   const panelShown = showPanel && panel.open;
+  // The Progress button above the chat opens the panel; below a very wide screen it takes the thread's place.
+  const panelWasOpen = useRef(panel.open);
+  useEffect(() => {
+    const opened = panel.open && !panelWasOpen.current;
+    panelWasOpen.current = panel.open;
+    if (opened && typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1536px)").matches) setThreadOf(null);
+  }, [panel.open]);
   // The bar above the chat shows a Progress button that opens the panel again, once there is something for it.
   useEffect(() => {
     if (embedded) return;
@@ -271,9 +291,12 @@ export function Chat({
           {/* A live log: a screen reader reads out what is added, such as a reply or a question. */}
           <div role="log" aria-label={`Conversation with ${agent.name}`} className="stream mx-auto flex max-w-3xl flex-col gap-3 py-1">
             {transcript.items.length === 0 && !firstPartComing && <Empty agent={agent} needsModel={needsModel} />}
-            {transcript.items.filter((item, at) => !(item.kind === "error" && repeatsRefusal(agent, item.message, lastReplyBefore(transcript.items, at)))).map((item) => (
-              <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} keyMissing={keyNotice !== null} />
-            ))}
+            {transcript.items.filter((item, at) => !(item.kind === "error" && repeatsRefusal(agent, item.message, lastReplyBefore(transcript.items, at)))).map((item) => {
+              // Where the agent started a subagent, a card that opens its thread takes the place of the plain step.
+              const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
+              if (subagent) return <SubagentCard key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
+              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} keyMissing={keyNotice !== null} />;
+            })}
             {transcript.busy && !waitingForAnswer && (
               <p className="flex items-center gap-2 text-[13px] text-ink-2" aria-live="polite">
                 <span className="pulse inline-block size-2 rounded-full bg-work" />
@@ -334,10 +357,42 @@ export function Chat({
         </div>
       </section>
     </div>
+      {thread !== null && sessionId !== null && (
+        // The chat splits in two on a wide screen: the conversation on the left, the subagent's thread on the right.
+        // On a narrower one the thread covers the chat, and closing it goes back.
+        <div className="absolute inset-0 z-20 flex bg-surface xl:static xl:z-auto xl:min-w-0 xl:flex-1">
+          <SubagentThread
+            subagent={thread}
+            subagents={subagents}
+            events={events}
+            sessionId={sessionId}
+            program={agent.harness.id}
+            renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} keyMissing={keyNotice !== null} />}
+            onOpen={openThread}
+            onClose={closeThread}
+          />
+        </div>
+      )}
       {panelShown && (
         // Beside the chat on a wide screen; over it, from the right, on a narrower one.
-        <div className="absolute inset-y-0 right-0 z-20 shadow-pop xl:static xl:shadow-none">
-          <ChatPanel agent={agent} items={transcript.items} events={events} sessionId={sessionId!} overview={overview} onClose={() => choosePanel(false)} />
+        // While a subagent's thread is open the panel steps aside, so that the chat and the thread each have half the
+        // width; only a very wide screen keeps all three.
+        <div className={`absolute inset-y-0 right-0 z-20 shadow-pop xl:static xl:shadow-none ${thread !== null ? "max-2xl:hidden" : ""}`}>
+          <ChatPanel
+            agent={agent}
+            items={transcript.items}
+            events={events}
+            sessionId={sessionId!}
+            overview={overview}
+            subagents={subagents}
+            openSubagent={thread?.id ?? null}
+            onOpenSubagent={(id) => {
+              openThread(id);
+              // On a narrower screen the panel covers the chat, so it closes for the thread that takes its place.
+              if (typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 1280px)").matches) choosePanel(false);
+            }}
+            onClose={() => choosePanel(false)}
+          />
         </div>
       )}
     </div>
