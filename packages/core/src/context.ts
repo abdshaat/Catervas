@@ -284,9 +284,10 @@ const FIRST_STEPS = [
   "2. Read the card's handover and its acceptance checks, then the project description, the code map index and the notes of the areas that the work touches.",
 ];
 const LAST_STEPS = (from: number) => [
-  `${from}. Open a pull request against the base branch, with the evidence. Catervas runs verify and the judge first.`,
-  `${from + 1}. Commit with a message that describes the work, and update the handover with \`write_card_handover\`: what is finished, what is open and what failed.`,
-  `${from + 2}. Propose what the next conversation must know with \`propose_context_change\`: one item at a time, each with its evidence.`,
+  `${from}. Commit with a message that describes the work.`,
+  `${from + 1}. Open a pull request against the base branch, with the evidence. Catervas runs verify and the judge first.`,
+  `${from + 2}. Update the handover with \`write_card_handover\`: what is finished, what is open and what failed.`,
+  `${from + 3}. Propose what the next conversation must know with \`propose_context_change\`: one item at a time, each with its evidence.`,
 ];
 
 /** The workflows a new workspace starts with. The person can change each one in the Context center. */
@@ -364,4 +365,68 @@ export function cleanupNeeds(files: readonly SizedFile[], limits: ContextLimits 
     else if (totalNear && ALWAYS_LOADED_KINDS.includes(file.kind)) needs.push({ id: file.id, kind: file.kind, characters: file.text.length, limit, why: "total" });
   }
   return needs;
+}
+
+/** The base branch when the project description names none. */
+export const DEFAULT_BASE_BRANCH = "main";
+
+/** A branch name that is safe to write into a skill: letters, digits, dot, dash, underscore and slash, never "..". */
+function safeBranch(name: string | undefined): string | null {
+  if (!name) return null;
+  const branch = name.replace(/^`+|`+$/g, "").replace(/[.,;:]+$/, "");
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(branch)) return null;
+  if (branch.includes("..") || branch.includes("//") || branch.endsWith("/") || branch.endsWith(".lock")) return null;
+  return branch;
+}
+
+/**
+ * The base branch that the project description names, or `DEFAULT_BASE_BRANCH`. The description is free text, so two
+ * forms are read, the first that gives a safe name winning:
+ *
+ * - A section whose heading says "base branch": the first name in backticks in it, or else the first word of its
+ *   first line.
+ * - A line such as "Base branch: `develop`" or "The base branch is develop.", anywhere in the description.
+ */
+export function baseBranchOf(project: string): string {
+  for (const section of projectSections(project)) {
+    if (!/\bbase branch\b/i.test(section.heading)) continue;
+    const body = section.text.split("\n").slice(1).join("\n");
+    const quoted = safeBranch(/`([^`\n]+)`/.exec(body)?.[1]);
+    if (quoted) return quoted;
+    const firstLine = body.split("\n").find((line) => line.trim() !== "");
+    const word = safeBranch(firstLine?.trim().replace(/^[-*+]\s+/, "").split(/\s+/)[0]);
+    if (word) return word;
+  }
+  for (const line of project.split("\n")) {
+    const found = /\bbase branch\b[^\n`]*?(?:\bis\b|:)\s*(`[^`\n]+`|[^\s`]+)/i.exec(line);
+    const branch = safeBranch(found?.[1]);
+    if (branch) return branch;
+  }
+  return DEFAULT_BASE_BRANCH;
+}
+
+/** The name of a workflow's skill, which is also its folder under `~/.agents/skills`: `catervas-<workflow>`. */
+export function workflowSkillName(workflow: WorkflowName): string {
+  return `catervas-${workflow}`;
+}
+
+/**
+ * The SKILL.md of a workflow, as Goose reads it from `~/.agents/skills/<name>/SKILL.md`. Goose 1.62.0 reads the part
+ * between the first two "---" lines as YAML and skips a skill whose YAML it cannot read, so the description is
+ * written in single quotes, as Goose's own skill writer does (a description such as "a bug: reproduce it" is not
+ * valid YAML without them). The steps are the person's text, unchanged; one line before them names the base branch.
+ */
+export function workflowSkill(workflow: WorkflowName, text: string, baseBranch: string): string {
+  const description = DEFAULT_WORKFLOWS[workflow].description.replace(/'/g, "''").replace(/\s*\n\s*/g, " ");
+  return [
+    "---",
+    `name: ${workflowSkillName(workflow)}`,
+    `description: '${description}'`,
+    "---",
+    "",
+    `The base branch of this project is \`${baseBranch}\`. In the steps below, "the base branch" means this branch.`,
+    "",
+    text.trim(),
+    "",
+  ].join("\n");
 }

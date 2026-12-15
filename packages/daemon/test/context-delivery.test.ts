@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
-import { agentPaths, type ContextFile } from "@catervas/core";
+import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, agentPaths, baseBranchOf, workflowSkill, type ContextFile } from "@catervas/core";
 import type { ContextList } from "../src/context/context-center.js";
 import {
   CONTEXT_HOME,
@@ -12,6 +12,7 @@ import {
   codemapNotePath,
   contextRuns,
   withGooseMemoryOff,
+  workflowSkillPath,
   writeContextHome,
 } from "../src/context/delivery.js";
 import { Client, boot, tempHome } from "./helpers.js";
@@ -124,6 +125,29 @@ describe("the paths and runs of the delivery", () => {
   });
 });
 
+describe("the workflows as skills", () => {
+  it("reads the base branch from the project description, with main when it names none or an unsafe one", () => {
+    expect(baseBranchOf("")).toBe("main");
+    expect(baseBranchOf("# Shop\n\nA small shop.")).toBe("main");
+    expect(baseBranchOf("# Shop\n\n## Base branch\n\nWe merge into `development` only.")).toBe("development");
+    expect(baseBranchOf("## Repositories and base branch\n\n- trunk, for every repository")).toBe("trunk");
+    expect(baseBranchOf("- Base branch: `release/2027`")).toBe("release/2027");
+    expect(baseBranchOf("The base branch is develop.")).toBe("develop");
+    expect(baseBranchOf("Base branch: `$(rm -rf ~)`")).toBe("main");
+    expect(baseBranchOf("Base branch: ../../etc")).toBe("main");
+  });
+
+  it("writes each skill with a name and a description that Goose's YAML reader takes, and the steps unchanged", () => {
+    const skill = workflowSkill("fix-bug", "# Fix a bug\n\n1. Reproduce it.\n\n---\n\n2. Fix it.\n", "development");
+    const [, front, ...body] = skill.split("---");
+    expect(front!.trim().split("\n")).toEqual(["name: catervas-fix-bug", `description: '${DEFAULT_WORKFLOWS["fix-bug"].description.replace(/'/g, "''")}'`]);
+    // The description holds ": ", which YAML reads only in quotes.
+    expect(DEFAULT_WORKFLOWS["fix-bug"].description).toContain(": ");
+    expect(body.join("---")).toBe("\n\nThe base branch of this project is `development`. In the steps below, \"the base branch\" means this branch.\n\n# Fix a bug\n\n1. Reproduce it.\n\n---\n\n2. Fix it.\n");
+    expect(workflowSkillPath("new-app")).toBe(".agents/skills/catervas-new-app/SKILL.md");
+  });
+});
+
 describe("the context files in a Cato agent's home folder on the installed version", () => {
   let home: string;
   let client: Client;
@@ -199,5 +223,41 @@ describe("the context files in a Cato agent's home folder on the installed versi
     const agent = await client.createAgent({ groupId: group.id });
     await client.newSession(agent.id);
     expect(fs.existsSync(path.join(agentPaths(agent.id, home).home, CONTEXT_HOME.project))).toBe(false);
+  });
+
+  it("writes the three workflows as skills, and a changed workflow or base branch reaches the next conversation", async () => {
+    const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Workflows" });
+    const agent = await client.createAgent({ harness: { id: "cato-standin" }, groupId: group.id });
+    const profile = agentPaths(agent.id, home).home;
+    const skill = (name: (typeof WORKFLOW_NAMES)[number]) => fs.readFileSync(path.join(profile, workflowSkillPath(name)), "utf8");
+    const other = path.join(profile, ".agents", "skills", "own-skill", "SKILL.md");
+    fs.mkdirSync(path.dirname(other), { recursive: true });
+    fs.writeFileSync(other, "---\nname: own-skill\ndescription: x\n---\nmine\n");
+
+    await client.newSession(agent.id);
+    for (const name of WORKFLOW_NAMES) expect(skill(name)).toBe(workflowSkill(name, DEFAULT_WORKFLOWS[name].text, "main"));
+
+    const list = await client.call<ContextList>("GET", `/api/workspaces/${group.id}/context`);
+    expect(list.files.filter((file) => file.kind === "workflow").map((file) => file.name).sort()).toEqual(["fix-bug", "new-app", "new-feature"]);
+    const id = (kind: string, name: string) => list.files.find((file) => file.kind === kind && file.name === name)!.id;
+    const url = (fileId: string) => `/api/workspaces/${group.id}/context/files/${fileId}`;
+    await client.call("PUT", url(id("workflow", "new-feature")), { text: "# Build a feature\n\n1. Draw it first." });
+    await client.call("PUT", url(id("project", "project")), { text: "# Shop\n\n## Base branch\n\n`development`" });
+    await client.newSession(agent.id);
+    expect(skill("new-feature")).toBe(workflowSkill("new-feature", "# Build a feature\n\n1. Draw it first.", "development"));
+    expect(skill("fix-bug")).toContain("The base branch of this project is `development`.");
+
+    // A workflow over its limit is refused, and the skill keeps the saved text.
+    const refused = await client.call("PUT", url(id("workflow", "new-feature")), { text: "w".repeat(6001) }).then(
+      () => null,
+      (error: Error & { status?: number }) => ({ status: error.status, message: error.message }),
+    );
+    expect(refused).toEqual({ status: 413, message: "A workflow can hold at most 6,000 characters, and this text has 6,001. Make it shorter and save again." });
+    // An emptied workflow leaves the skills folder, and the agent's own skill stays.
+    await client.call("PUT", url(id("workflow", "new-app")), { text: "" });
+    await client.newSession(agent.id);
+    expect(skill("new-feature")).toContain("1. Draw it first.");
+    expect(fs.existsSync(path.join(profile, workflowSkillPath("new-app")))).toBe(false);
+    expect(fs.readFileSync(other, "utf8")).toContain("mine");
   });
 });
