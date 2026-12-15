@@ -69,7 +69,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     // Where the Context center is offered, a lesson about the code goes there and add_knowledge keeps the workspace's
     // facts (owner, 15 December 2026): with both named for every lesson, agents took add_knowledge, which asks no one.
     offers.context
-      ? "- A fact about the workspace or the person, such as where something is or how they like things done: add_knowledge, then say so in one short sentence. Do not ask first."
+      ? "- A fact about the workspace or the person, such as where something is or how they like things done: add_knowledge, then say so in one sentence. Do not ask first."
       : "- Something you learned that a later conversation would need, such as how the person likes things done, where something is or why something failed: write it down with add_knowledge, then say so in one short sentence. Do not ask first.",
     "- A list of things to keep track of in rows: a spreadsheet, with create_spreadsheet, read_table and add_records.",
     "- A file the person asked for, or sent and asked you to change, slides and decks too: save it in your project folder and hand it over with give_file. Make slides as a PowerPoint file with the pptx skill.",
@@ -84,7 +84,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     ...(offers.factory ? ["- A software factory run from an approved spec: get_run_context for your scope and step, get_run_status, record_evidence for each check you ran, and deliver_run once it is verified."] : []),
     // The card's checks and handover tools are named in the first message of each card's conversation instead
     // (core cardWorkNote): with every offer on, these instructions have no room left under 4,096 characters.
-    ...(offers.context ? ["- A lesson about a project's code, tests or repository: propose_context_change, not add_knowledge."] : []),
+    ...(offers.context ? ["- A lesson about the code, tests or repository: propose_context_change, not add_knowledge."] : []),
     "- What is going on in the workspace now, before you take up a card or plan: read_workspace_overview.",
     "",
     "For all of these tools:",

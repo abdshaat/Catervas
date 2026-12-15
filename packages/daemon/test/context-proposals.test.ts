@@ -68,7 +68,7 @@ describe("who may propose, from the person's words", () => {
     // The real proof with Cato on Haiku (card kcard_38f24b0bec): with both tools named for every lesson, Cato kept 4 of
     // 5 code lessons with add_knowledge, past the Context center's approval. The owner chose the split on 15 December 2026.
     const withContext = workspaceInstructions({ context: true });
-    expect(withContext).toContain("- A lesson about a project's code, tests or repository: propose_context_change, not add_knowledge.");
+    expect(withContext).toContain("- A lesson about the code, tests or repository: propose_context_change, not add_knowledge.");
     const knowledgeLine = withContext.split("\n").find((line) => line.includes("add_knowledge") && !line.includes("propose_context_change"));
     expect(knowledgeLine).toMatch(/fact about the workspace or the person/);
     expect(knowledgeLine).not.toMatch(/failed/);
