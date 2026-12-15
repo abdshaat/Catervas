@@ -324,6 +324,8 @@ export interface HarnessConnection {
    * on without stopping. "idle" means no turn was going and nothing was sent.
    */
   steer(sessionId: string, text: string): Promise<SteerOutcome>;
+  /** What fills a conversation's context, part by part, as Goose reports it. Other programs refuse the request. */
+  contextReport(sessionId: string): Promise<unknown>;
   cancel(sessionId: string): void;
   /** Answer a pending permission request. Returns false if it is not pending. */
   resolvePermission(id: string, optionId: string | null): boolean;

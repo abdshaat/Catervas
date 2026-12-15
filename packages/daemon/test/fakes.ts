@@ -1,3 +1,4 @@
+import zlib from "node:zlib";
 import { createHash } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -334,6 +335,24 @@ export class FakeGitHub {
     );
   }
 
+  /** The code of repositories, for the code map: each branch's commit, and the files at each commit. */
+  private readonly code = new Map<string, { branches: Map<string, string>; commits: Map<string, Record<string, string>> }>();
+  /** Every call for code, as "<route>", so that a test sees what was asked of GitHub. */
+  readonly codeCalls: string[] = [];
+
+  /** Put files on a branch of a repository at a commit, as a push to GitHub does. */
+  setCode(repo: string, branch: string, commit: string, files: Record<string, string>): void {
+    const entry = this.code.get(repo.toLowerCase()) ?? { branches: new Map(), commits: new Map() };
+    entry.branches.set(branch, commit);
+    entry.commits.set(commit, files);
+    this.code.set(repo.toLowerCase(), entry);
+  }
+
+  /** Whether GitHub says that each file list it sends is cut, as for a tree of more than 100,000 entries. */
+  treesCut = false;
+  /** Whether GitHub answers each request for a file list with a fault of its own. */
+  treesFail = false;
+
   /** Pull requests as GitHub describes them, by "owner/name#number". */
   private readonly pulls = new Map<string, { state: string; draft: boolean; merged: boolean }>();
 
@@ -427,6 +446,49 @@ export class FakeGitHub {
     // A renewed sign-in carries a number after the login, as "ghu_name.3".
     const login = request.headers.authorization?.replace(/^Bearer gh[ou]_/, "").replace(/\.\d+$/, "");
     if (login && this.expired.has(login)) return json({ message: "Bad credentials", status: "401" }, 401);
+    const code = /^\/repos\/([^/]+\/[^/]+)\/(commits|tarball)\/([^/?]+)$/.exec(request.url?.split("?")[0] ?? "");
+    if (code) {
+      this.codeCalls.push(request.url ?? "");
+      if (!login) return json({ message: "Requires authentication" }, 401);
+      const found = this.repositoriesOf(login).some((each) => each.fullName.toLowerCase() === code[1]!.toLowerCase());
+      const entry = found ? this.code.get(code[1]!.toLowerCase()) : undefined;
+      const ref = decodeURIComponent(code[3]!);
+      if (code[2] === "commits") {
+        const commit = entry?.branches.get(ref) ?? (entry?.commits.has(ref) ? ref : undefined);
+        if (!commit) return json({ message: "No commit found for SHA: " + ref }, 422);
+        response.writeHead(200, { "content-type": "application/vnd.github.sha" });
+        return response.end(commit);
+      }
+      const files = entry?.commits.get(ref);
+      if (!files) return json({ message: "Not Found" }, 404);
+      const [owner, name] = code[1]!.split("/");
+      response.writeHead(200, { "content-type": "application/x-gzip" });
+      return response.end(tarGz(`${owner}-${name}-${ref.slice(0, 7)}`, files));
+    }
+    // The file list at a commit, as GitHub's git tree with recursive=1 gives it: each file and folder with a hash.
+    const tree = /^\/repos\/([^/]+\/[^/]+)\/git\/trees\/([^/?]+)$/.exec(request.url?.split("?")[0] ?? "");
+    if (tree) {
+      this.codeCalls.push(request.url ?? "");
+      if (!login) return json({ message: "Requires authentication" }, 401);
+      if (this.treesFail) return json({ message: "Server Error" }, 500);
+      const found = this.repositoriesOf(login).some((each) => each.fullName.toLowerCase() === tree[1]!.toLowerCase());
+      const files = found ? this.code.get(tree[1]!.toLowerCase())?.commits.get(tree[2]!) : undefined;
+      if (!files) return json({ message: "Not Found" }, 404);
+      const folders = new Set<string>();
+      for (const path of Object.keys(files)) {
+        const parts = path.split("/");
+        for (let at = 1; at < parts.length; at++) folders.add(parts.slice(0, at).join("/"));
+      }
+      const hash = (text: string) => createHash("sha1").update(text).digest("hex");
+      return json({
+        sha: tree[2],
+        truncated: this.treesCut,
+        tree: [
+          ...[...folders].map((path) => ({ path, type: "tree", mode: "040000", sha: hash(`tree ${path}`) })),
+          ...Object.entries(files).map(([path, text]) => ({ path, type: "blob", mode: "100644", sha: hash(text) })),
+        ],
+      });
+    }
     const pull = /^\/repos\/(.+)\/pulls\/(\d+)$/.exec(request.url ?? "");
     if (pull) {
       const state = this.pulls.get(`${pull[1]}#${pull[2]}`);
@@ -2366,4 +2428,42 @@ export class FakeRelay {
 function identityToken(claims: Record<string, unknown>): string {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   return `${part({ alg: "none" })}.${part(claims)}.`;
+}
+
+/** A .tar.gz as GitHub's tarball makes it: every file inside one folder, a long path in a pax header. */
+export function tarGz(folder: string, files: Record<string, string>): Buffer {
+  const blocks: Buffer[] = [];
+  const header = (name: string, size: number, type: string) => {
+    const block = Buffer.alloc(512);
+    block.write(name.slice(0, 100), 0, "utf8");
+    block.write("0000644\0", 100);
+    block.write("0000000\0", 108);
+    block.write("0000000\0", 116);
+    block.write(size.toString(8).padStart(11, "0") + "\0", 124);
+    block.write("00000000000\0", 136);
+    block.write("        ", 148);
+    block.write(type, 156);
+    block.write("ustar\0", 257);
+    block.write("00", 263);
+    let sum = 0;
+    for (const byte of block) sum += byte;
+    block.write(sum.toString(8).padStart(6, "0") + "\0 ", 148);
+    return block;
+  };
+  const body = (data: Buffer) => [data, Buffer.alloc((512 - (data.length % 512)) % 512)];
+  blocks.push(header(`${folder}/`, 0, "5"));
+  for (const [file, text] of Object.entries(files)) {
+    const name = `${folder}/${file}`;
+    const data = Buffer.from(text);
+    if (Buffer.byteLength(name) > 100) {
+      const record = (length: number) => `${length} path=${name}\n`;
+      let length = record(0).length;
+      while (Buffer.byteLength(record(length)) !== length) length = Buffer.byteLength(record(length));
+      const pax = Buffer.from(record(length));
+      blocks.push(header("pax", pax.length, "x"), ...body(pax));
+    }
+    blocks.push(header(name, data.length, "0"), ...body(data));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return zlib.gzipSync(Buffer.concat(blocks));
 }

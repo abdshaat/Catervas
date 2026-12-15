@@ -297,6 +297,31 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "DELETE /api/groups/:id/design-systems/:system/comments/:comment": at("group", "write"),
   "POST /api/groups/:id/design-systems/:system/ask": at("group", "write"),
   "GET /api/groups/:id/design-systems/:system/frame/:entry": at("group", "write"),
+  // The Context center: anyone in the workspace may read and change its context files and decide Cato's proposals.
+  "GET /api/workspaces/:id/context": at("group", "write"),
+  "GET /api/workspaces/:id/context/files/:fileId": at("group", "write"),
+  "PUT /api/workspaces/:id/context/files/:fileId": at("group", "write"),
+  "GET /api/workspaces/:id/context/files/:fileId/versions": at("group", "write"),
+  "GET /api/workspaces/:id/context/proposals": at("group", "write"),
+  "GET /api/workspaces/:id/context/faults": at("group", "write"),
+  // What Cato sees: the parts of a running conversation's context, for this workspace's Cato agents only.
+  "GET /api/workspaces/:id/context/sees": at("group", "converse"),
+  "GET /api/workspaces/:id/context/sees/:agentId/:sessionId": at("group", "converse"),
+  "POST /api/workspaces/:id/context/proposals/:proposalId/approve": at("group", "write"),
+  "POST /api/workspaces/:id/context/proposals/:proposalId/refuse": at("group", "write"),
+  // "Accept lessons by themselves" lets Catervas approve a proposal with no person, so switching it needs the settings right.
+  "GET /api/workspaces/:id/context/settings": at("group", "write"),
+  "PUT /api/workspaces/:id/context/settings": at("group", "settings"),
+  // A card's acceptance checks and handover: anyone who may change the board reads and changes them.
+  "GET /api/workspaces/:id/cards/:cardId/checks": at("group", "write"),
+  "POST /api/workspaces/:id/cards/:cardId/checks": at("group", "write"),
+  "PUT /api/workspaces/:id/cards/:cardId/checks/:checkId": at("group", "write"),
+  "DELETE /api/workspaces/:id/cards/:cardId/checks/:checkId": at("group", "write"),
+  "GET /api/workspaces/:id/cards/:cardId/handover": at("group", "write"),
+  "PUT /api/workspaces/:id/cards/:cardId/handover": at("group", "write"),
+  // The code map: anyone who changes the context may read it and build it again for a connected repository.
+  "GET /api/workspaces/:id/context/codemap": at("group", "write"),
+  "POST /api/workspaces/:id/context/codemap/build": at("group", "write"),
   "GET /api/groups/:id/export": at("group", "settings"),
   "PUT /api/groups/:id/export": at("group", "settings"),
   "DELETE /api/groups/:id/export": at("group", "settings"),

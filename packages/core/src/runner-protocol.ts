@@ -93,6 +93,8 @@ export type RunnerRequest =
    * has no way to take one. A runner from before this request refuses it.
    */
   | { method: "session.steer"; params: { sessionId: string; text: string } }
+  /** Goose's report of what fills the conversation's context, part by part (`_goose/unstable/context/report`). */
+  | { method: "session.contextReport"; params: { sessionId: string } }
   | { method: "session.cancel"; params: { sessionId: string } }
   | { method: "session.setOption"; params: { sessionId: string; configId: string; value: string } }
   | { method: "permission.resolve"; params: { id: string; optionId: string | null } }

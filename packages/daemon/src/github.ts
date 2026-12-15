@@ -528,6 +528,27 @@ export class GitHub {
     }
   }
 
+  /**
+   * One GET of GitHub's API with the account's sign-in, whose whole answer the caller reads, such as a repository's
+   * tarball for the code map (context/codemap). It refuses as the other calls do when the sign-in is gone or GitHub
+   * cannot be reached.
+   */
+  async download(accountId: string, route: string, accept: string, timeoutMs = 120_000): Promise<Response> {
+    const token = await this.signedIn(accountId);
+    let response: Response;
+    try {
+      response = await (this.config.fetch ?? fetch)(`${this.config.apiUrl}${route}`, {
+        headers: { accept, authorization: `Bearer ${token}`, "user-agent": "catervas" },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      this.refuseLostSignIn(null);
+      throw new CatervasError(502, "Catervas could not reach GitHub. Try again in a moment.");
+    }
+    this.refuseLostSignIn(response.status);
+    return response;
+  }
+
   /** Ask GitHub, keeping its answer. The status is null when GitHub could not be reached at all. */
   private async get(route: string, token: string): Promise<{ status: number | null; body: any }> {
     try {

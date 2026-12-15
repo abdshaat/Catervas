@@ -45,6 +45,7 @@ const SIDEBAR = [
     text: "Workspaces and agents",
     items: [
       { text: "Workspaces, jobs and goals", link: "/guide/workspaces", icon: "grid" },
+      { text: "Context center", link: "/guide/context-center", icon: "bulb" },
       { text: "Giving agents a model", link: "/guide/signing-in", icon: "key" },
       { text: "Where agents run", link: "/guide/where-agents-run", icon: "box" },
     ],

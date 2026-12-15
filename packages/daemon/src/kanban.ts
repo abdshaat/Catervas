@@ -1,9 +1,10 @@
 import { EventEmitter } from "node:events";
 import { checkPlanCoverage } from "./factory/plan.js";
 import type { CardWork } from "@catervas/core";
-import { DEFAULT_KANBAN_RULES, DEFAULT_OWNER, type KanbanRules, type Role } from "@catervas/core";
+import { DEFAULT_KANBAN_RULES, DEFAULT_OWNER, cardBranch, type KanbanRules, type Role } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
+import { CardProgress } from "./context/card-progress.js";
 import type {
   KanbanAskKind,
   KanbanAskRecord,
@@ -764,6 +765,7 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     if (unproven) throw new CatervasError(409, unproven);
     const finished = finishedColumn(this.columns(groupId));
     if (!finished) throw new CatervasError(400, "This board has no finished column, such as Done.");
+    this.guardFinish(groupId, record.id, finished.id, by);
     this.store.setKanbanHandover(record.id, clean, by);
     this.store.addKanbanHistory(record.id, "wrote the hand-over note", by, by === null ? person : null);
     return this.moveCard(groupId, record.id, finished.id, null, by, person);
@@ -788,6 +790,26 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
   /** Let the software factory keep each epic's run in line with its board. */
   setRunHooks(hooks: EpicRunHooks): void {
     this.runHooks = hooks;
+  }
+
+  /**
+   * Have something refuse an agent's move of a card to the finished column, such as the fixed steps around Cato's work
+   * (context/fixed-steps.ts), which refuse while an acceptance check is open or failed. The guard gets the agent's
+   * name and gives the refusal, or null. Moves by a person and by Catervas itself are never asked about.
+   */
+  setFinishGuard(guard: (groupId: string, cardId: string, by: string) => string | null): void {
+    this.finishGuard = guard;
+  }
+
+  private finishGuard: ((groupId: string, cardId: string, by: string) => string | null) | null = null;
+
+  /** Throw the finish guard's refusal for an agent's move of a card to the finished column. */
+  private guardFinish(groupId: string, cardId: string, columnId: string, by: string | null): void {
+    if (by === null || by === "Catervas" || !this.finishGuard) return;
+    const record = this.cardRecord(groupId, cardId);
+    if (record.columnId === columnId || finishedColumn(this.columns(groupId))?.id !== columnId) return;
+    const refusal = this.finishGuard(groupId, record.id, by);
+    if (refusal) throw new CatervasError(409, refusal);
   }
 
   /**
@@ -843,6 +865,14 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
    * What the agent reads first when it is given a task of an epic: the spec page, the epic's branch, the areas it may
    * change, the hand-over notes of the cards it waited for, and how to finish. Empty for a card outside an epic.
    */
+  /** The branch of the epic a card is a task of (epicBranch), or null for a card outside an epic. */
+  epicBranchOf(groupId: string, cardId: string): string | null {
+    let top = this.store.getKanbanCard(cardId);
+    if (!top || top.groupId !== groupId || !top.parentId) return null;
+    for (let steps = 0; top?.parentId && steps < 8; steps++) top = this.store.getKanbanCard(top.parentId);
+    return top && this.store.listKanbanEpics([top.id]).has(top.id) ? epicBranch(top.title, top.id) : null;
+  }
+
   epicTaskWords(groupId: string, card: KanbanCardDetail): string[] {
     if (!card.parentId) return [];
     let top = this.store.getKanbanCard(card.id);
@@ -880,7 +910,7 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
       "",
       `This card is a task of the epic "${top.title}" (card ${top.id}). You do the epic's work, and other tasks of it may run at the same time in other conversations.`,
       epic.specName ? `Read its spec first, the page "${epic.specName}", with read_page. Ask the person only about choices the spec's Decisions leave open; make small choices yourself and write them in your hand-over note.` : "",
-      `If the work is code, it goes on the epic's branch, ${epicBranch(top.title, top.id)}. Make that branch from the repository's main branch if it does not exist yet. Work in a git worktree of your own, never in a folder another task may use at the same time: make it from the epic's branch with a branch of your own, open a pull request into the epic's branch, and merge it when its checks pass, before you finish the task.`,
+      `If the work is code, it goes on the epic's branch, ${epicBranch(top.title, top.id)}. Make that branch from the repository's main branch if it does not exist yet. Work in a git worktree of your own, never in a folder another task may use at the same time: make it from the epic's branch with the branch ${cardBranch(card.id)}, open a pull request into the epic's branch with open_pull_request, which runs the verify command first, and merge it when its checks pass, before you finish the task.`,
       card.areas.length > 0 ? `Change only these areas, so that you do not get in the way of the other tasks: ${card.areas.join(", ")}.` : "",
       ...noteLines,
       ...runLines,
@@ -1112,6 +1142,7 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
   moveCard(groupId: string, cardId: string, columnId: string, place: KanbanPlace | null, by: string | null, person: string | null = null): KanbanCardDetail {
     const record = this.cardRecord(groupId, cardId);
     const column = this.column(groupId, columnId);
+    this.guardFinish(groupId, record.id, column.id, by);
     // An agent finishes a task of an epic with a hand-over note, so that the tasks after it know what it built.
     if (by !== null && by !== "Catervas" && record.parentId && column.id !== record.columnId && column.id === finishedColumn(this.columns(groupId))?.id) {
       if (this.store.listKanbanSubCardsOf([record.id]).length === 0 && this.epicOf(groupId, record.id) && !this.store.listKanbanHandovers([record.id]).has(record.id)) {
@@ -1456,6 +1487,9 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     ].join("");
     const description = card.description.trim() === "" ? [] : ["", "What it says:", card.description.trim().slice(0, 2000)];
     const giver = by === null ? personWords : by;
+    // The work starts, also when an agent takes the card itself: a card with no acceptance checks gets the ones its
+    // description names (core checksFromCard), before the agent is told, so that its first message holds them.
+    if (card.assignee?.kind === "agent" && card.assignee.id !== before) new CardProgress(this.store.context).makeFromCard(groupId, card.id, card.description);
     if (card.assignee?.kind === "agent" && card.assignee.id !== before && card.assignee.name !== by) {
       if (!rules.tellAssignee) return;
       // A task of an epic is finished with finish_task, which its own lines say, so the usual last step is left out.

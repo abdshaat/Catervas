@@ -17,7 +17,7 @@ import { RouteTable } from "../../daemon/src/routes.js";
 import type { SessionRecord } from "../../daemon/src/store.js";
 import { Store } from "../../daemon/src/store.js";
 import { turnNews } from "../../daemon/src/notices.js";
-import { isFinishStep, JOBS_CONNECTOR } from "../../daemon/src/job-runs.js";
+import { isFinishStep, JOBS_CONNECTOR, toolNamesOf } from "../../daemon/src/job-runs.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, WORKSPACE_CONNECTOR } from "../../daemon/src/workspace-mcp.js";
 import { WHITEBOARD_CONNECTOR } from "../../daemon/src/whiteboard-mcp.js";
 import { BOX_KEY_ENV, CloudflareBox, nextSize, SIZES, START_SIZE, type AgentBox, type BoxSize } from "./agent-box.js";
@@ -30,6 +30,7 @@ import { applyOutbound, chatContainersOn, conversationContainerId, RemoteBox, ty
 import type { CloudLimits } from "./sockets.js";
 import { modelHeaders, PROXIED, STAND_INS, standInFor, TOOLS_HOST, type ProxyProps } from "./proxy.js";
 import { agentChatGptFile } from "../../daemon/src/chatgpt-pass.js";
+import { CONTEXT_HOME, CONTEXT_WRITE_SCRIPT, contextRuns, withGooseMemoryOff } from "../../daemon/src/context/delivery.js";
 import { objectSql } from "./sql-object.js";
 import { isModelOption, MODELS_LIST, modelIdsFrom, onlyUsableModels, PROVIDER_VERSION } from "./model-choices.js";
 import { CATO_MODEL_LISTS, cloudModelPicks } from "./model-picks.js";
@@ -95,7 +96,9 @@ export const GOOSE_IN_BOX: CloudHarness = {
     GOOSE_DISABLE_KEYRING: "1",
     // Goose sends no usage data unless its settings turn it on; this keeps it off whatever they say.
     GOOSE_TELEMETRY_OFF: "1",
-    CONTEXT_FILE_NAMES: JSON.stringify([".goosehints", "AGENTS.md", "CATERVAS.md"]),
+    // PROJECT.md, MEMORY.md and CODEMAP.md are the workspace's context, written before each conversation
+    // (`deliverContext`). The same list as GOOSE_CONTEXT_FILE_NAMES in packages/adapters/src/builtin.ts.
+    CONTEXT_FILE_NAMES: JSON.stringify([".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"]),
     // Goose opens a sign-in page through this program, which the box writes; the page reaches the dashboard.
     BROWSER: "/catervas/run/browser-open",
   },
@@ -1490,6 +1493,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
     this.append(sessionId, { type: "question.answered", id: questionId, answers, personId: person.id, name });
     await this.prompt(sessionId, answersMessage(asked.questions, answers), { personId: person.id, name });
     await this.tellWorkspace();
+  }
+
+  /** The newest message written to this agent in one of its conversations, as it was sent, for propose_context_change. */
+  async lastMessage(sessionId: string): Promise<string | null> {
+    return this.store.lastUserMessage(this.agentId(), sessionId);
   }
 
   async fileGiven(sessionId: string, given: { groupId: string; fileId: string; name: string; bytes: number; fileType: string; note: string | null }): Promise<Answer<{ ok: true }>> {
@@ -3245,6 +3253,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
       if (lent.model || (lent.connectors?.length ?? 0) > 0) await this.keepLent(id, lent);
       let opened: { sessionId: string; options?: HarnessOption[] };
       try {
+        await this.deliverContext(id);
         opened = await this.link!.request("session.new", await this.opening(id));
       } catch (error) {
         throw new CatervasError(error instanceof RunnerRefused ? 502 : 503, `The harness could not open a conversation: ${(error as Error).message}`);
@@ -3575,6 +3584,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
       throw new CatervasError(409, "This conversation ended when the agent went to sleep, and its harness cannot pick it up again. Start a new one.");
     }
     if (!said) {
+      await this.deliverContext(session.id);
       let opened = (await link!.request("session.new", await this.opening(session.id))) as { sessionId: string; options?: HarnessOption[] };
       // A job's own model, chosen here as `newSession` chooses it where the conversation opens at once.
       if (this.perConversation()) opened = { ...opened, options: await this.withLentModel(session.id, opened.sessionId, opened.options) };
@@ -3653,12 +3663,16 @@ export class AgentObject extends DurableObject<CloudEnv> {
     // Claude Code opens a call with an empty input and gives the file and its new text in later updates, so the
     // updates count too, and so does the title shown, which names the file or the command.
     const given: unknown[] = [];
+    // The name of the tool call this request is about, as the call gave it: Goose 1.62.0 gives a connector's tool only
+    // there and in the request's words, as a title such as "catervas-jobs: finish step", and no toolName.
+    let calledName: string | undefined;
     if (event.toolCallId) {
       // A harness's call ids may start again with each container, so only the newest call of that id counts.
       // With a container for each conversation, each harness numbers its calls apart, so only the asking conversation's count.
       const mine = (each: StoredEvent) => !perChat || each.sessionId === stored.sessionId;
       const call = this.store.recentEventsOfType(agentId, "tool.call", 200).find((each) => each.event.type === "tool.call" && each.event.id === event.toolCallId && each.seq < stored.seq && mine(each));
       if (call?.event.type === "tool.call") {
+        calledName = call.event.name;
         given.push(call.event.input ?? null);
         for (const update of this.store.recentEventsOfType(agentId, "tool.update", 400).reverse()) {
           if (update.event.type === "tool.update" && update.event.id === event.toolCallId && update.seq > call.seq && update.seq < stored.seq && mine(update)) given.push(update.event.name ?? null, update.event.output ?? null);
@@ -3668,7 +3682,11 @@ export class AgentObject extends DurableObject<CloudEnv> {
     // The goal's tools, and the report of a job's step, are allowed by Catervas itself, once, as on the daemon: they
     // change no file and run no command, and every report on the goal or step of a job would otherwise wait for a
     // person. Only the tool's own name counts, never the words shown, which for a command are the command itself.
-    const ownTool = isGoalTool(event.toolName) || (event.toolName !== undefined && isFinishStep(event.toolName));
+    // So are the one tool of Catervas's judge and of its evaluator, which refuse any call but their own run's.
+    const ownTool =
+      isGoalTool(event.toolName) ||
+      isFinishStep(event.toolName, calledName) ||
+      toolNamesOf(event.toolName, calledName).some((name) => /^(?:mcp__)?catervas-workspace(?:__|[.:/])(?:judge_change|mark_acceptance_check)$/.test(name));
     const harmless = event.toolKind === undefined || !["execute", "edit", "delete", "move"].includes(event.toolKind);
     const once = event.options.find((option) => option.kind === "allow_once");
     // The runner that asked: the conversation's own, with a container for each conversation.
@@ -4863,6 +4881,36 @@ export class AgentObject extends DurableObject<CloudEnv> {
    * How the harness opens or picks up a conversation: the agent's settings, with a job's own model where the
    * harness offers it, and a job's connectors for that conversation alone, on top of the agent's own.
    */
+  /**
+   * Write the workspace's context files into the home folder of the container that holds a conversation, just before
+   * the conversation opens (Context center spec, "Delivery to Cato"; daemon context/delivery.ts): PROJECT.md, MEMORY.md
+   * and CODEMAP.md in Goose's settings folder, the code map notes and the layout of Goose's summary. It also turns
+   * Goose's memory extension off in the Goose settings file of the container. The box program writes files only when
+   * it starts the runner, which already runs for a second conversation, so the files go through its /run, as a small
+   * Node program that writes only what changed. A failure is only logged: the conversation opens without the newest
+   * context.
+   */
+  private async deliverContext(sessionId: string): Promise<void> {
+    const record = this.record();
+    const stub = record.spec.harness.id === GOOSE_IN_BOX.id ? this.workspace() : null;
+    const driver = this.driverFor(sessionId);
+    if (!stub || !driver) return;
+    try {
+      const wanted = await stub.contextHomeFor(this.agentId());
+      if (!wanted) return;
+      const settings = await driver.run(record.spec, "cat", [`${IN_BOX.home}/${CONTEXT_HOME.gooseSettings}`], { cwd: IN_BOX.home });
+      // The box keeps at most 64,000 characters of what a command prints, so a longer settings file is left alone.
+      const memoryOff = settings.code === 0 && settings.output.length < 60_000 ? withGooseMemoryOff(settings.output) : null;
+      if (memoryOff !== null) wanted.write.push({ path: CONTEXT_HOME.gooseSettings, content: memoryOff });
+      for (const run of contextRuns(wanted)) {
+        const done = await driver.run(record.spec, "node", ["-e", CONTEXT_WRITE_SCRIPT], { cwd: IN_BOX.home, env: { CATERVAS_CONTEXT: JSON.stringify(run) } });
+        if (done.code !== 0) throw new Error(done.output.slice(-400));
+      }
+    } catch (error) {
+      console.log(JSON.stringify({ agent: "context-not-written", agentId: this.agentId(), sessionId, why: String(error) }));
+    }
+  }
+
   private async opening(sessionId: string): Promise<{ cwd: string; settings: Record<string, string>; conversation: string; extraServers?: McpServerSpec[] }> {
     const settings = this.settings();
     const lent = this.lentOf(sessionId);
@@ -5036,6 +5084,91 @@ export class AgentObject extends DurableObject<CloudEnv> {
    * how its newest reply ended, when it last changed, and the texts that name a pull request. Read from the chat record
    * alone, so the agent's container is never woken for it. Null for a conversation the agent does not have.
    */
+  /**
+   * "What Cato sees" (daemon context/sees.ts), called by the workspace's object: the conversations whose runner is
+   * connected now, and Goose's report of one of them. Neither wakes a sleeping container: a conversation whose
+   * container sleeps is not running, and gives no numbers. Nothing is kept.
+   */
+  async openConversations(): Promise<{ sessionId: string; title: string | null; busy: boolean }[]> {
+    if (this.agentIdOrNull() === null) return [];
+    return this.sessions()
+      .filter((session) => session.live)
+      .sort((a, b) => Number(b.busy) - Number(a.busy) || b.lastActiveAt - a.lastActiveAt)
+      .map((session) => ({ sessionId: session.id, title: session.title, busy: session.busy }));
+  }
+
+  /**
+   * Wake this agent's container for the code map's read (card kcard_4822908a4a; codemap.ts), before the workspace's
+   * object asks GitHub for the tarball, so that no download waits while the container starts and brings its saves
+   * back. The wake starts the agent's program with no message, so it asks no model. If the agent waited for a place,
+   * the notices and job runs that waited with it go now, as at any wake, and those can start replies.
+   */
+  async readyForCodemap(): Promise<Answer<true>> {
+    return guarded(async () => {
+      // With a container for each conversation, the agent's own never starts, and no conversation is this work's.
+      if (this.perConversation()) throw new CatervasError(409, "This deployment gives each conversation its own container, and Catervas cannot build a code map there yet.");
+      if (!this.box) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");
+      await this.serial(() => this.wake("the code map"));
+      return true as const;
+    });
+  }
+
+  /**
+   * Read one commit of a repository for the code map in this agent's container, after `readyForCodemap`. The tarball
+   * goes through as it arrives, so neither object holds the repository. The container unpacks and parses it with
+   * tree-sitter, which a Worker cannot run, and calls no model.
+   */
+  async readCodemap(tarball: ReadableStream<Uint8Array>): Promise<Answer<unknown>> {
+    return guarded(async () => {
+      if (this.perConversation() || !this.driver) throw new CatervasError(409, "This agent's container cannot read for the code map.");
+      // Woken a moment ago; a container that stopped since is woken again.
+      await this.serial(() => this.wake("the code map"));
+      return this.driver.codemap(tarball);
+    }).finally(() => tarball.cancel().catch(() => undefined));
+  }
+
+  /**
+   * Run a command for the fixed steps around Cato's work on a card (daemon context/fixed-steps.ts), in the container
+   * that holds the card's conversation, as the agent's own commands run there: with its GitHub sign-in through the
+   * proxy, in its home folder. A container that does not run is not woken: the steps run after a reply or during a tool
+   * call, when it runs. The box keeps no time limit of its own, so `timeout` stops a command that runs too long.
+   */
+  async runForCard(sessionId: string | null, command: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number | null; output: string; notRun?: boolean }> {
+    const record = this.record();
+    const driver = sessionId !== null ? this.driverFor(sessionId) : this.perConversation() ? null : this.driver;
+    if (!driver || (!this.perConversation() && this.box?.running !== true)) return { code: null, output: "The agent's container does not run.", notRun: true };
+    const own = Object.fromEntries(Object.entries(this.made.env(record.spec)).filter(([name]) => name.startsWith("GH_") || name.startsWith("GIT_")));
+    return driver.run(record.spec, "timeout", [String(Math.max(1, Math.ceil(timeoutMs / 1000))), command, ...args], { cwd, env: { ...own, HOME: IN_BOX.home } });
+  }
+
+  /**
+   * Write the workspace's context files again into each awake container of this Cato, after a file of the Context
+   * center changed, so that a running conversation follows the change at its next step. Nothing is woken: a container
+   * that sleeps gets the files when its next conversation opens (deliverContext).
+   */
+  async refreshContext(): Promise<void> {
+    const agentId = this.agentIdOrNull();
+    if (agentId === null || this.record().spec.harness.id !== GOOSE_IN_BOX.id) return;
+    for (const session of this.sessions().filter((each) => each.live)) {
+      const awake = this.perConversation() ? this.chatLinked(session.id) : this.box?.running === true;
+      if (!awake) continue;
+      await this.deliverContext(session.id);
+      // One container holds every conversation of the agent, so one write serves them all.
+      if (!this.perConversation()) return;
+    }
+  }
+
+  async contextReport(sessionId: string): Promise<unknown | null> {
+    const agentId = this.agentIdOrNull();
+    const stored = agentId === null ? null : this.store.getSession(agentId, sessionId);
+    if (!stored) return null;
+    const link = this.perConversation() ? (this.chatLinked(sessionId) ? this.linkFor(sessionId) : null) : this.box?.running === true ? this.link : null;
+    if (!link || link.isClosed || stored.epoch !== this.epochOf(sessionId)) return null;
+    const answer = (await link.request("session.contextReport", { sessionId: stored.harnessSessionId })) as { report?: unknown } | undefined;
+    // A runner from before this request answers nothing for it.
+    return answer?.report;
+  }
+
   async cardConversationFacts(sessionId: string): Promise<CardConversationFacts | null> {
     const agentId = this.agentIdOrNull();
     if (agentId === null || !this.store.getSession(agentId, sessionId)) return null;
