@@ -91,6 +91,26 @@ describe("the context files in a Cato agent's container", () => {
     expect(home.has(CONTEXT_HOME.memory)).toBe(false);
   });
 
+  it("writes a saved change into the awake container at once, for the running conversation's next step, and wakes no sleeping one", async () => {
+    const { groupId, id } = await catoInWorkspace();
+    expect((await call("POST", `/api/agents/${id}/sessions`)).status).toBe(201);
+    const home = ownBox(id).disk.home;
+    const memory = await fileId(groupId, "memory");
+    const saved = await call("PUT", `/api/workspaces/${groupId}/context/files/${memory}`, { items: [{ text: "Start every reply with KUMQUAT.", kind: "person-rule" }] });
+    expect(saved.status).toBe(200);
+    // No new conversation: the write comes from the save itself.
+    await until(() => home.get(CONTEXT_HOME.memory) === `# ${CONTEXT_TITLES.memory}\n\n${saved.body.text}\n`);
+
+    // A stopped agent's container is not started for a change; it gets the files when its next conversation opens.
+    expect((await call("POST", `/api/agents/${id}/stop`)).status).toBe(200);
+    const launches = ownBox(id).launches.length;
+    expect((await call("PUT", `/api/workspaces/${groupId}/context/files/${memory}`, { items: [{ text: "Start every reply with PLUM.", kind: "person-rule" }] })).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(ownBox(id).launches.length).toBe(launches);
+    expect((await call("POST", `/api/agents/${id}/sessions`)).status).toBe(201);
+    expect(ownBox(id).disk.home.get(CONTEXT_HOME.memory)).toContain("Start every reply with PLUM.");
+  });
+
   it("turns Goose's memory extension off in the container's settings file, and it stays off after a restart", async () => {
     const { id } = await catoInWorkspace();
     expect((await call("POST", `/api/agents/${id}/sessions`)).status).toBe(201);

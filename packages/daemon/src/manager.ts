@@ -665,6 +665,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.exports = this.workspaces.exports;
     this.designSystem = this.workspaces.designSystem;
     this.context = new ContextCenter(this.store.context);
+    // A saved or approved change reaches each running Cato of the workspace at its next step: Goose reads its
+    // instruction files again before every call to the model, so only the files in its home folder need the change.
+    this.context.onChanged((groupId) => this.writeContextOfWorkspace(groupId));
     // context-cleanup starts itself when a context file nears its limit, run by the workspace's Cato (context/cleanup.ts).
     this.contextCleanup = new ContextCleanup(this.context, { book: this.jobBook, runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)) });
     // context-learn looks once a week at the conversations that failed, set off by the first fault (context/learn.ts).
@@ -1372,6 +1375,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       writeContextHome(agentPaths(spec.id, this.catervasHome).home, contextHomeFiles(this.context, spec.group.groupId));
     } catch (error) {
       console.error(`Could not write the context files for ${spec.name}: ${(error as Error).message}`);
+    }
+  }
+
+  /** Write the context files again for each running Cato of a workspace, after a file of its Context center changed. */
+  private writeContextOfWorkspace(groupId: string): void {
+    for (const record of this.store.listAgents()) {
+      if (record.spec.group?.groupId === groupId && record.state === "running") this.writeContext(record.spec);
     }
   }
 

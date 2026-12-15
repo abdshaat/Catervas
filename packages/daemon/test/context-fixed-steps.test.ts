@@ -52,6 +52,12 @@ describe("the parts of the fixed steps with no input or output", () => {
     expect(verifyCommandOf("Verify for acme/api: `cargo test`", "acme/shop")).toBeNull();
     expect(verifyCommandOf("The verify command of shop is `pnpm test`.", "acme/shop")).toBe("pnpm test");
     expect(verifyCommandOf("```\nverify `rm -rf /`\n```", "acme/shop")).toBeNull();
+    // A repository named in backticks on the line of its command (found by the real proof on 15 December 2026).
+    const listed = "## Repositories\n\n- `acme/shop`. Verify command: `sh verify.sh`\n- `acme/api`: verify with `cargo test`";
+    expect(verifyCommandOf(listed, "acme/shop")).toBe("sh verify.sh");
+    expect(verifyCommandOf(listed, "acme/api")).toBe("cargo test");
+    expect(verifyCommandOf("- `shop`: verify with `pnpm test`", "acme/shop")).toBe("pnpm test");
+    expect(verifyCommandOf("Verify with `pnpm test` in `packages/web`.", "acme/shop")).toBe("pnpm test");
   });
 
   it("gives at most 4,000 characters of failing lines, with the summary at the end", () => {

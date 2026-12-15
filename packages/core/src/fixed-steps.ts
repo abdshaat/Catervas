@@ -66,9 +66,16 @@ export function verifyCommandOf(project: string, repository: string): string | n
       }
       if (inCode) continue;
       if (!verifySection && !/\bverif(y|ies|ication)\b/i.test(line)) continue;
-      const command = /`([^`\n]+)`/.exec(line)?.[1]?.trim();
+      // A repository's name in backticks is not its command, as in "- `acme/shop`. Verify command: `sh verify.sh`":
+      // the first other span after the word "verify" is, else the first other span of the line.
+      const spans = [...line.matchAll(/`([^`\n]+)`/g)].map((match) => ({ text: match[1]!.trim(), at: match.index ?? 0 }));
+      const isName = (text: string) => /^[\w.-]+\/[\w.-]+$/.test(text) || text.toLowerCase() === short;
+      const word = /\bverif(y|ies|ication)\b/i.exec(line)?.index;
+      const command = (spans.find((span) => word !== undefined && span.at > word && !isName(span.text)) ?? spans.find((span) => !isName(span.text)))?.text;
       if (!command || command.length > FIXED_STEP_LIMITS.command) continue;
-      candidates.push({ command, context: `${verifySection ? section.heading : ""} ${line.replace(/`[^`\n]*`/g, " ")}`.toLowerCase() });
+      // This repository's own name in backticks still names it; any other span says nothing about the repository.
+      const said = line.replace(/`([^`\n]*)`/g, (_whole, text: string) => ([full, short].includes(text.trim().toLowerCase()) ? ` ${text} ` : " "));
+      candidates.push({ command, context: `${verifySection ? section.heading : ""} ${said}`.toLowerCase() });
     }
   }
   const names = (context: string) => context.includes(full) || new RegExp(`(^|[^\\w.-])${short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w.-]|$)`).test(context);
