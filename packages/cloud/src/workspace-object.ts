@@ -3,6 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { GroupSpec, HttpFetch, ModelAtLimit, ModelCapability, ModelCenterView, ModelSource } from "@catervas/core";
 import { runCapabilityChecks, untestedResults } from "@catervas/core";
 import { workspaceFactoryTools } from "../../daemon/src/factory/tools.js";
+import { recordFailedAttempt, type ContextLearn } from "../../daemon/src/context/learn.js";
 import { FactoryRunner } from "../../daemon/src/factory/execute.js";
 import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
@@ -357,6 +358,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   /** The Design System app: the workspace's library of design systems, which people and agents read and change. */
   private readonly designSystem: DesignSystem;
   private readonly context: ContextCenter;
+  private readonly contextLearn: ContextLearn;
   /** The mail of the workspace's own domains, made the first time it is asked for, once the vault opens. */
   private domainMailMade: Promise<DomainMail> | null = null;
   /** The alarm's wake-up that looks again when the hourly limit of a job that wakes for each email frees a place. */
@@ -465,7 +467,11 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       },
     });
     // The Context center (context.ts): the same store and routes as a person's own computer, in this object's storage.
-    this.context = registerCloudContext(this.routes, { workspace: this.workspace, people: () => ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? [] });
+    ({ context: this.context, learn: this.contextLearn } = registerCloudContext(this.routes, {
+      workspace: this.workspace,
+      people: () => ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? [],
+      wakeupsFor: this.wakeups.wakeupsFor,
+    }));
     // Email with the workspace's own domains (domain-mail-routes.ts). The cloud offers no Outlook mailbox, so the short
     // view of the Outlook part says that it is not offered here, and the Email section of Settings shows only the domains.
     registerDomainMailRoutes(this.routes, {
@@ -1916,6 +1922,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     // agent while it was in the middle of a reply.
     const factory = workspaceFactoryTools(this.workspace.store, () => this.workspace.kanban, {
       failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
+      // A failed attempt is a fault of its conversation, for the count of faults that repeat and context-learn.
+      failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure),
     });
     await registerWorkspaceMcp(table, this.workspace.items, this.workspace.files, this.workspace.kanban, (agentId, _secret, conversation) => {
       const found = mirror(agentId);

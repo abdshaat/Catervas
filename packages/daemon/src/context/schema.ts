@@ -5,7 +5,8 @@ import type { TableKind } from "../store.js";
  * the workspace's one setting, "Accept lessons by themselves", as a row that is off until a person switches it on.
  * context_jobs names the jobs Catervas made itself, such as context-cleanup, with the run it started last, which is
  * the proof that a run's proposals come from that job (an agent can make a job of any name). context_faults records
- * each fault once for each conversation that hit it, for the count of faults that repeat. On the installed
+ * each fault once for each conversation that hit it, for the count of faults that repeat. context_learn_runs keeps the
+ * conversations each run of context-learn was started with, which its proposals must name as evidence. On the installed
  * version each row names its workspace and goes with it when the workspace is deleted. The cloud keeps the same
  * tables in each workspace's own storage, where there is no table of workspaces, so it asks for them without that tie.
  */
@@ -94,6 +95,13 @@ export function contextTables(options: { tiedToWorkspaces: boolean }): string {
      source TEXT NOT NULL DEFAULT '',
      at INTEGER NOT NULL,
      PRIMARY KEY (group_id, fault, conversation)
+   );
+   CREATE INDEX IF NOT EXISTS context_faults_at ON context_faults(group_id, at);
+   CREATE TABLE IF NOT EXISTS context_learn_runs (
+     ${group},
+     run_id TEXT NOT NULL,
+     conversation TEXT NOT NULL,
+     PRIMARY KEY (group_id, run_id, conversation)
    );`;
 }
 
@@ -110,4 +118,5 @@ export const CONTEXT_TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   context_settings: "workspace",
   context_jobs: "workspace",
   context_faults: "workspace",
+  context_learn_runs: "workspace",
 };

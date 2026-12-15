@@ -28,7 +28,7 @@ import {
 import { z } from "zod";
 import { CatervasError } from "../errors.js";
 import { newId } from "../names.js";
-import type { ContextData, ContextFaultRow, ContextFileRow, ContextJobRow, ContextSave } from "./context-data.js";
+import type { ContextData, ContextFaultRecord, ContextFaultRow, ContextFileRow, ContextJobRow, ContextSave } from "./context-data.js";
 
 /*
  * The Context center of each workspace (packages/core/src/context.ts): its files, their versions and the changes
@@ -120,6 +120,7 @@ export class ContextCenter {
   private readonly now: () => number;
   readonly limits: ContextLimits;
   private readonly listeners: ((groupId: string) => void)[] = [];
+  private readonly faultListeners: ((groupId: string) => void)[] = [];
 
   constructor(
     private readonly data: ContextData,
@@ -135,6 +136,11 @@ export class ContextCenter {
    */
   onChanged(listener: (groupId: string) => void): void {
     this.listeners.push(listener);
+  }
+
+  /** Be told each time a conversation of a workspace hits a fault it had not hit before. context-learn listens. */
+  onFault(listener: (groupId: string) => void): void {
+    this.faultListeners.push(listener);
   }
 
   private changed(groupId: string): void {
@@ -558,7 +564,32 @@ export class ContextCenter {
   recordFault(groupId: string, fault: { fault: string; conversation: string; text?: string; source?: string }): boolean {
     const key = fault.fault.trim();
     if (!key || !fault.conversation.trim()) throw bad("A fault needs its key and the conversation that hit it.");
-    return this.data.recordFault(groupId, { fault: key, conversation: fault.conversation, text: (fault.text ?? "").slice(0, 1000), source: fault.source ?? "", at: this.now() });
+    const recorded = this.data.recordFault(groupId, { fault: key, conversation: fault.conversation, text: (fault.text ?? "").slice(0, 1000), source: fault.source ?? "", at: this.now() });
+    if (recorded) {
+      for (const listener of this.faultListeners) {
+        try {
+          listener(groupId);
+        } catch (error) {
+          console.error(`A listener of the Context center's faults failed: ${(error as Error).message}`);
+        }
+      }
+    }
+    return recorded;
+  }
+
+  /** Each record of a fault made at or after `since`, oldest first, for context-learn. */
+  faultRecords(groupId: string, since: number): ContextFaultRecord[] {
+    return this.data.faultRecords(groupId, since);
+  }
+
+  /** Keep the conversations a run of context-learn was started with. */
+  learnRunStarted(groupId: string, runId: string, conversations: readonly string[]): void {
+    this.data.setLearnRun(groupId, runId, conversations);
+  }
+
+  /** The conversations a run of context-learn was started with. */
+  learnRun(groupId: string, runId: string): string[] {
+    return this.data.learnRun(groupId, runId);
   }
 
   /** The workspace's faults. Each conversation after the first that hits the same fault adds one to `repeats`. */
