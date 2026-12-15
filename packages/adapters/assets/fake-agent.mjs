@@ -33,6 +33,12 @@
 //   listen-with-helper    the same, plus a helper port outside the agent's block, as
 //                         dev tools open for a debugger; replies "<PORT> <helper port>"
 //   spend <dollars>       report what the conversation has cost so far, a running total, as Claude Code's bridge does
+//   subagent <words>      start a subagent with Claude Code's Agent tool and wait for it: its thought, one command and
+//                         its words come marked with the Agent call (_meta.claudeCode.parentToolUseId), the last update of
+//                         its command without the mark, as Claude Code's helper sends them (claude-agent-acp 0.102.0)
+//   subagent-background <ms> [fail]  start a subagent in the background: the Agent call finishes at once with an agent
+//                         id, the reply ends, the subagent works for <ms>, then its end is written to the conversation's
+//                         record and the harness takes the conversation up by itself; with "fail" its command fails
 //   plan-steps <a> | <b>  report a list of steps, as a harness's plan does; "[x] a" is done and "[>] a" under way
 //   remember <words>      keep the words as part of this conversation
 //   recall                reply with everything this conversation was told to remember
@@ -776,6 +782,52 @@ async function runPrompt(sessionId, text) {
       const blob = JSON.stringify({ type: "api-request-blob", body: "y".repeat(60_000) }) + "\n";
       for (let i = 0; i < 25; i++) fs.appendFileSync(record, blob);
       say(sessionId, `finished ${taskId}`);
+      return "end_turn";
+    }
+    case "subagent": {
+      const agentCall = `toolu_agent_${Date.now().toString(36)}`;
+      const description = rest.join(" ") || "Count files";
+      const agentMeta = (extra = {}) => ({ claudeCode: { toolName: "Agent", ...extra } });
+      const input = { description, subagent_type: "general-purpose", prompt: `Do this and report back: ${description}` };
+      update(sessionId, { _meta: agentMeta(), toolCallId: agentCall, sessionUpdate: "tool_call", rawInput: {}, status: "pending", title: "Task", kind: "think" });
+      update(sessionId, { _meta: agentMeta(), toolCallId: agentCall, sessionUpdate: "tool_call_update", title: description, rawInput: input });
+      const child = { claudeCode: { parentToolUseId: agentCall } };
+      update(sessionId, { _meta: child, sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "I list the folder." } });
+      const command = `toolu_child_${Date.now().toString(36)}`;
+      update(sessionId, { _meta: { claudeCode: { toolName: "Bash", parentToolUseId: agentCall } }, toolCallId: command, sessionUpdate: "tool_call", rawInput: { command: "ls" }, status: "pending", title: "ls", kind: "execute" });
+      update(sessionId, { _meta: { claudeCode: { toolName: "Bash", parentToolUseId: agentCall } }, toolCallId: command, sessionUpdate: "tool_call_update", status: "in_progress" });
+      await sleep(20);
+      // A late update of the subagent's call that lost its mark, as a progress beat after the subagent finished does.
+      update(sessionId, { toolCallId: command, sessionUpdate: "tool_call_update", status: "completed", rawOutput: "a.txt\nb.txt" });
+      update(sessionId, { _meta: child, sessionUpdate: "agent_message_chunk", content: { type: "text", text: "There are 2 files." } });
+      update(sessionId, { _meta: agentMeta({ toolResponse: { status: "completed", content: [{ type: "text", text: "There are 2 files." }] } }), toolCallId: agentCall, sessionUpdate: "tool_call_update", status: "completed", content: [{ type: "content", content: { type: "text", text: "There are 2 files." } }] });
+      say(sessionId, "The helper found 2 files.");
+      return "end_turn";
+    }
+    case "subagent-background": {
+      const agentCall = `toolu_agent_${Date.now().toString(36)}`;
+      const agentId = `a${Math.random().toString(16).slice(2, 12)}`;
+      const fails = rest[1] === "fail";
+      const agentMeta = (extra = {}) => ({ claudeCode: { toolName: "Agent", ...extra } });
+      const input = { description: "Check the tests", subagent_type: "Explore", prompt: "Run the tests and report.", run_in_background: true };
+      update(sessionId, { _meta: agentMeta(), toolCallId: agentCall, sessionUpdate: "tool_call", rawInput: input, status: "pending", title: "Check the tests", kind: "think" });
+      update(sessionId, { _meta: agentMeta({ toolResponse: { isAsync: true, status: "async_launched", agentId, description: input.description } }), toolCallId: agentCall, sessionUpdate: "tool_call_update" });
+      update(sessionId, { _meta: agentMeta(), toolCallId: agentCall, sessionUpdate: "tool_call_update", status: "completed", content: [{ type: "content", content: { type: "text", text: `Async agent launched successfully.\nagentId: ${agentId}` } }] });
+      say(sessionId, "started a helper");
+      setTimeout(async () => {
+        if (!openSessions.has(sessionId)) return;
+        const child = { claudeCode: { toolName: "Bash", parentToolUseId: agentCall } };
+        const command = `toolu_bgchild_${Date.now().toString(36)}`;
+        update(sessionId, { _meta: child, toolCallId: command, sessionUpdate: "tool_call", rawInput: { command: "pnpm test" }, status: "pending", title: "pnpm test", kind: "execute" });
+        await sleep(Number(rest[0] ?? 100));
+        update(sessionId, { _meta: child, toolCallId: command, sessionUpdate: "tool_call_update", status: fails ? "failed" : "completed", rawOutput: fails ? "1 failed" : "all passed" });
+        update(sessionId, { _meta: { claudeCode: { parentToolUseId: agentCall } }, sessionUpdate: "agent_message_chunk", content: { type: "text", text: fails ? "One test failed." : "All tests passed." } });
+        const dir = path.join(process.env.CLAUDE_CONFIG_DIR ?? fakeHome, "projects", "fake-project");
+        fs.mkdirSync(dir, { recursive: true });
+        const notice = `<task-notification>\n<task-id>${agentId}</task-id>\n<status>completed</status>\n</task-notification>`;
+        fs.appendFileSync(path.join(dir, `${sessionId}.jsonl`), JSON.stringify({ type: "queue-operation", operation: "enqueue", content: notice }) + "\n");
+        selfTurn(sessionId, "the helper finished", "task-notification");
+      }, 20);
       return "end_turn";
     }
     case "wakeup": {

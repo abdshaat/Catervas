@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import type { AgentEvent, StoredEvent } from "@catervas/core";
+import { buildTranscript } from "../src/chat.js";
+import { replyCheckpoints } from "../src/chatSteps.js";
+import { subagentThread, subagentsOf, took } from "../src/subagents.js";
+
+// The owner asked on 15 December 2026 for the subagents of a conversation in the Progress panel, each opening its own
+// thread beside the chat (card kcard_e92066c12f). The events are those Catervas stores for Claude Code's Agent tool.
+
+function history(events: AgentEvent[], session = "s1"): StoredEvent[] {
+  return events.map((event, index) => ({ seq: index + 1, sessionId: session, ts: 1_000 * (index + 1), event }));
+}
+
+const foreground: AgentEvent[] = [
+  { type: "message.delta", role: "user", text: "How many files?" },
+  { type: "turn.start" },
+  { type: "tool.call", id: "agent1", name: "Task", kind: "think", input: {} },
+  { type: "tool.update", id: "agent1", status: "running", name: "Count files", input: { description: "Count files", subagent_type: "general-purpose", prompt: "List the folder and count." } },
+  { type: "thought.delta", text: "I list the folder.", parent: "agent1" },
+  { type: "tool.call", id: "ls1", name: "ls", kind: "execute", input: { command: "ls" }, parent: "agent1" },
+  { type: "tool.update", id: "ls1", status: "ok", output: "a.txt\nb.txt", parent: "agent1" },
+  { type: "message.delta", role: "assistant", text: "There are 2 files.", parent: "agent1" },
+  { type: "tool.update", id: "agent1", status: "ok", output: { content: [{ type: "content", content: { type: "text", text: "There are 2 files." } }] } },
+  { type: "message.delta", role: "assistant", text: "The helper found 2 files." },
+  { type: "turn.end", reason: "done" },
+];
+
+describe("the subagents of a conversation", () => {
+  it("are listed with their name, kind, instructions, steps and answer once the subagent is done", () => {
+    const [one, ...more] = subagentsOf(history(foreground), "s1", false, false);
+    expect(more).toEqual([]);
+    expect(one).toMatchObject({
+      id: "agent1",
+      name: "Count files",
+      kind: "General purpose",
+      instructions: "List the folder and count.",
+      background: false,
+      state: "done",
+      steps: 1,
+      result: "There are 2 files.",
+      reported: true,
+    });
+  });
+
+  it("show as working while the call that started one is going, with its latest step", () => {
+    const [one] = subagentsOf(history(foreground.slice(0, 7)), "s1", true, false);
+    expect(one).toMatchObject({ state: "working", latest: "ls", ended: null });
+  });
+
+  it("show as stopped when the reply ended before the subagent finished", () => {
+    const stopped = [...foreground.slice(0, 6), { type: "turn.end", reason: "cancelled" } as AgentEvent];
+    const [one] = subagentsOf(history(stopped), "s1", false, false);
+    expect(one?.state).toBe("stopped");
+    expect(subagentThread(history(stopped), "s1", one!).items.find((item) => item.kind === "tool")).toMatchObject({ status: "unfinished" });
+  });
+
+  it("in the background keep working after their call finished and the reply ended, until they leave the waiting list", () => {
+    const launched: AgentEvent[] = [
+      { type: "message.delta", role: "user", text: "Run the tests in the background" },
+      { type: "turn.start" },
+      { type: "tool.call", id: "agent2", name: "Check the tests", kind: "think", input: { description: "Check the tests", subagent_type: "Explore", prompt: "Run the tests.", run_in_background: true } },
+      { type: "waiting.update", items: [{ kind: "agent", id: "a77", until: null }] },
+      { type: "tool.update", id: "agent2", status: "ok", task: "a77", output: { content: [{ type: "content", content: { type: "text", text: "Async agent launched successfully.\nagentId: a77" } }] } },
+      { type: "message.delta", role: "assistant", text: "started a helper" },
+      { type: "turn.end", reason: "done" },
+      { type: "tool.call", id: "t1", name: "pnpm test", kind: "execute", parent: "agent2" },
+    ];
+    const [working] = subagentsOf(history(launched), "s1", false, true);
+    expect(working).toMatchObject({ background: true, state: "working", kind: "Explorer", latest: "pnpm test", result: null });
+    // The end of the main reply does not mark the background subagent's open step as unfinished.
+    expect(subagentThread(history(launched), "s1", working!).items.find((item) => item.kind === "tool")).toMatchObject({ status: "waiting" });
+    const ended: AgentEvent[] = [
+      ...launched,
+      { type: "tool.update", id: "t1", status: "failed", parent: "agent2" },
+      { type: "message.delta", role: "assistant", text: "One test failed.", parent: "agent2" },
+      { type: "waiting.update", items: [] },
+    ];
+    expect(subagentsOf(history(ended), "s1", false, false)[0]).toMatchObject({ state: "failed", steps: 1 });
+  });
+
+  it("from before the call carried the subagent's id are still read as in the background, from the launch note", () => {
+    const old: AgentEvent[] = [
+      { type: "tool.call", id: "agent3", name: "Remove Visibility", kind: "think", input: { description: "Remove Visibility", subagent_type: "general-purpose", prompt: "Remove it.", run_in_background: true } },
+      { type: "tool.update", id: "agent3", status: "ok", output: { content: [{ type: "content", content: { type: "text", text: "Async agent launched successfully. (This tool result is internal metadata)" } }] } },
+      { type: "turn.end", reason: "done" },
+    ];
+    const [one] = subagentsOf(history(old), "s1", false, false);
+    expect(one).toMatchObject({ background: true, state: "done", result: null, reported: false });
+  });
+
+  it("include Cato's helpers, named by their instructions, with their answer and no steps", () => {
+    const cato: AgentEvent[] = [
+      { type: "turn.start" },
+      { type: "tool.call", id: "d1", name: "delegate", kind: "other", input: { instructions: "Summarise the README\nKeep it short." } },
+      { type: "tool.update", id: "d1", status: "ok", output: { content: [{ type: "content", content: { type: "text", text: "The README explains how to start." } }] } },
+      { type: "turn.end", reason: "done" },
+    ];
+    const [one] = subagentsOf(history(cato), "s1", false, false);
+    expect(one).toMatchObject({ name: "Summarise the README", kind: "Cato helper", state: "done", result: "The README explains how to start.", reported: false });
+  });
+
+  it("leave ordinary steps alone", () => {
+    const plain: AgentEvent[] = [{ type: "tool.call", id: "r1", name: "Read notes.md", kind: "read", input: { file_path: "notes.md" } }];
+    expect(subagentsOf(history(plain), "s1", false, false)).toEqual([]);
+  });
+
+  it("say how long a subagent took", () => {
+    expect(took({ started: 0, ended: 45_000 }, 0)).toBe("45 s");
+    expect(took({ started: 0, ended: null }, 180_000)).toBe("3 min");
+  });
+});
+
+describe("the main chat and its subagents", () => {
+  it("shows only the main agent's words and steps, and the subagent's thread only the subagent's", () => {
+    const main = buildTranscript(history(foreground), "s1");
+    expect(main.items.filter((item) => item.kind === "assistant").map((item) => (item as { text: string }).text)).toEqual(["The helper found 2 files."]);
+    expect(main.items.filter((item) => item.kind === "tool").map((item) => (item as { id: string }).id)).toEqual(["agent1"]);
+    expect(main.items.some((item) => item.kind === "thought")).toBe(false);
+    const [one] = subagentsOf(history(foreground), "s1", false, false);
+    const thread = subagentThread(history(foreground), "s1", one!);
+    expect(thread.items.map((item) => item.kind)).toEqual(["thought", "tool", "assistant"]);
+    expect(thread.busy).toBe(false);
+  });
+
+  it("keeps an approval a subagent needs in the main chat, where the person answers it", () => {
+    const asking: AgentEvent[] = [
+      ...foreground.slice(0, 5),
+      { type: "tool.call", id: "w1", name: "Write a.txt", kind: "edit", parent: "agent1" },
+      { type: "permission.request", id: "perm_1", tool: "Write a.txt", toolCallId: "w1", options: [{ id: "allow", label: "Allow", kind: "allow_once" }] },
+    ];
+    expect(buildTranscript(history(asking), "s1").items.some((item) => item.kind === "permission")).toBe(true);
+  });
+
+  it("counts the Agent call as the main agent's step on the checkpoints card, and the subagent's steps not at all", () => {
+    const reply = replyCheckpoints(history(foreground), "s1");
+    expect(reply.steps.map((step) => step.title)).toEqual(["Subagent: Count files"]);
+  });
+});

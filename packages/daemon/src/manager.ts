@@ -5422,7 +5422,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (raw.event.type === "error" && this.modelInUse.has(agentId)) {
       const said = this.store
         .recentEventsOfType(agentId, "message.delta", 20)
-        .filter((stored) => stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "assistant")
+        .filter((stored) => stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "assistant" && stored.event.parent === undefined)
         .sort((a, b) => a.seq - b.seq)
         .slice(-6)
         .map((stored) => (stored.event.type === "message.delta" ? stored.event.text : ""))
