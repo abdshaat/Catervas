@@ -120,6 +120,15 @@ describe("a card's checks and handover in the cloud", () => {
     expect(await tool(agentId, groupId, "ses_mine", "write_card_handover", { note: "Half done.", last_commit: "abc1234" })).toMatchObject({ refused: false });
     expect((await call("ada", "GET", `/api/workspaces/${groupId}/cards/${mine}/handover`)).body.handover).toMatchObject({ note: "Half done.", lastCommit: "abc1234", updatedBy: "Cato" });
     expect((await call("ada", "GET", `/api/workspaces/${groupId}/cards/${theirs}/handover`)).body.handover).toBeNull();
+
+    // A question card the agent gave the person follows the same conversation; the card given to the agent is the one.
+    expect((await call("ada", "PATCH", `/api/groups/${groupId}/kanban/cards/${mine}`, { assignee: agentId })).status).toBe(200);
+    const asked = (await call("ada", "POST", `/api/groups/${groupId}/kanban/cards`, { title: "Two decimals?", assignee: "owner" })).body.id as string;
+    await inWorkspace(groupId, (store) => {
+      store.setTeamConversation(agentId, `card:${mine}`, "ses_mine");
+      store.setTeamConversation(agentId, `card:${asked}`, "ses_mine");
+    });
+    expect(await tool(agentId, groupId, "ses_mine", "read_card_handover")).toMatchObject({ refused: false, text: expect.stringContaining("Half done.") });
   });
 
   it("starts a stopped card's new conversation from its handover and its first open check (finished check 7)", async () => {

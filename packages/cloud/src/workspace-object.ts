@@ -1999,6 +1999,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
             conversation ?? null,
             conversation !== undefined && (this.workspace.jobs.owns(agentId, conversation) || this.workspace.store.runSessions(agentId).has(conversation)),
             (session) => this.workspace.store.cardsOfConversation(agentId, session),
+            (cardId) => this.workspace.store.getKanbanCard(cardId)?.assignee === agentId,
           ),
         // Questions as a card in the chat the call came from, as on a person's own computer. Nobody reads a run of a
         // job as it goes, so a card there would only make the run wait.

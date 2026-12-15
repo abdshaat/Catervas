@@ -3327,7 +3327,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           contextJob: conversation === undefined ? null : this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(conversation)?.runId),
         }),
       // The acceptance check and handover tools act on the card that opened this conversation, as the store records it.
-      conversationCards: () => conversationCards(conversation ?? null, conversation !== undefined && this.store.runSessions(agentId).has(conversation), (session) => this.store.cardsOfConversation(agentId, session)),
+      conversationCards: () => conversationCards(conversation ?? null, conversation !== undefined && this.store.runSessions(agentId).has(conversation), (session) => this.store.cardsOfConversation(agentId, session), (cardId) => this.store.getKanbanCard(cardId)?.assignee === agentId),
     };
   }
 

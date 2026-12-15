@@ -643,7 +643,9 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
             const people = opened ? this.peopleNote(groupId) : "";
             // A card's new conversation also starts from the card's handover and acceptance checks, as they are now,
             // whatever opened it: the card given again, a comment, or a fresh attempt after the old one stopped.
-            const work = opened && opens.startsWith("card:") ? this.cardWork(groupId, opens.slice("card:".length)) : "";
+            // The cards come from the messages, not from `opens`: a conversation of the card that could not be picked
+            // up again after a restart opens a new one here too, with `opens` empty.
+            const work = opened ? this.cardWork(groupId, agentId, messages) : "";
             const full = [text, work, people].filter((part) => part !== "").join("\n\n");
             const taken = await this.host.prompt(agentId, sessionId, full, messages.map((message) => message.id));
             if (taken === "repeat") {
@@ -691,10 +693,17 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
     }
   }
 
-  /** What a card's new conversation reads first about the card's work (core cardWorkNote); empty for a card not here. */
-  private cardWork(groupId: string, cardId: string): string {
-    if (!this.store.context.hasCard(groupId, cardId)) return "";
-    return cardWorkNote(cardId, this.store.context.handover(groupId, cardId), this.store.context.checks(groupId, cardId));
+  /**
+   * What a card's new conversation reads first about the card's work (core cardWorkNote), for each card of these
+   * messages that is on this workspace's board and given to this agent. A card the agent gave the person, such as a
+   * question asked with ask_the_person, has no work of the agent's to go on with, so its answer gets no note.
+   */
+  private cardWork(groupId: string, agentId: string, messages: TeamMessageRecord[]): string {
+    const cards = [...new Set(messages.flatMap((message) => (message.thread?.startsWith("card:") ? [message.thread.slice("card:".length)] : [])))];
+    return cards
+      .filter((cardId) => this.store.context.hasCard(groupId, cardId) && this.store.getKanbanCard(cardId)?.assignee === agentId)
+      .map((cardId) => cardWorkNote(cardId, this.store.context.handover(groupId, cardId), this.store.context.checks(groupId, cardId)))
+      .join("\n\n");
   }
 
   /** Who the people of a workspace are, when it has more than one; empty otherwise. */

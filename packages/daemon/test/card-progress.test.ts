@@ -184,6 +184,10 @@ describe("a card's checks and handover on the installed version", () => {
 
     // The first conversation reads its checks, finishes check 1, writes the handover, and then stops half-way.
     expect(await tool(first.sessionId, "read_acceptance_checks")).toContain("3. [open] A test covers both");
+    // A question to the person from the card's conversation follows the same conversation; the tools still find the work card.
+    expect(await tool(first.sessionId, "ask_the_person", { question: "Should the rate show two decimals?", kind: "yes-no" })).not.toMatch(/error/i);
+    expect(client.daemon.manager.store.cardsOfConversation(agent.id, first.sessionId).length).toBe(2);
+    expect(await tool(first.sessionId, "read_acceptance_checks")).toContain(`The acceptance checks of card ${made.id}:`);
     expect(await tool(first.sessionId, "write_card_handover", { note: "Check 1 is finished on branch tax, in invoice.ts. Check 2 is next: the rate is not on the page yet.", last_commit: "1a2b3c4d" })).toMatch(/is saved/);
     await client.call("PUT", `${checks(made.id)}/${listed[0]!.id}`, { state: "passed", evidence: "pnpm test: invoice.test.ts passed at 1a2b3c4d" });
     await client.call("DELETE", `/api/agents/${agent.id}/sessions/${first.sessionId}`);
@@ -203,6 +207,21 @@ describe("a card's checks and handover on the installed version", () => {
     await client.call("PATCH", `/api/groups/${group.id}/kanban/cards/${made.id}`, { assignee: null });
     await client.call("PATCH", `/api/groups/${group.id}/kanban/cards/${made.id}`, { assignee: agent.id });
     expect((await client.call<{ checks: AcceptanceCheck[] }>("GET", checks(made.id))).checks).toHaveLength(3);
+  });
+
+  it("gives the handover to the card's next conversation when the old one cannot be picked up after a restart", async () => {
+    const made = await newCard({ title: "Rename the export", description: "Done when the export file is called report.xlsx.", assignee: agent.id });
+    const first = await waitForNotice("Rename the export");
+    expect(first.text).toContain("1. [open] Done when the export file is called report.xlsx.");
+    await tool(first.sessionId, "write_card_handover", { note: "The rename is half done: export.ts changed, the test is not." });
+    // The harness keeps no conversation over a restart, so Catervas still names the old one, finds it gone, and opens another.
+    await client.ask(agent.id, (await client.newSession(agent.id)).id, "write .fake/no-resume yes");
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    await client.call("POST", `/api/groups/${group.id}/kanban/cards/${made.id}/comments`, { body: "Go on with the rename." });
+    const next = await waitForNotice("Go on with the rename.");
+    expect(next.sessionId).not.toBe(first.sessionId);
+    expect(next.text).toContain("The rename is half done: export.ts changed, the test is not.");
+    expect(next.text).toContain("The next check to work on is 1");
   });
 
   it("deletes a card's checks and handover with the card", async () => {

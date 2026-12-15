@@ -17,12 +17,23 @@ import type { ContextCenter } from "./context-center.js";
  */
 export type ConversationCards = () => string[] | string;
 
-/** The cards of a conversation for ConversationCards, from what both hosts know about it. */
-export function conversationCards(conversation: string | null, inRun: boolean, cardsOf: (conversation: string) => string[]): string[] | string {
+/**
+ * The cards of a conversation for ConversationCards, from what both hosts know about it. A conversation also follows
+ * the cards the agent gave the person from it, such as a question asked with ask_the_person, so only the cards given
+ * to the calling agent count, unless none of them is.
+ */
+export function conversationCards(
+  conversation: string | null,
+  inRun: boolean,
+  cardsOf: (conversation: string) => string[],
+  givenToCaller: (cardId: string) => boolean,
+): string[] | string {
   if (conversation === null) return "Catervas cannot tell which conversation this call came from, so it cannot find the card. Say how the work stands in your reply instead.";
   if (inRun) return "This conversation is a run of a job or a loop, which no card opened, so it has no card's checks or handover.";
   const cards = cardsOf(conversation);
-  return cards.length > 0 ? cards : "No card opened this conversation, so it has no card's checks or handover. These tools work in a conversation that a card opened.";
+  if (cards.length === 0) return "No card opened this conversation, so it has no card's checks or handover. These tools work in a conversation that a card opened.";
+  const mine = cards.filter(givenToCaller);
+  return mine.length > 0 ? mine : cards;
 }
 
 const CARD = {
