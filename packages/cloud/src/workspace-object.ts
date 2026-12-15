@@ -478,6 +478,17 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       people: () => ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? [],
       wakeupsFor: this.wakeups.wakeupsFor,
     }));
+    // A saved or approved change reaches each awake Cato of the workspace at its next step, as on a person's own
+    // computer: Goose reads its instruction files again before every call to the model. A sleeping container is
+    // never woken for it; it gets the files when its next conversation opens.
+    this.context.onChanged(() => {
+      const agents = env.AGENTS;
+      const spec = this.workspace.specOrNull();
+      if (!agents || !spec) return;
+      for (const member of this.workspace.members(spec.id).filter((each) => each.harness.id === "goose")) {
+        ctx.waitUntil(agents.get(agents.idFromName(member.id)).refreshContext().catch(() => undefined));
+      }
+    });
     // The fixed steps around Cato's work on a card: verify, the finish refusal, the forgotten pull request and the
     // repair limit (daemon context/fixed-steps.ts). Their commands run in the container of the card's conversation.
     this.fixedSteps = new FixedSteps(

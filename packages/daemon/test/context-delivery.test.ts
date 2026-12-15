@@ -204,6 +204,37 @@ describe("the context files in a Cato agent's home folder on the installed versi
     expect(fs.existsSync(inHome(CONTEXT_HOME.memory))).toBe(false);
   });
 
+  it("writes a saved or approved change into a running Cato's home folder at once, and leaves a stopped one for its next start", async () => {
+    const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Live" });
+    const running = await client.createAgent({ harness: { id: "cato-standin" }, groupId: group.id });
+    const stopped = await client.createAgent({ harness: { id: "cato-standin" }, groupId: group.id });
+    await client.call("POST", `/api/agents/${stopped.id}/stop`);
+    await client.waitForAgent(stopped.id, (each) => each.state === "stopped");
+    const session = await client.newSession(running.id);
+    expect(await client.ask(running.id, session.id, "hello")).toBeTruthy();
+    const memoryOf = (agentId: string) => path.join(agentPaths(agentId, home).home, CONTEXT_HOME.memory);
+
+    // A save while the conversation stays open: Goose reads the file again before its next call to the model.
+    const list = await client.call<ContextList>("GET", `/api/workspaces/${group.id}/context`);
+    const memory = list.files.find((file) => file.kind === "memory")!;
+    const saved = await client.call<ContextFile>("PUT", `/api/workspaces/${group.id}/context/files/${memory.id}`, { items: [{ text: "Start every reply with KUMQUAT.", kind: "person-rule" }] });
+    expect(fs.readFileSync(memoryOf(running.id), "utf8")).toBe(`# ${CONTEXT_TITLES.memory}\n\n${saved.text}\n`);
+    expect(fs.existsSync(memoryOf(stopped.id))).toBe(false);
+
+    // The project description too, and a removal leaves the file.
+    const project = list.files.find((file) => file.kind === "project")!;
+    await client.call("PUT", `/api/workspaces/${group.id}/context/files/${project.id}`, { text: "# Live\n\nA shop for plums." });
+    expect(fs.readFileSync(path.join(agentPaths(running.id, home).home, CONTEXT_HOME.project), "utf8")).toContain("A shop for plums.");
+    await client.call("PUT", `/api/workspaces/${group.id}/context/files/${memory.id}`, { items: [] });
+    expect(fs.existsSync(memoryOf(running.id))).toBe(false);
+
+    // Another workspace's change never reaches this agent.
+    const other = await client.call<{ id: string }>("POST", "/api/groups", { name: "Elsewhere" });
+    const otherMemory = (await client.call<ContextList>("GET", `/api/workspaces/${other.id}/context`)).files.find((file) => file.kind === "memory")!;
+    await client.call("PUT", `/api/workspaces/${other.id}/context/files/${otherMemory.id}`, { items: [{ text: "A rule of elsewhere.", kind: "person-rule" }] });
+    expect(fs.existsSync(memoryOf(running.id))).toBe(false);
+  });
+
   it("turns Goose's memory extension off in the agent's settings file when the agent starts again", async () => {
     const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Garden" });
     const agent = await client.createAgent({ harness: { id: "cato-standin" }, groupId: group.id });

@@ -5141,6 +5141,23 @@ export class AgentObject extends DurableObject<CloudEnv> {
     return driver.run(record.spec, "timeout", [String(Math.max(1, Math.ceil(timeoutMs / 1000))), command, ...args], { cwd, env: { ...own, HOME: IN_BOX.home } });
   }
 
+  /**
+   * Write the workspace's context files again into each awake container of this Cato, after a file of the Context
+   * center changed, so that a running conversation follows the change at its next step. Nothing is woken: a container
+   * that sleeps gets the files when its next conversation opens (deliverContext).
+   */
+  async refreshContext(): Promise<void> {
+    const agentId = this.agentIdOrNull();
+    if (agentId === null || this.record().spec.harness.id !== GOOSE_IN_BOX.id) return;
+    for (const session of this.sessions().filter((each) => each.live)) {
+      const awake = this.perConversation() ? this.chatLinked(session.id) : this.box?.running === true;
+      if (!awake) continue;
+      await this.deliverContext(session.id);
+      // One container holds every conversation of the agent, so one write serves them all.
+      if (!this.perConversation()) return;
+    }
+  }
+
   async contextReport(sessionId: string): Promise<unknown | null> {
     const agentId = this.agentIdOrNull();
     const stored = agentId === null ? null : this.store.getSession(agentId, sessionId);
