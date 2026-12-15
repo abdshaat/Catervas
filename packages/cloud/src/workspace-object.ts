@@ -513,6 +513,11 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         const catos = this.workspace.members(groupId).filter((member) => member.harness.id === "goose").map((member) => member.id);
         return [...catos.filter((id) => running.has(id)), ...catos.filter((id) => !running.has(id))];
       },
+      readyIn: async (agentId) => {
+        const agents = env.AGENTS;
+        if (!agents) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");
+        return agents.get(agents.idFromName(agentId)).readyForCodemap();
+      },
       readIn: async (agentId, tarball) => {
         const agents = env.AGENTS;
         if (!agents) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");

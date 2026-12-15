@@ -36,6 +36,14 @@ async function workspace(name: string, withAgent = true): Promise<{ groupId: str
   return { groupId, agentId };
 }
 
+async function until(check: () => boolean | Promise<boolean>, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error("It did not happen in time.");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 const build = (groupId: string, repository: string, who = "ada") => call(who, "POST", `/api/workspaces/${groupId}/context/codemap/build`, { repository });
 
 beforeEach(() => {
@@ -48,15 +56,23 @@ beforeEach(() => {
 
 describe("building the code map in the cloud", () => {
   it("saves the same index and notes as the installed version for the same commit, with the read in the agent's container", async () => {
-    const { groupId } = await workspace("Cloud map");
+    const { groupId, agentId } = await workspace("Cloud map");
     await call("ada", "PUT", `/api/groups/${groupId}/github/repositories`, { repositories: [fixture.repository] });
     services.seen.length = 0;
+    const box = StandInBox.all.get(env.AGENTS.idFromName(agentId!).toString());
+    expect(box?.running ?? false).toBe(false);
 
     const built = await build(groupId, fixture.repository);
     expect(built.status).toBe(200);
     expect(built.body).toMatchObject({ repository: fixture.repository, branch: "main", commit: fixture.commit, left: [], old: [], counts: fixture.counts });
     expect(built.body.areas.map((area: { area: string }) => area.area)).toEqual(fixture.notes.map((note) => note.name));
 
+    // The agent's container woke for the read, and it sleeps again and gives its place back when idle (one second here).
+    const woken = StandInBox.all.get(env.AGENTS.idFromName(agentId!).toString())!;
+    expect(woken.starts.length).toBe(1);
+    await until(() => !woken.running);
+    const workspaceObject = env.WORKSPACES.get(env.WORKSPACES.idFromName(groupId));
+    await until(async () => !(await workspaceObject.containersRunning()).includes(agentId!));
     // The tarball reached the container whole, as GitHub sent it.
     expect(StandInBox.codemapTarballs).toEqual([TARBALL]);
     // The workspace's own sign-in reached GitHub, for the commit and the tarball, and nothing else was called: no model.

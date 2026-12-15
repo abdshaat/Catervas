@@ -666,8 +666,11 @@ async function stopRunner() {
 
 /** The program that reads a repository for the code map, made from the daemon's context/codemap/box-main.ts. */
 const CODEMAP = process.env.CATERVAS_CODEMAP ?? "/opt/catervas/codemap/codemap.mjs";
-/** The most the code map's read may print: the list of files, the manifests' text and the names of each code file. */
-const CODEMAP_MOST_OUTPUT = 64_000_000;
+/**
+ * The most the code map's read may print: the list of files, the package lists' text and the names of each code file.
+ * Below the 32 MiB that one call between Cloudflare's objects carries, so that a long read is refused here with words.
+ */
+const CODEMAP_MOST_OUTPUT = 24_000_000;
 
 /**
  * POST /codemap: the body is GitHub's tarball of one commit, which goes to the code map's program on its standard

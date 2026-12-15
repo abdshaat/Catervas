@@ -5090,17 +5090,31 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /**
-   * Read one commit of a repository for the code map in this agent's container (card kcard_4822908a4a; codemap.ts),
-   * for the workspace's object, which builds and saves the map. The tarball goes through as it arrives, so neither
-   * object holds the repository. The container unpacks and parses it with tree-sitter, which a Worker cannot run, and
-   * calls no model: the wake starts the agent's program, which asks a model only when it is given a message.
+   * Wake this agent's container for the code map's read (card kcard_4822908a4a; codemap.ts), before the workspace's
+   * object asks GitHub for the tarball, so that no download waits while the container starts and brings its saves
+   * back. The wake starts the agent's program with no message, so it asks no model. If the agent waited for a place,
+   * the notices and job runs that waited with it go now, as at any wake, and those can start replies.
    */
-  async readCodemap(tarball: ReadableStream<Uint8Array>): Promise<Answer<unknown>> {
+  async readyForCodemap(): Promise<Answer<true>> {
     return guarded(async () => {
       // With a container for each conversation, the agent's own never starts, and no conversation is this work's.
       if (this.perConversation()) throw new CatervasError(409, "This deployment gives each conversation its own container, and Catervas cannot build a code map there yet.");
+      if (!this.box) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");
       await this.serial(() => this.wake("the code map"));
-      if (!this.driver) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");
+      return true as const;
+    });
+  }
+
+  /**
+   * Read one commit of a repository for the code map in this agent's container, after `readyForCodemap`. The tarball
+   * goes through as it arrives, so neither object holds the repository. The container unpacks and parses it with
+   * tree-sitter, which a Worker cannot run, and calls no model.
+   */
+  async readCodemap(tarball: ReadableStream<Uint8Array>): Promise<Answer<unknown>> {
+    return guarded(async () => {
+      if (this.perConversation() || !this.driver) throw new CatervasError(409, "This agent's container cannot read for the code map.");
+      // Woken a moment ago; a container that stopped since is woken again.
+      await this.serial(() => this.wake("the code map"));
       return this.driver.codemap(tarball);
     }).finally(() => tarball.cancel().catch(() => undefined));
   }

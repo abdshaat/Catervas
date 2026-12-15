@@ -16,12 +16,14 @@ import type { Workspace } from "./workspace.js";
  * index and the notes, builds the map with the pure builder and saves it, notes first and index last. Only the read
  * runs in a container: unpacking GitHub's tarball and parsing each code file with tree-sitter. A Worker cannot do it,
  * because it may not compile WebAssembly from bytes, which tree-sitter does for each grammar, and because it has
- * 128 MB of memory, less than a large repository takes unpacked. The object passes the tarball through to the box
- * program's POST /codemap in the container of one of the workspace's agents, as it comes from GitHub, so that neither
- * the object nor the container holds a GitHub sign-in it does not need. The container sends back the list of files,
- * the manifests' text and the names it parsed (daemon context/codemap/read.ts); the map's text is made here.
+ * 128 MB of memory, less than a large repository takes unpacked. The object first wakes the container of one of the
+ * workspace's agents, then passes GitHub's tarball through to the box program's POST /codemap as it comes, so that the
+ * container never holds a GitHub sign-in. The container sends back the list of files, the package lists' text and the
+ * names it parsed (daemon context/codemap/read.ts). The agent has a shell in that container, so `readFromWire` checks
+ * every path, name and text against the installed version's rules and refuses the whole read if one fails.
  *
- * No model is called: the builder is a program, and the agent's wake starts its program without a message.
+ * The build calls no model: the builder is a program, and the wake starts the agent's program without a message. If
+ * the agent waited for a place, what waited with it (notices, job runs) goes at that wake, as at any wake.
  */
 
 /** What the code map needs from the workspace's object. */
@@ -38,7 +40,9 @@ export interface CloudCodemapHost {
   send(input: string, init?: RequestInit): Promise<Response>;
   /** The agents whose container may read: the workspace's agents, the best first. */
   readers(groupId: string): string[];
-  /** Read the tarball in one agent's container. */
+  /** Wake one agent's container for the read, before anything is asked of GitHub. */
+  readyIn(agentId: string): Promise<Answer<true>>;
+  /** Read the tarball in that agent's container. */
   readIn(agentId: string, tarball: ReadableStream<Uint8Array>): Promise<Answer<unknown>>;
 }
 
@@ -72,6 +76,9 @@ export function cloudCodemap(host: CloudCodemapHost): CodemapBuilder {
     read: async (_accountId, repository, commit) => {
       const readers = host.readers(host.workspace.spec().id);
       if (readers.length === 0) throw new CatervasError(409, "This workspace has no agent, and Catervas reads the repository in an agent's container. Add an agent, then build again.");
+      const reader = readers[0]!;
+      const ready = await host.readyIn(reader);
+      if ("refused" in ready) throw new CatervasError(ready.refused.status, ready.refused.message);
       const response = await get(`/repos/${repoRoute(repository)}/tarball/${commit}`, "application/vnd.github+json");
       const said = Number(response.headers.get("content-length"));
       if (!response.ok || !response.body) {
@@ -82,7 +89,7 @@ export function cloudCodemap(host: CloudCodemapHost): CodemapBuilder {
         await response.body.cancel().catch(() => undefined);
         throw new CatervasError(413, `This repository is too large to map: GitHub's copy of its files is more than ${Math.round(MAX_TARBALL_BYTES / 1_000_000)} MB.`);
       }
-      const answer = await host.readIn(readers[0]!, response.body);
+      const answer = await host.readIn(reader, response.body);
       if ("refused" in answer) throw new CatervasError(answer.refused.status, answer.refused.message);
       try {
         return readFromWire(answer.value);
