@@ -19,6 +19,7 @@
     "@catervas/runtimes": "workspace:*",
     "@fastify/static": "^10.1.10",
     "@fastify/websocket": "^11.3.7",
+    "@vscode/tree-sitter-wasm": "0.3.1",
     "better-sqlite3": "^13.0.3",
     "discord.js": "^14.28.1",
     "fastify": "^5.12.8",
