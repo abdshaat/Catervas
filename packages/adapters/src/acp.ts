@@ -578,6 +578,15 @@ export class AcpConnection implements HarnessConnection {
     return "injected";
   }
 
+  /**
+   * What fills a conversation's context, part by part, with Goose's own count of each part's tokens (goose-acp
+   * 1.62.0's request `_goose/unstable/context/report`). Goose makes no call to the model for it. Other programs do not
+   * know the request and refuse it.
+   */
+  async contextReport(sessionId: string): Promise<unknown> {
+    return this.request("_goose/unstable/context/report", { sessionId });
+  }
+
   cancel(sessionId: string): void {
     // A cancelled turn must not be left waiting on a question nobody will answer.
     for (const [id, permission] of this.permissions) {

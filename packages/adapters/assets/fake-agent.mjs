@@ -1588,6 +1588,48 @@ async function handle(message) {
       send({ id, result: { runId: running, messageId: `steer_${Date.now()}` } });
       return;
     }
+    case "_goose/unstable/context/report": {
+      // As goose-acp 1.62.0 answers (crates/goose/src/agents/context_report.rs), with no call to the model and also
+      // while a turn is going: the instruction files of its settings folder as one segment "Hint files", joined as
+      // Goose joins them, beside its own prompt and the conversation. Tokens are counted as a quarter of the characters,
+      // where Goose uses its own tokenizer. A file named "no-context-report" makes it a harness that does not know the
+      // request, and "provider-context" one whose model service keeps the conversation itself (Claude Code).
+      if (fs.existsSync(path.join(fakeHome, "no-context-report"))) {
+        send({ id, error: { code: -32601, message: `Unknown method ${method}` } });
+        return;
+      }
+      if (!connectors.has(params.sessionId)) {
+        send({ id, error: { code: -32603, message: "Internal error", data: `Session not found: ${params.sessionId}` } });
+        return;
+      }
+      const model = { provider: "stand-in", modelName: "stand-in-model", contextLimit: 200000 };
+      if (fs.existsSync(path.join(fakeHome, "provider-context"))) {
+        send({ id, result: { model, totalTokens: 0, segments: [], providerManagesContext: true, autoCompactionPending: false } });
+        return;
+      }
+      const settings = path.join(process.env.GOOSE_PATH_ROOT ?? path.join(process.env.HOME ?? "", ".goose"), "config");
+      // Catervas names the files in CONTEXT_FILE_NAMES for Goose; a stand-in started without it reads the same list.
+      let names = [".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"];
+      try {
+        if (process.env.CONTEXT_FILE_NAMES) names = JSON.parse(process.env.CONTEXT_FILE_NAMES);
+      } catch {}
+      const read = names.map((name) => path.join(settings, name)).filter((file) => fs.existsSync(file)).map((file) => fs.readFileSync(file, "utf8"));
+      const tokens = (text) => Math.ceil([...text].length / 4);
+      const preview = (text) => {
+        const all = [...text];
+        return all.length <= 2000 ? text : `${all.slice(0, 2000).join("")}… (+${all.length - 2000} more chars)`;
+      };
+      const segments = [{ category: "system_prompt", label: "Base system prompt", source: "prompts/system.md", tokenCount: 180, contentPreview: "You are the stand-in." }];
+      if (read.length > 0) {
+        const hints = `\n### Global Hints\nThese are my global goose hints.\n${read.join("\n")}`;
+        segments.push({ category: "additional_instructions", label: "Hint files", tokenCount: tokens(hints), contentPreview: preview(hints) });
+      }
+      segments.push({ category: "tool_definitions", label: "developer", source: "5 tools", tokenCount: 379, parts: [] });
+      segments.push({ category: "messages", label: "User messages", tokenCount: 12, parts: [] });
+      const totalTokens = segments.reduce((sum, segment) => sum + segment.tokenCount, 0);
+      send({ id, result: { model, totalTokens, segments, providerManagesContext: false, autoCompactionPending: false } });
+      return;
+    }
     default:
       if (id !== undefined) {
         send({ id, error: { code: -32601, message: `Unknown method ${method}` } });

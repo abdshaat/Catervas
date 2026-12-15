@@ -59,6 +59,8 @@ import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
 import { registerContextRoutes } from "./context/context-routes.js";
+import { registerCatoSeesRoutes } from "./context/sees.js";
+import { getAdapter } from "@catervas/adapters";
 import { registerDomainMailRoutes } from "./domain-mail-routes.js";
 import { registerWhiteboardMcp } from "./whiteboard-mcp.js";
 import { registerJobsMcp } from "./jobs-mcp.js";
@@ -1193,6 +1195,26 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       const person = manager.people.person(personOf(request).id);
       return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
     },
+  });
+  // "What Cato sees" (context/sees.ts): only this workspace's Cato agents that the caller may see, and only what
+  // their programs have open now.
+  const catoOf = (groupId: string, agentId: string, request: RouteRequest) => {
+    const agent = manager.workspaces.members(groupId).find((member) => member.id === agentId);
+    return agent !== undefined && getAdapter(agent.harness.id)?.cato === true && seesAgent(request, agentId);
+  };
+  registerCatoSeesRoutes(routes, {
+    conversations: async (groupId, request) => {
+      manager.group(groupId);
+      return manager.workspaces
+        .members(groupId)
+        .filter((member) => catoOf(groupId, member.id, request))
+        .flatMap((member) => manager.openConversations(member.id).map((open) => ({ agentId: member.id, agentName: member.name, ...open })));
+    },
+    report: async (groupId, agentId, sessionId, request) => {
+      manager.group(groupId);
+      return catoOf(groupId, agentId, request) ? manager.contextReport(agentId, sessionId) : null;
+    },
+    delivered: (_groupId, agentId) => ({ write: manager.contextFilesRead(agentId) }),
   });
   // A workspace's export on a schedule into storage the company owns. Only an Owner sets it; agents have no tool for it.
   routes.get<{ Params: Params }>("/api/groups/:id/export", async (request) => {

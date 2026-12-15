@@ -263,6 +263,11 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
       if (!busy.has(sessionId)) return { outcome: "idle" };
       return { outcome: await connection.steer(sessionId, text) };
     }
+    case "session.contextReport": {
+      await requireReady();
+      // Goose answers from the conversation it keeps, with no call to the model, also while a turn is going.
+      return { report: await connection.contextReport(frame.params.sessionId) };
+    }
     case "session.setOption": {
       await requireReady();
       const { sessionId, configId, value } = frame.params;

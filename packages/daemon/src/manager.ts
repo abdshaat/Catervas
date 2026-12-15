@@ -1,6 +1,6 @@
 import WebSocket from "ws";
 import { ContextCenter } from "./context/context-center.js";
-import { contextHomeFiles, writeContextHome } from "./context/delivery.js";
+import { CONTEXT_HOME, contextHomeFiles, writeContextHome } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import type { CardMoves } from "./kanban-moves.js";
 import { WorkspaceMail } from "./email-sources.js";
@@ -4903,6 +4903,45 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     live.canSteer = false;
     this.changed(agentId);
     throw new CatervasError(409, `${record.spec.name}'s agent program cannot read a message in the middle of its work. The message waits until it has finished.`);
+  }
+
+  /**
+   * "What Cato sees" (context/sees.ts): the conversations that the agent's program has open now, and Goose's report of
+   * one of them. Nothing is kept, so a conversation that stopped gives null and shows no old numbers. An agent that
+   * is not running is never started for it.
+   */
+  openConversations(agentId: string): { sessionId: string; title: string | null; busy: boolean }[] {
+    const record = this.record(agentId);
+    const live = this.live.get(agentId);
+    if (record.state !== "running" || !live?.client || live.client.isClosed) return [];
+    return this.store
+      .listSessions(agentId)
+      .filter((session) => session.epoch === record.epoch)
+      // Working ones first, then the most recently used, so that a Cato that ran for days does not bury the newest.
+      .sort((a, b) => Number(live.busy.has(b.id)) - Number(live.busy.has(a.id)) || (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
+      .map((session) => ({ sessionId: session.id, title: session.title, busy: live.busy.has(session.id) }));
+  }
+
+  /** The three context files as they are in the agent's home folder now, which is what Goose reads (context/delivery.ts). */
+  contextFilesRead(agentId: string): { path: string; content: string }[] {
+    const home = agentPaths(agentId, this.catervasHome).home;
+    return [CONTEXT_HOME.project, CONTEXT_HOME.memory, CONTEXT_HOME.codemap].flatMap((file) => {
+      try {
+        return [{ path: file, content: fs.readFileSync(path.join(home, file), "utf8") }];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  async contextReport(agentId: string, sessionId: string): Promise<unknown | null> {
+    const record = this.record(agentId);
+    const stored = this.store.getSession(agentId, sessionId);
+    const live = this.live.get(agentId);
+    if (!stored || record.state !== "running" || stored.epoch !== record.epoch || !live?.client || live.client.isClosed) return null;
+    const answer = (await live.client.request("session.contextReport", { sessionId: stored.harnessSessionId })) as { report?: unknown } | undefined;
+    // A runner from before this request answers nothing for it.
+    return answer?.report;
   }
 
   /**
