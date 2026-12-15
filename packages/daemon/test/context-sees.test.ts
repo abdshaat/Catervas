@@ -171,12 +171,14 @@ describe("the routes of What Cato sees on the installed version", () => {
     }
     expect(view.parts.reduce((sum, part) => sum + part.tokens, 0)).toBe(view.totalTokens);
 
-    // A memory emptied during the conversation still counts, because Cato reads the file written when it opened.
+    // A memory emptied during the conversation reaches the running Cato at once, so it no longer counts (owner,
+    // 15 December 2026, card kcard_f7003d8439: a change reaches a running conversation at Cato's next step).
     const memory = (await owner.call<{ files: { id: string; kind: string }[] }>("GET", `/api/workspaces/${shop.id}/context`)).files.find((file) => file.kind === "memory")!;
     await owner.call("PUT", `/api/workspaces/${shop.id}/context/files/${memory.id}`, { items: [] });
     const after = await report(shop.id, agent.id, session.id);
     if (after.state !== "report") throw new Error(JSON.stringify(after));
-    expect(after.parts.find((each) => each.key === "memory")).toEqual(view.parts.find((each) => each.key === "memory"));
+    expect(after.parts.find((each) => each.key === "memory")).toMatchObject({ key: "memory", tokens: 0, empty: true });
+    expect(after.parts.find((each) => each.key === "project")).toEqual(view.parts.find((each) => each.key === "project"));
 
     // Stopped, the agent's program has nothing open: no conversation is listed and the report has no numbers.
     await owner.call("POST", `/api/agents/${agent.id}/stop`);
