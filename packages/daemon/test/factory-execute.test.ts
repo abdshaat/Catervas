@@ -98,8 +98,52 @@ describe("carrying out a software factory run", () => {
     expect(context.yourStep.map((step: { id: string }) => step.id)).toEqual([epic.keys.signin]);
     expect(context.handovers).toEqual([{ step: epic.keys.setup, title: "Setup", handover: "Made the project with pnpm; run pnpm test." }]);
     expect((await evidence(run.id, epic.keys.signin, "R1", "passed")).message).toBe("Evidence saved.");
+    // Without a passed negative check of what it must refuse, the task cannot finish.
+    expect((await tool("finish_task", { card: epic.keys.signin, note: "Sign-in at /signin." })).error).toMatch(/passed negative check/);
+    await evidence(run.id, epic.keys.signin, "R1", "passed", "negative");
     await tool("finish_task", { card: epic.keys.signin, note: "Sign-in at /signin." });
     expect(await heldBy(epic.keys.save)).toMatchObject({ kind: "agent", id: agent.id });
+  });
+
+  it("checks the whole product last, at one runnable revision, and refuses a broken journey", async () => {
+    const epic = await makeEpic("Whole product");
+    const run = approve(epic.id);
+    await tool("finish_task", { card: epic.keys.setup, note: "Set up." });
+    for (const [key, requirement] of [["signin", "R1"], ["save", "R2"]] as const) {
+      await evidence(run.id, epic.keys[key]!, requirement, "passed");
+      await evidence(run.id, epic.keys[key]!, requirement, "passed", "negative");
+      expect((await tool("finish_task", { card: epic.keys[key], note: `${key} done.` })).error).toBeUndefined();
+    }
+    // Every task but the final check is verified: the run checks the whole product now, and the final task went out.
+    expect(runOf(epic.id).state).toBe("verifying");
+    const finalId = runOf(epic.id).steps.find((step) => step.title === "Check the whole product")!.id;
+    expect(await heldBy(finalId)).toMatchObject({ kind: "agent", id: agent.id });
+    expect((await tool("finish_task", { card: finalId, note: "Checked." })).error).toMatch(/Install it from a clean copy/);
+    const at = (requirement: string, kind: string, result: "passed" | "failed") =>
+      tool("record_evidence", { run: run.id, step: finalId, requirement, kind, result, summary: `${kind} ${result}.`, commit: "def5678", spec_revision: specRevision });
+    for (const kind of ["install", "unit", "integration"]) await at("R1", kind, "passed");
+    for (const requirement of ["R1", "R2"]) {
+      await at(requirement, "journey", "passed");
+      await at(requirement, "negative", "passed");
+    }
+    // A journey that breaks after it passed stops completion, though the unit tests passed.
+    const broken = await tool("record_evidence", { run: run.id, step: finalId, requirement: "R2", kind: "journey", result: "failed", summary: "The approve button does nothing.", commit: "def5678", spec_revision: specRevision });
+    expect(broken.message).toMatch(/gives the task out again/);
+    // The repair is a fresh attempt: it proves everything again, at the repaired revision.
+    expect((await tool("finish_task", { card: finalId, note: "Checked." })).error).toMatch(/Install it from a clean copy/);
+    const again = (requirement: string, kind: string) =>
+      tool("record_evidence", { run: run.id, step: finalId, requirement, kind, result: "passed", summary: `${kind} passed.`, commit: "abc9999", spec_revision: specRevision });
+    for (const kind of ["install", "unit", "integration"]) await again("R1", kind);
+    for (const requirement of ["R1", "R2"]) {
+      await again(requirement, "journey");
+      await again(requirement, "negative");
+    }
+    expect((await tool("finish_task", { card: finalId, note: "Every step of the finished check passed at abc9999." })).error).toBeUndefined();
+    expect(runOf(epic.id).steps.find((step) => step.id === finalId)!.state).toBe("verified");
+    // Delivery asks GitHub about the pull request; this workspace has no GitHub sign-in, so it is refused.
+    const delivered = await tool("deliver_run", { run: run.id, pull_request: "7", launch: "pnpm start", limitations: "Nothing known." });
+    expect(delivered.error).toMatch(/no GitHub sign-in/);
+    expect(runOf(epic.id).state).toBe("verifying");
   });
 
   it("gives a failed attempt out again, and fails the run at the approval's limit without asking the person", async () => {

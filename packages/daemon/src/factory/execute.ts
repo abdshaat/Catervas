@@ -10,9 +10,10 @@
  * used the repair limit of the approval, the run fails and the epic pauses, without asking the person for help.
  */
 import { FINAL_RUN_STATES, moveRun, moveStep, type FactoryRun, type FactoryStep } from "@catervas/core";
-import type { EpicRunHooks, Kanban, KanbanEpicNode } from "../kanban.js";
+import { EPIC_FINAL_CHECK, type EpicRunHooks, type Kanban, type KanbanEpicNode } from "../kanban.js";
 import type { KanbanEpicRecord } from "../store-workspace.js";
 import type { FactoryPlan } from "./plan.js";
+import { finishProblem } from "./verify.js";
 
 /** The parts of a workspace's store that the runner uses. Daemon and Cloud both give them. */
 export interface RunnerStore {
@@ -120,7 +121,13 @@ export class FactoryRunner {
       return run;
     }
     const handovers = this.store.listKanbanHandovers(run.steps.flatMap((step) => (step.cardId ? [step.cardId] : [])));
-    const changed = this.store.changeFactoryRun(groupId, run.id, (current) => reconcileSteps(current, tree, epic?.agentId ?? null, this.now(), handovers));
+    const changed = this.store.changeFactoryRun(groupId, run.id, (current) => {
+      const next = reconcileSteps(current, tree, epic?.agentId ?? null, this.now(), handovers);
+      // Every task but the final check is verified: the run checks the whole product now.
+      const rest = next.steps.filter((step) => step.title.trim().toLowerCase() !== EPIC_FINAL_CHECK.toLowerCase());
+      const settled = rest.length > 0 && rest.every((step) => step.state === "verified" || step.state === "skipped");
+      return next.state === "executing" && settled ? moveRun(next, "verifying", this.now()) : next;
+    });
     // The budget ran out: the run pauses with its epic, so that nothing more is spent until a person looks.
     if (changed.state === "executing" && this.mayDispatch(groupId, epicId)?.includes("budget")) {
       this.pause(groupId, epicId, "the budget ran out");
@@ -157,7 +164,19 @@ export class FactoryRunner {
       reconcile: (groupId, epicId) => void this.reconcile(groupId, epicId),
       started: (groupId, epicId) => this.resume(groupId, epicId),
       paused: (groupId, epicId) => this.pause(groupId, epicId, "the epic paused"),
+      mayFinish: (groupId, epicId, cardId) => this.mayFinish(groupId, epicId, cardId),
     };
+  }
+
+  /** Why a task of a factory run may not finish yet, or null. Tasks of ordinary epics always may. */
+  mayFinish(groupId: string, epicId: string, cardId: string): string | null {
+    const plan = this.store.factoryPlan(groupId, epicId);
+    if (!plan) return null;
+    const run = this.reconcile(groupId, epicId);
+    if (!run) return null;
+    const step = run.steps.find((each) => each.cardId === cardId);
+    if (!step) return null;
+    return finishProblem(run, step.id, plan, step.title.trim().toLowerCase() === EPIC_FINAL_CHECK.toLowerCase());
   }
 
   /** Pause a run with its epic. The run goes on with the epic's Start again, without a second approval. */

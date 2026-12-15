@@ -188,6 +188,8 @@ export interface EpicRunHooks {
   reconcile(groupId: string, epicId: string): void;
   started(groupId: string, epicId: string): void;
   paused(groupId: string, epicId: string): void;
+  /** Why a task of the epic may not finish yet, such as missing proof, or null. */
+  mayFinish(groupId: string, epicId: string, cardId: string): string | null;
 }
 
 /** One card in an epic's tree, with the cards inside it. */
@@ -756,6 +758,11 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     const clean = note.trim();
     if (clean.length === 0) throw new CatervasError(400, "Write the hand-over note: what you built, where it is, how to use it, and the small choices you made.");
     if (clean.length > KANBAN_LIMITS.handover) throw new CatervasError(400, `A hand-over note can be at most ${KANBAN_LIMITS.handover} characters. Put longer detail in a page or a pull request, and name it.`);
+    // A task of a software factory run finishes only with its proof (card kcard_12eec4c01d).
+    let top = this.store.getKanbanCard(record.id);
+    for (let steps = 0; top?.parentId && steps < 8; steps++) top = this.store.getKanbanCard(top.parentId);
+    const unproven = top && top.id !== record.id ? this.runHooks?.mayFinish(groupId, top.id, record.id) : null;
+    if (unproven) throw new CatervasError(409, unproven);
     const finished = finishedColumn(this.columns(groupId));
     if (!finished) throw new CatervasError(400, "This board has no finished column, such as Done.");
     this.guardFinish(groupId, record.id, finished.id, by);

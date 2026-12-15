@@ -607,6 +607,8 @@ export class DiscordLink {
     const { event, sessionId } = stored;
     // The messages that waited for the end of this reply go now, after the events of the reply itself.
     if (event.type === "turn.end" && channel.waiting.waitsFor(sessionId)) setTimeout(() => this.sendWaiting(channel), 0);
+    // What a subagent says and does is shown only in the dashboard, beside the chat; here only the main agent speaks.
+    if ("parent" in event && event.parent !== undefined) return;
     // An agent's channel follows whichever conversation was written in last. A thread follows only its own.
     if (event.type === "message.delta" && event.role === "user") {
       if (channel.kind === "agent" && channel.sessionId !== sessionId) {
