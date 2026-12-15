@@ -124,6 +124,7 @@ import type { GoogleApp } from "./google.js";
 import type { MicrosoftApp } from "./microsoft.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { proposalOrigin } from "./context/proposals.js";
+import { conversationCards } from "./context/card-progress-tools.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
 import { ContextLearn, recordFailedAttempt } from "./context/learn.js";
 import { CodemapBuilder } from "./context/codemap/builder.js";
@@ -3354,6 +3355,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           lastMessage: async () => (conversation === undefined ? null : this.store.lastUserMessage(agentId, conversation)),
           contextJob: conversation === undefined ? null : this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(conversation)?.runId),
         }),
+      // The acceptance check and handover tools act on the card that opened this conversation, as the store records it.
+      conversationCards: () => conversationCards(conversation ?? null, conversation !== undefined && this.store.runSessions(agentId).has(conversation), (session) => this.store.cardsOfConversation(agentId, session), (cardId) => this.store.getKanbanCard(cardId)?.assignee === agentId),
     };
   }
 

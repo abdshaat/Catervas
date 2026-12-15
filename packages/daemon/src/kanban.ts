@@ -4,6 +4,7 @@ import type { CardWork } from "@catervas/core";
 import { DEFAULT_KANBAN_RULES, DEFAULT_OWNER, type KanbanRules, type Role } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
+import { CardProgress } from "./context/card-progress.js";
 import type {
   KanbanAskKind,
   KanbanAskRecord,
@@ -1449,6 +1450,9 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     ].join("");
     const description = card.description.trim() === "" ? [] : ["", "What it says:", card.description.trim().slice(0, 2000)];
     const giver = by === null ? personWords : by;
+    // The work starts, also when an agent takes the card itself: a card with no acceptance checks gets the ones its
+    // description names (core checksFromCard), before the agent is told, so that its first message holds them.
+    if (card.assignee?.kind === "agent" && card.assignee.id !== before) new CardProgress(this.store.context).makeFromCard(groupId, card.id, card.description);
     if (card.assignee?.kind === "agent" && card.assignee.id !== before && card.assignee.name !== by) {
       if (!rules.tellAssignee) return;
       // A task of an epic is finished with finish_task, which its own lines say, so the usual last step is left out.

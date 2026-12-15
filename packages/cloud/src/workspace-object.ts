@@ -15,6 +15,7 @@ import { RouteTable } from "../../daemon/src/routes.js";
 import { overviewSources, registerWorkspaceMcp } from "../../daemon/src/workspace-mcp.js";
 import { ContextCenter } from "../../daemon/src/context/context-center.js";
 import { proposalOrigin } from "../../daemon/src/context/proposals.js";
+import { conversationCards } from "../../daemon/src/context/card-progress-tools.js";
 import { workspaceNote } from "../../daemon/src/workspace-context.js";
 import { clientExport, exportSourceOf } from "../../daemon/src/workspace-export.js";
 import { registerWhiteboardMcp, type WhiteboardHost } from "../../daemon/src/whiteboard-mcp.js";
@@ -1992,6 +1993,14 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
             lastMessage: async () => (conversation === undefined || !agents ? null : agents.get(agents.idFromName(agentId)).lastMessage(conversation)),
             contextJob: conversation === undefined ? null : this.context.contextJobOfRun(this.workspace.specOrNull()?.id ?? "", this.workspace.store.runSessions(agentId).get(conversation)?.runId),
           }),
+        // The acceptance check and handover tools act on the card that opened this conversation, as the store records it.
+        conversationCards: () =>
+          conversationCards(
+            conversation ?? null,
+            conversation !== undefined && (this.workspace.jobs.owns(agentId, conversation) || this.workspace.store.runSessions(agentId).has(conversation)),
+            (session) => this.workspace.store.cardsOfConversation(agentId, session),
+            (cardId) => this.workspace.store.getKanbanCard(cardId)?.assignee === agentId,
+          ),
         // Questions as a card in the chat the call came from, as on a person's own computer. Nobody reads a run of a
         // job as it goes, so a card there would only make the run wait.
         askInChat: !known || !agents
