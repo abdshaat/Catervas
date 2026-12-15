@@ -4,7 +4,8 @@ import type { ContextFile, ContextProposal } from "@catervas/core";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import type { ContextList, ContextSettings } from "../src/context/context-center.js";
 import { asksToRemember, personWordsOf, proposalOrigin, PROPOSE_CONTEXT_TOOL } from "../src/context/proposals.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { WORKSPACE_TEXT, workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
+import { WORKSPACE_KNOWLEDGE_GUIDE } from "../src/briefing.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -61,6 +62,26 @@ describe("who may propose, from the person's words", () => {
     expect(PROPOSE_CONTEXT_TOOL.description.length).toBeLessThanOrEqual(2048);
     expect(WORKSPACE_TEXT.instructions().length).toBeLessThan(4096);
     expect(WORKSPACE_TEXT.tools().some((tool) => tool.name === "propose_context_change")).toBe(true);
+  });
+
+  it("sends a lesson about the code to the Context center and keeps add_knowledge for the workspace's facts", () => {
+    // The real proof with Cato on Haiku (card kcard_38f24b0bec): with both tools named for every lesson, Cato kept 4 of
+    // 5 code lessons with add_knowledge, past the Context center's approval. The owner chose the split on 15 December 2026.
+    const withContext = workspaceInstructions({ context: true });
+    expect(withContext).toContain("- A lesson about a project's code, tests or repository: propose_context_change, not add_knowledge.");
+    const knowledgeLine = withContext.split("\n").find((line) => line.includes("add_knowledge") && !line.includes("propose_context_change"));
+    expect(knowledgeLine).toMatch(/fact about the workspace or the person/);
+    expect(knowledgeLine).not.toMatch(/failed/);
+    // Without the Context center, add_knowledge keeps every lesson as before.
+    const without = workspaceInstructions({});
+    expect(without).not.toContain("propose_context_change");
+    expect(without).toMatch(/why something failed: write it down with add_knowledge/);
+    const tools = workspaceTools({ context: true });
+    const addKnowledge = tools.find((tool) => tool.name === "add_knowledge")!;
+    expect(addKnowledge.description).toMatch(/project's code, tests or repository.*goes to propose_context_change/);
+    expect(PROPOSE_CONTEXT_TOOL.description).toMatch(/not to add_knowledge, which keeps facts about the workspace and the person/);
+    expect(WORKSPACE_KNOWLEDGE_GUIDE.join(" ")).toMatch(/code, tests or repository.*propose_context_change/);
+    expect(workspaceInstructions({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true, context: true }).length).toBeLessThanOrEqual(4096);
   });
 });
 

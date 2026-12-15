@@ -109,6 +109,7 @@ export const PROPOSE_CONTEXT_TOOL: McpTool = {
     "Propose one change to the project's context, which Catervas gives every later conversation: one item of the memory or of a code map note, or one section of the project description. " +
     "It waits in the Context center until a person approves it, unless the workspace accepts lessons by themselves. " +
     "Use it at the end of real work on a card, for what the next conversation must know and the code does not show: a trap and how to avoid it, a rule the person gave, a fact about the project, or a note on an area of the code. " +
+    "Such lessons about the code, tests or repository go here, not to add_knowledge, which keeps facts about the workspace and the person. " +
     "Never propose short-term things, such as how a task stands, research results or answers to questions. " +
     "In a conversation that no card opened, use it only when the person asks you to remember something: Catervas then records their words as the evidence. " +
     'file: "project", "memory", or a code map note as repository/area, such as "acme/shop/billing". ' +
