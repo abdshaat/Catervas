@@ -2,6 +2,8 @@
 // folder alone.
 // Run `pnpm build` first. Usage: node packages/cloud/container/prepare.mjs
 import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -12,6 +14,20 @@ if (!fs.existsSync(bundle)) {
 }
 fs.copyFileSync(bundle, `${here}/runner.cjs`);
 console.log(`Copied the runner's bundle to ${here}runner.cjs`);
+// The code map's reader (daemon context/codemap/box-main.ts, bundled by the runner's bundle step) and tree-sitter's
+// WebAssembly files, which the bundle loads from node_modules beside it.
+const codemapBundle = fileURLToPath(new URL("../../runner/dist/codemap.mjs", import.meta.url));
+if (!fs.existsSync(codemapBundle)) {
+  console.error("The code map's bundle is not built yet. Run pnpm build first.");
+  process.exit(1);
+}
+const sitter = path.dirname(createRequire(fileURLToPath(new URL("../../daemon/package.json", import.meta.url))).resolve("@vscode/tree-sitter-wasm/package.json"));
+const sitterTo = `${here}/codemap/node_modules/@vscode/tree-sitter-wasm`;
+fs.rmSync(`${here}/codemap`, { recursive: true, force: true });
+fs.mkdirSync(sitterTo, { recursive: true });
+fs.copyFileSync(codemapBundle, `${here}/codemap/codemap.mjs`);
+for (const each of ["package.json", "LICENSE", "wasm"]) fs.cpSync(path.join(sitter, each), path.join(sitterTo, each), { recursive: true });
+console.log(`Copied the code map's reader and tree-sitter to ${here}codemap`);
 // The program that stands between the agent program and a connector's program, as on a person's own computer.
 fs.copyFileSync(fileURLToPath(new URL("../../daemon/assets/connector-gate.mjs", import.meta.url)), `${here}/connector-gate.mjs`);
 console.log(`Copied the connector gate to ${here}connector-gate.mjs`);

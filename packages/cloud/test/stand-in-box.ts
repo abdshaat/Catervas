@@ -30,6 +30,14 @@ export const STAND_IN_SUBSCRIPTION_TOKEN = "sk-ant-oat01-stand-in-subscription-t
  */
 export class StandInBox implements AgentBox {
   static readonly all = new Map<string, StandInBox>();
+  /**
+   * What the code map's reader answers (box program's POST /codemap, daemon context/codemap/box-main.ts): a test sets
+   * the read of the tarball it serves, made by the real reader (test/fixtures/codemap-shop.json). Null answers as the
+   * reader does for a file that is not a tarball.
+   */
+  static codemapRead: unknown = null;
+  /** Each tarball the code map's reader was given, as bytes, by every stand-in container. */
+  static readonly codemapTarballs: Uint8Array[] = [];
 
   static for(key: string, bucket: R2Bucket): StandInBox {
     let box = StandInBox.all.get(key);
@@ -296,6 +304,12 @@ export class StandInBox implements AgentBox {
         this.runner?.gone();
         this.runner = null;
         return Response.json({ stopped });
+      }
+      case "/codemap": {
+        // As the box program does: the whole body goes to the reader, which answers the slim read or why it cannot.
+        StandInBox.codemapTarballs.push(new Uint8Array(await new Response(init?.body ?? null).arrayBuffer()));
+        if (StandInBox.codemapRead === null) return Response.json({ error: "GitHub sent the repository's files in a form Catervas cannot read.", status: 502 }, { status: 502 });
+        return Response.json(StandInBox.codemapRead);
       }
       case "/run": {
         // As a shell would for the two commands Catervas runs on files of the home folder: read one, or remove them.

@@ -5089,6 +5089,22 @@ export class AgentObject extends DurableObject<CloudEnv> {
       .map((session) => ({ sessionId: session.id, title: session.title, busy: session.busy }));
   }
 
+  /**
+   * Read one commit of a repository for the code map in this agent's container (card kcard_4822908a4a; codemap.ts),
+   * for the workspace's object, which builds and saves the map. The tarball goes through as it arrives, so neither
+   * object holds the repository. The container unpacks and parses it with tree-sitter, which a Worker cannot run, and
+   * calls no model: the wake starts the agent's program, which asks a model only when it is given a message.
+   */
+  async readCodemap(tarball: ReadableStream<Uint8Array>): Promise<Answer<unknown>> {
+    return guarded(async () => {
+      // With a container for each conversation, the agent's own never starts, and no conversation is this work's.
+      if (this.perConversation()) throw new CatervasError(409, "This deployment gives each conversation its own container, and Catervas cannot build a code map there yet.");
+      await this.serial(() => this.wake("the code map"));
+      if (!this.driver) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");
+      return this.driver.codemap(tarball);
+    }).finally(() => tarball.cancel().catch(() => undefined));
+  }
+
   async contextReport(sessionId: string): Promise<unknown | null> {
     const agentId = this.agentIdOrNull();
     const stored = agentId === null ? null : this.store.getSession(agentId, sessionId);

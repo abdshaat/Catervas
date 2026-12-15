@@ -1,6 +1,6 @@
 # The one image every agent on Cloudflare starts from: Node, git, the GitHub command line, Docker, uv, Python with the office
 # skills' packages, LibreOffice, the runner's bundle,
-# the program that holds the container, Goose and Claude Code at pinned versions (Claude Code with its ACP helper), and every ready-made
+# the program that holds the container, the code map's reader, Goose and Claude Code at pinned versions (Claude Code with its ACP helper), and every ready-made
 # skill. Build it with `node container/prepare.mjs`, which copies the runner's bundle and the skills in beside this
 # file first.
 FROM node:22-slim
@@ -60,6 +60,8 @@ RUN mkdir -p /opt/catervas/bridges/claude-agent-acp && cd /opt/catervas/bridges/
  && ln -s /opt/catervas/bridges/claude-agent-acp/node_modules/.bin/claude-agent-acp /usr/local/bin/claude-agent-acp
 # connector-gate.mjs asks Catervas before each tool call of a connector that runs as a program here.
 COPY runner.cjs box.mjs connector-gate.mjs /opt/catervas/
+# The code map's read (POST /codemap of box.mjs): one bundle and tree-sitter's WebAssembly files, beside it in node_modules.
+COPY codemap /opt/catervas/codemap
 # The box program copies the skills an agent has from here into its own skills folder at each start. Beside the
 # ready-made skills is catervas-guide, which every Cato agent gets.
 COPY skills /opt/catervas/skills
