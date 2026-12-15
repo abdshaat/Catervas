@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { GOAL_REPORT_LIMIT, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
+import { GOAL_REPORT_LIMIT, cardWorkNote, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
 import { CatervasError, waitsToWake } from "./errors.js";
 import { timerWakeups, type Wakeups, type WakeupsFor } from "./wakeups.js";
 import type { AgentRecord, Store, TeamMessageRecord } from "./store.js";
@@ -641,7 +641,11 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
             // In a conversation that is new to the agent, it is first told who the workspace's people are, when
             // there are several, so that it knows that "the person" means the workspace's Owners.
             const people = opened ? this.peopleNote(groupId) : "";
-            const taken = await this.host.prompt(agentId, sessionId, people ? `${text}\n\n${people}` : text, messages.map((message) => message.id));
+            // A card's new conversation also starts from the card's handover and acceptance checks, as they are now,
+            // whatever opened it: the card given again, a comment, or a fresh attempt after the old one stopped.
+            const work = opened && opens.startsWith("card:") ? this.cardWork(groupId, opens.slice("card:".length)) : "";
+            const full = [text, work, people].filter((part) => part !== "").join("\n\n");
+            const taken = await this.host.prompt(agentId, sessionId, full, messages.map((message) => message.id));
             if (taken === "repeat") {
               // Another hand-over of the same notices reached the agent first.
               this.repeated(agentId, messages);
@@ -685,6 +689,12 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       this.handed(agentId, sessionId!, messages);
       for (const message of messages) this.sending.delete(message.id);
     }
+  }
+
+  /** What a card's new conversation reads first about the card's work (core cardWorkNote); empty for a card not here. */
+  private cardWork(groupId: string, cardId: string): string {
+    if (!this.store.context.hasCard(groupId, cardId)) return "";
+    return cardWorkNote(cardId, this.store.context.handover(groupId, cardId), this.store.context.checks(groupId, cardId));
   }
 
   /** Who the people of a workspace are, when it has more than one; empty otherwise. */

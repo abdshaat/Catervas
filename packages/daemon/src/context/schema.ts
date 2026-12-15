@@ -9,10 +9,16 @@ import type { TableKind } from "../store.js";
  * conversations each run of context-learn was started with, which its proposals must name as evidence. On the installed
  * version each row names its workspace and goes with it when the workspace is deleted. The cloud keeps the same
  * tables in each workspace's own storage, where there is no table of workspaces, so it asks for them without that tie.
+ *
+ * acceptance_checks and card_handovers (core acceptance.ts) belong to a board card, not to the workspace: they are
+ * kept by the card's id, go with the card when it is deleted, and are packed with it when it moves to another
+ * workspace (KANBAN_CARD_TABLES in store-workspace.ts). They name no workspace, because a moved card's rows are
+ * copied unchanged; every statement finds the card's workspace through kanban_cards.
  */
 
 /** The statements that make the Context center's tables. Each may run twice. */
 export function contextTables(options: { tiedToWorkspaces: boolean }): string {
+  const card = options.tiedToWorkspaces ? "card_id TEXT NOT NULL REFERENCES kanban_cards(id) ON DELETE CASCADE" : "card_id TEXT NOT NULL";
   const group = options.tiedToWorkspaces ? "group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE" : "group_id TEXT NOT NULL";
   return `CREATE TABLE IF NOT EXISTS context_files (
      id TEXT PRIMARY KEY,
@@ -102,6 +108,27 @@ export function contextTables(options: { tiedToWorkspaces: boolean }): string {
      run_id TEXT NOT NULL,
      conversation TEXT NOT NULL,
      PRIMARY KEY (group_id, run_id, conversation)
+   );
+   CREATE TABLE IF NOT EXISTS acceptance_checks (
+     id TEXT PRIMARY KEY,
+     ${card},
+     position INTEGER NOT NULL,
+     requirement TEXT NOT NULL,
+     how_to_check TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'open',
+     evidence TEXT NOT NULL DEFAULT '',
+     set_by TEXT,
+     created_at INTEGER NOT NULL,
+     created_by TEXT NOT NULL,
+     updated_at INTEGER NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS acceptance_checks_card ON acceptance_checks(card_id, position);
+   CREATE TABLE IF NOT EXISTS card_handovers (
+     ${card.replace("NOT NULL", "PRIMARY KEY")},
+     note TEXT NOT NULL,
+     last_commit TEXT,
+     updated_at INTEGER NOT NULL,
+     updated_by TEXT NOT NULL
    );`;
 }
 
@@ -119,4 +146,6 @@ export const CONTEXT_TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   context_jobs: "workspace",
   context_faults: "workspace",
   context_learn_runs: "workspace",
+  acceptance_checks: "workspace",
+  card_handovers: "workspace",
 };

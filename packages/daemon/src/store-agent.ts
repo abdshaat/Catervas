@@ -632,6 +632,17 @@ export class AgentData {
     return row?.peer_id ?? null;
   }
 
+  /**
+   * The cards whose conversation this is, by their ids: usually one, several when a card went on in an earlier card's
+   * conversation. Empty for a conversation that no card opened.
+   */
+  cardsOfConversation(agentId: string, sessionId: string): string[] {
+    const rows = this.db
+      .prepare(`SELECT peer_id FROM team_conversations WHERE agent_id = ? AND session_id = ? AND peer_id LIKE 'card:%' ORDER BY peer_id`)
+      .all(agentId, sessionId) as { peer_id: string }[];
+    return rows.map((row) => row.peer_id.slice("card:".length));
+  }
+
   setTeamConversation(agentId: string, peerId: string, sessionId: string): void {
     this.db
       .prepare(

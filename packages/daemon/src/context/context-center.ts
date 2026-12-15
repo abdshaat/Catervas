@@ -28,6 +28,7 @@ import {
 import { z } from "zod";
 import { CatervasError } from "../errors.js";
 import { newId } from "../names.js";
+import { CardProgress } from "./card-progress.js";
 import type { ContextData, ContextFaultRecord, ContextFaultRow, ContextFileRow, ContextJobRow, ContextSave } from "./context-data.js";
 
 /*
@@ -119,6 +120,8 @@ const tooBig = (message: string) => new CatervasError(413, message);
 export class ContextCenter {
   private readonly now: () => number;
   readonly limits: ContextLimits;
+  /** The acceptance checks and handover of each card (card-progress.ts). */
+  readonly cards: CardProgress;
   private readonly listeners: ((groupId: string) => void)[] = [];
   private readonly faultListeners: ((groupId: string) => void)[] = [];
 
@@ -128,6 +131,7 @@ export class ContextCenter {
   ) {
     this.now = options.now ?? Date.now;
     this.limits = options.limits ?? CONTEXT_LIMITS;
+    this.cards = new CardProgress(data, this.now);
   }
 
   /**
