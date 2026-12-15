@@ -1,4 +1,4 @@
-import type { AcceptanceCheck, AcceptanceState, ContextItem, ContextItemKind, ContextKind, ContextProposal, ContextProposalAction, ContextProposalState, ContextVersion, Handover } from "@catervas/core";
+import type { AcceptanceCheck, AcceptanceState, ContextItem, ContextItemKind, ContextKind, ContextProposal, ContextProposalAction, ContextProposalState, ContextVersion, Handover, SecondCheck } from "@catervas/core";
 import type { SqlDatabase } from "../sql.js";
 
 /*
@@ -426,19 +426,43 @@ export class ContextData {
       stopCause: row.stop_cause,
       pullRequest: row.pull_request,
       pullRequestBy: row.pull_request_by,
+      secondCheck: parseSecondCheck(row.second_check),
     };
+  }
+
+  /** Every card whose judge or evaluator waits or runs, with its workspace (context/fixed-steps.ts onJobsChanged). */
+  checkingCards(): { groupId: string; cardId: string }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT k.group_id, f.card_id FROM card_fixed_steps f JOIN kanban_cards k ON k.id = f.card_id
+           WHERE json_extract(f.second_check, '$.judge.state') IN ('waiting', 'running') OR json_extract(f.second_check, '$.evaluator.state') IN ('waiting', 'running')`,
+        )
+        .all() as { group_id: string; card_id: string }[]
+    ).map((row) => ({ groupId: row.group_id, cardId: row.card_id }));
+  }
+
+  /** The card of this workspace whose judge or evaluator is this run, or null. */
+  cardOfCheckingRun(groupId: string, runId: string): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT f.card_id FROM card_fixed_steps f JOIN kanban_cards k ON k.id = f.card_id
+         WHERE k.group_id = ? AND (json_extract(f.second_check, '$.judge.runId') = ? OR json_extract(f.second_check, '$.evaluator.runId') = ?)`,
+      )
+      .get(groupId, runId, runId) as { card_id: string } | undefined;
+    return row?.card_id ?? null;
   }
 
   /** Keep the state of the fixed steps of a card on this workspace's board. */
   setFixedSteps(groupId: string, state: CardFixedSteps): void {
     this.db
       .prepare(
-        `INSERT INTO card_fixed_steps (card_id, verified_commit, verify_passed, verify_command, verify_failing, verified_at, failures, told_commit, stopped_at, stop_cause, pull_request, pull_request_by)
-         SELECT k.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM kanban_cards k WHERE k.id = ? AND k.group_id = ?
+        `INSERT INTO card_fixed_steps (card_id, verified_commit, verify_passed, verify_command, verify_failing, verified_at, failures, told_commit, stopped_at, stop_cause, pull_request, pull_request_by, second_check)
+         SELECT k.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM kanban_cards k WHERE k.id = ? AND k.group_id = ?
          ON CONFLICT(card_id) DO UPDATE SET verified_commit = excluded.verified_commit, verify_passed = excluded.verify_passed,
            verify_command = excluded.verify_command, verify_failing = excluded.verify_failing, verified_at = excluded.verified_at,
            failures = excluded.failures, told_commit = excluded.told_commit, stopped_at = excluded.stopped_at, stop_cause = excluded.stop_cause,
-           pull_request = excluded.pull_request, pull_request_by = excluded.pull_request_by`,
+           pull_request = excluded.pull_request, pull_request_by = excluded.pull_request_by, second_check = excluded.second_check`,
       )
       .run(
         state.verifiedCommit,
@@ -452,6 +476,7 @@ export class ContextData {
         state.stopCause,
         state.pullRequest,
         state.pullRequestBy,
+        JSON.stringify(state.secondCheck ?? {}),
         state.card,
         groupId,
       );
@@ -478,6 +503,17 @@ export interface CardFixedSteps {
   /** The address of the card's pull request, and who opened it: "Cato" through open_pull_request, or "Catervas". */
   pullRequest: string | null;
   pullRequestBy: string | null;
+  /** The judge and the evaluator of the card's last commits (core second-check.ts). */
+  secondCheck: SecondCheck;
+}
+
+function parseSecondCheck(text: string | null | undefined): SecondCheck {
+  try {
+    const value = JSON.parse(text ?? "{}") as unknown;
+    return value && typeof value === "object" ? (value as SecondCheck) : {};
+  } catch {
+    return {};
+  }
 }
 
 interface FixedStepsRow {
@@ -493,6 +529,7 @@ interface FixedStepsRow {
   stop_cause: string | null;
   pull_request: string | null;
   pull_request_by: string | null;
+  second_check: string;
 }
 
 interface CheckRow {

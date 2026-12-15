@@ -109,7 +109,9 @@ describe("a card's checks and handover in the cloud", () => {
     });
     const names = ((await listed.json()) as { result: { tools: { name: string }[] } }).result.tools.map((each) => each.name);
     expect(names).toEqual(expect.arrayContaining(["read_acceptance_checks", "read_card_handover", "write_card_handover"]));
-    expect(names.filter((name) => /check/.test(name))).toEqual(["read_acceptance_checks"]);
+    // The one tool that marks a check is Catervas's evaluator's, which refuses every conversation but the evaluator's own
+    // run (test/fixed-steps.test.ts).
+    expect(names.filter((name) => /check/.test(name))).toEqual(["read_acceptance_checks", "mark_acceptance_check"]);
 
     const mine = (await call("ada", "POST", `/api/groups/${groupId}/kanban/cards`, { title: "Mine" })).body.id as string;
     const theirs = (await call("ada", "POST", `/api/groups/${groupId}/kanban/cards`, { title: "Theirs" })).body.id as string;

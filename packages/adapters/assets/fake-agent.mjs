@@ -70,6 +70,15 @@
 // With no such line it reports "done", or "yes" to a yes-or-no question. The
 // last thing listed is done again if the step is sent more times than listed.
 //
+// A step of Catervas's judge (it asks for judge_change) is answered as the line
+// "judge: <verdict>, <verdict the next time>, ..." in the card's words says,
+// counted by the card: accept, refuse, or forget (report with no answer). With
+// no such line it accepts. It names every check as met, and each check whose
+// words say "screen" as one to try on a screen. A step of Catervas's evaluator
+// (it asks for mark_acceptance_check) saves a screenshot for each check in
+// shots/ of its folder and marks the check passed, or failed when the check's
+// words say "finds it failed".
+//
 // In a workspace it also has the workspace connector. "catervas <what to do>"
 // at the start of a message uses one of its tools, and so does a line
 // "fake: <what to do>" in something Catervas sent it (a message that opens with
@@ -361,6 +370,8 @@ async function finishStep(sessionId, code, result, summary) {
  * without its instructions, as a reminder is.
  */
 async function runJobStep(sessionId, text, code) {
+  if (/Answer once with judge_change/.test(text)) return judgeStep(sessionId, text, code);
+  if (/Mark the check with mark_acceptance_check/.test(text)) return evaluatorStep(sessionId, text, code);
   const file = path.join(fakeHome, `job-${code}.json`);
   let script = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
   if (!script) {
@@ -469,6 +480,76 @@ async function runJobStep(sessionId, text, code) {
       say(sessionId, `unknown job action ${what}`);
       return "end_turn";
   }
+}
+
+// A picture of one white dot, as a screenshot the evaluator saves.
+const DOT_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+/** The check ids of the lines of a list in a step, "N. [state] words (chk_…)", from the line after `heading` to an empty line. */
+function checkIdsAfter(text, heading) {
+  const start = text.indexOf(heading);
+  if (start < 0) return [];
+  const lines = [];
+  for (const line of text.slice(start + heading.length).split("\n").slice(1)) {
+    if (line.trim() === "") break;
+    const id = /\((chk_[0-9a-f]{8})\)\s*$/.exec(line)?.[1];
+    if (id) lines.push({ id, line });
+  }
+  return lines;
+}
+
+/**
+ * Catervas's judge, as Cato would be one: a line "judge: <verdict>, <verdict the next time>, ..." in the card's text
+ * (refuse or accept), counted by the card, says what to answer; with none it accepts. It names as met each check, and as
+ * needing a screen each check whose words say "screen". Then it reports the step.
+ */
+async function judgeStep(sessionId, text, code) {
+  const card = /\((kcard_[0-9a-f]+)\)/.exec(text)?.[1] ?? "card";
+  const line = /^judge:\s*(.+)$/m.exec(text)?.[1];
+  const verdicts = line ? line.split(",").map((each) => each.trim()).filter(Boolean) : ["accept"];
+  const counter = path.join(fakeHome, `judge-${card}.json`);
+  const sent = fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0;
+  fs.mkdirSync(fakeHome, { recursive: true });
+  fs.writeFileSync(counter, String(sent + 1));
+  const verdict = verdicts[Math.min(sent, verdicts.length - 1)];
+  if (verdict === "forget") {
+    say(sessionId, await finishStep(sessionId, code, "done", "judged nothing"));
+    return "end_turn";
+  }
+  const checks = checkIdsAfter(text, "Its acceptance checks:");
+  const screen = checks.filter((each) => /screen/i.test(each.line)).map((each) => each.id);
+  const answer = await workspaceCall(sessionId, "judge_change", {
+    verdict: verdict === "refuse" ? "refuse" : "accept",
+    reason: verdict === "refuse" ? "The change also rewrites the README, which the card does not ask for." : "Every part of the change serves the card.",
+    met: checks.map((each) => each.id),
+    screen,
+  });
+  say(sessionId, `${answer}\n${await finishStep(sessionId, code, "done", `judged: ${verdict}`)}`);
+  return "end_turn";
+}
+
+/**
+ * Catervas's evaluator, as Cato would be one: for each check to test it saves a screenshot in its project folder and
+ * marks the check passed, or failed when the check's words say "finds it failed". Then it reports the step.
+ */
+async function evaluatorStep(sessionId, text, code) {
+  const said = [];
+  for (const { id, line } of checkIdsAfter(text, "The checks to test:")) {
+    const fail = /finds it failed/.test(line);
+    const shot = path.join("shots", `${id}.png`);
+    fs.mkdirSync(path.join(process.cwd(), "shots"), { recursive: true });
+    fs.writeFileSync(path.join(process.cwd(), shot), Buffer.from(DOT_PNG, "base64"));
+    said.push(
+      await workspaceCall(sessionId, "mark_acceptance_check", {
+        check: id,
+        state: fail ? "failed" : "passed",
+        evidence: fail ? "Opened the page in Chromium: the tax line is missing." : "Opened the page in Chromium: the tax line shows 21 %.",
+        screenshots: [shot],
+      }),
+    );
+  }
+  say(sessionId, `${said.join("\n")}\n${await finishStep(sessionId, code, "done", "tested on a screen")}`);
+  return "end_turn";
 }
 
 /** Call one of the workspace connector's tools the way a harness would: through the connector this conversation was given. */

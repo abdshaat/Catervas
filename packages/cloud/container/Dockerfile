@@ -1,5 +1,5 @@
 # The one image every agent on Cloudflare starts from: Node, git, the GitHub command line, Docker, uv, Python with the office
-# skills' packages, LibreOffice, the runner's bundle,
+# skills' packages, LibreOffice, Playwright with Chromium for the evaluator, the runner's bundle,
 # the program that holds the container, the code map's reader, Goose and Claude Code at pinned versions (Claude Code with its ACP helper), and every ready-made
 # skill. Build it with `node container/prepare.mjs`, which copies the runner's bundle and the skills in beside this
 # file first.
@@ -42,6 +42,14 @@ ENV PATH=/opt/catervas/python/bin:$PATH
 RUN npm install -g --no-audit --no-fund docx@9.5.1 pptxgenjs@4.0.1 && npm cache clean --force
 ENV NODE_PATH=/usr/local/lib/node_modules
 RUN npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cache clean --force
+# A browser for Catervas's evaluator, which tries a card's checks on a screen as a person does (core second-check.ts):
+# Playwright at a pinned version, with Chromium's headless shell and the libraries it needs, where a script run by the
+# agent finds them. The evaluator's step names the same version.
+ARG PLAYWRIGHT_VERSION=1.66.0
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/catervas/ms-playwright
+RUN npm install -g --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}" \
+ && playwright install --with-deps --only-shell chromium \
+ && npm cache clean --force && rm -rf /var/lib/apt/lists/*
 # Goose, the default agent program (owner, 5 December 2026): its ACP build, one program, from its makers' release,
 # checked against the SHA-256 that GitHub gives for each file. The same version as the installed product's.
 ARG GOOSE_VERSION=1.62.0

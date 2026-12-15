@@ -1,4 +1,4 @@
-import { PEOPLE_NOTE_START, withoutWorkspaceNote, type ContextFile, type ContextProposal } from "@catervas/core";
+import { EVALUATOR_JOB, JUDGE_JOB, PEOPLE_NOTE_START, withoutWorkspaceNote, type ContextFile, type ContextProposal } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import type { McpTool } from "../mcp-server.js";
 import { cleanupWaits, CLEANUP_SOURCE, refuseCleanup } from "./cleanup.js";
@@ -208,6 +208,8 @@ function personEvidence(words: string, given: string | undefined): string {
 /** propose_context_change, for an agent of a workspace, from the origin the host found. */
 export function proposeContextChange(center: ContextCenter, groupId: string, origin: ProposalOrigin, args: Record<string, unknown>): unknown {
   if ("refused" in origin) throw new CatervasError(403, origin.refused);
+  // The judge and the evaluator only check a card's change: what later conversations must know comes from the card's own.
+  if (origin.from === "job" && (origin.job === JUDGE_JOB || origin.job === EVALUATOR_JOB)) throw new CatervasError(403, "Catervas's judge and evaluator do not propose context changes. Only check the change, and report the step with finish_step.");
   const file = proposalFile(center, groupId, textArg(args, "file") ?? "");
   const evidence = textArg(args, "evidence");
   const source = origin.from === "card" ? `card ${origin.cardId}` : origin.from === "person" ? "person" : `job ${origin.job}`;
