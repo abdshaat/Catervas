@@ -74,7 +74,8 @@ import type { CardFixedSteps } from "./context-data.js";
  * refusal counts as a failed repair, and so does a check that the evaluator found failed. Verify marks passed only the
  * checks that Cato named and the judge found met. The checks the judge says need a screen go to the evaluator, a run of the job
  * context-evaluator, once the pull request is open; it marks them with its screenshots. One run of each job goes at a
- * time in a workspace; the others wait in `waiting` and start when the running one ends (onJobsChanged). Catervas
+ * time in a workspace; the others wait in `waiting`, a line made again from the cards' own state at each change of the
+ * jobs and at the start, and start when the running one ends (onJobsChanged). Catervas
  * tells Cato each answer in the card's conversation. The failures count from zero again only after the judge accepts.
  */
 
@@ -215,10 +216,10 @@ const VERIFY_FAILED_MARK = "Catervas ran the verify command";
 export class FixedSteps {
   private readonly running = new Map<string, Promise<unknown>>();
   private readonly now: () => number;
+  /** True while a run starts: the job runner tells of the change at once, and that news must not start a second run. */
+  private starting = false;
   /** The cards whose judge or evaluator waits for its run, by workspace, the oldest first. */
   private readonly waiting: Record<CheckingKind, Map<string, string[]>> = { judge: new Map(), evaluator: new Map() };
-  /** The run of each workspace's judge and evaluator that is going, by "<workspace> <kind>". */
-  private readonly going = new Map<string, { cardId: string; runId: string; jobId: string }>();
 
   constructor(
     private readonly host: FixedStepsHost,
@@ -611,13 +612,15 @@ export class FixedSteps {
    */
   private async judgeFor(groupId: string, cardId: string, agentId: string, conversation: string | null, copy: CardWorkCopy, ask: PullRequestAsk | null, startedByJudge: boolean): Promise<JudgeState> {
     const kept = this.state(groupId, cardId).secondCheck.judge;
-    if (kept && kept.commit === copy.head) {
+    // A judge that gave no answer is asked again when Cato asks for the pull request again.
+    if (kept && kept.commit === copy.head && !(kept.state === "none" && ask)) {
       if (kept.state === "waiting" || kept.state === "running") {
-        // A newer ask of Cato's replaces the older one. A run that is not going any more, such as after a restart, starts again.
+        // A newer ask of Cato's replaces the older one. A run that is not going any more, such as after a restart, starts
+        // again, and a waiting one is put in line again, in case the line was lost with a restart.
         const stale = kept.state === "running" && !this.runGoing(groupId, "judge", kept.runId);
         const judge = this.keepSecond(groupId, cardId, (second) => ({ ...second, judge: { ...kept, ...(ask && { ask }), ...(stale && { state: "waiting" as const, runId: null }) } })).judge!;
-        if (stale) this.enqueue(groupId, "judge", cardId);
-        return judge;
+        if (judge.state === "waiting") this.enqueue(groupId, "judge", cardId);
+        return this.state(groupId, cardId).secondCheck.judge!;
       }
       if (kept.state === "refused" && startedByJudge) {
         const counted = this.addRepair(groupId, cardId, conversation, judgeStoppedWords({ commit: kept.commit, reason: kept.reason }), `Judge refused: ${kept.reason.slice(0, 400)}`);
@@ -653,16 +656,20 @@ export class FixedSteps {
 
   /** Put a card in line for its judge or evaluator, and start the run when none goes. */
   private enqueue(groupId: string, kind: CheckingKind, cardId: string): void {
+    this.addToLine(groupId, kind, cardId);
+    this.startNext(groupId, kind);
+  }
+
+  private addToLine(groupId: string, kind: CheckingKind, cardId: string): void {
     const line = this.waiting[kind].get(groupId) ?? [];
     if (!line.includes(cardId)) line.push(cardId);
     this.waiting[kind].set(groupId, line);
-    this.startNext(groupId, kind);
   }
 
   /** Start the next run of a workspace's judge or evaluator, when none of it goes. */
   private startNext(groupId: string, kind: CheckingKind): void {
     const jobs = this.host.jobs;
-    if (!jobs) return;
+    if (!jobs || this.starting) return;
     const name = JOB_OF[kind];
     const kept = this.context.contextJob(groupId, name);
     if (kept && jobs.going(kept.jobId)) return;
@@ -672,11 +679,12 @@ export class FixedSteps {
       const wanted = this.state(groupId, cardId).secondCheck[kind];
       if (!wanted || wanted.state !== "waiting") continue;
       let runId: string;
-      let jobId: string;
+      this.starting = true;
       try {
-        jobId = this.writeJob(groupId, kind, wanted, kept?.jobId ?? null, cardId);
+        const jobId = this.writeJob(groupId, kind, wanted, kept?.jobId ?? null, cardId);
         runId = jobs.book.runNow(jobId, { groupId }).id;
       } catch (error) {
+        this.starting = false;
         // A judge or evaluator that cannot start holds nothing back: the work goes on, and says so.
         const why = error instanceof Error ? error.message : String(error);
         this.keepSecond(groupId, cardId, (second) => ({ ...second, [kind]: { ...wanted, state: "none", reason: `Its run could not start: ${why}` } }));
@@ -684,8 +692,8 @@ export class FixedSteps {
         continue;
       }
       this.context.contextJobStarted(groupId, name, runId, {});
-      this.going.set(`${groupId} ${kind}`, { cardId, runId, jobId });
       this.keepSecond(groupId, cardId, (second) => ({ ...second, [kind]: { ...second[kind]!, state: "running", runId } }));
+      this.starting = false;
       break;
     }
     this.waiting[kind].set(groupId, line);
@@ -709,22 +717,23 @@ export class FixedSteps {
     return made.id;
   }
 
-  /** A job's runs changed: a run of the judge or evaluator that ended with no answer counts as none, and the next starts. */
+  /**
+   * A job's runs changed, or Catervas started: the line of waiting judges and evaluators is made again from what the
+   * cards keep, so that it outlives a restart. A run that is not going any more and gave no answer counts as none, even
+   * one that ended while Catervas was down, and the next one starts.
+   */
   onJobsChanged(): void {
-    const jobs = this.host.jobs;
-    if (!jobs) return;
-    for (const [key, run] of [...this.going]) {
-      if (jobs.going(run.jobId)) continue;
-      this.going.delete(key);
-      const [groupId, kind] = key.split(" ") as [string, CheckingKind];
-      const kept = this.state(groupId, run.cardId).secondCheck[kind];
-      if (kept && kept.runId === run.runId && kept.state === "running") {
-        this.keepSecond(groupId, run.cardId, (second) => ({ ...second, [kind]: { ...kept, state: "none", ...(kind === "judge" && { reason: "Its run ended with no answer." }) } }));
-        void this.queue(run.cardId, () => (kind === "judge" ? this.afterJudge(groupId, run.cardId) : this.afterEvaluator(groupId, run.cardId))).catch((fault) => console.error(`catervas: fixed steps: ${kind} of card ${run.cardId}: ${(fault as Error).message}`));
+    if (!this.host.jobs || this.starting) return;
+    for (const { groupId, cardId } of this.context.checkingCards()) {
+      for (const kind of ["judge", "evaluator"] as const) {
+        const kept = this.state(groupId, cardId).secondCheck[kind];
+        if (kept?.state === "waiting") this.addToLine(groupId, kind, cardId);
+        if (kept?.state !== "running" || this.runGoing(groupId, kind, kept.runId)) continue;
+        this.keepSecond(groupId, cardId, (second) => ({ ...second, [kind]: { ...kept, state: "none", ...(kind === "judge" && { reason: "Its run ended with no answer." }) } }));
+        void this.queue(cardId, () => (kind === "judge" ? this.afterJudge(groupId, cardId) : this.afterEvaluator(groupId, cardId))).catch((fault) => console.error(`catervas: fixed steps: ${kind} of card ${cardId}: ${(fault as Error).message}`));
       }
-      this.startNext(groupId, kind);
     }
-    for (const kind of ["judge", "evaluator"] as const) for (const groupId of this.waiting[kind].keys()) this.startNext(groupId, kind);
+    for (const kind of ["judge", "evaluator"] as const) for (const groupId of [...this.waiting[kind].keys()]) this.startNext(groupId, kind);
   }
 
   /** The card whose judge or evaluator this run is, or a refusal for a call from any other conversation. */
@@ -831,7 +840,10 @@ export class FixedSteps {
     }
     const notMet = [...named.keys()].filter((id) => !(judge.state === "accepted" && judge.met.includes(id)) && !judge.screen.includes(id)).map((id) => `${position.get(id)} (${id})`);
     const screen = judge.state === "accepted" ? checks.filter((check) => judge.screen.includes(check.id) && check.state !== "passed") : [];
-    if (screen.length > 0) this.requestEvaluator(groupId, cardId, judge, copy, url, screen.map((check) => check.id));
+    // An evaluator of this commit that waits, runs or finished is kept: its marks stay its own.
+    const evaluating = this.state(groupId, cardId).secondCheck.evaluator;
+    const sameEvaluator = evaluating !== undefined && evaluating.commit === judge.commit && evaluating.state !== "none";
+    if (screen.length > 0 && !sameEvaluator) this.requestEvaluator(groupId, cardId, judge, copy, url, screen.map((check) => check.id));
     const opener = judge.ask ? `${by} opened the pull request ${url}.` : `Catervas opened the pull request ${url}, because the conversation ended with commits on ${copy.branch} and no pull request.`;
     const lines = [
       `The pull request is open: ${url}`,
@@ -839,7 +851,7 @@ export class FixedSteps {
       verdict,
       marked.length > 0 ? `Verify marked check ${marked.join(", ")} passed.` : "No check was marked.",
       ...(notMet.length > 0 ? [`Check ${notMet.join(", ")} stays open, because the judge did not find it met in the change.`] : []),
-      ...(screen.length > 0 ? [`Catervas's evaluator now tests check ${screen.map((check) => `${check.position} (${check.id})`).join(", ")} on a screen. Catervas tells you what it finds.`] : []),
+      ...(screen.length > 0 && !sameEvaluator ? [`Catervas's evaluator now tests check ${screen.map((check) => `${check.position} (${check.id})`).join(", ")} on a screen. Catervas tells you what it finds.`] : []),
     ];
     return { words: lines.join("\n"), note: `${opener} ${verifyLine(verified)} ${verdict}${marked.length > 0 ? ` Verify marked check ${marked.join(", ")} passed.` : ""}`.slice(0, 600) };
   }

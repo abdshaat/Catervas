@@ -17,7 +17,7 @@ import { RouteTable } from "../../daemon/src/routes.js";
 import type { SessionRecord } from "../../daemon/src/store.js";
 import { Store } from "../../daemon/src/store.js";
 import { turnNews } from "../../daemon/src/notices.js";
-import { isFinishStep, JOBS_CONNECTOR } from "../../daemon/src/job-runs.js";
+import { isFinishStep, JOBS_CONNECTOR, toolNamesOf } from "../../daemon/src/job-runs.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, WORKSPACE_CONNECTOR } from "../../daemon/src/workspace-mcp.js";
 import { WHITEBOARD_CONNECTOR } from "../../daemon/src/whiteboard-mcp.js";
 import { BOX_KEY_ENV, CloudflareBox, nextSize, SIZES, START_SIZE, type AgentBox, type BoxSize } from "./agent-box.js";
@@ -3663,12 +3663,16 @@ export class AgentObject extends DurableObject<CloudEnv> {
     // Claude Code opens a call with an empty input and gives the file and its new text in later updates, so the
     // updates count too, and so does the title shown, which names the file or the command.
     const given: unknown[] = [];
+    // The name of the tool call this request is about, as the call gave it: Goose 1.62.0 gives a connector's tool only
+    // there and in the request's words, as a title such as "catervas-jobs: finish step", and no toolName.
+    let calledName: string | undefined;
     if (event.toolCallId) {
       // A harness's call ids may start again with each container, so only the newest call of that id counts.
       // With a container for each conversation, each harness numbers its calls apart, so only the asking conversation's count.
       const mine = (each: StoredEvent) => !perChat || each.sessionId === stored.sessionId;
       const call = this.store.recentEventsOfType(agentId, "tool.call", 200).find((each) => each.event.type === "tool.call" && each.event.id === event.toolCallId && each.seq < stored.seq && mine(each));
       if (call?.event.type === "tool.call") {
+        calledName = call.event.name;
         given.push(call.event.input ?? null);
         for (const update of this.store.recentEventsOfType(agentId, "tool.update", 400).reverse()) {
           if (update.event.type === "tool.update" && update.event.id === event.toolCallId && update.seq > call.seq && update.seq < stored.seq && mine(update)) given.push(update.event.name ?? null, update.event.output ?? null);
@@ -3679,7 +3683,10 @@ export class AgentObject extends DurableObject<CloudEnv> {
     // change no file and run no command, and every report on the goal or step of a job would otherwise wait for a
     // person. Only the tool's own name counts, never the words shown, which for a command are the command itself.
     // So are the one tool of Catervas's judge and of its evaluator, which refuse any call but their own run's.
-    const ownTool = isGoalTool(event.toolName) || (event.toolName !== undefined && (isFinishStep(event.toolName) || /^mcp__catervas-workspace__(judge_change|mark_acceptance_check)$/.test(event.toolName)));
+    const ownTool =
+      isGoalTool(event.toolName) ||
+      isFinishStep(event.toolName, calledName) ||
+      toolNamesOf(event.toolName, calledName).some((name) => /^(?:mcp__)?catervas-workspace(?:__|[.:/])(?:judge_change|mark_acceptance_check)$/.test(name));
     const harmless = event.toolKind === undefined || !["execute", "edit", "delete", "move"].includes(event.toolKind);
     const once = event.options.find((option) => option.kind === "allow_once");
     // The runner that asked: the conversation's own, with a container for each conversation.

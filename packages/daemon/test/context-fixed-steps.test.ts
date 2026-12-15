@@ -21,6 +21,7 @@ import {
 import type { ContextList } from "../src/context/context-center.js";
 import { JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL, OPEN_PULL_REQUEST_TOOL, repositoryOfRemote } from "../src/context/fixed-steps.js";
 import type { AgentView, GroupView, KanbanCardDetail } from "../src/index.js";
+import { isFinishStep, isSecondCheckTool } from "../src/job-runs.js";
 import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
@@ -93,6 +94,16 @@ describe("the parts of the fixed steps with no input or output", () => {
     expect(OPEN_PULL_REQUEST_TOOL.description.length).toBeLessThanOrEqual(2048);
     expect(WORKSPACE_TEXT.tools().map((tool) => tool.name)).toEqual(expect.arrayContaining(["judge_change", "mark_acceptance_check"]));
     for (const each of [JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL]) expect(each.description.length).toBeLessThanOrEqual(2048);
+  });
+
+  it("knows Catervas's own tools of a run by the title Goose gives them", () => {
+    // Goose 1.62.0 gives no toolName in its approval requests, only a title in the call and the request.
+    expect(isFinishStep(undefined, "catervas-jobs: finish step")).toBe(true);
+    expect(isSecondCheckTool("context-judge", undefined, "catervas-workspace: judge change")).toBe(true);
+    expect(isSecondCheckTool("context-evaluator", "catervas-workspace: mark acceptance check")).toBe(true);
+    expect(isSecondCheckTool("context-evaluator", "catervas-workspace: judge change")).toBe(false);
+    expect(isSecondCheckTool("weekly report", "mcp__catervas-workspace__judge_change")).toBe(false);
+    expect(isFinishStep("shell · echo catervas-jobs finish_step")).toBe(false);
   });
 
   it("keeps the judge's step within a job step, with the card, its checks and as much of the change as fits", () => {
@@ -488,6 +499,38 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     expect(steps().state(group.id, made.id).secondCheck.judge).toMatchObject({ state: "none", reason: "Its run ended with no answer." });
     expect(ghLog()).toMatch(/--title Name --body Shows it\.\n\nVerify: `sh verify\.sh` passed at commit [0-9a-f]{12}\.\nCatervas's judge gave no answer \(Its run ended with no answer\), so no check was marked\./);
     expect((await checks(made.id))[0]!.state).toBe("open");
+    client.daemon.manager.notices.release(group.id, "test");
+  });
+
+  it("goes on with a judge that waited or ran when Catervas stopped, from what the card keeps", async () => {
+    // The line of waiting judges is in memory only. A card's own state is what is left after a restart, so this test
+    // writes that state directly, as a stopped Catervas left it, and lets the fixed steps find it.
+    const waiting = await newCard({ title: "Show the VAT", description: "- [ ] The VAT shows", assignee: cato.id });
+    const ran = await newCard({ title: "Show the fee", description: "- [ ] The fee shows", assignee: cato.id });
+    const sessions = { [waiting.id]: await conversationOf(waiting.id), [ran.id]: await conversationOf(ran.id) };
+    client.daemon.manager.notices.hold(group.id, "test");
+    for (const [made, state] of [
+      [waiting, "waiting"],
+      [ran, "running"],
+    ] as const) {
+      const sessionId = sessions[made.id]!;
+      const folder = workOn(made.id, true);
+      const head = git(folder, "rev-parse", "HEAD");
+      const checks = (await client.call<{ checks: AcceptanceCheck[] }>("GET", `/api/workspaces/${group.id}/cards/${made.id}/checks`)).checks;
+      const step = judgeStepText({ cardId: made.id, title: made.title, description: made.description ?? "", checks, named: [], repository: "acme/shop", base: "main", commit: head, files: "", diff: "" });
+      client.daemon.manager.context.keepFixedSteps(group.id, {
+        ...steps().state(group.id, made.id),
+        verifiedCommit: head,
+        verifyPassed: true,
+        verifyCommand: "sh verify.sh",
+        secondCheck: { judge: { commit: head, state, runId: state === "running" ? "run_gone" : null, agentId: cato.id, conversation: sessionId, step, reason: "", met: [], screen: [], ask: null, told: false, at: Date.now() } },
+      });
+    }
+    steps().onJobsChanged();
+    // The waiting judge runs and accepts; the one whose run is gone counts as no answer. Both pull requests open.
+    await until(() => steps().state(group.id, waiting.id).pullRequest && steps().state(group.id, ran.id).pullRequest);
+    expect(steps().state(group.id, waiting.id).secondCheck.judge).toMatchObject({ state: "accepted" });
+    expect(steps().state(group.id, ran.id).secondCheck.judge).toMatchObject({ state: "none", reason: "Its run ended with no answer." });
     client.daemon.manager.notices.release(group.id, "test");
   });
 

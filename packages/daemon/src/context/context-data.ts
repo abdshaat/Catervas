@@ -430,6 +430,18 @@ export class ContextData {
     };
   }
 
+  /** Every card whose judge or evaluator waits or runs, with its workspace (context/fixed-steps.ts onJobsChanged). */
+  checkingCards(): { groupId: string; cardId: string }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT k.group_id, f.card_id FROM card_fixed_steps f JOIN kanban_cards k ON k.id = f.card_id
+           WHERE json_extract(f.second_check, '$.judge.state') IN ('waiting', 'running') OR json_extract(f.second_check, '$.evaluator.state') IN ('waiting', 'running')`,
+        )
+        .all() as { group_id: string; card_id: string }[]
+    ).map((row) => ({ groupId: row.group_id, cardId: row.card_id }));
+  }
+
   /** The card of this workspace whose judge or evaluator is this run, or null. */
   cardOfCheckingRun(groupId: string, runId: string): string | null {
     const row = this.db

@@ -284,9 +284,29 @@ export function modelRefusal(message: string): string | null {
 
 const ACTIVE: ReadonlySet<JobRunState> = new Set(["waiting", "running", "asking"]);
 
+/**
+ * A tool's names as programs give them, with Goose's form made the usual one: Goose 1.62.0 names a connector's tool in
+ * its approval requests and tool calls only by a title, such as "catervas-jobs: finish step", which becomes
+ * "catervas-jobs__finish_step". Other forms ("mcp__c__t", "c__t") are kept as they are.
+ */
+export function toolNamesOf(...names: (string | null | undefined)[]): string[] {
+  return names.flatMap((name) => (typeof name === "string" ? [name, name.replace(/^([a-z0-9-]+): ([a-z0-9 _]+)$/i, (_all, connector: string, tool: string) => `${connector}__${tool.trim().replace(/ +/g, "_")}`)] : []));
+}
+
 /** Whether an approval request is for Catervas's own finish_step tool, by both the connection's name and the tool's. */
 export function isFinishStep(...names: (string | null | undefined)[]): boolean {
-  return names.some((name) => typeof name === "string" && name.includes("finish_step") && name.includes(JOBS_CONNECTOR));
+  return toolNamesOf(...names).some((name) => isToolOf(name, JOBS_CONNECTOR, "finish_step"));
+}
+
+/**
+ * Whether a name is exactly this connector's tool: "mcp__c__t", "c__t", "c.t", "c:t", "c/t", or "t (c)" as a harness
+ * shows it in a request. A shell command whose words merely hold both names is not.
+ */
+function isToolOf(name: string, connector: string, tool: string): boolean {
+  const joined = /^(?:mcp__)?([a-z0-9-]+)(?:__|[.:/])([a-z_]+)$/.exec(name);
+  if (joined) return joined[1] === connector && joined[2] === tool;
+  const shown = /^([a-z_]+) \(([a-z0-9-]+)\)$/.exec(name);
+  return shown !== null && shown[1] === tool && shown[2] === connector;
 }
 
 /**
@@ -296,7 +316,7 @@ export function isFinishStep(...names: (string | null | undefined)[]): boolean {
  */
 export function isSecondCheckTool(jobName: string, ...names: (string | null | undefined)[]): boolean {
   const tool = jobName === JUDGE_JOB ? "judge_change" : jobName === EVALUATOR_JOB ? "mark_acceptance_check" : null;
-  return tool !== null && names.some((name) => typeof name === "string" && name.includes(tool) && name.includes("catervas-workspace"));
+  return tool !== null && toolNamesOf(...names).some((name) => isToolOf(name, "catervas-workspace", tool));
 }
 
 /** A loop's limit in words, such as "20 rounds or 2 hours". */

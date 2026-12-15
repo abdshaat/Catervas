@@ -591,6 +591,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       this.workspace.boot();
       // context-learn's weekly look, a wake-up of this object's alarm (daemon context/learn.ts).
       this.contextLearn.start();
+      // Judges and evaluators that waited or ran when the object was put away go on (daemon context/fixed-steps.ts).
+      this.fixedSteps.onJobsChanged();
     }
   }
 

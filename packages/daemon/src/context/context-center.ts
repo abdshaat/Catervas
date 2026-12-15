@@ -144,6 +144,11 @@ export class ContextCenter {
     this.data.setFixedSteps(groupId, state);
   }
 
+  /** Every card whose judge or evaluator waits or runs (context/fixed-steps.ts). */
+  checkingCards(): { groupId: string; cardId: string }[] {
+    return this.data.checkingCards();
+  }
+
   /** The card whose judge or evaluator is this run (context/fixed-steps.ts), or null. */
   cardOfCheckingRun(groupId: string, runId: string | null | undefined): string | null {
     return runId ? this.data.cardOfCheckingRun(groupId, runId) : null;
