@@ -58,7 +58,9 @@ describe("the checks Catervas makes from a card, and the note a card's new conve
   it("offers no tool that adds, changes, marks or removes a check, and keeps each description within the connector's limit", () => {
     const names = WORKSPACE_TEXT.tools().map((tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining(["read_acceptance_checks", "read_card_handover", "write_card_handover"]));
-    expect(names.filter((name) => /check/.test(name))).toEqual(["read_acceptance_checks"]);
+    // The one tool that marks a check is Catervas's evaluator's, which refuses every conversation but the evaluator's own
+    // run (test/context-fixed-steps.test.ts).
+    expect(names.filter((name) => /check/.test(name))).toEqual(["read_acceptance_checks", "mark_acceptance_check"]);
     for (const tool of CARD_PROGRESS_TOOLS) expect(tool.description.length).toBeLessThanOrEqual(2048);
     expect(WORKSPACE_TEXT.instructions().length).toBeLessThan(4096);
   });

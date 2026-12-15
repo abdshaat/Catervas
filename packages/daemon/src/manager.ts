@@ -714,12 +714,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           this.writeGitIdentity(spec);
           return this.runtime(spec).run(spec, command, args, { cwd: options.cwd, env: this.agentEnv(spec), timeoutMs: options.timeoutMs, outputLimit: 200_000 });
         },
+        // The judge and the evaluator run as Catervas's own jobs (core second-check.ts).
+        jobs: { book: this.jobBook, going: (jobId) => this.jobs.isGoing(jobId) },
       },
       this.context,
       this.kanban,
       this.notices,
     );
     this.fixedSteps.guardFinish();
+    this.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
@@ -3372,6 +3375,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       ask: (question, kind) => this.askOwner(agentId, question, kind),
       conversation: conversation ?? null,
       inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
+      run: conversation === undefined ? null : (this.store.runSessions(agentId).get(conversation)?.runId ?? null),
       // propose_context_change: a card's conversation, or a plain one whose newest message asks to remember something.
       proposalOrigin: () =>
         proposalOrigin({

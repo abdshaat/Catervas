@@ -15,7 +15,8 @@ import type { TableKind } from "../store.js";
  * workspace (KANBAN_CARD_TABLES in store-workspace.ts). They name no workspace, because a moved card's rows are
  * copied unchanged; every statement finds the card's workspace through kanban_cards. card_fixed_steps keeps the state of
  * the fixed steps around Cato's work on the card (context/fixed-steps.ts): the last verify run, the failed verify runs
- * since the last pass, whether Catervas stopped the work, and the card's pull request.
+ * since the last pass, whether Catervas stopped the work, the card's pull request, and the judge and the evaluator of
+ * its last commits as JSON (core second-check.ts SecondCheck).
  */
 
 /** The statements that make the Context center's tables. Each may run twice. */
@@ -144,7 +145,8 @@ export function contextTables(options: { tiedToWorkspaces: boolean }): string {
      stopped_at INTEGER,
      stop_cause TEXT,
      pull_request TEXT,
-     pull_request_by TEXT
+     pull_request_by TEXT,
+     second_check TEXT NOT NULL DEFAULT '{}'
    );`;
 }
 

@@ -17,7 +17,7 @@ import { EMAIL_INSTRUCTIONS, EMAIL_TOOL_NAMES, EMAIL_TOOLS, callEmailTool } from
 import { DOMAIN_MAIL_INSTRUCTIONS, DOMAIN_MAIL_TOOL_NAMES, DOMAIN_MAIL_TOOLS, callDomainMailTool } from "./domain-mail-mcp.js";
 import type { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_TOOL_NAMES, CONTEXT_TOOLS, proposeContextChange, type ProposalOrigin } from "./context/proposals.js";
-import { OPEN_PULL_REQUEST_TOOL, callOpenPullRequest, type FixedSteps } from "./context/fixed-steps.js";
+import { JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL, OPEN_PULL_REQUEST_TOOL, SECOND_CHECK_TOOL_NAMES, callOpenPullRequest, callSecondCheck, type FixedSteps } from "./context/fixed-steps.js";
 import { CARD_PROGRESS_TOOL_NAMES, CARD_PROGRESS_TOOLS, callCardProgressTool, type ConversationCards } from "./context/card-progress-tools.js";
 import type { DomainMail } from "./domain-mail.js";
 import type { WorkspaceMail } from "./email-sources.js";
@@ -765,6 +765,8 @@ export interface WorkspaceCaller {
   conversation?: string | null;
   /** True when that conversation is a run of a job or a loop, which nobody reads as it goes. */
   inRun?: boolean;
+  /** The run of a job that conversation belongs to, or null: the proof that a judge's or evaluator's call is its own. */
+  run?: string | null;
   /**
    * Where a call to propose_context_change came from: a card's conversation, a plain one whose newest message asks to
    * remember something, or a refusal (context/proposals.ts proposalOrigin). Left out where the host cannot tell, and
@@ -1325,7 +1327,7 @@ export function overviewSources(
 
 /** The tools a host offers its agents, from what it offers. */
 export function workspaceTools(offers: WorkspaceOffers): readonly McpTool[] {
-  return [...BASE_TOOLS, ...(offers.mail ? EMAIL_TOOLS : []), ...(offers.domainMail ? DOMAIN_MAIL_TOOLS : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : []), ...(offers.context ? [...CONTEXT_TOOLS, ...CARD_PROGRESS_TOOLS] : []), ...(offers.fixedSteps ? [OPEN_PULL_REQUEST_TOOL] : [])];
+  return [...BASE_TOOLS, ...(offers.mail ? EMAIL_TOOLS : []), ...(offers.domainMail ? DOMAIN_MAIL_TOOLS : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : []), ...(offers.context ? [...CONTEXT_TOOLS, ...CARD_PROGRESS_TOOLS] : []), ...(offers.fixedSteps ? [OPEN_PULL_REQUEST_TOOL, JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL] : [])];
 }
 
 export async function registerWorkspaceMcp(
@@ -1371,6 +1373,12 @@ export async function registerWorkspaceMcp(
       const result =
         fixedSteps && name === OPEN_PULL_REQUEST_TOOL.name
           ? await callOpenPullRequest(fixedSteps, caller, args)
+          : fixedSteps && SECOND_CHECK_TOOL_NAMES.has(name)
+          ? await callSecondCheck(fixedSteps, caller, name, args, async (cardId, path) => {
+              const file = await files.giveFromPath(caller.groupId, path, caller.folder, caller.agentName);
+              kanban.attachFile(caller.groupId, cardId, file.id, caller.agentName);
+              return file.name;
+            })
           : context && CARD_PROGRESS_TOOL_NAMES.has(name)
           ? callCardProgressTool(context, caller.groupId, caller.agentName, caller.conversationCards, name, args)
           : context && CONTEXT_TOOL_NAMES.has(name)

@@ -1,17 +1,32 @@
 import {
   ACCEPTANCE_SETTERS,
+  EVALUATOR_JOB,
+  JUDGE_JOB,
+  JUDGE_REFUSED_END,
+  JUDGE_REFUSED_MARK,
+  SECOND_CHECK_LIMITS,
   VERIFY_FAILED_END,
   FIXED_STEP_LIMITS,
   REPAIR_LIMIT,
   baseBranchOf,
   cardBranch,
+  evaluatorStepText,
+  evaluatorStoppedWords,
   failingLines,
   finishRefusal,
+  judgeRefusedWords,
+  judgeStepText,
+  judgeStoppedWords,
   stoppedWords,
   verifyCommandOf,
   verifyFailedWords,
+  type EvaluatorState,
+  type JudgeState,
+  type PullRequestAsk,
+  type SecondCheck,
 } from "@catervas/core";
 import { CatervasError } from "../errors.js";
+import { parseJobSave, type JobBook } from "../job-book.js";
 import type { Kanban } from "../kanban.js";
 import type { McpTool } from "../mcp-server.js";
 import type { Notices, TurnNews } from "../notices.js";
@@ -52,7 +67,15 @@ import type { CardFixedSteps } from "./context-data.js";
  * Catervas tells Cato about a failed commit once (toldCommit), and again after each counted reply. Once the failures pass REPAIR_LIMIT,
  * the first being the fault itself, Catervas stops the card's work: it writes the cause on the card, gives the card to
  * the person, and runs no more steps for it until the card is given to an agent again. A pass counts from zero again.
- * The judge of the next task adds its refusals with addRepair.
+ *
+ * The second check (core second-check.ts). Where the host gives a job book, verify's pass is not the end: Catervas asks
+ * the judge, a run of its own job context-judge on the card's agent, to compare the change with the card. The pull
+ * request opens only once the judge accepts, or once its run ended with no answer (said in the pull request). A
+ * refusal counts as a failed repair, and so does a check that the evaluator found failed. Verify marks passed only the
+ * checks that Cato named and the judge found met. The checks the judge says need a screen go to the evaluator, a run of the job
+ * context-evaluator, once the pull request is open; it marks them with its screenshots. One run of each job goes at a
+ * time in a workspace; the others wait in `waiting` and start when the running one ends (onJobsChanged). Catervas
+ * tells Cato each answer in the card's conversation. The failures count from zero again only after the judge accepts.
  */
 
 /** What the fixed steps need of the host. */
@@ -77,6 +100,11 @@ export interface FixedStepsHost {
    * is the card's conversation, for a host that gives each conversation its own container.
    */
   run(agentId: string, command: string, args: string[], options: { cwd: string; timeoutMs: number; conversation: string | null }): Promise<RunAnswer>;
+  /**
+   * The job book, in which Catervas makes and starts its jobs context-judge and context-evaluator, and whether a run
+   * of a job is going. Left out, there is no second check: verify's pass opens the pull request, as before it.
+   */
+  jobs?: { book: Pick<JobBook, "create" | "save" | "runNow" | "list">; going(jobId: string): boolean };
 }
 
 /** What a command gave: its exit code (null when it was stopped), what it printed, and `notRun` when it never started. */
@@ -164,12 +192,33 @@ export function repositoryOfRemote(remote: string): string | null {
 
 const MINUTE = 60_000;
 
+// The changed files and the change between the base branch and the card's last commit: $1 the base branch, $2 the
+// project's base branch, $3 the commit. It reads commits only, so the branch need not be checked out.
+const CHANGE_SCRIPT = `base="$1"; project="$2"; head="$3"
+if git rev-parse --verify -q "refs/remotes/origin/$base" >/dev/null; then from="origin/$base"
+elif git rev-parse --verify -q "refs/remotes/origin/$project" >/dev/null; then from="origin/$project"
+else from="$base"; fi
+mb=$(git merge-base "$from" "$head" 2>/dev/null || echo "$from")
+git diff --stat=160 "$mb" "$head" 2>/dev/null | head -c ${SECOND_CHECK_LIMITS.files}
+echo "@@catervas-change@@"
+git diff --no-color "$mb" "$head" 2>/dev/null | head -c 20000`;
+
+/** Words in Catervas's message about a refusal of the judge, by which the reply to it is known. */
+const JUDGE_MARKS = [JUDGE_REFUSED_MARK, JUDGE_REFUSED_END];
+
+type CheckingKind = "judge" | "evaluator";
+const JOB_OF: Record<CheckingKind, string> = { judge: JUDGE_JOB, evaluator: EVALUATOR_JOB };
+
 /** Words at the start of Catervas's message about a failed verify (core verifyFailedWords), by which its reply is known. */
 const VERIFY_FAILED_MARK = "Catervas ran the verify command";
 
 export class FixedSteps {
   private readonly running = new Map<string, Promise<unknown>>();
   private readonly now: () => number;
+  /** The cards whose judge or evaluator waits for its run, by workspace, the oldest first. */
+  private readonly waiting: Record<CheckingKind, Map<string, string[]>> = { judge: new Map(), evaluator: new Map() };
+  /** The run of each workspace's judge and evaluator that is going, by "<workspace> <kind>". */
+  private readonly going = new Map<string, { cardId: string; runId: string; jobId: string }>();
 
   constructor(
     private readonly host: FixedStepsHost,
@@ -215,8 +264,21 @@ export class FixedSteps {
         stopCause: null,
         pullRequest: null,
         pullRequestBy: null,
+        secondCheck: {},
       }
     );
+  }
+
+  private keepSecond(groupId: string, cardId: string, change: (second: SecondCheck) => SecondCheck): SecondCheck {
+    const before = this.state(groupId, cardId);
+    const secondCheck = change(before.secondCheck ?? {});
+    this.keep(groupId, { ...before, secondCheck });
+    return secondCheck;
+  }
+
+  /** Whether the host runs the second check. */
+  get judging(): boolean {
+    return this.host.jobs !== undefined;
   }
 
   private keep(groupId: string, state: CardFixedSteps): void {
@@ -281,7 +343,8 @@ export class FixedSteps {
       // A command that never started, such as in a container that sleeps, says nothing about the work.
       if (result.notRun) return { kind: "not-run", why: result.output };
       if (result.code === 0) {
-        this.keep(groupId, { ...before, verifiedCommit: copy.head, verifyPassed: true, verifyCommand: command, verifyFailing: "", verifiedAt: this.now(), failures: 0, toldCommit: null });
+        // With the second check, the failures count from zero only once the judge accepts, so that its refusals add up.
+        this.keep(groupId, { ...before, verifiedCommit: copy.head, verifyPassed: true, verifyCommand: command, verifyFailing: "", verifiedAt: this.now(), failures: this.judging ? before.failures : 0, toldCommit: null });
         return { kind: "passed", command, commit: copy.head, output: result.output };
       }
       failing = failingLines(result.output || `The command ended with exit code ${result.code ?? "unknown (it was stopped at its time limit)"} and printed nothing.`);
@@ -436,20 +499,33 @@ export class FixedSteps {
       this.keep(groupId, { ...this.state(groupId, cardId), pullRequest: existing, pullRequestBy: this.state(groupId, cardId).pullRequestBy ?? "Cato" });
       return;
     }
-    const handover = this.context.cards.handover(groupId, cardId);
-    const body = [
-      `Catervas opened this pull request for the card "${card.title}" (${cardId}), because the card's conversation ended with ${copy.ahead === 1 ? "1 commit" : `${copy.ahead} commits`} on \`${copy.branch}\` and no pull request.`,
-      "",
-      verifyLine(verified),
-      ...(copy.uncommitted > 0 ? ["", `${copy.uncommitted === 1 ? "1 changed file was" : `${copy.uncommitted} changed files were`} left uncommitted in the working copy and are not in this pull request.`] : []),
-      ...(handover ? ["", "The card's handover:", "", handover.note] : []),
-    ].join("\n");
-    const url = await this.openPullRequest(agentId, copy, card.title, body);
+    if (verified.kind === "passed" && this.judging) {
+      const startedByJudge = last !== null && JUDGE_MARKS.some((mark) => last.includes(mark));
+      const judge = await this.judgeFor(groupId, cardId, agentId, conversation, copy, null, startedByJudge);
+      if (judge.state !== "accepted" && judge.state !== "none") return;
+      // The judge accepted, or gave no answer, while the card's computer slept: the pull request opens now.
+      const opened = await this.openAfterJudge(groupId, cardId, copy, judge, verified);
+      this.kanban.note(groupId, cardId, opened.note);
+      return;
+    }
+    const url = await this.openPullRequest(agentId, copy, card.title, this.forgottenBody(groupId, card.title, cardId, copy, [verifyLine(verified)]));
     this.keep(groupId, { ...this.state(groupId, cardId), pullRequest: url, pullRequestBy: "Catervas" });
     this.kanban.note(groupId, cardId, `Catervas opened the pull request ${url}, because the conversation ended with commits on ${copy.branch} and no pull request. ${verifyLine(verified)}`);
   }
 
-  /** open_pull_request: verify first, then the pull request, with the checks it covers marked by verify. */
+  /** The body of a pull request that the card's conversation forgot. */
+  private forgottenBody(groupId: string, title: string, cardId: string, copy: CardWorkCopy, lines: string[]): string {
+    const handover = this.context.cards.handover(groupId, cardId);
+    return [
+      `Catervas opened this pull request for the card "${title}" (${cardId}), because the card's conversation ended with ${copy.ahead === 1 ? "1 commit" : `${copy.ahead} commits`} on \`${copy.branch}\` and no pull request.`,
+      "",
+      ...lines,
+      ...(copy.uncommitted > 0 ? ["", `${copy.uncommitted === 1 ? "1 changed file was" : `${copy.uncommitted} changed files were`} left uncommitted in the working copy and are not in this pull request.`] : []),
+      ...(handover ? ["", "The card's handover:", "", handover.note] : []),
+    ].join("\n");
+  }
+
+  /** open_pull_request: verify first, then the judge, then the pull request, with the checks it covers marked by verify. */
   async openForCard(
     groupId: string,
     agentId: string,
@@ -475,7 +551,24 @@ export class FixedSteps {
         if (verified.stopped) return `Verify failed again, so Catervas stopped the work on this card and gave it to the person. Stop here.\n\nThe failing lines:\n${verified.failing}`;
         return `${verifyFailedWords({ command: verified.command, commit: verified.commit, failing: verified.failing, repair: verified.failures })}\n\nNo pull request was opened.`;
       }
-      const url = this.state(groupId, cardId).pullRequest ?? (await this.pullRequestOf(agentId, copy)) ?? (await this.openPullRequest(agentId, copy, args.title, [args.body.trim(), "", verifyLine(verified)].join("\n")));
+      if (verified.kind === "passed" && this.judging) {
+        const ask: PullRequestAsk = { title: args.title, body: args.body, checks: args.checks, by: agentName };
+        const judge = await this.judgeFor(groupId, cardId, agentId, conversation, copy, ask, false);
+        if (judge.state === "refused") {
+          return `${judgeRefusedWords({ commit: judge.commit, reason: judge.reason, repair: this.state(groupId, cardId).failures })}\n\nNo pull request was opened.`;
+        }
+        if (judge.state === "waiting" || judge.state === "running") {
+          return [
+            `Verify \`${verified.command}\` passed at commit ${verified.commit.slice(0, 12)}.`,
+            "Catervas's judge now compares the change with the card, its acceptance checks and its scope. No pull request is open yet.",
+            "End your reply now. Catervas tells you the judge's answer in this conversation, and opens the pull request when the judge accepts.",
+          ].join("\n");
+        }
+        const opened = await this.openAfterJudge(groupId, cardId, copy, judge, verified);
+        this.kanban.note(groupId, cardId, opened.note);
+        return opened.words;
+      }
+      const url = await this.pullRequestFor(agentId, groupId, cardId, copy, args.title, [args.body.trim(), "", verifyLine(verified)].join("\n"));
       this.keep(groupId, { ...this.state(groupId, cardId), pullRequest: url, pullRequestBy: agentName });
       const marked: string[] = [];
       if (verified.kind === "passed") {
@@ -497,6 +590,336 @@ export class FixedSteps {
       ].join("\n");
     });
   }
+
+  /**
+   * The card's pull request: the one Catervas knows or GitHub lists, with the branch pushed again so that it holds the
+   * new commits, or a new one.
+   */
+  private async pullRequestFor(agentId: string, groupId: string, cardId: string, copy: CardWorkCopy, title: string, body: string): Promise<string> {
+    const known = this.state(groupId, cardId).pullRequest ?? (await this.pullRequestOf(agentId, copy));
+    if (!known) return this.openPullRequest(agentId, copy, title, body);
+    const pushed = await this.host.run(agentId, "git", ["push", "--quiet", "origin", `refs/heads/${copy.branch}:refs/heads/${copy.branch}`], { cwd: copy.folder, timeoutMs: 5 * MINUTE, conversation: copy.conversation });
+    if (pushed.code !== 0) throw new CatervasError(502, `Catervas could not push ${copy.branch}: ${pushed.output.trim().split("\n").pop() ?? ""}`);
+    return known;
+  }
+
+  // ---- The second check: the judge and the evaluator (core second-check.ts) ----
+
+  /**
+   * The judge of the branch's last commit: its answer when it gave one, or a new request, which waits for its run. A
+   * refusal that a reply to Catervas's message about it did not repair counts again, as a failed verify does.
+   */
+  private async judgeFor(groupId: string, cardId: string, agentId: string, conversation: string | null, copy: CardWorkCopy, ask: PullRequestAsk | null, startedByJudge: boolean): Promise<JudgeState> {
+    const kept = this.state(groupId, cardId).secondCheck.judge;
+    if (kept && kept.commit === copy.head) {
+      if (kept.state === "waiting" || kept.state === "running") {
+        // A newer ask of Cato's replaces the older one. A run that is not going any more, such as after a restart, starts again.
+        const stale = kept.state === "running" && !this.runGoing(groupId, "judge", kept.runId);
+        const judge = this.keepSecond(groupId, cardId, (second) => ({ ...second, judge: { ...kept, ...(ask && { ask }), ...(stale && { state: "waiting" as const, runId: null }) } })).judge!;
+        if (stale) this.enqueue(groupId, "judge", cardId);
+        return judge;
+      }
+      if (kept.state === "refused" && startedByJudge) {
+        const counted = this.addRepair(groupId, cardId, conversation, judgeStoppedWords({ commit: kept.commit, reason: kept.reason }), `Judge refused: ${kept.reason.slice(0, 400)}`);
+        if (!counted.stopped) this.tellJudgeRefused(groupId, cardId, kept, counted.failures);
+      }
+      return ask && (kept.state === "accepted" || kept.state === "none") ? this.keepSecond(groupId, cardId, (second) => ({ ...second, judge: { ...kept, ask } })).judge! : kept;
+    }
+    const card = this.kanban.card(groupId, cardId);
+    const change = await this.host.run(agentId, "sh", ["-c", CHANGE_SCRIPT, "sh", copy.base, copy.projectBase, copy.head], { cwd: copy.folder, timeoutMs: 2 * MINUTE, conversation: copy.conversation });
+    const [files = "", diff = ""] = change.output.split("@@catervas-change@@\n");
+    const step = judgeStepText({
+      cardId,
+      title: card.title,
+      description: card.description ?? "",
+      checks: this.context.cards.checks(groupId, cardId),
+      named: ask?.checks ?? [],
+      repository: copy.repository,
+      base: copy.base,
+      commit: copy.head,
+      files,
+      diff,
+    });
+    const judge: JudgeState = { commit: copy.head, state: "waiting", runId: null, agentId, conversation, step, reason: "", met: [], screen: [], ask, told: false, at: this.now() };
+    this.keepSecond(groupId, cardId, (second) => ({ ...second, judge, evaluator: undefined }));
+    this.enqueue(groupId, "judge", cardId);
+    return this.state(groupId, cardId).secondCheck.judge!;
+  }
+
+  private runGoing(groupId: string, kind: CheckingKind, runId: string | null): boolean {
+    const kept = this.context.contextJob(groupId, JOB_OF[kind]);
+    return runId !== null && kept?.runId === runId && this.host.jobs!.going(kept.jobId);
+  }
+
+  /** Put a card in line for its judge or evaluator, and start the run when none goes. */
+  private enqueue(groupId: string, kind: CheckingKind, cardId: string): void {
+    const line = this.waiting[kind].get(groupId) ?? [];
+    if (!line.includes(cardId)) line.push(cardId);
+    this.waiting[kind].set(groupId, line);
+    this.startNext(groupId, kind);
+  }
+
+  /** Start the next run of a workspace's judge or evaluator, when none of it goes. */
+  private startNext(groupId: string, kind: CheckingKind): void {
+    const jobs = this.host.jobs;
+    if (!jobs) return;
+    const name = JOB_OF[kind];
+    const kept = this.context.contextJob(groupId, name);
+    if (kept && jobs.going(kept.jobId)) return;
+    const line = this.waiting[kind].get(groupId) ?? [];
+    while (line.length > 0) {
+      const cardId = line.shift()!;
+      const wanted = this.state(groupId, cardId).secondCheck[kind];
+      if (!wanted || wanted.state !== "waiting") continue;
+      let runId: string;
+      let jobId: string;
+      try {
+        jobId = this.writeJob(groupId, kind, wanted, kept?.jobId ?? null, cardId);
+        runId = jobs.book.runNow(jobId, { groupId }).id;
+      } catch (error) {
+        // A judge or evaluator that cannot start holds nothing back: the work goes on, and says so.
+        const why = error instanceof Error ? error.message : String(error);
+        this.keepSecond(groupId, cardId, (second) => ({ ...second, [kind]: { ...wanted, state: "none", reason: `Its run could not start: ${why}` } }));
+        void this.queue(cardId, () => (kind === "judge" ? this.afterJudge(groupId, cardId) : this.afterEvaluator(groupId, cardId))).catch((fault) => console.error(`catervas: fixed steps: ${kind} of card ${cardId}: ${(fault as Error).message}`));
+        continue;
+      }
+      this.context.contextJobStarted(groupId, name, runId, {});
+      this.going.set(`${groupId} ${kind}`, { cardId, runId, jobId });
+      this.keepSecond(groupId, cardId, (second) => ({ ...second, [kind]: { ...second[kind]!, state: "running", runId } }));
+      break;
+    }
+    this.waiting[kind].set(groupId, line);
+  }
+
+  /** Make the job, or write its one step again for this card. Gives back its id. */
+  private writeJob(groupId: string, kind: CheckingKind, wanted: JudgeState | EvaluatorState, jobId: string | null, cardId: string): string {
+    const title = this.kanban.card(groupId, cardId).title;
+    const input = parseJobSave({
+      name: JOB_OF[kind],
+      // Catervas starts it itself; it stays off, so that it never wakes on this schedule (a job needs one way to wake).
+      schedule: { days: "every day", time: "03:00" },
+      steps: [{ key: kind, kind: "task" as const, title: `${kind === "judge" ? "Judge" : "Test on a screen"}: ${title}`.slice(0, 80), instructions: wanted.step }],
+      runner: wanted.agentId,
+    });
+    const book = this.host.jobs!.book;
+    const exists = jobId !== null && book.list({ groupId }).some((job) => job.id === jobId);
+    if (exists) return book.save(jobId, input, { groupId }).id;
+    const made = book.create({ groupId }, input, { on: false });
+    this.context.keepContextJob(groupId, JOB_OF[kind], made.id);
+    return made.id;
+  }
+
+  /** A job's runs changed: a run of the judge or evaluator that ended with no answer counts as none, and the next starts. */
+  onJobsChanged(): void {
+    const jobs = this.host.jobs;
+    if (!jobs) return;
+    for (const [key, run] of [...this.going]) {
+      if (jobs.going(run.jobId)) continue;
+      this.going.delete(key);
+      const [groupId, kind] = key.split(" ") as [string, CheckingKind];
+      const kept = this.state(groupId, run.cardId).secondCheck[kind];
+      if (kept && kept.runId === run.runId && kept.state === "running") {
+        this.keepSecond(groupId, run.cardId, (second) => ({ ...second, [kind]: { ...kept, state: "none", ...(kind === "judge" && { reason: "Its run ended with no answer." }) } }));
+        void this.queue(run.cardId, () => (kind === "judge" ? this.afterJudge(groupId, run.cardId) : this.afterEvaluator(groupId, run.cardId))).catch((fault) => console.error(`catervas: fixed steps: ${kind} of card ${run.cardId}: ${(fault as Error).message}`));
+      }
+      this.startNext(groupId, kind);
+    }
+    for (const kind of ["judge", "evaluator"] as const) for (const groupId of this.waiting[kind].keys()) this.startNext(groupId, kind);
+  }
+
+  /** The card whose judge or evaluator this run is, or a refusal for a call from any other conversation. */
+  checkingCard(groupId: string, run: string | null, kind: CheckingKind): { cardId: string; state: JudgeState | EvaluatorState } {
+    const tool = kind === "judge" ? "judge_change" : "mark_acceptance_check";
+    const who = kind === "judge" ? "judge" : "evaluator";
+    const cardId = this.context.cardOfCheckingRun(groupId, run);
+    const state = cardId ? this.state(groupId, cardId).secondCheck[kind] : undefined;
+    if (!cardId || !state || state.runId !== run) {
+      throw new CatervasError(403, `Only Catervas's ${who} calls ${tool}: a run that Catervas started for a card's change. This conversation is not one.`);
+    }
+    if (state.state !== "running" && state.state !== "waiting") throw new CatervasError(409, `The ${who} of this change already finished. Report the step with finish_step.`);
+    return { cardId, state };
+  }
+
+  /** judge_change: keep the judge's one answer, and act on it once the call has answered. */
+  judgeChange(groupId: string, run: string | null, args: Record<string, unknown>): string {
+    const { cardId, state } = this.checkingCard(groupId, run, "judge");
+    const judge = state as JudgeState;
+    const verdict = args.verdict === "accept" ? "accepted" : args.verdict === "refuse" ? "refused" : null;
+    if (!verdict) throw new CatervasError(400, 'Give the verdict as "accept" or "refuse".');
+    const reason = typeof args.reason === "string" ? args.reason.trim() : "";
+    if (reason === "") throw new CatervasError(400, "Give the reason in one or two sentences.");
+    const known = new Set(this.context.cards.checks(groupId, cardId).map((check) => check.id));
+    const ids = (field: string) => {
+      const value = args[field];
+      if (value === undefined || value === null) return [];
+      if (!Array.isArray(value) || value.some((each) => typeof each !== "string")) throw new CatervasError(400, `Give ${field} as a list of check ids.`);
+      const list = [...new Set((value as string[]).map((each) => each.trim()))];
+      const unknown = list.filter((each) => !known.has(each));
+      if (unknown.length > 0) throw new CatervasError(400, `The card has no check ${unknown.join(", ")}. Use the ids in the step, chk_ and 8 hex characters.`);
+      return list;
+    };
+    const met = ids("met");
+    const screen = ids("screen");
+    this.keepSecond(groupId, cardId, (second) => ({ ...second, judge: { ...judge, state: verdict, reason: reason.slice(0, SECOND_CHECK_LIMITS.reason), met, screen } }));
+    void this.queue(cardId, () => this.afterJudge(groupId, cardId)).catch((fault) => console.error(`catervas: fixed steps: judge of card ${cardId}: ${(fault as Error).message}`));
+    return "Catervas has your answer. Report the step with finish_step now.";
+  }
+
+  private tellJudgeRefused(groupId: string, cardId: string, judge: JudgeState, repair: number): void {
+    const title = this.kanban.card(groupId, cardId).title;
+    this.notices.tellAboutCard(groupId, judge.agentId, judgeRefusedWords({ commit: judge.commit, reason: judge.reason, repair }), `The judge refused the change on card "${title}"; repair ${repair} of ${REPAIR_LIMIT}.`, { cardId });
+  }
+
+  /** The steps after the judge answered, or its run gave no answer: a refusal counts, an acceptance opens the pull request. */
+  private async afterJudge(groupId: string, cardId: string): Promise<void> {
+    const judge = this.state(groupId, cardId).secondCheck.judge;
+    if (!judge || judge.told || (judge.state !== "accepted" && judge.state !== "refused" && judge.state !== "none")) return;
+    this.keepSecond(groupId, cardId, (second) => ({ ...second, judge: { ...judge, told: true } }));
+    if (judge.state === "refused") {
+      this.kanban.note(groupId, cardId, `Catervas's judge refused the change at commit ${judge.commit.slice(0, 12)}: ${judge.reason}`.slice(0, 600));
+      const counted = this.addRepair(groupId, cardId, judge.conversation, judgeStoppedWords({ commit: judge.commit, reason: judge.reason }), `Judge refused: ${judge.reason.slice(0, 400)}`);
+      if (!counted.stopped) this.tellJudgeRefused(groupId, cardId, judge, counted.failures);
+      return;
+    }
+    if (this.state(groupId, cardId).stoppedAt) return;
+    const title = this.kanban.card(groupId, cardId).title;
+    const copy = await this.locate(groupId, judge.agentId, cardId, judge.conversation);
+    const verdict = judgeLine(judge);
+    if (!copy || copy.head !== judge.commit) {
+      // The card's computer sleeps, or the branch moved on: the end of the next reply opens the pull request, or judges anew.
+      const words = copy
+        ? `${verdict} The branch has newer commits since, so Catervas checks them first. Open the pull request with open_pull_request.`
+        : `${verdict} Catervas opens the pull request at the end of your next reply. End your reply now.`;
+      this.notices.tellAboutCard(groupId, judge.agentId, words, `The judge answered on card "${title}".`, { cardId });
+      return;
+    }
+    const state = this.state(groupId, cardId);
+    const verified: VerifyResult = { kind: "passed", command: state.verifyCommand ?? "", commit: judge.commit, output: "" };
+    const opened = await this.openAfterJudge(groupId, cardId, copy, judge, verified);
+    this.kanban.note(groupId, cardId, opened.note);
+    this.notices.tellAboutCard(groupId, judge.agentId, opened.words, `The judge answered on card "${title}".`, { cardId });
+  }
+
+  /**
+   * Open the pull request after the judge accepted, or gave no answer: with Cato's title and body, or as a forgotten one.
+   * Verify marks the checks that Cato named and the judge found met, except those that need a screen, which go to the
+   * evaluator.
+   */
+  private async openAfterJudge(groupId: string, cardId: string, copy: CardWorkCopy, judge: JudgeState, verified: VerifyResult): Promise<{ words: string; note: string }> {
+    const card = this.kanban.card(groupId, cardId);
+    if (judge.state === "accepted") this.keep(groupId, { ...this.state(groupId, cardId), failures: 0 });
+    this.keepSecond(groupId, cardId, (second) => ({ ...second, judge: { ...second.judge!, told: true } }));
+    const verdict = judgeLine(judge);
+    const by = judge.ask?.by ?? "Catervas";
+    const body = judge.ask
+      ? [judge.ask.body.trim(), "", verifyLine(verified), verdict].join("\n")
+      : this.forgottenBody(groupId, card.title, cardId, copy, [verifyLine(verified), verdict]);
+    const url = await this.pullRequestFor(judge.agentId, groupId, cardId, copy, judge.ask?.title ?? card.title, body);
+    this.keep(groupId, { ...this.state(groupId, cardId), pullRequest: url, pullRequestBy: this.state(groupId, cardId).pullRequestBy ?? by });
+    const checks = this.context.cards.checks(groupId, cardId);
+    const position = new Map(checks.map((check) => [check.id, check.position]));
+    const named = new Map((judge.ask?.checks ?? []).map((each) => [each.check, each.evidence.trim()]));
+    const marked: string[] = [];
+    if (judge.state === "accepted") {
+      // Only the checks Cato named with its evidence, and only those the judge found met in the change.
+      for (const id of named.keys()) {
+        if (!judge.met.includes(id) || judge.screen.includes(id)) continue;
+        const evidence = `${named.get(id) ?? ""} The judge found the change meets it. Verify \`${verified.kind === "passed" ? verified.command : ""}\` passed at ${judge.commit.slice(0, 12)}. Pull request: ${url}`.trim();
+        this.context.cards.mark(groupId, cardId, id, { state: "passed", evidence: evidence.slice(0, 1000) }, ACCEPTANCE_SETTERS.verify);
+        marked.push(`${position.get(id)} (${id})`);
+      }
+    }
+    const notMet = [...named.keys()].filter((id) => !(judge.state === "accepted" && judge.met.includes(id)) && !judge.screen.includes(id)).map((id) => `${position.get(id)} (${id})`);
+    const screen = judge.state === "accepted" ? checks.filter((check) => judge.screen.includes(check.id) && check.state !== "passed") : [];
+    if (screen.length > 0) this.requestEvaluator(groupId, cardId, judge, copy, url, screen.map((check) => check.id));
+    const opener = judge.ask ? `${by} opened the pull request ${url}.` : `Catervas opened the pull request ${url}, because the conversation ended with commits on ${copy.branch} and no pull request.`;
+    const lines = [
+      `The pull request is open: ${url}`,
+      verifyLine(verified),
+      verdict,
+      marked.length > 0 ? `Verify marked check ${marked.join(", ")} passed.` : "No check was marked.",
+      ...(notMet.length > 0 ? [`Check ${notMet.join(", ")} stays open, because the judge did not find it met in the change.`] : []),
+      ...(screen.length > 0 ? [`Catervas's evaluator now tests check ${screen.map((check) => `${check.position} (${check.id})`).join(", ")} on a screen. Catervas tells you what it finds.`] : []),
+    ];
+    return { words: lines.join("\n"), note: `${opener} ${verifyLine(verified)} ${verdict}${marked.length > 0 ? ` Verify marked check ${marked.join(", ")} passed.` : ""}`.slice(0, 600) };
+  }
+
+  /** Put the evaluator of the tested commit in line, for the checks that need a screen. */
+  private requestEvaluator(groupId: string, cardId: string, judge: JudgeState, copy: CardWorkCopy, pullRequest: string, checks: string[]): void {
+    const card = this.kanban.card(groupId, cardId);
+    const step = evaluatorStepText({
+      cardId,
+      title: card.title,
+      repository: copy.repository,
+      branch: copy.branch,
+      commit: judge.commit,
+      pullRequest,
+      checks: this.context.cards.checks(groupId, cardId).filter((check) => checks.includes(check.id)),
+    });
+    const evaluator: EvaluatorState = { commit: judge.commit, state: "waiting", runId: null, agentId: judge.agentId, conversation: judge.conversation, step, checks, marked: [], pullRequest, at: this.now() };
+    this.keepSecond(groupId, cardId, (second) => ({ ...second, evaluator }));
+    this.enqueue(groupId, "evaluator", cardId);
+  }
+
+  /** mark_acceptance_check: the evaluator marks one check it tested, with its evidence and the screenshots on the card. */
+  markByEvaluator(groupId: string, run: string | null, args: { check: string; state: string; evidence: string; screenshots: string[] }, onlyCheck = false): string {
+    const { cardId, state } = this.checkingCard(groupId, run, "evaluator");
+    const evaluator = state as EvaluatorState;
+    if (!evaluator.checks.includes(args.check)) throw new CatervasError(400, `Check ${args.check} is not one of those you test: ${evaluator.checks.join(", ")}.`);
+    if (evaluator.marked.includes(args.check)) throw new CatervasError(409, `You already marked check ${args.check}. Mark each check once.`);
+    if (args.state !== "passed" && args.state !== "failed") throw new CatervasError(400, 'Give the state as "passed" or "failed".');
+    const evidence = args.evidence.trim();
+    if (evidence === "") throw new CatervasError(400, "Give the evidence: what you did and what you saw.");
+    if (onlyCheck) return "";
+    const shots = args.screenshots.length > 0 ? ` Screenshots on the card: ${args.screenshots.join(", ")}.` : "";
+    const text = `${evidence.slice(0, SECOND_CHECK_LIMITS.reason)} Tested on a screen at commit ${evaluator.commit.slice(0, 12)}.${shots}`;
+    const marked = this.context.cards.mark(groupId, cardId, args.check, { state: args.state as "passed" | "failed", evidence: text.slice(0, 1000) }, ACCEPTANCE_SETTERS.evaluator);
+    const after = this.keepSecond(groupId, cardId, (second) => {
+      const list = [...second.evaluator!.marked, args.check];
+      return { ...second, evaluator: { ...second.evaluator!, marked: list, state: list.length >= second.evaluator!.checks.length ? "done" : second.evaluator!.state } };
+    }).evaluator!;
+    if (after.state === "done") void this.queue(cardId, () => this.afterEvaluator(groupId, cardId)).catch((fault) => console.error(`catervas: fixed steps: evaluator of card ${cardId}: ${(fault as Error).message}`));
+    const left = after.checks.filter((id) => !after.marked.includes(id));
+    return `Catervas marked check ${marked.position} (${args.check}) ${args.state}.${left.length > 0 ? ` Still to test: ${left.join(", ")}.` : " Every check is marked: stop the app, remove the worktree and report the step with finish_step."}`;
+  }
+
+  /** The card that the evaluator of this run tests, for the screenshots it attaches, or a refusal. */
+  evaluatedCard(groupId: string, run: string | null): string {
+    return this.checkingCard(groupId, run, "evaluator").cardId;
+  }
+
+  /** The steps after the evaluator marked every check, or its run ended: a failed check counts as a failed repair. */
+  private async afterEvaluator(groupId: string, cardId: string): Promise<void> {
+    const evaluator = this.state(groupId, cardId).secondCheck.evaluator;
+    if (!evaluator || (evaluator.state !== "done" && evaluator.state !== "none")) return;
+    this.keepSecond(groupId, cardId, (second) => ({ ...second, evaluator: { ...evaluator, state: evaluator.state === "done" ? "done" : "none", runId: evaluator.runId } }));
+    const title = this.kanban.card(groupId, cardId).title;
+    const checks = this.context.cards.checks(groupId, cardId).filter((check) => evaluator.checks.includes(check.id));
+    const failed = checks.filter((check) => evaluator.marked.includes(check.id) && check.state === "failed");
+    const passed = checks.filter((check) => evaluator.marked.includes(check.id) && check.state === "passed");
+    const unmarked = checks.filter((check) => !evaluator.marked.includes(check.id));
+    const name = (list: typeof checks) => list.map((check) => `${check.position} (${check.id})`).join(", ");
+    const lines = [
+      `Catervas's evaluator tested the change at commit ${evaluator.commit.slice(0, 12)} on a screen.`,
+      ...(passed.length > 0 ? [`It marked check ${name(passed)} passed.`] : []),
+      ...failed.map((check) => `It marked check ${check.position} (${check.id}) failed: ${check.evidence}`),
+      ...(unmarked.length > 0 ? [`It did not mark check ${name(unmarked)}. Ask the person on the card to test it.`] : []),
+    ];
+    this.kanban.note(groupId, cardId, lines.join(" ").slice(0, 600));
+    if (failed.length > 0) {
+      const counted = this.addRepair(groupId, cardId, evaluator.conversation, evaluatorStoppedWords({ commit: evaluator.commit, failed: failed.map((check) => String(check.position)) }), `Evaluator found check failed: ${failed.map((check) => check.requirement).join("; ").slice(0, 400)}`);
+      if (counted.stopped) return;
+      lines.push("", `Fix the fault, commit, and open the pull request again with open_pull_request. This is repair ${counted.failures} of ${REPAIR_LIMIT}. After ${REPAIR_LIMIT} failed repairs Catervas stops the card's work.`);
+    }
+    this.notices.tellAboutCard(groupId, evaluator.agentId, lines.join("\n"), `The evaluator tested card "${title}".`, { cardId });
+  }
+}
+
+/** The judge's answer as one line for the pull request, the card and Cato. */
+function judgeLine(judge: JudgeState): string {
+  if (judge.state === "accepted") return `Catervas's judge accepted the change: ${judge.reason}`;
+  if (judge.state === "refused") return `Catervas's judge refused the change: ${judge.reason}`;
+  return `Catervas's judge gave no answer${judge.reason ? ` (${judge.reason.replace(/\.$/, "")})` : ""}, so no check was marked.`;
 }
 
 function verifyLine(verified: VerifyResult): string {
@@ -546,4 +969,69 @@ export async function callOpenPullRequest(
       })
     : [];
   return steps.openForCard(caller.groupId, caller.agentId, caller.agentName, cardId, caller.conversation ?? null, { title, body, checks });
+}
+
+export const JUDGE_CHANGE_TOOL: McpTool = {
+  name: "judge_change",
+  description:
+    "Only for Catervas's judge: a run that Catervas started to compare a card's change with the card. Any other conversation is refused. " +
+    "Give your one answer: accept the change when every part of it serves the card, or refuse it when it goes beyond the card, with the reason. " +
+    "Name the checks the change shows it meets, and the checks that a person must try on a screen. Then report the step with finish_step.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      verdict: { type: "string", enum: ["accept", "refuse"] },
+      reason: { type: "string", description: "One or two sentences. For a refusal, the part that goes beyond the card." },
+      met: { type: "array", items: { type: "string" }, description: "The ids of the checks the change shows it meets, chk_ and 8 hex characters." },
+      screen: { type: "array", items: { type: "string" }, description: "The ids of the checks a person must try on a screen." },
+    },
+    required: ["verdict", "reason"],
+  },
+};
+
+export const MARK_CHECK_TOOL: McpTool = {
+  name: "mark_acceptance_check",
+  description:
+    "Only for Catervas's evaluator: a run that Catervas started to test a card's checks on a screen. Any other conversation is refused, and Cato's own conversations never mark a check. " +
+    'Mark one check you tested: state "passed" or "failed", the evidence (what you did and what you saw), and the paths of your screenshots in your project folder. Catervas attaches the screenshots to the card. Mark each check once.',
+  inputSchema: {
+    type: "object",
+    properties: {
+      check: { type: "string", description: "The check's id, chk_ and 8 hex characters." },
+      state: { type: "string", enum: ["passed", "failed"] },
+      evidence: { type: "string", description: "What you did and what you saw." },
+      screenshots: { type: "array", items: { type: "string" }, description: "Paths of PNG screenshots in your project folder, at most 5." },
+    },
+    required: ["check", "state", "evidence"],
+  },
+};
+
+/** The names of the second check's tools. */
+export const SECOND_CHECK_TOOL_NAMES = new Set([JUDGE_CHANGE_TOOL.name, MARK_CHECK_TOOL.name]);
+
+/**
+ * Run judge_change or mark_acceptance_check for an agent of the workspace. `run` is the run of a job whose conversation
+ * the call came from, as the host found it. `attach` puts one screenshot from the agent's project folder on the card and
+ * gives its name.
+ */
+export async function callSecondCheck(
+  steps: FixedSteps,
+  caller: { groupId: string; run?: string | null },
+  name: string,
+  args: Record<string, unknown>,
+  attach: (cardId: string, path: string) => Promise<string>,
+): Promise<string> {
+  const run = caller.run ?? null;
+  if (name === JUDGE_CHANGE_TOOL.name) return steps.judgeChange(caller.groupId, run, args);
+  const cardId = steps.evaluatedCard(caller.groupId, run);
+  const check = typeof args.check === "string" ? args.check.trim() : "";
+  const state = typeof args.state === "string" ? args.state : "";
+  const evidence = typeof args.evidence === "string" ? args.evidence : "";
+  const paths = Array.isArray(args.screenshots) ? args.screenshots.filter((each): each is string => typeof each === "string" && each.trim() !== "") : [];
+  if (paths.length > SECOND_CHECK_LIMITS.screenshots) throw new CatervasError(400, `Give at most ${SECOND_CHECK_LIMITS.screenshots} screenshots.`);
+  // The call is checked first, so that a wrong one attaches nothing.
+  steps.markByEvaluator(caller.groupId, run, { check, state, evidence, screenshots: [] }, true);
+  const names: string[] = [];
+  for (const path of paths) names.push(await attach(cardId, path.trim()));
+  return steps.markByEvaluator(caller.groupId, run, { check, state, evidence, screenshots: names });
 }

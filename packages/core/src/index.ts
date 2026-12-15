@@ -34,3 +34,4 @@ export * from "./model-ownership.js";
 export * from "./context.js";
 export * from "./acceptance.js";
 export * from "./fixed-steps.js";
+export * from "./second-check.js";

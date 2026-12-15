@@ -3678,7 +3678,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
     // The goal's tools, and the report of a job's step, are allowed by Catervas itself, once, as on the daemon: they
     // change no file and run no command, and every report on the goal or step of a job would otherwise wait for a
     // person. Only the tool's own name counts, never the words shown, which for a command are the command itself.
-    const ownTool = isGoalTool(event.toolName) || (event.toolName !== undefined && isFinishStep(event.toolName));
+    // So are the one tool of Catervas's judge and of its evaluator, which refuse any call but their own run's.
+    const ownTool = isGoalTool(event.toolName) || (event.toolName !== undefined && (isFinishStep(event.toolName) || /^mcp__catervas-workspace__(judge_change|mark_acceptance_check)$/.test(event.toolName)));
     const harmless = event.toolKind === undefined || !["execute", "edit", "delete", "move"].includes(event.toolKind);
     const once = event.options.find((option) => option.kind === "allow_once");
     // The runner that asked: the conversation's own, with a container for each conversation.

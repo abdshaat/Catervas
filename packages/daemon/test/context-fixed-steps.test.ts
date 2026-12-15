@@ -6,17 +6,20 @@ import { fakeAgentPath } from "@catervas/adapters";
 import {
   FIXED_STEP_LIMITS,
   REPAIR_LIMIT,
+  SECOND_CHECK_LIMITS,
   agentPaths,
   cardBranch,
   cardWorkNote,
   failingLines,
   finishRefusal,
+  judgeRefusedWords,
+  judgeStepText,
   verifyCommandOf,
   type AcceptanceCheck,
   type ContextFile,
 } from "@catervas/core";
 import type { ContextList } from "../src/context/context-center.js";
-import { OPEN_PULL_REQUEST_TOOL, repositoryOfRemote } from "../src/context/fixed-steps.js";
+import { JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL, OPEN_PULL_REQUEST_TOOL, repositoryOfRemote } from "../src/context/fixed-steps.js";
 import type { AgentView, GroupView, KanbanCardDetail } from "../src/index.js";
 import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
 import { Client, boot, tempHome } from "./helpers.js";
@@ -88,6 +91,29 @@ describe("the parts of the fixed steps with no input or output", () => {
     expect(repositoryOfRemote("/tmp/shop.git")).toBeNull();
     expect(WORKSPACE_TEXT.tools().map((tool) => tool.name)).toContain("open_pull_request");
     expect(OPEN_PULL_REQUEST_TOOL.description.length).toBeLessThanOrEqual(2048);
+    expect(WORKSPACE_TEXT.tools().map((tool) => tool.name)).toEqual(expect.arrayContaining(["judge_change", "mark_acceptance_check"]));
+    for (const each of [JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL]) expect(each.description.length).toBeLessThanOrEqual(2048);
+  });
+
+  it("keeps the judge's step within a job step, with the card, its checks and as much of the change as fits", () => {
+    const check: AcceptanceCheck = { card: "kcard_0123456789", id: "chk_0000000a", position: 1, requirement: "The total shows the tax", howToCheck: "", state: "open", evidence: "", setBy: null, createdAt: 0, createdBy: "Catervas", updatedAt: 0 };
+    const step = judgeStepText({
+      cardId: "kcard_0123456789",
+      title: "Tax",
+      description: "Show the tax.",
+      checks: [check],
+      named: [{ check: check.id, evidence: "tax.test.ts passed" }],
+      repository: "acme/shop",
+      base: "main",
+      commit: "a".repeat(40),
+      files: " invoice.ts | 2 +-",
+      diff: `+${"x".repeat(50_000)}`,
+    });
+    expect(step.length).toBeLessThanOrEqual(SECOND_CHECK_LIMITS.step);
+    expect(step).toContain("1. [open] The total shows the tax (chk_0000000a)");
+    expect(step).toContain("- chk_0000000a: tax.test.ts passed");
+    expect(step).toContain("the rest of the change is cut");
+    expect(judgeRefusedWords({ commit: "b".repeat(40), reason: "It also rewrites the README.", repair: 2 })).toMatch(/refused the change at commit b{12}[^]*This is repair 2 of 3[^]*\(Catervas's judge sent this message\.\)$/);
   });
 });
 
@@ -109,6 +135,18 @@ describe("the fixed steps around Cato's work on the installed version", () => {
   const card = (cardId: string) => client.call<KanbanCardDetail>("GET", `/api/groups/${group.id}/kanban/cards/${cardId}`);
   const steps = () => client.daemon.manager.fixedSteps;
   const done = async () => (await client.call<{ columns: { id: string; name: string }[] }>("GET", `/api/groups/${group.id}/kanban`)).columns.find((column) => column.name === "Done")!;
+
+  /** Wait until `check` gives something, such as the judge's run having answered. */
+  async function until<T>(check: () => T | Promise<T>, ms = 20_000): Promise<NonNullable<T>> {
+    const end = Date.now() + ms;
+    for (;;) {
+      await steps().settled();
+      const value = await check();
+      if (value) return value as NonNullable<T>;
+      if (Date.now() > end) throw new Error("timed out");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
 
   /** A worktree of the repository on the card's branch, with one commit that passes verify, or fails it. */
   function workOn(cardId: string, passes: boolean): string {
@@ -194,11 +232,16 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     // Cato commits on the card's branch and ends a reply with no pull request: Catervas runs verify and opens one.
     workOn(made.id, true);
     await client.ask(cato.id, sessionId, "I committed the tax.");
-    await steps().settled();
+    // The judge, a run of Catervas's own job in a conversation of its own, accepts the change first.
+    await until(() => steps().state(group.id, made.id).pullRequest);
+    const judge = steps().state(group.id, made.id).secondCheck.judge!;
+    expect(judge).toMatchObject({ state: "accepted", ask: null });
+    expect(judge.runId).not.toBeNull();
+    expect([...client.daemon.manager.store.runSessions(cato.id)].find(([, run]) => run.runId === judge.runId)?.[0]).not.toBe(sessionId);
     expect(ghLog()).toMatch(new RegExp(`^pr create --repo acme/shop --base main --head ${cardBranch(made.id)} --title Show tax on invoices --body Catervas opened this pull request`, "m"));
     expect(git(bare, "branch", "--list", cardBranch(made.id))).toContain(cardBranch(made.id));
     const after = await card(made.id);
-    expect(after.comments?.at(-1)?.body ?? "").toMatch(/Catervas opened the pull request https:\/\/github\.com\/acme\/shop\/pull\/1, because the conversation ended with commits/);
+    expect(after.comments?.map((each) => each.body).join("\n") ?? "").toMatch(/Catervas opened the pull request https:\/\/github\.com\/acme\/shop\/pull\/1, because the conversation ended with commits.*Catervas's judge accepted the change/);
     expect(steps().state(group.id, made.id)).toMatchObject({ verifyPassed: true, pullRequest: "https://github.com/acme/shop/pull/1", pullRequestBy: "Catervas", failures: 0 });
 
     // The next end of a reply opens no second pull request.
@@ -238,10 +281,14 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     fs.writeFileSync(path.join(folder, "fixed"), "yes\n");
     git(folder, "add", "-A");
     git(folder, "commit", "--quiet", "-m", "Fix the rounding");
-    const opened = await tool(cato.id, sessionId, "open_pull_request", { title: "Round the tax", body: "Rounds totals.", checks: [{ check: check!.id, evidence: "invoice.test.ts passed." }] });
-    expect(opened).toMatch(/The pull request is open: https:\/\/github\.com\/acme\/shop\/pull\/\d+/);
-    expect(opened).toContain("Verify marked check 1");
-    expect((await checks(made.id))[0]).toMatchObject({ state: "passed", setBy: "Catervas verify", evidence: expect.stringContaining("Verify `sh verify.sh` passed at") });
+    const asked = await tool(cato.id, sessionId, "open_pull_request", { title: "Round the tax", body: "Rounds totals.", checks: [{ check: check!.id, evidence: "invoice.test.ts passed." }] });
+    expect(asked).toContain("Verify `sh verify.sh` passed at commit");
+    expect(asked).toContain("No pull request is open yet");
+    // Verify passed, but the failures count from zero only once the judge accepts.
+    expect(steps().state(group.id, made.id).failures).toBe(1);
+    await until(() => steps().state(group.id, made.id).pullRequest);
+    expect(ghLog()).toMatch(/^pr create --repo acme\/shop --base main --head card\/\S+ --title Round the tax --body Rounds totals\.\n\nVerify: `sh verify\.sh` passed at commit [0-9a-f]{12}\.\nCatervas's judge accepted the change/m);
+    expect((await checks(made.id))[0]).toMatchObject({ state: "passed", setBy: "Catervas verify", evidence: expect.stringContaining("The judge found the change meets it. Verify `sh verify.sh` passed at") });
     expect(steps().state(group.id, made.id)).toMatchObject({ failures: 0, pullRequestBy: "cato" });
 
     expect(await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" })).not.toMatch(/cannot be finished/);
@@ -312,12 +359,136 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     expect(branch).toMatch(/^epic-tax-epic-/);
     workOn(task, true);
     const [check] = await checks(task);
-    const opened = await tool(cato.id, sessionId, "open_pull_request", { title: "Tax line", body: "Adds it.", checks: [{ check: check!.id, evidence: "invoice.test.ts passed." }] });
-    expect(opened).toContain("The pull request is open");
+    expect(await tool(cato.id, sessionId, "open_pull_request", { title: "Tax line", body: "Adds it.", checks: [{ check: check!.id, evidence: "invoice.test.ts passed." }] })).toContain("No pull request is open yet");
+    await until(() => steps().state(group.id, task).pullRequest);
     expect(ghLog()).toMatch(new RegExp(`^pr create --repo acme/shop --base ${branch} --head ${cardBranch(task)} `, "m"));
     // The epic's branch was made on the remote from main.
     expect(git(bare, "rev-parse", branch)).toBe(git(bare, "rev-parse", "main"));
     expect(await tool(cato.id, sessionId, "finish_task", { card: task, note: "The tax line shows." })).not.toMatch(/cannot be finished/);
+  });
+
+  it("lets the judge refuse a change that goes beyond the card, counts the refusal as a repair, and opens the pull request once it accepts (finished check 5)", async () => {
+    const made = await newCard({ title: "Show the tax rate", description: "- [ ] The rate shows\n\njudge: refuse, accept", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    const [check] = await checks(made.id);
+    const folder = workOn(made.id, true);
+    client.daemon.manager.notices.hold(group.id, "test");
+    const before = ghLog();
+
+    expect(await tool(cato.id, sessionId, "open_pull_request", { title: "Rate", body: "Shows it.", checks: [{ check: check!.id, evidence: "rate.test.ts" }] })).toContain("No pull request is open yet");
+    await until(() => steps().state(group.id, made.id).secondCheck.judge?.told);
+    expect(steps().state(group.id, made.id)).toMatchObject({ failures: 1, pullRequest: null, secondCheck: { judge: { state: "refused", reason: expect.stringContaining("README") } } });
+    expect(ghLog().match(/^pr create/gm)?.length ?? 0).toBe(before.match(/^pr create/gm)?.length ?? 0);
+    expect((await card(made.id)).comments?.at(-1)?.body).toMatch(/^Catervas's judge refused the change at commit [0-9a-f]{12}: The change also rewrites the README/);
+    expect((await checks(made.id))[0]!.state).toBe("open");
+    // Asking again on the same commit gives the same refusal and counts nothing.
+    const again = await tool(cato.id, sessionId, "open_pull_request", { title: "Rate", body: "Shows it." });
+    expect(again).toContain("Catervas's judge refused the change at commit");
+    expect(again).toContain("This is repair 1 of 3");
+    expect(steps().state(group.id, made.id).failures).toBe(1);
+
+    // Cato takes the extra part out and asks again: the judge of the new commit accepts.
+    fs.writeFileSync(path.join(folder, "invoice.ts"), "export const tax = 21; // rate\n");
+    git(folder, "commit", "--quiet", "-am", "Only the rate");
+    expect(await tool(cato.id, sessionId, "open_pull_request", { title: "Rate", body: "Shows it.", checks: [{ check: check!.id, evidence: "rate.test.ts passed." }] })).toContain("No pull request is open yet");
+    await until(() => steps().state(group.id, made.id).pullRequest);
+    expect(steps().state(group.id, made.id)).toMatchObject({ failures: 0, secondCheck: { judge: { state: "accepted" } } });
+    expect((await checks(made.id))[0]).toMatchObject({ state: "passed", setBy: "Catervas verify" });
+    // Neither Cato's own conversation nor any other can answer for the judge or mark a check for the evaluator.
+    expect(await tool(cato.id, sessionId, "judge_change", { verdict: "accept", reason: "Fine." })).toMatch(/Only Catervas's judge calls judge_change/);
+    expect(await tool(cato.id, sessionId, "mark_acceptance_check", { check: check!.id, state: "passed", evidence: "Seen." })).toMatch(/Only Catervas's evaluator calls mark_acceptance_check/);
+    client.daemon.manager.notices.release(group.id, "test");
+  });
+
+  it(`stops the card's work when the judge refused after ${REPAIR_LIMIT} repairs, counting a failed verify before it`, async () => {
+    const made = await newCard({ title: "Show the date", description: "- [ ] The date shows\n\njudge: refuse", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    const folder = workOn(made.id, false);
+    client.daemon.manager.notices.hold(group.id, "test");
+    expect(await tool(cato.id, sessionId, "open_pull_request", { title: "Date", body: "Shows it." })).toContain("This is repair 1 of 3");
+    fs.writeFileSync(path.join(folder, "fixed"), "yes\n");
+    for (let attempt = 1; attempt <= REPAIR_LIMIT; attempt++) {
+      fs.writeFileSync(path.join(folder, "invoice.ts"), `export const tax = ${30 + attempt};\n`);
+      git(folder, "add", "-A");
+      git(folder, "commit", "--quiet", "-m", `Try ${attempt}`);
+      await tool(cato.id, sessionId, "open_pull_request", { title: "Date", body: "Shows it." });
+      await until(() => steps().state(group.id, made.id).secondCheck.judge?.told);
+      expect(steps().state(group.id, made.id).failures).toBe(attempt + 1);
+    }
+    const after = await card(made.id);
+    expect(after.assignee).toMatchObject({ kind: "owner" });
+    expect(after.comments?.at(-1)?.body).toMatch(/^Catervas stopped the work on this card: the judge refused the change after 3 repairs/);
+    expect(steps().state(group.id, made.id).pullRequest).toBeNull();
+    client.daemon.manager.notices.release(group.id, "test");
+  });
+
+  it("tests a check with a screen in a separate evaluator conversation, which marks it with a screenshot on the card (finished check 8)", async () => {
+    const made = await newCard({ title: "Show the tax line", description: "- [ ] The invoice screen shows the tax line\n- [ ] A test covers the tax line", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    const [screen, test] = await checks(made.id);
+    workOn(made.id, true);
+    client.daemon.manager.notices.hold(group.id, "test");
+    await tool(cato.id, sessionId, "open_pull_request", {
+      title: "Tax line",
+      body: "Adds it.",
+      checks: [
+        { check: screen!.id, evidence: "I looked at it." },
+        { check: test!.id, evidence: "tax-line.test.ts passed." },
+      ],
+    });
+    await until(() => steps().state(group.id, made.id).pullRequest);
+    const judge = steps().state(group.id, made.id).secondCheck.judge!;
+    expect(judge).toMatchObject({ state: "accepted", screen: [screen!.id] });
+    // Verify marks the test check; the screen check waits for the evaluator, whatever Cato said about it.
+    expect((await checks(made.id)).map((each) => [each.state, each.setBy])).toEqual([
+      ["open", null],
+      ["passed", "Catervas verify"],
+    ]);
+
+    const evaluator = await until(() => (steps().state(group.id, made.id).secondCheck.evaluator?.state === "done" ? steps().state(group.id, made.id).secondCheck.evaluator : null));
+    expect(evaluator).toMatchObject({ commit: judge.commit, checks: [screen!.id], marked: [screen!.id], pullRequest: steps().state(group.id, made.id).pullRequest });
+    const runs = client.daemon.manager.store.runSessions(cato.id);
+    const evaluatorConversation = [...runs].find(([, run]) => run.runId === evaluator.runId)?.[0];
+    const judgeConversation = [...runs].find(([, run]) => run.runId === judge.runId)?.[0];
+    expect(new Set([evaluatorConversation, judgeConversation, sessionId]).size).toBe(3);
+    const [marked] = await checks(made.id);
+    expect(marked).toMatchObject({ state: "passed", setBy: "Catervas evaluator", evidence: expect.stringMatching(/the tax line shows 21 %\. Tested on a screen at commit [0-9a-f]{12}\. Screenshots on the card: chk_[0-9a-f]{8}\.png/) });
+    const files = (await card(made.id)).files ?? [];
+    expect(files.map((file) => file.name)).toContain(`${screen!.id}.png`);
+    await until(async () => (await card(made.id)).comments?.some((each) => each.body.startsWith("Catervas's evaluator tested the change")));
+
+    // Every check is passed, so Cato may finish the card.
+    expect(await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" })).not.toMatch(/cannot be finished/);
+    client.daemon.manager.notices.release(group.id, "test");
+  });
+
+  it("counts a check that the evaluator found failed as a repair, and keeps the card from being finished", async () => {
+    const made = await newCard({ title: "Show the total", description: "- [ ] The invoice screen shows the total (the stand-in finds it failed)", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    const [screen] = await checks(made.id);
+    workOn(made.id, true);
+    client.daemon.manager.notices.hold(group.id, "test");
+    await tool(cato.id, sessionId, "open_pull_request", { title: "Total", body: "Shows it.", checks: [{ check: screen!.id, evidence: "Looked." }] });
+    await until(() => steps().state(group.id, made.id).secondCheck.evaluator?.state === "done");
+    await until(async () => (await card(made.id)).comments?.some((each) => each.body.startsWith("Catervas's evaluator tested the change")));
+    expect((await checks(made.id))[0]).toMatchObject({ state: "failed", setBy: "Catervas evaluator" });
+    expect(steps().state(group.id, made.id).failures).toBe(1);
+    expect(await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" })).toMatch(/cannot be finished yet/);
+    client.daemon.manager.notices.release(group.id, "test");
+  });
+
+  it("opens the pull request with no check marked when the judge's run ends with no answer", async () => {
+    const made = await newCard({ title: "Show the name", description: "- [ ] The name shows\n\njudge: forget", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    const [check] = await checks(made.id);
+    workOn(made.id, true);
+    client.daemon.manager.notices.hold(group.id, "test");
+    await tool(cato.id, sessionId, "open_pull_request", { title: "Name", body: "Shows it.", checks: [{ check: check!.id, evidence: "name.test.ts passed." }] });
+    await until(() => steps().state(group.id, made.id).pullRequest);
+    expect(steps().state(group.id, made.id).secondCheck.judge).toMatchObject({ state: "none", reason: "Its run ended with no answer." });
+    expect(ghLog()).toMatch(/--title Name --body Shows it\.\n\nVerify: `sh verify\.sh` passed at commit [0-9a-f]{12}\.\nCatervas's judge gave no answer \(Its run ended with no answer\), so no check was marked\./);
+    expect((await checks(made.id))[0]!.state).toBe("open");
+    client.daemon.manager.notices.release(group.id, "test");
   });
 
   it("does not refuse Cato's finish of a card with no code, or with no verify command", async () => {

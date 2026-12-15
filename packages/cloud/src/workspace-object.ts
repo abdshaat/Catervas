@@ -499,12 +499,15 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
           if (!agents) return { code: null, output: "This deployment gives agents no containers.", notRun: true };
           return agents.get(agents.idFromName(agentId)).runForCard(options.conversation, command, args, options.cwd, options.timeoutMs);
         },
+        // The judge and the evaluator run as Catervas's own jobs (core second-check.ts), as on a person's own computer.
+        jobs: { book: this.workspace.jobBook, going: (jobId) => this.workspace.jobs.isGoing(jobId) },
       },
       this.context,
       this.workspace.kanban,
       this.workspace.notices,
     );
     this.fixedSteps.guardFinish();
+    this.workspace.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
     // What Cato sees (daemon context/sees.ts): this workspace's Cato agents only, and only conversations whose container
     // is awake. The Worker already refused anyone who is not in the workspace.
     const catoOf = (groupId: string, agentId: string) => this.workspace.members(groupId).some((member) => member.id === agentId && member.harness.id === "goose");
@@ -2043,6 +2046,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         ask: (question, kind) => this.askOwner(agentId, question, kind),
         conversation: known ? conversation : null,
         inRun: known && this.workspace.jobs.owns(agentId, conversation),
+        run: conversation === undefined ? null : (this.workspace.store.runSessions(agentId).get(conversation)?.runId ?? null),
         // propose_context_change, decided from the conversation the header names, even one older than the mirror's
         // newest 200: the card's link is kept here, and the person's words in the agent's own object.
         proposalOrigin: () =>

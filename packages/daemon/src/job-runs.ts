@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
+  EVALUATOR_JOB,
+  JUDGE_JOB,
   checkWorkflow,
   previousWake,
   isCodeOnly,
@@ -285,6 +287,16 @@ const ACTIVE: ReadonlySet<JobRunState> = new Set(["waiting", "running", "asking"
 /** Whether an approval request is for Catervas's own finish_step tool, by both the connection's name and the tool's. */
 export function isFinishStep(...names: (string | null | undefined)[]): boolean {
   return names.some((name) => typeof name === "string" && name.includes("finish_step") && name.includes(JOBS_CONNECTOR));
+}
+
+/**
+ * Whether an approval request is for the one tool of Catervas's own judge or evaluator (context/fixed-steps.ts), in a
+ * run of that job: judge_change or mark_acceptance_check of the workspace connector. The tool itself refuses any call
+ * that is not from the run Catervas started for a card, so an agent's own job of the same name gains nothing.
+ */
+export function isSecondCheckTool(jobName: string, ...names: (string | null | undefined)[]): boolean {
+  const tool = jobName === JUDGE_JOB ? "judge_change" : jobName === EVALUATOR_JOB ? "mark_acceptance_check" : null;
+  return tool !== null && names.some((name) => typeof name === "string" && name.includes(tool) && name.includes("catervas-workspace"));
 }
 
 /** A loop's limit in words, such as "20 rounds or 2 hours". */
@@ -1039,11 +1051,12 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       return;
     }
     // The agent's harness asks before it uses finish_step. Catervas answers yes
-    // itself, or every step would wait in the Inbox. Any other tool is left to
-    // the agent's own approval setting.
+    // itself, or every step would wait in the Inbox, and so for the one tool of
+    // its own judge's and evaluator's runs. Any other tool is left to the
+    // agent's own approval setting.
     if (run.state !== "running" || sessionId === null || sessionId !== run.progress.sessionId) return;
     const called = event.toolCallId ? this.host.toolName(agentId, event.toolCallId) : null;
-    if (!isFinishStep(event.toolName, event.tool, called)) return;
+    if (!isFinishStep(event.toolName, event.tool, called) && !isSecondCheckTool(run.name, event.toolName, event.tool, called)) return;
     const allow = event.options.find((option) => option.kind === "allow_once") ?? event.options.find((option) => option.kind === "allow_always");
     if (allow) void this.host.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
   }

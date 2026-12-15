@@ -935,6 +935,9 @@ export class StandInRunner {
     // answered, so that a test can read what a run is told.
     const learn = /^learn (.*)$/m.exec(text);
     const learned = learn ? await this.useTool(sessionId, "workspace", "add_knowledge", { lesson: learn[1], page: "Where things are", source: "work" }) : null;
+    // Catervas's judge and evaluator (daemon context/fixed-steps.ts), as fake-agent.mjs plays them on a person's computer.
+    if (/Answer once with judge_change/.test(text)) await this.judge(sessionId, text);
+    if (/Mark the check with mark_acceptance_check/.test(text)) await this.evaluate(sessionId, text);
     // The answer the step asks for: a check's "yes", or a task's "done". A loop's opening words speak of a yes-or-no
     // question too, so the step's own request is read, not those words.
     const result = /result "yes"/.test(text) ? "yes" : "done";
@@ -942,6 +945,55 @@ export class StandInRunner {
     this.box.disk.home.delete(".standin/asked.json");
     say(done ?? "did not report the step");
     return "done";
+  }
+
+  /** The ids of a list of checks in a step, from the line after `heading` to an empty line, with each line. */
+  private static checksAfter(text: string, heading: string): { id: string; line: string }[] {
+    const start = text.indexOf(heading);
+    if (start < 0) return [];
+    const found: { id: string; line: string }[] = [];
+    for (const line of text.slice(start + heading.length).split("\n").slice(1)) {
+      if (line.trim() === "") break;
+      const id = /\((chk_[0-9a-f]{8})\)\s*$/.exec(line)?.[1];
+      if (id) found.push({ id, line });
+    }
+    return found;
+  }
+
+  /**
+   * The judge: "judge: <verdict>, <the next time>, ..." in the card's words (accept, refuse or forget), counted by the
+   * card; accept with no such line. Every check is met, and each whose words say "screen" needs a screen.
+   */
+  private async judge(sessionId: string, text: string): Promise<void> {
+    const card = /\((kcard_[0-9a-f]+)\)/.exec(text)?.[1] ?? "card";
+    const verdicts = (/^judge:\s*(.+)$/m.exec(text)?.[1] ?? "accept").split(",").map((each) => each.trim());
+    const key = `.standin/judge-${card}`;
+    const sent = Number(this.box.disk.home.get(key) ?? "0");
+    this.box.disk.home.set(key, String(sent + 1));
+    const verdict = verdicts[Math.min(sent, verdicts.length - 1)];
+    if (verdict === "forget") return;
+    const checks = StandInRunner.checksAfter(text, "Its acceptance checks:");
+    await this.useTool(sessionId, "workspace", "judge_change", {
+      verdict: verdict === "refuse" ? "refuse" : "accept",
+      reason: verdict === "refuse" ? "The change also rewrites the README, which the card does not ask for." : "Every part of the change serves the card.",
+      met: checks.map((each) => each.id),
+      screen: checks.filter((each) => /screen/i.test(each.line)).map((each) => each.id),
+    });
+  }
+
+  /** The evaluator: a screenshot in shots/ of the project folder for each check, marked passed, or failed when its words say "finds it failed". */
+  private async evaluate(sessionId: string, text: string): Promise<void> {
+    for (const { id, line } of StandInRunner.checksAfter(text, "The checks to test:")) {
+      const shot = `shots/${id}.png`;
+      this.box.disk.project.set(shot, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64").toString("latin1"));
+      const fail = /finds it failed/.test(line);
+      await this.useTool(sessionId, "workspace", "mark_acceptance_check", {
+        check: id,
+        state: fail ? "failed" : "passed",
+        evidence: fail ? "Opened the page in Chromium: the tax line is missing." : "Opened the page in Chromium: the tax line shows 21 %.",
+        screenshots: [shot],
+      });
+    }
   }
 
   private async askToWrite(sessionId: string, file: string): Promise<"done" | "cancelled"> {

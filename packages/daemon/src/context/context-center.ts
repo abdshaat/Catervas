@@ -144,6 +144,11 @@ export class ContextCenter {
     this.data.setFixedSteps(groupId, state);
   }
 
+  /** The card whose judge or evaluator is this run (context/fixed-steps.ts), or null. */
+  cardOfCheckingRun(groupId: string, runId: string | null | undefined): string | null {
+    return runId ? this.data.cardOfCheckingRun(groupId, runId) : null;
+  }
+
   /**
    * Be told each time a file of a workspace gets a new version: a save, an approved proposal or the code map. The
    * clean-up job listens, to start when a file nears its limit. A listener that fails never undoes the change.
