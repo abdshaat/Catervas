@@ -1,6 +1,7 @@
 import { PEOPLE_NOTE_START, withoutWorkspaceNote, type ContextFile, type ContextProposal } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import type { McpTool } from "../mcp-server.js";
+import { cleanupWaits, CLEANUP_SOURCE, refuseCleanup } from "./cleanup.js";
 import { CATERVAS_AUTHOR, type ContextCenter } from "./context-center.js";
 
 /*
@@ -11,9 +12,9 @@ import { CATERVAS_AUTHOR, type ContextCenter } from "./context-center.js";
  * - Who may propose. A conversation that a board card opened. A conversation the person opened with a plain message
  *   may propose only when the person's newest message there asks the agent to remember something, and the proposal
  *   then records the person's words as its evidence. Catervas reads those words from the conversation itself, never
- *   from the tool's arguments. A run of a job or a loop is refused for now: the jobs context-cleanup and
- *   context-learn are not built yet, and an agent can make a job of any name, so a name is no proof (origin "job" is
- *   the place for them).
+ *   from the tool's arguments. A run of a job or a loop is refused, except the run Catervas itself started last of a job
+ *   it made, such as context-cleanup (cleanup.ts): the host finds that run in context_jobs, by its id, because an
+ *   agent can make a job of any name, so a name is no proof.
  * - What may be proposed: ContextCenter.propose checks the kind, the evidence, one item or section, and the limits.
  * - Approval. A proposal waits for the person, unless the workspace's setting "Accept lessons by themselves" is on.
  *   Then Catervas approves it at once, except a person-rule, a change to the project description and a proposal that
@@ -37,6 +38,11 @@ export interface ProposalFacts {
   peer: string | null;
   /** The newest message written to the agent in that conversation, as the store keeps it, or null when none. */
   lastMessage: () => Promise<string | null>;
+  /**
+   * For a run: the name of Catervas's own job, such as "context-cleanup", when this conversation belongs to the run
+   * Catervas started last of it (ContextCenter.contextJobOfRun), else null. Left out, every run is refused.
+   */
+  contextJob?: string | null;
 }
 
 const NO_CONVERSATION =
@@ -49,7 +55,7 @@ const NOT_ASKED =
 /** Decide where a call came from. */
 export async function proposalOrigin(facts: ProposalFacts): Promise<ProposalOrigin> {
   if (facts.conversation === null) return { refused: NO_CONVERSATION };
-  if (facts.inRun) return { refused: IN_RUN };
+  if (facts.inRun) return facts.contextJob ? { from: "job", job: facts.contextJob, conversation: facts.conversation } : { refused: IN_RUN };
   if (facts.peer?.startsWith("card:")) return { from: "card", cardId: facts.peer.slice("card:".length), conversation: facts.conversation };
   const message = await facts.lastMessage();
   const words = message === null ? null : personWordsOf(message);
@@ -163,6 +169,12 @@ export function waitsForPerson(center: ContextCenter, groupId: string, proposal:
   if (!proposal.evidence.trim()) return "It has no evidence, so it waits for a person.";
   if (proposal.kind === "person-rule") return "A person's rule always waits for a person, even when the workspace accepts lessons by themselves.";
   if (file.kind === "project") return "A change to the project description always waits for a person, even when the workspace accepts lessons by themselves.";
+  // The kind the item holds now, whatever kind the proposal names: a person's rule cannot be removed as a "trap".
+  if (center.itemKind(groupId, proposal.fileId, proposal.item) === "person-rule") {
+    return "It changes a person's rule, which always waits for a person, even when the workspace accepts lessons by themselves.";
+  }
+  const cleanup = cleanupWaits(center, groupId, proposal);
+  if (cleanup !== null) return cleanup;
   if (center.removedShare(groupId, proposal.id) > center.limits.removalWaitsAbove) {
     return `It removes more than ${Math.round(center.limits.removalWaitsAbove * 100)} % of the file, so it waits for a person.`;
   }
@@ -198,6 +210,10 @@ export function proposeContextChange(center: ContextCenter, groupId: string, ori
   const file = proposalFile(center, groupId, textArg(args, "file") ?? "");
   const evidence = textArg(args, "evidence");
   const source = origin.from === "card" ? `card ${origin.cardId}` : origin.from === "person" ? "person" : `job ${origin.job}`;
+  if (source === CLEANUP_SOURCE) {
+    const refused = refuseCleanup(center, groupId, file, args.action);
+    if (refused !== null) throw new CatervasError(400, refused);
+  }
   const recorded = center.propose(groupId, {
     file: file.id,
     action: textArg(args, "action") ?? "",

@@ -303,6 +303,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PUT /api/workspaces/:id/context/files/:fileId": at("group", "write"),
   "GET /api/workspaces/:id/context/files/:fileId/versions": at("group", "write"),
   "GET /api/workspaces/:id/context/proposals": at("group", "write"),
+  "GET /api/workspaces/:id/context/faults": at("group", "write"),
   "POST /api/workspaces/:id/context/proposals/:proposalId/approve": at("group", "write"),
   "POST /api/workspaces/:id/context/proposals/:proposalId/refuse": at("group", "write"),
   // "Accept lessons by themselves" lets Catervas approve a proposal with no person, so switching it needs the settings right.

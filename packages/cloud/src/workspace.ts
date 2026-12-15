@@ -1,6 +1,7 @@
 import { DecisionsRecorder } from "../../daemon/src/knowledge-base.js";
 import {
   EMPTY_BOARD,
+  type AgentSpec,
   type BoardDoc,
   type BoardScope,
   type CreateBoardInput,
@@ -267,6 +268,11 @@ export class Workspace {
       }
       await extras.setKey(jobId, name, key, value);
     }
+  }
+
+  /** The workspace's agents, for the jobs Catervas runs itself, such as context-cleanup (cloud context.ts). */
+  members(groupId: string): AgentSpec[] {
+    return this.options.agents.members(groupId);
   }
 
   spec(): GroupSpec {

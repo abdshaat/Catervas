@@ -336,6 +336,37 @@ export const DEFAULT_WORKFLOWS: Record<WorkflowName, ContextWorkflow> = {
   },
 };
 
+// Clean-up.
+
+/** A file that `context-cleanup` cleans, and why: the file is near its own limit, or the total near the shared one. */
+export interface CleanupNeed {
+  id: string;
+  kind: ContextKind;
+  characters: number;
+  limit: number;
+  why: "file" | "total";
+}
+
+/**
+ * The files `context-cleanup` must clean now, or none. A file is cleaned when it is within `cleanupWithin` of its own
+ * limit. When the text that loads on every call is within `cleanupWithin` of the shared limit, each such file that
+ * takes proposals and holds text is cleaned too. Only files that take proposals count: the program writes the code
+ * map indexes, and the person the workflows.
+ */
+export function cleanupNeeds(files: readonly SizedFile[], limits: ContextLimits = CONTEXT_LIMITS): CleanupNeed[] {
+  const near = (characters: number, limit: number) => characters >= limit * (1 - limits.cleanupWithin);
+  const total = contextSizes(files, limits).alwaysLoaded;
+  const totalNear = near(total.characters, total.limit);
+  const needs: CleanupNeed[] = [];
+  for (const file of files) {
+    if (!ITEM_KINDS_OF_FILE[file.kind] || file.text.length === 0) continue;
+    const limit = limits.files[file.kind];
+    if (near(file.text.length, limit)) needs.push({ id: file.id, kind: file.kind, characters: file.text.length, limit, why: "file" });
+    else if (totalNear && ALWAYS_LOADED_KINDS.includes(file.kind)) needs.push({ id: file.id, kind: file.kind, characters: file.text.length, limit, why: "total" });
+  }
+  return needs;
+}
+
 /** The base branch when the project description names none. */
 export const DEFAULT_BASE_BRANCH = "main";
 
