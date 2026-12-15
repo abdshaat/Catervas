@@ -5,4 +5,4 @@ export { githubSource, MAX_FILES, MAX_TARBALL_BYTES, MAX_UNPACKED_BYTES, type Co
 export { buildCodemap, codemapPaths, isSource, missingPaths, needsText, SOURCE_LANGUAGES, type CodeParser, type CodemapInput, type CodemapNote, type CodemapResult, type ParsedFile } from "./map.js";
 export { registerCodemapRoutes, type CodemapRoutesHost } from "./routes.js";
 export { untarGz, writablePath, MAX_PATH_LENGTH, type RepoFile } from "./tar.js";
-export { CHECK_EVERY_MS, CODEMAP_CHECK_JOB, CodemapCheck, changedPaths, githubTree, ownerOf, whyOld, type CodemapCheckHost, type CodemapCheckResult, type CodemapTreeSource, type NoteBefore, type OldReason, type RepoTree } from "./check.js";
+export { CHECK_EVERY_MS, CODEMAP_CHECK_JOB, CodemapCheck, changedPaths, compareLists, githubTree, ownerOf, owners, whyOld, type Comparison, type CodemapCheckHost, type CodemapCheckResult, type CodemapTreeSource, type NoteBefore, type OldReason, type RepoTree } from "./check.js";

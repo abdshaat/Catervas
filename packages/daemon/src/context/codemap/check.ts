@@ -3,7 +3,7 @@ import { CatervasError } from "../../errors.js";
 import type { ContextCenter } from "../context-center.js";
 import type { CodemapBuild, CodemapBuilder } from "./builder.js";
 import type { CodemapSource, GitHubGet } from "./github-source.js";
-import { codemapPaths } from "./map.js";
+import { codemapPaths, mappedPath } from "./map.js";
 
 /*
  * The job context-codemap-check (task kcard_5fc0024c93; spec "Context center: each project's context for Cato", "The
@@ -105,15 +105,49 @@ export function changedPaths(before: RepoTree, after: RepoTree): string[] {
  * these folders is divided: its own area holds only the files directly in it. `root` ("") holds only the files at the top.
  */
 export function ownerOf(path: string, areaFolders: readonly string[], leftFolders: readonly string[] = []): string | null {
+  return owners(areaFolders, leftFolders)(path);
+}
+
+/** `ownerOf` for one build, with the divided folders worked out once. */
+export function owners(areaFolders: readonly string[], leftFolders: readonly string[] = []): (path: string) => string | null {
   const all = new Set([...areaFolders, ...leftFolders]);
-  const divided = (folder: string) => folder === "" || [...all].some((other) => other !== folder && other.startsWith(`${folder}/`));
-  const direct = foldersOf(path)[0] ?? "";
-  for (const folder of [...foldersOf(path), ""]) {
-    if (!all.has(folder)) continue;
-    if (divided(folder) && folder !== direct) continue;
-    return areaFolders.includes(folder) ? folder : null;
+  const areas = new Set(areaFolders);
+  const divided = new Set([...all].filter((folder) => folder === "" || [...all].some((other) => other !== folder && other.startsWith(`${folder}/`))));
+  return (path) => {
+    const folders = foldersOf(path);
+    const direct = folders[0] ?? "";
+    for (const folder of [...folders, ""]) {
+      if (!all.has(folder)) continue;
+      if (divided.has(folder) && folder !== direct) continue;
+      return areas.has(folder) ? folder : null;
+    }
+    return null;
+  };
+}
+
+/** What changed from the file list at one commit to the list at the new tip, worked out once for every note of that commit. */
+export interface Comparison {
+  before: RepoTree;
+  after: RepoTree;
+  beforeFolders: Set<string>;
+  afterFolders: Set<string>;
+  /** For each area folder that holds a changed file, the first such file. */
+  moved: Map<string, string>;
+}
+
+/**
+ * Compare two file lists for one build's areas. Only the project's own files count (`mappedPath`): a change in a
+ * hidden, installed or built folder, such as `.github/` or a `node_modules/` inside an area, moves no note.
+ */
+export function compareLists(before: RepoTree, after: RepoTree, areaFolders: readonly string[], leftFolders: readonly string[] = []): Comparison {
+  const ownerOfPath = owners(areaFolders, leftFolders);
+  const moved = new Map<string, string>();
+  for (const path of changedPaths(before, after)) {
+    if (!mappedPath(path)) continue;
+    const folder = ownerOfPath(path);
+    if (folder !== null && !moved.has(folder)) moved.set(folder, path);
   }
-  return null;
+  return { before, after, beforeFolders: treeFolders(before), afterFolders: treeFolders(after), moved };
 }
 
 /** One note as it was before the check's build. */
@@ -128,24 +162,21 @@ export interface NoteBefore {
 }
 
 /**
- * Why a note is old after a merge, or null when it still holds. `before` is the file list at the note's commit (null
- * when GitHub could not give it), `after` the list at the new tip, and `changed` the paths that differ between them.
+ * Why a note is old after a merge, or null when it still holds. `comparison` compares the file list at the note's
+ * commit with the list at the new tip, and is null when the two cannot be compared.
  */
-export function whyOld(
-  note: NoteBefore,
-  folder: string,
-  lists: { before: RepoTree | null; after: RepoTree; changed: readonly string[]; areaFolders: readonly string[]; leftFolders: readonly string[] },
-): { why: OldReason; path?: string } | null {
+export function whyOld(note: NoteBefore, folder: string, comparison: Comparison | null): { why: OldReason; path?: string } | null {
   if (note.old) return { why: "old already" };
-  if (lists.before === null) return { why: "cannot compare" };
-  const moved = lists.changed.find((path) => ownerOf(path, lists.areaFolders, lists.leftFolders) === folder);
+  if (comparison === null) return { why: "cannot compare" };
+  const moved = comparison.moved.get(folder);
   if (moved !== undefined) return { why: "folder changed", path: moved };
-  // A path counts only when it was a path of the repository at the note's commit, so that a command between
-  // backticks in one of Cato's items, such as `pnpm test`, never counts as a deleted file.
-  const beforeFolders = treeFolders(lists.before);
-  const afterFolders = treeFolders(lists.after);
+  // Cato's items can hold commands between backticks, such as `pnpm test`. A text between backticks counts as a path
+  // only when it was a file or folder of the repository at the note's commit, so a command never counts. A path that
+  // was already missing at that commit is not this merge's change, so it does not count either.
   for (const path of codemapPaths([note.structure, ...note.items].join("\n"))) {
-    if (treeHas(lists.before, beforeFolders, path) && !treeHas(lists.after, afterFolders, path)) return { why: "names a deleted path", path };
+    if (treeHas(comparison.before, comparison.beforeFolders, path) && !treeHas(comparison.after, comparison.afterFolders, path)) {
+      return { why: "names a deleted path", path };
+    }
   }
   return null;
 }
@@ -250,7 +281,8 @@ export class CodemapCheck {
     const source = this.host.source(accountId);
     const branch = baseBranchOf(context.byName(groupId, "project", "project")?.text ?? "");
     const tip = await source.commitOf(name, branch);
-    if (tip === index.describesCommit) return { repository: name, skipped: "No new commit on the base branch." };
+    const from = index.describesCommit;
+    if (tip === from) return { repository: name, skipped: "No new commit on the base branch." };
 
     // What each note held before the build, which makes every note current at the new commit.
     const before = new Map<string, NoteBefore>();
@@ -266,37 +298,50 @@ export class CodemapCheck {
       });
     }
 
-    const build: CodemapBuild = await this.host.builder.build(groupId, name);
-    const after = await source.tree(name, build.commit);
+    // Every file list the check needs is read before the build, because the build makes every note current at the
+    // new tip: a fault after it would lose this merge's marks, and the next check would see no new commit.
+    const after = await source.tree(name, tip);
     const lists = new Map<string, RepoTree | null>();
-    const listAt = async (commit: string | null) => {
-      if (commit === null) return null;
-      if (!lists.has(commit)) lists.set(commit, await source.tree(name, commit));
-      return lists.get(commit)!;
-    };
+    if (after !== null) {
+      for (const note of before.values()) {
+        if (note.old || note.describesCommit === null || lists.has(note.describesCommit)) continue;
+        lists.set(note.describesCommit, await source.tree(name, note.describesCommit));
+      }
+    }
 
-    const areaFolders = build.areas.map((area) => area.folder);
+    const build: CodemapBuild = await this.host.builder.build(groupId, name);
+    // From here on nothing waits, so the marks are made in the same turn as the build. When the build read a newer
+    // tip than the lists, it cannot be compared with them.
     const old: { area: string; why: OldReason; path?: string }[] = [];
+    const comparable = after !== null && build.commit === tip;
+    const areaFolders = build.areas.map((area) => area.folder);
+    const comparisons = new Map<string, Comparison | null>();
+    const comparisonAt = (commit: string | null): Comparison | null => {
+      if (!comparable || commit === null) return null;
+      if (!comparisons.has(commit)) {
+        const earlier = lists.get(commit) ?? null;
+        comparisons.set(commit, earlier === null ? null : compareLists(earlier, after!, areaFolders, build.left));
+      }
+      return comparisons.get(commit)!;
+    };
     for (const area of build.areas) {
       const note = before.get(area.area);
       // A new area has only the structure the build just wrote, which describes the new tip.
       if (!note) continue;
-      const earlier = after === null ? null : await listAt(note.describesCommit);
-      const reason = whyOld(note, area.folder, {
-        before: earlier,
-        after: after ?? new Map(),
-        changed: earlier && after ? changedPaths(earlier, after) : [],
-        areaFolders,
-        leftFolders: build.left,
-      });
+      let reason: { why: OldReason; path?: string } | null;
+      try {
+        reason = whyOld(note, area.folder, note.old ? null : comparisonAt(note.describesCommit));
+      } catch {
+        reason = { why: "cannot compare" };
+      }
       if (!reason) continue;
       context.markOld(groupId, area.noteId, true);
       old.push({ area: area.area, ...reason });
     }
     if (old.length > 0 || build.old.length > 0) {
       const words = old.map((each) => `${each.area} (${each.why}${each.path ? `: ${each.path}` : ""})`);
-      this.host.log?.(`${CODEMAP_CHECK_JOB}: ${name} ${index.describesCommit?.slice(0, 7) ?? "?"}..${build.commit.slice(0, 7)} marked ${[...words, ...build.old.map((area) => `${area} (gone)`)].join(", ")}`);
+      this.host.log?.(`${CODEMAP_CHECK_JOB}: ${name} ${from?.slice(0, 7) ?? "?"}..${build.commit.slice(0, 7)} marked ${[...words, ...build.old.map((area) => `${area} (gone)`)].join(", ")}`);
     }
-    return { repository: name, from: index.describesCommit, to: build.commit, old, gone: build.old };
+    return { repository: name, from, to: build.commit, old, gone: build.old };
   }
 }
