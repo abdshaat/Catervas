@@ -2,7 +2,8 @@ import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
 import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
-import { COMPACTION_SUMMARY, CONTEXT_HOME, CONTEXT_TITLES } from "../../daemon/src/context/delivery.js";
+import { DEFAULT_WORKFLOWS, workflowSkill } from "@catervas/core";
+import { COMPACTION_SUMMARY, CONTEXT_HOME, CONTEXT_TITLES, workflowSkillPath } from "../../daemon/src/context/delivery.js";
 import { conversationContainerId } from "../src/conversation-box.js";
 import { StandInBox } from "./stand-in-box.js";
 import { agentSettings } from "./worker.js";
@@ -50,6 +51,11 @@ async function catoInWorkspace() {
 async function fileId(groupId: string, kind: string): Promise<string> {
   const list = await call("GET", `/api/workspaces/${groupId}/context`);
   return (list.body.files as { id: string; kind: string }[]).find((file) => file.kind === kind)!.id;
+}
+
+async function workflowId(groupId: string, name: string): Promise<string> {
+  const list = await call("GET", `/api/workspaces/${groupId}/context`);
+  return (list.body.files as { id: string; kind: string; name: string }[]).find((file) => file.kind === "workflow" && file.name === name)!.id;
 }
 
 afterEach(() => {
@@ -107,5 +113,28 @@ describe("the context files in a Cato agent's container", () => {
     const box = await until(() => (chatBox(id, session)?.disk.home.has(CONTEXT_HOME.memory) ? chatBox(id, session) : undefined));
     expect(box.disk.home.get(CONTEXT_HOME.memory)).toBe(`# ${CONTEXT_TITLES.memory}\n\n${saved.body.text}\n`);
     expect(box.disk.home.has(CONTEXT_HOME.project)).toBe(false);
+  });
+
+  it("writes the three workflows as skills, and a changed workflow or base branch reaches the next conversation", async () => {
+    const { groupId, id } = await catoInWorkspace();
+    expect((await call("POST", `/api/agents/${id}/sessions`)).status).toBe(201);
+    const home = ownBox(id).disk.home;
+    for (const name of ["fix-bug", "new-feature", "new-app"] as const) {
+      expect(home.get(workflowSkillPath(name))).toBe(workflowSkill(name, DEFAULT_WORKFLOWS[name].text, "main"));
+    }
+
+    const bug = await workflowId(groupId, "fix-bug");
+    expect((await call("PUT", `/api/workspaces/${groupId}/context/files/${bug}`, { text: "# Fix a bug\n\n1. Ask the person first." })).status).toBe(200);
+    const project = await fileId(groupId, "project");
+    expect((await call("PUT", `/api/workspaces/${groupId}/context/files/${project}`, { text: "# Shop\n\nBase branch: `development`" })).status).toBe(200);
+    expect((await call("POST", `/api/agents/${id}/sessions`)).status).toBe(201);
+    expect(home.get(workflowSkillPath("fix-bug"))).toBe(workflowSkill("fix-bug", "# Fix a bug\n\n1. Ask the person first.", "development"));
+    expect(home.get(workflowSkillPath("new-app"))).toContain("The base branch of this project is `development`.");
+
+    // A workflow over its limit is refused, and the skill keeps the saved text.
+    const tooLong = await call("PUT", `/api/workspaces/${groupId}/context/files/${bug}`, { text: "w".repeat(6001) });
+    expect(tooLong.status).toBe(413);
+    expect((await call("POST", `/api/agents/${id}/sessions`)).status).toBe(201);
+    expect(home.get(workflowSkillPath("fix-bug"))).toContain("1. Ask the person first.");
   });
 });
