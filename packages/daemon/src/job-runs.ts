@@ -16,6 +16,7 @@ import {
   type WorkflowStep,
 } from "@catervas/core";
 import { CatervasError, waitsToWake } from "./errors.js";
+import { runHealthCheck, syncAllHealthJobs, syncHealthJob, type HealthCheckResult } from "./factory/health.js";
 import { timerWakeups, type Wakeups, type WakeupsFor } from "./wakeups.js";
 import {
   DEFAULT_JOB_EFFORT,
@@ -356,6 +357,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   /** Keeps whatever runs the runner works on alive until it ends; on Node nothing is needed. */
   private readonly keepAlive: (work: Promise<unknown>) => void;
   private closed = false;
+  private readonly fetcher: typeof fetch;
 
   constructor(
     private readonly store: Store,
@@ -369,11 +371,14 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
        * away once a call has been answered, as Cloudflare does with an object, would otherwise drop it halfway.
        */
       keepAlive?: (work: Promise<unknown>) => void;
+      /** How a Check health step asks the application's addresses. Left out, the host's own fetch. */
+      fetch?: typeof fetch;
     } = {},
   ) {
     super();
     this.limits = { ...JOB_LIMITS, ...options.limits };
     this.now = options.now ?? Date.now;
+    this.fetcher = options.fetch ?? ((url, init) => fetch(url, init));
     this.keepAlive = options.keepAlive ?? (() => undefined);
     this.wakeups = (options.wakeups ?? timerWakeups(store))("jobs", (key) => this.woken(key), this.now);
   }
@@ -392,7 +397,11 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       const agentId = run.agentId;
       if (agentId === null) continue;
       const stepKind = run.workflow.steps.find((step) => step.id === run.progress.stepId)?.kind;
-      if (run.state === "running" && stepKind === "code") {
+      if (run.state === "running" && stepKind === "health") {
+        // A health check only reads, so one that Catervas stopped halfway runs again; its wake-up counts no gap twice.
+        const step = run.workflow.steps.find((each) => each.id === run.progress.stepId)!;
+        void this.enqueue(agentId, async () => this.runHealth(run, step));
+      } else if (run.state === "running" && stepKind === "code") {
         // The code was stopped with Catervas, so how it would have ended is not known, and running it again could do
         // its work twice.
         void this.enqueue(agentId, () => this.end(run, "failed", "Catervas stopped while the code was running, so it is not known how the code ended."));
@@ -435,6 +444,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       const runId = key.slice(key.indexOf(":") + 1);
       if (key !== "tick" && !this.runs.has(runId)) this.wakeups.clear(key);
     }
+    // Every maintenance policy has the job that runs its health checks, also one approved before there were any.
+    syncAllHealthJobs(this.store, (groupId) => this.host.members(groupId), this.now());
     this.tick();
     this.wakeups.start();
   }
@@ -1292,6 +1303,49 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     this.keepAlive(work);
   }
 
+  /**
+   * Run a Check health step: Catervas checks a maintained application by itself, with no model (factory/health.ts).
+   * Like code, the check runs outside the agent's queue; the run follows its arrow when the application passed, and
+   * ends as failed when it did not. While a person has stopped the checks, the run is skipped and nothing is checked.
+   */
+  private runHealth(run: JobRunRecord, step: WorkflowStep): void {
+    const agentId = run.agentId!;
+    const work = runHealthCheck(this.store, run.jobId, { fetch: this.fetcher, now: this.now, dueAt: run.dueAt })
+      .catch((error: unknown): HealthCheckResult => ({ ran: false, reason: `The check could not run: ${(error as Error).message}` }))
+      .then((result) => this.enqueue(agentId, () => this.afterHealth(run, step, result)));
+    this.keepAlive(work);
+  }
+
+  private async afterHealth(run: JobRunRecord, step: WorkflowStep, result: HealthCheckResult): Promise<void> {
+    if (!this.runs.has(run.id) || run.progress.stepId !== step.id) return;
+    if (!result.ran) {
+      this.report(run, step, "failed", result.reason);
+      this.store.saveRun(run);
+      return this.end(run, "skipped", result.reason);
+    }
+    const passed = result.observation.outcome === "passed";
+    const words = [result.gap?.summary, result.observation.summary].filter(Boolean).join(" ");
+    this.report(run, step, passed ? "done" : "failed", words);
+    this.store.saveRun(run);
+    if (!passed) return this.end(run, "failed", `"${stepLabel(step)}": ${result.observation.summary}`);
+    await this.follow(run, step, "next");
+  }
+
+  /**
+   * Bring the job that runs one application's health checks up to date with its policy, after a person approved,
+   * stopped or resumed it. Says the job's id, or null when the workspace has no agent to run it.
+   */
+  /** The agents of a workspace, as the jobs see them. */
+  membersOf(groupId: string): string[] {
+    return this.host.members(groupId);
+  }
+
+  syncHealth(groupId: string, applicationId: string): string | null {
+    const id = syncHealthJob(this.store, groupId, applicationId, this.host.members(groupId), this.now());
+    this.changed();
+    return id;
+  }
+
   /** A Run code step's code has ended: note how, and go on along its arrow, or end the run when the code failed. */
   private async afterCode(run: JobRunRecord, step: WorkflowStep, stop: AbortController, result: CodeResult, minutes: number): Promise<void> {
     if (this.codeGoing.get(run.id) !== stop) return;
@@ -1343,13 +1397,14 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       this.putQuestion(run, step);
       return;
     }
-    if (step.kind === "code") {
+    if (step.kind === "code" || step.kind === "health") {
       progress.code = null;
       progress.message = null;
       run.state = "running";
       this.store.saveRun(run);
       this.changed();
-      this.runCode(run, step);
+      if (step.kind === "health") this.runHealth(run, step);
+      else this.runCode(run, step);
       return;
     }
     run.state = "running";

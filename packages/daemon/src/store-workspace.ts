@@ -6,6 +6,8 @@ import {
   BoardDoc,
   FactoryError,
   FactoryRun,
+  HealthObservation,
+  Incident,
   MaintenancePolicy,
   Workflow,
   type BoardScope,
@@ -578,6 +580,127 @@ export class WorkspaceData {
 
   setLastFactoryCheck(groupId: string, applicationId: string, at: number): void {
     this.db.prepare(`UPDATE factory_policies SET last_check_at = ? WHERE group_id = ? AND application_id = ?`).run(at, groupId, applicationId);
+  }
+
+  /** Every maintenance policy of every workspace this store keeps, for the jobs that run their health checks. */
+  allMaintenancePolicies(): { groupId: string; policy: MaintenancePolicy }[] {
+    const rows = this.db.prepare(`SELECT group_id, data FROM factory_policies ORDER BY group_id, application_id`).all() as { group_id: string; data: string }[];
+    return rows.map((row) => ({ groupId: row.group_id, policy: MaintenancePolicy.parse(JSON.parse(row.data)) }));
+  }
+
+  // Health checks of maintained applications (factory/health.ts, card kcard_1fe3900834).
+
+  healthState(groupId: string, applicationId: string): HealthState | null {
+    const row = this.db.prepare(`SELECT * FROM factory_health WHERE group_id = ? AND application_id = ?`).get(groupId, applicationId) as HealthRow | undefined;
+    return row ? toHealthState(row) : null;
+  }
+
+  /** The application whose health checks a job runs, or null when the job runs none. */
+  healthOfJob(jobId: string): HealthState | null {
+    const row = this.db.prepare(`SELECT * FROM factory_health WHERE job_id = ?`).get(jobId) as HealthRow | undefined;
+    return row ? toHealthState(row) : null;
+  }
+
+  /** Change the health state of one application; what is left out stays as it was. */
+  saveHealthState(groupId: string, applicationId: string, change: Partial<Omit<HealthState, "groupId" | "applicationId">>): void {
+    const now = this.healthState(groupId, applicationId) ?? {
+      groupId,
+      applicationId,
+      jobId: null,
+      stoppedAt: null,
+      stoppedBy: null,
+      lastSlotAt: null,
+      lastSuccessAt: null,
+      lastRelease: null,
+    };
+    const next = { ...now, ...change };
+    this.db
+      .prepare(
+        `INSERT INTO factory_health (group_id, application_id, job_id, stopped_at, stopped_by, last_slot_at, last_success_at, last_release)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(group_id, application_id) DO UPDATE SET job_id = excluded.job_id, stopped_at = excluded.stopped_at,
+           stopped_by = excluded.stopped_by, last_slot_at = excluded.last_slot_at, last_success_at = excluded.last_success_at,
+           last_release = excluded.last_release`,
+      )
+      .run(groupId, applicationId, next.jobId, next.stoppedAt, next.stoppedBy, next.lastSlotAt, next.lastSuccessAt, next.lastRelease);
+  }
+
+  /** Keep what one health check saw, or one gap. Only the newest `keep` of an application are kept. */
+  addObservation(groupId: string, observation: HealthObservation, keep = 500): void {
+    const checked = HealthObservation.parse(observation);
+    if (checked.workspaceId !== groupId) throw new FactoryError("The observation belongs to another workspace.");
+    this.db
+      .prepare(`INSERT INTO factory_observations (id, group_id, application_id, at, data) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+      .run(checked.id, groupId, checked.applicationId, checked.at, JSON.stringify(checked));
+    this.db
+      .prepare(
+        `DELETE FROM factory_observations WHERE group_id = ? AND application_id = ? AND id NOT IN
+           (SELECT id FROM factory_observations WHERE group_id = ? AND application_id = ? ORDER BY at DESC, id DESC LIMIT ?)`,
+      )
+      .run(groupId, checked.applicationId, groupId, checked.applicationId, keep);
+  }
+
+  /** An application's health checks and gaps, newest first. */
+  observations(groupId: string, applicationId: string, limit = 50): HealthObservation[] {
+    const rows = this.db
+      .prepare(`SELECT data FROM factory_observations WHERE group_id = ? AND application_id = ? ORDER BY at DESC, id DESC LIMIT ?`)
+      .all(groupId, applicationId, limit) as { data: string }[];
+    return rows.map((row) => HealthObservation.parse(JSON.parse(row.data)));
+  }
+
+  /**
+   * Join a failed check to the open incident of its application, release and symptom, or open a new incident when
+   * there is none. Says which incident it joined and whether it was new.
+   */
+  noteIncident(groupId: string, failure: { id: string; applicationId: string; release: string; symptom: string; at: number; summary: string }): { incident: Incident; opened: boolean } {
+    return this.db.transaction(() => {
+      const row = this.db
+        .prepare(`SELECT data FROM factory_incidents WHERE group_id = ? AND application_id = ? AND release = ? AND symptom = ? AND state = 'open'`)
+        .get(groupId, failure.applicationId, failure.release, failure.symptom) as { data: string } | undefined;
+      if (row) {
+        const was = Incident.parse(JSON.parse(row.data));
+        const incident = Incident.parse({ ...was, lastAt: Math.max(was.lastAt, failure.at), count: was.count + 1, summary: failure.summary });
+        this.db.prepare(`UPDATE factory_incidents SET last_at = ?, data = ? WHERE id = ?`).run(incident.lastAt, JSON.stringify(incident), incident.id);
+        return { incident, opened: false };
+      }
+      const incident = Incident.parse({
+        id: failure.id,
+        workspaceId: groupId,
+        applicationId: failure.applicationId,
+        release: failure.release,
+        symptom: failure.symptom,
+        state: "open",
+        firstAt: failure.at,
+        lastAt: failure.at,
+        count: 1,
+        summary: failure.summary,
+        recoveredAt: null,
+      });
+      this.db
+        .prepare(`INSERT INTO factory_incidents (id, group_id, application_id, release, symptom, state, last_at, data) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)`)
+        .run(incident.id, groupId, incident.applicationId, incident.release, incident.symptom, incident.lastAt, JSON.stringify(incident));
+      return { incident, opened: true };
+    });
+  }
+
+  /** Close every open incident of an application as recovered, after a passed check. Says how many it closed. */
+  recoverIncidents(groupId: string, applicationId: string, at: number): number {
+    return this.db.transaction(() => {
+      const rows = this.db.prepare(`SELECT data FROM factory_incidents WHERE group_id = ? AND application_id = ? AND state = 'open'`).all(groupId, applicationId) as { data: string }[];
+      for (const row of rows) {
+        const incident = Incident.parse({ ...Incident.parse(JSON.parse(row.data)), state: "recovered", recoveredAt: at });
+        this.db.prepare(`UPDATE factory_incidents SET state = 'recovered', data = ? WHERE id = ?`).run(JSON.stringify(incident), incident.id);
+      }
+      return rows.length;
+    });
+  }
+
+  /** An application's incidents, open ones first, then the newest. */
+  incidents(groupId: string, applicationId: string, limit = 20): Incident[] {
+    const rows = this.db
+      .prepare(`SELECT data FROM factory_incidents WHERE group_id = ? AND application_id = ? ORDER BY state = 'open' DESC, last_at DESC LIMIT ?`)
+      .all(groupId, applicationId, limit) as { data: string }[];
+    return rows.map((row) => Incident.parse(JSON.parse(row.data)));
   }
 
   // The Design System app (design-system.ts): a library of design systems in each workspace. The service checks
@@ -3164,3 +3287,42 @@ const toDomainEmail = (row: DomainEmailSql): DomainEmailRow => ({
   unread: Number(row.unread) === 1,
 });
 
+
+/** The health checks of one maintained application: the job that runs them, Stop, and the last check. */
+export interface HealthState {
+  groupId: string;
+  applicationId: string;
+  jobId: string | null;
+  /** When a person stopped the checks, or null while they run. */
+  stoppedAt: number | null;
+  stoppedBy: string | null;
+  /** The scheduled wake-up of the last check that ran, from which the next check counts the missed ones. */
+  lastSlotAt: number | null;
+  lastSuccessAt: number | null;
+  /** The release the last check that got an answer saw. */
+  lastRelease: string | null;
+}
+
+interface HealthRow {
+  group_id: string;
+  application_id: string;
+  job_id: string | null;
+  stopped_at: number | null;
+  stopped_by: string | null;
+  last_slot_at: number | null;
+  last_success_at: number | null;
+  last_release: string | null;
+}
+
+function toHealthState(row: HealthRow): HealthState {
+  return {
+    groupId: row.group_id,
+    applicationId: row.application_id,
+    jobId: row.job_id,
+    stoppedAt: row.stopped_at,
+    stoppedBy: row.stopped_by,
+    lastSlotAt: row.last_slot_at,
+    lastSuccessAt: row.last_success_at,
+    lastRelease: row.last_release,
+  };
+}

@@ -21,6 +21,7 @@ import {
   UserRound,
   Workflow as WorkflowIcon,
   X,
+  HeartPulse,
   SquareTerminal,
 } from "lucide-react";
 import { useContext, useEffect, useState, type ReactNode } from "react";
@@ -120,6 +121,7 @@ const STEP_ICONS: Record<StepKind, ReactNode> = {
   end: <CircleDot size={14} aria-hidden />,
   note: <StickyNote size={14} aria-hidden />,
   code: <SquareTerminal size={14} aria-hidden />,
+  health: <HeartPulse size={14} aria-hidden />,
 };
 
 export function StepBox({ data, selected }: NodeProps<StepNode>) {

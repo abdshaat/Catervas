@@ -10,7 +10,9 @@ import type { EmailWake } from "@catervas/core";
 import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
 import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
 import { startFactoryRun, type StartReadiness } from "./factory/start.js";
-import { approveMaintenancePolicy, maintenanceView, type MaintainedApplication } from "./factory/maintenance.js";
+import { approveMaintenancePolicy, type MaintainedApplication } from "./factory/maintenance.js";
+import { maintenanceWithHealth, parseStopBody, setHealthStopped } from "./factory/health.js";
+import type { HealthState } from "./store-workspace.js";
 import { FactoryRunner } from "./factory/execute.js";
 import { deliver, reportWriter, type DeliveryInput } from "./factory/deliver.js";
 import type { FactoryRun, MaintenancePolicy } from "@catervas/core";
@@ -2568,13 +2570,24 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** A workspace's delivered applications and their maintenance policies (card kcard_39a2f74f2d). */
   maintenance(groupId: string): MaintainedApplication[] {
     this.group(groupId);
-    return maintenanceView(this.store, groupId);
+    return maintenanceWithHealth(this.store, groupId, Date.now());
   }
 
-  /** A person approves the maintenance policy of one delivered application. */
+  /** A person approves the maintenance policy of one delivered application; its health checks job follows it. */
   approveMaintenancePolicy(groupId: string, body: unknown, person: string | null): MaintenancePolicy {
     this.group(groupId);
-    return approveMaintenancePolicy(this.store, groupId, body, person);
+    const policy = approveMaintenancePolicy(this.store, groupId, body, person);
+    this.jobs.syncHealth(groupId, policy.applicationId);
+    return policy;
+  }
+
+  /** A person stops or resumes one application's health checks (card kcard_1fe3900834). */
+  stopHealthChecks(groupId: string, body: unknown, person: string | null): HealthState {
+    this.group(groupId);
+    const { applicationId, stopped } = parseStopBody(body);
+    const state = setHealthStopped(this.store, groupId, applicationId, stopped, person, this.jobs.membersOf(groupId), Date.now());
+    this.jobs.refresh();
+    return state;
   }
 
   /** Test one source of a workspace's Model center against its maker and keep what it showed. */

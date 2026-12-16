@@ -5,6 +5,7 @@ import { approveRun, moveRun, newRun, type Approval } from "@catervas/core";
 import { STAND_IN_HEADER } from "../../daemon/src/sockets.js";
 import type { Store } from "../../daemon/src/store.js";
 import { checkMaintenanceWrite } from "../../daemon/src/factory/maintenance.js";
+import { runHealthCheck } from "../../daemon/src/factory/health.js";
 
 // The maintenance policy of a delivered application on the Cloud host (card kcard_39a2f74f2d): the same rules as on
 // a person's own computer, kept in the workspace object's database.
@@ -36,6 +37,7 @@ describe("maintenance policies on the Cloud host", () => {
   it("approve a policy for a delivered application, keep it, and stop writes outside it", async () => {
     const groupId = (await call("ada", "POST", "/api/groups", { name: "Maintained in the cloud" })).body.id as string;
     expect((await call("ada", "GET", `/api/groups/${groupId}/factory/maintenance`)).body).toEqual([]);
+    expect((await call("ada", "POST", "/api/agents", { name: "Cato", harness: { id: "goose" }, groupId })).status).toBe(201);
     const card = (await call("ada", "POST", `/api/groups/${groupId}/kanban/cards`, { title: "Expense app" })).body;
     const cardId = (card.card?.id ?? card.id) as string;
     const body = {
@@ -69,5 +71,29 @@ describe("maintenance policies on the Cloud host", () => {
       expect(() => checkMaintenanceWrite(store, groupId, { ...write, change: { kind: "enhancement", scope: "dark mode" } })).toThrow(/proposal/);
       expect(() => checkMaintenanceWrite(store, groupId, { ...write, releaseId: "fffffff" })).toThrow(/unknown/);
     });
+
+    // The health checks (card kcard_1fe3900834): the same job, observations, incidents and Stop as on the daemon.
+    const health = (await call("ada", "GET", `/api/groups/${groupId}/factory/maintenance`)).body[0].health;
+    expect(health).toMatchObject({ stoppedAt: null, lastSuccessAt: null, incidents: [] });
+    const jobId = health.jobId as string;
+    expect(jobId).toEqual(expect.any(String));
+    {
+      expect(health.jobOn).toBe(true);
+      await inside(groupId, async (store) => {
+        const failing = async () => new Response("busy", { status: 503 });
+        for (const minute of [0, 1]) await runHealthCheck(store, jobId, { fetch: failing, now: () => Date.UTC(2026, 11, 16, 7, minute), dueAt: null });
+        expect(store.incidents(groupId, cardId)).toMatchObject([{ symptom: "health-status-5xx", count: 2, state: "open" }]);
+      });
+    }
+    expect((await call("ada", "POST", `/api/groups/${groupId}/factory/maintenance/stop`, { applicationId: cardId, stopped: true })).status).toBe(200);
+    const stopped = (await call("ada", "GET", `/api/groups/${groupId}/factory/maintenance`)).body[0].health;
+    expect(stopped).toMatchObject({ jobOn: false, stoppedAt: expect.any(Number) });
+    {
+      await inside(groupId, async (store) => {
+        const result = await runHealthCheck(store, jobId, { fetch: async () => new Response("{}"), now: () => Date.now(), dueAt: null });
+        expect(result).toMatchObject({ ran: false, reason: expect.stringContaining("stopped") });
+      });
+    }
+    expect((await call("ada", "POST", `/api/groups/${groupId}/factory/maintenance/stop`, { applicationId: cardId })).status).toBe(400);
   });
 });

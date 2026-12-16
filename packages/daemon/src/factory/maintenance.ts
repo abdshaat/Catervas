@@ -22,6 +22,7 @@ import {
   type ReleaseRights,
 } from "@catervas/core";
 import { CatervasError } from "../errors.js";
+import type { HealthStatus } from "./health.js";
 
 const Lines = (max: number) => z.array(z.string().trim().min(1).max(max)).max(30);
 
@@ -163,6 +164,8 @@ export interface MaintainedApplication {
   defaults: { journeys: string[]; budgetCents: number | null; releaseRights: ReleaseRights };
   policy: MaintenancePolicy | null;
   lastCheckAt: number | null;
+  /** How its health checks stand (card kcard_1fe3900834), where the host adds it; null without a policy. */
+  health?: HealthStatus | null;
 }
 
 /** The workspace's delivered applications and their policies, for the Settings section. */

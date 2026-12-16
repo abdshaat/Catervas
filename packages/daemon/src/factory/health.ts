@@ -1,0 +1,320 @@
+/**
+ * The health checks of a maintained application (MVP epic, card kcard_1fe3900834). Each approved maintenance policy
+ * gets one job of its workspace, which wakes on the policy's schedule and runs one Check health step. Catervas runs
+ * that step by itself, with no model: it asks the health address, reads the release the application says it runs,
+ * and tries the journeys that are plain web addresses on the same site. Every check is kept as an observation.
+ *
+ * The jobs' scheduler runs only the newest wake-up that was missed while Catervas was off, so a check counts the
+ * scheduled wake-ups between it and the check before it, and keeps them as a gap. Failed checks with the same
+ * symptom on the same release join one incident. A person's Stop switches the job off, and the check itself refuses
+ * to run while stopped, so that switching the job on again, or a run that was waiting, checks nothing.
+ *
+ * Both hosts use these with their own store: the daemon's JobRunner and the Cloud workspace's are the same class.
+ */
+import { randomBytes } from "node:crypto";
+import {
+  buildWorkflow,
+  httpJourney,
+  missedWakeups,
+  releaseFromHealth,
+  sameRelease,
+  statusSymptom,
+  wakeupOf,
+  type HealthObservation,
+  type Incident,
+  type JobInput,
+  type MaintenancePolicy,
+  type PolicySchedule,
+} from "@catervas/core";
+import { CatervasError } from "../errors.js";
+import { maintenanceView, type MaintainedApplication } from "./maintenance.js";
+import type { Store } from "../store.js";
+import type { HealthState } from "../store-workspace.js";
+
+/** How long a check waits for each answer, how much of an answer it reads, and how many journeys it tries. */
+export const HEALTH_LIMITS = { timeoutMs: 10_000, bodyBytes: 64 * 1024, journeys: 10 } as const;
+
+/** The name a check gives a release when the application named none. */
+export const UNKNOWN_RELEASE = "unknown";
+
+type Fetch = (url: string, init: { method: string; signal: AbortSignal; redirect: "manual" | "follow"; headers: Record<string, string> }) => Promise<Response>;
+
+/** What one run of a Check health step did. */
+export type HealthCheckResult =
+  | { ran: false; reason: string }
+  | { ran: true; observation: HealthObservation; gap: HealthObservation | null; incidents: { incident: Incident; opened: boolean }[]; recovered: number };
+
+const newId = (prefix: string, now: number): string => `${prefix}_${now.toString(36)}${randomBytes(5).toString("hex")}`;
+
+/** Why the checks of an application cannot run now, or null when they can. */
+function refusal(store: Store, state: HealthState, policy: MaintenancePolicy | null): string | null {
+  if (!policy) return "This application has no approved maintenance policy any more, so nothing was checked.";
+  if (state.stoppedAt !== null) return "A person stopped the health checks of this application, so nothing was checked.";
+  const run = store.factoryRuns(state.groupId, state.applicationId).find((each) => each.id === policy.runId);
+  if (!run || run.state !== "delivered") return "The run this policy maintains is no longer delivered, so nothing was checked.";
+  return null;
+}
+
+/** Ask one address, within the time limit, and read at most the first part of its answer. */
+async function ask(fetcher: Fetch, url: string, method: "GET" | "HEAD"): Promise<{ status: number; body: string; header: (name: string) => string | null } | { error: string }> {
+  try {
+    const response = await fetcher(url, { method, signal: AbortSignal.timeout(HEALTH_LIMITS.timeoutMs), redirect: "follow", headers: { accept: "application/json, text/plain;q=0.9, */*;q=0.1" } });
+    let body = "";
+    if (method === "GET" && response.body) {
+      const reader = response.body.getReader();
+      const parts: Uint8Array[] = [];
+      let size = 0;
+      while (size < HEALTH_LIMITS.bodyBytes) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+        size += value.byteLength;
+      }
+      await reader.cancel().catch(() => undefined);
+      const all = new Uint8Array(Math.min(size, HEALTH_LIMITS.bodyBytes));
+      let offset = 0;
+      for (const part of parts) {
+        if (offset >= all.length) break;
+        const piece = part.subarray(0, all.length - offset);
+        all.set(piece, offset);
+        offset += piece.length;
+      }
+      body = new TextDecoder().decode(all);
+    }
+    return { status: response.status, body, header: (name) => response.headers.get(name) };
+  } catch (error) {
+    const name = (error as Error).name;
+    return { error: name === "TimeoutError" || name === "AbortError" ? `no answer within ${HEALTH_LIMITS.timeoutMs / 1000} seconds` : "the address could not be reached" };
+  }
+}
+
+const ok = (status: number) => status >= 200 && status < 300;
+
+/** The words for a number of checks. */
+const checks = (count: number) => (count === 1 ? "1 scheduled check" : `${count} scheduled checks`);
+
+/**
+ * Run the health check of the application whose checks a job runs. `dueAt` is the scheduled wake-up the job's run
+ * belongs to, or null for a run started by hand. Refused, with nothing kept, while the checks are stopped.
+ */
+export async function runHealthCheck(store: Store, jobId: string, options: { fetch: Fetch; now: () => number; dueAt: number | null }): Promise<HealthCheckResult> {
+  const state = store.healthOfJob(jobId);
+  if (!state) return { ran: false, reason: "This job checks no application any more, so nothing was checked." };
+  const policy = store.maintenancePolicy(state.groupId, state.applicationId);
+  const refused = refusal(store, state, policy);
+  if (refused || !policy) return { ran: false, reason: refused ?? "" };
+  const { groupId, applicationId } = state;
+  const started = options.now();
+  const slotAt = wakeupOf(policy.schedule, options.dueAt ?? started);
+
+  // The gap since the check before: the scheduled wake-ups that never ran. A run by hand in the same wake-up adds none.
+  let gap: HealthObservation | null = null;
+  const missed = state.lastSlotAt !== null && slotAt > state.lastSlotAt ? missedWakeups(policy.schedule, state.lastSlotAt, slotAt) : null;
+  if (missed) {
+    gap = {
+      id: newId("obs", started),
+      workspaceId: groupId,
+      applicationId,
+      policyRevision: policy.revision,
+      slotAt: missed.to,
+      at: started,
+      outcome: "missed",
+      release: null,
+      symptoms: [],
+      summary: `${checks(missed.count)} did not run${missed.count >= 10_000 ? " at least" : ""}, because Catervas was not running or the job was off at the time.`,
+      missed,
+    };
+    store.addObservation(groupId, gap);
+  }
+
+  const symptoms: string[] = [];
+  const lines: string[] = [];
+  const health = await ask(options.fetch, policy.healthUrl, "GET");
+  let release: string | null = null;
+  if ("error" in health) {
+    symptoms.push("unreachable");
+    lines.push(`The health address gave no answer: ${health.error}.`);
+  } else {
+    release = releaseFromHealth(health.body, health.header);
+    lines.push(`The health address answered with status ${health.status}.`);
+    if (!ok(health.status)) symptoms.push(statusSymptom("health", health.status));
+    if (release === null) lines.push("Its answer named no release.");
+    else if (!sameRelease(release, policy.releaseId)) {
+      symptoms.push("unexpected-release");
+      lines.push(`It runs release ${release}, but the policy names ${policy.releaseId}.`);
+    } else lines.push(`It runs release ${release}, the one the policy names.`);
+    const journeys = policy.journeys.map((line) => ({ line, http: httpJourney(line, policy.healthUrl) })).filter((each) => each.http !== null);
+    for (const { line, http } of journeys.slice(0, HEALTH_LIMITS.journeys)) {
+      const answer = await ask(options.fetch, http!.url, http!.method);
+      const name = line.trim().replace(/\s+/g, " ").toLowerCase().slice(0, 150);
+      if ("error" in answer) {
+        symptoms.push(`journey-unreachable: ${name}`);
+        lines.push(`The journey "${line.trim()}" gave no answer: ${answer.error}.`);
+      } else if (!ok(answer.status)) {
+        symptoms.push(`${statusSymptom("journey", answer.status)}: ${name}`);
+        lines.push(`The journey "${line.trim()}" answered with status ${answer.status}.`);
+      }
+    }
+    const others = policy.journeys.length - journeys.length;
+    if (journeys.length > 0 && !symptoms.some((each) => each.startsWith("journey-"))) lines.push(`${journeys.length === 1 ? "The 1 journey" : `All ${journeys.length} journeys`} on the site answered.`);
+    if (others > 0) lines.push(`${others === 1 ? "1 journey needs" : `${others} journeys need`} an agent, so the scheduled check did not try ${others === 1 ? "it" : "them"}.`);
+  }
+
+  const at = options.now();
+  const observation: HealthObservation = {
+    id: newId("obs", at),
+    workspaceId: groupId,
+    applicationId,
+    policyRevision: policy.revision,
+    slotAt,
+    at,
+    outcome: symptoms.length === 0 ? "passed" : "failed",
+    release,
+    symptoms,
+    summary: lines.join(" ").slice(0, 2000),
+    missed: null,
+  };
+  store.addObservation(groupId, observation);
+  const incidents = symptoms.map((symptom) =>
+    store.noteIncident(groupId, { id: newId("inc", at), applicationId, release: release ?? UNKNOWN_RELEASE, symptom, at, summary: observation.summary }),
+  );
+  const recovered = symptoms.length === 0 ? store.recoverIncidents(groupId, applicationId, at) : 0;
+  store.saveHealthState(groupId, applicationId, {
+    lastSlotAt: Math.max(slotAt, state.lastSlotAt ?? 0),
+    ...(symptoms.length === 0 && { lastSuccessAt: at }),
+    ...(release !== null && { lastRelease: release }),
+  });
+  if (symptoms.length === 0) store.setLastFactoryCheck(groupId, applicationId, at);
+  return { ran: true, observation, gap, incidents, recovered };
+}
+
+/** The job's description of a policy's checks, in the form jobs are made from. */
+function healthJobInput(title: string, applicationId: string, schedule: PolicySchedule): JobInput {
+  return {
+    name: `Health checks: ${title}`.slice(0, 80),
+    schedule: schedule.everyMinutes !== undefined ? { days: schedule.days, everyMinutes: schedule.everyMinutes } : { days: schedule.days, time: schedule.time! },
+    steps: [{ key: "check", kind: "health", title: "Check health", instructions: applicationId, next: "end" }],
+  } as JobInput;
+}
+
+/**
+ * Make or bring up to date the job that runs one application's health checks: its schedule follows the policy, and
+ * it is switched on only while the checks are not stopped and the run is still delivered. `members` are the
+ * workspace's agents; the job is run by the one it had, or else by the first. Says the job's id, or null when the
+ * workspace has no agent to run it.
+ */
+export function syncHealthJob(store: Store, groupId: string, applicationId: string, members: string[], now: number): string | null {
+  const policy = store.maintenancePolicy(groupId, applicationId);
+  if (!policy) return null;
+  const state = store.healthState(groupId, applicationId);
+  const run = store.factoryRuns(groupId, applicationId).find((each) => each.id === policy.runId);
+  const wanted = state?.stoppedAt == null && run?.state === "delivered";
+  const job = state?.jobId ? store.getJob(state.jobId) : null;
+  const title = store.getKanbanCard(applicationId)?.title ?? applicationId;
+  const runnerId = job?.workflow.runnerId && members.includes(job.workflow.runnerId) ? job.workflow.runnerId : (members[0] ?? null);
+  if (runnerId === null) return job?.id ?? null;
+  let made = 0;
+  const ids = (prefix: string) => `${prefix}_${now.toString(36)}${(made++).toString(36)}${randomBytes(3).toString("hex")}`;
+  if (!job) {
+    let id = ids("w");
+    while (store.jobIdTaken(id)) id = ids("w");
+    const workflow = buildWorkflow(healthJobInput(title, applicationId, policy.schedule), { id, x: 0, y: 0, runnerId }, ids);
+    store.inTransaction(() => {
+      store.insertJob({ id, ownerId: store.ownerIdOf({ groupId }), owner: { groupId }, workflow, effort: "low", enabled: wanted, now });
+      store.saveHealthState(groupId, applicationId, { jobId: id });
+    });
+    return id;
+  }
+  const wake = job.workflow.steps.find((step) => step.kind === "wake");
+  const same =
+    job.workflow.runnerId === runnerId &&
+    job.workflow.name === healthJobInput(title, applicationId, policy.schedule).name &&
+    JSON.stringify(wake?.schedule?.days) === JSON.stringify(policy.schedule.days) &&
+    (wake?.schedule?.everyMinutes ?? null) === (policy.schedule.everyMinutes ?? null) &&
+    (policy.schedule.everyMinutes !== undefined || wake?.schedule?.time === policy.schedule.time);
+  if (!same) {
+    const workflow = buildWorkflow(healthJobInput(title, applicationId, policy.schedule), { id: job.id, x: job.workflow.x, y: job.workflow.y, runnerId }, ids);
+    store.updateJob(job.id, { workflow }, now);
+  }
+  if (job.enabled !== wanted) store.setJobEnabled(job.id, wanted, now);
+  return job.id;
+}
+
+/** Bring every policy's job up to date, as when Catervas starts: policies approved before health checks have none yet. */
+export function syncAllHealthJobs(store: Store, members: (groupId: string) => string[], now: number): void {
+  for (const { groupId, policy } of store.allMaintenancePolicies()) {
+    try {
+      syncHealthJob(store, groupId, policy.applicationId, members(groupId), now);
+    } catch (error) {
+      console.error(`The health checks of ${policy.applicationId} could not be set up: ${(error as Error).message}`);
+    }
+  }
+}
+
+/**
+ * Stop or resume one application's health checks. Only a person does this. A stopped application's job is switched
+ * off and its check refuses to run. Resuming counts no gap for the stopped time: the next check counts from now.
+ */
+export function setHealthStopped(store: Store, groupId: string, applicationId: string, stopped: boolean, person: string | null, members: string[], now: number): HealthState {
+  if (!person) throw new CatervasError(403, "Only a person stops or resumes the health checks, never an agent.");
+  const policy = store.maintenancePolicy(groupId, applicationId);
+  if (!policy) throw new CatervasError(404, "This application has no approved maintenance policy.");
+  const state = store.healthState(groupId, applicationId);
+  if (stopped && state?.stoppedAt == null) store.saveHealthState(groupId, applicationId, { stoppedAt: now, stoppedBy: person });
+  if (!stopped && state?.stoppedAt != null) store.saveHealthState(groupId, applicationId, { stoppedAt: null, stoppedBy: null, lastSlotAt: wakeupOf(policy.schedule, now) });
+  syncHealthJob(store, groupId, applicationId, members, now);
+  return store.healthState(groupId, applicationId)!;
+}
+
+/** How one application's health checks stand, for the Settings section. */
+export interface HealthStatus {
+  jobId: string | null;
+  jobOn: boolean;
+  stoppedAt: number | null;
+  stoppedBy: string | null;
+  lastSuccessAt: number | null;
+  /** The release the last check that got an answer saw, or null when none did, or it named none. */
+  release: string | null;
+  lastCheck: HealthObservation | null;
+  /** Gaps already found, newest first. */
+  gaps: HealthObservation[];
+  /** Scheduled checks that have not run since the last one, as of now: a gap that the next check will keep. */
+  overdue: { from: number; to: number; count: number } | null;
+  incidents: Incident[];
+}
+
+export function healthStatus(store: Store, groupId: string, applicationId: string, now: number): HealthStatus | null {
+  const policy = store.maintenancePolicy(groupId, applicationId);
+  if (!policy) return null;
+  const state = store.healthState(groupId, applicationId);
+  const observations = store.observations(groupId, applicationId, 200);
+  const job = state?.jobId ? store.getJob(state.jobId) : null;
+  // A check is overdue once its wake-up is more than a minute past, so that a check that is running now is not counted.
+  const overdue = state && state.stoppedAt === null && state.lastSlotAt !== null ? missedWakeups(policy.schedule, state.lastSlotAt, now - 60_000 + 1) : null;
+  return {
+    jobId: job?.id ?? null,
+    jobOn: job?.enabled === true,
+    stoppedAt: state?.stoppedAt ?? null,
+    stoppedBy: state?.stoppedBy ?? null,
+    lastSuccessAt: state?.lastSuccessAt ?? null,
+    release: state?.lastRelease ?? null,
+    lastCheck: observations.find((each) => each.outcome !== "missed") ?? null,
+    gaps: observations.filter((each) => each.outcome === "missed").slice(0, 10),
+    overdue,
+    incidents: store.incidents(groupId, applicationId, 20),
+  };
+}
+
+/** The workspace's delivered applications and their policies, each with how its health checks stand. */
+export function maintenanceWithHealth(store: Store, groupId: string, now: number): MaintainedApplication[] {
+  return maintenanceView(store, groupId).map((each) => ({ ...each, health: each.policy ? healthStatus(store, groupId, each.applicationId, now) : null }));
+}
+
+/** What a person sends to stop or resume one application's health checks. */
+export function parseStopBody(body: unknown): { applicationId: string; stopped: boolean } {
+  const value = body as { applicationId?: unknown; stopped?: unknown } | null;
+  if (!value || typeof value.applicationId !== "string" || value.applicationId.length === 0 || value.applicationId.length > 100 || typeof value.stopped !== "boolean") {
+    throw new CatervasError(400, "Say which application, and whether its health checks stop (true) or run again (false).");
+  }
+  return { applicationId: value.applicationId, stopped: value.stopped };
+}

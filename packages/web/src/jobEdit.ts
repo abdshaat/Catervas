@@ -12,7 +12,8 @@ import { ago, wakeWords } from "./overview";
  * as such, and follows the order: it is the step listed after, whichever that is.
  */
 
-export type EditKind = "task" | "check" | "ask" | "note" | "code";
+/** "health" (Check health) is made only by Catervas from a maintenance policy, so the editor shows it but never adds one. */
+export type EditKind = "task" | "check" | "ask" | "note" | "code" | "health";
 export type Exit = LinkExit;
 
 /** Where an answer leads. */
@@ -106,6 +107,7 @@ export const KIND_WORDS: Record<EditKind, string> = {
   ask: "It asks you",
   note: "Note",
   code: "Catervas runs code",
+  health: "Catervas checks health",
 };
 
 /** What each answer is called under its step. */

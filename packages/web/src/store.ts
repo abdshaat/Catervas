@@ -3288,6 +3288,16 @@ class Store {
     }
   }
 
+  /** Stop or resume one application's health checks. The answer is nothing, or why Catervas refused. */
+  async stopHealthChecks(groupId: string, applicationId: string, stopped: boolean): Promise<{ error: string } | null> {
+    try {
+      await call("POST", `/api/groups/${groupId}/factory/maintenance/stop`, { applicationId, stopped });
+      return null;
+    } catch (error) {
+      return { error: (error as Error).message };
+    }
+  }
+
   /** The newest software factory run of an epic, or null when it has none or it cannot be read. */
   async factoryRunOf(groupId: string, epicId: string): Promise<FactoryRun | null> {
     const runs = await call<FactoryRun[]>("GET", `/api/groups/${groupId}/factory/runs`).catch(() => [] as FactoryRun[]);
