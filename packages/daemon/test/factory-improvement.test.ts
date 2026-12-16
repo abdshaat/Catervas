@@ -197,6 +197,38 @@ describe("improving an application against a measurable target", () => {
     expect(f.improvement().state).toBe("improving");
   });
 
+  it("keeps the baseline: a later measurement at the release with other results or another value is refused", async () => {
+    const f = workspace();
+    const id = started(f);
+    measureAt(f, id, "perRow");
+    measureAt(f, id, "rounds");
+    // The rounded results cannot become the baseline afterwards, so they can never pass as unchanged.
+    const rounded = measured.get("rounds")!;
+    expect(() => measureAt(f, id, "perRow", { results: rounded.results })).toThrow(/baseline stays as it was/);
+    expect(() => measureAt(f, id, "perRow", { value: 60 })).toThrow(/baseline stays as it was/);
+    expect(measureAt(f, id, "perRow").state).toBe("improving");
+    measureAt(f, id, "rounds");
+    checksAt(f, id, "rounds");
+    f.pulls.set(5, { head: commits.rounds, files: [] });
+    await expect(f.call("finish_improvement", { improvement: id, pull_request: 5 })).rejects.toThrow(/other results than at the release|in attempt 3/);
+  });
+
+  it("gives no second card to a target already delivered on the same release when only the schedule changes", async () => {
+    const f = workspace();
+    const id = started(f);
+    measureAt(f, id, "perRow");
+    measureAt(f, id, "batched");
+    checksAt(f, id, "batched");
+    f.pulls.set(9, { head: commits.batched, files: [{ filename: "list.mjs", status: "modified" }] });
+    await f.call("finish_improvement", { improvement: id, pull_request: 9 });
+    f.store.saveMaintenancePolicy("grp_a", { ...f.store.maintenancePolicy("grp_a", "app_1")!, revision: 2, schedule: { days: [1], time: "07:00" } });
+    expect(f.sync()).toEqual([]);
+    expect(f.cards).toHaveLength(1);
+    // A new goal is a new target to reach: it gets its card.
+    f.store.saveMaintenancePolicy("grp_a", { ...f.store.maintenancePolicy("grp_a", "app_1")!, revision: 3, targets: [{ ...TARGET, goal: 1 }] });
+    expect(f.sync()).toHaveLength(1);
+  });
+
   it("refuses another workload or row count, which compares nothing, without ending the attempt", () => {
     const f = workspace();
     const id = started(f);

@@ -458,6 +458,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   // A saved whiteboard can add, change or remove a job, so dashboards are told again.
   manager.on("board", () => manager.jobs.refresh());
   manager.jobs.boot();
+  // Every maintenance policy's targets have their improvement and card (factory/improvement.ts).
+  manager.syncImprovementsAtStart();
   // Judges and evaluators that waited or ran when Catervas stopped go on (context/fixed-steps.ts).
   manager.fixedSteps.onJobsChanged();
   // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.

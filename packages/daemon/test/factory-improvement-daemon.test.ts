@@ -87,9 +87,9 @@ async function runNow(jobId: string): Promise<JobRunView> {
   }
 }
 
-const improveCards = async () => {
+const improveCards = async (metric = "requests to list 50 expenses") => {
   const board = await client.call<KanbanBoard>("GET", `/api/groups/${group.id}/kanban`);
-  return JSON.stringify(board).match(/Improve \\"Expense app\\": requests to list 50 expenses/g) ?? [];
+  return JSON.stringify(board).match(new RegExp(`Improve \\\\"Expense app\\\\": ${metric}`, "g")) ?? [];
 };
 
 describe("an improvement of a healthy application through the daemon", () => {
@@ -134,5 +134,29 @@ describe("an improvement of a healthy application through the daemon", () => {
     // Proven, but this computer has no GitHub sign-in, so Catervas cannot check the pull request and releases nothing.
     expect((await tool("finish_improvement", { improvement: waiting!.id, pull_request: 7 })).error).toMatch(/no GitHub sign-in/);
     expect((await maintenance()).health!.improvements).toMatchObject([{ id: waiting!.id, state: "improving", baseline: 51, attempt: 2, pullRequest: null }]);
+  });
+
+  it("gives the card that a stop of Catervas lost when it starts again, once, and a new revision a new card for an unmet target", async () => {
+    const store = client.daemon.manager.store;
+    const [first] = store.improvements(group.id, appId);
+    // The agent gave up on the first target; the person then changed the schedule and added a target. Catervas stopped
+    // right after it kept the new target's improvement, before it made the card.
+    expect((await tool("finish_improvement", { improvement: first!.id, not_reached: "No allowed enhancement removed the last request." })).state).toBe("missed");
+    const policy = store.maintenancePolicy(group.id, appId)!;
+    const weight = { id: "page-weight", metric: "kilobytes of the list page", baseline: 900, goal: 300, direction: "down" as const };
+    store.saveMaintenancePolicy(group.id, { ...policy, revision: 2, schedule: { days: [1, 2, 3, 4, 5], everyMinutes: 10 }, targets: [...policy.targets, weight] });
+    store.addImprovement(group.id, { ...first!, id: "imp_lost_card", target: weight, policyRevision: 2, state: "waiting", scope: null, cardId: null, evidence: [], attempt: 1, outcome: null, report: null, pullRequest: null, commit: null });
+    await client.daemon.close();
+    client = new Client(await startDaemon({ home, port: 0, jobs: { limits: { tickMs: 40 } } }));
+    expect(await improveCards("kilobytes of the list page")).toHaveLength(1);
+    expect(store === client.daemon.manager.store).toBe(false);
+    expect(client.daemon.manager.store.improvement(group.id, "imp_lost_card")!.cardId).toEqual(expect.any(String));
+    // The missed target is tried again under the new revision: one more card for it.
+    expect(await improveCards()).toHaveLength(2);
+    // Another start changes nothing.
+    await client.daemon.close();
+    client = new Client(await startDaemon({ home, port: 0, jobs: { limits: { tickMs: 40 } } }));
+    expect(await improveCards("kilobytes of the list page")).toHaveLength(1);
+    expect(await improveCards()).toHaveLength(2);
   });
 });

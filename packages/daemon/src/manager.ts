@@ -2607,6 +2607,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return policy;
   }
 
+  /**
+   * Give every policy's targets their improvement and card (card kcard_9871f621fb), as when Catervas starts, also
+   * when a stop came between the two. Called once the jobs have begun, so that the agents and their work are ready.
+   */
+  syncImprovementsAtStart(): void {
+    syncAllImprovements(this.store, this.kanban, (groupId) => this.jobs.membersOf(groupId));
+  }
+
   /** A person stops or resumes one application's health checks (card kcard_1fe3900834). */
   stopHealthChecks(groupId: string, body: unknown, person: string | null): HealthState {
     this.group(groupId);
@@ -4622,9 +4630,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * daemon was away are picked up again where they are; the rest are tidied up.
    */
   async boot(): Promise<void> {
-    // Every policy's targets have their improvement and card (card kcard_9871f621fb), also when a stop of Catervas
-    // came between the two.
-    syncAllImprovements(this.store, this.kanban, (groupId) => this.jobs.membersOf(groupId));
     this.uploads.start();
     this.moveOwnModelAccess();
     this.keepSearchConsoleSignIns();

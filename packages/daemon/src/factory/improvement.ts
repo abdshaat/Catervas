@@ -21,6 +21,7 @@ import {
   FINAL_IMPROVEMENT_STATES,
   improvementProofProblem,
   ImprovementError,
+  sameRelease,
   type FactoryRun,
   type Improvement,
   type MaintenancePolicy,
@@ -385,7 +386,21 @@ export function syncImprovements(
     const agentId = builder !== null && members.includes(builder) ? builder : (members[0] ?? null);
     if (!agentId) return made;
     const title = store.getKanbanCard(applicationId)?.title ?? applicationId;
+    const earlier = store.improvements(groupId, applicationId, 500);
     for (const target of policy.targets) {
+      // A target that an earlier revision already delivered or met on this release, with the same metric and goal,
+      // gets no second card: a change of the schedule, for example, does not start the same improvement again.
+      const done = earlier.some(
+        (each) =>
+          each.policyRevision !== policy.revision &&
+          (each.state === "delivered" || each.state === "met") &&
+          each.target.id === target.id &&
+          each.target.metric === target.metric &&
+          each.target.goal === target.goal &&
+          each.target.direction === target.direction &&
+          sameRelease(each.release, policy.releaseId),
+      );
+      if (done) continue;
       const { improvement } = store.addImprovement(groupId, {
         version: FACTORY_SCHEMA_VERSION,
         id: `imp_${now.toString(36)}${randomBytes(4).toString("hex")}`,

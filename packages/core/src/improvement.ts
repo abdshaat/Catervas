@@ -142,8 +142,13 @@ export function addImprovementEvidence(improvement: Improvement, input: Omit<Mea
   const next: Improvement = { ...improvement, evidence: [...improvement.evidence, evidence], updatedAt: now };
   if (evidence.kind === "measurement" && release) {
     if (improvement.state !== "measuring") {
+      // Once the baseline is set, a new measurement at the release must agree with it: the baseline cannot be moved
+      // to match a changed result or a worse value later.
       const kept = baselineOf(improvement);
       if (kept && !sameWorkload(kept, evidence)) throw new ImprovementError(`The baseline is "${kept.workload}" over ${kept.rows} rows. Measure that workload again, or nothing can be compared.`);
+      if (kept && (kept.results !== evidence.results || kept.value !== evidence.value)) {
+        throw new ImprovementError(`The release measured ${kept.value} with results ${kept.results.slice(0, 24)} before. The baseline stays as it was, so a release that now answers differently does not count.`);
+      }
       return Improvement.parse(next);
     }
     if (targetReached(improvement.target, evidence.value)) {
