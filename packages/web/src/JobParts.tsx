@@ -1,4 +1,4 @@
-import { Bot, CircleHelp, StickyNote, UserRound, ArrowLeft, SquareTerminal } from "lucide-react";
+import { Bot, CircleHelp, HeartPulse, StickyNote, UserRound, ArrowLeft, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { DAY_CHOICES, dayChoice, KIND_WORDS, SHORT_DAYS, type EditKind } from "./jobEdit";
 import { emailWakeWords, pullRequestCommentWords, type EmailWakeWords } from "./board";
@@ -13,10 +13,11 @@ export const KIND_TONE: Record<EditKind, string> = {
   ask: "bg-wait-soft text-wait-ink",
   note: "bg-sunken text-ink-2",
   code: "bg-run-soft text-run-ink",
+  health: "bg-run-soft text-run-ink",
 };
 
 /** The picture beside each kind of step's label. */
-export const KIND_ICON: Record<EditKind, typeof Bot> = { task: Bot, check: CircleHelp, ask: UserRound, note: StickyNote, code: SquareTerminal };
+export const KIND_ICON: Record<EditKind, typeof Bot> = { task: Bot, check: CircleHelp, ask: UserRound, note: StickyNote, code: SquareTerminal, health: HeartPulse };
 
 /** What each effort level means, in the words the person reads under the drop-down. */
 export const EFFORT_HELP: Record<string, string> = {
