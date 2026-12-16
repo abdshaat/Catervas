@@ -522,7 +522,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     this.fixedSteps.guardFinish();
     this.workspace.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
     // A health check opened an incident: its repair goes to the agent of the run that built the application.
-    this.workspace.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.workspace.store, this.workspace.kanban, groupId, incident));
+    this.workspace.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.workspace.store, this.workspace.kanban, groupId, incident, this.workspace.jobs.membersOf(groupId)));
     // What Cato sees (daemon context/sees.ts): this workspace's Cato agents only, and only conversations whose container
     // is awake. The Worker already refused anyone who is not in the workspace.
     const catoOf = (groupId: string, agentId: string) => this.workspace.members(groupId).some((member) => member.id === agentId && member.harness.id === "goose");

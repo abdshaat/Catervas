@@ -258,7 +258,6 @@ export class RepairTools {
       policyRevision: policy.revision,
       scope: allowed,
       agentId: caller.agentId,
-      cardId: null,
       state: "reproducing",
       attempt: 1,
       attemptLimit: limit,
@@ -355,9 +354,14 @@ export class RepairTools {
       : facts.checks === "pending" ? `The checks of pull request ${number} still run. Wait for them, then finish the repair.`
       : null;
     if (refusal) throw new CatervasError(409, refusal);
-    const files = await get(`/repos/${repository}/pulls/${number}/files?per_page=100`);
-    if (files.status !== 200 || !Array.isArray(files.body)) throw new CatervasError(409, `GitHub does not show the files of pull request ${number}, so Catervas cannot check that the regression test is in it.`);
-    const changed = files.body as { filename?: string; status?: string }[];
+    // GitHub lists at most 3,000 files of a pull request, 100 on each page.
+    const changed: { filename?: string; status?: string }[] = [];
+    for (let page = 1; page <= 30; page++) {
+      const files = await get(`/repos/${repository}/pulls/${number}/files?per_page=100&page=${page}`);
+      if (files.status !== 200 || !Array.isArray(files.body)) throw new CatervasError(409, `GitHub does not show the files of pull request ${number}, so Catervas cannot check that the regression test is in it.`);
+      changed.push(...(files.body as { filename?: string; status?: string }[]));
+      if (files.body.length < 100) break;
+    }
     const removed = changed.filter((each) => each.status === "removed" && TEST_FILE.test(each.filename ?? "")).map((each) => each.filename);
     if (removed.length > 0) throw new CatervasError(409, `Pull request ${number} deletes tests (${removed.slice(0, 3).join(", ")}). A repair never deletes a test.`);
     if (!changed.some((each) => each.filename === repair.regression!.file && each.status !== "removed")) {
@@ -395,7 +399,7 @@ export function repairReport(repair: Repair, title: string, pull: { number: numb
  * repair starts with no person. Only when the policy allows fixes and release rights, the maintenance is not stopped
  * and the incident is on the release the policy names. Says the card to make, or null with nothing to do.
  */
-export function repairCardFor(store: RepairStore, groupId: string, incident: Incident): { agentId: string; title: string; description: string } | null {
+export function repairCardFor(store: RepairStore, groupId: string, incident: Incident, members: readonly string[]): { agentId: string; title: string; description: string } | null {
   const policy = store.maintenancePolicy(groupId, incident.applicationId);
   if (!policy || policy.allowedFixes.length === 0 || policy.releaseRights === "none") return null;
   if (store.healthState(groupId, incident.applicationId)?.stoppedAt != null) return null;
@@ -403,7 +407,13 @@ export function repairCardFor(store: RepairStore, groupId: string, incident: Inc
   if (!run || run.approval!.repairLimit < 1) return null;
   if (incident.release !== "unknown" && !sameRelease(incident.release, policy.releaseId)) return null;
   if (store.repairOfIncident(groupId, incident.id)) return null;
-  const agentId = store.listKanbanEpics([incident.applicationId]).get(incident.applicationId)?.agentId;
+  // One repair for each fault: a fault that comes and goes opens a new incident each time, but on the same release
+  // with the same symptom it already has its repair, whatever that repair's end.
+  const release = incident.release === "unknown" ? policy.releaseId : incident.release;
+  if (store.repairs(groupId, incident.applicationId, 500).some((each) => each.symptom === incident.symptom && sameRelease(each.release, release))) return null;
+  // The agent of the run that built the application, or the workspace's first agent when that one is gone.
+  const builder = store.listKanbanEpics([incident.applicationId]).get(incident.applicationId)?.agentId ?? null;
+  const agentId = builder !== null && members.includes(builder) ? builder : (members[0] ?? null);
   if (!agentId) return null;
   const title = store.getKanbanCard(incident.applicationId)?.title ?? incident.applicationId;
   return {
@@ -427,9 +437,10 @@ export function giveRepairCard(
   kanban: { addCard(groupId: string, input: { title: string; description: string; assignee: string; labels: string[] }, by: string | null): { id: string } },
   groupId: string,
   incident: Incident,
+  members: readonly string[],
 ): string | null {
   try {
-    const card = repairCardFor(store, groupId, incident);
+    const card = repairCardFor(store, groupId, incident, members);
     return card ? kanban.addCard(groupId, { title: card.title, description: card.description, assignee: card.agentId, labels: ["Repair"] }, "Catervas").id : null;
   } catch (error) {
     console.error(`The repair card of incident ${incident.id} could not be made: ${(error as Error).message}`);

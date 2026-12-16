@@ -48,9 +48,8 @@ export const Repair = z.object({
   policyRevision: z.number().int().positive(),
   /** The allowed fix of the policy that this repair makes. */
   scope: z.string().min(1).max(200),
-  /** The agent that works the repair, and the board card it works from, when Catervas made one. */
+  /** The agent that works the repair. */
   agentId: Id,
-  cardId: Id.nullable().default(null),
   state: z.enum(REPAIR_STATES),
   attempt: z.number().int().positive().default(1),
   /** The most fix attempts, from the run's approval. */
@@ -134,7 +133,8 @@ export function repairProofProblem(repair: Repair, required: readonly string[]):
   const mine = repair.evidence.filter((each) => each.attempt === repair.attempt && !atRelease(repair, each.commit));
   const fix = [...mine].filter((each) => each.kind === "regression" && same(each.test, repair.regression!.test) && each.result === "passed").sort((a, b) => b.at - a.at)[0];
   if (!fix) return { problem: `Record a passed result of the regression test "${repair.regression.test}" at the fix commit, in attempt ${repair.attempt}.` };
-  const at = mine.filter((each) => each.commit === fix.commit);
+  // A short and a long form of the fix commit are one commit.
+  const at = mine.filter((each) => sameRelease(each.commit, fix.commit));
   const checks = newestOf(at, "check");
   const missing: string[] = [];
   for (const test of required) {

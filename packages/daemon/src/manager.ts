@@ -740,7 +740,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.fixedSteps.guardFinish();
     this.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
     // A health check opened an incident: its repair goes to the agent of the run that built the application.
-    this.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.store, this.kanban, groupId, incident));
+    this.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.store, this.kanban, groupId, incident, this.jobs.membersOf(groupId)));
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,

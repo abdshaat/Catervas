@@ -216,7 +216,7 @@ You cannot change the steps or the schedule of a health checks job on the Schedu
 
 #### Repairs
 
-When a check opens a new incident, Catervas makes a card named "Repair" with the application's name and the fault. It gives the card to the agent that built the application. Catervas does this only when the policy lists at least one allowed fix and gives release rights. One incident gets one card, even when the check fails again and again.
+When a check opens a new incident, Catervas makes a card named "Repair" with the application's name and the fault. It gives the card to the agent that built the application, or to the workspace's first agent if that agent is gone. Catervas does this only when the policy lists at least one allowed fix and gives release rights. One fault on one release gets one card, even when the check fails again and again, or passes in between.
 
 The agent then repairs the fault in these steps:
 
@@ -232,7 +232,8 @@ Catervas checks each step itself. It releases nothing in these cases:
 - The fix is not one of the allowed fixes, the policy changed during the repair, or the policy gives no release rights.
 - The pull request holds another version than the one that passed the tests, goes into another branch, deletes a test, or lacks the new test.
 - A check of the pull request on GitHub failed or still runs.
-- Someone pressed **Stop** in the section **Maintenance**, or the agent used the policy's budget.
+- Someone pressed **Stop** in the section **Maintenance**.
+- On your own computer, the agent used the policy's budget. Catervas Cloud does not measure this budget yet.
 
 A fix that fails its tests ends one attempt. After the last attempt that the run's approval allows, at most three, the repair ends as failed. A repair that passes ends as a tested pull request and a report page named "Repair report:". Catervas does not merge or deploy the fix, and the incident stays open until a check of the deployed fix passes. Each new test stays in the code, and every later repair of the application must pass it too.
 

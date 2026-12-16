@@ -61,7 +61,10 @@ async function broken(policy: Partial<MaintenancePolicy> = {}, options: { spent?
   const github: GitHubGet = async (route) => {
     const match = route.match(/^\/repos\/acme\/expenses\/pulls\/(\d+)(\/files)?/);
     const pull = match ? pulls.get(Number(match[1])) : undefined;
-    if (match && pull && match[2]) return { status: 200, body: pull.files };
+    if (match && pull && match[2]) {
+      const page = Number(new URL(route, "https://x").searchParams.get("page") ?? "1");
+      return { status: 200, body: pull.files.slice((page - 1) * 100, page * 100) };
+    }
     if (match && pull) return { status: 200, body: { head: { sha: pull.head }, base: { ref: pull.base ?? "main" }, html_url: `https://github.com/acme/expenses/pull/${match[1]}`, state: "open", merged: false } };
     if (route.includes("/check-runs")) {
       const head = route.split("/commits/")[1]!.split("/")[0];
@@ -100,7 +103,7 @@ describe("repairing a deployed regression", () => {
   it("one reproduced incident gives one card, one repair, one tested pull request and a regression test kept for later repairs", async () => {
     const f = await broken();
     expect(f.incident.symptom).toBe("journey-status-5xx: get /expenses");
-    const card = repairCardFor(f.board, "grp_a", f.incident);
+    const card = repairCardFor(f.board, "grp_a", f.incident, ["agent_1"]);
     expect(card).toMatchObject({ agentId: "agent_1" });
     expect(card!.description).toContain(f.incident.id);
 
@@ -110,7 +113,7 @@ describe("repairing a deployed regression", () => {
     expect(started.checks).toEqual(["pnpm test", "GET /expenses", "a manager approves an expense"]);
     // A duplicate alert or a second start gives the same repair, and no second card.
     expect(f.call("start_repair", { incident: f.incident.id, fix: "Expense list errors" }).repair).toBe(started.repair);
-    expect(repairCardFor(f.board, "grp_a", f.incident)).toBeNull();
+    expect(repairCardFor(f.board, "grp_a", f.incident, ["agent_1"])).toBeNull();
 
     prove(f.call, started.repair);
     f.pulls.set(7, goodPull);
@@ -128,6 +131,36 @@ describe("repairing a deployed regression", () => {
     expect(f.store.incident("grp_a", f.incident.id)!.state).toBe("open");
     // The regression test is now a check of every later repair of this application.
     expect(requiredChecks(f.board, "grp_a", f.store.maintenancePolicy("grp_a", "app_1")!, run)).toContain("pnpm vitest run test/list.test.ts");
+  });
+
+  it("gives a fault that comes and goes one repair, and the card to another agent when the builder is gone", async () => {
+    const f = await broken();
+    // The builder was deleted: the card goes to the workspace's first agent.
+    expect(repairCardFor(f.board, "grp_a", f.incident, ["agent_2"])).toMatchObject({ agentId: "agent_2" });
+    const { repair } = f.call("start_repair", { incident: f.incident.id, fix: "Expense list errors" });
+    // A pass closes the incident, and the next failure opens a new one on the same release with the same symptom.
+    expect(f.store.recoverIncidents("grp_a", "app_1", at(30))).toBe(1);
+    const again = f.store.noteIncident("grp_a", { id: "inc_again", applicationId: "app_1", release: RELEASE, symptom: f.incident.symptom, at: at(35), summary: "503 again" });
+    expect(again.opened).toBe(true);
+    expect(repairCardFor(f.board, "grp_a", again.incident, ["agent_1"])).toBeNull();
+    // Another symptom is another fault, with a card of its own.
+    const other = f.store.noteIncident("grp_a", { id: "inc_other", applicationId: "app_1", release: RELEASE, symptom: "health-status-5xx", at: at(36), summary: "503" });
+    expect(repairCardFor(f.board, "grp_a", other.incident, ["agent_1"])).toMatchObject({ agentId: "agent_1" });
+    expect(f.store.repair("grp_a", repair)!.state).toBe("reproducing");
+  });
+
+  it("joins a short and a long form of the fix commit, and reads every page of a long pull request's files", async () => {
+    const f = await broken();
+    const { repair } = f.call("start_repair", { incident: f.incident.id, fix: "Expense list errors" });
+    const base = { repair, summary: "ran it" };
+    f.call("record_repair_evidence", { ...base, kind: "reproduction", test: "GET /expenses", result: "failed", commit: RELEASE });
+    f.call("record_repair_evidence", { ...base, kind: "regression", test: "pnpm vitest run test/list.test.ts", file: "test/list.test.ts", result: "failed", commit: RELEASE });
+    f.call("record_repair_evidence", { ...base, kind: "regression", test: "pnpm vitest run test/list.test.ts", result: "passed", commit: FIX });
+    // The checks name the fix by its short form.
+    for (const test of ["pnpm test", "GET /expenses", "a manager approves an expense"]) f.call("record_repair_evidence", { ...base, kind: "check", test, result: "passed", commit: FIX.slice(0, 10) });
+    const many = Array.from({ length: 150 }, (_, index) => ({ filename: `src/f${index}.ts`, status: "modified" }));
+    f.pulls.set(7, { head: FIX, files: [...many, { filename: "test/list.test.ts", status: "added" }] });
+    expect((await f.call("finish_repair", { repair, pull_request: 7 })).state).toBe("delivered");
   });
 
   it("never releases an unreproduced fault, and ends it as not reproduced only after a real try", async () => {
@@ -152,10 +185,10 @@ describe("repairing a deployed regression", () => {
     expect(() => f.call("start_repair", { incident: f.incident.id, fix: "Rewrite the database" })).toThrow(/Keep it as a proposal/);
     expect(f.store.repairOfIncident("grp_a", f.incident.id)).toBeNull();
     const none = await broken({ releaseRights: "none" });
-    expect(repairCardFor(none.board, "grp_a", none.incident)).toBeNull();
+    expect(repairCardFor(none.board, "grp_a", none.incident, ["agent_1"])).toBeNull();
     expect(() => none.call("start_repair", { incident: none.incident.id, fix: "Expense list errors" })).toThrow(/no release rights/);
     const noFixes = await broken({ allowedFixes: [] });
-    expect(repairCardFor(noFixes.board, "grp_a", noFixes.incident)).toBeNull();
+    expect(repairCardFor(noFixes.board, "grp_a", noFixes.incident, ["agent_1"])).toBeNull();
   });
 
   it("stops a release when the policy changed, the person stopped maintenance, or the pull request is not the proven fix", async () => {
