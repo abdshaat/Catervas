@@ -18,6 +18,7 @@ import {
   missedWakeups,
   releaseFromHealth,
   sameRelease,
+  baselineOf,
   statusSymptom,
   wakeupOf,
   type HealthObservation,
@@ -25,6 +26,7 @@ import {
   type JobInput,
   type MaintenancePolicy,
   type PolicySchedule,
+  type Improvement,
   type Repair,
 } from "@catervas/core";
 import { CatervasError } from "../errors.js";
@@ -312,6 +314,28 @@ export interface HealthStatus {
   incidents: Incident[];
   /** The repairs of its incidents, newest first (card kcard_488bb74605), without their evidence. */
   repairs: RepairSummary[];
+  /** The improvements against the policy's targets, newest first (card kcard_9871f621fb), without their evidence. */
+  improvements: ImprovementSummary[];
+}
+
+/** What the Settings section shows of one improvement. */
+export interface ImprovementSummary {
+  id: string;
+  metric: string;
+  goal: number;
+  direction: "down" | "up";
+  state: Improvement["state"];
+  scope: string | null;
+  /** The measured baseline at the release and the measured value at the improved commit, once known. */
+  baseline: number | null;
+  outcome: number | null;
+  attempt: number;
+  attemptLimit: number;
+  pullRequest: number | null;
+  report: string | null;
+  /** Why it ended, in words, once it ended. */
+  ended: string | null;
+  updatedAt: number;
 }
 
 /** What the Settings section shows of one repair. */
@@ -360,6 +384,26 @@ export function healthStatus(store: Store, groupId: string, applicationId: strin
       outcome: each.outcome,
       updatedAt: each.updatedAt,
     })),
+    improvements: store.improvements(groupId, applicationId, 20).map((each) => {
+      const baseline = baselineOf(each);
+      const measured = each.commit ? each.evidence.filter((one) => one.kind === "measurement" && sameRelease(one.commit, each.commit!)).at(-1) : undefined;
+      return {
+        id: each.id,
+        metric: each.target.metric,
+        goal: each.target.goal,
+        direction: each.target.direction,
+        state: each.state,
+        scope: each.scope,
+        baseline: baseline?.value ?? null,
+        outcome: measured?.kind === "measurement" ? measured.value : null,
+        attempt: each.attempt,
+        attemptLimit: each.attemptLimit,
+        pullRequest: each.pullRequest,
+        report: each.report,
+        ended: each.outcome,
+        updatedAt: each.updatedAt,
+      };
+    }),
   };
 }
 

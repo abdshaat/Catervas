@@ -1750,6 +1750,20 @@ const MIGRATIONS: string[] = [
    );
    CREATE UNIQUE INDEX IF NOT EXISTS factory_repairs_incident ON factory_repairs(group_id, incident_id);
    CREATE INDEX IF NOT EXISTS factory_repairs_app ON factory_repairs(group_id, application_id, updated_at);`,
+  // The improvements of a maintained application against its policy's targets (MVP epic, card kcard_9871f621fb): one
+  // row for each target of each policy revision, so that approving the same policy again gives the same rows back.
+  `CREATE TABLE IF NOT EXISTS factory_improvements (
+     id TEXT PRIMARY KEY,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     application_id TEXT NOT NULL,
+     target_id TEXT NOT NULL,
+     policy_revision INTEGER NOT NULL,
+     state TEXT NOT NULL,
+     updated_at INTEGER NOT NULL,
+     data TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS factory_improvements_target ON factory_improvements(group_id, application_id, target_id, policy_revision);
+   CREATE INDEX IF NOT EXISTS factory_improvements_app ON factory_improvements(group_id, application_id, updated_at);`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2626,6 +2640,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   factory_observations: "workspace",
   factory_incidents: "workspace",
   factory_repairs: "workspace",
+  factory_improvements: "workspace",
   design_systems_sections: "workspace",
   design_systems_entries: "workspace",
   design_systems_comments: "workspace",

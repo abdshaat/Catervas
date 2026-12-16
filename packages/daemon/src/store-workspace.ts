@@ -10,6 +10,8 @@ import {
   Incident,
   Repair,
   RepairError,
+  Improvement,
+  ImprovementError,
   MaintenancePolicy,
   Workflow,
   type BoardScope,
@@ -768,6 +770,51 @@ export class WorkspaceData {
         throw new RepairError("A repair keeps its id, workspace, application and incident.");
       }
       this.db.prepare(`UPDATE factory_repairs SET state = ?, updated_at = ?, data = ? WHERE id = ? AND group_id = ?`).run(next.state, next.updatedAt, JSON.stringify(next), next.id, groupId);
+      return next;
+    });
+  }
+
+  // The improvements against a policy's targets (factory/improvement.ts, card kcard_9871f621fb). The service checks
+  // every rule; these keep the rows, validated, and every statement names the workspace.
+
+  /** Keep a new improvement, unless its target already has one under that policy revision: then that one comes back. */
+  addImprovement(groupId: string, improvement: Improvement): { improvement: Improvement; added: boolean } {
+    const checked = Improvement.parse(improvement);
+    return this.db.transaction(() => {
+      const row = this.db
+        .prepare(`SELECT data FROM factory_improvements WHERE group_id = ? AND application_id = ? AND target_id = ? AND policy_revision = ?`)
+        .get(groupId, checked.applicationId, checked.target.id, checked.policyRevision) as { data: string } | undefined;
+      if (row) return { improvement: Improvement.parse(JSON.parse(row.data)), added: false };
+      this.db
+        .prepare(`INSERT INTO factory_improvements (id, group_id, application_id, target_id, policy_revision, state, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(checked.id, groupId, checked.applicationId, checked.target.id, checked.policyRevision, checked.state, checked.updatedAt, JSON.stringify(checked));
+      return { improvement: checked, added: true };
+    });
+  }
+
+  improvement(groupId: string, improvementId: string): Improvement | null {
+    const row = this.db.prepare(`SELECT data FROM factory_improvements WHERE group_id = ? AND id = ?`).get(groupId, improvementId) as { data: string } | undefined;
+    return row ? Improvement.parse(JSON.parse(row.data)) : null;
+  }
+
+  /** An application's improvements, newest first. */
+  improvements(groupId: string, applicationId: string, limit = 50): Improvement[] {
+    const rows = this.db
+      .prepare(`SELECT data FROM factory_improvements WHERE group_id = ? AND application_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?`)
+      .all(groupId, applicationId, limit) as { data: string }[];
+    return rows.map((row) => Improvement.parse(JSON.parse(row.data)));
+  }
+
+  /** Change one improvement in a single step, so that two calls at once never lose a result. */
+  changeImprovement(groupId: string, improvementId: string, change: (improvement: Improvement) => Improvement): Improvement {
+    return this.db.transaction(() => {
+      const was = this.improvement(groupId, improvementId);
+      if (!was) throw new ImprovementError(`There is no improvement ${improvementId} in this workspace.`);
+      const next = Improvement.parse(change(was));
+      if (next.id !== was.id || next.workspaceId !== was.workspaceId || next.applicationId !== was.applicationId || next.target.id !== was.target.id || next.policyRevision !== was.policyRevision) {
+        throw new ImprovementError("An improvement keeps its id, workspace, application, target and policy revision.");
+      }
+      this.db.prepare(`UPDATE factory_improvements SET state = ?, updated_at = ?, data = ? WHERE id = ? AND group_id = ?`).run(next.state, next.updatedAt, JSON.stringify(next), next.id, groupId);
       return next;
     });
   }

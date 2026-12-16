@@ -239,6 +239,35 @@ A fix that fails its tests ends one attempt. After the last attempt that the run
 
 The section **Maintenance** lists the repairs with how each one stands.
 
+#### Improvements
+
+A measurable target says how the application must get better, even when every check passes. For example: "requests to list 50 expenses", from 51 to at most 2. When you approve a policy with targets, Catervas makes a card named "Improve" with the application's name and the target, one card for each target. It gives each card to the agent that built the application, or to the workspace's first agent if that agent is gone. Catervas does this only when the policy lists at least one allowed enhancement and gives release rights.
+
+The agent then improves the application in these steps:
+
+1. It chooses one enhancement from the policy's allowed enhancements. An enhancement that is not on the list stays a proposal in a comment on the card.
+2. It runs a fixed workload in a clean copy of the code, at the release that the policy names. It records the measured value and a fingerprint of the results, such as the 50 rows of the list. This is the baseline.
+3. It changes the code.
+4. It runs the same workload over the same number of rows at the changed version. It records the measured value and the fingerprint again.
+5. At the changed version, the approved tests, every journey of the policy and the tests of earlier repairs must pass.
+6. It opens a pull request with the change.
+
+If the baseline already reaches the target, the improvement ends as "met", and the agent changes nothing. Catervas checks each step itself. It releases nothing in these cases:
+
+- The changed version returns other results than the release. That is a regression, even when it is faster.
+- The measured value misses the target, or is no better than the baseline.
+- The workload or the number of rows differs from the baseline, so the two cannot be compared.
+- A test or a journey fails at the changed version.
+- The enhancement is not one of the allowed enhancements, the policy changed, or the policy gives no release rights.
+- The pull request holds another version than the one that was measured, goes into another branch, or deletes a test.
+- A check of the pull request on GitHub failed or still runs.
+- Someone pressed **Stop** in the section **Maintenance**.
+- On your own computer, the agent used the policy's budget. Catervas Cloud does not measure this budget yet.
+
+A failed test, a changed result or a missed target ends one attempt. After the last attempt that the run's approval allows, at most three, the improvement ends as missed. An improvement that passes ends as a tested pull request and a report page named "Improvement report:". The report shows the value before and after. Catervas does not merge or deploy the change. When you approve a new revision of the policy, each unfinished improvement stops, and each target gets a new card.
+
+The section **Maintenance** lists the improvements with how each one stands.
+
 When every task of a part is in Done, Catervas moves the part to Done. When every part is in Done, the epic is done too. The card window of an epic has a link to its spec page.
 
 A board holds up to 10,000 cards, sub-cards included.
