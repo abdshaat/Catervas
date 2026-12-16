@@ -85,6 +85,7 @@ export type { DomainAliasView, DomainEmailList, DomainEmailSummary, DomainEmailV
 export type { CloudflareZone } from "./cloudflare-api.js";
 export type { MailAddress, MailAttachment, MailFolder, MailMessage, MailSummary } from "./outlook-mail.js";
 export type { PictureType, WorkspaceFileSummary } from "./files.js";
+export type { MaintainedApplication } from "./factory/maintenance.js";
 export type { FieldInfo, RecordInfo, TableRead } from "./tables.js";
 export { WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
 export { type DesignComment, type DesignEntry, type DesignLibraryView, type DesignSection, type DesignSystemSummary, type DesignSystemView } from "./design-system.js";

@@ -18,6 +18,7 @@ import { parseLoopSave, parseLoopTemplateDetails } from "../../daemon/src/loop-b
 import { RouteTable, type RouteRequest } from "../../daemon/src/routes.js";
 import type { Workspace } from "./workspace.js";
 import { startFactoryRun, type StartReadiness } from "../../daemon/src/factory/start.js";
+import { approveMaintenancePolicy, maintenanceView } from "../../daemon/src/factory/maintenance.js";
 import type { FactoryRunner } from "../../daemon/src/factory/execute.js";
 
 /*
@@ -388,6 +389,11 @@ export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoute
     return stopped;
   });
   routes.get<{ Params: Params }>("/api/groups/:id/factory/runs", async (request) => workspace.store.factoryRuns(mine(request.params.id)));
+  // A delivered application's maintenance policy, which only a person approves, as on the daemon.
+  routes.get<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) => maintenanceView(workspace.store, mine(request.params.id)));
+  routes.put<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) =>
+    approveMaintenancePolicy(workspace.store, mine(request.params.id), request.body, personOf(request).id),
+  );
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/epic/pause", async (request) => kanban.pauseEpic(mine(request.params.id), request.params.card!, personOf(request).id));
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/comments", async (request, reply) =>
     reply

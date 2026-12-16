@@ -181,6 +181,21 @@ To end a run for good, press **Stop** on the card, then **Stop the run**. No tas
 
 An agent can never approve a spec. A run can never deploy to production.
 
+### Looking after a delivered application
+
+After a run is delivered, you can approve a maintenance policy for the application. The policy says what Catervas may check and change on a test environment. Without a policy, Catervas checks and changes nothing.
+
+1. Open the workspace's **Settings**.
+2. Find the section **Maintenance**. It shows only when the workspace has a delivered application.
+3. Name the environment, such as "test". A name that means production, such as "prod" or "live", is refused.
+4. Choose the release that runs there. Catervas lists only the versions that the run delivered or deployed.
+5. Give the health address and how often to check it.
+6. List the journeys to test, the fixes and the enhancements that Catervas may make, and any measurable targets.
+7. Set the budget, the release rights and when to stop.
+8. Press **Approve policy**.
+
+If you leave the journeys, the budget or the release rights out, the policy takes them from the run's approval. Each change that you approve makes a new revision of the policy. Work that Catervas planned under an older revision cannot write anything. Catervas also writes nothing to a release that the policy does not name. A change outside the listed fixes and enhancements stays a proposal for you. The release rights decide what Catervas may do: report only, open a tested pull request, or deploy to the test environment. Only an Owner can approve a policy. An agent never can.
+
 When every task of a part is in Done, Catervas moves the part to Done. When every part is in Done, the epic is done too. The card window of an epic has a link to its spec page.
 
 A board holds up to 10,000 cards, sub-cards included.

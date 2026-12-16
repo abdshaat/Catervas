@@ -564,6 +564,12 @@ export class WorkspaceData {
     return row ? MaintenancePolicy.parse(JSON.parse(row.data)) : null;
   }
 
+  /** The workspace's maintenance policies, each with the time of its last successful health check. */
+  maintenancePolicies(groupId: string): { policy: MaintenancePolicy; lastCheckAt: number | null }[] {
+    const rows = this.db.prepare(`SELECT data, last_check_at FROM factory_policies WHERE group_id = ? ORDER BY application_id`).all(groupId) as { data: string; last_check_at: number | null }[];
+    return rows.map((row) => ({ policy: MaintenancePolicy.parse(JSON.parse(row.data)), lastCheckAt: row.last_check_at ?? null }));
+  }
+
   /** When the last successful health check ran, for catching up on checks missed while Catervas was down. */
   lastFactoryCheck(groupId: string, applicationId: string): number | null {
     const row = this.db.prepare(`SELECT last_check_at FROM factory_policies WHERE group_id = ? AND application_id = ?`).get(groupId, applicationId) as { last_check_at: number | null } | undefined;

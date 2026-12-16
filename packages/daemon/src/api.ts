@@ -1279,6 +1279,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return manager.stopFactoryRun(id, card);
   });
   routes.get<{ Params: Params }>("/api/groups/:id/factory/runs", async (request) => manager.factoryRuns((request.params as Required<Pick<Params, "id">>).id));
+  // A delivered application's maintenance policy, which only a person approves (card kcard_39a2f74f2d).
+  routes.get<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) => manager.maintenance((request.params as Required<Pick<Params, "id">>).id));
+  routes.put<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) =>
+    manager.approveMaintenancePolicy((request.params as Required<Pick<Params, "id">>).id, request.body, personOf(request).id),
+  );
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/epic/pause", async (request) => {
     const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
     manager.group(id);

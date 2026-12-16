@@ -1,0 +1,304 @@
+import { Plus, ShieldCheck, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { MaintenancePolicy, ReleaseRights } from "@catervas/core";
+import type { GroupView, MaintainedApplication } from "@catervas/daemon";
+import { Section } from "./Settings";
+import { store } from "./store";
+import { Button, FIELD } from "./ui";
+
+/** The day groups a person picks from, as the workspace's jobs name them (0 is Sunday). */
+const DAYS: { label: string; days: number[] }[] = [
+  { label: "Every day", days: [0, 1, 2, 3, 4, 5, 6] },
+  { label: "Weekdays", days: [1, 2, 3, 4, 5] },
+  { label: "Weekends", days: [0, 6] },
+];
+
+const RIGHTS: { value: ReleaseRights; label: string }[] = [
+  { value: "none", label: "Report only, change nothing" },
+  { value: "pull-request", label: "Open a tested pull request" },
+  { value: "deploy-test", label: "Deploy to the test environment" },
+];
+
+interface Target {
+  metric: string;
+  baseline: string;
+  goal: string;
+  direction: "down" | "up";
+}
+
+interface Draft {
+  environment: string;
+  releaseId: string;
+  healthUrl: string;
+  days: number;
+  timed: boolean;
+  time: string;
+  everyMinutes: string;
+  journeys: string;
+  allowedFixes: string;
+  allowedEnhancements: string;
+  targets: Target[];
+  budget: string;
+  releaseRights: ReleaseRights;
+  stopConditions: string;
+}
+
+const lines = (text: string) => text.split("\n").map((each) => each.trim()).filter(Boolean);
+
+function draftOf(app: MaintainedApplication): Draft {
+  const policy = app.policy;
+  const days = policy ? DAYS.findIndex((each) => each.days.join() === policy.schedule.days.join()) : 0;
+  const budget = policy ? policy.budgetCents : app.defaults.budgetCents;
+  return {
+    environment: policy?.environment ?? "test",
+    releaseId: policy?.releaseId ?? app.releases[0] ?? "",
+    healthUrl: policy?.healthUrl ?? "",
+    days: days === -1 ? 0 : days,
+    timed: policy ? policy.schedule.time !== undefined : false,
+    time: policy?.schedule.time ?? "07:00",
+    everyMinutes: String(policy?.schedule.everyMinutes ?? 15),
+    journeys: (policy?.journeys ?? app.defaults.journeys).join("\n"),
+    allowedFixes: (policy?.allowedFixes ?? []).join("\n"),
+    allowedEnhancements: (policy?.allowedEnhancements ?? []).join("\n"),
+    targets: (policy?.targets ?? []).map((each) => ({ metric: each.metric, baseline: String(each.baseline), goal: String(each.goal), direction: each.direction })),
+    budget: budget === null ? "" : (budget / 100).toFixed(2),
+    releaseRights: policy?.releaseRights ?? app.defaults.releaseRights,
+    stopConditions: (policy?.stopConditions ?? []).join("\n"),
+  };
+}
+
+/** What the form sends. A target's name comes from its words, so that the person never types an id. */
+function bodyOf(app: MaintainedApplication, draft: Draft): Record<string, unknown> {
+  const slug = (text: string, index: number) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || `target-${index + 1}`;
+  return {
+    applicationId: app.applicationId,
+    environment: draft.environment,
+    releaseId: draft.releaseId,
+    healthUrl: draft.healthUrl,
+    schedule: { days: DAYS[draft.days]!.days, ...(draft.timed ? { time: draft.time } : { everyMinutes: Number(draft.everyMinutes) }) },
+    journeys: lines(draft.journeys),
+    allowedFixes: lines(draft.allowedFixes),
+    allowedEnhancements: lines(draft.allowedEnhancements),
+    targets: draft.targets
+      .filter((each) => each.metric.trim())
+      .map((each, index) => ({ id: slug(each.metric, index), metric: each.metric.trim(), baseline: Number(each.baseline), goal: Number(each.goal), direction: each.direction })),
+    budgetCents: draft.budget.trim() === "" ? null : Math.round(Number(draft.budget) * 100),
+    releaseRights: draft.releaseRights,
+    stopConditions: lines(draft.stopConditions),
+  };
+}
+
+function approvedLine(policy: MaintenancePolicy, lastCheckAt: number | null): string {
+  const when = new Date(policy.approvedAt).toLocaleString();
+  const check = lastCheckAt ? `The last health check passed on ${new Date(lastCheckAt).toLocaleString()}.` : "No health check ran yet.";
+  return `Revision ${policy.revision}, approved on ${when}. ${check}`;
+}
+
+/**
+ * The maintenance policy of each application that a software factory run delivered (MVP epic, card kcard_39a2f74f2d).
+ * A person approves here what Catervas may check and change on the test environment. The section shows only when
+ * the workspace has a delivered application.
+ */
+export function MaintenanceSection({ group }: { group: GroupView }) {
+  const [apps, setApps] = useState<MaintainedApplication[]>([]);
+  const [chosen, setChosen] = useState(0);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void store.maintenance(group.id).then((list) => {
+      if (!live) return;
+      setApps(list);
+      setChosen(0);
+      setDraft(list[0] ? draftOf(list[0]) : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [group.id]);
+
+  const app = apps[chosen];
+  if (!app || !draft) return null;
+  const change = (part: Partial<Draft>) => setDraft({ ...draft, ...part });
+  const id = (name: string) => `maintenance-${name}-${group.id}`;
+
+  const approve = async () => {
+    setBusy(true);
+    setMessage(null);
+    const answer = await store.approveMaintenancePolicy(group.id, bodyOf(app, draft));
+    setBusy(false);
+    if ("error" in answer) return setMessage({ error: true, text: answer.error });
+    const next = apps.map((each, index) => (index === chosen ? { ...each, policy: answer.policy } : each));
+    setApps(next);
+    setDraft(draftOf(next[chosen]!));
+    setMessage({ error: false, text: `Approved as revision ${answer.policy.revision}.` });
+  };
+
+  const area = (name: keyof Draft, label: string, hint: string) => (
+    <div className="space-y-1">
+      <label htmlFor={id(name)} className="text-[13px] font-medium">
+        {label}
+      </label>
+      <p className="text-[12px] text-ink-3">{hint}</p>
+      <textarea id={id(name)} rows={3} value={draft[name] as string} onChange={(event) => change({ [name]: event.target.value })} className={`${FIELD} w-full`} />
+    </div>
+  );
+
+  return (
+    <Section
+      title="Maintenance"
+      icon={<ShieldCheck size={15} aria-hidden />}
+      hint="What Catervas may check and change after delivery."
+      info="Catervas looks after a delivered application only under the policy you approve here. It works on the one test environment you name, never on production, and only on the release you choose. A change outside the fixes and enhancements you list stays a proposal for you."
+    >
+      <div className="space-y-4">
+        {apps.length > 1 && (
+          <select
+            aria-label="Application"
+            value={chosen}
+            onChange={(event) => {
+              const index = Number(event.target.value);
+              setChosen(index);
+              setDraft(draftOf(apps[index]!));
+              setMessage(null);
+            }}
+            className={FIELD}
+          >
+            {apps.map((each, index) => (
+              <option key={each.applicationId} value={index}>
+                {each.title}
+              </option>
+            ))}
+          </select>
+        )}
+        <p className="text-[13px] text-ink-2">
+          <span className="font-medium">{app.title}</span>. {app.policy ? approvedLine(app.policy, app.lastCheckAt) : "No policy is approved yet, so Catervas checks and changes nothing."}
+        </p>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor={id("environment")} className="text-[13px] font-medium">
+              Environment
+            </label>
+            <input id={id("environment")} value={draft.environment} maxLength={100} onChange={(event) => change({ environment: event.target.value })} className={`${FIELD} w-full`} />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor={id("release")} className="text-[13px] font-medium">
+              Release that runs there
+            </label>
+            <select id={id("release")} value={draft.releaseId} onChange={(event) => change({ releaseId: event.target.value })} className={`${FIELD} w-full`}>
+              {app.releases.map((each) => (
+                <option key={each} value={each}>
+                  {each.slice(0, 12)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1 sm:col-span-2">
+            <label htmlFor={id("health")} className="text-[13px] font-medium">
+              Health address
+            </label>
+            <input
+              id={id("health")}
+              type="url"
+              placeholder="https://test.example.com/health"
+              value={draft.healthUrl}
+              onChange={(event) => change({ healthUrl: event.target.value })}
+              className={`${FIELD} w-full`}
+            />
+          </div>
+        </div>
+
+        <fieldset className="space-y-1">
+          <legend className="text-[13px] font-medium">Health checks</legend>
+          <div className="flex flex-wrap items-center gap-2">
+            <select aria-label="Days" value={draft.days} onChange={(event) => change({ days: Number(event.target.value) })} className={FIELD}>
+              {DAYS.map((each, index) => (
+                <option key={each.label} value={index}>
+                  {each.label}
+                </option>
+              ))}
+            </select>
+            <select aria-label="How often" value={draft.timed ? "time" : "minutes"} onChange={(event) => change({ timed: event.target.value === "time" })} className={FIELD}>
+              <option value="minutes">every few minutes</option>
+              <option value="time">once, at a time</option>
+            </select>
+            {draft.timed ? (
+              <input aria-label="Time" type="time" value={draft.time} onChange={(event) => change({ time: event.target.value })} className={FIELD} />
+            ) : (
+              <label className="flex items-center gap-1 text-[13px]">
+                every
+                <input aria-label="Minutes between checks" type="number" min={1} max={720} value={draft.everyMinutes} onChange={(event) => change({ everyMinutes: event.target.value })} className={`${FIELD} w-20`} />
+                minutes
+              </label>
+            )}
+          </div>
+        </fieldset>
+
+        {area("journeys", "Journeys to test", "One on each line. Left empty, the tests of the approved run.")}
+        {area("allowedFixes", "Fixes Catervas may make", "One kind of fault on each line, such as \"failed sign-in\".")}
+        {area("allowedEnhancements", "Enhancements Catervas may make", "One on each line. Anything else stays a proposal for you.")}
+
+        <fieldset className="space-y-2">
+          <legend className="text-[13px] font-medium">Measurable targets</legend>
+          {draft.targets.map((target, index) => {
+            const set = (part: Partial<Target>) => change({ targets: draft.targets.map((each, at) => (at === index ? { ...each, ...part } : each)) });
+            return (
+              <div key={index} className="flex flex-wrap items-center gap-2">
+                <input aria-label="What is measured" placeholder="List requests for 50 expenses" value={target.metric} onChange={(event) => set({ metric: event.target.value })} className={`${FIELD} min-w-0 flex-1`} />
+                <input aria-label="Now" placeholder="Now" type="number" value={target.baseline} onChange={(event) => set({ baseline: event.target.value })} className={`${FIELD} w-20`} />
+                <select aria-label="Better is" value={target.direction} onChange={(event) => set({ direction: event.target.value as Target["direction"] })} className={FIELD}>
+                  <option value="down">down to</option>
+                  <option value="up">up to</option>
+                </select>
+                <input aria-label="Goal" placeholder="Goal" type="number" value={target.goal} onChange={(event) => set({ goal: event.target.value })} className={`${FIELD} w-20`} />
+                <Button variant="plain" aria-label="Remove target" onClick={() => change({ targets: draft.targets.filter((_, at) => at !== index) })}>
+                  <X size={14} aria-hidden />
+                </Button>
+              </div>
+            );
+          })}
+          <Button variant="plain" onClick={() => change({ targets: [...draft.targets, { metric: "", baseline: "", goal: "", direction: "down" }] })}>
+            <Plus size={14} aria-hidden /> Add target
+          </Button>
+        </fieldset>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor={id("budget")} className="text-[13px] font-medium">
+              Budget in US dollars
+            </label>
+            <input id={id("budget")} type="number" min={0} step="0.01" placeholder="No limit" value={draft.budget} onChange={(event) => change({ budget: event.target.value })} className={`${FIELD} w-full`} />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor={id("rights")} className="text-[13px] font-medium">
+              Release rights
+            </label>
+            <select id={id("rights")} value={draft.releaseRights} onChange={(event) => change({ releaseRights: event.target.value as ReleaseRights })} className={`${FIELD} w-full`}>
+              {RIGHTS.map((each) => (
+                <option key={each.value} value={each.value}>
+                  {each.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {area("stopConditions", "Stop when", "One condition on each line, such as \"a deployment check fails\".")}
+
+        <div className="flex items-center gap-3">
+          <Button variant="primary" disabled={busy} onClick={() => void approve()}>
+            Approve policy
+          </Button>
+          {message && (
+            <p role={message.error ? "alert" : "status"} className={`text-[13px] ${message.error ? "text-fail-ink" : "text-ink-2"}`}>
+              {message.text}
+            </p>
+          )}
+        </div>
+      </div>
+    </Section>
+  );
+}
