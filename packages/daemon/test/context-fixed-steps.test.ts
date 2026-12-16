@@ -275,6 +275,26 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     expect((await client.call<KanbanCardDetail>("POST", `/api/groups/${group.id}/kanban/cards/${made.id}/move`, { columnId: (await done()).id })).columnId).toBe((await done()).id);
   });
 
+  it("opens the forgotten pull request also after Cato moved its card to Done before verify ever ran (finished check 6)", async () => {
+    // The real proof with Cato: Cato committed, moved the card to Done itself, and ended. Verify had not run on the card,
+    // so the move was not refused, and the card in Done then kept Catervas from opening the pull request.
+    const made = await newCard({ title: "Show the rate", description: "- [ ] The page shows the tax rate", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    workOn(made.id, true);
+    expect(await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" })).not.toMatch(/cannot be finished yet/);
+    expect((await card(made.id)).columnId).toBe((await done()).id);
+    await client.ask(cato.id, sessionId, "I committed the rate and moved the card to Done.");
+    const url = await until(() => steps().state(group.id, made.id).pullRequest);
+    expect(ghLog()).toMatch(new RegExp(`^pr create --repo acme/shop --base main --head ${cardBranch(made.id)} --title Show the rate --body Catervas opened this pull request`, "m"));
+    expect(steps().state(group.id, made.id)).toMatchObject({ verifyPassed: true, pullRequestBy: "Catervas" });
+    expect((await card(made.id)).comments?.map((each) => each.body).join("\n") ?? "").toContain(`Catervas opened the pull request ${url}`);
+    // The next end of a reply in the finished card opens no second pull request.
+    const opened = ghLog().match(/^pr create/gm)!.length;
+    await client.ask(cato.id, sessionId, "Anything else?");
+    await steps().settled();
+    expect(ghLog().match(/^pr create/gm)).toHaveLength(opened);
+  });
+
   it("runs verify before open_pull_request, gives only the failing lines, and lets Cato finish once verify marked every check", async () => {
     const made = await newCard({ title: "Round the tax", description: "- [ ] Totals round to cents", assignee: cato.id });
     const sessionId = await conversationOf(made.id);

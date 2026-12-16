@@ -473,8 +473,11 @@ export class FixedSteps {
     } catch {
       return;
     }
-    // Only the card's own agent, while the card is not finished, and not after Catervas stopped its work.
-    if (card.assignee?.kind !== "agent" || card.assignee.id !== agentId || this.kanban.isFinishedColumn(groupId, card.columnId)) return;
+    // Only the card's own agent, and not after Catervas stopped its work. A finished card counts only while its work has
+    // no pull request: Cato can move a card to Done before verify ever ran (the refusal waits for verify), and its
+    // commits must still reach a pull request.
+    if (card.assignee?.kind !== "agent" || card.assignee.id !== agentId) return;
+    if (this.kanban.isFinishedColumn(groupId, card.columnId) && this.state(groupId, cardId).pullRequest) return;
     // Work that Catervas stopped gave the card to the person; given to the agent again, it goes on.
     this.restart(groupId, cardId);
     const copy = await this.locate(groupId, agentId, cardId, conversation);
