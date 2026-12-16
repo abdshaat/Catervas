@@ -167,8 +167,30 @@ function HealthPanel({ health, policy, onStop, busy }: { health: HealthStatus; p
           </ul>
         </div>
       )}
+      {(health.repairs ?? []).length > 0 && (
+        <div className="text-[13px]">
+          <p className="font-medium">Repairs</p>
+          <ul className="space-y-1 text-ink-2">
+            {health.repairs.slice(0, 5).map((repair) => (
+              <li key={repair.id}>
+                {symptomWords(repair.symptom)}, under the fix "{repair.scope}": {repairWords(repair)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
+}
+
+/** How one repair stands, in plain words (card kcard_488bb74605). */
+function repairWords(repair: HealthStatus["repairs"][number]): string {
+  if (repair.state === "reproducing") return "Cato is reproducing the fault.";
+  if (repair.state === "repairing") return `Cato reproduced it and is fixing it, attempt ${repair.attempt} of ${repair.attemptLimit}.`;
+  if (repair.state === "delivered") return `Tested pull request ${repair.pullRequest}. It is not deployed yet.`;
+  if (repair.state === "unreproduced") return "The fault did not show in a clean copy, so nothing was released.";
+  if (repair.state === "failed") return `No fix passed in ${repair.attemptLimit} attempts, so nothing was released.`;
+  return repair.outcome ?? "Stopped. Nothing was released.";
 }
 
 /**

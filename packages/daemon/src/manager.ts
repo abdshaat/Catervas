@@ -15,6 +15,7 @@ import { maintenanceWithHealth, parseStopBody, setHealthStopped } from "./factor
 import type { HealthState } from "./store-workspace.js";
 import { FactoryRunner } from "./factory/execute.js";
 import { deliver, reportWriter, type DeliveryInput } from "./factory/deliver.js";
+import { giveRepairCard, RepairTools } from "./factory/repair.js";
 import type { FactoryRun, MaintenancePolicy } from "@catervas/core";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
@@ -566,6 +567,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // A failed attempt is a fault of its conversation, for the count of faults that repeat and context-learn.
       failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure, (agentId, conversation) => this.store.teamPeerOf(agentId, conversation)),
       deliver: (caller, run, input) => this.deliverFactoryRun(caller, run, input),
+      // Repairs of deployed regressions (card kcard_488bb74605): the pull request is checked with the GitHub sign-in
+      // of the epic's agent, as a delivery is, and the report page is written in the workspace.
+      repairs: new RepairTools(this.store, {
+        spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
+        github: (caller, run) => this.factoryGitHub(caller, run),
+        writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),
+      }),
     });
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
@@ -731,6 +739,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     );
     this.fixedSteps.guardFinish();
     this.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
+    // A health check opened an incident: its repair goes to the agent of the run that built the application.
+    this.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.store, this.kanban, groupId, incident, this.jobs.membersOf(groupId)));
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
@@ -2538,11 +2548,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Deliver a verified software factory run (card kcard_bbc1c3f50d): the pull request is checked with the GitHub
    * sign-in of the epic's agent, and the report page is written in the workspace.
    */
-  private async deliverFactoryRun(caller: { groupId: string; agentId: string }, run: FactoryRun, input: DeliveryInput): Promise<unknown> {
+  /** The GitHub sign-in of a run's epic agent, for reading its pull requests, or null when it has none. */
+  private factoryGitHub(caller: { groupId: string; agentId: string }, run: FactoryRun): ((route: string) => ReturnType<GitHub["apiGet"]>) | null {
     const epic = this.store.listKanbanEpics([run.applicationId]).get(run.applicationId);
     const spec = this.store.getAgent(epic?.agentId ?? caller.agentId)?.spec;
     const github = spec ? this.uses(spec).github : null;
-    const get = github ? (route: string) => this.github.apiGet(github.accountId, route) : null;
+    return github ? (route: string) => this.github.apiGet(github.accountId, route) : null;
+  }
+
+  private async deliverFactoryRun(caller: { groupId: string; agentId: string }, run: FactoryRun, input: DeliveryInput): Promise<unknown> {
+    const epic = this.store.listKanbanEpics([run.applicationId]).get(run.applicationId);
+    const spec = this.store.getAgent(epic?.agentId ?? caller.agentId)?.spec;
+    const get = this.factoryGitHub(caller, run);
     const title = this.store.getKanbanCard(run.applicationId)?.title ?? run.applicationId;
     const done = await deliver(this.store, caller.groupId, run, input, get, reportWriter(this.items, caller.groupId, spec?.name ?? "Catervas"), title, Date.now());
     return {

@@ -9,6 +9,7 @@ import {
   CODE_LIMITS,
   stepLabel,
   type BoardScope,
+  type Incident,
   type LinkExit,
   type PermissionOption,
   type StoredEvent,
@@ -340,7 +341,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
+export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]]; incident: [opened: { groupId: string; incident: Incident }] }> {
   private readonly runs = new Map<string, JobRunRecord>();
   private readonly going = new Map<string, Going>();
   private readonly queues = new Map<string, Promise<unknown>>();
@@ -1315,7 +1316,11 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     this.codeGoing.set(run.id, stop);
     const work = runHealthCheck(this.store, run.jobId, { fetch: this.fetcher, now: this.now, dueAt: run.dueAt, signal: stop.signal })
       .catch((error: unknown): HealthCheckResult => ({ ran: false, reason: `The check could not run: ${(error as Error).message}` }))
-      .then((result) => this.enqueue(agentId, () => this.afterHealth(run, step, stop, result)));
+      .then((result) => {
+        // Each new incident is told to the host, which gives its repair to an agent (factory/repair.ts repairCardFor).
+        if (result.ran) for (const { incident, opened } of result.incidents) if (opened) this.emit("incident", { groupId: incident.workspaceId, incident });
+        return this.enqueue(agentId, () => this.afterHealth(run, step, stop, result));
+      });
     this.keepAlive(work);
   }
 

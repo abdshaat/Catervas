@@ -214,6 +214,31 @@ To stop the checks, press **Stop** in the section **Maintenance**. Catervas then
 
 You cannot change the steps or the schedule of a health checks job on the Schedule. Change the policy instead, and the job follows it.
 
+#### Repairs
+
+When a check opens a new incident, Catervas makes a card named "Repair" with the application's name and the fault. It gives the card to the agent that built the application, or to the workspace's first agent if that agent is gone. Catervas does this only when the policy lists at least one allowed fix and gives release rights. One fault on one release gets one card, even when the check fails again and again, or passes in between.
+
+The agent then repairs the fault in these steps:
+
+1. It chooses one fix from the policy's allowed fixes. A fix that is not on the list stays a proposal in a comment on the card.
+2. It shows the fault in a clean copy of the code, at the release that the policy names. It never works on the running application.
+3. It writes a new test that fails at that release, because the test must catch the fault.
+4. It fixes the code. At the fixed version, the new test, the approved tests, every journey of the policy and the tests of earlier repairs must pass. Journeys in plain words count too.
+5. It opens a pull request with the fix and the new test.
+
+Catervas checks each step itself. It releases nothing in these cases:
+
+- The agent did not show the fault at the release. The agent can end such a repair as "not reproduced".
+- The fix is not one of the allowed fixes, the policy changed during the repair, or the policy gives no release rights.
+- The pull request holds another version than the one that passed the tests, goes into another branch, deletes a test, or lacks the new test.
+- A check of the pull request on GitHub failed or still runs.
+- Someone pressed **Stop** in the section **Maintenance**.
+- On your own computer, the agent used the policy's budget. Catervas Cloud does not measure this budget yet.
+
+A fix that fails its tests ends one attempt. After the last attempt that the run's approval allows, at most three, the repair ends as failed. A repair that passes ends as a tested pull request and a report page named "Repair report:". Catervas does not merge or deploy the fix, and the incident stays open until a check of the deployed fix passes. Each new test stays in the code, and every later repair of the application must pass it too.
+
+The section **Maintenance** lists the repairs with how each one stands.
+
 When every task of a part is in Done, Catervas moves the part to Done. When every part is in Done, the epic is done too. The card window of an epic has a link to its spec page.
 
 A board holds up to 10,000 cards, sub-cards included.

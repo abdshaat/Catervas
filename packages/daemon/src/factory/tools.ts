@@ -8,6 +8,7 @@ import { addEvidence, Evidence, FactoryError, type FactoryRun } from "@catervas/
 import { CatervasError } from "../errors.js";
 import type { Kanban } from "../kanban.js";
 import type { McpTool } from "../mcp-server.js";
+import { REPAIR_TOOL_NAMES, REPAIR_TOOLS, type RepairTools } from "./repair.js";
 
 /** The part of the workspace store that the tools use. Daemon and Cloud both give it. */
 export interface RunStore {
@@ -65,6 +66,8 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
       required: ["pull_request", "launch", "limitations"],
     },
   },
+  // The repair of a deployed regression (card kcard_488bb74605), in factory/repair.ts.
+  ...REPAIR_TOOLS,
 ];
 
 export const FACTORY_TOOL_NAMES: ReadonlySet<string> = new Set(FACTORY_TOOLS.map((tool) => tool.name));
@@ -92,6 +95,8 @@ export interface FactoryToolsOptions {
   failed?: (groupId: string, failure: { run: FactoryRun; stepId: string; agentId: string; evidence: Evidence; conversation: string | null | undefined }) => void;
   /** The current revision of a page of the workspace, or null when it is gone. */
   pageRevision?: (groupId: string, pageId: string) => number | null;
+  /** The repairs of deployed regressions (factory/repair.ts), where the host offers them. */
+  repairs?: RepairTools;
 }
 
 export class FactoryTools {
@@ -237,9 +242,14 @@ export class FactoryTools {
       const run = this.find(caller, args);
       return this.options.deliver(caller, run, { pullRequest: args.pull_request, launch: text(args.launch) ?? "", limitations: text(args.limitations) ?? "" });
     }
+    if (REPAIR_TOOL_NAMES.has(name)) {
+      if (!this.options.repairs) throw new CatervasError(503, "This Catervas cannot repair an application.");
+      return this.options.repairs.call(caller, name, args);
+    }
     if (name === "get_run_context") return this.context(caller, args);
     if (name === "get_run_status") return this.status(caller, args);
-    return this.record(caller, args);
+    if (name === "record_evidence") return this.record(caller, args);
+    throw new CatervasError(404, `There is no tool ${name}.`);
   }
 }
 
@@ -250,7 +260,7 @@ export class FactoryTools {
 export function workspaceFactoryTools(
   store: RunStore & { getItem(id: string): { groupId: string; kind: string; revision: number } | undefined },
   kanban: () => Pick<Kanban, "card">,
-  extra: Pick<FactoryToolsOptions, "failedAttempt" | "failed" | "deliver"> = {},
+  extra: Pick<FactoryToolsOptions, "failedAttempt" | "failed" | "deliver" | "repairs"> = {},
 ): FactoryTools {
   return new FactoryTools(store, {
     ...extra,

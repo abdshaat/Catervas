@@ -8,6 +8,8 @@ import {
   FactoryRun,
   HealthObservation,
   Incident,
+  Repair,
+  RepairError,
   MaintenancePolicy,
   Workflow,
   type BoardScope,
@@ -714,6 +716,60 @@ export class WorkspaceData {
       .prepare(`SELECT data FROM factory_incidents WHERE group_id = ? AND application_id = ? ORDER BY state = 'open' DESC, last_at DESC LIMIT ?`)
       .all(groupId, applicationId, limit) as { data: string }[];
     return rows.map((row) => Incident.parse(JSON.parse(row.data)));
+  }
+
+  /** One incident of the workspace, or null when there is none of that id. */
+  incident(groupId: string, incidentId: string): Incident | null {
+    const row = this.db.prepare(`SELECT data FROM factory_incidents WHERE group_id = ? AND id = ?`).get(groupId, incidentId) as { data: string } | undefined;
+    return row ? Incident.parse(JSON.parse(row.data)) : null;
+  }
+
+  // The repairs of deployed regressions (factory/repair.ts, card kcard_488bb74605). The service checks every rule;
+  // these keep the rows, validated, and every statement names the workspace.
+
+  /** Keep a new repair, unless the incident already has one: then that one comes back and nothing changes. */
+  addRepair(groupId: string, repair: Repair): { repair: Repair; added: boolean } {
+    const checked = Repair.parse(repair);
+    return this.db.transaction(() => {
+      const kept = this.repairOfIncident(groupId, checked.incidentId);
+      if (kept) return { repair: kept, added: false };
+      this.db
+        .prepare(`INSERT INTO factory_repairs (id, group_id, application_id, incident_id, state, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(checked.id, groupId, checked.applicationId, checked.incidentId, checked.state, checked.updatedAt, JSON.stringify(checked));
+      return { repair: checked, added: true };
+    });
+  }
+
+  repair(groupId: string, repairId: string): Repair | null {
+    const row = this.db.prepare(`SELECT data FROM factory_repairs WHERE group_id = ? AND id = ?`).get(groupId, repairId) as { data: string } | undefined;
+    return row ? Repair.parse(JSON.parse(row.data)) : null;
+  }
+
+  repairOfIncident(groupId: string, incidentId: string): Repair | null {
+    const row = this.db.prepare(`SELECT data FROM factory_repairs WHERE group_id = ? AND incident_id = ?`).get(groupId, incidentId) as { data: string } | undefined;
+    return row ? Repair.parse(JSON.parse(row.data)) : null;
+  }
+
+  /** An application's repairs, newest first. */
+  repairs(groupId: string, applicationId: string, limit = 50): Repair[] {
+    const rows = this.db
+      .prepare(`SELECT data FROM factory_repairs WHERE group_id = ? AND application_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?`)
+      .all(groupId, applicationId, limit) as { data: string }[];
+    return rows.map((row) => Repair.parse(JSON.parse(row.data)));
+  }
+
+  /** Change one repair in a single step, so that two calls at once never lose a result. */
+  changeRepair(groupId: string, repairId: string, change: (repair: Repair) => Repair): Repair {
+    return this.db.transaction(() => {
+      const was = this.repair(groupId, repairId);
+      if (!was) throw new RepairError(`There is no repair ${repairId} in this workspace.`);
+      const next = Repair.parse(change(was));
+      if (next.id !== was.id || next.workspaceId !== was.workspaceId || next.applicationId !== was.applicationId || next.incidentId !== was.incidentId) {
+        throw new RepairError("A repair keeps its id, workspace, application and incident.");
+      }
+      this.db.prepare(`UPDATE factory_repairs SET state = ?, updated_at = ?, data = ? WHERE id = ? AND group_id = ?`).run(next.state, next.updatedAt, JSON.stringify(next), next.id, groupId);
+      return next;
+    });
   }
 
   // The Design System app (design-system.ts): a library of design systems in each workspace. The service checks

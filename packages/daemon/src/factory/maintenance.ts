@@ -145,7 +145,7 @@ export function approveMaintenancePolicy(store: PolicyStore, groupId: string, in
  * Check one maintenance write against the approved policy, and give the policy when it is allowed. A run that is not
  * delivered, such as one that was cancelled after the policy was approved, also stops every write.
  */
-export function checkMaintenanceWrite(store: PolicyStore, groupId: string, write: MaintenanceWrite): MaintenancePolicy {
+export function checkMaintenanceWrite(store: Pick<PolicyStore, "maintenancePolicy" | "factoryRuns">, groupId: string, write: MaintenanceWrite): MaintenancePolicy {
   const policy = store.maintenancePolicy(groupId, write.applicationId);
   const problem = maintenanceWriteProblem(policy, write);
   if (problem) throw new CatervasError(policy ? 409 : 403, problem);

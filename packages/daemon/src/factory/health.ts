@@ -25,6 +25,7 @@ import {
   type JobInput,
   type MaintenancePolicy,
   type PolicySchedule,
+  type Repair,
 } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import { maintenanceView, type MaintainedApplication } from "./maintenance.js";
@@ -309,6 +310,23 @@ export interface HealthStatus {
   /** Scheduled checks that have not run since the last one, as of now: a gap that the next check will keep. */
   overdue: { from: number; to: number; count: number } | null;
   incidents: Incident[];
+  /** The repairs of its incidents, newest first (card kcard_488bb74605), without their evidence. */
+  repairs: RepairSummary[];
+}
+
+/** What the Settings section shows of one repair. */
+export interface RepairSummary {
+  id: string;
+  incidentId: string;
+  symptom: string;
+  state: Repair["state"];
+  scope: string;
+  attempt: number;
+  attemptLimit: number;
+  pullRequest: number | null;
+  report: string | null;
+  outcome: string | null;
+  updatedAt: number;
 }
 
 export function healthStatus(store: Store, groupId: string, applicationId: string, now: number): HealthStatus | null {
@@ -329,6 +347,19 @@ export function healthStatus(store: Store, groupId: string, applicationId: strin
     gaps: store.observations(groupId, applicationId, 10, "gaps"),
     overdue,
     incidents: store.incidents(groupId, applicationId, 20),
+    repairs: store.repairs(groupId, applicationId, 20).map((each) => ({
+      id: each.id,
+      incidentId: each.incidentId,
+      symptom: each.symptom,
+      state: each.state,
+      scope: each.scope,
+      attempt: each.attempt,
+      attemptLimit: each.attemptLimit,
+      pullRequest: each.pullRequest,
+      report: each.report,
+      outcome: each.outcome,
+      updatedAt: each.updatedAt,
+    })),
   };
 }
 
