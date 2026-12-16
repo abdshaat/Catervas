@@ -17,7 +17,7 @@ import { answerFetch } from "../../daemon/src/routes-fetch.js";
 import { RouteTable } from "../../daemon/src/routes.js";
 import { overviewSources, registerWorkspaceMcp } from "../../daemon/src/workspace-mcp.js";
 import { ContextCenter } from "../../daemon/src/context/context-center.js";
-import { proposalOrigin } from "../../daemon/src/context/proposals.js";
+import { cardPeer, proposalOrigin } from "../../daemon/src/context/proposals.js";
 import { conversationCards } from "../../daemon/src/context/card-progress-tools.js";
 import { workspaceNote } from "../../daemon/src/workspace-context.js";
 import { clientExport, exportSourceOf } from "../../daemon/src/workspace-export.js";
@@ -2087,7 +2087,14 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
           proposalOrigin({
             conversation: conversation ?? null,
             inRun: conversation !== undefined && (this.workspace.jobs.owns(agentId, conversation) || this.workspace.store.runSessions(agentId).has(conversation)),
-            peer: conversation === undefined ? null : this.workspace.store.teamPeerOf(agentId, conversation),
+            peer: cardPeer(
+              conversationCards(
+                conversation ?? null,
+                false,
+                (session) => this.workspace.store.cardsOfConversation(agentId, session),
+                (cardId) => this.workspace.store.getKanbanCard(cardId)?.assignee === agentId,
+              ),
+            ),
             lastMessage: async () => (conversation === undefined || !agents ? null : agents.get(agents.idFromName(agentId)).lastMessage(conversation)),
             contextJob: conversation === undefined ? null : this.context.contextJobOfRun(this.workspace.specOrNull()?.id ?? "", this.workspace.store.runSessions(agentId).get(conversation)?.runId),
           }),
