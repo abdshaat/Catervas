@@ -5,6 +5,7 @@
  * the daemon and Catervas Cloud keep and change them by the same rules. No record holds a secret.
  */
 import { z } from "zod";
+import { EVERY_MINUTES } from "./workflow.js";
 
 export const FACTORY_SCHEMA_VERSION = 1 as const;
 
@@ -229,23 +230,45 @@ export function deliverRun(run: FactoryRun, now: number): FactoryRun {
   return moveRun(run, "delivered", now);
 }
 
-/** The policy under which one deployed application is maintained. */
+/**
+ * When a policy's health checks wake up, in the form the workspace's jobs keep: days of the week (0 is Sunday) and
+ * either a time on a 24-hour clock or a number of minutes between checks.
+ */
+export const PolicySchedule = z
+  .object({
+    days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "A time is written as hours and minutes on a 24-hour clock, such as 07:00.").optional(),
+    everyMinutes: z.number().int().min(EVERY_MINUTES.min).max(EVERY_MINUTES.max).optional(),
+  })
+  .refine((schedule) => (schedule.time === undefined) !== (schedule.everyMinutes === undefined), {
+    message: "Give the schedule either a time, such as 07:00, or a number of minutes between checks, not both.",
+  });
+export type PolicySchedule = z.infer<typeof PolicySchedule>;
+
+/** What a policy may let maintenance do to the application: nothing, a tested pull request only, or deploy to the test target. */
+export const RELEASE_RIGHTS = ["none", "pull-request", "deploy-test"] as const;
+export type ReleaseRights = (typeof RELEASE_RIGHTS)[number];
+
+/** The policy under which one deployed application is maintained. Only a person approves it, never an agent. */
 export const MaintenancePolicy = z.object({
   version: z.literal(FACTORY_SCHEMA_VERSION),
   workspaceId: Id,
   applicationId: Id,
+  /** The delivered run whose application this policy maintains. */
+  runId: Id,
+  /** Counts the approvals: each approved change makes a new revision, and work planned under an older one may not write. */
+  revision: z.number().int().positive(),
   environment: z.string().min(1).max(100),
+  /** The release that runs in the environment now, such as the commit that was deployed. */
   releaseId: z.string().min(1).max(200),
   healthUrl: z.string().url(),
-  /** A schedule as the workspace's jobs take it, such as a cron line. */
-  schedule: z.string().min(1).max(100),
+  schedule: PolicySchedule,
   journeys: z.array(z.string().min(1).max(500)).min(1),
   allowedFixes: z.array(z.string().min(1).max(200)).default([]),
   allowedEnhancements: z.array(z.string().min(1).max(200)).default([]),
   targets: z.array(z.object({ id: Id, metric: z.string().min(1).max(200), baseline: z.number(), goal: z.number(), direction: z.enum(["down", "up"]) })).default([]),
   budgetCents: z.number().int().nonnegative().nullable(),
-  /** What it may do to the live release: nothing, a tested pull request only, or deploy to the test target. */
-  releaseRights: z.enum(["none", "pull-request", "deploy-test"]),
+  releaseRights: z.enum(RELEASE_RIGHTS),
   stopConditions: z.array(z.string().min(1).max(300)).default([]),
   approvedBy: Id,
   approvedAt: Time,
@@ -255,4 +278,47 @@ export type MaintenancePolicy = z.infer<typeof MaintenancePolicy>;
 /** Whether a measured value reaches a target. */
 export function targetReached(target: MaintenancePolicy["targets"][number], value: number): boolean {
   return target.direction === "down" ? value <= target.goal : value >= target.goal;
+}
+
+/** Whether two release names are the same release: equal, or one commit the short form of the other. */
+export function sameRelease(a: string, b: string): boolean {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  if (x === y) return true;
+  const commit = /^[0-9a-f]{7,40}$/;
+  return commit.test(x) && commit.test(y) && (x.startsWith(y) || y.startsWith(x));
+}
+
+/** One write that maintenance asks to make: a change of one kind and scope, for the release it saw, under the policy revision it was planned with. */
+export interface MaintenanceWrite {
+  applicationId: string;
+  environment: string;
+  releaseId: string;
+  policyRevision: number;
+  change: { kind: "fix" | "enhancement"; scope: string };
+  operation: "pull-request" | "deploy-test";
+}
+
+/**
+ * Why maintenance may not make this write, or null when the approved policy allows it. A missing policy, another
+ * application or environment, a release the policy does not name, a policy changed since the work was planned, a
+ * change outside the approved scope, or an operation beyond the release rights each stop the write.
+ */
+export function maintenanceWriteProblem(policy: MaintenancePolicy | null, write: MaintenanceWrite): string | null {
+  if (!policy || policy.applicationId !== write.applicationId) return "This application has no approved maintenance policy, so maintenance may not write anything.";
+  if (policy.environment !== write.environment) return `The policy allows work on ${policy.environment} only, not on ${write.environment}.`;
+  if (policy.revision !== write.policyRevision) {
+    return `The policy changed after this work was planned: it is at revision ${policy.revision}, not ${write.policyRevision}. Plan the work again under the approved policy.`;
+  }
+  if (!sameRelease(policy.releaseId, write.releaseId)) {
+    return `Release ${write.releaseId} is unknown to the policy, which names ${policy.releaseId}. Nothing is written to a release the policy does not name.`;
+  }
+  const allowed = write.change.kind === "fix" ? policy.allowedFixes : policy.allowedEnhancements;
+  const scope = write.change.scope.trim().toLowerCase();
+  if (!allowed.some((each) => each.trim().toLowerCase() === scope)) {
+    return `"${write.change.scope}" is not one of the ${write.change.kind === "fix" ? "fixes" : "enhancements"} the policy allows. Keep it as a proposal for the person.`;
+  }
+  if (policy.releaseRights === "none") return "The policy gives no release rights, so maintenance may only report what it found.";
+  if (write.operation === "deploy-test" && policy.releaseRights !== "deploy-test") return "The policy allows a tested pull request only, not a deployment.";
+  return null;
 }

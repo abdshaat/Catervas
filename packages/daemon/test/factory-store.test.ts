@@ -17,8 +17,8 @@ const approval: Approval = {
   tests: ["pnpm test"], repairLimit: 3, budgetCents: null, operations: [],
 };
 const policy: MaintenancePolicy = {
-  version: 1, workspaceId: "grp_a", applicationId: "app_1", environment: "test", releaseId: "r1", healthUrl: "https://t.example/health",
-  schedule: "*/15 * * * *", journeys: ["submit an expense"], allowedFixes: [], allowedEnhancements: [], targets: [], budgetCents: null,
+  version: 1, workspaceId: "grp_a", applicationId: "app_1", runId: "run_1", revision: 1, environment: "test", releaseId: "r1", healthUrl: "https://t.example/health",
+  schedule: { days: [1, 2, 3, 4, 5], everyMinutes: 15 }, journeys: ["submit an expense"], allowedFixes: [], allowedEnhancements: [], targets: [], budgetCents: null,
   releaseRights: "none", stopConditions: [], approvedBy: "p1", approvedAt: 1,
 };
 

@@ -10,9 +10,10 @@ import type { EmailWake } from "@catervas/core";
 import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
 import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
 import { startFactoryRun, type StartReadiness } from "./factory/start.js";
+import { approveMaintenancePolicy, maintenanceView, type MaintainedApplication } from "./factory/maintenance.js";
 import { FactoryRunner } from "./factory/execute.js";
 import { deliver, reportWriter, type DeliveryInput } from "./factory/deliver.js";
-import type { FactoryRun } from "@catervas/core";
+import type { FactoryRun, MaintenancePolicy } from "@catervas/core";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
@@ -2562,6 +2563,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   factoryRuns(groupId: string): FactoryRun[] {
     this.group(groupId);
     return this.store.factoryRuns(groupId);
+  }
+
+  /** A workspace's delivered applications and their maintenance policies (card kcard_39a2f74f2d). */
+  maintenance(groupId: string): MaintainedApplication[] {
+    this.group(groupId);
+    return maintenanceView(this.store, groupId);
+  }
+
+  /** A person approves the maintenance policy of one delivered application. */
+  approveMaintenancePolicy(groupId: string, body: unknown, person: string | null): MaintenancePolicy {
+    this.group(groupId);
+    return approveMaintenancePolicy(this.store, groupId, body, person);
   }
 
   /** Test one source of a workspace's Model center against its maker and keep what it showed. */
