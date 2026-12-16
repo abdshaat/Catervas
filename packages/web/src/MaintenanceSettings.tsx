@@ -51,7 +51,8 @@ function draftOf(app: MaintainedApplication): Draft {
   const budget = policy ? policy.budgetCents : app.defaults.budgetCents;
   return {
     environment: policy?.environment ?? "test",
-    releaseId: policy?.releaseId ?? app.releases[0] ?? "",
+    // After a verified rollout the test environment runs its commit, so a changed policy names that one by default.
+    releaseId: app.health?.expectedRelease ?? policy?.releaseId ?? app.releases[0] ?? "",
     healthUrl: policy?.healthUrl ?? "",
     days: days === -1 ? 0 : days,
     timed: policy ? policy.schedule.time !== undefined : false,

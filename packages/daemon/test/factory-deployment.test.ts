@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { GroupSpec, ROLLOUT_WAIT_MS, type Approval, type FactoryRun, type Improvement, type MaintenancePolicy, type Repair } from "@catervas/core";
+import { GroupSpec, judgeRollout, ROLLOUT_WAIT_MS, type Approval, type FactoryRun, type Improvement, type MaintenancePolicy, type Repair } from "@catervas/core";
 import { Store } from "../src/store.js";
 import { healthStatus, runHealthCheck, setHealthStopped, syncHealthJob } from "../src/factory/health.js";
 import { approveMaintenancePolicy, checkMaintenanceWrite } from "../src/factory/maintenance.js";
@@ -313,6 +313,8 @@ describe("rolling a delivered change out to the test environment", () => {
     setHealthStopped(f.store, "grp_a", "app_1", false, "p1", ["agent_1"], f.now());
     expect(healthStatus(f.store, "grp_a", "app_1", f.now())!.hold).toBeNull();
     expect(f.store.deployment("grp_a", started.deployment)!.clearedBy).toBe("p1");
+    // The person took the failed rollout over, so its incident closes too.
+    expect(f.store.incidents("grp_a", "app_1").filter((each) => each.symptom === "rollout-failed").map((each) => each.state)).toEqual(["recovered"]);
     await expect(f.call("start_recovery", { deployment: started.deployment })).rejects.toThrow(/no longer holds maintenance/);
 
     // An untested release before, and rights taken away.
@@ -360,6 +362,22 @@ describe("rolling a delivered change out to the test environment", () => {
     expect(healthStatus(again, "grp_a", "app_1", f.now())!.hold).toMatchObject({ id: started.deployment });
     expect(() => checkMaintenanceWrite(again, "grp_a", write(RELEASE))).toThrow(/Maintenance writes nothing/);
     again.close();
+  });
+
+  it("waits while the release before or a starting program answers, and fails at once only on the new commit or a third release", () => {
+    const rollout = { commit: FIX, previous: RELEASE, startedAt: 0 };
+    const sight = (status: number, release: string | null, list = 200) => ({ health: { status, release }, journeys: [{ line: "GET /expenses", status: list, error: null }] });
+    expect(judgeRollout(rollout, sight(503, RELEASE), 1000).verdict).toBe("waiting");
+    expect(judgeRollout(rollout, sight(502, null), 1000).verdict).toBe("waiting");
+    expect(judgeRollout(rollout, sight(200, null), 1000).verdict).toBe("waiting");
+    expect(judgeRollout(rollout, { health: { error: "refused" }, journeys: [] }, 1000).verdict).toBe("waiting");
+    expect(judgeRollout(rollout, sight(200, FIX), 1000).verdict).toBe("verified");
+    expect(judgeRollout(rollout, sight(503, FIX), 1000).verdict).toBe("failed");
+    expect(judgeRollout(rollout, sight(200, FIX, 500), 1000).verdict).toBe("failed");
+    expect(judgeRollout(rollout, sight(200, OTHER), 1000).verdict).toBe("failed");
+    expect(judgeRollout(rollout, { ...sight(200, FIX), journeys: [] }, 1000).verdict).toBe("failed");
+    expect(judgeRollout(rollout, sight(200, null), ROLLOUT_WAIT_MS).verdict).toBe("failed");
+    expect(judgeRollout(rollout, sight(200, RELEASE), ROLLOUT_WAIT_MS + 1).reasons.at(-1)).toMatch(/more than 15 minutes ago/);
   });
 
   it("answers the rollout tools through the factory tools, which list them", async () => {

@@ -83,7 +83,7 @@ export const DEPLOYMENT_TOOLS: readonly McpTool[] = [
   {
     name: "verify_deployment",
     description:
-      "Ask Catervas to verify a rollout once you rolled the commit out. Catervas itself asks the policy's health address, which must name the exact commit as its release with a 2xx status, then tries every journey of the policy that is a web address on the same site; each must answer with a 2xx status. While the release before still answers, within 15 minutes, it says to wait and try again. Anything else fails the rollout: Catervas opens an incident and holds every maintenance write of the application until a recovery passes or a person resumes. A verified rollout closes the repaired incident and writes a report page.",
+      "Ask Catervas to verify a rollout once you rolled the commit out. Catervas itself asks the policy's health address, which must name the exact commit as its release with a 2xx status, then tries every journey of the policy that is a web address on the same site; each must answer with a 2xx status. While the release before still answers, or no answer or no release comes yet, within 15 minutes, it says to wait and try again. The new commit with a fault, a third release or the end of the wait fails the rollout: Catervas opens an incident and holds every maintenance write of the application until a recovery passes or a person resumes. A verified rollout closes the repaired incident and writes a report page.",
     inputSchema: { type: "object", properties: { deployment: DEPLOYMENT_ID }, required: ["deployment"] },
   },
   {
@@ -490,13 +490,17 @@ export function deploymentReport(deployment: Deployment, title: string, policy: 
   return lines.join("\n");
 }
 
-/** A person resumed the maintenance: every failed rollout that held it holds it no longer. Says how many. */
-export function clearRolloutHolds(store: Pick<DeploymentStore, "deployments" | "changeDeployment">, groupId: string, applicationId: string, person: string, now: number): number {
+/**
+ * A person resumed the maintenance: every failed rollout that held it holds it no longer, and the incidents of failed
+ * rollouts close, since the person took them over. Says how many holds ended.
+ */
+export function clearRolloutHolds(store: Pick<DeploymentStore, "deployments" | "changeDeployment" | "recoverIncidents">, groupId: string, applicationId: string, person: string, now: number): number {
   let count = 0;
   for (let hold = rolloutHold(store.deployments(groupId, applicationId, 200)); hold; hold = rolloutHold(store.deployments(groupId, applicationId, 200))) {
     store.changeDeployment(groupId, hold.id, (current) => ({ ...current, clearedBy: person, updatedAt: now }));
     count += 1;
     if (count > 200) break;
   }
+  if (count > 0) store.recoverIncidents(groupId, applicationId, now, (symptom) => symptom === ROLLOUT_SYMPTOM);
   return count;
 }

@@ -108,8 +108,9 @@ export interface RolloutSight {
 /**
  * Judge one verification of a rollout. "verified": the health address answers with a 2xx status and names the exact
  * commit, and every journey on the site answers with a 2xx status. "waiting": the rollout is younger than
- * ROLLOUT_WAIT_MS and the address gives no answer yet or still names the release that ran before. Everything else
- * fails, and so does anything short of verified once the wait is over.
+ * ROLLOUT_WAIT_MS and the address gives no answer yet, names no release, or still names the release that ran before,
+ * whatever its status. The new commit with a fault, or a third release, fails at once, and so does anything short of
+ * verified once the wait is over.
  */
 export function judgeRollout(deployment: Pick<Deployment, "commit" | "previous" | "startedAt">, sight: RolloutSight, now: number): { verdict: "verified" | "waiting" | "failed"; reasons: string[]; checks: RolloutCheck[] } {
   const reasons: string[] = [];
@@ -128,7 +129,11 @@ export function judgeRollout(deployment: Pick<Deployment, "commit" | "previous" 
     if (release !== null && sameRelease(release, deployment.previous) && !sameRelease(release, deployment.commit)) {
       reasons.push(`The test environment still runs ${release.slice(0, 12)}, the release before the rollout.`);
       waiting = true;
-    } else if (release === null) reasons.push("The health address names no release, so Catervas cannot tell which commit runs.");
+    } else if (release === null) {
+      // A program that starts may answer before it names its release; only the end of the wait makes this a failure.
+      reasons.push("The health address names no release, so Catervas cannot tell which commit runs.");
+      waiting = true;
+    }
     else if (!sameRelease(release, deployment.commit)) reasons.push(`The test environment runs ${release.slice(0, 12)}, neither the rolled-out commit ${deployment.commit.slice(0, 12)} nor the release before it.`);
     if (!(status >= 200 && status < 300)) reasons.push(`The health address answered with status ${status}.`);
   }
@@ -143,7 +148,9 @@ export function judgeRollout(deployment: Pick<Deployment, "commit" | "previous" 
     if (sight.journeys.length === 0) reasons.push("The policy has no journey on the site, so no journey proves the rollout.");
   }
   if (reasons.length === 0) return { verdict: "verified", reasons, checks };
-  if (waiting && within && reasons.length === 1) return { verdict: "waiting", reasons, checks };
+  // Within the wait, only an answer from the new commit or from a third release decides; the old release, a program
+  // that is still starting or no answer at all mean "try again".
+  if (waiting && within) return { verdict: "waiting", reasons, checks };
   if (waiting && !within) reasons.push(`The rollout began more than ${ROLLOUT_WAIT_MS / 60_000} minutes ago.`);
   return { verdict: "failed", reasons, checks };
 }
