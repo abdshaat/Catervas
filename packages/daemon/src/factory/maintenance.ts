@@ -104,7 +104,7 @@ export function approveMaintenancePolicy(store: PolicyStore, groupId: string, in
   const run = deliveredRun(store, groupId, body.applicationId);
   if (!run || !run.approval) throw new CatervasError(409, `"${card.title}" has no delivered run yet. A policy maintains an application that a run delivered.`);
   if (PRODUCTION.test(body.environment)) {
-    throw new CatervasError(400, `"${body.environment}" sounds like production. A maintenance policy may only name a test environment; production stays with the person.`);
+    throw new CatervasError(400, `"${body.environment}" sounds like production. A maintenance policy can only name a test environment. Production stays with the person.`);
   }
   const releases = knownReleases(run);
   if (!releases.some((each) => sameRelease(each, body.releaseId))) {

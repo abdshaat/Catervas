@@ -164,7 +164,7 @@ export function MaintenanceSection({ group }: { group: GroupView }) {
               setDraft(draftOf(apps[index]!));
               setMessage(null);
             }}
-            className={FIELD}
+            className={`${FIELD} w-auto`}
           >
             {apps.map((each, index) => (
               <option key={each.applicationId} value={index}>
@@ -214,23 +214,23 @@ export function MaintenanceSection({ group }: { group: GroupView }) {
         <fieldset className="space-y-1">
           <legend className="text-[13px] font-medium">Health checks</legend>
           <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Days" value={draft.days} onChange={(event) => change({ days: Number(event.target.value) })} className={FIELD}>
+            <select aria-label="Days" value={draft.days} onChange={(event) => change({ days: Number(event.target.value) })} className={`${FIELD} w-auto shrink-0`}>
               {DAYS.map((each, index) => (
                 <option key={each.label} value={index}>
                   {each.label}
                 </option>
               ))}
             </select>
-            <select aria-label="How often" value={draft.timed ? "time" : "minutes"} onChange={(event) => change({ timed: event.target.value === "time" })} className={FIELD}>
+            <select aria-label="How often" value={draft.timed ? "time" : "minutes"} onChange={(event) => change({ timed: event.target.value === "time" })} className={`${FIELD} w-auto shrink-0`}>
               <option value="minutes">every few minutes</option>
               <option value="time">once, at a time</option>
             </select>
             {draft.timed ? (
-              <input aria-label="Time" type="time" value={draft.time} onChange={(event) => change({ time: event.target.value })} className={FIELD} />
+              <input aria-label="Time" type="time" value={draft.time} onChange={(event) => change({ time: event.target.value })} className={`${FIELD} w-auto shrink-0`} />
             ) : (
               <label className="flex items-center gap-1 text-[13px]">
                 every
-                <input aria-label="Minutes between checks" type="number" min={1} max={720} value={draft.everyMinutes} onChange={(event) => change({ everyMinutes: event.target.value })} className={`${FIELD} w-20`} />
+                <input aria-label="Minutes between checks" type="number" min={1} max={720} value={draft.everyMinutes} onChange={(event) => change({ everyMinutes: event.target.value })} className={`${FIELD} w-20 shrink-0`} />
                 minutes
               </label>
             )}
@@ -247,13 +247,13 @@ export function MaintenanceSection({ group }: { group: GroupView }) {
             const set = (part: Partial<Target>) => change({ targets: draft.targets.map((each, at) => (at === index ? { ...each, ...part } : each)) });
             return (
               <div key={index} className="flex flex-wrap items-center gap-2">
-                <input aria-label="What is measured" placeholder="List requests for 50 expenses" value={target.metric} onChange={(event) => set({ metric: event.target.value })} className={`${FIELD} min-w-0 flex-1`} />
-                <input aria-label="Now" placeholder="Now" type="number" value={target.baseline} onChange={(event) => set({ baseline: event.target.value })} className={`${FIELD} w-20`} />
-                <select aria-label="Better is" value={target.direction} onChange={(event) => set({ direction: event.target.value as Target["direction"] })} className={FIELD}>
+                <input aria-label="What is measured" placeholder="List requests for 50 expenses" value={target.metric} onChange={(event) => set({ metric: event.target.value })} className={`${FIELD} min-w-48 flex-1`} />
+                <input aria-label="Now" placeholder="Now" type="number" value={target.baseline} onChange={(event) => set({ baseline: event.target.value })} className={`${FIELD} w-20 shrink-0`} />
+                <select aria-label="Better is" value={target.direction} onChange={(event) => set({ direction: event.target.value as Target["direction"] })} className={`${FIELD} w-auto shrink-0`}>
                   <option value="down">down to</option>
                   <option value="up">up to</option>
                 </select>
-                <input aria-label="Goal" placeholder="Goal" type="number" value={target.goal} onChange={(event) => set({ goal: event.target.value })} className={`${FIELD} w-20`} />
+                <input aria-label="Goal" placeholder="Goal" type="number" value={target.goal} onChange={(event) => set({ goal: event.target.value })} className={`${FIELD} w-20 shrink-0`} />
                 <Button variant="plain" aria-label="Remove target" onClick={() => change({ targets: draft.targets.filter((_, at) => at !== index) })}>
                   <X size={14} aria-hidden />
                 </Button>
