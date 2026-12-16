@@ -30,6 +30,7 @@ export * from "./model-provider.js";
 export * from "./factory.js";
 export * from "./repair.js";
 export * from "./improvement.js";
+export * from "./deployment.js";
 export * from "./model-adapters.js";
 export * from "./model-subscriptions.js";
 export * from "./model-ownership.js";

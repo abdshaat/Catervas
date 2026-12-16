@@ -14,9 +14,12 @@ import {
   MaintenancePolicy,
   PolicySchedule,
   RELEASE_RIGHTS,
+  maintainedReleases,
   maintenanceWriteProblem,
+  rolloutHold,
   sameRelease,
   FACTORY_SCHEMA_VERSION,
+  type Deployment,
   type FactoryRun,
   type MaintenanceWrite,
   type ReleaseRights,
@@ -57,6 +60,8 @@ export interface PolicyStore {
   maintenancePolicy(groupId: string, applicationId: string): MaintenancePolicy | null;
   maintenancePolicies(groupId: string): { policy: MaintenancePolicy; lastCheckAt: number | null }[];
   getKanbanCard(id: string): { groupId: string; title: string } | undefined;
+  /** The application's rollouts to its test environment (deployment.ts), where the host keeps them. */
+  deployments?(groupId: string, applicationId: string, limit?: number): Deployment[];
 }
 
 /** An environment name that means production. This epic never grants production access (MVP spec, "Not in this epic"). */
@@ -107,7 +112,9 @@ export function approveMaintenancePolicy(store: PolicyStore, groupId: string, in
   if (PRODUCTION.test(body.environment)) {
     throw new CatervasError(400, `"${body.environment}" sounds like production. A maintenance policy can only name a test environment. Production stays with the person.`);
   }
-  const releases = knownReleases(run);
+  // A commit that a verified rollout put on the test environment (card kcard_37a2fcc3ec) is a release too.
+  const releases = [...knownReleases(run)];
+  for (const each of store.deployments?.(groupId, body.applicationId, 200) ?? []) if (each.state === "verified" && !releases.some((one) => sameRelease(one, each.commit))) releases.push(each.commit);
   if (!releases.some((each) => sameRelease(each, body.releaseId))) {
     const named = releases.length > 0 ? ` It knows ${releases.map((each) => each.slice(0, 12)).join(", ")}.` : "";
     throw new CatervasError(409, `Catervas knows no release ${body.releaseId} of "${card.title}".${named}`);
@@ -145,12 +152,22 @@ export function approveMaintenancePolicy(store: PolicyStore, groupId: string, in
  * Check one maintenance write against the approved policy, and give the policy when it is allowed. A run that is not
  * delivered, such as one that was cancelled after the policy was approved, also stops every write.
  */
-export function checkMaintenanceWrite(store: Pick<PolicyStore, "maintenancePolicy" | "factoryRuns">, groupId: string, write: MaintenanceWrite): MaintenancePolicy {
+export function checkMaintenanceWrite(store: Pick<PolicyStore, "maintenancePolicy" | "factoryRuns" | "deployments">, groupId: string, write: MaintenanceWrite): MaintenancePolicy {
   const policy = store.maintenancePolicy(groupId, write.applicationId);
-  const problem = maintenanceWriteProblem(policy, write);
+  // A release that a verified rollout put on the test environment under this revision counts as the policy's own
+  // (card kcard_37a2fcc3ec), so that maintenance goes on after a rollout without a new approval.
+  const deployments = policy ? (store.deployments?.(groupId, write.applicationId, 200) ?? []) : [];
+  const release = policy ? maintainedReleases(policy, deployments).find((each) => sameRelease(each, write.releaseId)) : undefined;
+  const problem = maintenanceWriteProblem(policy && release ? { ...policy, releaseId: release } : policy, write);
   if (problem) throw new CatervasError(policy ? 409 : 403, problem);
   const run = store.factoryRuns(groupId, write.applicationId).find((each) => each.id === policy!.runId);
   if (!run || run.state !== "delivered") throw new CatervasError(409, "The run this policy maintains is no longer delivered, so maintenance may not write anything.");
+  // A failed rollout holds every write until its recovery passes or a person resumes. The recovery itself is not a
+  // write of this kind: start_recovery checks its own rules.
+  const hold = rolloutHold(deployments);
+  if (hold) {
+    throw new CatervasError(409, `The rollout of ${hold.commit.slice(0, 12)} to ${hold.environment} failed (${hold.id}). Maintenance writes nothing until its recovery passes or a person resumes it in Settings.`);
+  }
   return policy!;
 }
 
@@ -181,7 +198,7 @@ export function maintenanceView(store: PolicyStore, groupId: string): Maintained
       applicationId: run.applicationId,
       title: store.getKanbanCard(run.applicationId)?.title ?? run.applicationId,
       runId: run.id,
-      releases: knownReleases(run),
+      releases: [...knownReleases(run), ...(store.deployments?.(groupId, run.applicationId, 200) ?? []).filter((each) => each.state === "verified").map((each) => each.commit)].filter((each, index, all) => all.findIndex((one) => sameRelease(one, each)) === index),
       defaults: { journeys: run.approval.tests, budgetCents: run.approval.budgetCents, releaseRights: rightsFromApproval(run) },
       policy: kept?.policy ?? null,
       lastCheckAt: kept?.lastCheckAt ?? null,

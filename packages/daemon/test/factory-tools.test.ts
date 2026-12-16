@@ -92,7 +92,7 @@ describe("the software factory's run tools", () => {
     expect(workspaceInstructions(offers).length).toBeLessThanOrEqual(4096);
     for (const tool of workspaceTools(offers)) expect(tool.description.length, tool.name).toBeLessThanOrEqual(2048);
     expect(workspaceTools({ goal: true }).some((tool) => tool.name === "get_run_context")).toBe(false);
-    expect(FACTORY_TOOLS.map((tool) => tool.name)).toEqual(["get_run_context", "get_run_status", "record_evidence", "deliver_run", "start_repair", "record_repair_evidence", "finish_repair", "start_improvement", "record_improvement_evidence", "finish_improvement"]);
+    expect(FACTORY_TOOLS.map((tool) => tool.name)).toEqual(["get_run_context", "get_run_status", "record_evidence", "deliver_run", "start_repair", "record_repair_evidence", "finish_repair", "start_improvement", "record_improvement_evidence", "finish_improvement", "start_deployment", "verify_deployment", "start_recovery"]);
   });
 
   it("offers no retired name, and each retired name still answers with what to use instead", () => {

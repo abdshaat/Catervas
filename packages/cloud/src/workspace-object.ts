@@ -10,6 +10,7 @@ import { FactoryRunner } from "../../daemon/src/factory/execute.js";
 import { deliver, reportWriter, type GitHubGet } from "../../daemon/src/factory/deliver.js";
 import { giveRepairCard, RepairTools } from "../../daemon/src/factory/repair.js";
 import { ImprovementTools, syncAllImprovements } from "../../daemon/src/factory/improvement.js";
+import { DeploymentTools } from "../../daemon/src/factory/deployment.js";
 import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
@@ -2062,6 +2063,13 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       }),
       // Improvements against a policy's targets (card kcard_9871f621fb), read and reported as repairs are.
       improvements: new ImprovementTools(this.workspace.store, {
+        github: () => repairGet,
+        writeReport: (caller, name, markdown) => reportWriter(this.workspace.items, caller.groupId, mirror(caller.agentId).name)(name, markdown),
+      }),
+      // Rollouts to the test environment (card kcard_37a2fcc3ec): the test environment is asked through the workspace's
+      // way to the internet, as GitHub is, so that the tests can stand in for it.
+      deployments: new DeploymentTools(this.workspace.store, {
+        fetch: (url, init) => this.send()(url, init),
         github: () => repairGet,
         writeReport: (caller, name, markdown) => reportWriter(this.workspace.items, caller.groupId, mirror(caller.agentId).name)(name, markdown),
       }),

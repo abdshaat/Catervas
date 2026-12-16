@@ -10,6 +10,7 @@ import type { Kanban } from "../kanban.js";
 import type { McpTool } from "../mcp-server.js";
 import { REPAIR_TOOL_NAMES, REPAIR_TOOLS, type RepairTools } from "./repair.js";
 import { IMPROVEMENT_TOOL_NAMES, IMPROVEMENT_TOOLS, type ImprovementTools } from "./improvement.js";
+import { DEPLOYMENT_TOOL_NAMES, DEPLOYMENT_TOOLS, type DeploymentTools } from "./deployment.js";
 
 /** The part of the workspace store that the tools use. Daemon and Cloud both give it. */
 export interface RunStore {
@@ -71,6 +72,8 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
   ...REPAIR_TOOLS,
   // The improvement against a policy's measurable targets (card kcard_9871f621fb), in factory/improvement.ts.
   ...IMPROVEMENT_TOOLS,
+  // Rollouts of delivered changes to the test environment and their recovery (card kcard_37a2fcc3ec), in factory/deployment.ts.
+  ...DEPLOYMENT_TOOLS,
 ];
 
 export const FACTORY_TOOL_NAMES: ReadonlySet<string> = new Set(FACTORY_TOOLS.map((tool) => tool.name));
@@ -102,6 +105,8 @@ export interface FactoryToolsOptions {
   repairs?: RepairTools;
   /** The improvements against measurable targets (factory/improvement.ts), where the host offers them. */
   improvements?: ImprovementTools;
+  /** The rollouts to the test environment (factory/deployment.ts), where the host offers them. */
+  deployments?: DeploymentTools;
 }
 
 export class FactoryTools {
@@ -255,6 +260,10 @@ export class FactoryTools {
       if (!this.options.improvements) throw new CatervasError(503, "This Catervas cannot improve an application.");
       return this.options.improvements.call(caller, name, args);
     }
+    if (DEPLOYMENT_TOOL_NAMES.has(name)) {
+      if (!this.options.deployments) throw new CatervasError(503, "This Catervas cannot roll an application out.");
+      return this.options.deployments.call(caller, name, args);
+    }
     if (name === "get_run_context") return this.context(caller, args);
     if (name === "get_run_status") return this.status(caller, args);
     if (name === "record_evidence") return this.record(caller, args);
@@ -269,7 +278,7 @@ export class FactoryTools {
 export function workspaceFactoryTools(
   store: RunStore & { getItem(id: string): { groupId: string; kind: string; revision: number } | undefined },
   kanban: () => Pick<Kanban, "card">,
-  extra: Pick<FactoryToolsOptions, "failedAttempt" | "failed" | "deliver" | "repairs" | "improvements"> = {},
+  extra: Pick<FactoryToolsOptions, "failedAttempt" | "failed" | "deliver" | "repairs" | "improvements" | "deployments"> = {},
 ): FactoryTools {
   return new FactoryTools(store, {
     ...extra,
