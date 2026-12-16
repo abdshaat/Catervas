@@ -140,6 +140,18 @@ describe("propose_context_change on the installed version", () => {
     expect((await memory()).items!.map((item) => [item.text, item.kind, item.source])).toEqual([[trap.text, "trap", "card kcard_aaaaaaaaaa"]]);
   });
 
+  it("lets a card's conversation propose when it is also the agent's first, general conversation", async () => {
+    // A new agent's first conversation is opened by its first card, and Catervas also keeps it as the conversation for
+    // its word that names no card (notices.ts). The real proof with Cato found every proposal of such a card refused.
+    const session = (await client.newSession(agent.id)).id;
+    client.daemon.manager.store.setTeamConversation(agent.id, "", session);
+    client.daemon.manager.store.setTeamConversation(agent.id, "card:kcard_ffffffffff", session);
+    const answer = JSON.parse(await propose(session, trap));
+    expect(answer.state).toBe("waiting");
+    expect((await proposals("waiting")).find((each) => each.id === answer.proposal)).toMatchObject({ source: "card kcard_ffffffffff" });
+    await client.call("POST", context(`/proposals/${answer.proposal}/refuse`));
+  });
+
   it("refuses a proposal with no evidence or of another kind", async () => {
     const session = await conversation("kcard_bbbbbbbbbb");
     expect(await propose(session, { ...trap, evidence: "" })).toMatch(/needs its evidence/);

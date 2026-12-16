@@ -124,7 +124,7 @@ import { Kanban, type KanbanCardView, type KanbanComment } from "./kanban.js";
 import type { GoogleApp } from "./google.js";
 import type { MicrosoftApp } from "./microsoft.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
-import { proposalOrigin } from "./context/proposals.js";
+import { cardPeer, proposalOrigin } from "./context/proposals.js";
 import { conversationCards } from "./context/card-progress-tools.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
 import { ContextLearn, recordFailedAttempt } from "./context/learn.js";
@@ -3412,7 +3412,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         proposalOrigin({
           conversation: conversation ?? null,
           inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
-          peer: conversation === undefined ? null : this.store.teamPeerOf(agentId, conversation),
+          peer: cardPeer(conversationCards(conversation ?? null, false, (session) => this.store.cardsOfConversation(agentId, session), (cardId) => this.store.getKanbanCard(cardId)?.assignee === agentId)),
           lastMessage: async () => (conversation === undefined ? null : this.store.lastUserMessage(agentId, conversation)),
           contextJob: conversation === undefined ? null : this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(conversation)?.runId),
         }),
