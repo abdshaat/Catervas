@@ -196,6 +196,24 @@ After a run is delivered, you can approve a maintenance policy for the applicati
 
 If you leave the journeys, the budget or the release rights out, the policy takes them from the run's approval. Each change that you approve makes a new revision of the policy. Work that Catervas planned under an older revision cannot write anything. Catervas also writes nothing to a release that the policy does not name. A change outside the listed fixes and enhancements stays a proposal for you. The release rights decide what Catervas may do: report only, open a tested pull request, or deploy to the test environment. Only an Owner can approve a policy. An agent never can.
 
+#### Health checks
+
+When you approve a policy, Catervas makes a job named "Health checks:" and the application's name. You find it on the **Schedule**. The job wakes on the policy's schedule and runs one step, **Check health**. Catervas does this step by itself, with no AI model, so it costs nothing and works with no model credit left.
+
+Each check does these things:
+
+- It asks the health address. An answer with a status of 200 to 299 passes.
+- It reads which release the application runs. The application names it in a `release`, `revision`, `commit` or `version` field of a JSON answer, or in a header of that name, such as `X-Release`. A release that differs from the policy's release is a fault.
+- It tries each journey that is a web address on the same site, such as `GET /expenses` or `/login`. Each one must answer with a status of 200 to 299. A journey in plain words, such as "a manager approves an expense", needs an agent, so the check does not try it. The check says how many journeys it left for an agent.
+
+The section **Maintenance** in Settings shows the release that the application runs, the last check that passed, the last check, and the incidents. If scheduled checks did not run, the section says how many and when. This happens when the computer was off or Catervas was not running. Catervas on your own computer cannot check anything while it is stopped, so it records the gap when it starts again.
+
+All the failed checks with the same fault on the same release join one incident. For example, five checks in a row that get a 503 status make one incident with a count of five. A 502 and a 503 count as the same fault. The next check that passes closes the open incidents as recovered.
+
+To stop the checks, press **Stop** in the section **Maintenance**. Catervas then switches the job off, and a check does nothing while it is stopped, even if someone switches the job on again. Press **Resume** to start the checks again. The time while the checks were stopped does not count as a gap. Only an Owner can stop or resume the checks.
+
+You cannot change the steps or the schedule of a health checks job on the Schedule. Change the policy instead, and the job follows it.
+
 When every task of a part is in Done, Catervas moves the part to Done. When every part is in Done, the epic is done too. The card window of an epic has a link to its spec page.
 
 A board holds up to 10,000 cards, sub-cards included.

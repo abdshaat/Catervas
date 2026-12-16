@@ -116,7 +116,8 @@ function HealthPanel({ health, policy, onStop, busy }: { health: HealthStatus; p
   const stopped = health.stoppedAt !== null;
   const open = health.incidents.filter((each) => each.state === "open");
   const recovered = health.incidents.filter((each) => each.state === "recovered").slice(0, 3);
-  const every = policy.schedule.everyMinutes ? `every ${policy.schedule.everyMinutes} minutes` : `at ${policy.schedule.time}`;
+  const minutes = policy.schedule.everyMinutes;
+  const every = minutes ? (minutes === 1 ? "every minute" : `every ${minutes} minutes`) : `at ${policy.schedule.time}`;
   return (
     <div className="space-y-2 rounded-lg border border-line p-3" aria-label="Health checks">
       <div className="flex flex-wrap items-center justify-between gap-2">
