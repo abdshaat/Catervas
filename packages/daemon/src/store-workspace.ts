@@ -12,6 +12,7 @@ import {
   RepairError,
   Improvement,
   ImprovementError,
+  Deployment,
   MaintenancePolicy,
   Workflow,
   type BoardScope,
@@ -815,6 +816,54 @@ export class WorkspaceData {
         throw new ImprovementError("An improvement keeps its id, workspace, application, target and policy revision.");
       }
       this.db.prepare(`UPDATE factory_improvements SET state = ?, updated_at = ?, data = ? WHERE id = ? AND group_id = ?`).run(next.state, next.updatedAt, JSON.stringify(next), next.id, groupId);
+      return next;
+    });
+  }
+
+  // The rollouts of maintained applications to their test environment (factory/deployment.ts, card kcard_37a2fcc3ec).
+  // The service checks every rule; these keep the rows, validated, and every statement names the workspace.
+
+  /**
+   * Keep a new rollout, unless its source already has one (a delivered change rolls out once, and a failed rollout
+   * has one recovery): then that one comes back and nothing changes.
+   */
+  addDeployment(groupId: string, deployment: Deployment): { deployment: Deployment; added: boolean } {
+    const checked = Deployment.parse(deployment);
+    if (checked.workspaceId !== groupId) throw new FactoryError("The rollout belongs to another workspace.");
+    const sourceId = checked.source ? `${checked.source.kind}:${checked.source.id}` : `recovery:${checked.recovers ?? checked.id}`;
+    return this.db.transaction(() => {
+      const row = this.db.prepare(`SELECT data FROM factory_deployments WHERE group_id = ? AND source_id = ?`).get(groupId, sourceId) as { data: string } | undefined;
+      if (row) return { deployment: Deployment.parse(JSON.parse(row.data)), added: false };
+      this.db
+        .prepare(`INSERT INTO factory_deployments (id, group_id, application_id, source_id, state, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(checked.id, groupId, checked.applicationId, sourceId, checked.state, checked.updatedAt, JSON.stringify(checked));
+      return { deployment: checked, added: true };
+    });
+  }
+
+  deployment(groupId: string, deploymentId: string): Deployment | null {
+    const row = this.db.prepare(`SELECT data FROM factory_deployments WHERE group_id = ? AND id = ?`).get(groupId, deploymentId) as { data: string } | undefined;
+    return row ? Deployment.parse(JSON.parse(row.data)) : null;
+  }
+
+  /** An application's rollouts, newest first. */
+  deployments(groupId: string, applicationId: string, limit = 50): Deployment[] {
+    const rows = this.db
+      .prepare(`SELECT data FROM factory_deployments WHERE group_id = ? AND application_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?`)
+      .all(groupId, applicationId, limit) as { data: string }[];
+    return rows.map((row) => Deployment.parse(JSON.parse(row.data)));
+  }
+
+  /** Change one rollout in a single step, so that two verifications at once never lose a result. */
+  changeDeployment(groupId: string, deploymentId: string, change: (deployment: Deployment) => Deployment): Deployment {
+    return this.db.transaction(() => {
+      const was = this.deployment(groupId, deploymentId);
+      if (!was) throw new FactoryError(`There is no rollout ${deploymentId} in this workspace.`);
+      const next = Deployment.parse(change(was));
+      if (next.id !== was.id || next.workspaceId !== was.workspaceId || next.applicationId !== was.applicationId || next.commit !== was.commit || next.purpose !== was.purpose) {
+        throw new FactoryError("A rollout keeps its id, workspace, application, commit and purpose.");
+      }
+      this.db.prepare(`UPDATE factory_deployments SET state = ?, updated_at = ?, data = ? WHERE id = ? AND group_id = ?`).run(next.state, next.updatedAt, JSON.stringify(next), next.id, groupId);
       return next;
     });
   }

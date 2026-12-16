@@ -203,7 +203,7 @@ When you approve a policy, Catervas makes a job named "Health checks:" and the a
 Each check does these things:
 
 - It asks the health address. An answer with a status of 200 to 299 passes.
-- It reads which release the application runs. The application names it in a `release`, `revision`, `commit` or `version` field of a JSON answer, or in a header of that name, such as `X-Release`. A release that differs from the policy's release is a fault.
+- It reads which release the application runs. The application names it in a `release`, `revision`, `commit` or `version` field of a JSON answer, or in a header of that name, such as `X-Release`. A release that differs from the policy's release, or from the release of the last verified rollout, is a fault.
 - It tries each journey that is a web address on the same site, such as `GET /expenses` or `/login`. Each one must answer with a status of 200 to 299. A journey in plain words, such as "a manager approves an expense", needs an agent, so the check does not try it. The check says how many journeys it left for an agent.
 
 The section **Maintenance** in Settings shows the release that the application runs, the last check that passed, the last check, and the incidents. If scheduled checks did not run, the section says how many and when. This happens when the computer was off or Catervas was not running. Catervas on your own computer cannot check anything while it is stopped, so it records the gap when it starts again.
@@ -235,7 +235,7 @@ Catervas checks each step itself. It releases nothing in these cases:
 - Someone pressed **Stop** in the section **Maintenance**.
 - On your own computer, the agent used the policy's budget. Catervas Cloud does not measure this budget yet.
 
-A fix that fails its tests ends one attempt. After the last attempt that the run's approval allows, at most three, the repair ends as failed. A repair that passes ends as a tested pull request and a report page named "Repair report:". Catervas does not merge or deploy the fix, and the incident stays open until a check of the deployed fix passes. Each new test stays in the code, and every later repair of the application must pass it too.
+A fix that fails its tests ends one attempt. After the last attempt that the run's approval allows, at most three, the repair ends as failed. A repair that passes ends as a tested pull request and a report page named "Repair report:". Catervas does not merge or deploy the fix, and the incident stays open until a check of the deployed fix passes. See "Rollouts to the test environment" below. Each new test stays in the code, and every later repair of the application must pass it too.
 
 The section **Maintenance** lists the repairs with how each one stands.
 
@@ -267,6 +267,25 @@ If the baseline already reaches the target, the improvement ends as "met", and t
 A failed test, a changed result or a missed target ends one attempt. After the last attempt that the run's approval allows, at most three, the improvement ends as missed. An improvement that passes ends as a tested pull request and a report page named "Improvement report:". The report shows the value before and after. Catervas does not merge or deploy the change. When you approve a new revision of the policy, each unfinished improvement stops, and each target gets a new card.
 
 The section **Maintenance** lists the improvements with how each one stands.
+
+#### Rollouts to the test environment
+
+A delivered repair or improvement is a tested pull request. It reaches the test environment only when the policy's release rights say "Deploy to the test environment". With the release rights "Open a tested pull request", nothing is deployed, and the pull request stays the result. Catervas then never shows the change as live.
+
+With the right to deploy, the agent rolls the change out in these steps:
+
+1. It asks Catervas for the rollout. Catervas checks the policy again, and checks that the pull request is not closed and that no check on GitHub failed.
+2. Catervas checks that the change holds the release that runs now, so that a rollout never takes away an earlier change.
+3. The agent rolls out the exact version that passed the tests, with the project's own deploy step. Catervas itself runs no deploy step and never touches production.
+4. Catervas verifies the rollout itself. The health address must name that exact version as its release, and every journey that is a web address must answer with a status of 200 to 299.
+
+The policy must list at least one journey that is a web address, such as `GET /expenses`, because Catervas needs one to verify a rollout. If the old release still answers, the agent can try again for 15 minutes.
+
+A verified rollout closes the repaired incident and writes a report page named "Deployment report:". From then on, the health checks expect the new release, and maintenance goes on from it with no new approval.
+
+A rollout fails when another release answers, when the health address or a journey fails, or when nobody verified it within 15 minutes. Then Catervas opens an incident and holds the maintenance of the application. Cato then writes nothing more, with one exception: it may roll the release that ran before back out. Catervas allows this rollback only when that release passed a check before, when the policy still gives the right to deploy, and when nobody pressed **Stop**. Catervas verifies the rollback in the same way. A verified rollback closes the incident and ends the hold. If the rollback fails too, the hold stays, and the agent tells you on its card. To end a hold yourself, press **Resume** in the section **Maintenance**.
+
+The section **Maintenance** shows the last verified rollout and lists the rollouts with how each one stands.
 
 When every task of a part is in Done, Catervas moves the part to Done. When every part is in Done, the epic is done too. The card window of an epic has a link to its spec page.
 

@@ -17,6 +17,7 @@ import { FactoryRunner } from "./factory/execute.js";
 import { deliver, reportWriter, type DeliveryInput } from "./factory/deliver.js";
 import { giveRepairCard, RepairTools } from "./factory/repair.js";
 import { ImprovementTools, syncAllImprovements, syncImprovements } from "./factory/improvement.js";
+import { DeploymentTools } from "./factory/deployment.js";
 import type { FactoryRun, MaintenancePolicy } from "@catervas/core";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
@@ -577,6 +578,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }),
       // Improvements against a policy's measurable targets (card kcard_9871f621fb), checked and reported as repairs are.
       improvements: new ImprovementTools(this.store, {
+        spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
+        github: (caller, run) => this.factoryGitHub(caller, run),
+        writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),
+      }),
+      // Rollouts of delivered changes to the test environment, verified by Catervas itself (card kcard_37a2fcc3ec).
+      deployments: new DeploymentTools(this.store, {
         spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
         github: (caller, run) => this.factoryGitHub(caller, run),
         writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),

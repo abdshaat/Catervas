@@ -51,7 +51,8 @@ function draftOf(app: MaintainedApplication): Draft {
   const budget = policy ? policy.budgetCents : app.defaults.budgetCents;
   return {
     environment: policy?.environment ?? "test",
-    releaseId: policy?.releaseId ?? app.releases[0] ?? "",
+    // After a verified rollout the test environment runs its commit, so a changed policy names that one by default.
+    releaseId: app.health?.expectedRelease ?? policy?.releaseId ?? app.releases[0] ?? "",
     healthUrl: policy?.healthUrl ?? "",
     days: days === -1 ? 0 : days,
     timed: policy ? policy.schedule.time !== undefined : false,
@@ -105,6 +106,7 @@ function symptomWords(symptom: string): string {
   if (status) return status[1] === "health" ? `The health address answered with a ${status[2]} status` : `The journey "${status[3]}" answered with a ${status[2]} status`;
   const journey = symptom.match(/^journey-unreachable: (.*)$/);
   if (journey) return `The journey "${journey[1]}" gave no answer`;
+  if (symptom === "rollout-failed") return "A rollout to the test environment failed its check";
   return symptom;
 }
 
@@ -114,6 +116,10 @@ function symptomWords(symptom: string): string {
  */
 function HealthPanel({ health, policy, onStop, busy }: { health: HealthStatus; policy: MaintenancePolicy; onStop: (stopped: boolean) => void; busy: boolean }) {
   const stopped = health.stoppedAt !== null;
+  const hold = health.hold ?? null;
+  const lastVerified = (health.deployments ?? []).find((each) => each.state === "verified") ?? null;
+  // A change whose rollout Catervas verified is live on the test environment; every other one is a pull request only.
+  const live = new Set((health.deployments ?? []).filter((each) => each.state === "verified" && each.change).map((each) => each.change!.id));
   const open = health.incidents.filter((each) => each.state === "open");
   const recovered = health.incidents.filter((each) => each.state === "recovered").slice(0, 3);
   const minutes = policy.schedule.everyMinutes;
@@ -129,7 +135,22 @@ function HealthPanel({ health, policy, onStop, busy }: { health: HealthStatus; p
           {stopped ? <CirclePlay size={14} aria-hidden /> : <CirclePause size={14} aria-hidden />} {stopped ? "Resume" : "Stop"}
         </Button>
       </div>
+      {hold && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line p-2 text-[13px] text-fail-ink">
+          <p>
+            The rollout of <span className="font-mono">{hold.commit.slice(0, 12)}</span> failed on {when(hold.endedAt ?? hold.startedAt)}. Cato writes nothing more, except a rollback to{" "}
+            <span className="font-mono">{hold.previous.slice(0, 12)}</span>, the release before.
+          </p>
+          {!stopped && (
+            <Button variant="plain" disabled={busy} onClick={() => onStop(false)}>
+              <CirclePlay size={14} aria-hidden /> Resume
+            </Button>
+          )}
+        </div>
+      )}
       <dl className="grid gap-x-4 gap-y-1 text-[13px] sm:grid-cols-[max-content_1fr]">
+        <dt className="text-ink-3">Last verified rollout</dt>
+        <dd>{lastVerified ? <><span className="font-mono">{lastVerified.commit.slice(0, 12)}</span> on {when(lastVerified.endedAt ?? lastVerified.startedAt)}</> : "None yet."}</dd>
         <dt className="text-ink-3">Release it runs</dt>
         <dd>{health.release ? <span className="font-mono">{health.release.slice(0, 12)}</span> : "Not known yet: no answer named a release."}</dd>
         <dt className="text-ink-3">Last success</dt>
@@ -173,7 +194,19 @@ function HealthPanel({ health, policy, onStop, busy }: { health: HealthStatus; p
           <ul className="space-y-1 text-ink-2">
             {health.repairs.slice(0, 5).map((repair) => (
               <li key={repair.id}>
-                {symptomWords(repair.symptom)}, under the fix "{repair.scope}": {repairWords(repair)}
+                {symptomWords(repair.symptom)}, under the fix "{repair.scope}": {repairWords(repair, live.has(repair.id))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(health.deployments ?? []).length > 0 && (
+        <div className="text-[13px]">
+          <p className="font-medium">Rollouts</p>
+          <ul className="space-y-1 text-ink-2">
+            {health.deployments.slice(0, 5).map((deployment) => (
+              <li key={deployment.id} className={deployment.state === "failed" ? "text-fail-ink" : undefined}>
+                <span className="font-mono">{deployment.commit.slice(0, 12)}</span>, {deployment.purpose === "recovery" ? "a rollback to the release before" : `${deployment.change?.kind ?? "change"} from pull request ${deployment.change?.pullRequest ?? "?"}`}: {deploymentWords(deployment)}
               </li>
             ))}
           </ul>
@@ -185,7 +218,7 @@ function HealthPanel({ health, policy, onStop, busy }: { health: HealthStatus; p
           <ul className="space-y-1 text-ink-2">
             {health.improvements.slice(0, 5).map((improvement) => (
               <li key={improvement.id}>
-                {improvement.metric} ({improvement.direction === "down" ? "at most" : "at least"} {improvement.goal}): {improvementWords(improvement)}
+                {improvement.metric} ({improvement.direction === "down" ? "at most" : "at least"} {improvement.goal}): {improvementWords(improvement, live.has(improvement.id))}
               </li>
             ))}
           </ul>
@@ -196,21 +229,28 @@ function HealthPanel({ health, policy, onStop, busy }: { health: HealthStatus; p
 }
 
 /** How one repair stands, in plain words (card kcard_488bb74605). */
-function repairWords(repair: HealthStatus["repairs"][number]): string {
+function repairWords(repair: HealthStatus["repairs"][number], live: boolean): string {
   if (repair.state === "reproducing") return "Cato is reproducing the fault.";
   if (repair.state === "repairing") return `Cato reproduced it and is fixing it, attempt ${repair.attempt} of ${repair.attemptLimit}.`;
-  if (repair.state === "delivered") return `Tested pull request ${repair.pullRequest}. It is not deployed yet.`;
+  if (repair.state === "delivered") return `Tested pull request ${repair.pullRequest}. ${live ? "Its rollout to the test environment passed Catervas's check." : "It is not deployed yet."}`;
   if (repair.state === "unreproduced") return "The fault did not show in a clean copy, so nothing was released.";
   if (repair.state === "failed") return `No fix passed in ${repair.attemptLimit} attempts, so nothing was released.`;
   return repair.outcome ?? "Stopped. Nothing was released.";
 }
 
+/** How one rollout to the test environment stands, in plain words (card kcard_37a2fcc3ec). */
+function deploymentWords(deployment: HealthStatus["deployments"][number]): string {
+  if (deployment.state === "deploying") return `Cato is rolling it out to ${deployment.environment}, and Catervas has not verified it yet.`;
+  if (deployment.state === "verified") return `Catervas verified it on ${deployment.environment} on ${when(deployment.endedAt ?? deployment.startedAt)}.`;
+  return deployment.outcome ?? "It failed its check.";
+}
+
 /** How one improvement against a target stands, in plain words (card kcard_9871f621fb). */
-function improvementWords(improvement: HealthStatus["improvements"][number]): string {
+function improvementWords(improvement: HealthStatus["improvements"][number], live: boolean): string {
   if (improvement.state === "waiting") return "Cato has a card for it and has not started yet.";
   if (improvement.state === "measuring") return `Cato is measuring the release, under the enhancement "${improvement.scope}".`;
   if (improvement.state === "improving") return `The release measured ${improvement.baseline}. Cato is improving it, attempt ${improvement.attempt} of ${improvement.attemptLimit}.`;
-  if (improvement.state === "delivered") return `${improvement.baseline} became ${improvement.outcome} with the same results. Tested pull request ${improvement.pullRequest}. It is not deployed yet.`;
+  if (improvement.state === "delivered") return `${improvement.baseline} became ${improvement.outcome} with the same results. Tested pull request ${improvement.pullRequest}. ${live ? "Its rollout to the test environment passed Catervas's check." : "It is not deployed yet."}`;
   if (improvement.state === "met") return `The release already measured ${improvement.baseline}, so nothing changed.`;
   return improvement.ended ?? "Ended. Nothing was released.";
 }

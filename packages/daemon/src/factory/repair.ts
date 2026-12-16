@@ -16,11 +16,15 @@
 import { randomBytes } from "node:crypto";
 import {
   addRepairEvidence,
+  currentRelease,
   FACTORY_SCHEMA_VERSION,
+  maintainedReleases,
+  rolloutHold,
   FINAL_REPAIR_STATES,
   repairProofProblem,
   RepairError,
   sameRelease,
+  type Deployment,
   type FactoryRun,
   type Incident,
   type MaintenancePolicy,
@@ -45,6 +49,19 @@ export interface RepairStore {
   changeRepair(groupId: string, repairId: string, change: (repair: Repair) => Repair): Repair;
   listKanbanEpics(cardIds: string[]): Map<string, KanbanEpicRecord>;
   getKanbanCard(id: string): { groupId: string; title: string } | undefined;
+  /** The application's rollouts (deployment.ts, card kcard_37a2fcc3ec), where the host keeps them. */
+  deployments?(groupId: string, applicationId: string, limit?: number): Deployment[];
+}
+
+/**
+ * The release an incident is repaired at: the release it saw when that is the policy's or a verified rollout's, and
+ * the one that runs by the record when the check got no release (card kcard_37a2fcc3ec). Any other release is kept,
+ * and the policy then refuses it.
+ */
+function repairRelease(store: Pick<RepairStore, "deployments">, groupId: string, policy: MaintenancePolicy, incident: Incident): string {
+  const deployments = store.deployments?.(groupId, policy.applicationId, 200) ?? [];
+  if (incident.release === "unknown") return currentRelease(policy, deployments);
+  return maintainedReleases(policy, deployments).find((each) => sameRelease(each, incident.release)) ?? incident.release;
 }
 
 const RUN_REPAIR = { type: "string", description: "The repair's id, from start_repair." };
@@ -237,7 +254,7 @@ export class RepairTools {
     if (!run) throw new CatervasError(409, "The run this policy maintains is no longer delivered, so maintenance may not write anything.");
     // The fault is reproduced at the release the policy names. A check that got no answer names no release, so it
     // counts as that release; a check that saw another release is refused by the policy.
-    const release = incident.release === "unknown" || sameRelease(incident.release, policy.releaseId) ? policy.releaseId : incident.release;
+    const release = repairRelease(this.store, groupId, policy, incident);
     const scope = text(args.fix);
     const allowed = policy.allowedFixes.find((each) => each.trim().toLowerCase() === scope.toLowerCase());
     const problem = writeProblem(this.store, groupId, { applicationId: incident.applicationId, releaseId: release, policyRevision: policy.revision, scope });
@@ -405,11 +422,14 @@ export function repairCardFor(store: RepairStore, groupId: string, incident: Inc
   if (store.healthState(groupId, incident.applicationId)?.stoppedAt != null) return null;
   const run = maintainedRun(store, groupId, policy);
   if (!run || run.approval!.repairLimit < 1) return null;
-  if (incident.release !== "unknown" && !sameRelease(incident.release, policy.releaseId)) return null;
+  const deployments = store.deployments?.(groupId, incident.applicationId, 200) ?? [];
+  // A failed rollout holds maintenance (card kcard_37a2fcc3ec): only its recovery may write, so no repair starts.
+  if (rolloutHold(deployments)) return null;
+  const release = repairRelease(store, groupId, policy, incident);
+  if (!maintainedReleases(policy, deployments).some((each) => sameRelease(each, release))) return null;
   if (store.repairOfIncident(groupId, incident.id)) return null;
   // One repair for each fault: a fault that comes and goes opens a new incident each time, but on the same release
   // with the same symptom it already has its repair, whatever that repair's end.
-  const release = incident.release === "unknown" ? policy.releaseId : incident.release;
   if (store.repairs(groupId, incident.applicationId, 500).some((each) => each.symptom === incident.symptom && sameRelease(each.release, release))) return null;
   // The agent of the run that built the application, or the workspace's first agent when that one is gone.
   const builder = store.listKanbanEpics([incident.applicationId]).get(incident.applicationId)?.agentId ?? null;
@@ -420,7 +440,7 @@ export function repairCardFor(store: RepairStore, groupId: string, incident: Inc
     agentId,
     title: `Repair "${title}": ${incident.symptom}`.slice(0, 200),
     description: [
-      `A health check of "${title}" opened incident ${incident.id}: ${incident.symptom}, on release ${policy.releaseId.slice(0, 12)}.`,
+      `A health check of "${title}" opened incident ${incident.id}: ${incident.symptom}, on release ${release.slice(0, 12)}.`,
       "",
       incident.summary.slice(0, 600),
       "",

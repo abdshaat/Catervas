@@ -14,6 +14,11 @@
 import { randomBytes } from "node:crypto";
 import {
   buildWorkflow,
+  CHECK_SYMPTOM,
+  currentRelease,
+  rolloutGoing,
+  rolloutHold,
+  type Deployment,
   httpJourney,
   missedWakeups,
   releaseFromHealth,
@@ -30,23 +35,19 @@ import {
   type Repair,
 } from "@catervas/core";
 import { CatervasError } from "../errors.js";
+import { ask, HEALTH_LIMITS, type Fetch } from "./ask.js";
+import { clearRolloutHolds, expireRollouts } from "./deployment.js";
 import { maintenanceView, type MaintainedApplication } from "./maintenance.js";
+
+export { HEALTH_LIMITS } from "./ask.js";
 import type { Store } from "../store.js";
 import type { HealthState } from "../store-workspace.js";
 
-/** How long a check waits for each answer, how much of an answer it reads, and how many journeys it tries. */
-export const HEALTH_LIMITS = { timeoutMs: 10_000, bodyBytes: 64 * 1024, journeys: 10 } as const;
-
-/**
- * The symptoms that this scheduled check finds, and so can clear: a passed check closes only incidents of these.
- * An incident that a later task opens with another symptom, such as from an agent's journey, stays open.
- */
-export const CHECK_SYMPTOM = /^(unreachable|unexpected-release|health-status-\dxx|journey-status-\dxx: |journey-unreachable: )/;
+export { CHECK_SYMPTOM } from "@catervas/core";
 
 /** The name a check gives a release when the application named none. */
 export const UNKNOWN_RELEASE = "unknown";
 
-type Fetch = (url: string, init: { method: string; signal: AbortSignal; redirect: "manual" | "follow"; headers: Record<string, string> }) => Promise<Response>;
 
 /** What one run of a Check health step did. */
 export type HealthCheckResult =
@@ -62,51 +63,6 @@ function refusal(store: Store, state: HealthState, policy: MaintenancePolicy | n
   const run = store.factoryRuns(state.groupId, state.applicationId).find((each) => each.id === policy.runId);
   if (!run || run.state !== "delivered") return "The run this policy maintains is no longer delivered, so nothing was checked.";
   return null;
-}
-
-/** Ask one address, within the time limit, and read at most the first part of its answer. */
-async function ask(fetcher: Fetch, url: string, method: "GET" | "HEAD", stop?: AbortSignal): Promise<{ status: number; body: string; header: (name: string) => string | null } | { error: string }> {
-  // One signal for the time limit and for Catervas stopping, with its timer cleared once the answer is read, so that
-  // no timer outlives the check.
-  const limit = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    limit.abort();
-  }, HEALTH_LIMITS.timeoutMs);
-  const onStop = () => limit.abort();
-  stop?.addEventListener("abort", onStop);
-  try {
-    const response = await fetcher(url, { method, signal: limit.signal, redirect: "follow", headers: { accept: "application/json, text/plain;q=0.9, */*;q=0.1" } });
-    let body = "";
-    if (method === "GET" && response.body) {
-      const reader = response.body.getReader();
-      const parts: Uint8Array[] = [];
-      let size = 0;
-      while (size < HEALTH_LIMITS.bodyBytes) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        parts.push(value);
-        size += value.byteLength;
-      }
-      if (size >= HEALTH_LIMITS.bodyBytes) await reader.cancel().catch(() => undefined);
-      const all = new Uint8Array(Math.min(size, HEALTH_LIMITS.bodyBytes));
-      let offset = 0;
-      for (const part of parts) {
-        if (offset >= all.length) break;
-        const piece = part.subarray(0, all.length - offset);
-        all.set(piece, offset);
-        offset += piece.length;
-      }
-      body = new TextDecoder().decode(all);
-    }
-    return { status: response.status, body, header: (name) => response.headers.get(name) };
-  } catch {
-    return { error: timedOut ? `no answer within ${HEALTH_LIMITS.timeoutMs / 1000} seconds` : "the address could not be reached" };
-  } finally {
-    clearTimeout(timer);
-    stop?.removeEventListener("abort", onStop);
-  }
 }
 
 const ok = (status: number) => status >= 200 && status < 300;
@@ -148,6 +104,11 @@ export async function runHealthCheck(store: Store, jobId: string, options: { fet
     store.addObservation(groupId, gap);
   }
 
+  // The release the record says runs: the policy's, or the newest verified rollout's under its revision (card
+  // kcard_37a2fcc3ec). A rollout that is going may answer with its own commit without being a fault of the check.
+  const deployments = store.deployments(groupId, applicationId, 200);
+  const expected = currentRelease(policy, deployments);
+  const going = rolloutGoing(deployments);
   const symptoms: string[] = [];
   const lines: string[] = [];
   const health = await ask(options.fetch, policy.healthUrl, "GET", options.signal);
@@ -160,10 +121,11 @@ export async function runHealthCheck(store: Store, jobId: string, options: { fet
     lines.push(`The health address answered with status ${health.status}.`);
     if (!ok(health.status)) symptoms.push(statusSymptom("health", health.status));
     if (release === null) lines.push("Its answer named no release.");
-    else if (!sameRelease(release, policy.releaseId)) {
+    else if (going && sameRelease(release, going.commit) && !sameRelease(release, expected)) lines.push(`It runs release ${release}, which rollout ${going.id} is rolling out.`);
+    else if (!sameRelease(release, expected)) {
       symptoms.push("unexpected-release");
-      lines.push(`It runs release ${release}, but the policy names ${policy.releaseId}.`);
-    } else lines.push(`It runs release ${release}, the one the policy names.`);
+      lines.push(`It runs release ${release}, but ${sameRelease(expected, policy.releaseId) ? "the policy names" : "the last verified rollout put in place"} ${expected}.`);
+    } else lines.push(`It runs release ${release}, the one ${sameRelease(expected, policy.releaseId) ? "the policy names" : "the last verified rollout put in place"}.`);
     const journeys = policy.journeys.map((line) => ({ line, http: httpJourney(line, policy.healthUrl) })).filter((each) => each.http !== null);
     for (const { line, http } of journeys.slice(0, HEALTH_LIMITS.journeys)) {
       const answer = await ask(options.fetch, http!.url, http!.method, options.signal);
@@ -199,7 +161,7 @@ export async function runHealthCheck(store: Store, jobId: string, options: { fet
   };
   store.addObservation(groupId, observation);
   // A short and a long form of the policy's commit are one release, so they make one incident.
-  const releaseKey = release === null ? UNKNOWN_RELEASE : sameRelease(release, policy.releaseId) ? policy.releaseId : release;
+  const releaseKey = release === null ? UNKNOWN_RELEASE : sameRelease(release, expected) ? expected : going && sameRelease(release, going.commit) ? going.commit : release;
   const incidents = symptoms.map((symptom) =>
     store.noteIncident(groupId, { id: newId("inc", at), applicationId, release: releaseKey, symptom, at, summary: observation.summary }),
   );
@@ -210,6 +172,8 @@ export async function runHealthCheck(store: Store, jobId: string, options: { fet
     ...(release !== null && { lastRelease: release }),
   });
   if (symptoms.length === 0) store.setLastFactoryCheck(groupId, applicationId, at);
+  // A rollout that nobody verified in time fails here, and holds maintenance until its recovery (card kcard_37a2fcc3ec).
+  expireRollouts(store, groupId, applicationId, at);
   return { ran: true, observation, gap, incidents, recovered };
 }
 
@@ -293,6 +257,8 @@ export function setHealthStopped(store: Store, groupId: string, applicationId: s
   const state = store.healthState(groupId, applicationId);
   if (stopped && state?.stoppedAt == null) store.saveHealthState(groupId, applicationId, { stoppedAt: now, stoppedBy: person });
   if (!stopped && state?.stoppedAt != null) store.saveHealthState(groupId, applicationId, { stoppedAt: null, stoppedBy: null, lastSlotAt: wakeupOf(policy.schedule, now) });
+  // Resume also lifts the hold of a failed rollout (card kcard_37a2fcc3ec): the person decided that work goes on.
+  if (!stopped) clearRolloutHolds(store, groupId, applicationId, person, now);
   syncHealthJob(store, groupId, applicationId, members, now, { switchOn: !stopped });
   return store.healthState(groupId, applicationId)!;
 }
@@ -316,7 +282,42 @@ export interface HealthStatus {
   repairs: RepairSummary[];
   /** The improvements against the policy's targets, newest first (card kcard_9871f621fb), without their evidence. */
   improvements: ImprovementSummary[];
+  /** The release the checks expect: the policy's, or the last verified rollout's (card kcard_37a2fcc3ec). */
+  expectedRelease: string;
+  /** The rollouts to the test environment, newest first, without their checks. */
+  deployments: DeploymentSummary[];
+  /** The failed rollout that holds maintenance, or null. */
+  hold: DeploymentSummary | null;
 }
+
+/** What the Settings section shows of one rollout. */
+export interface DeploymentSummary {
+  id: string;
+  purpose: Deployment["purpose"];
+  state: Deployment["state"];
+  commit: string;
+  previous: string;
+  environment: string;
+  change: Deployment["source"];
+  startedAt: number;
+  endedAt: number | null;
+  outcome: string | null;
+  report: string | null;
+}
+
+const deploymentSummary = (each: Deployment): DeploymentSummary => ({
+  id: each.id,
+  purpose: each.purpose,
+  state: each.state,
+  commit: each.commit,
+  previous: each.previous,
+  environment: each.environment,
+  change: each.source,
+  startedAt: each.startedAt,
+  endedAt: each.endedAt,
+  outcome: each.outcome,
+  report: each.report,
+});
 
 /** What the Settings section shows of one improvement. */
 export interface ImprovementSummary {
@@ -359,6 +360,8 @@ export function healthStatus(store: Store, groupId: string, applicationId: strin
   const state = store.healthState(groupId, applicationId);
   const job = state?.jobId ? store.getJob(state.jobId) : null;
   // A check is overdue once its wake-up is more than a minute past, so that a check that is running now is not counted.
+  const deployments = store.deployments(groupId, applicationId, 200);
+  const hold = rolloutHold(deployments);
   const overdue = state && state.stoppedAt === null && state.lastSlotAt !== null ? missedWakeups(policy.schedule, state.lastSlotAt, now - 60_000 + 1) : null;
   return {
     jobId: job?.id ?? null,
@@ -404,6 +407,9 @@ export function healthStatus(store: Store, groupId: string, applicationId: strin
         updatedAt: each.updatedAt,
       };
     }),
+    expectedRelease: currentRelease(policy, deployments),
+    deployments: deployments.slice(0, 10).map(deploymentSummary),
+    hold: hold ? deploymentSummary(hold) : null,
   };
 }
 

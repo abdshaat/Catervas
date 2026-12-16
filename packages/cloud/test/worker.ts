@@ -72,6 +72,10 @@ export const services = {
   },
   /** The calls to the stand-in Search Console, as "METHOD path". */
   searchAsks: [] as string[],
+  /** What the stand-in GitHub says of two commits, by "owner/name base...head": whether the head holds the base. */
+  compare: new Map<string, "ahead" | "identical" | "behind" | "diverged">(),
+  /** The stand-in test environment of a maintained application at rollout.expenses.example: what it runs and answers. */
+  testSite: { release: null as string | null, list: 200 },
 };
 
 async function standInServices(input: string | URL | Request, init?: RequestInit): Promise<Response> {
@@ -111,6 +115,15 @@ async function standInServices(input: string | URL | Request, init?: RequestInit
     const held = [...services.pulls.entries()].find(([key, each]) => key.startsWith(`${checks[1]!.toLowerCase()}#`) && each.head === checks[2])?.[1];
     if (checks[3] === "status") return json({ statuses: [] });
     return json({ check_runs: held ? [{ status: held.checks === "running" ? "in_progress" : "completed", conclusion: held.checks === "running" ? null : held.checks }] : [] });
+  }
+  // Whether one commit holds another, for a rollout to the test environment (card kcard_37a2fcc3ec).
+  const compare = /^\/repos\/([^/]+\/[^/]+)\/compare\/(.+)$/.exec(url.pathname);
+  if (url.host === "api.github.test" && compare) return json({ status: services.compare.get(`${compare[1]!.toLowerCase()} ${compare[2]}`) ?? "diverged" });
+  // The test environment of a maintained application: its health address names its release, and its list answers.
+  if (url.host === "rollout.expenses.example") {
+    if (services.testSite.release === null) return new Response("no answer", { status: 502 });
+    if (url.pathname === "/health") return json({ release: services.testSite.release });
+    return new Response("list", { status: services.testSite.list });
   }
   // The code of repositories, for the code map: the commit at a branch's tip, and the tarball of a commit.
   const code = /^\/repos\/([^/]+\/[^/]+)\/(commits|tarball)\/([^/?]+)$/.exec(url.pathname);

@@ -443,3 +443,9 @@ export function httpJourney(line: string, healthUrl: string): { method: "GET" | 
 
 /** The fixed name of a status that is not a 2xx, by its class, so that 502 and 503 are one symptom. */
 export const statusSymptom = (what: string, status: number): string => `${what}-status-${Math.floor(status / 100)}xx`;
+
+/**
+ * The symptoms that this scheduled check finds, and so can clear: a passed check closes only incidents of these.
+ * An incident that a later task opens with another symptom, such as from an agent's journey, stays open.
+ */
+export const CHECK_SYMPTOM = /^(unreachable|unexpected-release|health-status-\dxx|journey-status-\dxx: |journey-unreachable: )/;
