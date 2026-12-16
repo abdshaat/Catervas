@@ -81,7 +81,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     ...(offers.designSystem
       ? ["- Before you design a site, app or screen: read_design_system; fill gaps with write_design_system."]
       : []),
-    ...(offers.factory ? ["- A software factory run from an approved spec: get_run_context for your scope and step, get_run_status, record_evidence for each check you ran, and deliver_run once it is verified."] : []),
+    ...(offers.factory ? ["- A software factory run from an approved spec: get_run_context for your scope and step, get_run_status, record_evidence for each check you ran, and deliver_run once it is verified. A regression of a maintained application: start_repair, record_repair_evidence, finish_repair."] : []),
     // The card's checks and handover tools are named in the first message of each card's conversation instead
     // (core cardWorkNote): with every offer on, these instructions have no room left under 4,096 characters.
     ...(offers.context ? ["- A lesson about the code, tests or repository: propose_context_change, not add_knowledge."] : []),

@@ -40,6 +40,8 @@ export const services = {
   seen: [] as { url: string; authorization: string | null; userAgent: string | null }[],
   /** The repositories the stand-in GitHub holds code for, by "owner/name" in small letters: each branch's commit, and each commit's tarball. */
   code: new Map<string, { branches: Record<string, string>; tarballs: Record<string, Uint8Array> }>(),
+  /** The pull requests the stand-in GitHub holds, by "owner/name#number": head commit, base branch, check result and files. */
+  pulls: new Map<string, { head: string; base: string; checks: "success" | "failure" | "running"; files: { filename: string; status: string }[] }>(),
   /** The key each call to the keyed service carried, in whichever header it came. */
   keyed: [] as (string | null)[],
   /** The tools the stand-in Memory connector was called with, in order. */
@@ -96,6 +98,20 @@ async function standInServices(input: string | URL | Request, init?: RequestInit
     return json({ data: ids.map((id) => ({ type: "model", id, display_name: id })), has_more: false });
   }
   if (url.host === "api.github.test" && url.pathname === "/user") return json({ login: "ada-on-github" });
+  // Pull requests, for a delivery or a repair: the pull request, its files, and the checks of a commit.
+  const pull = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)(\/files)?$/.exec(url.pathname);
+  if (url.host === "api.github.test" && pull) {
+    const held = services.pulls.get(`${pull[1]!.toLowerCase()}#${pull[2]}`);
+    if (!held) return json({ message: "Not Found" }, 404);
+    if (pull[3]) return json(held.files);
+    return json({ head: { sha: held.head }, base: { ref: held.base }, html_url: `https://github.test/${pull[1]}/pull/${pull[2]}`, state: "open", merged: false });
+  }
+  const checks = /^\/repos\/([^/]+\/[^/]+)\/commits\/([0-9a-f]+)\/(check-runs|status)$/.exec(url.pathname);
+  if (url.host === "api.github.test" && checks) {
+    const held = [...services.pulls.entries()].find(([key, each]) => key.startsWith(`${checks[1]!.toLowerCase()}#`) && each.head === checks[2])?.[1];
+    if (checks[3] === "status") return json({ statuses: [] });
+    return json({ check_runs: held ? [{ status: held.checks === "running" ? "in_progress" : "completed", conclusion: held.checks === "running" ? null : held.checks }] : [] });
+  }
   // The code of repositories, for the code map: the commit at a branch's tip, and the tarball of a commit.
   const code = /^\/repos\/([^/]+\/[^/]+)\/(commits|tarball)\/([^/?]+)$/.exec(url.pathname);
   if (url.host === "api.github.test" && code) {

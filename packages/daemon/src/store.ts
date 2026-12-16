@@ -1737,6 +1737,19 @@ const MIGRATIONS: string[] = [
    );
    CREATE UNIQUE INDEX IF NOT EXISTS factory_incidents_open ON factory_incidents(group_id, application_id, release, symptom) WHERE state = 'open';
    CREATE INDEX IF NOT EXISTS factory_incidents_app ON factory_incidents(group_id, application_id, last_at);`,
+  // The repairs of deployed regressions (MVP epic, card kcard_488bb74605): one row for each repair, and the unique
+  // index keeps one repair for each incident, so that a repeated alert or a second start gives the same repair back.
+  `CREATE TABLE IF NOT EXISTS factory_repairs (
+     id TEXT PRIMARY KEY,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     application_id TEXT NOT NULL,
+     incident_id TEXT NOT NULL,
+     state TEXT NOT NULL,
+     updated_at INTEGER NOT NULL,
+     data TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS factory_repairs_incident ON factory_repairs(group_id, incident_id);
+   CREATE INDEX IF NOT EXISTS factory_repairs_app ON factory_repairs(group_id, application_id, updated_at);`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2612,6 +2625,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   factory_health: "workspace",
   factory_observations: "workspace",
   factory_incidents: "workspace",
+  factory_repairs: "workspace",
   design_systems_sections: "workspace",
   design_systems_entries: "workspace",
   design_systems_comments: "workspace",
