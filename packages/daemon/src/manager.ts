@@ -1,4 +1,6 @@
 import WebSocket from "ws";
+import { ContextCenter } from "./context/context-center.js";
+import { CONTEXT_HOME, contextHomeFiles, writeContextHome } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import type { CardMoves } from "./kanban-moves.js";
 import { WorkspaceMail } from "./email-sources.js";
@@ -122,6 +124,15 @@ import { Kanban, type KanbanCardView, type KanbanComment } from "./kanban.js";
 import type { GoogleApp } from "./google.js";
 import type { MicrosoftApp } from "./microsoft.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
+import { proposalOrigin } from "./context/proposals.js";
+import { conversationCards } from "./context/card-progress-tools.js";
+import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
+import { ContextLearn, recordFailedAttempt } from "./context/learn.js";
+import { CodemapBuilder } from "./context/codemap/builder.js";
+import { githubSource } from "./context/codemap/github-source.js";
+import { CodemapCheck, githubTree } from "./context/codemap/check.js";
+import { FixedSteps } from "./context/fixed-steps.js";
+import { timerWakeups } from "./wakeups.js";
 import { DiskProjectFolder } from "./project-folder.js";
 import { WHITEBOARD_CONNECTOR, type WhiteboardCaller, type WhiteboardHost } from "./whiteboard-mcp.js";
 import type { LoopBook } from "./loop-book.js";
@@ -549,6 +560,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     );
     this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban, {
       failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
+      // A failed attempt is a fault of its conversation, for the count of faults that repeat and context-learn.
+      failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure, (agentId, conversation) => this.store.teamPeerOf(agentId, conversation)),
       deliver: (caller, run, input) => this.deliverFactoryRun(caller, run, input),
     });
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
@@ -653,6 +666,68 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.cardMoves = this.workspaces.cardMoves;
     this.exports = this.workspaces.exports;
     this.designSystem = this.workspaces.designSystem;
+    this.context = new ContextCenter(this.store.context);
+    // A saved or approved change reaches each running Cato of the workspace at its next step: Goose reads its
+    // instruction files again before every call to the model, so only the files in its home folder need the change.
+    this.context.onChanged((groupId) => this.writeContextOfWorkspace(groupId));
+    // context-cleanup starts itself when a context file nears its limit, run by the workspace's Cato (context/cleanup.ts).
+    this.contextCleanup = new ContextCleanup(this.context, { book: this.jobBook, runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)) });
+    // context-learn looks once a week at the conversations that failed, set off by the first fault (context/learn.ts).
+    this.contextLearn = new ContextLearn(this.context, {
+      book: this.jobBook,
+      runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)),
+      wakeupsFor: timerWakeups(this.store),
+    });
+    this.contextLearn.start();
+    // "Build the code map" of a connected repository, with tree-sitter and no model (context/codemap/).
+    this.codemap = new CodemapBuilder({
+      context: this.context,
+      connection: (groupId) => {
+        const spec = this.workspaces.groupSpec(groupId);
+        return spec.github ? { accountId: spec.github.accountId, repositories: spec.repositories ?? null } : null;
+      },
+      source: (accountId) => githubSource((route, accept) => this.github.download(accountId, route, accept)),
+      parser: async () => (await import("./context/codemap/tree-sitter.js")).treeSitterParser(),
+    });
+    // context-codemap-check: after each merge to a mapped repository's base branch, build its map again and mark the
+    // notes that fell behind as old, with no model (context/codemap/check.ts).
+    this.codemapCheck = new CodemapCheck({
+      context: this.context,
+      builder: this.codemap,
+      workspaces: () => this.store.listGroups().map((group) => group.spec.id),
+      source: (accountId) => {
+        const get = (route: string, accept: string) => this.github.download(accountId, route, accept);
+        return { commitOf: githubSource(get).commitOf, tree: (repository, commit) => githubTree(get, repository, commit) };
+      },
+      log: (line) => console.warn(`catervas: ${line}`),
+    });
+    this.codemapCheck.start();
+    // The fixed steps around Cato's work on a card run in the agent's own environment (context/fixed-steps.ts).
+    this.fixedSteps = new FixedSteps(
+      {
+        groupOf: (agentId) => this.store.getAgent(agentId)?.spec.group?.groupId ?? null,
+        isCato: (agentId) => {
+          const record = this.store.getAgent(agentId);
+          return Boolean(record && getAdapter(record.spec.harness.id)?.cato);
+        },
+        members: (groupId) => this.workspaces.members(groupId).map(({ id, name }) => ({ id, name })),
+        cardsOf: (agentId, sessionId) => this.store.cardsOfConversation(agentId, sessionId),
+        lastMessage: async (agentId, sessionId) => this.store.lastUserMessage(agentId, sessionId),
+        project: (agentId) => agentPaths(agentId, this.catervasHome).workspace,
+        run: (agentId, command, args, options) => {
+          const { spec } = this.record(agentId);
+          this.writeGitIdentity(spec);
+          return this.runtime(spec).run(spec, command, args, { cwd: options.cwd, env: this.agentEnv(spec), timeoutMs: options.timeoutMs, outputLimit: 200_000 });
+        },
+        // The judge and the evaluator run as Catervas's own jobs (core second-check.ts).
+        jobs: { book: this.jobBook, going: (jobId) => this.jobs.isGoing(jobId) },
+      },
+      this.context,
+      this.kanban,
+      this.notices,
+    );
+    this.fixedSteps.guardFinish();
+    this.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
@@ -758,6 +833,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly exports: WorkspaceExports;
   /** Each workspace's Design System: the look and the voice of its project, under Apps. */
   readonly designSystem: DesignSystem;
+  /** Each workspace's Context center: the context files Cato reads, their versions and the changes Cato proposes. */
+  readonly context: ContextCenter;
+  readonly contextCleanup: ContextCleanup;
+  readonly contextLearn: ContextLearn;
+  /** Builds the code map of each repository a workspace connects. */
+  readonly codemap: CodemapBuilder;
+  readonly codemapCheck: CodemapCheck;
+  /** The fixed steps around Cato's work on a card: verify, the finish refusal, the forgotten pull request and the repair limit. */
+  readonly fixedSteps: FixedSteps;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
 
@@ -1277,6 +1361,29 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.writeHarnessFile(agentId, file.id, withBriefing(file.content, note));
     } catch (error) {
       if (!(error instanceof CatervasError)) throw error;
+    }
+  }
+
+  /**
+   * Write the workspace's context files into the home folder of an agent on Cato, before it starts and before each
+   * conversation (Context center spec, "Delivery to Cato"; context/delivery.ts): PROJECT.md, MEMORY.md and CODEMAP.md
+   * in Goose's settings folder, the code map notes, and the layout of Goose's summary. It also turns Goose's memory
+   * extension off in the agent's Goose settings file. A file is written only when its text changed, and an empty one
+   * is not written. A failure is only logged: the conversation opens without the newest context.
+   */
+  private writeContext(spec: AgentSpec): void {
+    if (!spec.group || !getAdapter(spec.harness.id)?.cato) return;
+    try {
+      writeContextHome(agentPaths(spec.id, this.catervasHome).home, contextHomeFiles(this.context, spec.group.groupId));
+    } catch (error) {
+      console.error(`Could not write the context files for ${spec.name}: ${(error as Error).message}`);
+    }
+  }
+
+  /** Write the context files again for each running Cato of a workspace, after a file of its Context center changed. */
+  private writeContextOfWorkspace(groupId: string): void {
+    for (const record of this.store.listAgents()) {
+      if (record.spec.group?.groupId === groupId && record.state === "running") this.writeContext(record.spec);
     }
   }
 
@@ -3299,6 +3406,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       ask: (question, kind) => this.askOwner(agentId, question, kind),
       conversation: conversation ?? null,
       inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
+      run: conversation === undefined ? null : (this.store.runSessions(agentId).get(conversation)?.runId ?? null),
+      // propose_context_change: a card's conversation, or a plain one whose newest message asks to remember something.
+      proposalOrigin: () =>
+        proposalOrigin({
+          conversation: conversation ?? null,
+          inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
+          peer: conversation === undefined ? null : this.store.teamPeerOf(agentId, conversation),
+          lastMessage: async () => (conversation === undefined ? null : this.store.lastUserMessage(agentId, conversation)),
+          contextJob: conversation === undefined ? null : this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(conversation)?.runId),
+        }),
+      // The acceptance check and handover tools act on the card that opened this conversation, as the store records it.
+      conversationCards: () => conversationCards(conversation ?? null, conversation !== undefined && this.store.runSessions(agentId).has(conversation), (session) => this.store.cardsOfConversation(agentId, session), (cardId) => this.store.getKanbanCard(cardId)?.assignee === agentId),
     };
   }
 
@@ -4180,6 +4299,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.writeGitIdentity(spec);
         const note = this.briefingFor(spec, view);
         if (adapter.briefing !== "session") this.writeBriefing(spec.id, note);
+        this.writeContext(spec);
         launch.env = { ...launch.env, ...this.agentEnv(spec) };
         // Every model access is the workspace's (owner, 13 December 2026): an agent has no key, saved account or
         // sign-in of its own, and thinks only with its workspace's Model center. A ChatGPT plan that the Model center
@@ -4541,6 +4661,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.workspaces.pullRequestComments.close();
     this.emailJobs.close();
     this.historyTrim.close();
+    this.contextLearn.close();
+    this.codemapCheck.close();
     this.notices.close();
     this.domainMail.stop();
     this.detaching = true;
@@ -4640,6 +4762,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // The id is chosen first, so that the conversation's connectors are told it when it opens.
     const id = newId("ses");
     const extraServers = choices.connectors ? this.jobServers(record.spec, choices.connectors) : [];
+    // The workspace's context as it is now, so that a change since the agent started reaches this conversation.
+    this.writeContext(record.spec);
     try {
       opened = await client.request("session.new", { settings, conversation: id, ...(extraServers.length > 0 && { extraServers }) });
     } catch (error) {
@@ -4873,6 +4997,45 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     live.canSteer = false;
     this.changed(agentId);
     throw new CatervasError(409, `${record.spec.name}'s agent program cannot read a message in the middle of its work. The message waits until it has finished.`);
+  }
+
+  /**
+   * "What Cato sees" (context/sees.ts): the conversations that the agent's program has open now, and Goose's report of
+   * one of them. Nothing is kept, so a conversation that stopped gives null and shows no old numbers. An agent that
+   * is not running is never started for it.
+   */
+  openConversations(agentId: string): { sessionId: string; title: string | null; busy: boolean }[] {
+    const record = this.record(agentId);
+    const live = this.live.get(agentId);
+    if (record.state !== "running" || !live?.client || live.client.isClosed) return [];
+    return this.store
+      .listSessions(agentId)
+      .filter((session) => session.epoch === record.epoch)
+      // Working ones first, then the most recently used, so that a Cato that ran for days does not bury the newest.
+      .sort((a, b) => Number(live.busy.has(b.id)) - Number(live.busy.has(a.id)) || (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
+      .map((session) => ({ sessionId: session.id, title: session.title, busy: live.busy.has(session.id) }));
+  }
+
+  /** The three context files as they are in the agent's home folder now, which is what Goose reads (context/delivery.ts). */
+  contextFilesRead(agentId: string): { path: string; content: string }[] {
+    const home = agentPaths(agentId, this.catervasHome).home;
+    return [CONTEXT_HOME.project, CONTEXT_HOME.memory, CONTEXT_HOME.codemap].flatMap((file) => {
+      try {
+        return [{ path: file, content: fs.readFileSync(path.join(home, file), "utf8") }];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  async contextReport(agentId: string, sessionId: string): Promise<unknown | null> {
+    const record = this.record(agentId);
+    const stored = this.store.getSession(agentId, sessionId);
+    const live = this.live.get(agentId);
+    if (!stored || record.state !== "running" || stored.epoch !== record.epoch || !live?.client || live.client.isClosed) return null;
+    const answer = (await live.client.request("session.contextReport", { sessionId: stored.harnessSessionId })) as { report?: unknown } | undefined;
+    // A runner from before this request answers nothing for it.
+    return answer?.report;
   }
 
   /**
@@ -5422,7 +5585,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (raw.event.type === "error" && this.modelInUse.has(agentId)) {
       const said = this.store
         .recentEventsOfType(agentId, "message.delta", 20)
-        .filter((stored) => stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "assistant")
+        .filter((stored) => stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "assistant" && stored.event.parent === undefined)
         .sort((a, b) => a.seq - b.seq)
         .slice(-6)
         .map((stored) => (stored.event.type === "message.delta" ? stored.event.text : ""))
@@ -5480,6 +5643,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.tellCardWork(agentId, stored);
     const news = turnNews(stored);
     if (news) this.notices.onEvent(agentId, news);
+    if (news) this.fixedSteps?.onTurnNews(agentId, news);
     this.allowCatervasTool(agentId, stored);
     // A restart that was waiting for the agent's task to end can happen now.
     const waiting = this.restartWhenIdle.get(agentId);

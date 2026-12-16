@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { GOAL_REPORT_LIMIT, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
+import { GOAL_REPORT_LIMIT, cardWorkNote, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
 import { CatervasError, waitsToWake } from "./errors.js";
 import { timerWakeups, type Wakeups, type WakeupsFor } from "./wakeups.js";
 import type { AgentRecord, Store, TeamMessageRecord } from "./store.js";
@@ -641,7 +641,13 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
             // In a conversation that is new to the agent, it is first told who the workspace's people are, when
             // there are several, so that it knows that "the person" means the workspace's Owners.
             const people = opened ? this.peopleNote(groupId) : "";
-            const taken = await this.host.prompt(agentId, sessionId, people ? `${text}\n\n${people}` : text, messages.map((message) => message.id));
+            // A card's new conversation also starts from the card's handover and acceptance checks, as they are now,
+            // whatever opened it: the card given again, a comment, or a fresh attempt after the old one stopped.
+            // The cards come from the messages, not from `opens`: a conversation of the card that could not be picked
+            // up again after a restart opens a new one here too, with `opens` empty.
+            const work = opened ? this.cardWork(groupId, agentId, messages) : "";
+            const full = [text, work, people].filter((part) => part !== "").join("\n\n");
+            const taken = await this.host.prompt(agentId, sessionId, full, messages.map((message) => message.id));
             if (taken === "repeat") {
               // Another hand-over of the same notices reached the agent first.
               this.repeated(agentId, messages);
@@ -685,6 +691,19 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       this.handed(agentId, sessionId!, messages);
       for (const message of messages) this.sending.delete(message.id);
     }
+  }
+
+  /**
+   * What a card's new conversation reads first about the card's work (core cardWorkNote), for each card of these
+   * messages that is on this workspace's board and given to this agent. A card the agent gave the person, such as a
+   * question asked with ask_the_person, has no work of the agent's to go on with, so its answer gets no note.
+   */
+  private cardWork(groupId: string, agentId: string, messages: TeamMessageRecord[]): string {
+    const cards = [...new Set(messages.flatMap((message) => (message.thread?.startsWith("card:") ? [message.thread.slice("card:".length)] : [])))];
+    return cards
+      .filter((cardId) => this.store.context.hasCard(groupId, cardId) && this.store.getKanbanCard(cardId)?.assignee === agentId)
+      .map((cardId) => cardWorkNote(cardId, this.store.context.handover(groupId, cardId), this.store.context.checks(groupId, cardId)))
+      .join("\n\n");
   }
 
   /** Who the people of a workspace are, when it has more than one; empty otherwise. */

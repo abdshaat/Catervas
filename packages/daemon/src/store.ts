@@ -7,6 +7,8 @@ import { openSqliteFile, type SqlDatabase } from "./sql.js";
 import { AccountData } from "./store-account.js";
 import { AgentData } from "./store-agent.js";
 import { WorkspaceData } from "./store-workspace.js";
+import { ContextData } from "./context/context-data.js";
+import { CONTEXT_TABLES_STEP_SQL, CONTEXT_TABLE_KINDS } from "./context/schema.js";
 
 export { DEFAULT_JOB_EFFORT, newJobId } from "./store-workspace.js";
 import {
@@ -1694,6 +1696,9 @@ const MIGRATIONS: string[] = [
      card_id TEXT PRIMARY KEY REFERENCES kanban_cards(id) ON DELETE CASCADE,
      data TEXT NOT NULL
    );`,
+  // The Context center (epic kcard_00f632befa): each workspace's context files for Cato, their versions, the items of
+  // the memory and the notes, and the changes Cato proposes. The statements are in context/schema.ts.
+  CONTEXT_TABLES_STEP_SQL,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2596,6 +2601,8 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   workspace_files: "workspace",
   workspace_folders: "workspace",
   workspace_items: "workspace",
+  // The Context center (context/schema.ts).
+  ...CONTEXT_TABLE_KINDS,
 };
 
 /** The methods of one part that the store answers too, so that callers need not know which part keeps what. */
@@ -2620,6 +2627,8 @@ export class Store {
   readonly workspaces: WorkspaceData;
   /** What belongs to each agent. */
   readonly agents: AgentData;
+  /** Each workspace's Context center: its context files, their versions and proposals. They are workspace data. */
+  readonly context: ContextData;
 
   /**
    * Open the store in a SQLite file on this machine, or in a database given to it. A database given to it is
@@ -2638,6 +2647,7 @@ export class Store {
     this.account = new AccountData(this.db);
     this.workspaces = new WorkspaceData(this.db);
     this.agents = new AgentData(this.db);
+    this.context = new ContextData(this.db);
     // Documents saved the earlier way are turned into pages, once, with the database copied first.
     const changeover = this.pages.changeover(file);
     if (changeover.converted > 0) {

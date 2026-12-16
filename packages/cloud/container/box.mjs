@@ -11,6 +11,8 @@
 // - POST /restore: bring back the saves the object names, in order.
 // - GET /stats: memory, the out-of-memory counter, the disk, and the commands running that are not the harness.
 // - POST /run: run one command and wait for it. GET /ports: the ports programs are listening on.
+// - POST /codemap: the body is GitHub's tarball of one commit. The code map's program (/opt/catervas/codemap/) unpacks
+//   and parses it with tree-sitter and answers the slim read as JSON. It has no sign-in, calls no model, saves nothing.
 // - GET /terminal?cols=&rows=, as a WebSocket: a command line in the project folder, on a terminal device made with
 //   `script`, speaking the daemon's terminal messages ({type:"input"|"resize"} in, {type:"output"|"exit"} out).
 //   With "program=claude", Claude Code's own sign-in to a Claude subscription runs there instead.
@@ -662,6 +664,59 @@ async function stopRunner() {
   return { stopped: true };
 }
 
+/** The program that reads a repository for the code map, made from the daemon's context/codemap/box-main.ts. */
+const CODEMAP = process.env.CATERVAS_CODEMAP ?? "/opt/catervas/codemap/codemap.mjs";
+/**
+ * The most the code map's read may print: the list of files, the package lists' text and the names of each code file.
+ * Below the 32 MiB that one call between Cloudflare's objects carries, so that a long read is refused here with words.
+ */
+const CODEMAP_MOST_OUTPUT = 24_000_000;
+
+/**
+ * POST /codemap: the body is GitHub's tarball of one commit, which goes to the code map's program on its standard
+ * input. The answer is that program's one line of JSON, the slim read of the repository, or {error} with its status.
+ * Node's quick WebAssembly compiler alone (--liftoff-only) keeps tree-sitter's peak memory near 160 MB: the optimizing
+ * one took about 730 MB for Catervas's own repository, more than the smallest container can spare, for the same answer.
+ */
+function codemap(request, response) {
+  const child = spawn(process.execPath, ["--liftoff-only", CODEMAP], { cwd: RUN, stdio: ["pipe", "pipe", "pipe"] });
+  const out = [];
+  let size = 0;
+  let tooLong = false;
+  let problems = "";
+  child.stdout.on("data", (data) => {
+    size += data.length;
+    if (size > CODEMAP_MOST_OUTPUT) {
+      tooLong = true;
+      child.kill("SIGKILL");
+    } else out.push(data);
+  });
+  child.stderr.on("data", (data) => (problems = (problems + data).slice(-4_000)));
+  child.stdin.on("error", () => undefined);
+  request.pipe(child.stdin);
+  request.on("error", () => child.kill("SIGKILL"));
+  const answer = (status, text) => {
+    if (response.headersSent) return;
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(text);
+  };
+  child.on("error", (error) => answer(500, JSON.stringify({ error: `The code map's program did not start: ${error.message}` })));
+  child.on("close", (code, signal) => {
+    const text = Buffer.concat(out).toString("utf8");
+    if (code === 0) return answer(200, text);
+    if (tooLong) return answer(413, JSON.stringify({ error: "This repository is too large to map: the list of its files is too long." }));
+    let said = null;
+    try {
+      said = JSON.parse(text).error ?? null;
+    } catch {
+      // The program ended before it could say why, for example when the kernel stopped it for want of memory.
+    }
+    if (said?.message) return answer(Number(said.status) || 500, JSON.stringify({ error: said.message, status: Number(said.status) || 500 }));
+    log(`codemap ended with ${code ?? signal}: ${problems.slice(-400)}`);
+    answer(500, JSON.stringify({ error: `The code map's program ended with ${code ?? signal} before it finished.` }));
+  });
+}
+
 async function body(request) {
   let text = "";
   for await (const chunk of request) text += chunk;
@@ -1038,6 +1093,7 @@ const server = http
         fs.writeFileSync(file, String((await body(request)).content ?? ""));
         return send({ ok: true });
       }
+      if (url.pathname === "/codemap") return codemap(request, response);
       if (url.pathname === "/run") {
         const { command, args = [], cwd = PROJECT, env = {} } = await body(request);
         const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });

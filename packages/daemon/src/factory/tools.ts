@@ -76,6 +76,8 @@ const text = (value: unknown): string | undefined => (typeof value === "string" 
 export interface RunCaller {
   groupId: string;
   agentId: string;
+  /** The conversation the call came from, where the host knows it. */
+  conversation?: string | null;
 }
 
 export interface FactoryToolsOptions {
@@ -86,6 +88,8 @@ export interface FactoryToolsOptions {
   deliver?: (caller: RunCaller, run: FactoryRun, input: { pullRequest: unknown; launch: string; limitations: string }) => Promise<unknown>;
   /** A failed attempt of a step: the host retries it or ends the run, and says what the agent does next. */
   failedAttempt?: (groupId: string, run: FactoryRun, stepId: string) => { message: string };
+  /** Failed evidence was saved, from this conversation: the host records it as a fault (context/learn.ts recordFailedAttempt). */
+  failed?: (groupId: string, failure: { run: FactoryRun; stepId: string; agentId: string; evidence: Evidence; conversation: string | null | undefined }) => void;
   /** The current revision of a page of the workspace, or null when it is gone. */
   pageRevision?: (groupId: string, pageId: string) => number | null;
 }
@@ -219,6 +223,7 @@ export class FactoryTools {
       throw error;
     }
     // Failed evidence ends this attempt: the task is given out again in a fresh conversation, up to the repair limit.
+    if (candidate.result === "failed") this.options.failed?.(groupId, { run: this.store.factoryRun(groupId, run.id)!, stepId, agentId: caller.agentId, evidence: candidate, conversation: caller.conversation });
     if (candidate.result === "failed" && this.options.failedAttempt) {
       const saved = this.store.factoryRun(groupId, run.id)!;
       return { message: `Evidence saved. ${this.options.failedAttempt(groupId, saved, stepId).message}`, evidence: id };
@@ -245,7 +250,7 @@ export class FactoryTools {
 export function workspaceFactoryTools(
   store: RunStore & { getItem(id: string): { groupId: string; kind: string; revision: number } | undefined },
   kanban: () => Pick<Kanban, "card">,
-  extra: Pick<FactoryToolsOptions, "failedAttempt" | "deliver"> = {},
+  extra: Pick<FactoryToolsOptions, "failedAttempt" | "failed" | "deliver"> = {},
 ): FactoryTools {
   return new FactoryTools(store, {
     ...extra,

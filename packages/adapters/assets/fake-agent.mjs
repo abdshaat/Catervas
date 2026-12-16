@@ -33,6 +33,13 @@
 //   listen-with-helper    the same, plus a helper port outside the agent's block, as
 //                         dev tools open for a debugger; replies "<PORT> <helper port>"
 //   spend <dollars>       report what the conversation has cost so far, a running total, as Claude Code's bridge does
+//   subagent <words>      start a subagent with Claude Code's Agent tool and wait for it: its thought, one command, its
+//                         words and its SubagentHandback report come marked with the Agent call
+//                         (_meta.claudeCode.parentToolUseId), the last update of its command without the mark, as Claude
+//                         Code's helper sends them (claude-agent-acp 0.102.0, Claude Code 2.1.329)
+//   subagent-background <ms> [fail]  start a subagent in the background: the Agent call finishes at once with an agent
+//                         id, the reply ends, the subagent works for <ms>, then its end is written to the conversation's
+//                         record and the harness takes the conversation up by itself; with "fail" its command fails
 //   plan-steps <a> | <b>  report a list of steps, as a harness's plan does; "[x] a" is done and "[>] a" under way
 //   remember <words>      keep the words as part of this conversation
 //   recall                reply with everything this conversation was told to remember
@@ -69,6 +76,15 @@
 //                          error", with "API Error: <status> <words>" beside it
 // With no such line it reports "done", or "yes" to a yes-or-no question. The
 // last thing listed is done again if the step is sent more times than listed.
+//
+// A step of Catervas's judge (it asks for judge_change) is answered as the line
+// "judge: <verdict>, <verdict the next time>, ..." in the card's words says,
+// counted by the card: accept, refuse, or forget (report with no answer). With
+// no such line it accepts. It names every check as met, and each check whose
+// words say "screen" as one to try on a screen. A step of Catervas's evaluator
+// (it asks for mark_acceptance_check) saves a screenshot for each check in
+// shots/ of its folder and marks the check passed, or failed when the check's
+// words say "finds it failed".
 //
 // In a workspace it also has the workspace connector. "catervas <what to do>"
 // at the start of a message uses one of its tools, and so does a line
@@ -361,6 +377,8 @@ async function finishStep(sessionId, code, result, summary) {
  * without its instructions, as a reminder is.
  */
 async function runJobStep(sessionId, text, code) {
+  if (/Answer once with judge_change/.test(text)) return judgeStep(sessionId, text, code);
+  if (/Mark the check with mark_acceptance_check/.test(text)) return evaluatorStep(sessionId, text, code);
   const file = path.join(fakeHome, `job-${code}.json`);
   let script = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
   if (!script) {
@@ -469,6 +487,76 @@ async function runJobStep(sessionId, text, code) {
       say(sessionId, `unknown job action ${what}`);
       return "end_turn";
   }
+}
+
+// A picture of one white dot, as a screenshot the evaluator saves.
+const DOT_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+/** The check ids of the lines of a list in a step, "N. [state] words (chk_…)", from the line after `heading` to an empty line. */
+function checkIdsAfter(text, heading) {
+  const start = text.indexOf(heading);
+  if (start < 0) return [];
+  const lines = [];
+  for (const line of text.slice(start + heading.length).split("\n").slice(1)) {
+    if (line.trim() === "") break;
+    const id = /\((chk_[0-9a-f]{8})\)\s*$/.exec(line)?.[1];
+    if (id) lines.push({ id, line });
+  }
+  return lines;
+}
+
+/**
+ * Catervas's judge, as Cato would be one: a line "judge: <verdict>, <verdict the next time>, ..." in the card's text
+ * (refuse or accept), counted by the card, says what to answer; with none it accepts. It names as met each check, and as
+ * needing a screen each check whose words say "screen". Then it reports the step.
+ */
+async function judgeStep(sessionId, text, code) {
+  const card = /\((kcard_[0-9a-f]+)\)/.exec(text)?.[1] ?? "card";
+  const line = /^judge:\s*(.+)$/m.exec(text)?.[1];
+  const verdicts = line ? line.split(",").map((each) => each.trim()).filter(Boolean) : ["accept"];
+  const counter = path.join(fakeHome, `judge-${card}.json`);
+  const sent = fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0;
+  fs.mkdirSync(fakeHome, { recursive: true });
+  fs.writeFileSync(counter, String(sent + 1));
+  const verdict = verdicts[Math.min(sent, verdicts.length - 1)];
+  if (verdict === "forget") {
+    say(sessionId, await finishStep(sessionId, code, "done", "judged nothing"));
+    return "end_turn";
+  }
+  const checks = checkIdsAfter(text, "Its acceptance checks:");
+  const screen = checks.filter((each) => /screen/i.test(each.line)).map((each) => each.id);
+  const answer = await workspaceCall(sessionId, "judge_change", {
+    verdict: verdict === "refuse" ? "refuse" : "accept",
+    reason: verdict === "refuse" ? "The change also rewrites the README, which the card does not ask for." : "Every part of the change serves the card.",
+    met: checks.map((each) => each.id),
+    screen,
+  });
+  say(sessionId, `${answer}\n${await finishStep(sessionId, code, "done", `judged: ${verdict}`)}`);
+  return "end_turn";
+}
+
+/**
+ * Catervas's evaluator, as Cato would be one: for each check to test it saves a screenshot in its project folder and
+ * marks the check passed, or failed when the check's words say "finds it failed". Then it reports the step.
+ */
+async function evaluatorStep(sessionId, text, code) {
+  const said = [];
+  for (const { id, line } of checkIdsAfter(text, "The checks to test:")) {
+    const fail = /finds it failed/.test(line);
+    const shot = path.join("shots", `${id}.png`);
+    fs.mkdirSync(path.join(process.cwd(), "shots"), { recursive: true });
+    fs.writeFileSync(path.join(process.cwd(), shot), Buffer.from(DOT_PNG, "base64"));
+    said.push(
+      await workspaceCall(sessionId, "mark_acceptance_check", {
+        check: id,
+        state: fail ? "failed" : "passed",
+        evidence: fail ? "Opened the page in Chromium: the tax line is missing." : "Opened the page in Chromium: the tax line shows 21 %.",
+        screenshots: [shot],
+      }),
+    );
+  }
+  say(sessionId, `${said.join("\n")}\n${await finishStep(sessionId, code, "done", "tested on a screen")}`);
+  return "end_turn";
 }
 
 /** Call one of the workspace connector's tools the way a harness would: through the connector this conversation was given. */
@@ -776,6 +864,58 @@ async function runPrompt(sessionId, text) {
       const blob = JSON.stringify({ type: "api-request-blob", body: "y".repeat(60_000) }) + "\n";
       for (let i = 0; i < 25; i++) fs.appendFileSync(record, blob);
       say(sessionId, `finished ${taskId}`);
+      return "end_turn";
+    }
+    case "subagent": {
+      const agentCall = `toolu_agent_${Date.now().toString(36)}`;
+      const description = rest.join(" ") || "Count files";
+      const agentMeta = (extra = {}) => ({ claudeCode: { toolName: "Agent", ...extra } });
+      const input = { description, subagent_type: "general-purpose", prompt: `Do this and report back: ${description}` };
+      update(sessionId, { _meta: agentMeta(), toolCallId: agentCall, sessionUpdate: "tool_call", rawInput: {}, status: "pending", title: "Task", kind: "think" });
+      update(sessionId, { _meta: agentMeta(), toolCallId: agentCall, sessionUpdate: "tool_call_update", title: description, rawInput: input });
+      const child = { claudeCode: { parentToolUseId: agentCall } };
+      update(sessionId, { _meta: child, sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "I list the folder." } });
+      const command = `toolu_child_${Date.now().toString(36)}`;
+      update(sessionId, { _meta: { claudeCode: { toolName: "Bash", parentToolUseId: agentCall } }, toolCallId: command, sessionUpdate: "tool_call", rawInput: { command: "ls" }, status: "pending", title: "ls", kind: "execute" });
+      update(sessionId, { _meta: { claudeCode: { toolName: "Bash", parentToolUseId: agentCall } }, toolCallId: command, sessionUpdate: "tool_call_update", status: "in_progress" });
+      await sleep(20);
+      // A late update of the subagent's call that lost its mark, as a progress beat after the subagent finished does.
+      update(sessionId, { toolCallId: command, sessionUpdate: "tool_call_update", status: "completed", rawOutput: "a.txt\nb.txt" });
+      update(sessionId, { _meta: child, sessionUpdate: "agent_message_chunk", content: { type: "text", text: "There are 2 files." } });
+      // Claude Code 2.1.329's subagent hands its report back with the tool SubagentHandback, and the Agent call's own
+      // answer only says that the report was delivered (real-agent check, 15 December 2026).
+      const handback = `toolu_handback_${Date.now().toString(36)}`;
+      const handMeta = { claudeCode: { toolName: "SubagentHandback", parentToolUseId: agentCall } };
+      update(sessionId, { _meta: handMeta, toolCallId: handback, sessionUpdate: "tool_call", rawInput: { message: "There are 2 files." }, status: "pending", title: "SubagentHandback", kind: "other" });
+      update(sessionId, { _meta: handMeta, toolCallId: handback, sessionUpdate: "tool_call_update", status: "completed", content: [{ type: "content", content: { type: "text", text: '{"success":true,"message":"Report delivered to your caller."}' } }] });
+      update(sessionId, { _meta: agentMeta(), toolCallId: agentCall, sessionUpdate: "tool_call_update", status: "completed", content: [{ type: "content", content: { type: "text", text: 'This agent\'s report was delivered to you as a message from "a19e223700f938943".' } }] });
+      say(sessionId, "The helper found 2 files.");
+      return "end_turn";
+    }
+    case "subagent-background": {
+      const agentCall = `toolu_agent_${Date.now().toString(36)}`;
+      const agentId = `a${Math.random().toString(16).slice(2, 12)}`;
+      const fails = rest[1] === "fail";
+      const agentMeta = (extra = {}) => ({ claudeCode: { toolName: "Agent", ...extra } });
+      const input = { description: "Check the tests", subagent_type: "Explore", prompt: "Run the tests and report.", run_in_background: true };
+      update(sessionId, { _meta: agentMeta(), toolCallId: agentCall, sessionUpdate: "tool_call", rawInput: input, status: "pending", title: "Check the tests", kind: "think" });
+      update(sessionId, { _meta: agentMeta({ toolResponse: { isAsync: true, status: "async_launched", agentId, description: input.description } }), toolCallId: agentCall, sessionUpdate: "tool_call_update" });
+      update(sessionId, { _meta: agentMeta(), toolCallId: agentCall, sessionUpdate: "tool_call_update", status: "completed", content: [{ type: "content", content: { type: "text", text: `Async agent launched successfully.\nagentId: ${agentId}` } }] });
+      say(sessionId, "started a helper");
+      setTimeout(async () => {
+        if (!openSessions.has(sessionId)) return;
+        const child = { claudeCode: { toolName: "Bash", parentToolUseId: agentCall } };
+        const command = `toolu_bgchild_${Date.now().toString(36)}`;
+        update(sessionId, { _meta: child, toolCallId: command, sessionUpdate: "tool_call", rawInput: { command: "pnpm test" }, status: "pending", title: "pnpm test", kind: "execute" });
+        await sleep(Number(rest[0] ?? 100));
+        update(sessionId, { _meta: child, toolCallId: command, sessionUpdate: "tool_call_update", status: fails ? "failed" : "completed", rawOutput: fails ? "1 failed" : "all passed" });
+        update(sessionId, { _meta: { claudeCode: { parentToolUseId: agentCall } }, sessionUpdate: "agent_message_chunk", content: { type: "text", text: fails ? "One test failed." : "All tests passed." } });
+        const dir = path.join(process.env.CLAUDE_CONFIG_DIR ?? fakeHome, "projects", "fake-project");
+        fs.mkdirSync(dir, { recursive: true });
+        const notice = `<task-notification>\n<task-id>${agentId}</task-id>\n<status>completed</status>\n</task-notification>`;
+        fs.appendFileSync(path.join(dir, `${sessionId}.jsonl`), JSON.stringify({ type: "queue-operation", operation: "enqueue", content: notice }) + "\n");
+        selfTurn(sessionId, "the helper finished", "task-notification");
+      }, 20);
       return "end_turn";
     }
     case "wakeup": {
@@ -1586,6 +1726,48 @@ async function handle(message) {
       }
       steered.set(params.sessionId, [...(steered.get(params.sessionId) ?? []), text]);
       send({ id, result: { runId: running, messageId: `steer_${Date.now()}` } });
+      return;
+    }
+    case "_goose/unstable/context/report": {
+      // As goose-acp 1.62.0 answers (crates/goose/src/agents/context_report.rs), with no call to the model and also
+      // while a turn is going: the instruction files of its settings folder as one segment "Hint files", joined as
+      // Goose joins them, beside its own prompt and the conversation. Tokens are counted as a quarter of the characters,
+      // where Goose uses its own tokenizer. A file named "no-context-report" makes it a harness that does not know the
+      // request, and "provider-context" one whose model service keeps the conversation itself (Claude Code).
+      if (fs.existsSync(path.join(fakeHome, "no-context-report"))) {
+        send({ id, error: { code: -32601, message: `Unknown method ${method}` } });
+        return;
+      }
+      if (!connectors.has(params.sessionId)) {
+        send({ id, error: { code: -32603, message: "Internal error", data: `Session not found: ${params.sessionId}` } });
+        return;
+      }
+      const model = { provider: "stand-in", modelName: "stand-in-model", contextLimit: 200000 };
+      if (fs.existsSync(path.join(fakeHome, "provider-context"))) {
+        send({ id, result: { model, totalTokens: 0, segments: [], providerManagesContext: true, autoCompactionPending: false } });
+        return;
+      }
+      const settings = path.join(process.env.GOOSE_PATH_ROOT ?? path.join(process.env.HOME ?? "", ".goose"), "config");
+      // Catervas names the files in CONTEXT_FILE_NAMES for Goose; a stand-in started without it reads the same list.
+      let names = [".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"];
+      try {
+        if (process.env.CONTEXT_FILE_NAMES) names = JSON.parse(process.env.CONTEXT_FILE_NAMES);
+      } catch {}
+      const read = names.map((name) => path.join(settings, name)).filter((file) => fs.existsSync(file)).map((file) => fs.readFileSync(file, "utf8"));
+      const tokens = (text) => Math.ceil([...text].length / 4);
+      const preview = (text) => {
+        const all = [...text];
+        return all.length <= 2000 ? text : `${all.slice(0, 2000).join("")}… (+${all.length - 2000} more chars)`;
+      };
+      const segments = [{ category: "system_prompt", label: "Base system prompt", source: "prompts/system.md", tokenCount: 180, contentPreview: "You are the stand-in." }];
+      if (read.length > 0) {
+        const hints = `\n### Global Hints\nThese are my global goose hints.\n${read.join("\n")}`;
+        segments.push({ category: "additional_instructions", label: "Hint files", tokenCount: tokens(hints), contentPreview: preview(hints) });
+      }
+      segments.push({ category: "tool_definitions", label: "developer", source: "5 tools", tokenCount: 379, parts: [] });
+      segments.push({ category: "messages", label: "User messages", tokenCount: 12, parts: [] });
+      const totalTokens = segments.reduce((sum, segment) => sum + segment.tokenCount, 0);
+      send({ id, result: { model, totalTokens, segments, providerManagesContext: false, autoCompactionPending: false } });
       return;
     }
     default:

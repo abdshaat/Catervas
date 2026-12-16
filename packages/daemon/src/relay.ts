@@ -193,6 +193,8 @@ export class Relay {
       return;
     }
 
+    // What a subagent says and does is shown only in the dashboard, beside the chat; here only the main agent speaks.
+    if ("parent" in event && event.parent !== undefined) return;
     // The thread follows whichever conversation was written in last.
     if (event.type === "message.delta" && event.role === "user") {
       if (this.sessionId !== sessionId) {

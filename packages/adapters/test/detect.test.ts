@@ -95,6 +95,8 @@ describe("a harness described by a manifest", () => {
       detected: { path: path.join(bin, "goose-acp"), version: "1.62.0" },
     });
     expect(launch.env).toMatchObject({ GOOSE_PATH_ROOT: path.join(paths.home, ".goose"), GOOSE_DISABLE_KEYRING: "1", GOOSE_TELEMETRY_OFF: "1" });
+    // The Context center's files, which Catervas writes before each conversation (card kcard_82613e87d2).
+    expect(JSON.parse(launch.env.CONTEXT_FILE_NAMES!)).toEqual([".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"]);
   });
 
   it("passes a settings file's form on, and ignores a form on a plain text file", () => {

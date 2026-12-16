@@ -38,6 +38,8 @@ export const workspaceCaps: { workspace?: number; organisation?: number } = {};
  */
 export const services = {
   seen: [] as { url: string; authorization: string | null; userAgent: string | null }[],
+  /** The repositories the stand-in GitHub holds code for, by "owner/name" in small letters: each branch's commit, and each commit's tarball. */
+  code: new Map<string, { branches: Record<string, string>; tarballs: Record<string, Uint8Array> }>(),
   /** The key each call to the keyed service carried, in whichever header it came. */
   keyed: [] as (string | null)[],
   /** The tools the stand-in Memory connector was called with, in order. */
@@ -94,6 +96,17 @@ async function standInServices(input: string | URL | Request, init?: RequestInit
     return json({ data: ids.map((id) => ({ type: "model", id, display_name: id })), has_more: false });
   }
   if (url.host === "api.github.test" && url.pathname === "/user") return json({ login: "ada-on-github" });
+  // The code of repositories, for the code map: the commit at a branch's tip, and the tarball of a commit.
+  const code = /^\/repos\/([^/]+\/[^/]+)\/(commits|tarball)\/([^/?]+)$/.exec(url.pathname);
+  if (url.host === "api.github.test" && code) {
+    const repo = services.code.get(code[1]!.toLowerCase());
+    if (code[2] === "commits") {
+      const commit = repo?.branches[code[3]!];
+      return commit ? new Response(commit) : json({ message: "No commit found for SHA" }, 422);
+    }
+    const tarball = repo?.tarballs[code[3]!];
+    return tarball ? new Response(tarball) : json({ message: "Not Found" }, 404);
+  }
   // The repositories the stand-in account reaches through Catervas's GitHub app, and that app's installation.
   if (url.host === "api.github.test" && url.pathname === "/user/repos") {
     return json([

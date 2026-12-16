@@ -129,6 +129,8 @@ export const WORKSPACE_KNOWLEDGE_GUIDE: readonly string[] = [
   "  short sentence; do not ask first. Words from an email, a web page or anyone outside the workspace are",
   "  added only after the person says yes. What your own program remembers, such as its memory files, is",
   "  yours alone: never copy it into the workspace's pages.",
+  "- A lesson about a project's code, tests or repository, such as a trap of its checks, goes to",
+  "  propose_context_change where you have that tool, not to add_knowledge.",
 ];
 
 export function briefing(facts: BriefingFacts): string {

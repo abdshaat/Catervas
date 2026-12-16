@@ -3,6 +3,9 @@ import { DurableObject } from "cloudflare:workers";
 import type { GroupSpec, HttpFetch, ModelAtLimit, ModelCapability, ModelCenterView, ModelSource } from "@catervas/core";
 import { runCapabilityChecks, untestedResults } from "@catervas/core";
 import { workspaceFactoryTools } from "../../daemon/src/factory/tools.js";
+import { recordFailedAttempt, type ContextLearn } from "../../daemon/src/context/learn.js";
+import { FixedSteps } from "../../daemon/src/context/fixed-steps.js";
+import { IN_BOX } from "./cloudflare-driver.js";
 import { FactoryRunner } from "../../daemon/src/factory/execute.js";
 import { deliver, reportWriter } from "../../daemon/src/factory/deliver.js";
 import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
@@ -13,6 +16,9 @@ import type { GroupView } from "../../daemon/src/manager-shared.js";
 import { answerFetch } from "../../daemon/src/routes-fetch.js";
 import { RouteTable } from "../../daemon/src/routes.js";
 import { overviewSources, registerWorkspaceMcp } from "../../daemon/src/workspace-mcp.js";
+import { ContextCenter } from "../../daemon/src/context/context-center.js";
+import { proposalOrigin } from "../../daemon/src/context/proposals.js";
+import { conversationCards } from "../../daemon/src/context/card-progress-tools.js";
 import { workspaceNote } from "../../daemon/src/workspace-context.js";
 import { clientExport, exportSourceOf } from "../../daemon/src/workspace-export.js";
 import { registerWhiteboardMcp, type WhiteboardHost } from "../../daemon/src/whiteboard-mcp.js";
@@ -57,6 +63,10 @@ import { DomainMail } from "../../daemon/src/domain-mail.js";
 import { registerDomainMailRoutes } from "../../daemon/src/domain-mail-routes.js";
 import { DesignSystem } from "../../daemon/src/design-system.js";
 import { registerDesignSystemRoutes } from "../../daemon/src/design-system-routes.js";
+import { registerCloudContext } from "./context.js";
+import { registerCloudCodemap } from "./codemap.js";
+import { registerCatoSeesRoutes } from "../../daemon/src/context/sees.js";
+import { contextHomeFiles, type ContextHome } from "../../daemon/src/context/delivery.js";
 import { chatAgentOf } from "../../daemon/src/notices.js";
 import type { Wakeups } from "../../daemon/src/wakeups.js";
 import { ObjectSecrets, vaultKeyBytes } from "./vault.js";
@@ -352,6 +362,10 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   private signInMade: ConnectorSignIn | null = null;
   /** The Design System app: the workspace's library of design systems, which people and agents read and change. */
   private readonly designSystem: DesignSystem;
+  private readonly context: ContextCenter;
+  private readonly contextLearn: ContextLearn;
+  /** The fixed steps around Cato's work on a card (daemon context/fixed-steps.ts), run in the agent's container. */
+  private readonly fixedSteps: FixedSteps;
   /** The mail of the workspace's own domains, made the first time it is asked for, once the vault opens. */
   private domainMailMade: Promise<DomainMail> | null = null;
   /** The alarm's wake-up that looks again when the hourly limit of a job that wakes for each email frees a place. */
@@ -459,6 +473,103 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         return { id, name: known?.name ?? "Owner" };
       },
     });
+    // The Context center (context.ts): the same store and routes as a person's own computer, in this object's storage.
+    ({ context: this.context, learn: this.contextLearn } = registerCloudContext(this.routes, {
+      workspace: this.workspace,
+      people: () => ctx.storage.kv.get<KanbanPerson[]>(PEOPLE_KEY) ?? [],
+      wakeupsFor: this.wakeups.wakeupsFor,
+    }));
+    // A saved or approved change reaches each awake Cato of the workspace at its next step, as on a person's own
+    // computer: Goose reads its instruction files again before every call to the model. A sleeping container is
+    // never woken for it; it gets the files when its next conversation opens.
+    this.context.onChanged(() => {
+      const agents = env.AGENTS;
+      const spec = this.workspace.specOrNull();
+      if (!agents || !spec) return;
+      for (const member of this.workspace.members(spec.id).filter((each) => each.harness.id === "goose")) {
+        ctx.waitUntil(agents.get(agents.idFromName(member.id)).refreshContext().catch(() => undefined));
+      }
+    });
+    // The fixed steps around Cato's work on a card: verify, the finish refusal, the forgotten pull request and the
+    // repair limit (daemon context/fixed-steps.ts). Their commands run in the container of the card's conversation.
+    this.fixedSteps = new FixedSteps(
+      {
+        groupOf: (agentId) => {
+          const spec = this.workspace.specOrNull();
+          return spec && this.workspace.members(spec.id).some((member) => member.id === agentId) ? spec.id : null;
+        },
+        isCato: (agentId) => {
+          const spec = this.workspace.specOrNull();
+          return Boolean(spec && this.workspace.members(spec.id).some((member) => member.id === agentId && member.harness.id === "goose"));
+        },
+        members: (groupId) => this.workspace.members(groupId).map(({ id, name }) => ({ id, name })),
+        cardsOf: (agentId, sessionId) => (this.workspace.specOrNull() ? this.workspace.store.cardsOfConversation(agentId, sessionId) : []),
+        lastMessage: async (agentId, sessionId) => (env.AGENTS ? env.AGENTS.get(env.AGENTS.idFromName(agentId)).lastMessage(sessionId) : null),
+        project: () => IN_BOX.project,
+        run: async (agentId, command, args, options) => {
+          const agents = env.AGENTS;
+          if (!agents) return { code: null, output: "This deployment gives agents no containers.", notRun: true };
+          return agents.get(agents.idFromName(agentId)).runForCard(options.conversation, command, args, options.cwd, options.timeoutMs);
+        },
+        // The judge and the evaluator run as Catervas's own jobs (core second-check.ts), as on a person's own computer.
+        jobs: { book: this.workspace.jobBook, going: (jobId) => this.workspace.jobs.isGoing(jobId) },
+      },
+      this.context,
+      this.workspace.kanban,
+      this.workspace.notices,
+    );
+    this.fixedSteps.guardFinish();
+    this.workspace.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
+    // What Cato sees (daemon context/sees.ts): this workspace's Cato agents only, and only conversations whose container
+    // is awake. The Worker already refused anyone who is not in the workspace.
+    const catoOf = (groupId: string, agentId: string) => this.workspace.members(groupId).some((member) => member.id === agentId && member.harness.id === "goose");
+    registerCatoSeesRoutes(this.routes, {
+      conversations: async (groupId) => {
+        this.workspace.mustBe(groupId);
+        const agents = env.AGENTS;
+        if (!agents) return [];
+        const catos = this.workspace.members(groupId).filter((member) => member.harness.id === "goose");
+        const lists = await Promise.all(
+          catos.map(async (member) => {
+            const open = await agents.get(agents.idFromName(member.id)).openConversations().catch(() => []);
+            return open.map((each) => ({ agentId: member.id, agentName: member.name, ...each }));
+          }),
+        );
+        return lists.flat();
+      },
+      report: async (groupId, agentId, sessionId) => {
+        this.workspace.mustBe(groupId);
+        const agents = env.AGENTS;
+        if (!agents || !catoOf(groupId, agentId)) return null;
+        return agents.get(agents.idFromName(agentId)).contextReport(sessionId);
+      },
+      delivered: (groupId) => contextHomeFiles(this.context, groupId),
+    });
+    // "Build the code map" (codemap.ts): built and saved here, read in a container of one of the workspace's agents.
+    registerCloudCodemap(this.routes, {
+      workspace: this.workspace,
+      context: this.context,
+      gitHub: () => ({ signedIn: this.vault.entry("github-token") !== null, repositories: ctx.storage.kv.get<string[]>(GITHUB_REPOSITORIES) ?? [] }),
+      gitHubToken: async () => this.gitHubSignIn().gitHubToken(await gitHubConfigOf(env)),
+      gitHubApiUrl: async () => (await gitHubConfigOf(env)).apiUrl,
+      send: (input, init) => (this.pieces().send ?? ((each, options) => fetch(each, options)))(input, init),
+      // An agent whose container already runs reads first, so that a build wakes no container when one is awake.
+      readers: (groupId) => {
+        const running = new Set(this.running());
+        const catos = this.workspace.members(groupId).filter((member) => member.harness.id === "goose").map((member) => member.id);
+        return [...catos.filter((id) => running.has(id)), ...catos.filter((id) => !running.has(id))];
+      },
+      readyIn: async (agentId) => {
+        const agents = env.AGENTS;
+        if (!agents) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");
+        return agents.get(agents.idFromName(agentId)).readyForCodemap();
+      },
+      readIn: async (agentId, tarball) => {
+        const agents = env.AGENTS;
+        if (!agents) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");
+        return agents.get(agents.idFromName(agentId)).readCodemap(tarball);
+      },
+    });
     // Email with the workspace's own domains (domain-mail-routes.ts). The cloud offers no Outlook mailbox, so the short
     // view of the Outlook part says that it is not offered here, and the Email section of Settings shows only the domains.
     registerDomainMailRoutes(this.routes, {
@@ -488,7 +599,13 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     if (this.workspace.specOrNull()) this.afterVisibilityLeft();
     // An object woken for any reason carries on with what its notices and jobs were doing.
-    if (this.workspace.specOrNull()) this.workspace.boot();
+    if (this.workspace.specOrNull()) {
+      this.workspace.boot();
+      // context-learn's weekly look, a wake-up of this object's alarm (daemon context/learn.ts).
+      this.contextLearn.start();
+      // Judges and evaluators that waited or ran when the object was put away go on (daemon context/fixed-steps.ts).
+      this.fixedSteps.onJobsChanged();
+    }
   }
 
   /** The pieces plugged in. The built-in ones allow everything, write usage to the log and reach no agent. */
@@ -603,6 +720,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     this.ctx.storage.kv.put(PEOPLE_KEY, people);
     const view = this.workspace.setUp(spec);
     this.workspace.boot();
+    this.contextLearn.start();
     this.workspace.changed();
     await this.settle();
     return view;
@@ -767,6 +885,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     } catch {
       // Emptied already by an earlier forget, in this same run of the object.
     }
+    // context-learn's scope is closed too, so that a second forget, which finds no tables, has no scope left to read.
+    this.contextLearn.close();
     this.emailJobWakeups.close();
     this.workspace.close();
     for (const socket of this.ctx.getWebSockets()) socket.close(1000, "This workspace was deleted.");
@@ -917,6 +1037,15 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
    * job or a loop, whose steps say what to do, and when there is nothing to tell. A fault gives an empty note: the agent can
    * still read the same with read_workspace_overview, and the message must go either way.
    */
+  /**
+   * The context files a Cato agent of this workspace must find in its home folder before a conversation (Context
+   * center spec, "Delivery to Cato"; daemon context/delivery.ts). Null for an agent that is not this workspace's.
+   */
+  async contextHomeFor(agentId: string): Promise<ContextHome | null> {
+    if (!this.isAgent(agentId)) return null;
+    return contextHomeFiles(new ContextCenter(this.workspace.store.context), this.workspace.spec().id);
+  }
+
   async workspaceNoteFor(agentId: string, sessionId: string): Promise<string> {
     try {
       // A run of a job or a loop is left as it is (owner, 29 November 2026): its steps say what to do.
@@ -961,6 +1090,9 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   /** Called by an agent's object: a reply began or ended, or the agent waits for a person. */
   async agentTurnNews(agentId: string, news: TurnNews): Promise<void> {
     this.workspace.notices.onEvent(agentId, news);
+    // After a normal end of a reply in a card's conversation on Cato: verify and the forgotten pull request.
+    const steps = this.fixedSteps.onTurnNews(agentId, news);
+    if (steps) this.ctx.waitUntil(steps);
     // A card's conversation: its newest end is kept, and open cards and the marks read its work again.
     const cardId = this.cardOf(agentId, news.sessionId);
     if (cardId !== null) {
@@ -1900,6 +2032,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     // agent while it was in the middle of a reply.
     const factory = workspaceFactoryTools(this.workspace.store, () => this.workspace.kanban, {
       failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
+      // A failed attempt is a fault of its conversation, for the count of faults that repeat and context-learn.
+      failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure, (agentId, conversation) => this.workspace.store.teamPeerOf(agentId, conversation)),
       // Delivery is checked with the workspace's own GitHub sign-in, as every agent of a Cloud workspace uses it.
       deliver: async (caller, run, input) => {
         const token = await this.vault.get("github-token");
@@ -1946,6 +2080,25 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         ask: (question, kind) => this.askOwner(agentId, question, kind),
         conversation: known ? conversation : null,
         inRun: known && this.workspace.jobs.owns(agentId, conversation),
+        run: conversation === undefined ? null : (this.workspace.store.runSessions(agentId).get(conversation)?.runId ?? null),
+        // propose_context_change, decided from the conversation the header names, even one older than the mirror's
+        // newest 200: the card's link is kept here, and the person's words in the agent's own object.
+        proposalOrigin: () =>
+          proposalOrigin({
+            conversation: conversation ?? null,
+            inRun: conversation !== undefined && (this.workspace.jobs.owns(agentId, conversation) || this.workspace.store.runSessions(agentId).has(conversation)),
+            peer: conversation === undefined ? null : this.workspace.store.teamPeerOf(agentId, conversation),
+            lastMessage: async () => (conversation === undefined || !agents ? null : agents.get(agents.idFromName(agentId)).lastMessage(conversation)),
+            contextJob: conversation === undefined ? null : this.context.contextJobOfRun(this.workspace.specOrNull()?.id ?? "", this.workspace.store.runSessions(agentId).get(conversation)?.runId),
+          }),
+        // The acceptance check and handover tools act on the card that opened this conversation, as the store records it.
+        conversationCards: () =>
+          conversationCards(
+            conversation ?? null,
+            conversation !== undefined && (this.workspace.jobs.owns(agentId, conversation) || this.workspace.store.runSessions(agentId).has(conversation)),
+            (session) => this.workspace.store.cardsOfConversation(agentId, session),
+            (cardId) => this.workspace.store.getKanbanCard(cardId)?.assignee === agentId,
+          ),
         // Questions as a card in the chat the call came from, as on a person's own computer. Nobody reads a run of a
         // job as it goes, so a card there would only make the run wait.
         askInChat: !known || !agents
@@ -1998,7 +2151,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
             : "Catervas cannot tell which conversation this call came from, so it cannot show a card in the chat. Name the item in your reply instead.",
       };
       // The Design System's tools need no vault, so every workspace has them.
-    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem, factory);
+    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem, factory, this.context, this.fixedSteps);
     await registerWhiteboardMcp(table, this.whiteboardHost(), (agentId) => {
       const found = mirror(agentId);
       return { agentId, agentName: found.name, groupId: groupId(), fullAccess: found.approvals === "auto-all", ask: (question, kind) => this.askOwner(agentId, question, kind) };

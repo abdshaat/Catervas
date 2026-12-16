@@ -30,6 +30,21 @@ export const STAND_IN_SUBSCRIPTION_TOKEN = "sk-ant-oat01-stand-in-subscription-t
  */
 export class StandInBox implements AgentBox {
   static readonly all = new Map<string, StandInBox>();
+  /**
+   * What the code map's reader answers (box program's POST /codemap, daemon context/codemap/box-main.ts): a test sets
+   * the read of the tarball it serves, made by the real reader (test/fixtures/codemap-shop.json). Null answers as the
+   * reader does for a file that is not a tarball.
+   */
+  static codemapRead: unknown = null;
+  /** Each tarball the code map's reader was given, as bytes, by every stand-in container. */
+  static readonly codemapTarballs: Uint8Array[] = [];
+  /**
+   * A test's answer to the commands of the box program's /run, such as the git, gh and verify commands of the fixed
+   * steps around Cato's work (daemon context/fixed-steps.ts), as a real container with that repository would give
+   * them. Null, or null from it, answers as before. Each command it was asked is kept in `ran`.
+   */
+  static runs: ((command: string, args: string[], cwd: string) => { code: number | null; output: string } | null) | null = null;
+  static readonly ran: { command: string; args: string[]; cwd: string }[] = [];
 
   static for(key: string, bucket: R2Bucket): StandInBox {
     let box = StandInBox.all.get(key);
@@ -297,7 +312,19 @@ export class StandInBox implements AgentBox {
         this.runner = null;
         return Response.json({ stopped });
       }
+      case "/codemap": {
+        // As the box program does: the whole body goes to the reader, which answers the slim read or why it cannot.
+        StandInBox.codemapTarballs.push(new Uint8Array(await new Response(init?.body ?? null).arrayBuffer()));
+        if (StandInBox.codemapRead === null) return Response.json({ error: "GitHub sent the repository's files in a form Catervas cannot read.", status: 502 }, { status: 502 });
+        return Response.json(StandInBox.codemapRead);
+      }
       case "/run": {
+        const asked = { command: String(body.command), args: (body.args as string[] | undefined) ?? [], cwd: String(body.cwd ?? "") };
+        const scripted = StandInBox.runs?.(asked.command, asked.args, asked.cwd) ?? null;
+        if (scripted) {
+          StandInBox.ran.push(asked);
+          return Response.json(scripted);
+        }
         // As a shell would for the two commands Catervas runs on files of the home folder: read one, or remove them.
         const args = ((body.args as string[] | undefined) ?? []).filter((each) => !each.startsWith("-"));
         if (body.command === "cat") {
@@ -305,6 +332,23 @@ export class StandInBox implements AgentBox {
           return Response.json(text === undefined ? { code: 1, output: "No such file or directory" } : { code: 0, output: text });
         }
         if (body.command === "rm") for (const each of args) this.disk.home.delete(inHome(each));
+        // As the Node program of the Context center's delivery does (daemon context/delivery.ts, CONTEXT_WRITE_SCRIPT):
+        // write each file whose text changed, remove each named file, and keep the owned folder to the list.
+        const job = (body.env as Record<string, string> | undefined)?.CATERVAS_CONTEXT;
+        if (body.command === "node" && job) {
+          const { write, remove, owned, keep } = JSON.parse(job) as { write: { path: string; content: string }[]; remove: string[]; owned?: string; keep?: string[] };
+          const changed: string[] = [];
+          for (const file of write) {
+            if (this.disk.home.get(file.path) === file.content) continue;
+            this.disk.home.set(file.path, file.content);
+            changed.push(file.path);
+          }
+          const kept = new Set(keep ?? write.map((file) => file.path));
+          const gone = [...remove, ...(owned ? [...this.disk.home.keys()].filter((each) => each.startsWith(`${owned}/`) && !kept.has(each)) : [])];
+          for (const each of gone) if (this.disk.home.delete(each)) changed.push(each);
+          this.contextRuns += 1;
+          return Response.json({ code: 0, output: changed.join("\n") });
+        }
         return Response.json({ code: 0, output: `ran ${body.command}` });
       }
       case "/turn":
@@ -315,6 +359,8 @@ export class StandInBox implements AgentBox {
     return Response.json({ error: "There is nothing at this address." }, { status: 404 });
   }
 
+  /** How many times the Context center's delivery ran its Node program here. */
+  contextRuns = 0;
   /** The turn ids the agent's object gave the box program, in order. */
   turns: string[] = [];
   /** What the stand-in sign-in with a device code writes as Goose's sign-in file. */
@@ -686,6 +732,26 @@ export class StandInRunner {
         this.emit(sessionId, { type: "message.delta", role: "user", text, steer: true });
         return { outcome: "injected" };
       }
+      case "session.contextReport": {
+        // As goose-acp 1.62.0 answers `_goose/unstable/context/report`, with no call to the model and also during a
+        // turn: the instruction files of Goose's settings folder as one segment "Hint files", joined as Goose joins
+        // them. Tokens are counted as a quarter of the characters (fake-agent.mjs answers the same way).
+        const { sessionId } = frame.params;
+        if (!this.modes.has(sessionId)) throw Object.assign(new Error(`Internal error: Session not found: ${sessionId}`), { refused: true });
+        const names = [".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"];
+        const read = names.map((name) => this.box.disk.home.get(`.goose/config/${name}`)).filter((text): text is string => text !== undefined);
+        const tokens = (text: string) => Math.ceil([...text].length / 4);
+        const segments: { category: string; label: string; tokenCount: number; contentPreview?: string }[] = [{ category: "system_prompt", label: "Base system prompt", tokenCount: 180 }];
+        if (read.length > 0) {
+          const hints = `\n### Global Hints\nThese are my global goose hints.\n${read.join("\n")}`;
+          const all = [...hints];
+          const preview = all.length <= 2000 ? hints : `${all.slice(0, 2000).join("")}… (+${all.length - 2000} more chars)`;
+          segments.push({ category: "additional_instructions", label: "Hint files", tokenCount: tokens(hints), contentPreview: preview });
+        }
+        segments.push({ category: "messages", label: "User messages", tokenCount: 12 });
+        const report = { model: { provider: "stand-in", modelName: "stand-in-model", contextLimit: 200000 }, totalTokens: segments.reduce((sum, each) => sum + each.tokenCount, 0), segments, providerManagesContext: false, autoCompactionPending: false };
+        return { report };
+      }
       case "session.cancel":
         for (const resolve of this.waiting.values()) resolve(null);
         return {};
@@ -869,6 +935,9 @@ export class StandInRunner {
     // answered, so that a test can read what a run is told.
     const learn = /^learn (.*)$/m.exec(text);
     const learned = learn ? await this.useTool(sessionId, "workspace", "add_knowledge", { lesson: learn[1], page: "Where things are", source: "work" }) : null;
+    // Catervas's judge and evaluator (daemon context/fixed-steps.ts), as fake-agent.mjs plays them on a person's computer.
+    if (/Answer once with judge_change/.test(text)) await this.judge(sessionId, text);
+    if (/Mark the check with mark_acceptance_check/.test(text)) await this.evaluate(sessionId, text);
     // The answer the step asks for: a check's "yes", or a task's "done". A loop's opening words speak of a yes-or-no
     // question too, so the step's own request is read, not those words.
     const result = /result "yes"/.test(text) ? "yes" : "done";
@@ -876,6 +945,55 @@ export class StandInRunner {
     this.box.disk.home.delete(".standin/asked.json");
     say(done ?? "did not report the step");
     return "done";
+  }
+
+  /** The ids of a list of checks in a step, from the line after `heading` to an empty line, with each line. */
+  private static checksAfter(text: string, heading: string): { id: string; line: string }[] {
+    const start = text.indexOf(heading);
+    if (start < 0) return [];
+    const found: { id: string; line: string }[] = [];
+    for (const line of text.slice(start + heading.length).split("\n").slice(1)) {
+      if (line.trim() === "") break;
+      const id = /\((chk_[0-9a-f]{8})\)\s*$/.exec(line)?.[1];
+      if (id) found.push({ id, line });
+    }
+    return found;
+  }
+
+  /**
+   * The judge: "judge: <verdict>, <the next time>, ..." in the card's words (accept, refuse or forget), counted by the
+   * card; accept with no such line. Every check is met, and each whose words say "screen" needs a screen.
+   */
+  private async judge(sessionId: string, text: string): Promise<void> {
+    const card = /\((kcard_[0-9a-f]+)\)/.exec(text)?.[1] ?? "card";
+    const verdicts = (/^judge:\s*(.+)$/m.exec(text)?.[1] ?? "accept").split(",").map((each) => each.trim());
+    const key = `.standin/judge-${card}`;
+    const sent = Number(this.box.disk.home.get(key) ?? "0");
+    this.box.disk.home.set(key, String(sent + 1));
+    const verdict = verdicts[Math.min(sent, verdicts.length - 1)];
+    if (verdict === "forget") return;
+    const checks = StandInRunner.checksAfter(text, "Its acceptance checks:");
+    await this.useTool(sessionId, "workspace", "judge_change", {
+      verdict: verdict === "refuse" ? "refuse" : "accept",
+      reason: verdict === "refuse" ? "The change also rewrites the README, which the card does not ask for." : "Every part of the change serves the card.",
+      met: checks.map((each) => each.id),
+      screen: checks.filter((each) => /screen/i.test(each.line)).map((each) => each.id),
+    });
+  }
+
+  /** The evaluator: a screenshot in shots/ of the project folder for each check, marked passed, or failed when its words say "finds it failed". */
+  private async evaluate(sessionId: string, text: string): Promise<void> {
+    for (const { id, line } of StandInRunner.checksAfter(text, "The checks to test:")) {
+      const shot = `shots/${id}.png`;
+      this.box.disk.project.set(shot, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64").toString("latin1"));
+      const fail = /finds it failed/.test(line);
+      await this.useTool(sessionId, "workspace", "mark_acceptance_check", {
+        check: id,
+        state: fail ? "failed" : "passed",
+        evidence: fail ? "Opened the page in Chromium: the tax line is missing." : "Opened the page in Chromium: the tax line shows 21 %.",
+        screenshots: [shot],
+      });
+    }
   }
 
   private async askToWrite(sessionId: string, file: string): Promise<"done" | "cancelled"> {

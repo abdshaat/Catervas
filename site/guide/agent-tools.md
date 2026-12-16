@@ -52,7 +52,8 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `list_page_versions` | Lists a page's earlier versions. |
 | `restore_page_version` | Brings back an earlier version of a page. |
 | `undelete_page` | Brings back a deleted page. |
-| `add_knowledge` | Writes down something learned, in a knowledge page of the workspace. |
+| `add_knowledge` | Writes down a fact about the workspace or its people, such as where something is, in a knowledge page. A lesson about a project's code goes to the Context center instead. |
+| `propose_context_change` | Proposes a lesson about a project's code, tests or repository for the [Context center](./context-center.md). It waits there until a person approves it. |
 
 ### Spreadsheets
 

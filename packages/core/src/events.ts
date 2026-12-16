@@ -74,14 +74,21 @@ export const AgentEvent = z.discriminatedUnion("type", [
     text: z.string(),
     /** A person's message that reached the agent in the middle of its work, which it read without stopping. */
     steer: z.literal(true).optional(),
+    /**
+     * The id of the tool call that started the subagent that said or did this, when a subagent did: Claude Code marks
+     * every step of a subagent with its Agent call (card kcard_e92066c12f). Left out for the main agent.
+     */
+    parent: z.string().optional(),
   }),
-  z.object({ type: z.literal("thought.delta"), text: z.string() }),
+  z.object({ type: z.literal("thought.delta"), text: z.string(), parent: z.string().optional() }),
   z.object({
     type: z.literal("tool.call"),
     id: z.string(),
     name: z.string(),
     kind: ToolKind,
     input: z.unknown().optional(),
+    /** The subagent that made the call, as on message.delta. */
+    parent: z.string().optional(),
   }),
   z.object({
     type: z.literal("tool.update"),
@@ -92,6 +99,13 @@ export const AgentEvent = z.discriminatedUnion("type", [
     /** What went in, when the harness gives it only after the call began, as Claude Code does. */
     input: z.unknown().optional(),
     output: z.unknown().optional(),
+    /** The subagent whose call this is, as on message.delta. */
+    parent: z.string().optional(),
+    /**
+     * For a call that started a subagent in the background: the subagent's id in the conversation's waiting list
+     * (waiting.update), which it leaves when the subagent ends. The call itself finishes at once.
+     */
+    task: z.string().optional(),
   }),
   z.object({ type: z.literal("plan.update"), steps: z.array(PlanStep) }),
   z.object({

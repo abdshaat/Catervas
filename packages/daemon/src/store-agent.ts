@@ -632,6 +632,17 @@ export class AgentData {
     return row?.peer_id ?? null;
   }
 
+  /**
+   * The cards whose conversation this is, by their ids: usually one, several when a card went on in an earlier card's
+   * conversation. Empty for a conversation that no card opened.
+   */
+  cardsOfConversation(agentId: string, sessionId: string): string[] {
+    const rows = this.db
+      .prepare(`SELECT peer_id FROM team_conversations WHERE agent_id = ? AND session_id = ? AND peer_id LIKE 'card:%' ORDER BY peer_id`)
+      .all(agentId, sessionId) as { peer_id: string }[];
+    return rows.map((row) => row.peer_id.slice("card:".length));
+  }
+
   setTeamConversation(agentId: string, peerId: string, sessionId: string): void {
     this.db
       .prepare(
@@ -689,6 +700,20 @@ export class AgentData {
         )
         .get(agentId, sessionId, seq) !== undefined
     );
+  }
+
+  /** The newest message written to the agent in a conversation, as it was sent, or null when none was (Context center). */
+  lastUserMessage(agentId: string, sessionId: string): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT payload FROM events INDEXED BY events_session_type
+          WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND json_extract(payload, '$.role') = 'user'
+         ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(agentId, sessionId) as { payload: string } | undefined;
+    if (!row) return null;
+    const text = (JSON.parse(row.payload) as { text?: unknown }).text;
+    return typeof text === "string" ? text : null;
   }
 
   /** Whether anything has yet been said to the agent in a conversation. */
