@@ -85,6 +85,18 @@ describe("maintenance policies on the Cloud host", () => {
         expect(store.incidents(groupId, cardId)).toMatchObject([{ symptom: "health-status-5xx", count: 2, state: "open" }]);
       });
     }
+    // Run now goes through the cloud's own JobRunner. The test's health address does not exist, so the check fails
+    // as unreachable and opens an incident, with no model and no agent.
+    expect((await call("ada", "POST", `/api/jobs/${jobId}/run`)).status).toBe(202);
+    let last: any = null;
+    for (let tries = 0; tries < 300 && !last?.endedAt; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      last = (await call("ada", "GET", `/api/jobs/${jobId}/runs`)).body[0];
+    }
+    expect(last).toMatchObject({ state: "failed", sessionIds: [], reports: [{ label: "Check health", result: "failed" }] });
+    expect((await call("ada", "GET", `/api/groups/${groupId}/factory/maintenance`)).body[0].health.incidents).toEqual(
+      expect.arrayContaining([expect.objectContaining({ symptom: "unreachable", state: "open" })]),
+    );
     expect((await call("ada", "POST", `/api/groups/${groupId}/factory/maintenance/stop`, { applicationId: cardId, stopped: true })).status).toBe(200);
     const stopped = (await call("ada", "GET", `/api/groups/${groupId}/factory/maintenance`)).body[0].health;
     expect(stopped).toMatchObject({ jobOn: false, stoppedAt: expect.any(Number) });

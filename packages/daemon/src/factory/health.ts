@@ -34,6 +34,12 @@ import type { HealthState } from "../store-workspace.js";
 /** How long a check waits for each answer, how much of an answer it reads, and how many journeys it tries. */
 export const HEALTH_LIMITS = { timeoutMs: 10_000, bodyBytes: 64 * 1024, journeys: 10 } as const;
 
+/**
+ * The symptoms that this scheduled check finds, and so can clear: a passed check closes only incidents of these.
+ * An incident that a later task opens with another symptom, such as from an agent's journey, stays open.
+ */
+export const CHECK_SYMPTOM = /^(unreachable|unexpected-release|health-status-\dxx|journey-status-\dxx: |journey-unreachable: )/;
+
 /** The name a check gives a release when the application named none. */
 export const UNKNOWN_RELEASE = "unknown";
 
@@ -56,9 +62,19 @@ function refusal(store: Store, state: HealthState, policy: MaintenancePolicy | n
 }
 
 /** Ask one address, within the time limit, and read at most the first part of its answer. */
-async function ask(fetcher: Fetch, url: string, method: "GET" | "HEAD"): Promise<{ status: number; body: string; header: (name: string) => string | null } | { error: string }> {
+async function ask(fetcher: Fetch, url: string, method: "GET" | "HEAD", stop?: AbortSignal): Promise<{ status: number; body: string; header: (name: string) => string | null } | { error: string }> {
+  // One signal for the time limit and for Catervas stopping, with its timer cleared once the answer is read, so that
+  // no timer outlives the check.
+  const limit = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    limit.abort();
+  }, HEALTH_LIMITS.timeoutMs);
+  const onStop = () => limit.abort();
+  stop?.addEventListener("abort", onStop);
   try {
-    const response = await fetcher(url, { method, signal: AbortSignal.timeout(HEALTH_LIMITS.timeoutMs), redirect: "follow", headers: { accept: "application/json, text/plain;q=0.9, */*;q=0.1" } });
+    const response = await fetcher(url, { method, signal: limit.signal, redirect: "follow", headers: { accept: "application/json, text/plain;q=0.9, */*;q=0.1" } });
     let body = "";
     if (method === "GET" && response.body) {
       const reader = response.body.getReader();
@@ -70,7 +86,7 @@ async function ask(fetcher: Fetch, url: string, method: "GET" | "HEAD"): Promise
         parts.push(value);
         size += value.byteLength;
       }
-      await reader.cancel().catch(() => undefined);
+      if (size >= HEALTH_LIMITS.bodyBytes) await reader.cancel().catch(() => undefined);
       const all = new Uint8Array(Math.min(size, HEALTH_LIMITS.bodyBytes));
       let offset = 0;
       for (const part of parts) {
@@ -82,9 +98,11 @@ async function ask(fetcher: Fetch, url: string, method: "GET" | "HEAD"): Promise
       body = new TextDecoder().decode(all);
     }
     return { status: response.status, body, header: (name) => response.headers.get(name) };
-  } catch (error) {
-    const name = (error as Error).name;
-    return { error: name === "TimeoutError" || name === "AbortError" ? `no answer within ${HEALTH_LIMITS.timeoutMs / 1000} seconds` : "the address could not be reached" };
+  } catch {
+    return { error: timedOut ? `no answer within ${HEALTH_LIMITS.timeoutMs / 1000} seconds` : "the address could not be reached" };
+  } finally {
+    clearTimeout(timer);
+    stop?.removeEventListener("abort", onStop);
   }
 }
 
@@ -97,7 +115,7 @@ const checks = (count: number) => (count === 1 ? "1 scheduled check" : `${count}
  * Run the health check of the application whose checks a job runs. `dueAt` is the scheduled wake-up the job's run
  * belongs to, or null for a run started by hand. Refused, with nothing kept, while the checks are stopped.
  */
-export async function runHealthCheck(store: Store, jobId: string, options: { fetch: Fetch; now: () => number; dueAt: number | null }): Promise<HealthCheckResult> {
+export async function runHealthCheck(store: Store, jobId: string, options: { fetch: Fetch; now: () => number; dueAt: number | null; signal?: AbortSignal }): Promise<HealthCheckResult> {
   const state = store.healthOfJob(jobId);
   if (!state) return { ran: false, reason: "This job checks no application any more, so nothing was checked." };
   const policy = store.maintenancePolicy(state.groupId, state.applicationId);
@@ -129,7 +147,7 @@ export async function runHealthCheck(store: Store, jobId: string, options: { fet
 
   const symptoms: string[] = [];
   const lines: string[] = [];
-  const health = await ask(options.fetch, policy.healthUrl, "GET");
+  const health = await ask(options.fetch, policy.healthUrl, "GET", options.signal);
   let release: string | null = null;
   if ("error" in health) {
     symptoms.push("unreachable");
@@ -145,7 +163,7 @@ export async function runHealthCheck(store: Store, jobId: string, options: { fet
     } else lines.push(`It runs release ${release}, the one the policy names.`);
     const journeys = policy.journeys.map((line) => ({ line, http: httpJourney(line, policy.healthUrl) })).filter((each) => each.http !== null);
     for (const { line, http } of journeys.slice(0, HEALTH_LIMITS.journeys)) {
-      const answer = await ask(options.fetch, http!.url, http!.method);
+      const answer = await ask(options.fetch, http!.url, http!.method, options.signal);
       const name = line.trim().replace(/\s+/g, " ").toLowerCase().slice(0, 150);
       if ("error" in answer) {
         symptoms.push(`journey-unreachable: ${name}`);
@@ -160,6 +178,8 @@ export async function runHealthCheck(store: Store, jobId: string, options: { fet
     if (others > 0) lines.push(`${others === 1 ? "1 journey needs" : `${others} journeys need`} an agent, so the scheduled check did not try ${others === 1 ? "it" : "them"}.`);
   }
 
+  // Catervas stopped while the check ran: keep nothing, and the run checks again when Catervas is back.
+  if (options.signal?.aborted) return { ran: false, reason: "Catervas stopped while the check ran." };
   const at = options.now();
   const observation: HealthObservation = {
     id: newId("obs", at),
@@ -175,10 +195,12 @@ export async function runHealthCheck(store: Store, jobId: string, options: { fet
     missed: null,
   };
   store.addObservation(groupId, observation);
+  // A short and a long form of the policy's commit are one release, so they make one incident.
+  const releaseKey = release === null ? UNKNOWN_RELEASE : sameRelease(release, policy.releaseId) ? policy.releaseId : release;
   const incidents = symptoms.map((symptom) =>
-    store.noteIncident(groupId, { id: newId("inc", at), applicationId, release: release ?? UNKNOWN_RELEASE, symptom, at, summary: observation.summary }),
+    store.noteIncident(groupId, { id: newId("inc", at), applicationId, release: releaseKey, symptom, at, summary: observation.summary }),
   );
-  const recovered = symptoms.length === 0 ? store.recoverIncidents(groupId, applicationId, at) : 0;
+  const recovered = symptoms.length === 0 ? store.recoverIncidents(groupId, applicationId, at, (symptom) => CHECK_SYMPTOM.test(symptom)) : 0;
   store.saveHealthState(groupId, applicationId, {
     lastSlotAt: Math.max(slotAt, state.lastSlotAt ?? 0),
     ...(symptoms.length === 0 && { lastSuccessAt: at }),
@@ -203,7 +225,7 @@ function healthJobInput(title: string, applicationId: string, schedule: PolicySc
  * workspace's agents; the job is run by the one it had, or else by the first. Says the job's id, or null when the
  * workspace has no agent to run it.
  */
-export function syncHealthJob(store: Store, groupId: string, applicationId: string, members: string[], now: number): string | null {
+export function syncHealthJob(store: Store, groupId: string, applicationId: string, members: string[], now: number, options: { switchOn?: boolean } = {}): string | null {
   const policy = store.maintenancePolicy(groupId, applicationId);
   if (!policy) return null;
   const state = store.healthState(groupId, applicationId);
@@ -221,7 +243,8 @@ export function syncHealthJob(store: Store, groupId: string, applicationId: stri
     const workflow = buildWorkflow(healthJobInput(title, applicationId, policy.schedule), { id, x: 0, y: 0, runnerId }, ids);
     store.inTransaction(() => {
       store.insertJob({ id, ownerId: store.ownerIdOf({ groupId }), owner: { groupId }, workflow, effort: "low", enabled: wanted, now });
-      store.saveHealthState(groupId, applicationId, { jobId: id });
+      // Checks count from the job's first wake-up: a check missed before the first one ran is a gap too.
+      store.saveHealthState(groupId, applicationId, { jobId: id, lastSlotAt: wakeupOf(policy.schedule, now) });
     });
     return id;
   }
@@ -235,8 +258,13 @@ export function syncHealthJob(store: Store, groupId: string, applicationId: stri
   if (!same) {
     const workflow = buildWorkflow(healthJobInput(title, applicationId, policy.schedule), { id: job.id, x: job.workflow.x, y: job.workflow.y, runnerId }, ids);
     store.updateJob(job.id, { workflow }, now);
+    // A new schedule counts from now, so that the wake-ups of the old one are not counted as missed.
+    store.saveHealthState(groupId, applicationId, { lastSlotAt: wakeupOf(policy.schedule, now) });
   }
-  if (job.enabled !== wanted) store.setJobEnabled(job.id, wanted, now);
+  // The job is switched off when the checks may not run. It is switched on again only when a person approves or
+  // resumes, so that a person who switched it off on the Schedule keeps it off after a restart.
+  if (job.enabled && !wanted) store.setJobEnabled(job.id, false, now);
+  else if (!job.enabled && wanted && options.switchOn) store.setJobEnabled(job.id, true, now);
   return job.id;
 }
 
@@ -262,7 +290,7 @@ export function setHealthStopped(store: Store, groupId: string, applicationId: s
   const state = store.healthState(groupId, applicationId);
   if (stopped && state?.stoppedAt == null) store.saveHealthState(groupId, applicationId, { stoppedAt: now, stoppedBy: person });
   if (!stopped && state?.stoppedAt != null) store.saveHealthState(groupId, applicationId, { stoppedAt: null, stoppedBy: null, lastSlotAt: wakeupOf(policy.schedule, now) });
-  syncHealthJob(store, groupId, applicationId, members, now);
+  syncHealthJob(store, groupId, applicationId, members, now, { switchOn: !stopped });
   return store.healthState(groupId, applicationId)!;
 }
 
@@ -287,7 +315,6 @@ export function healthStatus(store: Store, groupId: string, applicationId: strin
   const policy = store.maintenancePolicy(groupId, applicationId);
   if (!policy) return null;
   const state = store.healthState(groupId, applicationId);
-  const observations = store.observations(groupId, applicationId, 200);
   const job = state?.jobId ? store.getJob(state.jobId) : null;
   // A check is overdue once its wake-up is more than a minute past, so that a check that is running now is not counted.
   const overdue = state && state.stoppedAt === null && state.lastSlotAt !== null ? missedWakeups(policy.schedule, state.lastSlotAt, now - 60_000 + 1) : null;
@@ -298,8 +325,8 @@ export function healthStatus(store: Store, groupId: string, applicationId: strin
     stoppedBy: state?.stoppedBy ?? null,
     lastSuccessAt: state?.lastSuccessAt ?? null,
     release: state?.lastRelease ?? null,
-    lastCheck: observations.find((each) => each.outcome !== "missed") ?? null,
-    gaps: observations.filter((each) => each.outcome === "missed").slice(0, 10),
+    lastCheck: store.observations(groupId, applicationId, 1, "checks")[0] ?? null,
+    gaps: store.observations(groupId, applicationId, 10, "gaps"),
     overdue,
     incidents: store.incidents(groupId, applicationId, 20),
   };

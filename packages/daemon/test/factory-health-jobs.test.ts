@@ -129,7 +129,7 @@ describe("health checks through the jobs", () => {
     for (let each = 0; each < 3; each++) expect((await nextWakeup()).state).toBe("failed");
     const incidents = (await maintenance()).health!.incidents;
     expect(incidents).toHaveLength(1);
-    expect(incidents[0]).toMatchObject({ symptom: "health-status-5xx", state: "open", count: 3, release: COMMIT.slice(0, 7) });
+    expect(incidents[0]).toMatchObject({ symptom: "health-status-5xx", state: "open", count: 3, release: COMMIT });
   });
 
   it("checks nothing more once a person stops it", async () => {

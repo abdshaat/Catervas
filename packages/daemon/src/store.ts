@@ -1702,7 +1702,7 @@ const MIGRATIONS: string[] = [
   // The health checks of maintained applications (MVP epic, card kcard_1fe3900834). factory_health holds, for each
   // policy, the job that runs its checks, whether a person stopped them, and the scheduled wake-up of the last check,
   // from which the next check counts the wake-ups that were missed. factory_observations keeps what each check saw
-  // and each gap; factory_incidents groups failed checks by application, release and symptom, and the unique index
+  // and each gap, and only checks that ran are pruned, so that gaps stay; factory_incidents groups failed checks by application, release and symptom, and the unique index
   // keeps one open incident for each, whatever restarts or catch-up runs do.
   `CREATE TABLE IF NOT EXISTS factory_health (
      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
@@ -1720,10 +1720,11 @@ const MIGRATIONS: string[] = [
      id TEXT PRIMARY KEY,
      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
      application_id TEXT NOT NULL,
+     outcome TEXT NOT NULL,
      at INTEGER NOT NULL,
      data TEXT NOT NULL
    );
-   CREATE INDEX IF NOT EXISTS factory_observations_app ON factory_observations(group_id, application_id, at);
+   CREATE INDEX IF NOT EXISTS factory_observations_app ON factory_observations(group_id, application_id, outcome, at);
    CREATE TABLE IF NOT EXISTS factory_incidents (
      id TEXT PRIMARY KEY,
      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,

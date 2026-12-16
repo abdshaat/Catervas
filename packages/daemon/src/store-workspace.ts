@@ -625,25 +625,31 @@ export class WorkspaceData {
       .run(groupId, applicationId, next.jobId, next.stoppedAt, next.stoppedBy, next.lastSlotAt, next.lastSuccessAt, next.lastRelease);
   }
 
-  /** Keep what one health check saw, or one gap. Only the newest `keep` of an application are kept. */
+  /**
+   * Keep what one health check saw, or one gap. Only the newest `keep` checks that ran are kept for an application,
+   * and the newest `keep` gaps, so that a gap stays in the record however many checks run after it.
+   */
   addObservation(groupId: string, observation: HealthObservation, keep = 500): void {
     const checked = HealthObservation.parse(observation);
     if (checked.workspaceId !== groupId) throw new FactoryError("The observation belongs to another workspace.");
+    const gap = checked.outcome === "missed";
     this.db
-      .prepare(`INSERT INTO factory_observations (id, group_id, application_id, at, data) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-      .run(checked.id, groupId, checked.applicationId, checked.at, JSON.stringify(checked));
+      .prepare(`INSERT INTO factory_observations (id, group_id, application_id, outcome, at, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+      .run(checked.id, groupId, checked.applicationId, checked.outcome, checked.at, JSON.stringify(checked));
+    const kind = gap ? `outcome = 'missed'` : `outcome != 'missed'`;
     this.db
       .prepare(
-        `DELETE FROM factory_observations WHERE group_id = ? AND application_id = ? AND id NOT IN
-           (SELECT id FROM factory_observations WHERE group_id = ? AND application_id = ? ORDER BY at DESC, id DESC LIMIT ?)`,
+        `DELETE FROM factory_observations WHERE group_id = ? AND application_id = ? AND ${kind} AND id NOT IN
+           (SELECT id FROM factory_observations WHERE group_id = ? AND application_id = ? AND ${kind} ORDER BY at DESC, id DESC LIMIT ?)`,
       )
       .run(groupId, checked.applicationId, groupId, checked.applicationId, keep);
   }
 
-  /** An application's health checks and gaps, newest first. */
-  observations(groupId: string, applicationId: string, limit = 50): HealthObservation[] {
+  /** An application's health checks and gaps, newest first: `"checks"` only the checks that ran, `"gaps"` only the gaps. */
+  observations(groupId: string, applicationId: string, limit = 50, only?: "checks" | "gaps"): HealthObservation[] {
+    const kind = only === "gaps" ? ` AND outcome = 'missed'` : only === "checks" ? ` AND outcome != 'missed'` : "";
     const rows = this.db
-      .prepare(`SELECT data FROM factory_observations WHERE group_id = ? AND application_id = ? ORDER BY at DESC, id DESC LIMIT ?`)
+      .prepare(`SELECT data FROM factory_observations WHERE group_id = ? AND application_id = ?${kind} ORDER BY at DESC, id DESC LIMIT ?`)
       .all(groupId, applicationId, limit) as { data: string }[];
     return rows.map((row) => HealthObservation.parse(JSON.parse(row.data)));
   }
@@ -683,15 +689,22 @@ export class WorkspaceData {
     });
   }
 
-  /** Close every open incident of an application as recovered, after a passed check. Says how many it closed. */
-  recoverIncidents(groupId: string, applicationId: string, at: number): number {
+  /**
+   * Close the open incidents of an application whose symptom `recovers` accepts, as recovered, after a passed check.
+   * Says how many it closed.
+   */
+  recoverIncidents(groupId: string, applicationId: string, at: number, recovers: (symptom: string) => boolean = () => true): number {
     return this.db.transaction(() => {
       const rows = this.db.prepare(`SELECT data FROM factory_incidents WHERE group_id = ? AND application_id = ? AND state = 'open'`).all(groupId, applicationId) as { data: string }[];
+      let closed = 0;
       for (const row of rows) {
-        const incident = Incident.parse({ ...Incident.parse(JSON.parse(row.data)), state: "recovered", recoveredAt: at });
+        const was = Incident.parse(JSON.parse(row.data));
+        if (!recovers(was.symptom)) continue;
+        const incident = Incident.parse({ ...was, state: "recovered", recoveredAt: at });
         this.db.prepare(`UPDATE factory_incidents SET state = 'recovered', data = ? WHERE id = ?`).run(JSON.stringify(incident), incident.id);
+        closed += 1;
       }
-      return rows.length;
+      return closed;
     });
   }
 

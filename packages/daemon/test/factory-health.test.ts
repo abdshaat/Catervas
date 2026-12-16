@@ -54,7 +54,7 @@ function open(): { file: string; store: Store; jobId: string } {
   store.account.saveGroup(GroupSpec.parse({ id: "grp_a", ownerId: "owner", name: "A", connectors: [], skills: [], github: null }));
   store.saveFactoryRun("grp_a", run);
   store.saveMaintenancePolicy("grp_a", policy);
-  const jobId = syncHealthJob(store, "grp_a", "app_1", ["agent_1"], Date.UTC(2026, 11, 16, 10, 0))!;
+  const jobId = syncHealthJob(store, "grp_a", "app_1", ["agent_1"], new Date(2026, 11, 16, 10, 0).getTime())!;
   return { file, store, jobId };
 }
 
@@ -175,6 +175,54 @@ describe("health checks of a maintained application", () => {
     expect(store.getJob(jobId)!.enabled).toBe(true);
     const back = await runHealthCheck(store, jobId, { fetch: fake.fetch, now: () => at(11, 5, 1), dueAt: at(11, 5) });
     expect(back).toMatchObject({ ran: true, gap: null });
+  });
+
+  it("counts no false gap when the schedule changes, and counts checks missed before the first one ran", async () => {
+    const { store, jobId } = open();
+    const fake = app();
+    // The job was made at 10:00; nothing ran since, so the first check, at 10:30, keeps a gap for the five before it.
+    const late = await runHealthCheck(store, jobId, { fetch: fake.fetch, now: () => at(10, 31), dueAt: at(10, 30) });
+    expect(late).toMatchObject({ ran: true, gap: { missed: { count: 5 } } });
+    // A policy that changes from every 5 minutes to once a day counts from the change, not from the old wake-ups.
+    store.saveMaintenancePolicy("grp_a", { ...policy, revision: 2, schedule: { days: [0, 1, 2, 3, 4, 5, 6], everyMinutes: 1 } });
+    syncHealthJob(store, "grp_a", "app_1", ["agent_1"], at(15, 0, 10));
+    expect(healthStatus(store, "grp_a", "app_1", at(15, 0, 20))!.overdue).toBeNull();
+    const next = await runHealthCheck(store, jobId, { fetch: fake.fetch, now: () => at(15, 1, 1), dueAt: at(15, 1) });
+    expect(next).toMatchObject({ ran: true, gap: null });
+  });
+
+  it("keeps the gaps however many checks run after them", async () => {
+    const { store, jobId } = open();
+    const fake = app();
+    await runHealthCheck(store, jobId, { fetch: fake.fetch, now: () => at(10, 0, 1), dueAt: at(10, 0) });
+    await runHealthCheck(store, jobId, { fetch: fake.fetch, now: () => at(10, 30, 1), dueAt: at(10, 30) });
+    for (let each = 0; each < 5; each++) store.addObservation("grp_a", { ...store.observations("grp_a", "app_1", 1, "checks")[0]!, id: `obs_more${each}`, at: at(11, each) }, 3);
+    expect(store.observations("grp_a", "app_1", 50, "checks")).toHaveLength(3);
+    expect(healthStatus(store, "grp_a", "app_1", at(11, 6))!.gaps).toHaveLength(1);
+  });
+
+  it("makes one incident for the short and the long form of the policy's commit, and closes only its own symptoms", async () => {
+    const { store, jobId } = open();
+    const fake = app();
+    fake.answers.set("https://t.example/health", { status: 500, body: JSON.stringify({ release: COMMIT.slice(0, 7) }) });
+    await runHealthCheck(store, jobId, { fetch: fake.fetch, now: () => at(10, 0, 1), dueAt: at(10, 0) });
+    fake.answers.set("https://t.example/health", { status: 500, body: JSON.stringify({ release: COMMIT }) });
+    await runHealthCheck(store, jobId, { fetch: fake.fetch, now: () => at(10, 5, 1), dueAt: at(10, 5) });
+    expect(store.incidents("grp_a", "app_1")).toMatchObject([{ release: COMMIT, count: 2 }]);
+    // An incident with a symptom this check does not find, as a later task may open, stays open after a pass.
+    store.noteIncident("grp_a", { id: "inc_agent", applicationId: "app_1", release: COMMIT, symptom: "agent journey: approve an expense", at: at(10, 6), summary: "The agent could not approve." });
+    fake.answers.set("https://t.example/health", { status: 200, body: JSON.stringify({ release: COMMIT }) });
+    expect(await runHealthCheck(store, jobId, { fetch: fake.fetch, now: () => at(10, 10, 1), dueAt: at(10, 10) })).toMatchObject({ recovered: 1 });
+    expect(store.incidents("grp_a", "app_1").find((each) => each.id === "inc_agent")!.state).toBe("open");
+  });
+
+  it("keeps a job off that a person switched off on the Schedule, when Catervas starts again", () => {
+    const { store, jobId } = open();
+    store.setJobEnabled(jobId, false, at(10, 0));
+    syncHealthJob(store, "grp_a", "app_1", ["agent_1"], at(10, 1));
+    expect(store.getJob(jobId)!.enabled).toBe(false);
+    syncHealthJob(store, "grp_a", "app_1", ["agent_1"], at(10, 2), { switchOn: true });
+    expect(store.getJob(jobId)!.enabled).toBe(true);
   });
 
   it("checks nothing when the run is no longer delivered", async () => {

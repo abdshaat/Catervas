@@ -1310,13 +1310,18 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
    */
   private runHealth(run: JobRunRecord, step: WorkflowStep): void {
     const agentId = run.agentId!;
-    const work = runHealthCheck(this.store, run.jobId, { fetch: this.fetcher, now: this.now, dueAt: run.dueAt })
+    // Stopped with Catervas, like code (see close); the run checks again when Catervas is back (see boot).
+    const stop = new AbortController();
+    this.codeGoing.set(run.id, stop);
+    const work = runHealthCheck(this.store, run.jobId, { fetch: this.fetcher, now: this.now, dueAt: run.dueAt, signal: stop.signal })
       .catch((error: unknown): HealthCheckResult => ({ ran: false, reason: `The check could not run: ${(error as Error).message}` }))
-      .then((result) => this.enqueue(agentId, () => this.afterHealth(run, step, result)));
+      .then((result) => this.enqueue(agentId, () => this.afterHealth(run, step, stop, result)));
     this.keepAlive(work);
   }
 
-  private async afterHealth(run: JobRunRecord, step: WorkflowStep, result: HealthCheckResult): Promise<void> {
+  private async afterHealth(run: JobRunRecord, step: WorkflowStep, stop: AbortController, result: HealthCheckResult): Promise<void> {
+    if (this.closed || stop.signal.aborted || this.codeGoing.get(run.id) !== stop) return;
+    this.codeGoing.delete(run.id);
     if (!this.runs.has(run.id) || run.progress.stepId !== step.id) return;
     if (!result.ran) {
       this.report(run, step, "failed", result.reason);
@@ -1341,7 +1346,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   }
 
   syncHealth(groupId: string, applicationId: string): string | null {
-    const id = syncHealthJob(this.store, groupId, applicationId, this.host.members(groupId), this.now());
+    const id = syncHealthJob(this.store, groupId, applicationId, this.host.members(groupId), this.now(), { switchOn: true });
     this.changed();
     return id;
   }
