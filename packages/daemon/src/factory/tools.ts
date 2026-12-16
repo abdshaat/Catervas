@@ -9,6 +9,7 @@ import { CatervasError } from "../errors.js";
 import type { Kanban } from "../kanban.js";
 import type { McpTool } from "../mcp-server.js";
 import { REPAIR_TOOL_NAMES, REPAIR_TOOLS, type RepairTools } from "./repair.js";
+import { IMPROVEMENT_TOOL_NAMES, IMPROVEMENT_TOOLS, type ImprovementTools } from "./improvement.js";
 
 /** The part of the workspace store that the tools use. Daemon and Cloud both give it. */
 export interface RunStore {
@@ -68,6 +69,8 @@ export const FACTORY_TOOLS: readonly McpTool[] = [
   },
   // The repair of a deployed regression (card kcard_488bb74605), in factory/repair.ts.
   ...REPAIR_TOOLS,
+  // The improvement against a policy's measurable targets (card kcard_9871f621fb), in factory/improvement.ts.
+  ...IMPROVEMENT_TOOLS,
 ];
 
 export const FACTORY_TOOL_NAMES: ReadonlySet<string> = new Set(FACTORY_TOOLS.map((tool) => tool.name));
@@ -97,6 +100,8 @@ export interface FactoryToolsOptions {
   pageRevision?: (groupId: string, pageId: string) => number | null;
   /** The repairs of deployed regressions (factory/repair.ts), where the host offers them. */
   repairs?: RepairTools;
+  /** The improvements against measurable targets (factory/improvement.ts), where the host offers them. */
+  improvements?: ImprovementTools;
 }
 
 export class FactoryTools {
@@ -246,6 +251,10 @@ export class FactoryTools {
       if (!this.options.repairs) throw new CatervasError(503, "This Catervas cannot repair an application.");
       return this.options.repairs.call(caller, name, args);
     }
+    if (IMPROVEMENT_TOOL_NAMES.has(name)) {
+      if (!this.options.improvements) throw new CatervasError(503, "This Catervas cannot improve an application.");
+      return this.options.improvements.call(caller, name, args);
+    }
     if (name === "get_run_context") return this.context(caller, args);
     if (name === "get_run_status") return this.status(caller, args);
     if (name === "record_evidence") return this.record(caller, args);
@@ -260,7 +269,7 @@ export class FactoryTools {
 export function workspaceFactoryTools(
   store: RunStore & { getItem(id: string): { groupId: string; kind: string; revision: number } | undefined },
   kanban: () => Pick<Kanban, "card">,
-  extra: Pick<FactoryToolsOptions, "failedAttempt" | "failed" | "deliver" | "repairs"> = {},
+  extra: Pick<FactoryToolsOptions, "failedAttempt" | "failed" | "deliver" | "repairs" | "improvements"> = {},
 ): FactoryTools {
   return new FactoryTools(store, {
     ...extra,

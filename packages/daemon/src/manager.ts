@@ -16,6 +16,7 @@ import type { HealthState } from "./store-workspace.js";
 import { FactoryRunner } from "./factory/execute.js";
 import { deliver, reportWriter, type DeliveryInput } from "./factory/deliver.js";
 import { giveRepairCard, RepairTools } from "./factory/repair.js";
+import { ImprovementTools, syncAllImprovements, syncImprovements } from "./factory/improvement.js";
 import type { FactoryRun, MaintenancePolicy } from "@catervas/core";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
@@ -570,6 +571,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // Repairs of deployed regressions (card kcard_488bb74605): the pull request is checked with the GitHub sign-in
       // of the epic's agent, as a delivery is, and the report page is written in the workspace.
       repairs: new RepairTools(this.store, {
+        spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
+        github: (caller, run) => this.factoryGitHub(caller, run),
+        writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),
+      }),
+      // Improvements against a policy's measurable targets (card kcard_9871f621fb), checked and reported as repairs are.
+      improvements: new ImprovementTools(this.store, {
         spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
         github: (caller, run) => this.factoryGitHub(caller, run),
         writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),
@@ -2595,7 +2602,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.group(groupId);
     const policy = approveMaintenancePolicy(this.store, groupId, body, person);
     this.jobs.syncHealth(groupId, policy.applicationId);
+    // Each target of the policy gets its improvement and card (card kcard_9871f621fb), even while the checks pass.
+    syncImprovements(this.store, this.kanban, groupId, policy.applicationId, this.jobs.membersOf(groupId));
     return policy;
+  }
+
+  /**
+   * Give every policy's targets their improvement and card (card kcard_9871f621fb), as when Catervas starts, also
+   * when a stop came between the two. Called once the jobs have begun, so that the agents and their work are ready.
+   */
+  syncImprovementsAtStart(): void {
+    syncAllImprovements(this.store, this.kanban, (groupId) => this.jobs.membersOf(groupId));
   }
 
   /** A person stops or resumes one application's health checks (card kcard_1fe3900834). */
@@ -2604,6 +2621,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { applicationId, stopped } = parseStopBody(body);
     const state = setHealthStopped(this.store, groupId, applicationId, stopped, person, this.jobs.membersOf(groupId), Date.now());
     this.jobs.refresh();
+    if (!stopped) syncImprovements(this.store, this.kanban, groupId, applicationId, this.jobs.membersOf(groupId));
     return state;
   }
 

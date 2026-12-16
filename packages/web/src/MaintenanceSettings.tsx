@@ -179,6 +179,18 @@ function HealthPanel({ health, policy, onStop, busy }: { health: HealthStatus; p
           </ul>
         </div>
       )}
+      {(health.improvements ?? []).length > 0 && (
+        <div className="text-[13px]">
+          <p className="font-medium">Improvements</p>
+          <ul className="space-y-1 text-ink-2">
+            {health.improvements.slice(0, 5).map((improvement) => (
+              <li key={improvement.id}>
+                {improvement.metric} ({improvement.direction === "down" ? "at most" : "at least"} {improvement.goal}): {improvementWords(improvement)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -191,6 +203,16 @@ function repairWords(repair: HealthStatus["repairs"][number]): string {
   if (repair.state === "unreproduced") return "The fault did not show in a clean copy, so nothing was released.";
   if (repair.state === "failed") return `No fix passed in ${repair.attemptLimit} attempts, so nothing was released.`;
   return repair.outcome ?? "Stopped. Nothing was released.";
+}
+
+/** How one improvement against a target stands, in plain words (card kcard_9871f621fb). */
+function improvementWords(improvement: HealthStatus["improvements"][number]): string {
+  if (improvement.state === "waiting") return "Cato has a card for it and has not started yet.";
+  if (improvement.state === "measuring") return `Cato is measuring the release, under the enhancement "${improvement.scope}".`;
+  if (improvement.state === "improving") return `The release measured ${improvement.baseline}. Cato is improving it, attempt ${improvement.attempt} of ${improvement.attemptLimit}.`;
+  if (improvement.state === "delivered") return `${improvement.baseline} became ${improvement.outcome} with the same results. Tested pull request ${improvement.pullRequest}. It is not deployed yet.`;
+  if (improvement.state === "met") return `The release already measured ${improvement.baseline}, so nothing changed.`;
+  return improvement.ended ?? "Ended. Nothing was released.";
 }
 
 /**

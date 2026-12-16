@@ -99,13 +99,13 @@ export const REPAIR_TOOLS: readonly McpTool[] = [
 
 export const REPAIR_TOOL_NAMES: ReadonlySet<string> = new Set(REPAIR_TOOLS.map((tool) => tool.name));
 
-const SECRET = /\b(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})/;
+export const SECRET = /\b(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})/;
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 /** A path that holds tests: a test folder, or a file named as a test. */
-const TEST_FILE = /(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[a-z0-9]+$/i;
+export const TEST_FILE = /(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[a-z0-9]+$/i;
 
 /** The run a policy maintains, while it is still delivered. */
-function maintainedRun(store: RepairStore, groupId: string, policy: MaintenancePolicy): FactoryRun | null {
+export function maintainedRun(store: Pick<RepairStore, "factoryRuns">, groupId: string, policy: MaintenancePolicy): FactoryRun | null {
   const run = store.factoryRuns(groupId, policy.applicationId).find((each) => each.id === policy.runId);
   return run && run.state === "delivered" && run.approval ? run : null;
 }
@@ -115,7 +115,7 @@ function maintainedRun(store: RepairStore, groupId: string, policy: MaintenanceP
  * journey of the policy (plain words too, which the scheduled check cannot try), and the regression test of each
  * repair delivered before, which keeps every repaired fault tested from then on.
  */
-export function requiredChecks(store: RepairStore, groupId: string, policy: MaintenancePolicy, run: FactoryRun, except?: string): string[] {
+export function requiredChecks(store: Pick<RepairStore, "repairs">, groupId: string, policy: MaintenancePolicy, run: FactoryRun, except?: string): string[] {
   const list: string[] = [];
   const add = (test: string) => {
     if (!list.some((each) => each.trim().toLowerCase() === test.trim().toLowerCase())) list.push(test);
@@ -127,7 +127,7 @@ export function requiredChecks(store: RepairStore, groupId: string, policy: Main
 }
 
 /** The regression tests of an application's delivered repairs, oldest first. */
-export function permanentRegressionTests(store: RepairStore, groupId: string, applicationId: string, except?: string): string[] {
+export function permanentRegressionTests(store: Pick<RepairStore, "repairs">, groupId: string, applicationId: string, except?: string): string[] {
   return store
     .repairs(groupId, applicationId, 500)
     .filter((each) => each.state === "delivered" && each.regression && each.id !== except)

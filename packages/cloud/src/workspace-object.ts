@@ -9,6 +9,7 @@ import { IN_BOX } from "./cloudflare-driver.js";
 import { FactoryRunner } from "../../daemon/src/factory/execute.js";
 import { deliver, reportWriter, type GitHubGet } from "../../daemon/src/factory/deliver.js";
 import { giveRepairCard, RepairTools } from "../../daemon/src/factory/repair.js";
+import { ImprovementTools, syncAllImprovements } from "../../daemon/src/factory/improvement.js";
 import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
@@ -604,6 +605,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     // An object woken for any reason carries on with what its notices and jobs were doing.
     if (this.workspace.specOrNull()) {
       this.workspace.boot();
+      // Every policy's targets have their improvement and card (card kcard_9871f621fb), also after a stop in between.
+      syncAllImprovements(this.workspace.store, this.workspace.kanban, (groupId) => this.workspace.jobs.membersOf(groupId));
       // context-learn's weekly look, a wake-up of this object's alarm (daemon context/learn.ts).
       this.contextLearn.start();
       // Judges and evaluators that waited or ran when the object was put away go on (daemon context/fixed-steps.ts).
@@ -2054,6 +2057,11 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     const factory = workspaceFactoryTools(this.workspace.store, () => this.workspace.kanban, {
       // The cloud keeps no spending per agent yet, so a repair's budget is not measured here, as for runs.
       repairs: new RepairTools(this.workspace.store, {
+        github: () => repairGet,
+        writeReport: (caller, name, markdown) => reportWriter(this.workspace.items, caller.groupId, mirror(caller.agentId).name)(name, markdown),
+      }),
+      // Improvements against a policy's targets (card kcard_9871f621fb), read and reported as repairs are.
+      improvements: new ImprovementTools(this.workspace.store, {
         github: () => repairGet,
         writeReport: (caller, name, markdown) => reportWriter(this.workspace.items, caller.groupId, mirror(caller.agentId).name)(name, markdown),
       }),
