@@ -1439,3 +1439,10 @@ summary {
 .home-lists .panel > div > ul > li + li {
   border-top: 1px solid var(--color-line);
 }
+
+/* While the sidebar is hidden, its Show button sits at the top left, so each thin header makes room for it. */
+@media (min-width: 48rem) {
+  .sidebar-hidden .page-bar {
+    padding-left: 52px;
+  }
+}

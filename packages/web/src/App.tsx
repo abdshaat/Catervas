@@ -277,7 +277,7 @@ export function App() {
           </div>
         )}
       </div>
-      <div ref={pageArea} id="main-content" tabIndex={-1} className={`min-w-0 flex-1 flex-col outline-none ${showList ? "hidden md:flex" : "flex"}`}>
+      <div ref={pageArea} id="main-content" tabIndex={-1} className={`min-w-0 flex-1 flex-col outline-none ${showList ? "hidden md:flex" : "flex"} ${railHidden && !noRail ? "sidebar-hidden" : ""}`}>
         <ConnectionLine state={state} />
         {state.offers.updates && <UpdateNotice />}
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
@@ -870,16 +870,16 @@ function AgentPage({
       <div className="flex min-w-0 flex-1 flex-col">
         {/* One thin header, as in the redesign of 16 December 2026: the agent, its state, its parts and Start or Stop. */}
         <header className="shrink-0 border-b border-line">
-          <div className="flex h-12 items-center gap-2 pr-3 pl-4 md:pl-5">
+          <div className="page-bar flex h-12 items-center gap-2 pr-3 pl-4 md:pl-5">
             <Button variant="quiet" className="md:hidden" iconOnly title="Show the sidebar" aria-label="Show the sidebar" onClick={onBack}>
               <ArrowLeft size={16} aria-hidden />
             </Button>
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-[5rem] flex-1 items-center gap-2 md:flex-none">
               <Seal agent={agent} size={18} />
               <h1 className="min-w-0 truncate font-sans text-[14px] font-semibold tracking-[-0.01em]" title={agent.name}>
                 {agent.name}
               </h1>
-              <button className="shrink-0 rounded-full" title={`${status.label}. Show the details`} onClick={() => store.openSettings(agent.id, "details")}>
+              <button className="shrink-0 rounded-full max-sm:hidden" title={`${status.label}. Show the details`} onClick={() => store.openSettings(agent.id, "details")}>
                 <StatusPill status={status} />
               </button>
             </div>

@@ -317,7 +317,7 @@ function Workspace({
       {/* One thin header, as in the redesign of 16 December 2026: where the person is, and the place's own actions.
           The places themselves are rows of the sidebar, and the workspace's other tabs are parts of its Settings. */}
       <header className={`sticky top-0 z-10 shrink-0 bg-canvas ${tab === "overview" ? "" : "border-b border-line"}`}>
-        <div className="flex h-12 items-center gap-2 pr-3 pl-4 md:pl-5">
+        <div className="page-bar flex h-12 items-center gap-2 pr-3 pl-4 md:pl-5">
           <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
             <ArrowLeft size={16} aria-hidden />
           </Button>

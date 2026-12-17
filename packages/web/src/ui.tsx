@@ -558,7 +558,7 @@ export function PageHeader({
   return (
     <>
       {/* The thin header of the redesign of 16 December 2026: the page's name and its actions in one 48 px bar. */}
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-3 pl-4 md:pl-5">
+      <header className="page-bar flex h-12 shrink-0 items-center gap-2 border-b border-line pr-3 pl-4 md:pl-5">
         <Button
           variant="quiet"
           iconOnly
