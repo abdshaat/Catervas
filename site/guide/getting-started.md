@@ -1,10 +1,10 @@
 ---
-description: Install Catervas 0.1.0 from its GitHub repository and open the dashboard. The steps also prepare a computer that has never run a terminal.
+description: Install Catervas from its GitHub repository and open the dashboard. The steps also prepare a computer that has never run a terminal.
 ---
 
 # Install Catervas
 
-This page takes you from nothing to Catervas on your computer, with the dashboard open in your browser. Catervas 0.1.0 is released, and you install it from its repository on GitHub.
+This page takes you from nothing to Catervas on your computer, with the dashboard open in your browser. Catervas is released, and you install it from its repository on GitHub.
 
 ## What you need
 

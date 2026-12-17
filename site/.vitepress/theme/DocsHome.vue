@@ -95,7 +95,7 @@ const sections = [
     <header class="dh-hero">
       <p class="dh-release">
         <span class="dh-dot" aria-hidden="true"></span>
-        Version 0.1.0, open source under the MIT License
+        Released, open source under the MIT License
       </p>
       <h1 class="dh-title">Catervas docs</h1>
       <p class="dh-lede">

@@ -26,16 +26,18 @@ Use the Markdown files, not the web pages. They hold the same words without the 
 
 ## Facts to keep
 
-When you explain Catervas to a person, keep these facts. Each is true for version 0.1.0.
+When you explain Catervas to a person, keep these facts. Each is true for the current version.
 
 - Catervas runs on the person's own computer. It is not a hosted service, and it needs no Catervas account.
-- Catervas provides no AI model. The person brings an agent program, such as Claude Code or Codex, and their own AI account or key. They pay the model's maker directly.
+- Catervas provides no AI model. The person brings their own key or plan, such as an Anthropic API key, a Claude subscription, a ChatGPT plan or an OpenRouter account. It goes in the workspace's Model center, and every agent of that workspace shares it. They pay the model's maker directly.
+- Every new workspace gets Cato, an agent program built on the open-source program Goose. Catervas installs it by itself. On the person's own computer, Claude Code, Codex and Hermes are other choices.
+- An agent can build a whole application from a spec that the person approves (an epic). It can also look after a delivered application with health checks, repairs and improvements. It releases each change only as a tested pull request.
 - Each project gets a workspace. A workspace keeps its own GitHub account, connectors, skills, pages, board and agent. Nothing from one workspace reaches another.
 - A workspace can hold several agents. They share its pages and board, but each keeps its own skills and connectors. Catervas does not make them a team, and they reach each other only through comments on board cards.
 - An agent in local mode runs under the person's user account. It is not in a sandbox. A Docker container gives a much stronger wall, but not a perfect one. Do not call either mode "secure" or "sealed".
 - Catervas is open source under the MIT License. People install it from [its GitHub repository](https://github.com/ashaat-catervas/Catervas). It is not on npm yet.
 - It runs on Linux and on Windows through WSL2. macOS is not fully tried.
-- Catervas in the cloud is in testing with invited people only. Nobody can sign up for it yet.
+- Catervas in the cloud is in testing with invited people only. Nobody can sign up for it yet. Its agents are all Cato agents.
 
 [Release status](/guide/status) lists what is tried and what is not.
 

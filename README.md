@@ -10,7 +10,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-303840?labelColor=161A1E"></a>
   <a href="package.json"><img alt="Node.js 22+" src="https://img.shields.io/badge/node-%3E%3D22-303840?labelColor=161A1E"></a>
-  <a href="https://docs.catervas.com/guide/status"><img alt="Status: released, version 0.1.0" src="https://img.shields.io/badge/status-released%200.1.0-169B66?labelColor=161A1E"></a>
+  <a href="https://docs.catervas.com/guide/status"><img alt="Status: released" src="https://img.shields.io/badge/status-released-169B66?labelColor=161A1E"></a>
 </p>
 
 <p align="center">
@@ -34,9 +34,13 @@ Catervas provides no AI model. You bring your own AI keys or plans, put them in 
 ## What you get
 
 - **A workspace for each project**, with its own sign-ins, files and agent.
+- **Cato**, the agent of every new workspace, built on Goose. Catervas installs it for you. Claude Code, Codex and Hermes are other choices.
 - **One dashboard** in your browser for every workspace's chat, tool calls and approvals.
 - **Pages, spreadsheets, a board and whiteboards** that you and the agent share.
 - **Jobs** that wake the agent on a schedule.
+- **Epics** that build a whole application from a spec that you approve, task by task, with proof for each task and a pull request at the end.
+- **A Context center** for each project: the description, memory and notes on the code that Cato reads.
+- **Maintenance** of a delivered application: health checks, repairs and improvements, each released only as a tested pull request.
 - **Connectors and skills**, such as Notion, for one agent or a whole workspace.
 - **Local or Docker**: run an agent on your computer, or in a container for stronger separation.
 
