@@ -79,16 +79,12 @@ export function WaitingOnYou({
   ].filter((kind) => kind.count > 0);
   return (
     <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <PageHeader
-        title="Waiting on you"
-        subtitle={
-          count === 0
-            ? "Nothing is waiting for you."
-            : `${count} ${count === 1 ? "thing is" : "things are"} waiting for you.`
-        }
-        onBack={onBack}
-      />
-      <div className="px-4 pb-6 md:px-6">
+      <PageHeader title="Waiting on you" onBack={onBack} />
+      {/* One centred column, as the design system draws Waiting on you (16 December 2026). */}
+      <div className="mx-auto w-full max-w-[820px] px-4 pt-4 pb-6 md:px-6">
+        <p className="mb-4 text-[13px] text-ink-3">
+          {count === 0 ? "Nothing is waiting for you." : `${count} ${count === 1 ? "thing is" : "things are"} waiting for you.`}
+        </p>
         {kinds.length > 1 && (
           <nav aria-label="Kinds of things waiting" className="mb-5 flex flex-wrap gap-1.5">
             {kinds.map((kind) => (
