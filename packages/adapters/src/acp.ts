@@ -706,7 +706,7 @@ export class AcpConnection implements HarnessConnection {
       const permissionId = `perm_${this.nextPermission++}`;
       this.permissions.set(permissionId, { rpcId: id, sessionId });
       const options = Array.isArray(params.options) ? params.options : [];
-      this.emit(sessionId, {
+      void this.askerOf(sessionId, toolCall).then((askedBy) => this.emit(sessionId, {
         type: "permission.request",
         id: permissionId,
         tool: String(toolCall.title ?? toolCall.toolCallId ?? "tool"),
@@ -723,7 +723,8 @@ export class AcpConnection implements HarnessConnection {
             ? option.kind
             : "allow_once",
         })),
-      });
+        ...(askedBy !== null && { askedBy }),
+      }));
       return;
     }
     // File and terminal requests are declined: Catervas told the harness at the
@@ -733,6 +734,17 @@ export class AcpConnection implements HarnessConnection {
       id,
       error: { code: -32601, message: `Method not supported: ${message.method}` },
     });
+  }
+
+  /**
+   * The helper of Cato's that asks a permission, by its delegate call, or null when the main agent asks. A call the
+   * main agent made is known by its id; a helper's question comes under an id of its own (goose-acp 1.62.0).
+   */
+  private async askerOf(sessionId: string | null, toolCall: any): Promise<string | null> {
+    if (this.harnessId !== "goose" || sessionId === null) return null;
+    const id = typeof toolCall?.toolCallId === "string" ? toolCall.toolCallId : null;
+    if (id !== null && (this.statusKnown.has(id) || this.inputKnown.has(id))) return null;
+    return this.helpers.askedBy(sessionId, toolCall?.rawInput);
   }
 
   private onNotification(message: RpcMessage): void {

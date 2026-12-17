@@ -2169,6 +2169,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
     this.giveCatoGuide();
     const record = this.record();
     const token = randomToken();
+    // The start's variables first: they settle the way in to the model (K.modelWay), which Cato's note names models for.
+    const env = await this.startEnv(record.spec);
     const { harness, servers, files } = await this.launchSettings(true);
     await chat.driver.start(
       record.spec,
@@ -2181,7 +2183,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
         ...(!harness.briefingFile && { systemPrompt: this.briefing(record.spec) }),
         skills: record.spec.skills ?? [],
         token,
-        env: await this.startEnv(record.spec),
+        env,
         ...(files.length > 0 && { files }),
       },
     );
@@ -3102,9 +3104,9 @@ export class AgentObject extends DurableObject<CloudEnv> {
   /** The models Cato may give a helper: those of the way in it starts on, and the one it runs on itself. */
   private helperModels(): { models: string[]; current: string | null } {
     const way = this.get<string | null>(K.modelWay) ?? null;
-    const kinds = { "api-key": "anthropic", "subscription-token": "claude", openrouter: "openrouter", chatgpt: "chatgpt" } as const;
-    const kind = way ? kinds[way as keyof typeof kinds] : undefined;
-    const models = (kind ? (CATO_MODEL_LISTS[kind] ?? []) : []).map((each) => each.value);
+    // Only an Anthropic key is proven with a model for each helper (wire capture, 17 December 2026); on another way
+    // in, the note names no model, and a helper runs on Cato's.
+    const models = (way === "api-key" ? (CATO_MODEL_LISTS.anthropic ?? []) : []).map((each) => each.value);
     // Without a pick, the deployment may start it on a model of its own, so none is named.
     return { models, current: this.pickedModelFor(way) };
   }
@@ -4045,6 +4047,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
     const agentId = record.spec.id;
     const token = randomToken();
     this.store.setSeqOffset(agentId, 0);
+    // The start's variables first: they settle the way in to the model (K.modelWay), which Cato's note names models for.
+    const env = await this.startEnv(record.spec);
     const { harness, servers, waiting, files } = await this.launchSettings(false);
     await this.driver!.start(
       record.spec,
@@ -4057,7 +4061,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
         ...(!harness.briefingFile && { systemPrompt: this.briefing(record.spec) }),
         skills: record.spec.skills ?? [],
         token,
-        env: await this.startEnv(record.spec),
+        env,
         ...(files.length > 0 && { files }),
       },
     );

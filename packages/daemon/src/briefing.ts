@@ -79,7 +79,7 @@ export function catoHelperLines(helperModels: { models: string[]; current: strin
           "  work. Never give `provider`: a helper stays on the service you use.",
         ]
       : ["- A helper runs on your model."]),
-    "- A helper keeps your effort. Nobody can set the effort of one helper alone.",
+    "- A helper keeps your effort. You cannot give one helper an effort of its own.",
   ];
 }
 

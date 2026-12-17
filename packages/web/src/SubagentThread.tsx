@@ -53,13 +53,17 @@ export function SubagentMark({ state }: { state: Subagent["state"] }) {
   return <Ban size={16} aria-hidden className="shrink-0 text-ink-3" />;
 }
 
-/** The square mark of a subagent: its letter, white on its own colour. */
-export function SubagentBadge({ subagent, size = 18 }: { subagent: Pick<Subagent, "letter" | "tone">; size?: number }) {
+/**
+ * The square mark of a subagent: its letter, in Ink on a sunken square with a hairline. It stays grey, because in the
+ * dashboard's design system colour marks only places, states and workspaces, and a coloured square with a white
+ * letter is a workspace's tile.
+ */
+export function SubagentBadge({ subagent, size = 18 }: { subagent: Pick<Subagent, "letter">; size?: number }) {
   return (
     <span
       aria-hidden
-      className="inline-flex shrink-0 items-center justify-center rounded-[5px] font-semibold text-white"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.58), backgroundColor: `var(--color-ws-${subagent.tone})` }}
+      className="inline-flex shrink-0 items-center justify-center rounded-[5px] border border-line-strong bg-sunken font-semibold text-ink"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.56) }}
     >
       {subagent.letter}
     </span>

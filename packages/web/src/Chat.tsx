@@ -12,8 +12,8 @@ import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploa
 import { FileChip, GivenFileCard } from "./FileChip";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
-import { SubagentLine, SubagentThread } from "./SubagentThread";
-import { subagentsOf } from "./subagents";
+import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
+import { subagentsOf, type Subagent } from "./subagents";
 import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
@@ -311,7 +311,8 @@ export function Chat({
               // Where the agent started a subagent, a card that opens its thread takes the place of the plain step.
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
-              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} keyMissing={keyNotice !== null} />;
+              const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
+              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} keyMissing={keyNotice !== null} asker={asker} />;
             })}
             {transcript.busy && !waitingForAnswer && (
               <p className="flex items-center gap-2 text-[13px] text-ink-2" aria-live="polite">
@@ -608,11 +609,14 @@ function Item({
   shared = false,
   youId = null,
   keyMissing = false,
+  asker,
 }: {
   item: ChatItem;
   agent: AgentView;
   /** The conversation the item is in. */
   sessionId: string | null;
+  /** For a permission a subagent asks: that subagent, so that the question names it. */
+  asker?: Subagent | undefined;
   /** Whether the agent's workspace has several people, so that each message shows who wrote it. */
   shared?: boolean;
   /** The id of the person reading, whose own messages stay on the right. */
@@ -714,7 +718,7 @@ function Item({
     case "tool":
       return <Tool item={item} />;
     case "permission":
-      return <Permission item={item} agent={agent} shared={shared} youId={youId} />;
+      return <Permission item={item} agent={agent} shared={shared} youId={youId} asker={asker} />;
     case "plan":
       return (
         <ol className="space-y-1 text-[13px]">
@@ -874,11 +878,14 @@ function Permission({
   agent,
   shared = false,
   youId = null,
+  asker,
 }: {
   item: Extract<ChatItem, { kind: "permission" }>;
   agent: AgentView;
   shared?: boolean;
   youId?: string | null;
+  /** The subagent that asks, when one asks (card kcard_f47c6ac7d5). */
+  asker?: Subagent | undefined;
 }) {
   if (isJobQuestion(item.id)) {
     // A question from a job's Ask a person step: approve, reject or send back, not allow or refuse a tool.
@@ -925,7 +932,15 @@ function Permission({
         </p>
       )}
       <p className="text-[13px]">
-        <span className="font-medium">{agent.name}</span> is asking to{" "}
+        {asker ? (
+          <>
+            <SubagentBadge subagent={asker} size={16} /> <span className="font-medium">Subagent {asker.letter}</span> of {agent.name} is asking to{" "}
+          </>
+        ) : (
+          <>
+            <span className="font-medium">{agent.name}</span> is asking to{" "}
+          </>
+        )}
         <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{item.tool}</span>
       </p>
       {item.detail && (

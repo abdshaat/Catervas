@@ -47,6 +47,8 @@ export type ChatItem =
       choice?: string | null;
       /** The person who answered it, when a person did. */
       answeredBy?: { personId: string; name: string };
+      /** The call that started the subagent that asks, when a subagent asks. */
+      askedBy?: string;
     }
   | { kind: "plan"; key: number; steps: PlanStep[] }
   | {
@@ -239,6 +241,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           id: event.id,
           tool: event.tool,
           options: event.options,
+          ...(event.askedBy !== undefined && { askedBy: event.askedBy }),
         };
         if (event.toolKind === "switch_mode" && event.toolCallId !== undefined) {
           modeRequests.push({ permission, toolCallId: event.toolCallId });

@@ -35,8 +35,8 @@ interface Helper {
   childId: string;
   /** The ids of its messages already passed on. */
   seen: Set<string>;
-  /** The steps it started that have not finished yet. */
-  open: Set<string>;
+  /** The steps it started that have not finished yet, with their input as JSON. */
+  open: Map<string, string>;
   model: string | null;
   answer: string | null;
   timer: ReturnType<typeof setInterval> | null;
@@ -79,6 +79,11 @@ const record = (value: unknown): Record<string, any> => (value && typeof value =
 
 export class GooseHelpers {
   private readonly helpers = new Map<string, Helper>();
+  /**
+   * The messages already passed on for helpers that ended, by Goose's id, for the most recent ones. A delegate call
+   * with `resume` goes on in the same helper record, and only what is new in it is passed on under the new call.
+   */
+  private readonly endedSeen = new Map<string, Set<string>>();
 
   constructor(
     private readonly request: Request,
@@ -94,7 +99,7 @@ export class GooseHelpers {
   /** A delegate call answered with the helper's id: the helper works from now on. */
   started(sessionId: string, callId: string, childId: string): void {
     if (this.helpers.has(childId)) return;
-    const helper: Helper = { sessionId, callId, childId, seen: new Set(), open: new Set(), model: null, answer: null, timer: null, reading: null, ending: null, ended: false };
+    const helper: Helper = { sessionId, callId, childId, seen: new Set(this.endedSeen.get(childId) ?? []), open: new Map(), model: null, answer: null, timer: null, reading: null, ending: null, ended: false };
     this.helpers.set(childId, helper);
     void this.read(helper);
     helper.timer = setInterval(() => void this.read(helper), this.readEvery);
@@ -127,6 +132,23 @@ export class GooseHelpers {
     for (const helper of open) if (!helper.ended) this.stop(helper);
   }
 
+  /**
+   * Which helper asks for a permission, by the delegate call that started it, or null when no helper asks. Goose sends
+   * a helper's question in the lead's conversation, under a call id of its own and with the step's input. So each
+   * working helper's record is read once more, and the helper with an open step of the same input asks. With no such
+   * step, a single working helper is the one.
+   */
+  async askedBy(sessionId: string, input: unknown): Promise<string | null> {
+    const working = [...this.helpers.values()].filter((helper) => helper.sessionId === sessionId && !helper.ended);
+    if (working.length === 0) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([Promise.all(working.map((helper) => this.read(helper, true))), new Promise<void>((resolve) => (timer = setTimeout(resolve, LAST_READ_MS)))]);
+    clearTimeout(timer);
+    const wanted = JSON.stringify(input ?? null);
+    const match = working.find((helper) => [...helper.open.values()].includes(wanted));
+    return match?.callId ?? (working.length === 1 ? working[0]!.callId : null);
+  }
+
   close(): void {
     for (const helper of this.helpers.values()) this.stop(helper);
     this.helpers.clear();
@@ -154,6 +176,8 @@ export class GooseHelpers {
     await this.read(helper, true);
     helper.ended = true;
     this.helpers.delete(helper.childId);
+    this.endedSeen.set(helper.childId, helper.seen);
+    if (this.endedSeen.size > 200) this.endedSeen.delete(this.endedSeen.keys().next().value!);
     const final = status === "answered" ? (helper.answer !== null ? "ok" : null) : status;
     if (final === null) return;
     const text = final === "ok" ? helper.answer : (reason ?? helper.answer ?? "The helper failed.");
@@ -222,7 +246,7 @@ export class GooseHelpers {
         return;
       }
       const id = `${childId}:${part.id}`;
-      helper.open.add(id);
+      helper.open.set(id, JSON.stringify(call.arguments ?? null));
       this.emit(sessionId, { type: "tool.call", id, name, kind: kindOf(name), input: call.arguments, parent });
       this.emit(sessionId, { type: "tool.update", id, status: "running", parent });
     } else if (part.type === "toolResponse" && typeof part.id === "string") {

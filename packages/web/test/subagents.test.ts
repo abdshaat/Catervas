@@ -188,8 +188,8 @@ describe("the main chat and its subagents", () => {
   });
 });
 
-// Round 2 (owner, 16 December 2026, card kcard_f47c6ac7d5): a Cato helper as the adapter now reports it, a letter and
-// a colour for each subagent, and the model each runs on.
+// Round 2 (owner, 16 December 2026, card kcard_f47c6ac7d5): a Cato helper as the adapter now reports it, a letter for
+// each subagent, and the model each runs on.
 describe("a Cato helper and telling subagents apart", () => {
   const cato = (end: AgentEvent[]): AgentEvent[] => [
     { type: "message.delta", role: "user", text: "Count the files, with helpers." },
@@ -208,9 +208,9 @@ describe("a Cato helper and telling subagents apart", () => {
 
   it("works while its call runs, shows its current command, model and letter, and keeps out of the main chat", () => {
     const list = subagentsOf(history(cato([])), "s1", true, false);
-    expect(list.map((each) => [each.letter, each.tone, each.name, each.state, each.model])).toEqual([
-      ["A", "teal", "Count the files", "working", "claude-haiku-5-5"],
-      ["B", "violet", "Read the README.", "working", "claude-sonnet-5-5"],
+    expect(list.map((each) => [each.letter, each.name, each.state, each.model])).toEqual([
+      ["A", "Count the files", "working", "claude-haiku-5-5"],
+      ["B", "Read the README.", "working", "claude-sonnet-5-5"],
     ]);
     expect(list[0]).toMatchObject({ kind: "Cato helper", latest: "ls -la", steps: 1, reported: true, effort: null });
     const main = buildTranscript(history(cato([])), "s1").items;

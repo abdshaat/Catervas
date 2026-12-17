@@ -33,24 +33,16 @@ export interface Subagent {
    */
   reported: boolean;
   /**
-   * Its letter, A for the first subagent of the conversation, B for the second and so on, and the colour of its
-   * mark, so that a person tells them apart at a glance in the Progress panel, the chat and the thread
-   * (owner, 16 December 2026, card kcard_f47c6ac7d5).
+   * Its letter, A for the first subagent of the conversation, B for the second and so on, so that a person tells them
+   * apart at a glance in the Progress panel, the chat and the thread (owner, 16 December 2026, card kcard_f47c6ac7d5).
+   * The mark stays grey: in the dashboard's design system colour marks only places, states and workspaces.
    */
   letter: string;
-  tone: SubagentTone;
   /** The model it runs on, as the agent program named it, such as "claude-haiku-5-5", or null when unknown. */
   model: string | null;
   /** The effort it was given, such as "low", or null when the agent program gives none of its own. */
   effort: string | null;
 }
-
-/**
- * The colours of subagents' marks, in turn: the deep workspace colours, which carry a white letter at 4.7 to 7.1 to 1
- * and look like no state colour (the design system allows no new accent colours).
- */
-export const SUBAGENT_TONES = ["teal", "violet", "moss", "plum", "indigo", "ochre", "slate", "clay"] as const;
-export type SubagentTone = (typeof SUBAGENT_TONES)[number];
 
 /** A, B, … Z, then AA, AB and so on. */
 export function subagentLetter(at: number): string {
@@ -247,7 +239,6 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       result: child?.report ?? (launchNote || handedNote ? null : said),
       reported: child !== undefined,
       letter: "",
-      tone: "teal",
       model: call.model ?? words(call.input.model),
       effort: words(call.input.effort) ?? words(call.input.reasoning_effort),
     });
@@ -272,13 +263,12 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       result: child.report,
       reported: true,
       letter: "",
-      tone: "teal",
       model: null,
       effort: null,
     });
   }
-  // Letters and colours follow the order of starting, so that a subagent keeps its own as more start.
-  return list.map((subagent, at) => ({ ...subagent, letter: subagentLetter(at), tone: SUBAGENT_TONES[at % SUBAGENT_TONES.length]! }));
+  // Letters follow the order of starting, so that a subagent keeps its own as more start.
+  return list.map((subagent, at) => ({ ...subagent, letter: subagentLetter(at) }));
 }
 
 /**

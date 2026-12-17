@@ -113,3 +113,21 @@ describe("a Cato helper", () => {
     expect(events.filter((event) => "parent" in event && event.parent === id).length).toBeGreaterThan(0);
   });
 });
+
+describe("a Cato helper that asks", () => {
+  it("asks in the main conversation, names the helper that asks, and goes on once allowed", async () => {
+    const { connection, sessionId, events } = await open("goose");
+    const replying = connection.prompt(sessionId, "delegate 30 - ask");
+    let asked: Extract<AgentEvent, { type: "permission.request" }> | undefined;
+    for (let tries = 0; tries < 200 && !asked; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      asked = events.find((event) => event.type === "permission.request") as typeof asked;
+    }
+    const delegate = events.find((event) => event.type === "tool.call" && event.name === "delegate") as Extract<AgentEvent, { type: "tool.call" }>;
+    expect(asked).toMatchObject({ tool: "shell · ls", askedBy: delegate.id });
+    expect(asked && "parent" in asked).toBe(false);
+    connection.resolvePermission(asked!.id, "allow_once");
+    await replying;
+    expect(events.filter((event) => event.type === "tool.update" && event.id === delegate.id).at(-1)).toMatchObject({ status: "ok" });
+  });
+});

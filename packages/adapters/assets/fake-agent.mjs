@@ -44,7 +44,9 @@
 //                         finishes at once with "Delegated to subagent <id>" and _meta.goose.subagentSessionId, the helper
 //                         works for <ms> while the turn waits, its steps go only into its record, which
 //                         _goose/unstable/session/export gives, and its start and end come as Goose's own status notices
-//                         to a client that declared them; "fail" ends it failed, "stop" ends the turn with no end notice
+//                         to a client that declared them; "fail" ends it failed, "stop" ends the turn with no end notice,
+//                         "ask" makes the helper ask before its command, in the lead's conversation under a call id of
+//                         its own, as goose-acp 1.62.0 forwards a helper's question in mode "approve"
 //   plan-steps <a> | <b>  report a list of steps, as a harness's plan does; "[x] a" is done and "[>] a" under way
 //   remember <words>      keep the words as part of this conversation
 //   recall                reply with everything this conversation was told to remember
@@ -926,6 +928,23 @@ async function runPrompt(sessionId, text) {
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: call, status: "completed", content: [{ type: "content", content: { type: "text", text: `Delegated to subagent ${child}` } }], _meta: { goose: { subagentSessionId: child } } });
       gooseUpdate(sessionId, { sessionUpdate: "status_message", status: { type: "notice", message: `Running subagent ${child} (${instructions})` } });
       conversation.push({ id: `msg_${child}_a1`, role: "assistant", created: 2, content: [{ type: "text", text: "I look at the folder." }, { type: "toolRequest", id: "toolu_h1", toolCall: { status: "success", value: { name: "shell", arguments: { command: "ls" } } } }], metadata: { userVisible: true, agentVisible: true } });
+      if (ending === "ask") {
+        // As goose-acp 1.62.0 forwards it: the lead's conversation, a fresh call id, the step's title and input.
+        await sleep(30);
+        const answer = await ask("session/request_permission", {
+          sessionId,
+          toolCall: { toolCallId: `perm-${Date.now().toString(36)}`, kind: "other", status: "pending", title: "shell · ls", rawInput: { command: "ls" } },
+          options: [
+            { optionId: "allow_once", name: "allow_once", kind: "allow_once" },
+            { optionId: "reject_once", name: "reject_once", kind: "reject_once" },
+          ],
+        });
+        if (answer?.outcome?.optionId !== "allow_once") {
+          gooseUpdate(sessionId, { sessionUpdate: "status_message", status: { type: "notice", message: `Subagent ${child} failed: the step was refused` } });
+          say(sessionId, "The helper was refused.");
+          return "end_turn";
+        }
+      }
       await sleep(ms);
       const failed = ending === "fail";
       conversation.push({ id: `msg_${child}_r1`, role: "user", created: 3, content: [{ type: "toolResponse", id: "toolu_h1", toolResult: { status: "success", value: { content: [{ type: "text", text: failed ? "ls: permission denied" : "a.txt\nb.txt" }], isError: failed } } }], metadata: { userVisible: true, agentVisible: true } });

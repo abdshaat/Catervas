@@ -126,6 +126,11 @@ export const AgentEvent = z.discriminatedUnion("type", [
     toolKind: ToolKind.optional(),
     toolCallId: z.string().optional(),
     options: z.array(PermissionOption),
+    /**
+     * The call that started the subagent that asks, when a subagent asks: Cato's helper asks in the main conversation
+     * (goose-acp 1.62.0), where the person answers. Not `parent`, which would take the question out of the main chat.
+     */
+    askedBy: z.string().optional(),
   }),
   z.object({
     type: z.literal("permission.resolved"),
