@@ -1371,8 +1371,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }),
       prTemplate: spec.prTemplate ?? DEFAULT_PR_TEMPLATE,
       ...(uses.group && { notices: true }),
-      ...(getAdapter(spec.harness.id)?.cato && { cato: true }),
+      ...(getAdapter(spec.harness.id)?.cato && { cato: true, helperModels: this.helperModelsOf(spec) }),
     });
+  }
+
+  /**
+   * The models a Cato agent may give a helper: those of the Model center service it starts on, and the one it runs on
+   * itself (card kcard_f47c6ac7d5). Goose takes any of them in `delegate`'s `model`, on the same service.
+   */
+  private helperModelsOf(spec: AgentSpec): { models: string[]; current: string | null } {
+    const adapter = getAdapter(spec.harness.id);
+    const chosen = adapter ? this.modelCenterSource(spec, adapter) : null;
+    const way = chosen ? adapter?.modelKinds?.[chosen.source.kind] : undefined;
+    const models = (way?.models ?? []).map((each) => each.value);
+    const picked = readModelPick(spec.settings[MODEL_PICK_SETTING]);
+    const current = picked?.sourceId === chosen?.source.id && picked && models.includes(picked.model) ? picked.model : (models[0] ?? null);
+    return { models, current };
   }
 
   /**

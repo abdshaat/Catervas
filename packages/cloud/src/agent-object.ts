@@ -1,4 +1,4 @@
-import { catoNameLines, WORKSPACE_KNOWLEDGE_GUIDE, workspaceToolGuide } from "../../daemon/src/briefing.js";
+import { catoHelperLines, catoNameLines, WORKSPACE_KNOWLEDGE_GUIDE, workspaceToolGuide } from "../../daemon/src/briefing.js";
 import type { CardConversationFacts } from "./card-work-cloud.js";
 import type { AgentMirror } from "./agents-door.js";
 import { ActivityNotes, type ActivityDraft } from "../../daemon/src/activity-notes.js";
@@ -3099,6 +3099,16 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /** The model a person chose in the chat, when it belongs to the way in the agent starts on. */
+  /** The models Cato may give a helper: those of the way in it starts on, and the one it runs on itself. */
+  private helperModels(): { models: string[]; current: string | null } {
+    const way = this.get<string | null>(K.modelWay) ?? null;
+    const kinds = { "api-key": "anthropic", "subscription-token": "claude", openrouter: "openrouter", chatgpt: "chatgpt" } as const;
+    const kind = way ? kinds[way as keyof typeof kinds] : undefined;
+    const models = (kind ? (CATO_MODEL_LISTS[kind] ?? []) : []).map((each) => each.value);
+    // Without a pick, the deployment may start it on a model of its own, so none is named.
+    return { models, current: this.pickedModelFor(way) };
+  }
+
   private pickedModelFor(way: string | null | undefined): string | null {
     const picked = readModelPick(this.get<string>(K.modelPick));
     if (!picked || !way) return null;
@@ -4978,6 +4988,8 @@ export class AgentObject extends DurableObject<CloudEnv> {
       ...(spec.harness.id === GOOSE_IN_BOX.id ? [catoNameLines(spec.name).join(" ")] : []),
       // How every agent carries itself, and the writing rules it obeys, under the same heading as on a person's own computer.
       ["## How you carry yourself", "", SOUL].join("\n"),
+      // Cato's helpers: the models of the way in it starts on, as `delegate` takes them (card kcard_f47c6ac7d5).
+      ...(spec.harness.id === GOOSE_IN_BOX.id ? [catoHelperLines(this.helperModels()).join("\n")] : []),
       `Your project folder is ${IN_BOX.project} and your home folder is ${IN_BOX.home}. Both are kept for you between conversations.`,
       "Your container sleeps when you have been idle for a few minutes and wakes with your next message. A command still running counts as work, so it is not cut short by sleep. What you push to GitHub is always safe; files in the project folder are saved every few minutes and before sleep.",
       // Which of Catervas's own tools goes with which request, and how to find what the workspace knows, as on a person's

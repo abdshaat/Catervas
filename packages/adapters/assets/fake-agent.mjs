@@ -40,6 +40,11 @@
 //   subagent-background <ms> [fail]  start a subagent in the background: the Agent call finishes at once with an agent
 //                         id, the reply ends, the subagent works for <ms>, then its end is written to the conversation's
 //                         record and the harness takes the conversation up by itself; with "fail" its command fails
+//   delegate <ms> [model] [fail|stop]  start a helper as Cato's (goose-acp 1.62.0's) delegate tool does: the call
+//                         finishes at once with "Delegated to subagent <id>" and _meta.goose.subagentSessionId, the helper
+//                         works for <ms> while the turn waits, its steps go only into its record, which
+//                         _goose/unstable/session/export gives, and its start and end come as Goose's own status notices
+//                         to a client that declared them; "fail" ends it failed, "stop" ends the turn with no end notice
 //   plan-steps <a> | <b>  report a list of steps, as a harness's plan does; "[x] a" is done and "[>] a" under way
 //   remember <words>      keep the words as part of this conversation
 //   recall                reply with everything this conversation was told to remember
@@ -258,6 +263,14 @@ function configOptions(sessionId) {
   ];
 }
 const waiting = new Map();
+/** Whether the client declared Goose's own notices at the handshake (clientCapabilities._meta.goose.customNotifications). */
+let gooseNotices = false;
+/** Each helper's record, as goose-acp 1.62.0's _goose/unstable/session/export gives it, by the helper's id. */
+const helperRecords = new Map();
+
+function gooseUpdate(sessionId, body) {
+  if (gooseNotices) send({ method: "_goose/unstable/session/update", params: { sessionId, update: body } });
+}
 
 function send(message) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
@@ -892,6 +905,45 @@ async function runPrompt(sessionId, text) {
       say(sessionId, "The helper found 2 files.");
       return "end_turn";
     }
+    case "delegate": {
+      // As goose-acp 1.62.0 runs a helper (wire capture, 17 December 2026, card kcard_f47c6ac7d5).
+      const ms = Number(rest[0] ?? 100);
+      const model = rest[1] && rest[1] !== "-" ? rest[1] : null;
+      const ending = rest[2] ?? "done";
+      const call = `toolu_delegate_${Date.now().toString(36)}`;
+      const child = `20261217_${helperRecords.size + 2}`;
+      const instructions = "Count the files in the folder and report the number.";
+      const input = { instructions, ...(model && { model }) };
+      const gooseMeta = { goose: { toolCall: { toolName: "delegate", extensionName: "summon" } } };
+      say(sessionId, "I give this to a helper.");
+      update(sessionId, { sessionUpdate: "tool_call", toolCallId: call, title: "delegate", rawInput: input, _meta: gooseMeta });
+      gooseUpdate(sessionId, { sessionUpdate: "usage_update", used: 15, contextLimit: 1000000, accumulatedInputTokens: 10, accumulatedOutputTokens: 5 });
+      const conversation = [
+        { id: `msg_${child}_task`, role: "user", created: 1, content: [{ type: "text", text: `Subagent ID: ${child}\n\n${instructions}` }], metadata: { userVisible: true, agentVisible: true } },
+        { id: `msg_${child}_ctx`, role: "user", created: 1, content: [{ type: "text", text: "<turn-context></turn-context>" }], metadata: { userVisible: false, agentVisible: true, turnContext: true } },
+      ];
+      helperRecords.set(child, { id: child, session_type: "sub_agent", provider_name: "anthropic", model_config: { model_name: model ?? "claude-sonnet-5-5" }, parent_session_id: sessionId, conversation });
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: call, status: "completed", content: [{ type: "content", content: { type: "text", text: `Delegated to subagent ${child}` } }], _meta: { goose: { subagentSessionId: child } } });
+      gooseUpdate(sessionId, { sessionUpdate: "status_message", status: { type: "notice", message: `Running subagent ${child} (${instructions})` } });
+      conversation.push({ id: `msg_${child}_a1`, role: "assistant", created: 2, content: [{ type: "text", text: "I look at the folder." }, { type: "toolRequest", id: "toolu_h1", toolCall: { status: "success", value: { name: "shell", arguments: { command: "ls" } } } }], metadata: { userVisible: true, agentVisible: true } });
+      await sleep(ms);
+      const failed = ending === "fail";
+      conversation.push({ id: `msg_${child}_r1`, role: "user", created: 3, content: [{ type: "toolResponse", id: "toolu_h1", toolResult: { status: "success", value: { content: [{ type: "text", text: failed ? "ls: permission denied" : "a.txt\nb.txt" }], isError: failed } } }], metadata: { userVisible: true, agentVisible: true } });
+      if (ending === "stop") return "cancelled";
+      if (failed) {
+        await sleep(20);
+        gooseUpdate(sessionId, { sessionUpdate: "status_message", status: { type: "notice", message: `Subagent ${child} failed: the folder could not be read` } });
+        say(sessionId, "The helper failed.");
+        return "end_turn";
+      }
+      conversation.push({ id: `msg_${child}_a2`, role: "assistant", created: 4, content: [{ type: "toolRequest", id: "toolu_h2", toolCall: { status: "success", value: { name: "final_output", arguments: { summary: "The folder holds 2 files." } } } }], metadata: { userVisible: true, agentVisible: true } });
+      conversation.push({ id: `msg_${child}_r2`, role: "user", created: 4, content: [{ type: "toolResponse", id: "toolu_h2", toolResult: { status: "success", value: { content: [{ type: "text", text: "Final output successfully collected." }], isError: false } } }], metadata: { userVisible: true, agentVisible: true } });
+      conversation.push({ id: `msg_${child}_a3`, role: "assistant", created: 4, content: [{ type: "text", text: '{"summary":"The folder holds 2 files."}' }], metadata: { userVisible: true, agentVisible: true } });
+      await sleep(20);
+      gooseUpdate(sessionId, { sessionUpdate: "status_message", status: { type: "notice", message: `Subagent ${child} completed` } });
+      say(sessionId, "The helper reported back: 2 files.");
+      return "end_turn";
+    }
     case "subagent-background": {
       const agentCall = `toolu_agent_${Date.now().toString(36)}`;
       const agentId = `a${Math.random().toString(16).slice(2, 12)}`;
@@ -1523,6 +1575,7 @@ async function handle(message) {
   const { id, method, params } = message;
   switch (method) {
     case "initialize":
+      gooseNotices = params?.clientCapabilities?._meta?.goose?.customNotifications === true;
       send({
         id,
         result: {
@@ -1726,6 +1779,12 @@ async function handle(message) {
       }
       steered.set(params.sessionId, [...(steered.get(params.sessionId) ?? []), text]);
       send({ id, result: { runId: running, messageId: `steer_${Date.now()}` } });
+      return;
+    }
+    case "_goose/unstable/session/export": {
+      const saved = helperRecords.get(params.sessionId);
+      if (!saved) send({ id, error: { code: -32603, message: "Internal error", data: `Session not found: ${params.sessionId}` } });
+      else send({ id, result: { data: JSON.stringify(saved, null, 2) } });
       return;
     }
     case "_goose/unstable/context/report": {

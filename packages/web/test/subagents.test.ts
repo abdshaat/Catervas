@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentEvent, StoredEvent } from "@catervas/core";
 import { buildTranscript } from "../src/chat.js";
 import { replyCheckpoints } from "../src/chatSteps.js";
-import { subagentThread, subagentsOf, took } from "../src/subagents.js";
+import { modelWords, subagentLetter, subagentThread, subagentsOf, took } from "../src/subagents.js";
 
 // The owner asked on 15 December 2026 for the subagents of a conversation in the Progress panel, each opening its own
 // thread beside the chat (card kcard_e92066c12f). The events are those Catervas stores for Claude Code's Agent tool.
@@ -184,6 +184,73 @@ describe("the main chat and its subagents", () => {
 
   it("counts the Agent call as the main agent's step on the checkpoints card, and the subagent's steps not at all", () => {
     const reply = replyCheckpoints(history(foreground), "s1");
-    expect(reply.steps.map((step) => step.title)).toEqual(["Subagent: Count files"]);
+    expect(reply.steps.map((step) => step.title)).toEqual(["Subagent A: Count files"]);
+  });
+});
+
+// Round 2 (owner, 16 December 2026, card kcard_f47c6ac7d5): a Cato helper as the adapter now reports it, a letter and
+// a colour for each subagent, and the model each runs on.
+describe("a Cato helper and telling subagents apart", () => {
+  const cato = (end: AgentEvent[]): AgentEvent[] => [
+    { type: "message.delta", role: "user", text: "Count the files, with helpers." },
+    { type: "turn.start" },
+    { type: "tool.call", id: "d1", name: "delegate", kind: "other", input: { instructions: "Count the files\nin the folder.", model: "claude-haiku-5-5" } },
+    { type: "tool.call", id: "d2", name: "delegate", kind: "other", input: { instructions: "Read the README." } },
+    { type: "tool.update", id: "d1", status: "running" },
+    { type: "tool.update", id: "d2", status: "running" },
+    { type: "tool.update", id: "d1", status: "running", model: "claude-haiku-5-5" },
+    { type: "tool.update", id: "d2", status: "running", model: "claude-sonnet-5-5" },
+    { type: "message.delta", role: "assistant", text: "I look at the folder.", parent: "d1" },
+    { type: "tool.call", id: "c1:h1", name: "shell", kind: "execute", input: { command: "ls -la" }, parent: "d1" },
+    { type: "tool.update", id: "c1:h1", status: "running", parent: "d1" },
+    ...end,
+  ];
+
+  it("works while its call runs, shows its current command, model and letter, and keeps out of the main chat", () => {
+    const list = subagentsOf(history(cato([])), "s1", true, false);
+    expect(list.map((each) => [each.letter, each.tone, each.name, each.state, each.model])).toEqual([
+      ["A", "teal", "Count the files", "working", "claude-haiku-5-5"],
+      ["B", "violet", "Read the README.", "working", "claude-sonnet-5-5"],
+    ]);
+    expect(list[0]).toMatchObject({ kind: "Cato helper", latest: "ls -la", steps: 1, reported: true, effort: null });
+    const main = buildTranscript(history(cato([])), "s1").items;
+    expect(main.some((item) => item.kind === "tool" && item.id === "c1:h1")).toBe(false);
+  });
+
+  it("ends with its answer, and an end of the turn without one counts it as stopped", () => {
+    const done = cato([
+      { type: "tool.update", id: "c1:h1", status: "ok", parent: "d1" },
+      { type: "tool.update", id: "d1", status: "ok", model: "claude-haiku-5-5", output: { content: [{ type: "content", content: { type: "text", text: "The folder holds 2 files." } }] } },
+      { type: "turn.end", reason: "cancelled" },
+    ]);
+    const [first, second] = subagentsOf(history(done), "s1", false, false);
+    expect(first).toMatchObject({ state: "done", result: "The folder holds 2 files.", latest: null });
+    expect(second).toMatchObject({ state: "stopped" });
+  });
+
+  it("from before 17 December 2026 shows no answer for Goose's note that it delegated", () => {
+    const old: AgentEvent[] = [
+      { type: "tool.call", id: "d1", name: "delegate", kind: "other", input: { instructions: "Count." } },
+      { type: "tool.update", id: "d1", status: "ok", output: { content: [{ type: "content", content: { type: "text", text: "Delegated to subagent 20261217_2" } }] } },
+      { type: "turn.end", reason: "done" },
+    ];
+    expect(subagentsOf(history(old), "s1", false, false)[0]).toMatchObject({ result: null, reported: false });
+  });
+
+  it("names models in plain words and gives letters past Z", () => {
+    expect(modelWords("claude-haiku-5-5")).toBe("Claude Haiku 5.5");
+    expect(modelWords("haiku")).toBe("Haiku");
+    expect(modelWords("anthropic/claude-sonnet-5.5")).toBe("claude-sonnet-5.5");
+    expect(modelWords("gpt-6.1-sol")).toBe("gpt-6.1-sol");
+    expect([0, 25, 26, 27].map(subagentLetter)).toEqual(["A", "Z", "AA", "AB"]);
+  });
+
+  it("from Claude Code shows the model and effort its Agent call asked for", () => {
+    const events: AgentEvent[] = [
+      { type: "tool.call", id: "a1", name: "Agent", kind: "think", input: { description: "Scan", prompt: "Scan the code.", model: "haiku", effort: "low" } },
+      { type: "tool.update", id: "a1", status: "ok", output: "done" },
+      { type: "turn.end", reason: "done" },
+    ];
+    expect(subagentsOf(history(events), "s1", false, false)[0]).toMatchObject({ model: "haiku", effort: "low" });
   });
 });

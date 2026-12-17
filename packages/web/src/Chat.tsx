@@ -12,9 +12,9 @@ import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploa
 import { FileChip, GivenFileCard } from "./FileChip";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
-import { SubagentCard, SubagentThread } from "./SubagentThread";
+import { SubagentLine, SubagentThread } from "./SubagentThread";
 import { subagentsOf } from "./subagents";
-import { choosePanel, panelAvailable, usePanelChoice } from "./chatPanelChoice";
+import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
   afterFailedSend,
@@ -84,6 +84,22 @@ export function Chat({
   const openThread = useCallback((id: string) => setThreadOf({ key: conversationKey, id }), [conversationKey]);
   const closeThread = useCallback(() => setThreadOf(null), []);
   const panelShown = showPanel && panel.open;
+  // A subagent that starts while the person watches opens the panel on a wide screen, and the Progress button counts
+  // those at work (owner, 16 December 2026: subagents show in Progress, not in the chat).
+  const working = subagents.filter((subagent) => subagent.state === "working");
+  const seenWorking = useRef<{ key: string; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    if (embedded) return;
+    const ids = new Set(working.map((subagent) => subagent.id));
+    const before = seenWorking.current?.key === conversationKey ? seenWorking.current.ids : null;
+    seenWorking.current = { key: conversationKey, ids };
+    if (before !== null && [...ids].some((id) => !before.has(id))) showSubagentStart();
+  }, [working.map((subagent) => subagent.id).join(" "), conversationKey, embedded]);
+  useEffect(() => {
+    if (embedded) return;
+    subagentsWorking(working.length);
+    return () => subagentsWorking(0);
+  }, [working.length, embedded]);
   // The Progress button above the chat opens the panel; below a very wide screen it takes the thread's place.
   const panelWasOpen = useRef(panel.open);
   useEffect(() => {
@@ -294,7 +310,7 @@ export function Chat({
             {transcript.items.filter((item, at) => !(item.kind === "error" && repeatsRefusal(agent, item.message, lastReplyBefore(transcript.items, at)))).map((item) => {
               // Where the agent started a subagent, a card that opens its thread takes the place of the plain step.
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
-              if (subagent) return <SubagentCard key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
+              if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
               return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} keyMissing={keyNotice !== null} />;
             })}
             {transcript.busy && !waitingForAnswer && (
@@ -367,6 +383,7 @@ export function Chat({
             events={events}
             sessionId={sessionId}
             program={agent.harness.id}
+            agentName={agent.name}
             renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} keyMissing={keyNotice !== null} />}
             onOpen={openThread}
             onClose={closeThread}

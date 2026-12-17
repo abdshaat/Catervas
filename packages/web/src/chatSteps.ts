@@ -1,5 +1,6 @@
 import { connectorTool, conversationOverview, readAttachmentNote, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
 import type { ChatItem } from "./chat";
+import { subagentsOf } from "./subagents";
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
 
@@ -236,6 +237,8 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
   }
   // The calls that started a subagent: those that a later step names as its subagent's.
   const subagentIds = new Set(reply.flatMap(({ event }) => ("parent" in event && event.parent !== undefined ? [event.parent] : [])));
+  // Each subagent by its letter and task, as the Progress panel names it (card kcard_f47c6ac7d5).
+  const subagentNamed = new Map(subagentsOf(events, sessionId, busy, false).map((subagent) => [subagent.id, subagent]));
   const finished = [...tools.entries()].filter(([, tool]) => tool.status === "ok" || tool.status === "failed" || !busy);
   const steps: CheckpointStep[] = [];
   let run: { key: string; count: number; step: CheckpointStep } | null = null;
@@ -252,7 +255,11 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
     const named = connectorTool(tool.name);
     const step: CheckpointStep = {
       id,
-      title: subagentIds.has(id) ? `Subagent: ${tool.name}` : stepWords({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }),
+      title: subagentNamed.has(id)
+        ? `Subagent ${subagentNamed.get(id)!.letter}: ${subagentNamed.get(id)!.name}`
+        : subagentIds.has(id)
+          ? `Subagent: ${tool.name}`
+          : stepWords({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }),
       mark: named && !named.connector.startsWith("catervas-") ? { connector: named.connector } : { kind: tool.kind, ...(named && { tool: named.tool }) },
       at: clockOf(tool.at - start),
       ...(key === "edit" && { files: 1 }),

@@ -106,6 +106,11 @@ export const AgentEvent = z.discriminatedUnion("type", [
      * (waiting.update), which it leaves when the subagent ends. The call itself finishes at once.
      */
     task: z.string().optional(),
+    /**
+     * For a call that started a subagent: the model the subagent runs on, as the agent program reports it, such as
+     * "claude-haiku-5-5" (Cato's helper, read from Goose's record of the helper; card kcard_f47c6ac7d5).
+     */
+    model: z.string().optional(),
   }),
   z.object({ type: z.literal("plan.update"), steps: z.array(PlanStep) }),
   z.object({
