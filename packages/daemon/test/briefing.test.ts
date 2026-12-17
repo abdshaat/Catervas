@@ -6,6 +6,7 @@ import { agentPaths, SOUL, type AgentExport } from "@catervas/core";
 import type { AgentView, HarnessFileView } from "../src/index.js";
 import { BRIEFING_END, BRIEFING_START, briefing, catoHelperLines, withBriefing, withoutBriefing } from "../src/briefing.js";
 import { DEFAULT_INSTRUCTIONS_PATH } from "../src/manager.js";
+import { workspaceTools } from "../src/workspace-mcp.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 /** What every new agent's instructions begin with. */
@@ -264,6 +265,23 @@ describe("the note's place in an instructions file", () => {
     expect(withBriefing(once, "Second.")).toBe(`${BRIEFING_START}\nSecond.\n${BRIEFING_END}\n\nMine.\n`);
     expect(withoutBriefing(once)).toBe("\nMine.\n");
     expect(withBriefing("", "Only.")).toBe(`${BRIEFING_START}\nOnly.\n${BRIEFING_END}\n`);
+  });
+});
+
+// A real Cato, asked on 17 December 2026 to read the workspace mailbox, sent the person to add an email connector that
+// the Connectors library does not have (card kcard_2b82d83a12). Two texts told it to ask for any missing service: the
+// note's line on connections and ask_to_sign_in's description. Both now limit it to a service the library holds.
+describe("what an agent says about a service it has no connection to", () => {
+  const facts = { name: "Builder", home: "/h", workspace: "/w", container: false, ports: null, group: null, github: null, connectors: [], prTemplate: "" };
+  const signIn = workspaceTools({ goal: true }).find((tool) => tool.name === "ask_to_sign_in")!.description;
+
+  it("never tells the agent to send the person to add any service, only one the library holds", () => {
+    const note = briefing(facts);
+    expect(note).not.toContain("If you need a service you have no connection to, ask the person to add it");
+    expect(note).toContain("only when you know that\n  Catervas's Connectors library holds it");
+    expect(note).toContain("say that Catervas cannot do this, and\n  do not send the person to look for a connector");
+    expect(signIn).not.toContain("For any other new service, ask the person to add it");
+    expect(signIn).toContain("Never send the person to add a connector that you do not know the library holds.");
   });
 });
 

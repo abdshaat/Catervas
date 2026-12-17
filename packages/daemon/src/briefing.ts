@@ -276,9 +276,14 @@ export function briefing(facts: BriefingFacts): string {
   if (facts.connectors.length > 0) {
     add(`- Catervas gives you these connections to other services as tools: ${facts.connectors.join(", ")}.`);
   }
+  // Only a service the Connectors library holds can be added (card kcard_2b82d83a12). When this line told the agent to
+  // ask for any missing service, a real Cato asked to read a mailbox sent the person to add an email connector that
+  // the library does not have, even after a search found none.
   add(
-    "- If you need a service you have no connection to, ask the person to add it in Catervas, where they",
-    "  sign in through the browser. Never ask them to paste a password or a key into the chat.",
+    "- If you need a service you have no connection to, name it to the person only when you know that",
+    "  Catervas's Connectors library holds it, such as notion. The person adds it in Catervas and signs in",
+    "  through the browser. If you do not know of such a service, say that Catervas cannot do this, and",
+    "  do not send the person to look for a connector. Never ask them to paste a password or a key into the chat.",
   );
 
   if (facts.notices && facts.group) {
