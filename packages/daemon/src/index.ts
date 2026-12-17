@@ -86,6 +86,7 @@ export type { CloudflareZone } from "./cloudflare-api.js";
 export type { MailAddress, MailAttachment, MailFolder, MailMessage, MailSummary } from "./outlook-mail.js";
 export type { PictureType, WorkspaceFileSummary } from "./files.js";
 export type { MaintainedApplication } from "./factory/maintenance.js";
+export type { HealthStatus } from "./factory/health.js";
 export type { FieldInfo, RecordInfo, TableRead } from "./tables.js";
 export { WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
 export { type DesignComment, type DesignEntry, type DesignLibraryView, type DesignSection, type DesignSystemSummary, type DesignSystemView } from "./design-system.js";
@@ -457,6 +458,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   // A saved whiteboard can add, change or remove a job, so dashboards are told again.
   manager.on("board", () => manager.jobs.refresh());
   manager.jobs.boot();
+  // Every maintenance policy's targets have their improvement and card (factory/improvement.ts).
+  manager.syncImprovementsAtStart();
   // Judges and evaluators that waited or ran when Catervas stopped go on (context/fixed-steps.ts).
   manager.fixedSteps.onJobsChanged();
   // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.

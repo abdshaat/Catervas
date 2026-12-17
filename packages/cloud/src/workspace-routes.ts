@@ -18,7 +18,9 @@ import { parseLoopSave, parseLoopTemplateDetails } from "../../daemon/src/loop-b
 import { RouteTable, type RouteRequest } from "../../daemon/src/routes.js";
 import type { Workspace } from "./workspace.js";
 import { startFactoryRun, type StartReadiness } from "../../daemon/src/factory/start.js";
-import { approveMaintenancePolicy, maintenanceView } from "../../daemon/src/factory/maintenance.js";
+import { approveMaintenancePolicy } from "../../daemon/src/factory/maintenance.js";
+import { syncImprovements } from "../../daemon/src/factory/improvement.js";
+import { maintenanceWithHealth, parseStopBody, setHealthStopped } from "../../daemon/src/factory/health.js";
 import type { FactoryRunner } from "../../daemon/src/factory/execute.js";
 
 /*
@@ -390,10 +392,24 @@ export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoute
   });
   routes.get<{ Params: Params }>("/api/groups/:id/factory/runs", async (request) => workspace.store.factoryRuns(mine(request.params.id)));
   // A delivered application's maintenance policy, which only a person approves, as on the daemon.
-  routes.get<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) => maintenanceView(workspace.store, mine(request.params.id)));
-  routes.put<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) =>
-    approveMaintenancePolicy(workspace.store, mine(request.params.id), request.body, personOf(request).id),
-  );
+  routes.get<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) => maintenanceWithHealth(workspace.store, mine(request.params.id), Date.now()));
+  routes.put<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) => {
+    const groupId = mine(request.params.id);
+    const policy = approveMaintenancePolicy(workspace.store, groupId, request.body, personOf(request).id);
+    workspace.jobs.syncHealth(groupId, policy.applicationId);
+    // Each target of the policy gets its improvement and card (card kcard_9871f621fb), even while the checks pass.
+    syncImprovements(workspace.store, kanban, groupId, policy.applicationId, workspace.jobs.membersOf(groupId));
+    return policy;
+  });
+  // Stop or resume one application's health checks (card kcard_1fe3900834), as on the daemon.
+  routes.post<{ Params: Params }>("/api/groups/:id/factory/maintenance/stop", async (request) => {
+    const groupId = mine(request.params.id);
+    const { applicationId, stopped } = parseStopBody(request.body);
+    const state = setHealthStopped(workspace.store, groupId, applicationId, stopped, personOf(request).id, workspace.jobs.membersOf(groupId), Date.now());
+    workspace.jobs.refresh();
+    if (!stopped) syncImprovements(workspace.store, kanban, groupId, applicationId, workspace.jobs.membersOf(groupId));
+    return state;
+  });
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/epic/pause", async (request) => kanban.pauseEpic(mine(request.params.id), request.params.card!, personOf(request).id));
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/comments", async (request, reply) =>
     reply

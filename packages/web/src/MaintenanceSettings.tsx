@@ -1,7 +1,7 @@
-import { Plus, ShieldCheck, X } from "lucide-react";
+import { CirclePause, CirclePlay, Plus, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { MaintenancePolicy, ReleaseRights } from "@catervas/core";
-import type { GroupView, MaintainedApplication } from "@catervas/daemon";
+import type { GroupView, HealthStatus, MaintainedApplication } from "@catervas/daemon";
 import { Section } from "./Settings";
 import { store } from "./store";
 import { Button, FIELD } from "./ui";
@@ -51,7 +51,8 @@ function draftOf(app: MaintainedApplication): Draft {
   const budget = policy ? policy.budgetCents : app.defaults.budgetCents;
   return {
     environment: policy?.environment ?? "test",
-    releaseId: policy?.releaseId ?? app.releases[0] ?? "",
+    // After a verified rollout the test environment runs its commit, so a changed policy names that one by default.
+    releaseId: app.health?.expectedRelease ?? policy?.releaseId ?? app.releases[0] ?? "",
     healthUrl: policy?.healthUrl ?? "",
     days: days === -1 ? 0 : days,
     timed: policy ? policy.schedule.time !== undefined : false,
@@ -94,6 +95,166 @@ function approvedLine(policy: MaintenancePolicy, lastCheckAt: number | null): st
   return `Revision ${policy.revision}, approved on ${when}. ${check}`;
 }
 
+const when = (at: number) => new Date(at).toLocaleString();
+const checkWords = (count: number) => (count === 1 ? "1 scheduled check" : `${count} scheduled checks`);
+
+/** The words for a symptom that a health check found, from its fixed name. */
+function symptomWords(symptom: string): string {
+  if (symptom === "unreachable") return "The health address gave no answer";
+  if (symptom === "unexpected-release") return "It runs another release than the policy names";
+  const status = symptom.match(/^(health|journey)-status-(\dxx)(?:: (.*))?$/);
+  if (status) return status[1] === "health" ? `The health address answered with a ${status[2]} status` : `The journey "${status[3]}" answered with a ${status[2]} status`;
+  const journey = symptom.match(/^journey-unreachable: (.*)$/);
+  if (journey) return `The journey "${journey[1]}" gave no answer`;
+  if (symptom === "rollout-failed") return "A rollout to the test environment failed its check";
+  return symptom;
+}
+
+/**
+ * How the health checks of one application stand (card kcard_1fe3900834): the release it says it runs, the last
+ * success, the checks that did not run, the incidents, and Stop.
+ */
+function HealthPanel({ health, policy, onStop, busy }: { health: HealthStatus; policy: MaintenancePolicy; onStop: (stopped: boolean) => void; busy: boolean }) {
+  const stopped = health.stoppedAt !== null;
+  const hold = health.hold ?? null;
+  const lastVerified = (health.deployments ?? []).find((each) => each.state === "verified") ?? null;
+  // A change whose rollout Catervas verified is live on the test environment; every other one is a pull request only.
+  const live = new Set((health.deployments ?? []).filter((each) => each.state === "verified" && each.change).map((each) => each.change!.id));
+  const open = health.incidents.filter((each) => each.state === "open");
+  const recovered = health.incidents.filter((each) => each.state === "recovered").slice(0, 3);
+  const minutes = policy.schedule.everyMinutes;
+  const every = minutes ? (minutes === 1 ? "every minute" : `every ${minutes} minutes`) : `at ${policy.schedule.time}`;
+  return (
+    <div className="space-y-2 rounded-lg border border-line p-3" aria-label="Health checks">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[13px]">
+          <span className="font-medium">Health checks</span>{" "}
+          {stopped ? <span className="text-fail-ink">stopped on {when(health.stoppedAt!)}. Nothing is checked.</span> : health.jobOn ? <span className="text-ink-2">run {every}.</span> : <span className="text-wait-ink">are switched off on the Schedule.</span>}
+        </p>
+        <Button variant="plain" disabled={busy} onClick={() => onStop(!stopped)}>
+          {stopped ? <CirclePlay size={14} aria-hidden /> : <CirclePause size={14} aria-hidden />} {stopped ? "Resume" : "Stop"}
+        </Button>
+      </div>
+      {hold && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line p-2 text-[13px] text-fail-ink">
+          <p>
+            The rollout of <span className="font-mono">{hold.commit.slice(0, 12)}</span> failed on {when(hold.endedAt ?? hold.startedAt)}. Cato writes nothing more, except a rollback to{" "}
+            <span className="font-mono">{hold.previous.slice(0, 12)}</span>, the release before.
+          </p>
+          {!stopped && (
+            <Button variant="plain" disabled={busy} onClick={() => onStop(false)}>
+              <CirclePlay size={14} aria-hidden /> Resume
+            </Button>
+          )}
+        </div>
+      )}
+      <dl className="grid gap-x-4 gap-y-1 text-[13px] sm:grid-cols-[max-content_1fr]">
+        <dt className="text-ink-3">Last verified rollout</dt>
+        <dd>{lastVerified ? <><span className="font-mono">{lastVerified.commit.slice(0, 12)}</span> on {when(lastVerified.endedAt ?? lastVerified.startedAt)}</> : "None yet."}</dd>
+        <dt className="text-ink-3">Release it runs</dt>
+        <dd>{health.release ? <span className="font-mono">{health.release.slice(0, 12)}</span> : "Not known yet: no answer named a release."}</dd>
+        <dt className="text-ink-3">Last success</dt>
+        <dd>{health.lastSuccessAt ? when(health.lastSuccessAt) : "No check passed yet."}</dd>
+        <dt className="text-ink-3">Last check</dt>
+        <dd>{health.lastCheck ? `${health.lastCheck.outcome === "passed" ? "Passed" : "Failed"} on ${when(health.lastCheck.at)}. ${health.lastCheck.summary}` : "No check ran yet."}</dd>
+      </dl>
+      {health.overdue && (
+        <p role="status" className="text-[13px] text-wait-ink">
+          {checkWords(health.overdue.count)} did not run since {when(health.overdue.from)}. The next check keeps this gap in the record.
+        </p>
+      )}
+      {health.gaps.length > 0 && (
+        <div className="text-[13px]">
+          <p className="font-medium">Checks that did not run</p>
+          <ul className="list-disc pl-5 text-ink-2">
+            {health.gaps.slice(0, 3).map((gap) => (
+              <li key={gap.id}>
+                {checkWords(gap.missed?.count ?? 1)}, from {when(gap.missed?.from ?? gap.slotAt)} to {when(gap.missed?.to ?? gap.slotAt)}.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(open.length > 0 || recovered.length > 0) && (
+        <div className="text-[13px]">
+          <p className="font-medium">Incidents</p>
+          <ul className="space-y-1">
+            {[...open, ...recovered].map((incident) => (
+              <li key={incident.id} className={incident.state === "open" ? "text-fail-ink" : "text-ink-2"}>
+                {incident.state === "open" ? "Open" : "Recovered"}: {symptomWords(incident.symptom)}, on release <span className="font-mono">{incident.release.slice(0, 12)}</span>.{" "}
+                {incident.count === 1 ? "1 failed check" : `${incident.count} failed checks`}, first on {when(incident.firstAt)}, last on {when(incident.lastAt)}.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(health.repairs ?? []).length > 0 && (
+        <div className="text-[13px]">
+          <p className="font-medium">Repairs</p>
+          <ul className="space-y-1 text-ink-2">
+            {health.repairs.slice(0, 5).map((repair) => (
+              <li key={repair.id}>
+                {symptomWords(repair.symptom)}, under the fix "{repair.scope}": {repairWords(repair, live.has(repair.id))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(health.deployments ?? []).length > 0 && (
+        <div className="text-[13px]">
+          <p className="font-medium">Rollouts</p>
+          <ul className="space-y-1 text-ink-2">
+            {health.deployments.slice(0, 5).map((deployment) => (
+              <li key={deployment.id} className={deployment.state === "failed" ? "text-fail-ink" : undefined}>
+                <span className="font-mono">{deployment.commit.slice(0, 12)}</span>, {deployment.purpose === "recovery" ? "a rollback to the release before" : `${deployment.change?.kind ?? "change"} from pull request ${deployment.change?.pullRequest ?? "?"}`}: {deploymentWords(deployment)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(health.improvements ?? []).length > 0 && (
+        <div className="text-[13px]">
+          <p className="font-medium">Improvements</p>
+          <ul className="space-y-1 text-ink-2">
+            {health.improvements.slice(0, 5).map((improvement) => (
+              <li key={improvement.id}>
+                {improvement.metric} ({improvement.direction === "down" ? "at most" : "at least"} {improvement.goal}): {improvementWords(improvement, live.has(improvement.id))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** How one repair stands, in plain words (card kcard_488bb74605). */
+function repairWords(repair: HealthStatus["repairs"][number], live: boolean): string {
+  if (repair.state === "reproducing") return "Cato is reproducing the fault.";
+  if (repair.state === "repairing") return `Cato reproduced it and is fixing it, attempt ${repair.attempt} of ${repair.attemptLimit}.`;
+  if (repair.state === "delivered") return `Tested pull request ${repair.pullRequest}. ${live ? "Its rollout to the test environment passed Catervas's check." : "It is not deployed yet."}`;
+  if (repair.state === "unreproduced") return "The fault did not show in a clean copy, so nothing was released.";
+  if (repair.state === "failed") return `No fix passed in ${repair.attemptLimit} attempts, so nothing was released.`;
+  return repair.outcome ?? "Stopped. Nothing was released.";
+}
+
+/** How one rollout to the test environment stands, in plain words (card kcard_37a2fcc3ec). */
+function deploymentWords(deployment: HealthStatus["deployments"][number]): string {
+  if (deployment.state === "deploying") return `Cato is rolling it out to ${deployment.environment}, and Catervas has not verified it yet.`;
+  if (deployment.state === "verified") return `Catervas verified it on ${deployment.environment} on ${when(deployment.endedAt ?? deployment.startedAt)}.`;
+  return deployment.outcome ?? "It failed its check.";
+}
+
+/** How one improvement against a target stands, in plain words (card kcard_9871f621fb). */
+function improvementWords(improvement: HealthStatus["improvements"][number], live: boolean): string {
+  if (improvement.state === "waiting") return "Cato has a card for it and has not started yet.";
+  if (improvement.state === "measuring") return `Cato is measuring the release, under the enhancement "${improvement.scope}".`;
+  if (improvement.state === "improving") return `The release measured ${improvement.baseline}. Cato is improving it, attempt ${improvement.attempt} of ${improvement.attemptLimit}.`;
+  if (improvement.state === "delivered") return `${improvement.baseline} became ${improvement.outcome} with the same results. Tested pull request ${improvement.pullRequest}. ${live ? "Its rollout to the test environment passed Catervas's check." : "It is not deployed yet."}`;
+  if (improvement.state === "met") return `The release already measured ${improvement.baseline}, so nothing changed.`;
+  return improvement.ended ?? "Ended. Nothing was released.";
+}
+
 /**
  * The maintenance policy of each application that a software factory run delivered (MVP epic, card kcard_39a2f74f2d).
  * A person approves here what Catervas may check and change on the test environment. The section shows only when
@@ -130,10 +291,21 @@ export function MaintenanceSection({ group }: { group: GroupView }) {
     const answer = await store.approveMaintenancePolicy(group.id, bodyOf(app, draft));
     setBusy(false);
     if ("error" in answer) return setMessage({ error: true, text: answer.error });
-    const next = apps.map((each, index) => (index === chosen ? { ...each, policy: answer.policy } : each));
+    const fresh = await store.maintenance(group.id);
+    const next = fresh.length > 0 ? fresh : apps.map((each, index) => (index === chosen ? { ...each, policy: answer.policy } : each));
     setApps(next);
     setDraft(draftOf(next[chosen]!));
     setMessage({ error: false, text: `Approved as revision ${answer.policy.revision}.` });
+  };
+
+  const stop = async (stopped: boolean) => {
+    setBusy(true);
+    setMessage(null);
+    const problem = await store.stopHealthChecks(group.id, app.applicationId, stopped);
+    const list = await store.maintenance(group.id);
+    setBusy(false);
+    if (list.length > 0) setApps(list);
+    setMessage(problem ? { error: true, text: problem.error } : { error: false, text: stopped ? "The health checks are stopped." : "The health checks run again." });
   };
 
   const area = (name: keyof Draft, label: string, hint: string) => (
@@ -176,6 +348,7 @@ export function MaintenanceSection({ group }: { group: GroupView }) {
         <p className="text-[13px] text-ink-2">
           <span className="font-medium">{app.title}</span>. {app.policy ? approvedLine(app.policy, app.lastCheckAt) : "No policy is approved yet, so Catervas checks and changes nothing."}
         </p>
+        {app.policy && app.health && <HealthPanel health={app.health} policy={app.policy} busy={busy} onStop={(stopped) => void stop(stopped)} />}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">

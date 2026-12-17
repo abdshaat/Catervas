@@ -1284,6 +1284,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.put<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) =>
     manager.approveMaintenancePolicy((request.params as Required<Pick<Params, "id">>).id, request.body, personOf(request).id),
   );
+  // Stop or resume one application's health checks (card kcard_1fe3900834). Only a person does this.
+  routes.post<{ Params: Params }>("/api/groups/:id/factory/maintenance/stop", async (request) =>
+    manager.stopHealthChecks((request.params as Required<Pick<Params, "id">>).id, request.body, personOf(request).id),
+  );
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/epic/pause", async (request) => {
     const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
     manager.group(id);

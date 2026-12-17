@@ -7,7 +7,10 @@ import { recordFailedAttempt, type ContextLearn } from "../../daemon/src/context
 import { FixedSteps } from "../../daemon/src/context/fixed-steps.js";
 import { IN_BOX } from "./cloudflare-driver.js";
 import { FactoryRunner } from "../../daemon/src/factory/execute.js";
-import { deliver, reportWriter } from "../../daemon/src/factory/deliver.js";
+import { deliver, reportWriter, type GitHubGet } from "../../daemon/src/factory/deliver.js";
+import { giveRepairCard, RepairTools } from "../../daemon/src/factory/repair.js";
+import { ImprovementTools, syncAllImprovements } from "../../daemon/src/factory/improvement.js";
+import { DeploymentTools } from "../../daemon/src/factory/deployment.js";
 import { adapterOf, nodeHttp } from "../../daemon/src/model-checks.js";
 import type { PickSource } from "./model-picks.js";
 import { MAX_FILE_BYTES, tooLarge } from "../../daemon/src/files.js";
@@ -520,6 +523,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     );
     this.fixedSteps.guardFinish();
     this.workspace.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
+    // A health check opened an incident: its repair goes to the agent of the run that built the application.
+    this.workspace.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.workspace.store, this.workspace.kanban, groupId, incident, this.workspace.jobs.membersOf(groupId)));
     // What Cato sees (daemon context/sees.ts): this workspace's Cato agents only, and only conversations whose container
     // is awake. The Worker already refused anyone who is not in the workspace.
     const catoOf = (groupId: string, agentId: string) => this.workspace.members(groupId).some((member) => member.id === agentId && member.harness.id === "goose");
@@ -601,6 +606,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     // An object woken for any reason carries on with what its notices and jobs were doing.
     if (this.workspace.specOrNull()) {
       this.workspace.boot();
+      // Every policy's targets have their improvement and card (card kcard_9871f621fb), also after a stop in between.
+      syncAllImprovements(this.workspace.store, this.workspace.kanban, (groupId) => this.workspace.jobs.membersOf(groupId));
       // context-learn's weekly look, a wake-up of this object's alarm (daemon context/learn.ts).
       this.contextLearn.start();
       // Judges and evaluators that waited or ran when the object was put away go on (daemon context/fixed-steps.ts).
@@ -2030,21 +2037,48 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         : new UnreachableProjectFolder(() => "This deployment has no agents' containers, so no file can be read from one.");
     // The workspace connector also carries the goal's tools, and hands over with each answer what Catervas told the
     // agent while it was in the middle of a reply.
+    // Pull requests are read with the workspace's own GitHub sign-in, as every agent of a Cloud workspace uses it,
+    // through the workspace's way to the internet, which the tests replace with a stand-in GitHub.
+    const githubGet = async (): Promise<GitHubGet | null> => {
+      const token = await this.vault.get("github-token");
+      const api = this.env.GITHUB_API_URL || "https://api.github.com";
+      return token
+        ? async (route: string) => {
+            const answer = await this.send()(`${api}${route}`, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "Catervas" } }).catch(() => null);
+            if (!answer) return { status: null, body: null };
+            return { status: answer.status, body: await answer.json().catch(() => null) };
+          }
+        : null;
+    };
+    // A repair's pull request is read when it finishes; the sign-in is fetched from the vault for that call only.
+    const repairGet: GitHubGet = async (route) => {
+      const get = await githubGet();
+      return get ? get(route) : { status: null, body: null };
+    };
     const factory = workspaceFactoryTools(this.workspace.store, () => this.workspace.kanban, {
+      // The cloud keeps no spending per agent yet, so a repair's budget is not measured here, as for runs.
+      repairs: new RepairTools(this.workspace.store, {
+        github: () => repairGet,
+        writeReport: (caller, name, markdown) => reportWriter(this.workspace.items, caller.groupId, mirror(caller.agentId).name)(name, markdown),
+      }),
+      // Improvements against a policy's targets (card kcard_9871f621fb), read and reported as repairs are.
+      improvements: new ImprovementTools(this.workspace.store, {
+        github: () => repairGet,
+        writeReport: (caller, name, markdown) => reportWriter(this.workspace.items, caller.groupId, mirror(caller.agentId).name)(name, markdown),
+      }),
+      // Rollouts to the test environment (card kcard_37a2fcc3ec): the test environment is asked through the workspace's
+      // way to the internet, as GitHub is, so that the tests can stand in for it.
+      deployments: new DeploymentTools(this.workspace.store, {
+        fetch: (url, init) => this.send()(url, init),
+        github: () => repairGet,
+        writeReport: (caller, name, markdown) => reportWriter(this.workspace.items, caller.groupId, mirror(caller.agentId).name)(name, markdown),
+      }),
       failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
       // A failed attempt is a fault of its conversation, for the count of faults that repeat and context-learn.
       failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure, (agentId, conversation) => this.workspace.store.teamPeerOf(agentId, conversation)),
       // Delivery is checked with the workspace's own GitHub sign-in, as every agent of a Cloud workspace uses it.
       deliver: async (caller, run, input) => {
-        const token = await this.vault.get("github-token");
-        const api = this.env.GITHUB_API_URL || "https://api.github.com";
-        const get = token
-          ? async (route: string) => {
-              const answer = await fetch(`${api}${route}`, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "Catervas" } }).catch(() => null);
-              if (!answer) return { status: null, body: null };
-              return { status: answer.status, body: await answer.json().catch(() => null) };
-            }
-          : null;
+        const get = await githubGet();
         const title = this.workspace.store.getKanbanCard(run.applicationId)?.title ?? run.applicationId;
         const done = await deliver(this.workspace.store, caller.groupId, run, input, get, reportWriter(this.workspace.items, caller.groupId, mirror(caller.agentId).name), title, Date.now());
         return {

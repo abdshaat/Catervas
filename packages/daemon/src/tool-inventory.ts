@@ -31,7 +31,7 @@ const OWNERS: readonly [RegExp, string][] = [
   [/(^|_)(email|emails|domain)(_|$)|^(send|write|reply_to)_email$|^change_email_draft$|^delete_email_draft$/, "Mailbox"],
   [/design_system/, "Design System"],
   [/goal/, "Goal"],
-  [/run_context|run_status|evidence|deliver_run/, "Software factory"],
+  [/run_context|run_status|evidence|deliver_run|_repair|_improvement|_deployment|_recovery/, "Software factory"],
   [/job|loop|finish_step/, "Jobs"],
   [/whiteboard|diagram/, "Whiteboard"],
   [/board_card|epic|task|column|finish_task|blocker|ask_the_person/, "Board"],

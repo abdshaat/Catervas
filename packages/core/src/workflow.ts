@@ -17,8 +17,11 @@ const Size = z.number().finite().min(8).max(8000);
 /**
  * The kinds of step. "code" (Run code) is a piece of code that Catervas runs by itself in the agent's own
  * environment, with no conversation and no model, so that it runs even when the person has no model credit left.
+ * "health" (Check health) is a health check of a maintained application, which Catervas also runs by itself with no
+ * model. Only Catervas makes such a step, from a maintenance policy a person approved; its `instructions` hold the
+ * application's id.
  */
-export const StepKind = z.enum(["wake", "task", "check", "ask", "end", "note", "code"]);
+export const StepKind = z.enum(["wake", "task", "check", "ask", "end", "note", "code", "health"]);
 export type StepKind = z.infer<typeof StepKind>;
 
 /** The ways out of a step. Which ones a step has depends on its kind. */
@@ -170,6 +173,7 @@ export const STEP_EXITS: Record<StepKind, LinkExit[]> = {
   end: [],
   note: [],
   code: ["next"],
+  health: ["next"],
 };
 
 /**
@@ -179,12 +183,13 @@ export const STEP_EXITS: Record<StepKind, LinkExit[]> = {
 export const CODE_LIMITS = { minutes: 10, output: 4000 } as const;
 
 /**
- * Whether a workflow is made only of Run code steps, besides its Wake up, Ends and notes. Such a job never opens a
- * conversation: its runs need no model and do not wait for its agent to be free.
+ * Whether a workflow is made only of steps that Catervas runs by itself (Run code and Check health), besides its Wake
+ * up, Ends and notes. Such a job never opens a conversation: its runs need no model and do not wait for its agent to
+ * be free.
  */
 export function isCodeOnly(workflow: Pick<Workflow, "steps">): boolean {
   const flow = workflow.steps.filter((step) => step.kind !== "wake" && step.kind !== "end" && step.kind !== "note");
-  return flow.length > 0 && flow.every((step) => step.kind === "code");
+  return flow.length > 0 && flow.every((step) => step.kind === "code" || step.kind === "health");
 }
 
 /** The words an arrow carries for each way out. */
@@ -205,6 +210,7 @@ export const STEP_NAMES: Record<StepKind, string> = {
   end: "End",
   note: "Note",
   code: "Run code",
+  health: "Check health",
 };
 
 /** The ways out a particular step has: an Ask a person has "Ask for changes" only when it is switched on. */
@@ -290,6 +296,7 @@ export function checkWorkflow(workflow: Workflow, context: CheckContext): Workfl
     if (step.kind === "check") say(step.id, `Write the yes-or-no question for "${stepLabel(step)}".`);
     if (step.kind === "ask") say(step.id, `Write what the person is asked in "${stepLabel(step)}".`);
     if (step.kind === "code") say(step.id, `Write the code that "${stepLabel(step)}" runs.`);
+    if (step.kind === "health") say(step.id, `"${stepLabel(step)}" names no application to check.`);
   }
 
   // Arrows the drawing should not hold. The canvas does not draw them, but a

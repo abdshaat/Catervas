@@ -5,7 +5,7 @@
  * the daemon and Catervas Cloud keep and change them by the same rules. No record holds a secret.
  */
 import { z } from "zod";
-import { EVERY_MINUTES } from "./workflow.js";
+import { EVERY_MINUTES, nextWake, previousWake } from "./workflow.js";
 
 export const FACTORY_SCHEMA_VERSION = 1 as const;
 
@@ -322,3 +322,130 @@ export function maintenanceWriteProblem(policy: MaintenancePolicy | null, write:
   if (write.operation === "deploy-test" && policy.releaseRights !== "deploy-test") return "The policy allows a tested pull request only, not a deployment.";
   return null;
 }
+
+// ---- Health checks (MVP epic, card kcard_1fe3900834) -------------------------------------------------------------
+
+/**
+ * What one health check of a maintained application saw, or a gap in the checks. A check runs as a job of the
+ * workspace on the policy's schedule. "passed" and "failed" are checks that ran; "missed" is a gap: scheduled checks
+ * that never ran, such as while the computer was off, counted when the next check runs.
+ */
+export const HealthObservation = z.object({
+  id: Id,
+  workspaceId: Id,
+  applicationId: Id,
+  policyRevision: z.number().int().positive(),
+  /** The scheduled wake-up this check belongs to, or for a gap the last wake-up that was missed. */
+  slotAt: Time,
+  /** When the check ran, or for a gap when it was found. */
+  at: Time,
+  outcome: z.enum(["passed", "failed", "missed"]),
+  /** The release the application said it runs, or null when its health answer named none or it did not answer. */
+  release: z.string().max(200).nullable(),
+  /** A short, fixed name for each fault the check found, such as "unreachable" or "health-status-5xx". */
+  symptoms: z.array(z.string().min(1).max(200)).max(30).default([]),
+  /** What happened, in plain words and without any secret. */
+  summary: z.string().min(1).max(2000),
+  /** For a gap: the first and last missed wake-up, and how many were missed. */
+  missed: z.object({ from: Time, to: Time, count: z.number().int().positive() }).nullable().default(null),
+});
+export type HealthObservation = z.infer<typeof HealthObservation>;
+
+/**
+ * One fault of a maintained application: every failed check with the same symptom on the same release joins it,
+ * so that repeated failures make one incident, not one each. A passed check closes the open incidents of its
+ * application as recovered.
+ */
+export const Incident = z.object({
+  id: Id,
+  workspaceId: Id,
+  applicationId: Id,
+  /** The release the failing checks saw, or "unknown" when the application did not name one. */
+  release: z.string().min(1).max(200),
+  symptom: z.string().min(1).max(200),
+  state: z.enum(["open", "recovered"]),
+  firstAt: Time,
+  lastAt: Time,
+  /** How many failed checks joined it. */
+  count: z.number().int().positive(),
+  /** The newest failed check's words. */
+  summary: z.string().min(1).max(2000),
+  recoveredAt: Time.nullable().default(null),
+});
+export type Incident = z.infer<typeof Incident>;
+
+/** The most scheduled wake-ups one gap counts one by one; a longer gap says "at least" this many. */
+export const MISSED_COUNT_LIMIT = 10_000;
+
+/**
+ * The scheduled wake-ups strictly between two wake-ups of a schedule, such as the last check that ran and the one
+ * that runs now: how many there were, and the first and last. Null when none was missed.
+ */
+export function missedWakeups(schedule: PolicySchedule, after: number, before: number): { from: number; to: number; count: number } | null {
+  let from: number | null = null;
+  let to = 0;
+  let count = 0;
+  let cursor = after + 1;
+  while (count < MISSED_COUNT_LIMIT) {
+    const next = nextWake({ days: schedule.days, time: schedule.time ?? "00:00", everyMinutes: schedule.everyMinutes }, new Date(cursor));
+    if (!next || next.getTime() >= before) break;
+    from ??= next.getTime();
+    to = next.getTime();
+    count += 1;
+    cursor = next.getTime() + 1;
+  }
+  return from === null ? null : { from, to, count };
+}
+
+/** The scheduled wake-up that a check at `at` belongs to: the last one at or before it, or `at` itself when none. */
+export function wakeupOf(schedule: PolicySchedule, at: number): number {
+  return previousWake({ days: schedule.days, time: schedule.time ?? "00:00", everyMinutes: schedule.everyMinutes }, new Date(at))?.getTime() ?? at;
+}
+
+/** The release a health answer names: a "release", "revision", "commit" or "version" field of a JSON body, or the header of that name. */
+export function releaseFromHealth(body: string, header: (name: string) => string | null): string | null {
+  const fields = ["release", "revision", "commit", "version"];
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (parsed && typeof parsed === "object") {
+      for (const field of fields) {
+        const value = (parsed as Record<string, unknown>)[field];
+        if (typeof value === "string" && value.trim() !== "" && value.length <= 200) return value.trim();
+      }
+    }
+  } catch {
+    // Not JSON: the headers may still name it.
+  }
+  for (const field of fields) {
+    const value = header(`x-${field}`)?.trim();
+    if (value && value.length <= 200) return value;
+  }
+  return null;
+}
+
+/**
+ * A journey that the scheduled check itself can try with no model: a line such as "GET /expenses" or "/health/db",
+ * on the same site as the health address, which must answer with a 2xx status. Null for every other journey, such
+ * as "a manager approves an expense", which needs an agent and is left to the repair work.
+ */
+export function httpJourney(line: string, healthUrl: string): { method: "GET" | "HEAD"; url: string } | null {
+  const match = line.trim().match(/^(?:(GET|HEAD)\s+)?(\/\S*|https?:\/\/\S+)$/i);
+  if (!match) return null;
+  try {
+    const base = new URL(healthUrl);
+    const url = new URL(match[2]!, base);
+    if (url.origin !== base.origin) return null;
+    return { method: (match[1]?.toUpperCase() as "GET" | "HEAD" | undefined) ?? "GET", url: url.toString() };
+  } catch {
+    return null;
+  }
+}
+
+/** The fixed name of a status that is not a 2xx, by its class, so that 502 and 503 are one symptom. */
+export const statusSymptom = (what: string, status: number): string => `${what}-status-${Math.floor(status / 100)}xx`;
+
+/**
+ * The symptoms that this scheduled check finds, and so can clear: a passed check closes only incidents of these.
+ * An incident that a later task opens with another symptom, such as from an agent's journey, stays open.
+ */
+export const CHECK_SYMPTOM = /^(unreachable|unexpected-release|health-status-\dxx|journey-status-\dxx: |journey-unreachable: )/;

@@ -64,17 +64,18 @@ const KIND_HELP: Record<EditKind, string> = {
   ask: "A question for you: the run waits until you approve or reject.",
   note: "A note: guidance the agent reads on every run. It is not a step.",
   code: "Run code: Catervas runs a piece of code in the agent's project folder by itself, with no AI model, so it works with no credit left.",
+  health: "Check health: Catervas checks a delivered application by itself, with no AI model. Only a maintenance policy makes this step.",
 };
 
 /** Whether a draft is made only of Run code steps, besides notes, so that it calls no AI model. */
 function codeOnlyDraft(draft: Draft): boolean {
-  return draft.steps.some((step) => step.kind === "code") && draft.steps.every((step) => step.kind === "code" || step.kind === "note");
+  return draft.steps.some((step) => step.kind === "code" || step.kind === "health") && draft.steps.every((step) => step.kind === "code" || step.kind === "health" || step.kind === "note");
 }
 
 /** How often a job made only of Run code steps can wake, as the Wakes up drop-down offers it. */
 const EVERY_CHOICES = [1, 5, 10, 15, 30, 60, 120, 360];
 
-const ADD_WORDS: Record<EditKind, string> = { task: "A task", check: "A yes-or-no check", ask: "A question for you", note: "A note", code: "Run code" };
+const ADD_WORDS: Record<EditKind, string> = { task: "A task", check: "A yes-or-no check", ask: "A question for you", note: "A note", code: "Run code", health: "Check health" };
 
 const RESULT_TONE: Record<string, string> = {
   done: "bg-run-soft text-run-ink",
