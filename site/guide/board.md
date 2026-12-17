@@ -6,7 +6,7 @@ The board belongs to Catervas itself. It works with nothing else connected.
 
 ## Opening the board
 
-Press **Board** under a workspace in the sidebar, or open the workspace and choose the **Board** tab.
+Press **Board** in the sidebar.
 
 ## Columns
 
@@ -19,7 +19,7 @@ The number beside a column's name is how many cards it holds. This number does n
 
 ### Pages of a column
 
-A column shows its **20 newest cards**, in the column's own order. When the column holds more, its foot says which cards you see, such as "1–20 of 143". The arrows beside this text go to older and newer cards. Each column has its own pages. So when you go to older cards in Done, To do stays where it was. The **List** tab has the same arrows under each column.
+A column shows its **20 newest cards**, in the column's own order. When the column holds more, its foot says which cards you see, such as "1–20 of 143". The arrows beside this text go to older and newer cards. Each column has its own pages. So when you go to older cards in Done, To do stays where it was. The **List** has the same arrows under each column.
 
 Catervas reads each page when you ask for it. The rest of the board stays on your computer's disk until you go to its page. As a result, even a board of thousands of cards opens quickly.
 
@@ -74,7 +74,7 @@ When you give a card to an agent, Catervas opens a conversation of that agent fo
 
 Under this line, the card lists the agent's steps, when the agent made a list of them, with the steps that are done struck through. The card also names the newest pull request that the work led to, from the agent's comments on the card or from its conversation. Press **Open conversation** to open the card's conversation.
 
-You can also see the state without opening the card. On the board and on the **List** tab, the card shows a short mark in place of the agent's own state:
+You can also see the state without opening the card. On the board and in the **List**, the card shows a short mark in place of the agent's own state:
 
 - **Working** when the agent works on the card now.
 - **Waiting for you** when the agent asked you something in the card's conversation.
@@ -306,7 +306,7 @@ Agents cannot move cards between workspaces.
 
 ## The List
 
-The **List** tab shows the same cards as rows instead of columns. You add this tab with the **+** at the end of the tabs on the workspace's Home. Each column of the board is a group in the list, with its cards under it and how many it holds. Each row says who the card is given to and what that agent does now. The row also shows the card's labels and its due day. A due day that is past shows in red.
+The **List** shows the same cards as rows instead of columns. To open it, press **List** in the **Board | List** switch, in the bar at the top of the board. Each column of the board is a group in the list, with its cards under it and how many it holds. Each row says who the card is given to and what that agent does now. The row also shows the card's labels and its due day. A due day that is past shows in red.
 
 Press a heading, such as **Due** or **Given to**, to put the cards in every group in that order. Press it again to go back to the board's order. Press a row to open the card, as on the board. The list holds no copies. A card that moves on the board moves in the list too. The search box and the "whose cards" choice work the same way.
 

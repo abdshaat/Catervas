@@ -6,7 +6,7 @@ A loop sits between the two other ways an agent works by itself. A job wakes up 
 
 ## The Loops tab
 
-Open an agent and press **Loops**, beside **Skills** at the top of its page. On a phone, the same tab is in the agent's **⋯** menu. The tab lists the agent's loops. Each row shows these items:
+Open an agent and press **Loops**, beside **Skills** at the top of its page. On a narrow screen, such as a phone, the tabs show only their symbols. The tab lists the agent's loops. Each row shows these items:
 
 - the loop's name
 - how it stands: **Stopped**, **Running**, **Waiting for the agent**, **Waiting for you**, **Finished** or **Failed**

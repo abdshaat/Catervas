@@ -31,7 +31,8 @@ import { VoiceTyping } from "./VoiceTyping";
 import { Groups } from "./Groups";
 import { Home } from "./Home";
 import { WaitingOnYou } from "./Waiting";
-import { agentsOn, NavRail, spaceOn, TopBar } from "./Shell";
+import { agentsOn, spaceOn } from "./Shell";
+import { ShowSidebarButton, Sidebar } from "./Sidebar";
 import { LOOSE_SPACE } from "./space";
 import { cardsWaitingOnYou } from "./waitingCards";
 import { Library } from "./Library";
@@ -39,7 +40,7 @@ import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
 import { agentTabsFor, AGENT_TAB_LABELS, onAgentTabWanted, type AgentTab } from "./agentTabs";
 import { returnFocusToOpener } from "./menuKeys";
 import { ItemMenu } from "./Folders";
-import { BoardMenu, COMMAND_KEY, Rail, waitingCount, WorkspaceMark } from "./Rail";
+import { BoardMenu, COMMAND_KEY, waitingCount, WorkspaceMark } from "./Rail";
 import { Connectors, Settings } from "./Settings";
 import { AgentJobsView } from "./JobsView";
 import { LoopsView } from "./LoopsView";
@@ -209,16 +210,8 @@ export function App() {
 
   return (
     <div className="fade-in flex h-full bg-canvas">
-      {!noRail && <NavRail space={space} waiting={waitingHere} />}
+      {!noRail && railHidden && <ShowSidebarButton onShow={() => setRailHidden(false)} />}
       <div className="flex min-w-0 flex-1 flex-col">
-      {!noRail && (
-        <TopBar
-          space={space}
-          waiting={waitingHere}
-          onSearch={() => setCommandOpen(true)}
-          onShowSidebar={railHidden ? () => setRailHidden(false) : undefined}
-        />
-      )}
       <div className="flex min-h-0 flex-1">
       {/* The first thing Tab reaches: a way past the sidebar, straight to the page. */}
       <a
@@ -239,27 +232,14 @@ export function App() {
         {waitingWords(state.agents)}
       </p>
       {!noRail && (
-        <Rail
-          agents={state.agents}
-          harnesses={state.harnesses}
-          containers={state.containers}
-          groups={state.groups}
-          selectedId={state.selectedAgentId}
-          selectedGroupId={state.page === "groups" ? (state.selectedGroupId ?? state.groups[0]?.id ?? null) : null}
-          openBoardId={state.page === "board" ? state.selectedBoardId : null}
-          selectedItemId={state.selectedItem?.itemId ?? null}
-          // It slides in from the left each time it is shown again (styles.css).
-          className={`slide-from-left ${showList ? "flex" : "hidden"} ${railHidden ? "md:hidden" : "md:flex"}`}
-          onPick={openAgent}
-          page={state.page}
+        <Sidebar
           space={space}
           waiting={waitingHere}
+          onSearch={() => setCommandOpen(true)}
           onHide={() => setRailHidden(true)}
-          onPage={(page) => {
-            setNarrow("agent");
-            store.showPage(page);
-          }}
-          onShowPage={() => setNarrow("agent")}
+          onShown={() => setNarrow("agent")}
+          // It slides in from the left each time it is shown again (styles.css).
+          className={`slide-from-left ${showList ? "flex" : "hidden"} ${railHidden ? "md:hidden" : "md:flex"}`}
         />
       )}
       {state.working && (
@@ -297,7 +277,7 @@ export function App() {
           </div>
         )}
       </div>
-      <div ref={pageArea} id="main-content" tabIndex={-1} className={`min-w-0 flex-1 flex-col outline-none ${showList ? "hidden md:flex" : "flex"}`}>
+      <div ref={pageArea} id="main-content" tabIndex={-1} className={`min-w-0 flex-1 flex-col outline-none ${showList ? "hidden md:flex" : "flex"} ${railHidden && !noRail ? "sidebar-hidden" : ""}`}>
         <ConnectionLine state={state} />
         {state.offers.updates && <UpdateNotice />}
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
@@ -888,66 +868,74 @@ function AgentPage({
   return (
     <main className="relative flex min-h-0 flex-1 bg-canvas text-ink">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="shrink-0 px-4 pt-4 md:px-6">
-          <div className="flex items-center gap-3">
-            <Button
-              variant="quiet"
-              className="md:hidden"
-              iconOnly
-              title="Show the sidebar"
-              aria-label="Show the sidebar"
-              onClick={onBack}
-            >
+        {/* One thin header, as in the redesign of 16 December 2026: the agent, its state, its parts and Start or Stop. */}
+        <header className="shrink-0 border-b border-line">
+          <div className="page-bar flex h-12 items-center gap-2 pr-3 pl-4 md:pl-5">
+            <Button variant="quiet" className="md:hidden" iconOnly title="Show the sidebar" aria-label="Show the sidebar" onClick={onBack}>
               <ArrowLeft size={16} aria-hidden />
             </Button>
-            <span className="max-sm:hidden">
-              <Seal agent={agent} size={30} />
-            </span>
-            <div className="min-w-0 flex-1">
-              {agent.group && (
-                <nav aria-label="Where this agent is" className="text-[12px] leading-4 text-ink-3">
-                  <button className="hover:text-ink hover:underline" onClick={() => store.showGroup(agent.group!.id)}>
-                    {agent.group.name}
-                  </button>
-                </nav>
-              )}
-              <div className="flex min-w-0 items-center gap-x-2 max-lg:flex-wrap">
-                <h1 className="max-w-full min-w-0 truncate text-[18px] leading-7 font-semibold tracking-tight max-lg:basis-full" title={agent.name}>
-                  {agent.name}
-                </h1>
-                <button
-                  className="shrink-0 rounded-[5px]"
-                  title="Show the details"
-                  onClick={() => store.openSettings(agent.id, "details")}
-                >
-                  <StatusPill status={status} />
-                </button>
-                <span
-                  className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-line-mid pr-2.5 pl-1 text-[12px] text-ink-2 max-sm:hidden"
-                  title={`This agent runs on ${harnessName(agent.harness.id)}`}
-                >
-                  <HarnessLogo harness={{ id: agent.harness.id, name: harnessName(agent.harness.id) }} size={18} />
-                  {harnessName(agent.harness.id)}
-                </span>
-              </div>
+            <div className="flex min-w-[5rem] flex-1 items-center gap-2 md:flex-none">
+              <Seal agent={agent} size={18} />
+              <h1 className="min-w-0 truncate font-sans text-[14px] font-semibold tracking-[-0.01em]" title={agent.name}>
+                {agent.name}
+              </h1>
+              <button className="shrink-0 rounded-full max-sm:hidden" title={`${status.label}. Show the details`} onClick={() => store.openSettings(agent.id, "details")}>
+                <StatusPill status={status} />
+              </button>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
-              {running ? (
-                <Button
-                  icon={<Square size={12} fill="currentColor" aria-hidden />}
-                  disabled={changing}
-                  onClick={() => void store.lifecycle(agent.id, "stop")}
+            <div
+              ref={tabs}
+              role="tablist"
+              aria-label="Views of this agent"
+              className="relative ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto"
+              onKeyDown={(event) => {
+                // Arrow keys move between the tabs, as in any tab list.
+                const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+                if (step === 0) return;
+                event.preventDefault();
+                const next = tabList[(tabList.indexOf(tab) + step + tabList.length) % tabList.length]!;
+                setTab(next);
+                tabs.current?.querySelector<HTMLElement>(`#tab-${next}`)?.focus();
+              }}
+            >
+              <span ref={tabPill} aria-hidden className="slide-pill" />
+              {tabList.map((id) => (
+                <button
+                  key={id}
+                  id={`tab-${id}`}
+                  role="tab"
+                  data-chosen={tab === id ? "" : undefined}
+                  aria-selected={tab === id}
+                  aria-controls="agent-view"
+                  aria-label={TAB_LABELS[id]}
+                  title={TAB_LABELS[id]}
+                  tabIndex={tab === id ? 0 : -1}
+                  onClick={() => setTab(id)}
+                  className={`relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium transition-colors pointer-coarse:h-11 ${
+                    tab === id ? "text-ink" : "text-ink-3 hover:bg-hover hover:text-ink"
+                  }`}
                 >
+                  <span aria-hidden className="inline-flex shrink-0 [&_svg]:size-[14px]">
+                    {AGENT_TAB_ICONS[id]}
+                  </span>
+                  <span className="max-xl:hidden">{TAB_LABELS[id]}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex shrink-0 items-center gap-1 pl-1">
+              {running ? (
+                <Button dense icon={<Square size={11} fill="currentColor" aria-hidden />} disabled={changing} onClick={() => void store.lifecycle(agent.id, "stop")}>
                   {wakeButtons(agent)?.sleep ?? "Stop"}
                 </Button>
               ) : (
                 <Button
+                  dense
                   variant="primary"
                   icon={
                     changing ? (
-                      <LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
+                      <LoaderCircle size={13} aria-hidden className="animate-spin motion-reduce:animate-none" />
                     ) : (
-                      <Play size={13} fill="currentColor" aria-hidden />
+                      <Play size={12} fill="currentColor" aria-hidden />
                     )
                   }
                   disabled={changing}
@@ -960,45 +948,7 @@ function AgentPage({
               <AgentMenuButton agent={agent} withOpen={false} size="header" />
             </div>
           </div>
-          {sleepsWhenIdle(agent) && <WakeLine agent={agent} className="mt-2" />}
-          <div
-            ref={tabs}
-            role="tablist"
-            aria-label="Views of this agent"
-            className="relative mt-3 flex items-center gap-1 border-b border-line pb-2 max-sm:hidden"
-            onKeyDown={(event) => {
-              // Arrow keys move between the tabs, as in any tab list.
-              const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-              if (step === 0) return;
-              event.preventDefault();
-              const next = tabList[(tabList.indexOf(tab) + step + tabList.length) % tabList.length]!;
-              setTab(next);
-              tabs.current?.querySelector<HTMLElement>(`#tab-${next}`)?.focus();
-            }}
-          >
-            <span ref={tabPill} aria-hidden className="slide-pill" />
-            {tabList.map((id) => (
-              <button
-                key={id}
-                id={`tab-${id}`}
-                role="tab"
-                data-chosen={tab === id ? "" : undefined}
-                aria-selected={tab === id}
-                aria-controls="agent-view"
-                tabIndex={tab === id ? 0 : -1}
-                onClick={() => setTab(id)}
-                className={`relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium pointer-coarse:h-11 transition-colors ${
-                  tab === id ? "text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
-                }`}
-              >
-                <span aria-hidden className="inline-flex shrink-0">
-                  {AGENT_TAB_ICONS[id]}
-                </span>
-                {TAB_LABELS[id]}
-              </button>
-            ))}
-          </div>
-          <div className="mt-3 border-b border-line sm:hidden" />
+          {sleepsWhenIdle(agent) && <WakeLine agent={agent} className="px-5 pb-2" />}
         </header>
 
         <div ref={tabPanel} id="agent-view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="flex min-h-0 flex-1 flex-col">

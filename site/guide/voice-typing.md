@@ -15,7 +15,7 @@ Catervas sends nothing to the agent until you press **Send**.
 
 By default, your browser's own speech recognition writes the words. It needs no key and no settings. It works in Chrome, Edge and Safari, but not in Firefox. The browser sends your voice to its maker, and the maker recognises the speech.
 
-For better accuracy, choose a speech service on the **Voice typing** page in the sidebar:
+For better accuracy, choose a speech service in **Voice typing**. To find it, open **Settings** in the sidebar, then **Voice typing** under **Catervas**:
 
 | Service | What you need | Where your voice goes |
 | --- | --- | --- |

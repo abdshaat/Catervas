@@ -174,27 +174,27 @@ The workspace's spending limit does not apply to an OpenRouter key or a ChatGPT 
 
 ## In the cloud: signing out, and what only an Owner can do
 
-In Catervas in the cloud, **Sign out** is at the bottom of the sidebar, above the choice of light or dark. It ends your sign-in to Catervas on this browser. Your agents continue, and you sign in again with a new code that Catervas sends to your email address.
+In Catervas in the cloud, **Sign out** is in the menu of your own row, at the foot of the sidebar. It ends your sign-in to Catervas on this browser. Your agents continue, and you sign in again with a new code that Catervas sends to your email address.
 
 Catervas in the cloud provides no AI model. An agent there thinks with the keys and plans of its workspace's Model center. The first screen says so before you make your first agent.
 
 A workspace in the cloud has Owners and Members. A Member can talk to the agents, give the workspace's goal to its agent, and work on pages, the board and the whiteboards. Only an Owner can open an agent's terminal, write or change the workspace's goal, or change the board's settings. In the place where a Member expects one of these buttons, Catervas shows a sentence instead. The sentence says that only an Owner can do this action.
 
-A Member cannot add connections, but a Member can ask an agent to use the connections and the GitHub account that an Owner added. A Member can also approve what the agent asks to do. So add as Members only people whom you trust with these. The **Members** tab says this too.
+A Member cannot add connections, but a Member can ask an agent to use the connections and the GitHub account that an Owner added. A Member can also approve what the agent asks to do. So add as Members only people whom you trust with these. The **Members** part of the workspace's **Settings** says this too.
 
 Every workspace has at least one Owner and can have several. Catervas does not let the last Owner leave, or let anyone remove that Owner or make that Owner a Member. So, first make someone else an Owner. A person sees only the workspaces that they made and the ones that an Owner added them to. When you add someone to one workspace, that person sees that workspace and nothing else.
 
-An Owner adds someone on the workspace's **Members** tab by their email address. The person is in the workspace from the first time that they sign in with that address. If they do not sign in within seven days, the invitation ends, and the Members tab says so. A sign-in after that does not let them in. To give them seven more days, add the address again. The tab shows the day that each invitation ends under its address.
+An Owner adds someone by their email address. To do this, open **Settings** in the sidebar, then **Members**. The person is in the workspace from the first time that they sign in with that address. If they do not sign in within seven days, the invitation ends, and **Members** says so. A sign-in after that does not let them in. To give them seven more days, add the address again. **Members** shows the day that each invitation ends under its address.
 
 A person who signs in with an email address that nobody invited sees a page that says that Catervas Cloud is open to invited people only. The page links to the waitlist and lets the person sign in with another email address.
 
 While Catervas in the cloud is open to invited people only, each invited person starts alone:
 
-1. A first Owner invites a new person under **Invite a new person to Catervas Cloud** on the **Members** tab. This invitation names no workspace, and it ends after seven days.
+1. A first Owner invites a new person under **Invite a new person to Catervas Cloud** in **Members**. This invitation names no workspace, and it ends after seven days.
 2. The person signs in, answers the first question about what Catervas will help with, and makes a workspace of their own.
-3. After that, any Owner of a workspace can add the person to it on its **Members** tab. The person joins at once.
+3. After that, any Owner of a workspace can add the person to it in its **Members**. The person joins at once.
 
-The **Members** tab adds only people who already signed in. One person can invite at most 20 people in one day.
+**Members** adds only people who already signed in. One person can invite at most 20 people in one day.
 
 ## If an agent says that it has no model
 
@@ -204,4 +204,4 @@ You can send a message to an agent that has no model yet. Then a red banner says
 2. Add a key or a plan that the agent's program can use.
 3. Send your message again.
 
-The Settings at the foot of the sidebar belong to Catervas as a whole and hold no model. Each workspace keeps its models in its own **Settings**.
+The parts of **Settings** under the heading **Catervas** belong to Catervas as a whole and hold no model. Each workspace keeps its models in the Model center, under **General** in its **Settings**.

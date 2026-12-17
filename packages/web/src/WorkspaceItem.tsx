@@ -398,7 +398,7 @@ function ItemBody({
       // it last and its menu on the right; under it, on a plain surface with no frame, a large emoji and title and
       // the text, in one column (2026-11-19).
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex h-11 shrink-0 items-center gap-2 px-2 text-[12px] text-ink-3 md:px-4">
+        <div className="page-bar flex h-12 shrink-0 items-center gap-2 px-2 text-[12px] text-ink-3 md:px-4">
           <div className="flex min-w-0 flex-1 items-center gap-1">{pageTop}</div>
           {/* While an earlier version is shown, who edited the current one and whether it is saved would be read as
               being about the earlier one, so they wait until the current version is back. */}

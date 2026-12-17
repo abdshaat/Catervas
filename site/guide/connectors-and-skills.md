@@ -4,7 +4,7 @@ A **connector** gives an agent an outside service or a local program to use, suc
 
 ## Finding them in the Library
 
-The whole library is on the **Library** page, which you open from **Library** on the left-hand menu. At the top are a search box, a switch for **All**, **Connectors** or **Skills**, and an **Add** button to add your own. Below them come these parts:
+The whole library is on the **Library** page, which you open from **Library** at the foot of the sidebar. At the top are a search box, a switch for **All**, **Connectors** or **Skills**, and an **Add** button to add your own. Below them come these parts:
 
 - **Yours**, with what you added yourself
 - the **Ready-made sets**

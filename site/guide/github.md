@@ -67,13 +67,13 @@ Catervas asks you to sign in again only when GitHub no longer renews the sign-in
 
 ## A workspace's GitHub account
 
-A workspace can have one GitHub account that all its agents act as. The account's name sits at the right end of the row of tabs on the workspace's page, with GitHub's logo. It is beside **Overview**, **Board** and the other tabs. While the workspace has no account, the same place says **Connect GitHub**. On a phone, only GitHub's logo shows there, to keep room for the tabs. Press it to open the workspace's GitHub panel. In the panel, you connect an account, change it, and choose the repositories that its agents work on.
+A workspace can have one GitHub account that all its agents act as. The account's name sits at the right end of the bar at the top, in each place of the workspace, with GitHub's logo. While the workspace has no account, the same place says **Connect**. Press it to open the workspace's GitHub panel. In the panel, you connect an account, change it, and choose the repositories that its agents work on.
 
 An agent can have an account of its own, set in its own **Settings**. Such an agent acts as that account instead. The workspace's choice of repositories does not apply to that agent.
 
 In Catervas Cloud, the workspace signs in to GitHub by itself, because the cloud has no GitHub accounts of a computer to choose from. Only an Owner of the workspace can do it:
 
-1. Press **Connect GitHub** at the right end of the row of tabs.
+1. Press **Connect** at the right end of the bar at the top.
 2. Press **Sign in to GitHub**. Catervas shows a short code.
 3. Press **Open GitHub**, type the code there, and approve Catervas.
 
@@ -83,7 +83,7 @@ The panel then names the account. Every agent of the workspace without a GitHub 
 
 Until you choose, the agents of a workspace can work on every repository that its GitHub account can reach. To keep them to a few:
 
-1. Press the GitHub button at the top of the workspace's page.
+1. Press the GitHub button at the right end of the bar at the top.
 2. Press **Choose repositories**, and tick the repositories for the agents. The search box finds a repository by name. To try one that is not in the list, type it as owner/name, such as `acme/website`.
 3. Press **Connect**.
 

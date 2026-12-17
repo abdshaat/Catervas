@@ -67,7 +67,7 @@ Stop Catervas and its agents before you restore a backup. The **Copy command** b
 
 A backup stays on your computer, because it holds the key that opens every password and sign-in that Catervas keeps. To keep your own copy of a workspace in a different place, prepare an **export** instead. An export holds the workspace's content. It holds no passwords, keys or sign-ins.
 
-An Owner prepares the export on the workspace's settings tab, under **Export**. The export needs storage that works like Amazon S3: Amazon S3 itself, Cloudflare R2, Backblaze or Wasabi. To prepare the export:
+An Owner prepares the export in the workspace's **Settings**, under **General**, in the section **Export**. The export needs storage that works like Amazon S3: Amazon S3 itself, Cloudflare R2, Backblaze or Wasabi. To prepare the export:
 
 1. Give these details of the storage: its address, its region, the bucket, a folder in the bucket and an access key.
 2. Choose every day or every week.
