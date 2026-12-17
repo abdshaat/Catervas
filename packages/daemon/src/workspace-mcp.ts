@@ -627,7 +627,7 @@ export interface WorkspaceDesignSystem {
 export interface WorkspaceNotices {
   readGoal(caller: { agentId: string; groupId: string }): unknown;
   reportGoal(caller: { agentId: string; groupId: string }, args: { state: unknown; summary: unknown }): string;
-  arrived(caller: { agentId: string; groupId: string }): string;
+  arrived(caller: { agentId: string; groupId: string; conversation?: string | null }): string;
 }
 
 /**
