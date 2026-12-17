@@ -282,6 +282,21 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
           </MenuItem>
         ))}
       </div>
+      {/* The Terminal left the agent's tab row with the redesign of 16 December 2026; on a wide screen it opens from here. */}
+      {agentTabsFor(agent, store.snapshot().offers).includes("terminal") && (
+        <div className="contents max-sm:hidden">
+          <MenuSeparator />
+          <MenuItem
+            icon={TAB_ICONS.terminal}
+            onSelect={act(() => {
+              wantAgentTab("terminal");
+              void store.selectAgent(agent.id, "terminal");
+            })}
+          >
+            {AGENT_TAB_LABELS.terminal}
+          </MenuItem>
+        </div>
+      )}
       <MenuSeparator />
       <MenuItem icon={<Info size={14} />} onSelect={act(() => store.openSettings(agent.id, "details"))}>
         Details
