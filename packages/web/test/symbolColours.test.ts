@@ -92,12 +92,6 @@ describe("one colour for one thing", () => {
     expect(found).toEqual([]);
   });
 
-  it("shows the Email symbol on the Email section of Settings", () => {
-    const email = FILES.find(({ file }) => file === "EmailSettings.tsx")!.text;
-    expect(email).not.toMatch(/<Mail\b/);
-    expect(email).toMatch(/<EmailSymbol\b/);
-  });
-
   it("marks a job with the Schedule symbol, and keeps the plain clock only for times", () => {
     // The time of day a job runs is a setting, not the job, so its clock stays neutral there, as does the clock of
     // "Today in this workspace" in the Home preview, which stands for the day, not for one job.

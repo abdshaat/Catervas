@@ -11,7 +11,6 @@ import {
   stepLabel,
   type BoardDoc,
   type BoardScope,
-  type EmailWake,
   type Schedule,
   type Workflow,
 } from "@catervas/core";
@@ -64,12 +63,6 @@ export interface JobBookHost {
    * that does not watch, such as the cloud for now, leaves this out, and such jobs are refused.
    */
   pullRequestRepositories?(groupId: string): string[] | null;
-  /**
-   * For a host with the Email section of Settings, so that a job can wake for each email that arrives (card kcard_716c18fa97): why
-   * a workspace's job cannot watch this mailbox with this agent, or null when it can. A host without the Email section of Settings,
-   * such as the cloud for now, leaves this out, and such jobs are refused.
-   */
-  emailWakeProblem?(groupId: string, wake: EmailWake, runnerId: string | null): string | null;
   /**
    * The categories of connectors that runs of a job had to ask about and that are still at Ask for the agent that
    * runs it. A host without levels of access, such as the cloud for now, leaves this out.
@@ -151,8 +144,6 @@ export interface JobSummary {
   card: { column: string; perHour: number } | null;
   /** For a job that wakes each time someone comments on a pull request, the repository (null for every connected one) and its limit of runs in an hour. */
   pullRequestComment: { repository: string | null; perHour: number } | null;
-  /** For a job that wakes for each email that arrives, the mailbox, senders, words and limit of runs in an hour. */
-  email: EmailWake | null;
   /** Such as "on weekdays at 09:00", "when a card lands in To do" or "when someone comments on a pull request". */
   scheduleWords: string;
   /** When it next wakes up, while it is switched on and ready; null otherwise. */
@@ -225,14 +216,6 @@ export function pullRequestCommentWords(wake: { repository?: string | null }): s
   return `when someone comments on a pull request${wake.repository ? ` in ${wake.repository}` : ""}`;
 }
 
-/** When a job wakes for each email, in words: "when an email arrives at support@acme.com from acme.com". */
-export function emailWakeWords(wake: EmailWake): string {
-  const where = wake.address ? `at ${wake.address}` : `in ${wake.folder.toLowerCase() === "inbox" ? "Inbox" : wake.folder} of the Outlook mailbox`;
-  const from = wake.from.length > 0 ? ` from ${wake.from.join(", ")}` : "";
-  const words = wake.subject.length > 0 ? ` with ${wake.subject.map((word) => `"${word}"`).join(" or ")} in the subject` : "";
-  return `when an email arrives ${where}${from}${words}`;
-}
-
 /** A schedule in words, such as "on weekdays at 09:00". */
 export function scheduleWords(schedule: (Pick<Schedule, "days" | "time"> & { everyMinutes?: number | undefined }) | undefined | null): string {
   if (!schedule) return "no schedule";
@@ -283,12 +266,15 @@ function orderedSteps(workflow: Workflow): Workflow["steps"] {
 
 /** Read a save, refusing it with plain sentences when it cannot be read. */
 export function parseJobSave(body: unknown): z.output<typeof JobSave> {
+  // Email left Catervas (owner, 16 December 2026), and with it the jobs that woke when an email arrived.
+  if (body !== null && typeof body === "object" && (body as { email?: unknown }).email !== undefined) {
+    throw new CatervasError(400, `Email left Catervas, so a job cannot wake when an email arrives. ${WAKE_CHOICES}`);
+  }
   try {
     const save = JobSave.parse(body);
     // A job wakes on a schedule or each time a card lands in a column: one of the two (card kcard_716c18fa97).
     // Or each time someone comments on a pull request (card kcard_716c18fa97).
-    // Or for each email that arrives (card kcard_716c18fa97).
-    const given = [save.schedule, save.card, save.pullRequestComment, save.email].filter((each) => each !== undefined).length;
+    const given = [save.schedule, save.card, save.pullRequestComment].filter((each) => each !== undefined).length;
     if (given > 1) throw new CatervasError(400, `A job wakes up in one way only. ${WAKE_CHOICES}`);
     if (given === 0) throw new CatervasError(400, `Say when the job wakes up. ${WAKE_CHOICES}`);
     return save;
@@ -386,14 +372,11 @@ export class JobBook {
         : null,
       card: wake?.card ? { column: wake.card.column, perHour: wake.card.perHour } : null,
       pullRequestComment: wake?.pullRequestComment ? { repository: wake.pullRequestComment.repository ?? null, perHour: wake.pullRequestComment.perHour } : null,
-      email: wake?.email ?? null,
       scheduleWords: wake?.card
         ? cardWakeWords(wake.card)
         : wake?.pullRequestComment
           ? pullRequestCommentWords(wake.pullRequestComment)
-          : wake?.email
-            ? emailWakeWords(wake.email)
-            : scheduleWords(wake?.schedule),
+          : scheduleWords(wake?.schedule),
       nextWake: next ? next.getTime() : null,
       lastRun,
       effort: job.effort,
@@ -486,7 +469,11 @@ export class JobBook {
    * fix, when it is not ready to run, and when it was changed since the version the change was made on. A job
    * that is drawn is laid out again where its frame is. A run that is going goes on with the steps it began with.
    */
-  save(jobId: string, input: z.output<typeof JobSave>, owner?: JobOwner): JobRow {
+  /**
+   * Save a job's new words. `unready` keeps a job that is not ready to run, such as one that lost its way to wake when
+   * email left Catervas: only Catervas itself saves one so, switched off, and it cannot be switched on until fixed.
+   */
+  save(jobId: string, input: z.output<typeof JobSave>, owner?: JobOwner, options: { unready?: boolean } = {}): JobRow {
     const job = this.job(jobId, owner);
     this.refuseKept(job);
     if (input.version !== undefined && input.version !== job.version) {
@@ -497,7 +484,7 @@ export class JobBook {
     const doc = job.drawing ? this.host.doc(job.drawing.scope) : null;
     const others = doc ? { ...doc, workflows: doc.workflows.filter((each) => each.id !== job.id) } : null;
     const { x, y, needs } = job.workflow;
-    const workflow = this.ready(jobOwner, input, { id: job.id, x, y, runnerId, needs }, others);
+    const workflow = this.ready(jobOwner, input, { id: job.id, x, y, runnerId, needs }, others, options.unready === true);
     const effort = this.chooseEffort(job.agentId ?? runnerId, input.effort, job.effort);
     const extras = this.chooseExtras(job.agentId ?? runnerId, input, job.extras);
     this.store.updateJob(job.id, { workflow, effort, extras }, this.now());
@@ -727,7 +714,7 @@ export class JobBook {
   }
 
   /** Build the job's steps, and refuse it with what to fix, by the save's own step keys, when it is not ready to run. */
-  private ready(owner: JobOwner, input: JobInput, frame: Parameters<typeof buildWorkflow>[1], doc: BoardDoc | null): Workflow {
+  private ready(owner: JobOwner, input: JobInput, frame: Parameters<typeof buildWorkflow>[1], doc: BoardDoc | null, unready = false): Workflow {
     if (input.pullRequestComment) {
       if (!this.host.pullRequestRepositories) {
         throw new CatervasError(400, "A job that wakes when someone comments on a pull request works only in Catervas on your own computer for now.");
@@ -749,14 +736,6 @@ export class JobBook {
     if (input.steps.some((step) => step.kind === "code") && this.host.runsCode !== true) {
       throw new CatervasError(400, "Run code steps work only in Catervas on a person's own computer for now. Make the job with agent steps instead.");
     }
-    if (input.email) {
-      if (!this.host.emailWakeProblem) {
-        throw new CatervasError(400, "A job that wakes when an email arrives works only where Catervas offers email.");
-      }
-      if (!("groupId" in owner)) throw new CatervasError(400, "Only a workspace's job can wake when an email arrives, because the mailbox belongs to the workspace.");
-      const problem = this.host.emailWakeProblem(owner.groupId, input.email, frame.runnerId ?? null);
-      if (problem) throw new CatervasError(400, problem);
-    }
     let workflow: Workflow;
     try {
       workflow = buildWorkflow(input, frame, idMaker(doc, [frame.id]));
@@ -767,7 +746,7 @@ export class JobBook {
     }
     const members = "groupId" in owner ? this.host.members(owner.groupId).map((each) => each.id) : null;
     const problems = checkWorkflow(workflow, { members });
-    if (problems.length > 0) {
+    if (problems.length > 0 && !unready) {
       const keys = new Map(input.steps.map((step, index) => [workflow.steps[index + 1]?.id, step.key]));
       const lines = problems.map((problem) => {
         const key = problem.at ? keys.get(problem.at) : undefined;

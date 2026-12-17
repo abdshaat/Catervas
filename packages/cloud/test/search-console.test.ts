@@ -93,7 +93,7 @@ describe("Google Search Console for agents in the cloud", () => {
   });
 
   it("signs the workspace in once, which every agent of the workspace that holds the connector uses", async () => {
-    services.relayApps = { google: true, cloudflare: false };
+    services.relayApps = { google: true };
     try {
       const groupId = await workspace();
       const first = await agentIn(groupId);
@@ -134,12 +134,12 @@ describe("Google Search Console for agents in the cloud", () => {
       const refused = await proxyFor({ agentId: third, groupId, to: "tools" }).fetch("http://catervas.internal/mcp/search-console", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       expect(refused.status).toBe(404);
     } finally {
-      services.relayApps = { google: false, cloudflare: false };
+      services.relayApps = { google: false };
     }
   });
 
   it("gives every agent of a workspace that Visibility signed in the connector with that sign-in, and an Owner signs it out", async () => {
-    services.relayApps = { google: true, cloudflare: false };
+    services.relayApps = { google: true };
     try {
       const groupId = await workspace();
       const ann = await agentIn(groupId, "Ann");
@@ -183,7 +183,7 @@ describe("Google Search Console for agents in the cloud", () => {
         expect(secrets.has(`agent/${groupId}/connector/visibility-search-console/oauth`)).toBe(false);
       });
     } finally {
-      services.relayApps = { google: false, cloudflare: false };
+      services.relayApps = { google: false };
     }
   });
 });

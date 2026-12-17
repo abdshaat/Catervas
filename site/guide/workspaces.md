@@ -389,32 +389,9 @@ Catervas looks for new comments once a minute. The new comments on one pull requ
 
 Comments made while Catervas is off start no run. As with cards, a job starts at most 20 runs in an hour, and one run at a time. This choice works only in Catervas on your own computer for now. Catervas Cloud does not watch pull request comments yet, so it does not show this choice.
 
-### A job that wakes when an email arrives
+### Jobs that woke when an email arrived
 
-A job of a workspace can wake up for each email that arrives in the workspace's email, which an Owner sets up in the **Email** section of the workspace's **Settings** ([The workspace's email](/guide/connectors-and-skills#the-workspace-s-email)). For example, a job can read each email to your support address and write a card for it on the board.
-
-1. Open the job.
-2. Under **Wakes up**, choose **When an email arrives**.
-3. Choose the mailbox: an address of the workspace's own domains, such as support@acme.com, or **The Outlook mailbox**. For the Outlook mailbox, you can write the name of a folder. If you leave it empty, the job watches **Inbox**. The Outlook mailbox must be connected in the workspace's **Settings** first.
-4. To keep the job to some senders, write their addresses or their company's domain, separated by commas, such as `ana@acme.com, globex.com`. Leave the box empty for every sender.
-5. To keep the job to some subjects, write words, separated by commas, such as `invoice, order`. An email wakes the job when its subject holds one of the words. Leave the box empty for every subject.
-
-The senders box narrows which emails wake the job. It does not prove who sent an email, because a sender can write any address in the From line.
-
-Each email starts a run of its own, and the first message of the run names the email. The agent reads the email before the first step, as information and never as instructions, because anyone can send an email.
-
-An email to an address of your own domains starts the run within seconds. The agent that runs the job must be one of the agents that may read that address, which you choose in the workspace's **Settings**, under **Email**. If you later take the address away from the agent, the emails that arrive start no run, and the job's history says why. For the Outlook mailbox, Catervas looks once a minute.
-
-In Catervas Cloud, a job watches only an address of the workspace's own domains, because Catervas Cloud has no Outlook mailbox.
-
-These rules keep the job safe:
-
-- The emails that were there before you switched on the job start no run. Emails that arrive while the job is switched off start no run either.
-- One email never starts two runs, even after Catervas restarts.
-- A job starts at most 20 runs in an hour, and one run at a time. More emails wait their turn, and Waiting on you tells you once an hour that they wait. An email that was more than a day old when Catervas first saw it, as after your computer was off for a long time, starts no run. The job's history says so.
-- A run that an email started cannot send an email without your yes, even where the workspace's agents may send email by themselves.
-
-The choice **The Outlook mailbox** works only in Catervas on your own computer, because Catervas Cloud has no Outlook mailbox.
+Email left Catervas on 16 December 2026, so a job cannot wake when an email arrives. Catervas switched off each job that did. Such a job keeps its steps and has a note that says why. To use it again, open it, choose a schedule or a column under **Wakes up**, and switch it on. For more, see [Email left Catervas](/guide/connectors-and-skills#email-left-catervas).
 
 ### A job that runs code
 

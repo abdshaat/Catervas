@@ -1,4 +1,3 @@
-import type { EmailWake } from "@catervas/core";
 import { SEARCH_CONSOLE, VISIBILITY_SIGN_IN } from "./search-console.js";
 import { WorkspaceExports } from "./workspace-exports.js";
 import { DesignSystem } from "./design-system.js";
@@ -82,8 +81,6 @@ export interface WorkspaceAgents {
   runJobCode?(agentId: string, code: string, options: { timeoutMs: number; outputLimit: number; signal: AbortSignal }): Promise<CodeResult>;
   /** Forget every key a deleted job held for its connectors. */
   forgetJobKeys?(jobId: string): void;
-  /** Why a workspace's job cannot wake for this mailbox with this agent; left out where Catervas offers no email. */
-  emailWakeProblem?(groupId: string, wake: EmailWake, runnerId: string | null): string | null;
   prompt(agentId: string, sessionId: string, text: string): Promise<void>;
   /**
    * Hand the agent notices from Catervas, named by their numbers, as one message in a conversation. The agent
@@ -283,9 +280,6 @@ export class WorkspaceManager {
         ...(agents.jobMissingKeys && { missingKeys: (jobId: string, name: string) => agents.jobMissingKeys!(jobId, name) }),
         ...(agents.jobAccessNeeds && { accessNeeds: (jobId: string, runnerId: string) => agents.jobAccessNeeds!(jobId, runnerId) }),
         ...(agents.forgetJobKeys && { forgetKeys: (jobId: string) => agents.forgetJobKeys!(jobId) }),
-        ...(agents.emailWakeProblem && {
-          emailWakeProblem: (groupId: string, wake: EmailWake, runnerId: string | null) => agents.emailWakeProblem!(groupId, wake, runnerId),
-        }),
         runsCode: agents.runJobCode !== undefined,
         pullRequestRepositories: (groupId: string) => {
           const spec = this.store.listGroups().find((group) => group.spec.id === groupId)?.spec;

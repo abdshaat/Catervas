@@ -31,7 +31,7 @@ export const PROVIDER_NAME: Record<AppProvider, string> = { microsoft: "Microsof
 
 /** What each service's app is used for, in the person's words. */
 export const PROVIDER_USE: Record<AppProvider, string> = {
-  microsoft: "Outlook email and calendar",
+  microsoft: "Outlook calendar",
   google: "Google Calendar",
   slack: "the Slack connector",
   github: "connecting your agents to GitHub",

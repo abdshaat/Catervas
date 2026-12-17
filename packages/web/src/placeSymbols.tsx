@@ -192,23 +192,6 @@ export function BoardSymbol(props: SymbolProps) {
   );
 }
 
-/** Email: an indigo envelope with a pale flap, the fold of the flap cut out. */
-export function EmailSymbol(props: SymbolProps) {
-  return (
-    <CutSymbol
-      {...props}
-      keep={<rect x="2" y="4.5" width="20" height="15" rx="2.6" />}
-      cut={<path d="m2.8 6.6 9.2 6.4 9.2-6.4" strokeWidth="1.8" />}
-      body={
-        <>
-          <rect x="2" y="4.5" width="20" height="15" fill={COLOURS.indigo} />
-          <path d="M2 4.5h20L12 12z" fill={COLOURS.indigoLight} />
-        </>
-      }
-    />
-  );
-}
-
 /** Schedule: a lime stopwatch with its button on top, a pale slice of time gone by and the hand cut out. */
 export function ScheduleSymbol(props: SymbolProps) {
   return (

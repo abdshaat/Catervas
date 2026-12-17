@@ -39,7 +39,7 @@ import { asksYou, firstReader, withFirstReaders } from "./inbox.js";
 import { newTurnId, trace, TURN_HEADER } from "./trace.js";
 import { internetFrom, type Answer, type CloudAgentView } from "./agent-object.js";
 import { limitFrom } from "./spending.js";
-import { MAIL_PUSH_PREFIX, modelKeyFrom, PEOPLE_HEADER, PERSON_HEADER, type CloudEnv, type ModelCenterChange } from "./workspace-object.js";
+import { modelKeyFrom, PEOPLE_HEADER, PERSON_HEADER, type CloudEnv, type ModelCenterChange } from "./workspace-object.js";
 import { cloudModelKeyFrom } from "./model-center-cloud.js";
 
 /** The pieces a deployment plugs into the Worker. */
@@ -132,9 +132,6 @@ export function cloudOffers(env: Pick<CloudEnv, "AGENTS">): HostOffers {
     // What an agent does with each card, as a mark on the board: the workspace's object answers it from what each agent's
     // object tells it (card kcard_0ca36d0a96). Without agents' objects, no card has an agent's work.
     cardWorkMarks: Boolean(env.AGENTS),
-    // Email with the workspace's own domains, set up in the Email section of Settings, in the person's own Cloudflare account, whose receiving program
-    // sends each new email's notice to the Worker (owner, 6 December 2026). No Outlook mailbox is offered here.
-    email: true,
     // The export in the cloud is to be made in parts, through Catervas's own file storage; it is not built yet.
     exports: false,
     // The handover is offered: its zip file is sent as it is made, one file at a time, so it needs no storage of its
@@ -301,8 +298,6 @@ async function answer(pieces: WorkerPieces, request: Request, env: CloudEnv): Pr
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/")) return Response.json({ error: "There is nothing at this address." }, { status: 404 });
   if (url.pathname === "/api/health") return Response.json({ ok: true });
-  // A receiving program's notice of a new email, which comes with the program's own secret and no sign-in.
-  if (url.pathname.startsWith(MAIL_PUSH_PREFIX)) return mailPushed(request, url, env);
   // A page on another site that a signed-in person visits must not act for them (gap 8 of the cloud audit).
   if (fromAnotherSite(request)) return Response.json({ error: ANOTHER_SITE }, { status: 403 });
   const accounts = new Accounts(env.ACCOUNTS);
@@ -373,32 +368,6 @@ async function answer(pieces: WorkerPieces, request: Request, env: CloudEnv): Pr
     const { status, body } = answerError(error, url.pathname, tooLarge);
     return Response.json(body, { status });
   }
-}
-
-/**
- * A notice from the Catervas mail Worker that a new email for one of a workspace's own domains is waiting
- * (domain-mail.ts). Cloudflare Access lets this one path through without a sign-in, so the Worker answers it before
- * asking who is calling. The path holds the workspace's id and its push token, a secret that only the workspace and its
- * mailbox know. Only a POST to a workspace the account database knows reaches the workspace's object, which checks the
- * token and collects the email. A wrong token gets the same answer as an unknown workspace, so the answer tells a
- * stranger nothing.
- */
-async function mailPushed(request: Request, url: URL, env: CloudEnv): Promise<Response> {
-  const parts = url.pathname.slice(MAIL_PUSH_PREFIX.length).split("/");
-  const refused = Response.json({ error: "Not allowed." }, { status: 401 });
-  if (request.method !== "POST" || parts.length !== 2) return refused;
-  let groupId: string;
-  let token: string;
-  try {
-    groupId = decodeURIComponent(parts[0]!);
-    token = decodeURIComponent(parts[1]!);
-  } catch {
-    return refused;
-  }
-  if (!/^[\w-]{1,100}$/.test(groupId) || !/^[\w-]{16,100}$/.test(token)) return refused;
-  if (!(await new Accounts(env.ACCOUNTS).workspace(groupId))) return refused;
-  const taken = await env.WORKSPACES.get(env.WORKSPACES.idFromName(groupId)).mailPushed(token);
-  return taken ? new Response(null, { status: 204 }) : refused;
 }
 
 /**

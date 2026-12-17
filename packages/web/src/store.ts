@@ -32,10 +32,6 @@ import type {
   WorkspaceFileSummary,
   WorkspaceItem,
   WorkspaceSpending,
-  MailboxSettings,
-  MailboxView,
-  CloudflareZone,
-  DomainMailView,
 } from "@catervas/daemon";
 import { moveCardLocally, placeToSend, type ShownPlace } from "./kanbanBoard";
 import { membersFromStream, type ItemViewers, type Me, type Members } from "./people";
@@ -177,8 +173,6 @@ export interface State {
    * finished column, are listed.
    */
   cardWorkMarks: Record<string, Record<string, CardWorkState>>;
-  /** How many times each workspace's mail setup changed, so that the Email section of Settings reads it again. */
-  emailChanges: Record<string, number>;
   /** A card to open on its board as soon as the board is shown, as Waiting on you asks; null when none. */
   cardToOpen: { groupId: string; cardId: string } | null;
   /** The card open in its window on a board now, for the command bar's "Give this card to …"; null when none is. */
@@ -389,7 +383,6 @@ class Store {
     activityChanges: {},
     cardWorkChanges: {},
     cardWorkMarks: {},
-    emailChanges: {},
     cardToOpen: null,
     openCard: null,
     selectedBoardId: null,
@@ -1162,8 +1155,6 @@ class Store {
     if (this.state.page === "board" && boardId !== null) {
       await quietly<BoardView>(boardPath({ kind: "board", id: boardId } as BoardScope), (board) => this.keepBoard(board));
     }
-    // Mail may have changed while the connection was lost: an open Email section of Settings reads it again.
-    for (const group of this.state.groups) this.emailChanged(group.id);
     // Where each workspace has its own connection, the board of cards, the people and the notices come only on it.
     if (this.state.offers.workspaceLive) {
       for (const groupId of Object.keys(this.state.kanban)) void this.loadKanban(groupId);
@@ -1274,8 +1265,6 @@ class Store {
       this.set({ cardWorkChanges: { ...this.state.cardWorkChanges, [cardId]: (this.state.cardWorkChanges[cardId] ?? 0) + 1 } });
       // The marks on the board's tiles are read again too, a moment later, so that a burst of changes reads them once.
       this.cardWorkMarksSoon(message.groupId as string);
-    } else if (message.type === "email") {
-      this.emailChanged(message.groupId as string);
     } else if (message.type === "modelCenter") {
       const groupId = message.groupId as string;
       if (this.state.modelCenters[groupId]) void this.loadModelCenter(groupId);
@@ -2522,16 +2511,6 @@ class Store {
     else this.set({ openDesignSystem: systemId });
   }
 
-  /** A workspace's mailbox changed: the Email section of Settings reads what it shows again. */
-  emailChanged(groupId: string): void {
-    this.set({ emailChanges: { ...this.state.emailChanges, [groupId]: (this.state.emailChanges[groupId] ?? 0) + 1 } });
-  }
-
-  /** The workspace's mailbox: whether one is connected, its account, folders and what agents may do. */
-  loadMailbox(groupId: string): Promise<MailboxView | undefined> {
-    if (!this.state.offers.email) return Promise.resolve(undefined);
-    return this.attempt(() => call<MailboxView>("GET", `/api/groups/${groupId}/email`), "loadMailbox");
-  }
 
 
   /* ---------- The person's own apps with each service ---------- */
@@ -2619,108 +2598,6 @@ class Store {
   }
 
 
-  async signInMailbox(groupId: string): Promise<void> {
-    const tab = await this.signInTab("microsoft");
-    if (tab === undefined) return;
-    const started = await this.attempt(async () => ({ url: checkedSignInPage((await call<{ url: string }>("POST", `/api/groups/${groupId}/email/sign-in`)).url) }), "signInMailbox");
-    if (!started) tab?.close();
-    else if (tab) tab.location.href = started.url;
-    else window.location.href = started.url;
-  }
-
-  /* ---------- Email with the workspace's own domains (EmailDomains.tsx) ---------- */
-
-  /**
-   * The addresses of a workspace's own domains, for a job that wakes for each email (card kcard_716c18fa97). Quiet:
-   * none, and no message, where they cannot be read.
-   */
-  async domainAddresses(groupId: string): Promise<string[]> {
-    const view = await call<DomainMailView>("GET", `/api/groups/${groupId}/email/domains`).catch(() => undefined);
-    return view ? view.domains.flatMap((domain) => domain.aliases.map((alias) => alias.address)) : [];
-  }
-
-  /**
-   * Whether this Catervas offers the workspace's Outlook mailbox, for a job that wakes for each email. Catervas Cloud
-   * has only the own domains (card kcard_41b154077c). Quiet: null, and no message, where it cannot be read, so that a
-   * job that watches Outlook keeps its choice.
-   */
-  async outlookOffered(groupId: string): Promise<boolean | null> {
-    if (!this.state.offers.email) return false;
-    const view = await call<MailboxView>("GET", `/api/groups/${groupId}/email`).catch(() => undefined);
-    return view ? view.offered === true : null;
-  }
-
-  loadDomains(groupId: string): Promise<DomainMailView | undefined> {
-    return this.attempt(() => call<DomainMailView>("GET", `/api/groups/${groupId}/email/domains`), "loadDomains");
-  }
-
-  /** Sign the workspace in to its own Cloudflare account, through catervas.com, in a new tab. */
-  async signInCloudflare(groupId: string): Promise<void> {
-    const tab = window.open("about:blank", "_blank");
-    const started = await this.attempt(async () => ({ url: checkedSignInPage((await call<{ url: string }>("POST", `/api/groups/${groupId}/email/domains/sign-in`)).url) }), "signInCloudflare");
-    if (!started) tab?.close();
-    else if (tab) tab.location.href = started.url;
-    else window.location.href = started.url;
-  }
-
-  signOutCloudflare(groupId: string): Promise<DomainMailView | undefined> {
-    return this.attempt(() => call<DomainMailView>("DELETE", `/api/groups/${groupId}/email/domains/sign-in`), "signOutCloudflare");
-  }
-
-  loadZones(groupId: string): Promise<{ zones: CloudflareZone[] } | undefined> {
-    return this.attempt(() => call<{ zones: CloudflareZone[] }>("GET", `/api/groups/${groupId}/email/domains/zones`), "loadZones");
-  }
-
-  /** Add a domain. Its refusal, such as a domain that already receives mail elsewhere, is answered, not raised. */
-  async addDomain(groupId: string, name: string): Promise<{ view?: DomainMailView; refused?: string }> {
-    try {
-      return { view: await call<DomainMailView>("POST", `/api/groups/${groupId}/email/domains`, { name }) };
-    } catch (error) {
-      if (isSignedOut(error)) {
-        this.set({ phase: "signed-out" });
-        return {};
-      }
-      return { refused: (error as Error).message };
-    }
-  }
-
-  checkDomains(groupId: string): Promise<DomainMailView | undefined> {
-    return this.attempt(() => call<DomainMailView>("POST", `/api/groups/${groupId}/email/domains/check`), "checkDomains");
-  }
-
-  removeDomain(groupId: string, domainId: string): Promise<DomainMailView | undefined> {
-    return this.attempt(() => call<DomainMailView>("DELETE", `/api/groups/${groupId}/email/domains/${domainId}`), "removeDomain");
-  }
-
-  async addAlias(groupId: string, domainId: string, name: string, readers: string[] | null): Promise<{ view?: DomainMailView; refused?: string }> {
-    try {
-      return { view: await call<DomainMailView>("POST", `/api/groups/${groupId}/email/domains/${domainId}/aliases`, { name, readers }) };
-    } catch (error) {
-      if (isSignedOut(error)) {
-        this.set({ phase: "signed-out" });
-        return {};
-      }
-      return { refused: (error as Error).message };
-    }
-  }
-
-  setAliasReaders(groupId: string, aliasId: string, readers: string[] | null): Promise<DomainMailView | undefined> {
-    return this.attempt(() => call<DomainMailView>("PUT", `/api/groups/${groupId}/email/aliases/${aliasId}`, { readers }), "setAliasReaders");
-  }
-
-  removeAlias(groupId: string, aliasId: string): Promise<DomainMailView | undefined> {
-    return this.attempt(() => call<DomainMailView>("DELETE", `/api/groups/${groupId}/email/aliases/${aliasId}`), "removeAlias");
-  }
-
-  async signOutMailbox(groupId: string): Promise<MailboxView | undefined> {
-    const view = await this.attempt(() => call<MailboxView>("DELETE", `/api/groups/${groupId}/email/sign-in`), "signOutMailbox");
-    if (view) this.emailChanged(groupId);
-    return view;
-  }
-
-  async setMailboxSettings(groupId: string, change: Partial<MailboxSettings>): Promise<MailboxView | undefined> {
-    return this.attempt(() => call<MailboxView>("PUT", `/api/groups/${groupId}/email/settings`, change), "setMailboxSettings");
-  }
 
   /* ---------- A workspace's board of cards ("Board"; "kanban" in the code) ---------- */
 
@@ -3387,10 +3264,7 @@ class Store {
    * one was written. The card then leaves Waiting on you, and the agent that asked is told.
    */
   async answerKanbanCard(groupId: string, cardId: string, answer: { choices?: string[]; text?: string }): Promise<KanbanCardDetail | undefined> {
-    const card = await this.attempt(() => call<KanbanCardDetail & { outcome?: { done: boolean; words: string } }>("POST", `/api/groups/${groupId}/kanban/cards/${cardId}/answer`, answer));
-    // A yes to an email an agent asked to send that could not be sent is said plainly, as the card leaves Waiting on
-    // you at once. A no is no failure.
-    if (card?.outcome && !card.outcome.done && answer.choices?.[0] === "Yes") this.raise(card.outcome.words, "answerKanbanCard");
+    const card = await this.attempt(() => call<KanbanCardDetail>("POST", `/api/groups/${groupId}/kanban/cards/${cardId}/answer`, answer));
     await this.loadKanban(groupId);
     return card;
   }

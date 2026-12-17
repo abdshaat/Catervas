@@ -6,7 +6,7 @@ import { placeOffered } from "../src/Shell";
 // QA of Catervas Cloud on 7 December 2026: on a phone most places of the places grid did not open, the grid offered
 // Settings and other places that the cloud does not have, and the command bar offered Settings, Discord and voice typing.
 const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
-const cloud = { ...EVERYTHING_OFFERED, settings: false, discord: false, voice: false, email: false };
+const cloud = { ...EVERYTHING_OFFERED, settings: false, discord: false, voice: false };
 
 describe("the places a phone offers", () => {
   it("follow the same rule as the rail", () => {

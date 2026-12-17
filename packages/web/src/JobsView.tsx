@@ -211,7 +211,7 @@ function JobList({ owner, agents }: { owner: JobsOwner; agents: AgentView[] }) {
                           <span className="text-ink-3">No agent chosen</span>
                         )}
                       </td>
-                      <td className="px-3 py-2">{wakesWords(job.schedule, job.card, job.pullRequestComment, job.email)}</td>
+                      <td className="px-3 py-2">{wakesWords(job.schedule, job.card, job.pullRequestComment)}</td>
                       <td className="tabular px-3 py-2 text-ink-2">{job.nextWake ? wakeWords(new Date(job.nextWake)) : "—"}</td>
                       <td className="px-3 py-2">
                         <span className="flex items-center gap-2">
@@ -236,7 +236,7 @@ function JobList({ owner, agents }: { owner: JobsOwner; agents: AgentView[] }) {
                     {job.name}
                   </span>
                   <span className="block text-ink-2">
-                    {wakesWords(job.schedule, job.card, job.pullRequestComment, job.email)} · {job.agent?.name ?? "No agent chosen"}
+                    {wakesWords(job.schedule, job.card, job.pullRequestComment)} · {job.agent?.name ?? "No agent chosen"}
                   </span>
                   {job.nextWake && <span className="tabular block text-[12px] text-ink-3">Next: {wakeWords(new Date(job.nextWake)).replace(/^./, (first) => first.toLowerCase())}</span>}
                   <span className="mt-1 flex items-center gap-2">
@@ -571,7 +571,7 @@ function JobHeader({
           </span>
         )}
       </div>
-      {detail && jobId !== null && <p className="px-1 text-[13px] text-ink-2">{jobLine(detail, wakesWords({ days: draft.days, time: draft.time, everyMinutes: draft.everyMinutes ?? null }, draft.cardColumn ? { column: draft.cardColumn } : null, draft.pullRequestComment ?? null, draft.email ?? null))}</p>}
+      {detail && jobId !== null && <p className="px-1 text-[13px] text-ink-2">{jobLine(detail, wakesWords({ days: draft.days, time: draft.time, everyMinutes: draft.everyMinutes ?? null }, draft.cardColumn ? { column: draft.cardColumn } : null, draft.pullRequestComment ?? null))}</p>}
       {detail && !detail.ready && detail.problems.length > 0 && jobId !== null && (
         <p className="text-[12px] text-fail-ink">It cannot run until this is fixed: {detail.problems[0]}</p>
       )}
@@ -745,42 +745,23 @@ function WakesUp({
     if (groupId && !board) void store.loadKanban(groupId);
   }, [groupId, board]);
   const columns = board?.columns.map((column) => column.name) ?? [];
-  const onEmail = draft.email != null;
-  const onComment = !onEmail && draft.pullRequestComment != null;
-  const onCard = !onEmail && !onComment && draft.cardColumn != null;
-  const onSchedule = !onCard && !onComment && !onEmail;
+  const onComment = draft.pullRequestComment != null;
+  const onCard = !onComment && draft.cardColumn != null;
+  const onSchedule = !onCard && !onComment;
   // Only a job made only of Run code steps may wake every few minutes, because it calls no AI model.
   const codeOnly = codeOnlyDraft(draft);
-  // The addresses of the workspace's own domains, for a job that wakes for each email (card kcard_716c18fa97).
-  const [addresses, setAddresses] = useState<string[] | null>(null);
-  useEffect(() => {
-    if (!groupId || !inWorkspace || addresses !== null) return;
-    void store.domainAddresses(groupId).then(setAddresses);
-  }, [groupId, inWorkspace, addresses]);
-  // Whether the Outlook mailbox can be watched here: Catervas Cloud watches only the own domains (card kcard_41b154077c).
-  const [outlook, setOutlook] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (!groupId || !inWorkspace) return;
-    let live = true;
-    void store.outlookOffered(groupId).then((offered) => live && setOutlook(offered));
-    return () => {
-      live = false;
-    };
-  }, [groupId, inWorkspace]);
-  const email = draft.email ?? { address: null, folder: "inbox", from: [], subject: [], perHour: 20 };
-  const setEmail = (change: Partial<typeof email>) => onChange({ ...draft, email: { ...email, ...change } });
   return (
     <fieldset className="space-y-1">
       <legend className="font-medium">Wakes up</legend>
-      {/* A card that lands in a column, a pull request comment and an email that arrives wake a job since 6 December 2026. */}
+      {/* A card that lands in a column and a pull request comment wake a job since 6 December 2026. */}
       {inWorkspace && (
         <div role="radiogroup" aria-label="What wakes it up" className="flex flex-wrap gap-3 pb-1 text-[13px]">
           <label className="flex items-center gap-1.5">
-            <input type="radio" name="wakes" checked={onSchedule} onChange={() => onChange({ ...draft, cardColumn: null, pullRequestComment: null, email: null })} />
+            <input type="radio" name="wakes" checked={onSchedule} onChange={() => onChange({ ...draft, cardColumn: null, pullRequestComment: null })} />
             On a schedule
           </label>
           <label className="flex items-center gap-1.5">
-            <input type="radio" name="wakes" checked={onCard} onChange={() => onChange({ ...draft, cardColumn: columns[0] ?? "To do", pullRequestComment: null, email: null })} />
+            <input type="radio" name="wakes" checked={onCard} onChange={() => onChange({ ...draft, cardColumn: columns[0] ?? "To do", pullRequestComment: null })} />
             When a card lands in a column
           </label>
           {/* A comment on a pull request wakes a job since 6 December 2026, only where Catervas signs in to GitHub from
@@ -791,80 +772,14 @@ function WakesUp({
                 type="radio"
                 name="wakes"
                 checked={onComment}
-                onChange={() => onChange({ ...draft, cardColumn: null, pullRequestComment: { repository: null, perHour: 20 }, email: null })}
+                onChange={() => onChange({ ...draft, cardColumn: null, pullRequestComment: { repository: null, perHour: 20 } })}
               />
               When someone comments on a pull request
             </label>
           )}
-          {(offers.email || onEmail) && (
-            <label className="flex items-center gap-1.5">
-              <input
-                type="radio"
-                name="wakes"
-                checked={onEmail}
-                onChange={() => onChange({ ...draft, cardColumn: null, pullRequestComment: null, email: { address: addresses?.[0] ?? null, folder: "inbox", from: [], subject: [], perHour: 20 } })}
-              />
-              When an email arrives
-            </label>
-          )}
         </div>
       )}
-      {onEmail ? (
-        <div className="space-y-1.5">
-          <select
-            aria-label="Which mailbox"
-            className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`}
-            value={email.address ?? ""}
-            onChange={(event) => setEmail({ address: event.target.value === "" ? null : event.target.value })}
-          >
-            {[...new Set([...(email.address ? [email.address] : []), ...(addresses ?? [])])].map((address) => (
-              <option key={address} value={address}>
-                {address}
-              </option>
-            ))}
-            {outlook !== false ? (
-              <option value="">The Outlook mailbox</option>
-            ) : (
-              !email.address && (
-                <option value="" disabled>
-                  {(addresses ?? []).length === 0 ? "No address yet" : "Choose an address"}
-                </option>
-              )
-            )}
-          </select>
-          {!email.address && outlook !== false && (
-            <input
-              aria-label="Which folder"
-              className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`}
-              placeholder="Folder, such as Inbox"
-              value={email.folder === "inbox" ? "" : email.folder}
-              onChange={(event) => setEmail({ folder: event.target.value === "" ? "inbox" : event.target.value })}
-            />
-          )}
-          <input
-            aria-label="Only from these senders"
-            className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`}
-            placeholder="Senders, such as ana@acme.com, globex.com"
-            value={email.from.join(",")}
-            onChange={(event) => setEmail({ from: event.target.value === "" ? [] : event.target.value.split(",") })}
-          />
-          <input
-            aria-label="Only with these words in the subject"
-            className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`}
-            placeholder="Words in the subject, such as invoice, order"
-            value={email.subject.join(",")}
-            onChange={(event) => setEmail({ subject: event.target.value === "" ? [] : event.target.value.split(",") })}
-          />
-          <p className="text-[12px] text-ink-3">
-            {email.address
-              ? "The job starts the moment an email arrives at this address. The agent that runs it must be one of those allowed to read the address, in the Email section of Settings."
-              : outlook === false
-                ? "Choose an address of the workspace's own domains. An Owner adds them in the Email section of Settings."
-                : "Catervas looks at the Outlook mailbox once a minute."}{" "}
-            Leave senders or words empty to let every email through. Each email starts one run, at most {email.perHour} in an hour. A run started by an email asks you before it sends an email.
-          </p>
-        </div>
-      ) : onComment ? (
+      {onComment ? (
         <div className="space-y-1">
           <input
             aria-label="Which repository"
@@ -1009,7 +924,7 @@ function StepList({
       <div className="flex items-center gap-2.5 rounded-lg border border-line bg-sunken px-3.5 py-2.5 text-[13px]">
         <CalendarClock size={15} aria-hidden className="text-ink-3" />
         <span className="font-medium">Wakes up</span>
-        <span className="text-ink-2">{wakesWords({ days: draft.days, time: draft.time, everyMinutes: draft.everyMinutes ?? null }, draft.cardColumn ? { column: draft.cardColumn } : null, draft.pullRequestComment ?? null, draft.email ?? null)}</span>
+        <span className="text-ink-2">{wakesWords({ days: draft.days, time: draft.time, everyMinutes: draft.everyMinutes ?? null }, draft.cardColumn ? { column: draft.cardColumn } : null, draft.pullRequestComment ?? null)}</span>
       </div>
       {draft.steps.map((step, index) => (
         <div key={step.key}>
@@ -1510,7 +1425,7 @@ export function JobsComingUp({ jobs, limit = 5, showOwner = true }: { jobs: List
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px] font-medium">{job.name}</span>
                 <span className="block truncate text-[12px] text-ink-3">
-                  {[showOwner ? job.ownerName : null, wakesWords(job.schedule, job.card, job.pullRequestComment, job.email), job.groupId && job.agent ? job.agent.name : null].filter(Boolean).join(" · ")}
+                  {[showOwner ? job.ownerName : null, wakesWords(job.schedule, job.card, job.pullRequestComment), job.groupId && job.agent ? job.agent.name : null].filter(Boolean).join(" · ")}
                 </span>
               </span>
               {job.ready ? (

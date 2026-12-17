@@ -1,7 +1,7 @@
 import { Bot, CircleHelp, HeartPulse, StickyNote, UserRound, ArrowLeft, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { DAY_CHOICES, dayChoice, KIND_WORDS, SHORT_DAYS, type EditKind } from "./jobEdit";
-import { emailWakeWords, pullRequestCommentWords, type EmailWakeWords } from "./board";
+import { pullRequestCommentWords } from "./board";
 import { store } from "./store";
 
 /** Small parts shared by the Schedule page's screens: the list and one job (JobsView.tsx), and New job (NewJobChat.tsx). */
@@ -47,12 +47,10 @@ export function wakesWords(
   schedule: { days: number[]; time: string; everyMinutes?: number | null } | null,
   card?: { column: string } | null,
   pullRequestComment?: { repository: string | null } | null,
-  email?: EmailWakeWords | null,
 ): string {
   // A job that wakes each time a card lands in a column, or each time someone comments on a pull request (card kcard_716c18fa97).
   if (card) return `When a card lands in ${card.column}`;
   if (pullRequestComment) return pullRequestCommentWords(pullRequestComment);
-  if (email) return emailWakeWords(email);
   if (!schedule) return "No schedule";
   const choice = DAY_CHOICES.find((each) => each.value === dayChoice(schedule.days));
   const days = choice ? choice.label : [...schedule.days].sort().map((day) => SHORT_DAYS[day]).join(", ");

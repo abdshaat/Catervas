@@ -24,8 +24,6 @@ import type { DesignCommentRow, DesignEntryRow, DesignSectionRow, DesignSystemRo
 import type {
   BoardEntry,
   BoardRecord,
-  EmailActivityRecord,
-  PendingEmailSendRecord,
   FileRecord,
   FileRow,
   FolderRecord,
@@ -46,7 +44,6 @@ import type {
   KanbanAskRecord,
   KanbanCardRecord,
   KanbanCardRow,
-  EmailJobMailRecord,
   KanbanCardFileRecord,
   KanbanHistoryRecord,
   KanbanPriority,
@@ -62,30 +59,6 @@ import type {
   StoredMessageKind,
   StoredTaskState,
 } from "./store.js";
-
-interface EmailJobMailRow {
-  job_id: string;
-  message_id: string;
-  sender: string | null;
-  subject: string;
-  received_at: number;
-  state: string;
-  run_id: string | null;
-  seen_at: number;
-}
-
-function toEmailJobMail(row: EmailJobMailRow): EmailJobMailRecord {
-  return {
-    jobId: row.job_id,
-    messageId: row.message_id,
-    from: row.sender,
-    subject: row.subject,
-    receivedAt: row.received_at,
-    state: row.state === "started" || row.state === "skipped" ? row.state : "waiting",
-    runId: row.run_id,
-    seenAt: row.seen_at,
-  };
-}
 
 interface WorkspaceExportRow {
   group_id: string;
@@ -196,7 +169,7 @@ function inChunks<T>(ids: string[], query: (ids: string[], marks: string) => T[]
 
 /**
  * The tables that hold something of one card, by its id in "card_id", apart from its comments and files, which are
- * packed on their own. A card whose row in email_pending_sends waits is never moved.
+ * packed on their own.
  */
 export const KANBAN_CARD_TABLES = ["kanban_card_people", "kanban_card_asks", "kanban_card_extras", "kanban_card_history", "kanban_sub_cards", "kanban_card_waits", "kanban_epics", "kanban_card_areas", "kanban_card_handovers", "factory_plans", "acceptance_checks", "card_handovers", "card_fixed_steps"] as const;
 
@@ -461,9 +434,6 @@ function toTeamTask(row: TeamTaskRow): TeamTaskRecord {
  * `catervas.db` with the rest; in the cloud each workspace keeps its own in its own object.
  * See "Where the data lives" in section 16 of the page "Plan" in the Catervas workspace.
  */
-/** The most of what agents did with a workspace's mailbox that is kept. */
-const EMAIL_ACTIVITY_KEPT = 500;
-
 /** How many entries of each workspace's record of its agents' actions are kept. */
 export const ACTIVITY_KEEP = 5000;
 
@@ -1329,64 +1299,6 @@ export class WorkspaceData {
     return this.db
       .prepare(`SELECT connector, category FROM job_access_asks WHERE job_id = ? ORDER BY first_at, connector, category`)
       .all(jobId) as { connector: string; category: string }[];
-  }
-
-  /** When a job that wakes for each email began to watch its mailbox, and when its person was last told of its hourly limit. */
-  emailJobMark(jobId: string): { since: number; toldAt: number | null } | undefined {
-    const row = this.db.prepare(`SELECT since, told_at FROM email_job_marks WHERE job_id = ?`).get(jobId) as { since: number; told_at: number | null } | undefined;
-    return row ? { since: row.since, toldAt: row.told_at } : undefined;
-  }
-
-  setEmailJobMark(jobId: string, since: number): void {
-    this.db.prepare(`INSERT INTO email_job_marks (job_id, since) VALUES (?, ?) ON CONFLICT(job_id) DO UPDATE SET since = excluded.since`).run(jobId, since);
-  }
-
-  /** Forget when a job began to watch, as when it is switched off, so that it starts afresh when switched on again. */
-  clearEmailJobMark(jobId: string): void {
-    this.db.prepare(`DELETE FROM email_job_marks WHERE job_id = ?`).run(jobId);
-  }
-
-  /** A waiting email starts no run after all, as when the job's agent may no longer read its mailbox. */
-  skipEmailJobMail(jobId: string, messageId: string, at: number): void {
-    this.db.prepare(`UPDATE email_job_mail SET state = 'skipped', seen_at = ? WHERE job_id = ? AND message_id = ? AND state = 'waiting'`).run(at, jobId, messageId);
-  }
-
-  noteEmailJobTold(jobId: string, at: number): void {
-    this.db.prepare(`UPDATE email_job_marks SET told_at = ? WHERE job_id = ?`).run(at, jobId);
-  }
-
-  /** Note an email a job has seen. An email it saw before is left as it was; answers whether this one is new. */
-  noteEmailJobMail(mail: Omit<EmailJobMailRecord, "runId">): boolean {
-    return (
-      this.db
-        .prepare(
-          `INSERT INTO email_job_mail (job_id, message_id, sender, subject, received_at, state, run_id, seen_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
-           ON CONFLICT(job_id, message_id) DO NOTHING`,
-        )
-        .run(mail.jobId, mail.messageId, mail.from, mail.subject, mail.receivedAt, mail.state, mail.seenAt).changes > 0
-    );
-  }
-
-  /** The emails a job has seen that wait for their run, oldest first. */
-  waitingEmailJobMail(jobId: string): EmailJobMailRecord[] {
-    return (this.db.prepare(`SELECT * FROM email_job_mail WHERE job_id = ? AND state = 'waiting' ORDER BY received_at, message_id`).all(jobId) as EmailJobMailRow[]).map(toEmailJobMail);
-  }
-
-  /** How many runs a job's emails started since a moment. */
-  emailJobRunsSince(jobId: string, since: number): number {
-    return (this.db.prepare(`SELECT COUNT(*) AS n FROM email_job_mail WHERE job_id = ? AND state = 'started' AND seen_at >= ?`).get(jobId, since) as { n: number }).n;
-  }
-
-  /** When the runs that a job's emails started since a moment began, oldest first, to learn when its hourly limit frees a place. */
-  emailJobRunTimesSince(jobId: string, since: number): number[] {
-    return (this.db.prepare(`SELECT seen_at FROM email_job_mail WHERE job_id = ? AND state = 'started' AND seen_at >= ? ORDER BY seen_at`).all(jobId, since) as { seen_at: number }[]).map(
-      (row) => row.seen_at,
-    );
-  }
-
-  /** An email's run began. `at` counts towards the job's hourly limit. */
-  startEmailJobMail(jobId: string, messageId: string, runId: string, at: number): void {
-    this.db.prepare(`UPDATE email_job_mail SET state = 'started', run_id = ?, seen_at = ? WHERE job_id = ? AND message_id = ?`).run(runId, at, jobId, messageId);
   }
 
   insertRun(run: JobRunRecord): void {
@@ -2391,11 +2303,6 @@ export class WorkspaceData {
     ).map((row) => ({ id: row.id, parentId: row.parent_id }));
   }
 
-  /** Whether a card has an email waiting for the person's yes. */
-  kanbanCardWaitsToAct(cardId: string): boolean {
-    return this.db.prepare(`SELECT 1 FROM email_pending_sends WHERE card_id = ?`).get(cardId) !== undefined;
-  }
-
   /** Keep the record of cards moved into or out of a workspace. */
   noteKanbanMove(move: Omit<KanbanMoveRecord, "id">): void {
     this.db
@@ -2478,6 +2385,19 @@ export class WorkspaceData {
     this.db.prepare(`DELETE FROM jobs_from_visibility WHERE job_id = ?`).run(jobId);
   }
 
+  /** The jobs that woke when an email arrived, switched off when email left Catervas, which wait for their note. */
+  jobsFromEmail(): { jobId: string; groupId: string }[] {
+    return (this.db.prepare(`SELECT job_id, group_id FROM jobs_from_email ORDER BY rowid`).all() as { job_id: string; group_id: string }[]).map((row) => ({
+      jobId: row.job_id,
+      groupId: row.group_id,
+    }));
+  }
+
+  /** Forget a job that woke when an email arrived, once it has its note. */
+  forgetJobFromEmail(jobId: string): void {
+    this.db.prepare(`DELETE FROM jobs_from_email WHERE job_id = ?`).run(jobId);
+  }
+
   /** Keep the person who made a change to a card, or forget the last one when an agent made it. */
   noteKanbanPerson(cardId: string, personId: string | null, created = false): void {
     this.db
@@ -2543,228 +2463,6 @@ export class WorkspaceData {
       .prepare(`UPDATE kanban_cards SET assignee = NULL, revision = revision + 1, updated_at = ? WHERE assignee = ?`)
       .run(Date.now(), agentId);
     return groups.map((row) => row.group_id);
-  }
-
-  /** Note something an agent did with the workspace's mailbox, keeping only the newest. */
-  addEmailActivity(entry: Omit<EmailActivityRecord, "createdAt">): void {
-    this.db
-      .prepare(`INSERT INTO email_activity (group_id, message_id, draft_id, agent_id, agent_name, action, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(entry.groupId, entry.messageId, entry.draftId, entry.agentId, entry.agentName, entry.action, Date.now());
-    this.db
-      .prepare(
-        `DELETE FROM email_activity WHERE group_id = ? AND id NOT IN (SELECT id FROM email_activity WHERE group_id = ? ORDER BY id DESC LIMIT ?)`,
-      )
-      .run(entry.groupId, entry.groupId, EMAIL_ACTIVITY_KEPT);
-  }
-
-  /** What agents did with a workspace's mailbox, newest first. */
-  listEmailActivity(groupId: string): EmailActivityRecord[] {
-    const rows = this.db.prepare(`SELECT * FROM email_activity WHERE group_id = ? ORDER BY id DESC`).all(groupId) as Array<{
-      group_id: string;
-      message_id: string | null;
-      draft_id: string | null;
-      agent_id: string;
-      agent_name: string;
-      action: EmailActivityRecord["action"];
-      created_at: number;
-    }>;
-    return rows.map((row) => ({
-      groupId: row.group_id,
-      messageId: row.message_id,
-      draftId: row.draft_id,
-      agentId: row.agent_id,
-      agentName: row.agent_name,
-      action: row.action,
-      createdAt: row.created_at,
-    }));
-  }
-
-  /** Forget a workspace's mailbox activity, as when its mailbox is disconnected. */
-  clearEmailActivity(groupId: string): void {
-    this.db.prepare(`DELETE FROM email_activity WHERE group_id = ?`).run(groupId);
-  }
-
-  /* ---------- Email with a workspace's own domains (domain-mail.ts) ---------- */
-
-  mailReceivers(groupId: string): MailReceiverRow[] {
-    return (this.db.prepare(`SELECT * FROM mail_receivers WHERE group_id = ? ORDER BY created_at`).all(groupId) as MailReceiverSql[]).map(toReceiver);
-  }
-
-  /** The workspace's mailbox at the Catervas mail Worker, or null before its first domain. */
-  mailBox(groupId: string): MailBoxRow | null {
-    const row = this.db.prepare(`SELECT * FROM mail_boxes WHERE group_id = ?`).get(groupId) as MailBoxSql | undefined;
-    return row ? toMailBox(row) : null;
-  }
-
-  /** Every workspace's mailbox, which Catervas connects to when it starts. */
-  allMailBoxes(): MailBoxRow[] {
-    return (this.db.prepare(`SELECT * FROM mail_boxes ORDER BY created_at`).all() as MailBoxSql[]).map(toMailBox);
-  }
-
-  saveMailBox(row: MailBoxRow): void {
-    this.db
-      .prepare(`INSERT INTO mail_boxes (group_id, tag, address, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (group_id) DO UPDATE SET tag = excluded.tag, address = excluded.address`)
-      .run(row.groupId, row.tag, row.address, row.createdAt);
-  }
-
-  deleteMailBox(groupId: string): void {
-    this.db.prepare(`DELETE FROM mail_boxes WHERE group_id = ?`).run(groupId);
-  }
-
-  mailDestinations(groupId: string): MailDestinationRow[] {
-    return (this.db.prepare(`SELECT * FROM mail_destinations WHERE group_id = ? ORDER BY created_at`).all(groupId) as MailDestinationSql[]).map(toMailDestination);
-  }
-
-  saveMailDestination(row: MailDestinationRow): void {
-    this.db
-      .prepare(
-        `INSERT INTO mail_destinations (group_id, account_id, account_name, destination_id, verified_at, confirm_link, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (group_id, account_id) DO UPDATE SET account_name = excluded.account_name, destination_id = excluded.destination_id,
-           verified_at = excluded.verified_at, confirm_link = excluded.confirm_link`,
-      )
-      .run(row.groupId, row.accountId, row.accountName, row.destinationId, row.verifiedAt, row.confirmLink, row.createdAt);
-  }
-
-  deleteMailDestination(groupId: string, accountId: string): void {
-    this.db.prepare(`DELETE FROM mail_destinations WHERE group_id = ? AND account_id = ?`).run(groupId, accountId);
-  }
-
-  deleteMailReceiver(groupId: string, accountId: string): void {
-    this.db.prepare(`DELETE FROM mail_receivers WHERE group_id = ? AND account_id = ?`).run(groupId, accountId);
-  }
-
-  mailDomains(groupId: string): MailDomainRow[] {
-    return (this.db.prepare(`SELECT * FROM mail_domains WHERE group_id = ? ORDER BY name`).all(groupId) as MailDomainSql[]).map(toMailDomain);
-  }
-
-  addMailDomain(row: MailDomainRow): void {
-    this.db
-      .prepare(`INSERT INTO mail_domains (id, group_id, account_id, zone_id, name, status, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(row.id, row.groupId, row.accountId, row.zoneId, row.name, row.status, row.note, row.createdAt);
-  }
-
-  setMailDomainStatus(id: string, status: MailDomainRow["status"], note: string | null): void {
-    this.db.prepare(`UPDATE mail_domains SET status = ?, note = ? WHERE id = ?`).run(status, note, id);
-  }
-
-  deleteMailDomain(id: string): void {
-    this.db.prepare(`DELETE FROM mail_domains WHERE id = ?`).run(id);
-  }
-
-  mailAliases(groupId: string): MailAliasRow[] {
-    return (this.db.prepare(`SELECT * FROM mail_aliases WHERE group_id = ? ORDER BY address`).all(groupId) as MailAliasSql[]).map(toMailAlias);
-  }
-
-  addMailAlias(row: MailAliasRow): void {
-    this.db
-      .prepare(`INSERT INTO mail_aliases (id, group_id, domain_id, address, rule_id, readers, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(row.id, row.groupId, row.domainId, row.address, row.ruleId, row.readers === null ? null : JSON.stringify(row.readers), row.createdAt);
-  }
-
-  setMailAliasReaders(id: string, readers: string[] | null): void {
-    this.db.prepare(`UPDATE mail_aliases SET readers = ? WHERE id = ?`).run(readers === null ? null : JSON.stringify(readers), id);
-  }
-
-  deleteMailAlias(id: string): void {
-    this.db.prepare(`DELETE FROM mail_aliases WHERE id = ?`).run(id);
-  }
-
-  /** Keep an email that arrived. False when it was kept before, as when it is fetched twice. */
-  addDomainEmail(row: DomainEmailRow & { raw: Uint8Array }): boolean {
-    const result = this.db
-      .prepare(
-        `INSERT OR IGNORE INTO domain_emails (id, group_id, remote_id, address, message_id, from_name, from_email, recipients, subject, sent_at, received_at, text, attachments, unread, raw)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        row.id,
-        row.groupId,
-        row.remoteId,
-        row.address,
-        row.messageId,
-        row.fromName,
-        row.fromEmail,
-        JSON.stringify(row.recipients),
-        row.subject,
-        row.sentAt,
-        row.receivedAt,
-        row.text,
-        JSON.stringify(row.attachments),
-        row.unread ? 1 : 0,
-        Buffer.from(row.raw),
-      );
-    return Number(result.changes) > 0;
-  }
-
-  /** The emails of some addresses, newest first, a page at a time. */
-  domainEmails(groupId: string, addresses: string[], options: { limit: number; before?: number; search?: string }): DomainEmailRow[] {
-    if (addresses.length === 0) return [];
-    const marks = addresses.map(() => "?").join(", ");
-    const search = options.search?.trim() ? `%${options.search.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
-    const rows = this.db
-      .prepare(
-        `SELECT ${DOMAIN_EMAIL_COLUMNS} FROM domain_emails WHERE group_id = ? AND address IN (${marks})
-         ${options.before !== undefined ? "AND received_at < ?" : ""}
-         ${search ? "AND (subject LIKE ? ESCAPE '\\' OR from_email LIKE ? ESCAPE '\\' OR from_name LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\')" : ""}
-         ORDER BY received_at DESC LIMIT ?`,
-      )
-      .all(groupId, ...addresses, ...(options.before !== undefined ? [options.before] : []), ...(search ? [search, search, search, search] : []), options.limit) as DomainEmailSql[];
-    return rows.map(toDomainEmail);
-  }
-
-  domainEmail(groupId: string, id: string): DomainEmailRow | null {
-    const row = this.db.prepare(`SELECT ${DOMAIN_EMAIL_COLUMNS} FROM domain_emails WHERE group_id = ? AND id = ?`).get(groupId, id) as DomainEmailSql | undefined;
-    return row ? toDomainEmail(row) : null;
-  }
-
-  /** How many emails, and how many unread, each address of a workspace holds. */
-  domainEmailCounts(groupId: string): Array<{ address: string; total: number; unread: number }> {
-    return this.db
-      .prepare(`SELECT address, COUNT(*) AS total, SUM(unread) AS unread FROM domain_emails WHERE group_id = ? GROUP BY address`)
-      .all(groupId)
-      .map((row) => {
-        const each = row as { address: string; total: number; unread: number | null };
-        return { address: each.address, total: Number(each.total), unread: Number(each.unread ?? 0) };
-      });
-  }
-
-  deleteDomainEmailsOf(groupId: string, address: string): void {
-    this.db.prepare(`DELETE FROM domain_emails WHERE group_id = ? AND address = ?`).run(groupId, address);
-  }
-
-  /** Keep an email an agent asked to send, which waits for the person's answer on a card. */
-  savePendingEmailSend(send: Omit<PendingEmailSendRecord, "createdAt">): void {
-    this.db
-      .prepare(`INSERT INTO email_pending_sends (card_id, group_id, agent_id, agent_name, question, draft_id, message_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(send.cardId, send.groupId, send.agentId, send.agentName, send.question, send.draftId, send.messageId, Date.now());
-  }
-
-  getPendingEmailSend(cardId: string): PendingEmailSendRecord | undefined {
-    return this.listPendingEmailSends(null).find((each) => each.cardId === cardId);
-  }
-
-  /** The emails waiting for the person's yes, of one workspace or, with null, of every workspace; newest first. */
-  listPendingEmailSends(groupId: string | null): PendingEmailSendRecord[] {
-    const rows = (
-      groupId === null
-        ? this.db.prepare(`SELECT * FROM email_pending_sends ORDER BY created_at DESC`).all()
-        : this.db.prepare(`SELECT * FROM email_pending_sends WHERE group_id = ? ORDER BY created_at DESC`).all(groupId)
-    ) as Array<{ card_id: string; group_id: string; agent_id: string; agent_name: string; question: string; draft_id: string; message_id: string | null; created_at: number }>;
-    return rows.map((row) => ({
-      cardId: row.card_id,
-      groupId: row.group_id,
-      agentId: row.agent_id,
-      agentName: row.agent_name,
-      question: row.question,
-      draftId: row.draft_id,
-      messageId: row.message_id,
-      createdAt: row.created_at,
-    }));
-  }
-
-  /** Take a waiting send away, as it is answered. True when it was still there, so that one answer takes it. */
-  takePendingEmailSend(cardId: string): boolean {
-    return Number(this.db.prepare(`DELETE FROM email_pending_sends WHERE card_id = ?`).run(cardId).changes) > 0;
   }
 
   listKanbanComments(cardId: string): KanbanCommentRecord[] {
@@ -3258,199 +2956,6 @@ export class WorkspaceData {
   }
 }
 
-/* ---------- Rows of email with a workspace's own domains ---------- */
-
-export interface MailReceiverRow {
-  groupId: string;
-  accountId: string;
-  accountName: string;
-  script: string;
-  url: string;
-  version: number;
-  createdAt: number;
-}
-interface MailReceiverSql {
-  group_id: string;
-  account_id: string;
-  account_name: string;
-  script: string;
-  url: string;
-  version: number;
-  created_at: number;
-}
-const toReceiver = (row: MailReceiverSql): MailReceiverRow => ({
-  groupId: row.group_id,
-  accountId: row.account_id,
-  accountName: row.account_name,
-  script: row.script,
-  url: row.url,
-  version: Number(row.version),
-  createdAt: row.created_at,
-});
-
-export interface MailBoxRow {
-  groupId: string;
-  tag: string;
-  /** The workspace's Catervas address, such as in+<tag>@in.catervas.com. */
-  address: string;
-  createdAt: number;
-}
-interface MailBoxSql {
-  group_id: string;
-  tag: string;
-  address: string;
-  created_at: number;
-}
-const toMailBox = (row: MailBoxSql): MailBoxRow => ({ groupId: row.group_id, tag: row.tag, address: row.address, createdAt: row.created_at });
-
-export interface MailDestinationRow {
-  groupId: string;
-  accountId: string;
-  accountName: string;
-  destinationId: string;
-  verifiedAt: string | null;
-  confirmLink: string | null;
-  createdAt: number;
-}
-interface MailDestinationSql {
-  group_id: string;
-  account_id: string;
-  account_name: string;
-  destination_id: string;
-  verified_at: string | null;
-  confirm_link: string | null;
-  created_at: number;
-}
-const toMailDestination = (row: MailDestinationSql): MailDestinationRow => ({
-  groupId: row.group_id,
-  accountId: row.account_id,
-  accountName: row.account_name,
-  destinationId: row.destination_id,
-  verifiedAt: row.verified_at,
-  confirmLink: row.confirm_link,
-  createdAt: row.created_at,
-});
-
-export interface MailDomainRow {
-  id: string;
-  groupId: string;
-  accountId: string;
-  zoneId: string;
-  name: string;
-  status: "setting-up" | "ready" | "problem";
-  note: string | null;
-  createdAt: number;
-}
-interface MailDomainSql {
-  id: string;
-  group_id: string;
-  account_id: string;
-  zone_id: string;
-  name: string;
-  status: string;
-  note: string | null;
-  created_at: number;
-}
-const toMailDomain = (row: MailDomainSql): MailDomainRow => ({
-  id: row.id,
-  groupId: row.group_id,
-  accountId: row.account_id,
-  zoneId: row.zone_id,
-  name: row.name,
-  status: row.status === "ready" || row.status === "problem" ? row.status : "setting-up",
-  note: row.note,
-  createdAt: row.created_at,
-});
-
-export interface MailAliasRow {
-  id: string;
-  groupId: string;
-  domainId: string;
-  address: string;
-  ruleId: string;
-  /** The agents that may read this alias's mail; null for every agent of the workspace. */
-  readers: string[] | null;
-  createdAt: number;
-}
-interface MailAliasSql {
-  id: string;
-  group_id: string;
-  domain_id: string;
-  address: string;
-  rule_id: string;
-  readers: string | null;
-  created_at: number;
-}
-const toMailAlias = (row: MailAliasSql): MailAliasRow => {
-  let readers: string[] | null = null;
-  if (row.readers !== null) {
-    try {
-      const parsed = JSON.parse(row.readers) as unknown;
-      readers = Array.isArray(parsed) ? parsed.filter((each): each is string => typeof each === "string") : [];
-    } catch {
-      readers = [];
-    }
-  }
-  return { id: row.id, groupId: row.group_id, domainId: row.domain_id, address: row.address, ruleId: row.rule_id, readers, createdAt: row.created_at };
-};
-
-export interface DomainEmailRow {
-  id: string;
-  groupId: string;
-  remoteId: string;
-  address: string;
-  messageId: string | null;
-  fromName: string | null;
-  fromEmail: string | null;
-  recipients: { to: Array<{ name: string | null; email: string }>; cc: Array<{ name: string | null; email: string }> };
-  subject: string;
-  sentAt: number | null;
-  receivedAt: number;
-  text: string;
-  attachments: Array<{ name: string; type: string; size: number }>;
-  unread: boolean;
-}
-const DOMAIN_EMAIL_COLUMNS =
-  "id, group_id, remote_id, address, message_id, from_name, from_email, recipients, subject, sent_at, received_at, text, attachments, unread";
-interface DomainEmailSql {
-  id: string;
-  group_id: string;
-  remote_id: string;
-  address: string;
-  message_id: string | null;
-  from_name: string | null;
-  from_email: string | null;
-  recipients: string;
-  subject: string;
-  sent_at: number | null;
-  received_at: number;
-  text: string;
-  attachments: string;
-  unread: number;
-}
-const parseJson = <T>(text: string, fallback: T): T => {
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return fallback;
-  }
-};
-const toDomainEmail = (row: DomainEmailSql): DomainEmailRow => ({
-  id: row.id,
-  groupId: row.group_id,
-  remoteId: row.remote_id,
-  address: row.address,
-  messageId: row.message_id,
-  fromName: row.from_name,
-  fromEmail: row.from_email,
-  recipients: parseJson(row.recipients, { to: [], cc: [] }),
-  subject: row.subject,
-  sentAt: row.sent_at,
-  receivedAt: row.received_at,
-  text: row.text,
-  attachments: parseJson(row.attachments, []),
-  unread: Number(row.unread) === 1,
-});
 
 
 /** The health checks of one maintained application: the job that runs them, Stop, and the last check. */

@@ -12,19 +12,17 @@ import { CatervasError } from "./errors.js";
 /** Where the relay is, unless a setting names another, such as its test copy. */
 export const SIGN_IN_RELAY_URL = "https://auth.catervas.com";
 
-export type RelayProvider = "microsoft" | "google" | "slack" | "cloudflare";
+export type RelayProvider = "microsoft" | "google" | "slack";
 
 /** What the relay can sign people in to now, as its `/apps` says. */
 export interface RelayApps {
   microsoft: boolean;
   google: boolean;
   slack: boolean;
-  /** A person's own Cloudflare account, for email with a workspace's own domains. Only the relay offers it. */
-  cloudflare: boolean;
   github: { clientId: string } | null;
 }
 
-const NONE: RelayApps = { microsoft: false, google: false, slack: false, cloudflare: false, github: null };
+const NONE: RelayApps = { microsoft: false, google: false, slack: false, github: null };
 /** How long the relay's list of services is trusted before it is asked again. */
 const FRESH_MS = 5 * 60_000;
 /** After the relay could not be reached, how long before it is asked again. */
@@ -75,7 +73,6 @@ export class SignInRelay {
         microsoft: body.microsoft === true,
         google: body.google === true,
         slack: body.slack === true,
-        cloudflare: body.cloudflare === true,
         github: typeof body.github?.clientId === "string" ? { clientId: body.github.clientId } : null,
       };
     } catch {

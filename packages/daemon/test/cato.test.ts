@@ -191,8 +191,11 @@ describe("the text of catervas-guide", () => {
   });
 
   it("covers each kind of request the Cato build names", () => {
-    for (const tool of ["create_page", "create_spreadsheet", "create_board_card", "create_job", "list_emails", "read_design_system", "give_file", "ask_the_person", "add_knowledge"]) {
+    for (const tool of ["create_page", "create_spreadsheet", "create_board_card", "create_job", "read_design_system", "give_file", "ask_the_person", "add_knowledge"]) {
       expect(text, tool).toContain(`\`${tool}\``);
     }
+    // Email left Catervas on 16 December 2026: the guide names no email tool, and says that there is none.
+    expect(text).not.toMatch(/`(list_emails|read_email|write_email|reply_to_email|send_email)`/);
+    expect(text).toContain("Catervas has no email tools");
   });
 });

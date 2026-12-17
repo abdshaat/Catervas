@@ -80,10 +80,6 @@ export type { PageChange, VersionInfo } from "./page-store.js";
 export type { KanbanAssignee, KanbanBoard, KanbanCardDetail, KanbanCardView, KanbanColumnView, KanbanComment, KanbanPlace } from "./kanban.js";
 export type { PageTextHit } from "./page-search.js";
 export { KANBAN_PAGE_SIZE } from "./kanban.js";
-export type { MailboxSettings, MailboxView, MailLevel, MailListItem, MailTag } from "./email-sources.js";
-export type { DomainAliasView, DomainEmailList, DomainEmailSummary, DomainEmailView, DomainMailView, MailDomainView } from "./domain-mail.js";
-export type { CloudflareZone } from "./cloudflare-api.js";
-export type { MailAddress, MailAttachment, MailFolder, MailMessage, MailSummary } from "./outlook-mail.js";
 export type { PictureType, WorkspaceFileSummary } from "./files.js";
 export type { MaintainedApplication } from "./factory/maintenance.js";
 export type { HealthStatus } from "./factory/health.js";
@@ -149,8 +145,6 @@ export interface DaemonOptions {
   home?: string;
   /** A stand-in for the install of a program a kind of key needs, such as Claude Code for Cato, for tests. */
   ensureHelper?: import("./manager.js").ManagerOptions["ensureHelper"];
-  /** Stand-ins for Cloudflare and the Catervas mail Worker of email with a workspace's own domains, for tests. */
-  domainMail?: import("./manager.js").ManagerOptions["domainMail"];
   /** 0 picks any free port. */
   port?: number;
   /**
@@ -198,8 +192,6 @@ export interface DaemonOptions {
   exportCheckMs?: number;
   /** How often Catervas asks GitHub for new pull request comments that wake a job; once a minute unless a test asks for less. */
   pullRequestCheckMs?: number;
-  /** How often Catervas looks at the mailboxes for jobs that wake for each email; once a minute unless a test asks for less. */
-  emailCheckMs?: number;
   /** False to leave old tool output whole, for tests that read it; Catervas shortens it after 30 days otherwise. */
   historyTrim?: boolean;
   /** How Catervas asks whether a newer release exists. Tests give a stand-in for GitHub and a clock. */
@@ -358,8 +350,6 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       : new CallLimits(options.callLimits ?? {});
   const manager = new AgentManager({
     callLimits,
-    cloudflareOffered: async () => (signInRelay ? (await signInRelay.apps()).cloudflare : false),
-    ...(options.domainMail && { domainMail: options.domainMail }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
     catervasHome: home,
@@ -370,7 +360,6 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     library,
     vault,
     signIn: new ConnectorSignIn(vault, returnTo, { google, microsoft, slack: slackApp, ...(signInRelay && { relay: signInRelay }) }),
-    microsoft,
     github,
     cloneUrl: options.github?.cloneUrl ?? "https://github.com",
     credentialHelper,
@@ -466,8 +455,6 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   manager.exports.start(options.exportCheckMs);
   // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments (card kcard_716c18fa97).
   manager.workspaces.pullRequestComments.start(options.pullRequestCheckMs);
-  // Jobs that wake for each email: at once for the workspace's own domains, and once a minute for Outlook.
-  manager.emailJobs.start(options.emailCheckMs);
   // Conversations unused for 30 days keep only the start and the end of each long tool output, looked at once a day.
   if (options.historyTrim !== false) manager.historyTrim.start();
   // Notices that were waiting when Catervas went down are handed over now.

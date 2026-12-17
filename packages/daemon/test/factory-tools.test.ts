@@ -88,7 +88,7 @@ describe("the software factory's run tools", () => {
   });
 
   it("keeps the connector's text within the limits, tool by tool", () => {
-    const offers = { goal: true, mail: true, domainMail: true, designSystem: true, factory: true };
+    const offers = { goal: true, designSystem: true, factory: true };
     expect(workspaceInstructions(offers).length).toBeLessThanOrEqual(4096);
     for (const tool of workspaceTools(offers)) expect(tool.description.length, tool.name).toBeLessThanOrEqual(2048);
     expect(workspaceTools({ goal: true }).some((tool) => tool.name === "get_run_context")).toBe(false);
@@ -96,7 +96,7 @@ describe("the software factory's run tools", () => {
   });
 
   it("offers no retired name, and each retired name still answers with what to use instead", () => {
-    // The mail tools are in the table too, for a host that offers no mailbox, so this host offers none.
+    // The email tools are in the table too, since email left Catervas (16 December 2026), so no host offers them.
     const offered = new Set(workspaceTools({ goal: true, designSystem: true, factory: true }).map((tool) => tool.name));
     for (const [name, instead] of Object.entries(REMOVED_TOOLS)) {
       expect(offered.has(name), name).toBe(false);
