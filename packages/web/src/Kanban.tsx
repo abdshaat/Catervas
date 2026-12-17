@@ -30,6 +30,7 @@ import { cardMatches, cardsIn, dropIndex, dueWords, heldWords, epicStateWords, i
 import { KanbanPager } from "./KanbanPager";
 import { FloatingMenu, MenuItem, MenuSeparator, anchorBelow, useDismiss } from "./Menu";
 import { ownerOnly } from "./cloudWords";
+import { cardWaitsOnYou, isFinishedColumn } from "./waitingCards";
 import { store, useCatervas } from "./store";
 import { Button, Cato, ConfirmButton, FIELD, Seal, StatusDot, StatusPill, statusOf, Switch } from "./ui";
 import { cardTileMark } from "./cardWork";
@@ -445,6 +446,12 @@ function Column({
           />
         ) : (
           <>
+            {/* A coloured dot per column, as the design system draws the board (16 December 2026): grey for the first
+                column, green for a finished one, blue for the columns where work goes on. Its name always sits beside it. */}
+            <span
+              aria-hidden
+              className={`mr-1 size-2 shrink-0 rounded-full ${isFinishedColumn(column.name) ? "bg-run" : columnIndex === 0 ? "bg-line-strong" : "bg-work"}`}
+            />
             <h2 className="min-w-0 truncate text-[13px] font-semibold">{column.name}</h2>
             <span className="text-[12px] text-ink-3 tabular">{column.count}</span>
             <span className="ml-auto" />
@@ -603,6 +610,8 @@ function CardRow({
   const agent = assignee?.kind === "agent" ? members.find((member) => member.id === assignee.id) : undefined;
   const due = card.dueDate ? dueWords(card.dueDate, today()) : null;
   const mark = assignee?.kind === "agent" ? cardTileMark(cardWorkMarks[group.id]?.[card.id]) : null;
+  // A card that waits on the person reading has a pink edge on its left, as on Waiting on you.
+  const waitsOnYou = cardWaitsOnYou(board, card, groupPeople?.you ?? null);
 
   /** Alt and an arrow key moves a focused card, as dragging would. */
   const keys = (event: KeyboardEvent) => {
@@ -631,6 +640,7 @@ function CardRow({
   const label = [
     card.title,
     who,
+    waitsOnYou ? "waiting on you" : null,
     mark ? mark.label.toLowerCase() : null,
     due ? `due ${due.words}${due.overdue ? ", overdue" : ""}` : null,
     card.labels.length > 0 ? `labels ${card.labels.join(", ")}` : null,
@@ -657,12 +667,12 @@ function CardRow({
           requestAnimationFrame(() => onDragging(card.id));
         }}
         onDragEnd={() => onDragging(null)}
-        className={`kanban-card group/card relative min-h-11 rounded-lg border border-line bg-panel transition-[opacity,border-color] hover:border-line-mid ${
+        className={`kanban-card group/card relative min-h-11 rounded-[10px] border border-line bg-panel shadow-[0_1px_2px_rgb(20_22_26/0.04)] transition-[opacity,border-color] hover:border-line-mid ${
           dragging ? "opacity-40" : ""
-        }`}
+        } ${waitsOnYou ? "kanban-card-wait" : ""}`}
       >
         <button
-          className="absolute inset-0 rounded-lg focus-visible:outline-2 focus-visible:outline-focus"
+          className="absolute inset-0 rounded-[10px] focus-visible:outline-2 focus-visible:outline-focus"
           aria-label={label}
           aria-describedby="kanban-card-help"
           onClick={() => onOpen(card.id)}
