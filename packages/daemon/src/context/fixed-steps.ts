@@ -18,6 +18,7 @@ import {
   judgeStepText,
   judgeStoppedWords,
   stoppedWords,
+  unverifiedFinishRefusal,
   verifyCommandOf,
   verifyFailedWords,
   type EvaluatorState,
@@ -53,9 +54,11 @@ import type { CardFixedSteps } from "./context-data.js";
  *   commits on the card's branch, Catervas runs verify if no run passed at that commit. A failure goes to Cato in the
  *   card's conversation. A pass with no pull request opens the forgotten pull request, and Catervas says so on the card.
  * - A move of a card to the finished column by an agent on Cato (Kanban.setFinishGuard): refused while a check is
- *   open or failed, on a card whose code work verify has checked (its row holds a verify command). Only verify marks a
- *   check, and no screen marks one yet, so a card with no code, or a project whose description names no verify command,
- *   is not refused: it would never be finished. A person's move is never refused.
+ *   open or failed, on a card whose code work verify has checked (its row holds a verify command). Before verify ran,
+ *   the workspace's tools ask first (unverifiedFinishRefusal), because the board's guard cannot look at git: commits on
+ *   the card's branch that the base branch lacks are code work too. Only verify marks a check, and no screen marks one
+ *   yet, so a card with no code, or a project whose description names no verify command, is not refused: it would never
+ *   be finished. A person's move is never refused.
  *
  * The base branch. A task of an epic opens its pull request into the epic's branch (Kanban.epicBranchOf), which
  * Catervas makes from the project's base branch when GitHub does not have it yet. Every other card uses the project's
@@ -247,6 +250,40 @@ export class FixedSteps {
     if (this.context.fixedSteps(groupId, cardId)?.verifyCommand == null) return null;
     const card = this.kanban.card(groupId, cardId);
     return finishRefusal(card.title, this.context.cards.checks(groupId, cardId));
+  }
+
+  /**
+   * Why an agent on Cato may not finish a card with move_board_card or finish_task before verify ever ran on it, or null
+   * when it may. The board's guard (finishRefusalFor) knows code work only from a verify run, and it cannot look at git,
+   * because a move of a card does not wait. So the workspace's tools ask this first: commits on the card's branch that
+   * the base branch lacks are code work that verify must check (card kcard_8ebc4e38fb). A card with no such commits, or
+   * a project whose description names no verify command, is left to the board's guard.
+   */
+  async unverifiedFinishRefusal(caller: { groupId: string; agentId: string; conversation?: string | null }, name: string, args: Record<string, unknown>): Promise<string | null> {
+    if (name !== "move_board_card" && name !== "finish_task") return null;
+    const { groupId, agentId } = caller;
+    if (typeof args.card !== "string" || !this.host.isCato(agentId)) return null;
+    let cardId: string;
+    try {
+      const card = this.kanban.findCard(groupId, args.card);
+      const finished = this.kanban.finishedColumnId(groupId);
+      const target = name === "finish_task" ? finished : typeof args.column === "string" ? this.kanban.findColumn(groupId, args.column).id : null;
+      if (finished === null || target !== finished || card.columnId === finished) return null;
+      cardId = card.id;
+    } catch {
+      // A card or column that is not there: the tool itself gives the error.
+      return null;
+    }
+    // Once verify ran, the board's guard refuses by itself.
+    if (this.context.fixedSteps(groupId, cardId)?.verifyCommand != null) return null;
+    const title = this.kanban.card(groupId, cardId).title;
+    const checks = this.context.cards.checks(groupId, cardId);
+    if (finishRefusal(title, checks) === null) return null;
+    const copy = await this.locate(groupId, agentId, cardId, caller.conversation ?? null).catch(() => null);
+    if (!copy || copy.ahead === 0) return null;
+    const description = this.context.byName(groupId, "project", "project")?.text ?? "";
+    if (verifyCommandOf(description, copy.repository) === null) return null;
+    return unverifiedFinishRefusal(title, copy.branch, copy.ahead, checks);
   }
 
   /** The state of the card's fixed steps, or a fresh one. */
