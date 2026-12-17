@@ -1374,6 +1374,9 @@ export async function registerWorkspaceMcp(
     authorise,
     call: async (caller, name, args) => {
       const before = pageBefore(items, caller, name, args);
+      // Cato's finish of a card whose commits verify has not checked yet is refused here, where git can be asked.
+      const unverified = fixedSteps ? await fixedSteps.unverifiedFinishRefusal(caller, name, args) : null;
+      if (unverified) throw new CatervasError(409, unverified);
       const result =
         fixedSteps && name === OPEN_PULL_REQUEST_TOOL.name
           ? await callOpenPullRequest(fixedSteps, caller, args)

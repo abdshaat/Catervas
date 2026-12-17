@@ -275,17 +275,35 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     expect((await client.call<KanbanCardDetail>("POST", `/api/groups/${group.id}/kanban/cards/${made.id}/move`, { columnId: (await done()).id })).columnId).toBe((await done()).id);
   });
 
-  it("opens the forgotten pull request also after Cato moved its card to Done before verify ever ran (finished check 6)", async () => {
+  it("refuses Cato's finish before verify ever ran on the commits of the card's branch (finished check 6)", async () => {
     // The real proof with Cato: Cato committed, moved the card to Done itself, and ended. Verify had not run on the card,
-    // so the move was not refused, and the card in Done then kept Catervas from opening the pull request.
+    // so Catervas allowed the move with the check still open (card kcard_8ebc4e38fb). Commits on the card's branch now
+    // count as code work that verify must check first.
     const made = await newCard({ title: "Show the rate", description: "- [ ] The page shows the tax rate", assignee: cato.id });
     const sessionId = await conversationOf(made.id);
     workOn(made.id, true);
-    expect(await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" })).not.toMatch(/cannot be finished yet/);
+    expect(steps().state(group.id, made.id).verifyCommand).toBeNull();
+    const refused = await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" });
+    expect(refused).toContain(`The card's branch ${cardBranch(made.id)} has 1 commit that verify has not checked yet.`);
+    expect(refused).toMatch(/cannot be finished yet: one acceptance check is not passed/);
+    expect((await card(made.id)).columnId).toBe(made.columnId);
+    // The end of that reply ran verify, and the board's own guard refuses from then on.
+    await steps().settled();
+    expect(await tool(cato.id, sessionId, "finish_task", { card: made.id, note: "Built." })).toMatch(/cannot be finished yet/);
+    expect((await card(made.id)).columnId).toBe(made.columnId);
+    await until(() => steps().state(group.id, made.id).pullRequest);
+  });
+
+  it("opens the forgotten pull request of a card that is already in Done (finished check 6)", async () => {
+    // A person's move is never refused, and a card in Done must not keep Catervas from opening the pull request.
+    const made = await newCard({ title: "Show the rate twice", description: "- [ ] The page shows the tax rate twice", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    await client.call<KanbanCardDetail>("POST", `/api/groups/${group.id}/kanban/cards/${made.id}/move`, { columnId: (await done()).id });
     expect((await card(made.id)).columnId).toBe((await done()).id);
-    await client.ask(cato.id, sessionId, "I committed the rate and moved the card to Done.");
+    workOn(made.id, true);
+    await client.ask(cato.id, sessionId, "I committed the rate.");
     const url = await until(() => steps().state(group.id, made.id).pullRequest);
-    expect(ghLog()).toMatch(new RegExp(`^pr create --repo acme/shop --base main --head ${cardBranch(made.id)} --title Show the rate --body Catervas opened this pull request`, "m"));
+    expect(ghLog()).toMatch(new RegExp(`^pr create --repo acme/shop --base main --head ${cardBranch(made.id)} --title Show the rate twice --body Catervas opened this pull request`, "m"));
     expect(steps().state(group.id, made.id)).toMatchObject({ verifyPassed: true, pullRequestBy: "Catervas" });
     expect((await card(made.id)).comments?.map((each) => each.body).join("\n") ?? "").toContain(`Catervas opened the pull request ${url}`);
     // The next end of a reply in the finished card opens no second pull request.
