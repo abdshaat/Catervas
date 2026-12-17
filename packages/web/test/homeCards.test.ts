@@ -1,24 +1,44 @@
 import { describe, expect, it } from "vitest";
+import type { SessionView, WorkspaceItemSummary } from "@catervas/daemon";
 import { hiddenCardsFrom, homeCardsFor } from "../src/HomeCards";
+import { recentActivity } from "../src/overview";
 
 describe("the cards on a workspace's Home", () => {
   it("shows every card, in the owner's order, where everything is offered", () => {
-    expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, true)).toEqual(["waiting", "pages", "jobs", "agents", "recent", "access", "pinned"]);
+    // Recent follows Waiting on you since the redesign of 16 December 2026, as the design system's Home draws it.
+    expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, true)).toEqual(["waiting", "recent", "pages", "jobs", "agents", "access", "pinned"]);
   });
 
   it("leaves out what this Catervas does not offer", () => {
-    expect(homeCardsFor({ agents: false, jobs: false, shelf: false }, true)).toEqual(["pages", "agents", "pinned"]);
+    // Recent also lists pages, so a host without agents keeps it where the workspace has pages.
+    expect(homeCardsFor({ agents: false, jobs: false, shelf: false }, true)).toEqual(["recent", "pages", "agents", "pinned"]);
+    expect(homeCardsFor({ agents: false, jobs: false, shelf: false }, false)).not.toContain("recent");
     expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, false)).not.toContain("pages");
     expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, false)).not.toContain("pinned");
   });
 
-  it("keeps only Waiting on you, Pages and files and Jobs coming up on Home at first", () => {
-    expect(hiddenCardsFrom(null)).toEqual(["agents", "recent", "access", "pinned"]);
-    expect(hiddenCardsFrom("not a list")).toEqual(["agents", "recent", "access", "pinned"]);
+  it("keeps only Waiting on you and Recent on Home at first", () => {
+    expect(hiddenCardsFrom(null)).toEqual(["pages", "jobs", "agents", "access", "pinned"]);
+    expect(hiddenCardsFrom("not a list")).toEqual(["pages", "jobs", "agents", "access", "pinned"]);
   });
 
   it("keeps what the person chose with Customise, and forgets cards that no longer exist", () => {
     expect(hiddenCardsFrom("[]")).toEqual([]);
     expect(hiddenCardsFrom('["jobs","gone"]')).toEqual(["jobs"]);
+  });
+});
+
+describe("Home's Recent list", () => {
+  const page = (id: string, updatedAt: number) => ({ id, kind: "page", name: id, createdAt: 0, updatedAt }) as unknown as WorkspaceItemSummary;
+  const chat = (id: string, lastActiveAt: number) => ({ agent: { id: "ag_1", name: "Rae" }, session: { id, title: id, createdAt: 0, lastActiveAt } as unknown as SessionView });
+
+  it("mixes pages and conversations, newest change first, and keeps the newest few", () => {
+    const entries = recentActivity([page("plan", 30), page("old", 5)], [chat("menu", 40), chat("older", 10)], 3);
+    expect(entries.map((entry) => (entry.kind === "item" ? entry.item.id : entry.session.id))).toEqual(["menu", "plan", "older"]);
+    expect(entries[0]!.at).toBe(40);
+  });
+
+  it("is empty when nothing happened yet", () => {
+    expect(recentActivity([], [], 5)).toEqual([]);
   });
 });

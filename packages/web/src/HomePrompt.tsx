@@ -39,8 +39,8 @@ const MODE_ICON: Record<HomeMode, ReactNode> = {
 export function HomeHero({ agents, workspaceName }: { agents: AgentView[]; workspaceName: string }) {
   return (
     <section aria-label="Start something" className="mx-auto flex w-full max-w-[720px] flex-col items-center pt-4 pb-2 md:pt-[9vh]">
-      <LogoMark size={36} className="text-ink" />
-      <h2 className="mt-5 text-center text-[24px] leading-tight font-semibold tracking-tight text-balance md:text-[28px]">
+      <LogoMark size={30} className="text-ink" />
+      <h2 className="mt-4 text-center text-[24px] leading-tight font-semibold tracking-tight text-balance md:text-[28px]">
         {greetingFor(new Date().getHours())}. What should happen in {workspaceName}?
       </h2>
       <div className="mt-6 w-full empty:hidden">
@@ -192,31 +192,10 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
           Drop files here to send them to {agent.name}: {acceptedKinds()}
         </div>
       )}
-      <div role="radiogroup" aria-label="What to do" className="mb-2 flex flex-wrap justify-center gap-1">
-        {HOME_MODES.map((each) => {
-          const chosen = mode === each.id;
-          return (
-            <button
-              key={each.id}
-              type="button"
-              role="radio"
-              aria-checked={chosen}
-              disabled={sending !== null}
-              onClick={() => setMode(each.id)}
-              className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[13px] font-medium transition-colors pointer-coarse:h-11 ${
-                chosen ? "border-line-mid bg-surface text-ink shadow-xs" : "border-transparent text-ink-3 hover:bg-hover hover:text-ink"
-              }`}
-            >
-              {MODE_ICON[each.id]}
-              {each.label}
-            </button>
-          );
-        })}
-      </div>
-      <div className="rounded-[1.4rem] bg-sunken p-1.5">
+      <div>
     <form
       aria-label="Write to an agent"
-      className="home-prompt rounded-2xl border border-line-mid bg-surface px-4 pt-3.5 pb-2.5 transition-colors focus-within:border-line-strong"
+      className="home-prompt rounded-2xl border border-line bg-surface px-4 pt-3.5 pb-2.5 shadow-[0_2px_6px_rgb(20_22_26/0.04),0_12px_32px_-16px_rgb(20_22_26/0.18)] transition-colors focus-within:border-line-strong"
       onSubmit={(event) => {
         event.preventDefault();
         void send();
@@ -354,6 +333,28 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
         </p>
       )}
     </form>
+      </div>
+      <div role="radiogroup" aria-label="What to do" className="mt-3 flex flex-wrap justify-center gap-1.5">
+        {HOME_MODES.map((each) => {
+          const chosen = mode === each.id;
+          return (
+            <button
+              key={each.id}
+              type="button"
+              role="radio"
+              aria-checked={chosen}
+              disabled={sending !== null}
+              onClick={() => setMode(each.id)}
+              // Pills under the message box, as the design system's Home draws them (16 December 2026).
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors pointer-coarse:h-11 [&_svg]:size-[14px] ${
+                chosen ? "border-line-strong bg-surface font-medium text-ink" : "border-line text-ink-2 hover:bg-hover hover:text-ink"
+              }`}
+            >
+              {MODE_ICON[each.id]}
+              {each.label}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

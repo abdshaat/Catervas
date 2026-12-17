@@ -1,6 +1,6 @@
 # Catervas brand kit
 
-This is the brand the owner approved on 2026-11-16, for the website and the product alike, with the changes the owner chose since: the white light page (2026-11-25), coloured symbols on the rail (2026-11-27), the headline (2026-11-27), and on 2026-12-01 one set of words, workspace colours and the Schibsted Grotesk headings typeface. It replaced brand kit v2, "Dark Editorial Minimalism", which was near-black, graphite and sage. This file is the kit in short, for whoever changes the code.
+This is the brand the owner approved on 2026-11-16, for the website and the product alike, with the changes the owner chose since: the white light page (2026-11-25), coloured symbols on the rail (2026-11-27, kept in the one sidebar that replaced the rail on 2026-12-16), the headline (2026-11-27), and on 2026-12-01 one set of words, workspace colours and the Schibsted Grotesk headings typeface. It replaced brand kit v2, "Dark Editorial Minimalism", which was near-black, graphite and sage. This file is the kit in short, for whoever changes the code.
 
 ## The idea
 
@@ -45,7 +45,7 @@ Never call Catervas a "secure sandbox", never promise a perfect wall (where a wa
 
 **Cato's tuft wears the workspace's colour** (see Workspace colours below). Until workspace colours were chosen, the tuft showed one of five agent colours: Mint `#2ECF9A`, Sky `#3FB6FF`, Lilac `#9C7BFF`, Moss `#5E8C1F` and Plum `#8E3B8F` (lightened to `#B76BB8` on dark pages).
 
-**How colour is used.** Places and kinds of things have colours: each place on the rail has its coloured symbol, each kind of thing a workspace keeps (pages, spreadsheets, whiteboards, folders) has a symbol in its own colour, and each workspace has its own colour. States keep their own colours, and a state always comes with a word. Catervas yellow belongs to Catervas alone. The main button of a view stays the strongest contrast on the page, Ink on light and Paper on dark, never a bright colour.
+**How colour is used.** Places and kinds of things have colours: each place in the sidebar has its coloured symbol, each kind of thing a workspace keeps (pages, spreadsheets, whiteboards, folders) has a symbol in its own colour, and each workspace has its own colour. States keep their own colours, and a state always comes with a word. Catervas yellow belongs to Catervas alone. The main button of a view stays the strongest contrast on the page, Ink on light and Paper on dark, never a bright colour.
 
 **Never colour alone.** Wherever a Cato marks an agent, the agent program's name is written beside it at least once, or is its label for the pointer and for screen readers. A workspace's colour always sits beside the workspace's name. The names tell things apart; the colours are a quick extra hint.
 

@@ -6,7 +6,7 @@ colors:
   sidebar: "#f7f7f5"
   surface: "#ffffff"
   raised: "#ffffff"
-  active: "#ececea"
+  active: "#ebebe8"
   input: "#ffffff"
   hover: "rgb(20 22 26 / 0.05)"
   line: "rgb(20 22 26 / 0.1)"
@@ -34,11 +34,11 @@ colors:
   fail: "#d63a2e"
   fail-soft: "#fce6e3"
   fail-ink: "#9e2218"
-  canvas-dark: "#14161a"
-  surface-dark: "#1c1f24"
-  raised-dark: "#24282e"
-  active-dark: "#2c3138"
-  input-dark: "#14161a"
+  canvas-dark: "#121316"
+  surface-dark: "#1d2024"
+  raised-dark: "#202328"
+  active-dark: "#262a30"
+  input-dark: "#121316"
   hover-dark: "rgb(247 244 238 / 0.05)"
   line-dark: "rgb(247 244 238 / 0.08)"
   line-mid-dark: "#363b43"
@@ -280,7 +280,7 @@ Each agent is shown by Cato, the Catervas character: the small square of the log
 - One shadow token, used only for things floating over the page.
 - Schibsted Grotesk for page headings and the wordmark, Geist for everything people read, Geist Mono for machine things.
 - 8px controls, 12px panels, 5px chips.
-- Attention travels upward: a waiting mark climbs from the agent to its folded workspace, the count on **Waiting on you** in the rail and in the top bar, a dot on the workspace switcher when another workspace is waiting, and the browser tab.
+- Attention travels upward: a waiting mark climbs from the agent to its folded workspace, the count on **Waiting on you** in the sidebar, a count on the agent's row, a dot on the workspace switcher when another workspace is waiting, and the browser tab.
 
 ## Colors
 
@@ -292,11 +292,11 @@ A neutral family of white, light greys and Ink carries the page on light, and In
 - **Focus blue** (`focus`): the 2px focus outline and, mixed at 35%, text selection. `#2450C8` on light (6.3 to 1 on Paper) and `#7FA6FF` on dark.
 
 ### Neutral
-- **Page** (`canvas`): the page behind everything. White on light since 2026-11-25, when the owner asked for the white page and slightly grey sidebar of Notion and Linear (it was Paper, `#F7F4EE`, before). On dark it is Ink, `#14161A`.
-- **Sidebar** (`sidebar`): the list beside the dark rail, a slightly grey white, `#F7F7F5`, on light; the charcoal of the panels on dark. Inset areas (`sunken`), such as the conversation list and code, share it on light.
-- **White** (`surface`): panels and the agent list. On dark it is a charcoal, `#1C1F24`.
+- **Page** (`canvas`): the page behind everything. White on light since 2026-11-25, when the owner asked for the white page and slightly grey sidebar of Notion and Linear (it was Paper, `#F7F4EE`, before). On dark it is a near-black, `#121316` (since the redesign of 16 December 2026; Ink, `#14161A`, before).
+- **Sidebar** (`sidebar`): the one sidebar, a slightly grey white, `#F7F7F5`, on light; one step lighter than the page on dark, `#17191C`. Inset areas (`sunken`), such as the conversation list and code, share it on light.
+- **White** (`surface`): panels and the agent list. On dark it is a charcoal, `#1D2024`.
 - **Raised** (`raised`): popovers and menus. White on light, one step lighter than the panels on dark.
-- **Active** (`active`): the open row in the sidebar, the selected segment of a toggle, the fill of plain buttons and workspace tiles. A neutral light grey, `#ECECEA`, on light.
+- **Active** (`active`): the open row in the sidebar, the selected segment of a toggle, the fill of plain buttons and workspace tiles. A neutral light grey, `#EBEBE8`, on light.
 - **Hover Veil** (`hover`): a 5% Ink overlay on light and a 5% Paper overlay on dark, so hover works on any surface it lands on.
 - **Hairline** (`line`): the 1px border of panels and popovers and the dividers between rows.
 - **Stone Rule** (`line-mid`): borders of plain buttons and workspace tiles, and the scroll bar.
@@ -319,13 +319,13 @@ Each state has three shades: the bare colour for small marks, a soft tint for pi
 - **Agent colours** (`agent-…`): Cato's tuft until workspace colours. The brand now gives the tuft the workspace's colour (see Workspace colours below). Mint, Sky, Lilac, Moss and Plum. Moss and Plum replaced Lime and Pink on 2026-11-17 because Lime was too close to Mint and Pink to the waiting pink. Plum is lightened to `#B76BB8` on dark. `agentColours` in `src/cato.ts` gives each agent one: the agent's id says which it would like, and in each workspace the agents are taken in the order they were made, so an agent whose colour is already taken there gets the next free one.
 
 ### The colours of kinds of things
-Each kind of thing a workspace keeps has a symbol in its own colour, as on the website, wherever it appears: the sidebar tree and the lists at the top of each sidebar column, the workspace's lists and their panel headings, Recent files, the command bar, page headers, pickers and the menus and buttons that make one. One thing never shows in two colours (owner, 2026-12-06): a page symbol is blue wherever it stands for a page, and a job or a card shows the Schedule or Board symbol of the rail. `test/symbolColours.test.ts` refuses a grey symbol of a kind of thing. Pages are blue (`kind-document`), spreadsheets green (`kind-spreadsheet`), whiteboards orange (`kind-whiteboard`, the orange of the Whiteboards place on the rail, owner 2026-12-07), and folders amber (`kind-folder`). Connectors are a magenta plug (`ConnectorsSymbol`) and skills a teal open book (`SkillsSymbol`), drawn in `src/placeSymbols.tsx` in the style of the place symbols (owner, 2026-12-07), and GitHub is always its logo (`GitHubMark`). The sections of an agent's settings each have a symbol of their own in the same style (owner, 2026-12-07): Details a blue circle with an i, General a lime gear, Instructions a violet clipboard, Access the magenta plug, Agent program orange sliders, Safety a green shield with a tick and Manage two indigo cards. No two sections next to each other share a hue; `test/placeSymbols.test.ts` checks it. On light, green, orange and amber are a shade deeper than the website first had them, so that every symbol reads at 3 to 1 on a panel; the dark theme has brighter partners. The classes are in `src/itemIcon.ts`.
+Each kind of thing a workspace keeps has a symbol in its own colour, as on the website, wherever it appears: the sidebar's rows and its tree of pages, the workspace's lists and their panel headings, Recent files, the command bar, page headers, pickers and the menus and buttons that make one. One thing never shows in two colours (owner, 2026-12-06): a page symbol is blue wherever it stands for a page, and a job or a card shows the Schedule or Board symbol of the sidebar. `test/symbolColours.test.ts` refuses a grey symbol of a kind of thing. Pages are blue (`kind-document`), spreadsheets green (`kind-spreadsheet`), whiteboards orange (`kind-whiteboard`, the orange of the former Whiteboards place, owner 2026-12-07), and folders amber (`kind-folder`). Connectors are a magenta plug (`ConnectorsSymbol`) and skills a teal open book (`SkillsSymbol`), drawn in `src/placeSymbols.tsx` in the style of the place symbols (owner, 2026-12-07), and GitHub is always its logo (`GitHubMark`). The sections of an agent's settings each have a symbol of their own in the same style (owner, 2026-12-07): Details a blue circle with an i, General a lime gear, Instructions a violet clipboard, Access the magenta plug, Agent program orange sliders, Safety a green shield with a tick and Manage two indigo cards. No two sections next to each other share a hue; `test/placeSymbols.test.ts` checks it. On light, green, orange and amber are a shade deeper than the website first had them, so that every symbol reads at 3 to 1 on a panel; the dark theme has brighter partners. The classes are in `src/itemIcon.ts`.
 
 ### Workspace colours
-Each workspace gets one of eight deep colours, handed out in turn as workspaces are made, in this order: Teal `#007F8A`, Violet `#7951CA`, Moss `#5B7F1D`, Plum `#973787`, Indigo `#3550B3`, Ochre `#9B690B`, Slate `#52657A` and Clay `#93573B`. Two workspaces share a colour only after the eighth. Letters on them are always white, which measures between 4.7 and 7.1 to 1. Each also has a very pale tint for backgrounds. The colour shows on the workspace's tile (in the sidebar, the switcher and on Home), as a thin band at the top of the workspace's own pages, and on Cato's tuft, while Cato's body keeps showing the agent program. Yellow is never a workspace colour. The eight are darker than the bright state colours and far in hue from the program colours; Clay, the closest to Claude Code's orange, is handed out last. The full rule is in `docs/brand/BRAND_KIT.md`.
+Each workspace gets one of eight deep colours, handed out in turn as workspaces are made, in this order: Teal `#007F8A`, Violet `#7951CA`, Moss `#5B7F1D`, Plum `#973787`, Indigo `#3550B3`, Ochre `#9B690B`, Slate `#52657A` and Clay `#93573B`. Two workspaces share a colour only after the eighth. Letters on them are always white, which measures between 4.7 and 7.1 to 1. Each also has a very pale tint for backgrounds. The colour shows on the workspace's tile (in the sidebar, the switcher and on Home), and on Cato's tuft, while Cato's body keeps showing the agent program. Yellow is never a workspace colour. The eight are darker than the bright state colours and far in hue from the program colours; Clay, the closest to Claude Code's orange, is handed out last. The full rule is in `docs/brand/BRAND_KIT.md`.
 
 ### Named Rules
-**The Colour Rule.** Places and kinds of things have colours: the places on the rail have coloured symbols, each kind of thing a workspace keeps has a symbol in its own colour, and each workspace has its own colour. Program colours are only for Cato's body. States keep their own colours, used only for states and destructive actions, and a state always comes with a word or a shape. Catervas yellow is only for Catervas itself and for Cato, its own agent. Tabs, headings and the open row stay neutral.
+**The Colour Rule.** Places and kinds of things have colours: the places in the sidebar have coloured symbols, each kind of thing a workspace keeps has a symbol in its own colour, and each workspace has its own colour. Program colours are only for Cato's body. States keep their own colours, used only for states and destructive actions, and a state always comes with a word or a shape. Catervas yellow is only for Catervas itself and for Cato, its own agent. Tabs, headings and the open row stay neutral.
 
 **The Strongest Contrast Rule.** The main action of a view is the strongest contrast on the page, never a bright colour, so that the bright colours can keep their meanings.
 
@@ -352,7 +352,7 @@ Each workspace gets one of eight deep colours, handed out in turn as workspaces 
 
 ## Layout
 
-The desktop shows one workspace at a time (the owner's layout of 2026-11-22). On the far left is the **dark rail**, 88px of Ink in both themes (`rail` tokens; a shade darker than the page in dark): the Catervas mark, then the places Home, Waiting on you, Agents, Pages, Board, Jobs, Whiteboards and Library, each an icon over an 11px label, with Voice and Settings at its foot; the open place sits on `rail-active`, and Waiting on you carries a pink count. Across the top is a 56px **top bar**: the workspace switcher at the left (tile, name, arrow; a pink dot when another workspace is waiting; its menu lists the workspaces with their agent counts and waiting pills, the agents in no workspace, and New workspace), search in the middle, which opens the command bar, and on the right the pink "N waiting on you" pill and the person's mark. Beside the rail is the 264px **side list**, headed by the open place's name, holding the workspace on screen: its board, jobs, whiteboards, agents and page tree. Inbox no longer exists; Waiting on you lists the questions of the workspace on screen. Discord opens from Settings. Settings is the page for the whole of Catervas (Appearance, Accounts, Backups, Setup check), laid out like an agent's Settings: sections listed on the left beside plain hairline-divided sections, a row of tabs on a phone. Its theme choice is three cards, each with a small drawing of the page in that look in the theme's own brand colours; the chosen card sits on the active fill with the strong border, and on a phone the cards become rows with the drawing beside the words. The side list can be hidden; the rail and top bar stay. An agent's page has no conversation column (owner, 25 November 2026): on its Chat tab a line above the chat holds a button naming the open conversation, with a blue "N working" pill while the agent is busy, and New conversation and any preview links at the right. The button opens a 360px popover with a search box, **Working now** (conversations working or waiting for an answer) and then the rest under day headings, in the manner of Linear's chat menu.
+The desktop shows one workspace at a time (the owner's layout of 2026-11-22). Since the redesign of 16 December 2026 (design system "Catervas dashboard" in the Design System app) there is one **sidebar**, 248px, on the `sidebar` grey with a hairline at its right, and no dark rail or top bar. From top to bottom: the workspace switcher (tile, name, arrow; a pink dot when another workspace is waiting; its menu lists the workspaces with their waiting counts, the agents in no workspace, New workspace and Workspace settings) beside the button that hides the sidebar; Search with Ctrl K, which opens the command bar, and New chat; the places Home, Waiting on you (pink count), Board, Pages (an arrow opens the tree of pages in place, a blue dot when pages changed), Schedule (job count) and Design System, each a 30px row with a 16px coloured symbol; the **Agents**, each a row with its Cato, a pink count of its questions or a slowly beating blue dot while it works, a grey name when stopped, and under the open agent its five newest conversations; and at the foot First steps, Library, Settings and the person's row, whose menu holds the theme, Voice typing and Sign out. Settings take over the sidebar with Back at the top: the workspace's General, Goal, Context, Members, Shared access, Spending and Activity, then under "Catervas" Appearance, Accounts, Loops, Backups, Setup check, Voice typing and Discord. A place the host does not offer is left out. Every screen has a 48px header: the trail "workspace › place" and the place's actions; an agent's header holds its Cato, name, state pill, the open conversation with its menu, its tabs as small icons with words from 1280px, and Start or Stop. The conversation menu is a 360px popover with a search box, **Working now** and then the rest under day headings, in the manner of Linear's chat menu. Reading columns (Home, chat, pages, Settings) are 720px wide. The sidebar can be hidden; a button at the top left brings it back, and headers (class `page-bar`) make room for it.
 
 Page content is padded 16px on phones and 24px from 768px up; page headers sit 20px from the top. The spacing rhythm is 4, 8, 12, 16 and 24px, with gaps of 6 to 10px inside rows. Heights carry the density: 20px pills and tiles, 28px dense buttons and toggle segments, 32px rows, fields and buttons, 36px section headings and command results, 44px agent rows on Home.
 

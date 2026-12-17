@@ -617,7 +617,7 @@ function ItemPage({
   }
   return (
     <main className="fade-in flex min-h-0 flex-1 flex-col">
-      <header className="shrink-0 border-b border-line px-4 pt-5 pb-3 md:px-6">
+      <header className="page-bar shrink-0 border-b border-line px-4 pt-5 pb-3 md:px-6">
         <div className="flex items-center gap-3">
           <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
             <ArrowLeft size={16} aria-hidden />
@@ -666,7 +666,7 @@ function DeletedItemPage({ group, page, onBack }: { group: GroupView; page: Dele
   // Laid out as a page is, with a thin top bar and the title in the page, but nothing in it can be changed.
   return (
     <main className="fade-in flex min-h-0 flex-1 flex-col bg-surface">
-      <div className="flex h-11 shrink-0 items-center gap-2 px-2 text-[12px] text-ink-3 md:px-4">
+      <div className="page-bar flex h-12 shrink-0 items-center gap-2 px-2 text-[12px] text-ink-3 md:px-4">
         <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
           <ArrowLeft size={16} aria-hidden />
         </Button>
@@ -854,7 +854,9 @@ function AgentPage({
   const noTerminal = terminalRefusal(agent, useCatervas().people[agent.group?.id ?? ""]?.you.role);
   const picked = () => setTab("chat");
   const { offers } = useCatervas();
-  const tabList = agentTabsFor(agent, offers);
+  // The Terminal tab left the header with the redesign of 16 December 2026 (the owner's decision of 28 November that
+  // the terminal leaves); the agent's ⋯ menu still opens it, and while it is open its tab shows where the person is.
+  const tabList = agentTabsFor(agent, offers).filter((each) => each !== "terminal" || tab === "terminal");
   const tabPill = useSlidingPill(tabs, tab);
   const tabPanel = useFadeOnChange<HTMLDivElement>(tab);
   // An agent whose program refused a message for want of a sign-in says so, instead of a plain "Ready".
@@ -883,6 +885,13 @@ function AgentPage({
                 <StatusPill status={status} />
               </button>
             </div>
+            {/* The open conversation and its menu sit in the header, as on claude.ai, so the chat has no second bar. */}
+            {tab === "chat" && (
+              <div className="flex min-w-0 items-center gap-1 max-md:hidden">
+                <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3" />
+                <ConversationBar agent={agent} sessions={sessions} sessionId={sessionId} onPick={picked} inHeader />
+              </div>
+            )}
             <div
               ref={tabs}
               role="tablist"
@@ -977,7 +986,10 @@ function AgentPage({
             <SkillsPage agent={agent} shelf={skills} catalog={skillCatalog} restartWaiting={restartWaiting} />
           ) : (
             <>
-              <ConversationBar agent={agent} sessions={sessions} sessionId={sessionId} onPick={picked} />
+              {/* On a phone the header has no room for the conversation, so it keeps its own bar there. */}
+              <div className="md:hidden">
+                <ConversationBar agent={agent} sessions={sessions} sessionId={sessionId} onPick={picked} />
+              </div>
               <Chat
                 agent={agent}
                 sessions={sessions}

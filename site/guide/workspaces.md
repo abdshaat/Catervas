@@ -66,7 +66,7 @@ The sidebar on the left holds every place of Catervas. From the top down, it has
 
 - **The workspace switcher**: the workspace's tile and name, with a down arrow. Its menu lists your workspaces, then **Agents in no workspace** when there are such agents. Then come **New workspace** and **Workspace settings**. When the menu holds more than six entries, it also has a search box.
 - **The button that hides the sidebar**, at the top right of the sidebar. The section "Hiding the sidebar" below describes it.
-- **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New chat** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent.
+- **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New chat** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New chat** opens its chat, where **Start** starts it.
 - **The places**, always in this order: **Home**, **Waiting on you**, **Board**, **Pages**, **Schedule** and **[Design System](/guide/design-system)**. **Waiting on you** shows a pink count of what waits on you. **Schedule** shows the number of jobs.
 - **Agents**, with a row for each agent of the workspace.
 - **At the foot**: **First steps** while the checklist is on, then **Library**, **Settings** and your own row, with your initial, your name and your email.
@@ -114,7 +114,7 @@ Under the heading **Catervas** come the parts for the whole of Catervas: **Appea
 
 Every screen has one thin bar at the top. In a place of a workspace, the bar shows the workspace's name, then **›** and the place, such as "Acme › Board". At its right end are GitHub's **Connect** button and the workspace's **⋯** menu. When the workspace has a GitHub account, the account's name shows in place of **Connect**. On **Home**, the bar also shows the model use of this month. On the **Board**, the bar has a **Board | List** switch.
 
-An agent's bar shows its Cato, its name and its state, such as **Ready** or **Stopped**. A phone does not show the state. Then come the agent's parts as small tabs: **Chat**, **Connectors**, **Skills**, **Loops**, **Terminal** where this Catervas offers it, and **Customize**. On a narrow screen, the tabs show only their symbols. **Start** or **Stop** is at the right end. To see the agent's program, point at its Cato.
+An agent's bar shows its Cato, its name and its state, such as **Ready** or **Stopped**. A phone does not show the state. On the **Chat** tab, the bar also shows the name of the open conversation. Press this name to see the agent's other conversations or to search them. The buttons beside it start a new conversation and show the progress panel. Then come the agent's parts as small tabs: **Chat**, **Connectors**, **Skills**, **Loops** and **Customize**. On a screen narrower than 1280 pixels, the tabs show only their symbols. **Start** or **Stop** is at the right end. To see the agent's program, point at its Cato. The agent's **⋯** menu also opens its **Terminal**, where this Catervas offers it.
 
 ### On a phone
 
@@ -182,7 +182,7 @@ If an agent has no sets, its row shows **Add a set**. **Add a set** opens the re
 
 ## The workspace's Home
 
-**Home** in the sidebar opens a workspace's Home. Home opens with a greeting and a large message box in the middle of the page. Below them are a few cards that show at a glance how the workspace stands. The cards sit in one column, each as a quiet list.
+**Home** in the sidebar opens a workspace's Home. Home opens with a greeting and a large message box in the middle of the page. Below them are a few cards that show at a glance how the workspace stands. The cards sit in one column, each as a quiet list. At first, Home shows two cards: **Waiting on you** and **Recent**.
 
 To send a message to an agent from Home, do these steps:
 
@@ -196,25 +196,25 @@ To give the agent files with your message, drag them from your computer anywhere
 
 You can send files without words. The files are the same kinds that a chat accepts, listed in [Giving an agent a file](/guide/chat-and-approvals#giving-an-agent-a-file). If you choose another agent after you attach files, the files go to that agent instead.
 
-Above the box, four choices say what you want the agent to do with your words:
+Under the box, four choices say what you want the agent to do with your words:
 
 - **Ask an agent** sends your words as you wrote them.
 - **Write a page** asks the agent to write a page in the workspace about what you wrote, and to tell you its name.
 - **Schedule a job** asks the agent to make a job from what you wrote. If you did not say when the job must run, the agent asks you first.
 - **Add a card** asks the agent to add a card to the workspace's board for the work that you described.
 
-Home shows three cards:
+At first, Home shows two cards:
 
 - **Waiting on you** shows the first three questions that the workspace's agents wait on, each with its answers. So you can say yes or no without opening the agent. **See all** opens **Waiting on you** in the sidebar, which lists every one.
+- **Recent** shows the five newest changes in the workspace, newest first: pages and spreadsheets by their last change, and conversations by the last message. Each row shows when it changed. Press one to open it. **See all** opens the Pages screen.
+
+The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. Five more cards are available there:
+
 - **Pages and sheets** shows the five newest pages and spreadsheets in the workspace, newest first. Each one shows when it was made, and a page shows its own emoji when it has one. Press one to open it. **Open all** opens **All files**, a list of every page and spreadsheet in the workspace.
 
   **Sheets** in the sidebar lists only the spreadsheets, when the workspace has some. **Pages** in the sidebar opens a screen of every page. "Finding a page" in [Pages and spreadsheets](/guide/pages-and-spreadsheets) describes this screen.
 - **Coming up on the schedule** lists the workspace's jobs, soonest wake-up first, with how each last run went. Press one to open it in **Schedule**. The section "Schedule" below describes this place.
-
-The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. Four more cards are available there:
-
 - **Agents** lists every agent in the workspace with what it does now, and **See all** opens the full list of agents. A workspace can have more than four agents. Then a thin bar above the list shows how many agents are in each state: waiting for you, working, ready or stopped.
-- **Recent chats** shows the newest conversations with the workspace's agents. Press one to open it.
 - **Shared access** summarises the GitHub account, connectors and skills that the workspace shares. **Manage** opens the full controls.
 - **Pinned** keeps what you open often. To add a page or file, choose **Pin to Home** in its **⋯** menu. To add a link to any website, press **Pin a link**. To remove a pin, point at it and press its pin mark. This browser keeps the pins. If the **Pinned** card is off, Catervas puts it on Home when you pin a page or file.
 

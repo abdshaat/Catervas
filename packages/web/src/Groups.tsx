@@ -1,6 +1,6 @@
 import { GitHubConnectPanel } from "./GitHubConnect";
 import { GitHubMark } from "./WorkspaceGitHub";
-import { Archive, ArrowLeft, ShieldCheck, Bot, Check, ChevronRight, FileText, Folder, FolderPlus, Layers, MessageSquare, Plus, Share2, Sheet, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, ShieldCheck, Bot, Check, ChevronRight, Clock, FileText, Folder, FolderPlus, Layers, MessageSquare, Plus, Share2, Sheet, Trash2 } from "lucide-react";
 import { PagesDashboard } from "./PagesDashboard";
 import { FilesDashboard } from "./FilesDashboard";
 import { WhiteboardsDashboard } from "./WhiteboardsDashboard";
@@ -26,7 +26,7 @@ import { AgentListRow } from "./Home";
 import { HomeHero } from "./HomePrompt";
 import { PageMark } from "./PageTree";
 import { ConnectorsSymbol, PagesSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
-import { groupJobCount, recentConversations, runningCount } from "./overview";
+import { ago, groupJobCount, recentActivity, recentConversations, runningCount, type RecentEntry } from "./overview";
 import { FolderMenu, ItemMenu } from "./Folders";
 import { FOLDER_TONE, iconFor, MAKE_TONE, toneFor } from "./itemIcon";
 import { NewAgent, WorkspaceMark, WorkspaceMenu } from "./Rail";
@@ -265,6 +265,7 @@ function Workspace({
   const jobs = useListedJobs([group], []);
   const jobCount = groupJobCount(jobStatuses, group.id);
   const recent = recentConversations(members, sessions, 6);
+  const recentEntries = recentActivity(items ?? [], recentConversations(members, sessions, 20), 5);
   const [hiddenCards, setHiddenCards] = useHiddenCards();
   const offeredCards = homeCardsFor(offers, items !== null);
   const tabs: { id: WorkspaceTab; label: string; count?: number }[] = [
@@ -457,13 +458,23 @@ function Workspace({
                 </Panel>
                     )}
                     {card === "recent" && (
-                <Panel title="Recent chats" icon={<MessageSquare size={14} aria-hidden />}>
-                    {recent.length === 0 ? (
-                      <PanelEmpty>No chats yet.</PanelEmpty>
-                    ) : (
-                      <RecentList items={recent} />
-                    )}
-                  </Panel>
+                <Panel
+                  title="Recent"
+                  icon={<Clock size={14} aria-hidden />}
+                  action={
+                    items !== null && items.length > 0 ? (
+                      <Button variant="quiet" dense onClick={() => setTab("pages")}>
+                        See all
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {recentEntries.length === 0 ? (
+                    <PanelEmpty>Nothing changed yet. Pages and chats show here as they change.</PanelEmpty>
+                  ) : (
+                    <RecentActivityList group={group} entries={recentEntries} />
+                  )}
+                </Panel>
                     )}
                     {card === "pages" && items !== null && (
                   <Panel
@@ -604,6 +615,44 @@ function Workspace({
  * The newest pages and files of a workspace, each with the folder
  * it is in and when it was made. A row opens it.
  */
+/** Home's Recent list: each page, spreadsheet or conversation on one line, with when it last changed at the right. */
+function RecentActivityList({ group, entries }: { group: GroupView; entries: RecentEntry[] }) {
+  return (
+    <ul aria-label="What changed lately">
+      {entries.map((entry) => (
+        <li key={entry.kind === "item" ? entry.item.id : `${entry.agent.id}-${entry.session.id}`}>
+          <button
+            onClick={async () => {
+              if (entry.kind === "item") return store.showItem(group.id, entry.item.id);
+              await store.selectAgent(entry.agent.id);
+              store.selectSession(entry.agent.id, entry.session.id);
+              store.showAgentTab("chat");
+            }}
+            className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-hover"
+          >
+            {entry.kind === "item" ? (
+              <span className={`inline-flex size-6 shrink-0 items-center justify-center ${toneFor(entry.item)}`}>
+                {entry.item.kind === "page" ? <PageMark page={entry.item} size={14} /> : (() => { const Icon = iconFor(entry.item); return <Icon size={14} aria-hidden />; })()}
+              </span>
+            ) : (
+              <Seal agent={entry.agent} size={20} />
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-medium">
+                {entry.kind === "item" ? entry.item.name : entry.session.title?.trim() || "Untitled conversation"}
+              </span>
+              <span className="block truncate text-[12.5px] text-ink-3">
+                {entry.kind === "item" ? itemLabel(entry.item) : `Chat with ${entry.agent.name}`}
+              </span>
+            </span>
+            <span className="shrink-0 text-[12.5px] text-ink-3">{ago(entry.at)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function RecentFiles({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
   const folders = foldersOf(group);
   return (
