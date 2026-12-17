@@ -6,7 +6,7 @@ A loop sits between the two other ways an agent works by itself. A job wakes up 
 
 ## The Loops tab
 
-Open an agent and press **Loops**, beside **Skills** at the top of its page. On a narrow screen, such as a phone, the tabs show only their symbols. The tab lists the agent's loops. Each row shows these items:
+Open an agent and press **Loops**, beside **Skills** at the top of its page. On a screen narrower than 1280 pixels, the tabs show only their symbols. The tab lists the agent's loops. Each row shows these items:
 
 - the loop's name
 - how it stands: **Stopped**, **Running**, **Waiting for the agent**, **Waiting for you**, **Finished** or **Failed**
@@ -99,4 +99,4 @@ A loop's rounds think as hard as the agent is set to, unless you choose another 
 
 ## Loops in the cloud
 
-An agent in the cloud Catervas has the same **Loops** tab, with the same templates, and its loops run the same way. Catervas wakes a sleeping agent for a loop's first round, as it does for a job. One thing is different: the cloud has no **Settings** page yet. As a result, every loop there stops to ask you after 20 rounds or 2 hours of work. The exception is a loop that you give limits of its own under **When it stops to ask you**.
+An agent in the cloud Catervas has the same **Loops** tab, with the same templates, and its loops run the same way. Catervas wakes a sleeping agent for a loop's first round, as it does for a job. One thing is different: the cloud has no **Loops** part in **Settings** yet. As a result, every loop there stops to ask you after 20 rounds or 2 hours of work. The exception is a loop that you give limits of its own under **When it stops to ask you**.

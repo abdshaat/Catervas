@@ -51,6 +51,7 @@ import { LogoMark, Seal, statusOf } from "./ui";
 import { foldersOf, itemsOf } from "./workspaceItems";
 import { changedPages, deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
+import { canWrite } from "./wake";
 import { MAKE_TONE, WHITEBOARD_TONE } from "./itemIcon";
 import { SIGN_OUT_ADDRESS } from "./cloudWords";
 import { UNTITLED } from "./conversationMenu";
@@ -262,7 +263,9 @@ function MainNav({
             onClick={() => {
               void store.selectAgent(chatAgent.id).then(() => {
                 store.showAgentTab("chat");
-                void store.newSession(chatAgent.id);
+                // A stopped agent cannot begin a conversation, as the chat's own New conversation button says: its chat
+                // opens with Start instead. An agent that sleeps wakes for the new conversation.
+                if (canWrite(chatAgent)) void store.newSession(chatAgent.id);
               });
               onShown();
             }}

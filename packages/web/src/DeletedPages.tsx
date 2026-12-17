@@ -30,7 +30,7 @@ export function DeletedList({ group, onBack }: { group: GroupView; onBack: () =>
   const shown = searchable ? matchDeleted(rows, query) : rows;
   return (
     <main className="fade-in flex min-h-0 flex-1 flex-col">
-      <header className="shrink-0 border-b border-line px-4 pt-5 pb-3 md:px-6">
+      <header className="page-bar shrink-0 border-b border-line px-4 pt-5 pb-3 md:px-6">
         <div className="flex items-center gap-3">
           <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
             <ArrowLeft size={16} aria-hidden />

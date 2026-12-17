@@ -299,12 +299,15 @@ export function ConversationBar({
   sessions: allSessions,
   sessionId,
   onPick,
+  inHeader = false,
 }: {
   agent: AgentView;
   sessions: SessionView[];
   sessionId: string | null;
   /** Called after a conversation is chosen or begun, so the page can show the chat. */
   onPick: () => void;
+  /** Drawn inside the agent's thin header (redesign of 16 December 2026), with its buttons as icons only. */
+  inHeader?: boolean;
 }) {
   const { jobStatuses } = useCatervas();
   const sidePanel = usePanelChoice();
@@ -371,7 +374,7 @@ export function ConversationBar({
   );
 
   return (
-    <div className="flex shrink-0 items-center gap-1 px-4 pt-3 md:px-6">
+    <div className={inHeader ? "flex min-w-0 items-center gap-0.5" : "flex shrink-0 items-center gap-1 px-4 pt-3 md:px-6"}>
       <button
         ref={button}
         type="button"
@@ -399,7 +402,7 @@ export function ConversationBar({
         )}
         <ChevronDown size={14} aria-hidden className={`shrink-0 text-ink-3 transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
       </button>
-      <span className="flex-1" />
+      {!inHeader && <span className="flex-1" />}
       <PreviewButton previews={previews} />
       {sidePanel.available && !sidePanel.open && (
         // Opens the panel beside the chat again once it was closed.
@@ -411,7 +414,7 @@ export function ConversationBar({
           title="Show the progress panel"
           onClick={() => choosePanel(true)}
         >
-          <span className="max-sm:hidden">Progress</span>
+          {!inHeader && <span className="max-sm:hidden">Progress</span>}
           {sidePanel.working > 0 && (
             // The subagents at work, so that the person knows where to look while the panel is closed.
             <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-work-soft px-1.5 py-px text-[11px] font-medium text-work-ink" aria-hidden>
@@ -434,7 +437,7 @@ export function ConversationBar({
             onPick();
           }}
         >
-          <span className="max-sm:hidden">New conversation</span>
+          {!inHeader && <span className="max-sm:hidden">New conversation</span>}
         </Button>
       )}
       {open &&
