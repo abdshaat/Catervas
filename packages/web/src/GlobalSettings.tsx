@@ -95,15 +95,15 @@ export function GlobalSettings({
   return (
     <main className="fade-in flex min-h-0 flex-1 flex-col">
       <PageHeader
-        title="Settings"
-        subtitle="Choices for the whole of Catervas on this computer. Each agent's own settings are in the “⋯” menu beside its name."
+        title={`Settings · ${SECTIONS.find((each) => each.id === section)?.label ?? "Appearance"}`}
         onBack={onBack}
         alwaysBack={alwaysBack}
       />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <nav
           aria-label="Sections of the settings"
-          className="flex shrink-0 gap-1 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-44 md:flex-col md:overflow-visible md:pr-0 md:pl-6"
+          // On a wide screen the sidebar lists these sections (redesign of 16 December 2026); a phone keeps this row.
+          className="flex shrink-0 gap-1 overflow-x-auto px-4 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:hidden"
         >
           {SECTIONS.filter((each) => each.id !== "loops" || offers.loops).map((each) => (
             <button
@@ -125,7 +125,7 @@ export function GlobalSettings({
           )}
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="max-w-3xl space-y-4 px-4 pt-4 pb-10 md:px-6 md:pt-0">
+          <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 pb-10 md:px-6 md:pt-6">
             {section === "appearance" && (
               <>
                 <Appearance />

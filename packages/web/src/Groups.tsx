@@ -6,7 +6,6 @@ import { FilesDashboard } from "./FilesDashboard";
 import { WhiteboardsDashboard } from "./WhiteboardsDashboard";
 import { useEffect, useRef, useState } from "react";
 import { useFadeOnChange, useSlidingPill } from "./motion";
-import { MAIN_TABS, tabRow, useAddedTabs } from "./tabRow";
 import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
 import type {
   AgentView,
@@ -31,6 +30,7 @@ import { groupJobCount, recentConversations, runningCount } from "./overview";
 import { FolderMenu, ItemMenu } from "./Folders";
 import { FOLDER_TONE, iconFor, MAKE_TONE, toneFor } from "./itemIcon";
 import { NewAgent, WorkspaceMark, WorkspaceMenu } from "./Rail";
+import { SETTINGS_TABS } from "./Sidebar";
 import { AgentsNotOfferedText } from "./NotOffered";
 import {
   foldersIn,
@@ -68,7 +68,6 @@ import { Button, FIELD, PageHeader, ROW, rowTone, Seal, StatusDot, statusOf } fr
 const lead = (ready: boolean) => (ready ? "primary" : "plain");
 // The GitHub button at the end of the tab row: on a phone only GitHub's mark shows, so the tabs keep their room. The
 // button keeps its name and tooltip. The ">" keeps the rule off the words in the GitHub window opened from it.
-const GITHUB_SLOT = "ml-auto flex min-w-0 shrink-0 items-center pl-2 max-sm:pl-1 max-sm:[&>button>span]:hidden max-sm:[&>button]:px-2";
 
 /**
  * Workspaces (called groups in the code and the API): agents that can all use
@@ -213,90 +212,6 @@ export function Groups({
 
 
 /**
- * The + beside a workspace's tabs: the tabs that are not in the row, such as List or Schedule. Choosing one
- * puts it in the row and opens it; a tab already put there can be taken off again. A tab opened from elsewhere, such
- * as Schedule from the sidebar, shows in the row while it is open, and the menu offers to keep it there.
- */
-function MoreTabs({
-  choices,
-  added,
-  visiting,
-  onAdd,
-  onRemove,
-}: {
-  choices: { id: WorkspaceTab; label: string }[];
-  added: WorkspaceTab[];
-  visiting: WorkspaceTab | null;
-  onAdd: (id: WorkspaceTab) => void;
-  onRemove: (id: WorkspaceTab) => void;
-}) {
-  const opener = useRef<HTMLButtonElement>(null);
-  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
-  const close = (refocus: boolean) => {
-    setAt(null);
-    if (refocus) opener.current?.focus();
-  };
-  const inRow = choices.filter((each) => added.includes(each.id));
-  const off = choices.filter((each) => !added.includes(each.id));
-  const run = (action: () => void) => () => {
-    close(false);
-    action();
-  };
-  return (
-    <>
-      <button
-        ref={opener}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={at !== null}
-        aria-label="Add a tab"
-        title="Add a tab"
-        onClick={() => (at ? close(false) : setAt(anchorBelow(opener.current, 240)))}
-        className={`flex size-8 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-hover hover:text-ink pointer-coarse:size-11 ${at ? "bg-hover text-ink" : ""}`}
-      >
-        <Plus size={16} aria-hidden />
-      </button>
-      {at && (
-        <FloatingMenu at={at} label="Tabs" width={240} onClose={close} opener={opener}>
-          {off.length > 0 && (
-            <>
-              <p className="px-2.5 pt-1.5 pb-1 text-[12px] font-medium text-ink-3">Add a tab</p>
-              {off.map((each) => (
-                <button key={each.id} role="menuitem" tabIndex={-1} className={MENU_ITEM} onClick={run(() => onAdd(each.id))}>
-                  <Plus size={15} aria-hidden className="text-ink-3" />
-                  <span className="min-w-0 flex-1 truncate">{each.label}</span>
-                  {each.id === visiting && <span className="text-[11px] text-ink-3">Open now</span>}
-                </button>
-              ))}
-            </>
-          )}
-          {inRow.length > 0 && (
-            <>
-              <MenuSeparator />
-              <p className="px-2.5 pt-1.5 pb-1 text-[12px] font-medium text-ink-3">Added to the row</p>
-              {inRow.map((each) => (
-                <button
-                  key={each.id}
-                  role="menuitemcheckbox"
-                  aria-checked
-                  tabIndex={-1}
-                  className={MENU_ITEM}
-                  title={`Take ${each.label} off the row`}
-                  onClick={run(() => onRemove(each.id))}
-                >
-                  <Check size={15} aria-hidden className="text-ink-3" />
-                  <span className="min-w-0 flex-1 truncate">{each.label}</span>
-                </button>
-              ))}
-            </>
-          )}
-        </FloatingMenu>
-      )}
-    </>
-  );
-}
-
-/**
  * One workspace's page. The overview comes first:
  * its agents and how they are doing, its jobs, what it shares and its newest
  * conversations. Its goal has a tab of its own: what the person wants its agent
@@ -336,8 +251,6 @@ function Workspace({
   // The open tab is kept in the store, so that the sidebar's "Board" row can open the board.
   const { workspaceTab: tab } = useCatervas();
   const setTab = (next: WorkspaceTab) => store.setWorkspaceTab(next);
-  const tabRowRef = useRef<HTMLDivElement>(null);
-  const [addedTabs, setAddedTabs] = useAddedTabs();
   const tabPanel = useFadeOnChange<HTMLDivElement>(tab);
   const members = agents.filter((agent) => group.members.includes(agent.id));
   const items = itemsOf(group);
@@ -389,16 +302,6 @@ function Workspace({
       <WorkspaceHandover group={group} />
     </Section>
   );
-  // Only the main tabs and those the person added are in the row; the rest wait behind + (the owner's wish of 2026-11-27).
-  const { row, extra, visiting } = tabRow(
-    tabs.map((each) => each.id),
-    addedTabs,
-    tab,
-  );
-  const shownTabs = tabs.filter((each) => row.includes(each.id));
-  const extraTabs = tabs.filter((each) => extra.includes(each.id));
-  // The pill measures again when the row itself changes, not only when another tab is chosen.
-  const tabPill = useSlidingPill(tabRowRef, `${tab} ${row.join(" ")}`);
   const placeLabel = tab === "overview" ? "Home" : tab === "list" ? "Board" : (tabs.find((each) => each.id === tab)?.label ?? "Home");
   const running = runningCount(members);
   const facts = [
@@ -457,7 +360,7 @@ function Workspace({
           </span>
         </div>
       </header>
-      <div ref={tabPanel} id="ws-view" role="region" aria-labelledby={`ws-tab-${tab}`} className="space-y-4 px-4 pt-4 pb-10 md:px-6">
+      <div ref={tabPanel} id="ws-view" role="region" aria-labelledby={`ws-tab-${tab}`} className={`space-y-4 px-4 pt-4 pb-10 md:px-6 ${SETTINGS_TABS.includes(tab) ? "mx-auto w-full max-w-[52rem] md:pt-6" : ""}`}>
         {waiting.length > 0 && (
           <div role="status" className="notice pop-in flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
             <span className="min-w-0 flex-1">
@@ -484,7 +387,7 @@ function Workspace({
             <div className="mb-8">
               <HomeHero agents={members} workspaceName={group.name} />
             </div>
-            <div className="mx-auto max-w-6xl">
+            <div className="home-lists mx-auto max-w-[720px]">
             {/* The first-use checklist sits under the message box, on the Home of the workspace it is about. */}
             <div className="mb-4 empty:hidden">
               <Checklist groupId={group.id} />
@@ -502,7 +405,7 @@ function Workspace({
               <CustomiseCards offered={offeredCards} hidden={hiddenCards} onChange={setHiddenCards} />
             </div>
             {/* Home's cards: Waiting on you, Pages and files, Coming up on the schedule; Customise takes one off or puts another back. */}
-            <div className="stagger grid items-start gap-4 @3xl:grid-cols-2 @6xl:grid-cols-3">
+            <div className="stagger grid items-start gap-7">
               {offeredCards
                 .filter((card) => !hiddenCards.includes(card))
                 .map((card) => (

@@ -1418,3 +1418,24 @@ summary {
     box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-work) 0%, transparent);
   }
 }
+
+/* Home's cards read as quiet lists in one column (redesign of 16 December 2026), not as boxes side by side. */
+.home-lists .panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.home-lists .panel > header {
+  min-height: 32px;
+  border-bottom: 0;
+  padding: 0 2px;
+}
+.home-lists .panel > header h2 {
+  color: var(--color-ink-3);
+  font-weight: 600;
+}
+.home-lists .panel > div > ul > li + li {
+  border-top: 1px solid var(--color-line);
+}

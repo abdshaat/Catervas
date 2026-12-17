@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { HostOffers } from "@catervas/core";
 import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
 import { AgentContextMenu, AgentMenuButton, anchorBelow, FloatingMenu, MENU_ITEM, MenuSeparator, useContextMenu } from "./Menu";
 import { BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, WaitingSymbol } from "./placeSymbols";
@@ -49,6 +50,7 @@ import { LogoMark, Seal, statusOf } from "./ui";
 import { foldersOf, itemsOf } from "./workspaceItems";
 import { deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
+import { MAKE_TONE, WHITEBOARD_TONE } from "./itemIcon";
 import { SIGN_OUT_ADDRESS } from "./cloudWords";
 import { UNTITLED } from "./conversationMenu";
 import type { GlobalSection } from "./globalSettings";
@@ -93,6 +95,22 @@ export function Sidebar({
       )}
     </nav>
   );
+}
+
+/**
+ * The places the sidebar lists, top to bottom, in the order of the design: Home, Waiting on you, Board, Pages,
+ * Schedule, Design System. A place this Catervas does not offer is left out, never greyed, and the places of a
+ * workspace show only while one is on screen, so the agents in no workspace keep Home and Waiting on you only.
+ */
+export function sidebarPlaces(offers: HostOffers, inWorkspace: boolean, keepsPages: boolean): Place[] {
+  return [
+    "home",
+    ...(offers.agents ? (["waiting"] as const) : []),
+    ...(inWorkspace ? (["board"] as const) : []),
+    ...(inWorkspace && keepsPages ? (["pages"] as const) : []),
+    ...(inWorkspace && offers.jobs ? (["jobs"] as const) : []),
+    ...(inWorkspace && offers.designSystem ? (["design-system"] as const) : []),
+  ];
 }
 
 /** The tabs of a workspace that are parts of Settings in the sidebar, not places of their own. */
@@ -212,6 +230,7 @@ function MainNav({
   const boards = group?.boards.length ?? 0;
   const jobs = group ? groupJobCount(state.jobStatuses, group.id) : 0;
   const pageCount = items.filter((each) => each.kind === "page").length;
+  const places = sidebarPlaces(offers, group !== undefined, group !== undefined && itemsOf(group) !== null);
   const deleted = group ? deletedRoots(group.deletedPages ?? []) : { rows: [], anyNew: false };
   const firstAgent = members.find((agent) => !agent.jobsOnly);
   const chatAgent = (page === "agents" && members.find((agent) => agent.id === selectedAgentId && !agent.jobsOnly)) || firstAgent;
@@ -255,7 +274,7 @@ function MainNav({
           <li>
             <SideRow icon={<HomeSymbol size={16} />} label="Home" active={here === "home" && page !== "item" && page !== "agents"} onClick={() => go("home")} />
           </li>
-          {offers.agents && (
+          {places.includes("waiting") && (
             <li>
               <SideRow
                 icon={<WaitingSymbol size={16} />}
@@ -266,12 +285,12 @@ function MainNav({
               />
             </li>
           )}
-          {group && (
+          {group && places.includes("board") && (
             <li>
               <SideRow icon={<BoardSymbol size={16} />} label="Board" active={onTab("board") || onTab("list")} onClick={() => go("board")} />
             </li>
           )}
-          {group && itemsOf(group) !== null && (
+          {group && places.includes("pages") && (
             <li>
               <div className={`side-row group/pages pr-1 ${onTab("pages") ? "side-row-on" : ""}`}>
                 <button type="button" onClick={() => go("pages")} aria-current={onTab("pages") ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left">
@@ -330,7 +349,7 @@ function MainNav({
               )}
             </li>
           )}
-          {group && offers.jobs && (
+          {group && places.includes("jobs") && (
             <li>
               <SideRow
                 icon={<ScheduleSymbol size={16} />}
@@ -341,7 +360,7 @@ function MainNav({
               />
             </li>
           )}
-          {group && offers.designSystem && (
+          {group && places.includes("design-system") && (
             <li>
               <SideRow icon={<DesignSystemSymbol size={16} />} label="Design System" active={onTab("design-system")} onClick={() => go("design-system")} />
             </li>
@@ -351,7 +370,7 @@ function MainNav({
           {group && itemsOf(group) !== null && (sheets > 0 || (page === "item" && openItem && openItem.kind !== "page")) && (
             <li>
               <SideRow
-                icon={<Sheet size={15} aria-hidden className="text-ink-3" />}
+                icon={<Sheet size={15} aria-hidden className={MAKE_TONE.spreadsheet} />}
                 label="Sheets"
                 active={onTab("files") || (page === "item" && openItem !== undefined && openItem.kind !== "page")}
                 onClick={() => go("files")}
@@ -361,7 +380,7 @@ function MainNav({
           {group && (boards > 0 || page === "board") && (
             <li>
               <SideRow
-                icon={<Presentation size={15} aria-hidden className="text-ink-3" />}
+                icon={<Presentation size={15} aria-hidden className={WHITEBOARD_TONE} />}
                 label="Whiteboards"
                 active={onTab("whiteboards") || page === "board"}
                 onClick={() => go("whiteboards")}
@@ -793,7 +812,7 @@ function SettingsNav({ space, onShown }: { space: string | null; onShown: () => 
             <p className="side-heading">Catervas</p>
             <ul className="space-y-px">
               {offers.settings &&
-                GLOBAL_PARTS.map((each) => (
+                GLOBAL_PARTS.filter((each) => each.id !== "loops" || offers.loops).map((each) => (
                   <li key={each.id}>
                     <SideRow
                       icon={<span className="text-ink-3">{each.icon}</span>}

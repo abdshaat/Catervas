@@ -556,24 +556,25 @@ export function PageHeader({
   alwaysBack?: boolean;
 }) {
   return (
-    <header className="flex shrink-0 items-start gap-3 px-4 pt-5 pb-4 md:px-6">
-      <Button
-        variant="quiet"
-        iconOnly
-        className={alwaysBack ? "" : "md:hidden"}
-        aria-label={alwaysBack ? "Back" : "Open the sidebar"}
-        title={alwaysBack ? "Back" : "Open the sidebar"}
-        onClick={onBack}
-      >
-        {/* On a phone a top-level page has nothing to go back to, only the sidebar to open. */}
-        {alwaysBack ? <ArrowLeft size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
-      </Button>
-      <div className="min-w-0 flex-1">
-        <h1 className="text-[22px] leading-8 font-semibold text-balance">{title}</h1>
-        {subtitle && <p className="mt-0.5 max-w-prose text-[13px] text-pretty text-ink-2">{subtitle}</p>}
-      </div>
-      {action}
-    </header>
+    <>
+      {/* The thin header of the redesign of 16 December 2026: the page's name and its actions in one 48 px bar. */}
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-3 pl-4 md:pl-5">
+        <Button
+          variant="quiet"
+          iconOnly
+          className={alwaysBack ? "" : "md:hidden"}
+          aria-label={alwaysBack ? "Back" : "Open the sidebar"}
+          title={alwaysBack ? "Back" : "Open the sidebar"}
+          onClick={onBack}
+        >
+          {/* On a phone a top-level page has nothing to go back to, only the sidebar to open. */}
+          {alwaysBack ? <ArrowLeft size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
+        </Button>
+        <h1 className="min-w-0 flex-1 truncate font-sans text-[14px] font-semibold tracking-[-0.01em]">{title}</h1>
+        {action && <div className="flex shrink-0 items-center gap-1">{action}</div>}
+      </header>
+      {subtitle && <p className="shrink-0 max-w-prose px-4 pt-4 text-[13px] text-pretty text-ink-3 md:px-5">{subtitle}</p>}
+    </>
   );
 }
 

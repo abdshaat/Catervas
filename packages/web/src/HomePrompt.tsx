@@ -38,12 +38,12 @@ const MODE_ICON: Record<HomeMode, ReactNode> = {
  */
 export function HomeHero({ agents, workspaceName }: { agents: AgentView[]; workspaceName: string }) {
   return (
-    <section aria-label="Start something" className="mx-auto flex w-full max-w-5xl flex-col items-center pt-4 pb-2 md:pt-10">
-      <LogoMark size={48} className="text-ink" />
-      <h2 className="mt-5 text-center text-[24px] leading-tight font-semibold tracking-tight text-balance md:text-[30px]">
+    <section aria-label="Start something" className="mx-auto flex w-full max-w-[720px] flex-col items-center pt-4 pb-2 md:pt-[9vh]">
+      <LogoMark size={36} className="text-ink" />
+      <h2 className="mt-5 text-center text-[24px] leading-tight font-semibold tracking-tight text-balance md:text-[28px]">
         {greetingFor(new Date().getHours())}. What should happen in {workspaceName}?
       </h2>
-      <div className="mt-6 w-full max-w-3xl empty:hidden">
+      <div className="mt-6 w-full empty:hidden">
         <HomePrompt agents={agents} />
       </div>
     </section>
