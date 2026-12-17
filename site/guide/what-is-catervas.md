@@ -6,7 +6,9 @@ description: Catervas gives every project its own workspace and its own AI agent
 
 **Catervas** is a free program that runs on your own computer. It gives each project that you work on a workspace of its own, with its own AI agent. Nothing from one project reaches another project. You run all your workspaces from one dashboard in your web browser.
 
-Catervas is open source under the MIT License, and version 0.1.0 is released. [Release status](/guide/status) lists what is tried and what is not.
+Catervas is open source under the MIT License, and it is released. [Release status](/guide/status) lists what is tried and what is not.
+
+Every new workspace gets **Cato**, an agent program built on the open-source program Goose. Catervas installs Cato by itself. On your own computer, you can also choose Claude Code, Codex or Hermes.
 
 ## Who it is for
 
@@ -28,7 +30,8 @@ Each workspace keeps these things for its own project:
 | Skills | Each agent has its own copies of its written instructions. |
 | Memory and history | Each agent has its own home folder, and its agent program keeps its settings and history there. |
 | Files | Each agent has its own project folder. |
-| Keys on your computer | Catervas does not pass them to agents. An agent gets only what you give it. |
+| Model keys and plans | Each workspace keeps them in its own Model center. The agents of that workspace share them, and no other workspace sees them. |
+| Other keys on your computer | Catervas does not pass them to agents. An agent gets only what you give it. |
 | Start and stop | Each agent starts and stops alone. A problem in one agent does not stop another. |
 
 [Concepts](/guide/concepts) explains each of these words.
@@ -40,11 +43,15 @@ Each workspace keeps these things for its own project:
 - Answer your agents from Discord or Slack when you are away from your computer.
 - Keep pages, spreadsheets, whiteboards and a board of cards that you and the agent both read and change.
 - Make jobs: work that starts by itself on a schedule and asks you where it needs an answer.
+- Give a card to an agent. The agent works on it and checks its work. A change to code ends as a pull request.
+- Build a whole application from a spec as an epic. You approve the spec, and Cato works through the tasks, proves each one and delivers a pull request.
+- Keep each project's context in the Context center: a project description, a memory and notes on the code. Cato reads it, and you approve each change that Cato suggests.
+- Let Cato look after an application that it delivered. You approve a maintenance policy. Then Cato checks the application's health, repairs faults and makes it better. Cato releases each change only as a tested pull request.
 - Run an agent as a normal program on your computer, or inside its own Docker container.
 
 ## What Catervas does not do
 
-Catervas provides no AI model. It does not include, resell or charge for model use. Each agent uses your own account or key from the company that makes the model, such as Anthropic for Claude Code or OpenAI for Codex. You pay that company directly.
+Catervas provides no AI model. It does not include, resell or charge for model use. Each workspace uses your own key or plan from the company that makes the model. Examples are an Anthropic API key, a Claude subscription, a ChatGPT plan and an OpenRouter account. You keep them in the workspace's Model center, and you pay that company directly.
 
 Catervas is not a hosted service. It runs on your computer, and only that computer can open the dashboard. You do not need a Catervas account. A version of Catervas in the cloud is in testing with invited people only, and nobody can sign up for it yet.
 
