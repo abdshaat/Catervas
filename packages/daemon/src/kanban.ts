@@ -1488,8 +1488,9 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     const description = card.description.trim() === "" ? [] : ["", "What it says:", card.description.trim().slice(0, 2000)];
     const giver = by === null ? personWords : by;
     // The work starts, also when an agent takes the card itself: a card with no acceptance checks gets the ones its
-    // description names (core checksFromCard), before the agent is told, so that its first message holds them.
-    if (card.assignee?.kind === "agent" && card.assignee.id !== before) new CardProgress(this.store.context).makeFromCard(groupId, card.id, card.description);
+    // description names (core checksFromCard), with a failing test first on a card labelled Bug, before the agent is
+    // told, so that its first message holds them.
+    if (card.assignee?.kind === "agent" && card.assignee.id !== before) new CardProgress(this.store.context).makeFromCard(groupId, card.id, card.description, card.labels);
     if (card.assignee?.kind === "agent" && card.assignee.id !== before && card.assignee.name !== by) {
       if (!rules.tellAssignee) return;
       // A task of an epic is finished with finish_task, which its own lines say, so the usual last step is left out.

@@ -72,16 +72,35 @@ export interface Handover {
   updatedBy: string;
 }
 
+/** The label that marks a bug card on the board, in any case. The loop template "Fix the bugs" uses it too. */
+export const BUG_LABEL = "bug";
+
+/**
+ * The first check of a bug card (spec "Context center", section "Acceptance checks": "For a bug, the first check is a
+ * test that fails before the fix"). Cato names it with its evidence when it opens the pull request, as any other check.
+ */
+export const BUG_FIRST_CHECK = {
+  requirement: "A test reproduces the bug and fails before the fix",
+  howToCheck: "Write a test that shows the bug. Run it: it fails on the code before the fix and passes after the fix. Name both runs as the evidence.",
+} as const;
+
+/** Whether the card is a bug card: one of its labels is "Bug", in any case. Words in the title do not count. */
+export function isBugCard(labels: readonly string[]): boolean {
+  return labels.some((label) => label.trim().toLowerCase() === BUG_LABEL);
+}
+
 /**
  * The checks Catervas makes from a card when its work starts, with no model: each checklist line of the description
- * ("- [ ] …" or "- [x] …"), or else each sentence that starts with "Done when". Empty when the card has neither, and
- * then only the person adds checks.
+ * ("- [ ] …" or "- [x] …"), or else each sentence that starts with "Done when". A card labelled "Bug" gets
+ * BUG_FIRST_CHECK first, also when its description names no check. Empty when the card has none of these, and then
+ * only the person adds checks.
  */
-export function checksFromCard(description: string): { requirement: string; howToCheck: string }[] {
+export function checksFromCard(description: string, labels: readonly string[] = []): { requirement: string; howToCheck: string }[] {
   const clip = (text: string) => (text.length > ACCEPTANCE_LIMITS.requirement ? `${text.slice(0, ACCEPTANCE_LIMITS.requirement - 1)}…` : text);
   const listed = [...description.matchAll(/^\s*[-*]\s+\[[ xX]\]\s+(.+?)\s*$/gm)].map((match) => match[1]!).filter((text) => text !== "");
   const found = listed.length > 0 ? listed : [...description.matchAll(/(?:^|[.!?]\s+|\n)(Done when\b[^\n]*?[.!?])(?=\s|$)/g)].map((match) => match[1]!.trim());
-  return found.slice(0, ACCEPTANCE_LIMITS.checks).map((text) => ({ requirement: clip(text), howToCheck: "" }));
+  const first = isBugCard(labels) ? [{ ...BUG_FIRST_CHECK }] : [];
+  return [...first, ...found.map((text) => ({ requirement: clip(text), howToCheck: "" }))].slice(0, ACCEPTANCE_LIMITS.checks);
 }
 
 const day = (at: number) => new Date(at).toISOString().slice(0, 10);
