@@ -5,13 +5,11 @@ import {
   type BoardDoc,
   type BoardScope,
   type CreateBoardInput,
-  type EmailWake,
   type GroupSpec,
   type RenameBoardInput,
   type UpdateGroupInput,
   workspaceColourOf,
 } from "@catervas/core";
-import { EmailJobs, emailWakeProblem } from "../../daemon/src/email-jobs.js";
 import { CatervasError } from "../../daemon/src/errors.js";
 import { WorkspaceFiles, type FileBytes } from "../../daemon/src/files.js";
 import { WorkspaceItems } from "../../daemon/src/items.js";
@@ -49,8 +47,6 @@ export type WorkspaceNews =
   | { type: "agent"; agent: unknown }
   /** The people of the workspace changed: someone joined, left, was removed or changed role. The dashboard reads them again. */
   | { type: "people"; groupId: string }
-  /** The mail of the workspace's own domains changed: new mail, a domain or an alias. The dashboard reads it again. */
-  | { type: "email"; groupId: string }
   /** A notice for one person, such as the warning that most of the spending limit is used. */
   | { type: "notice"; notice: { id: string; personId: string; kind: string; text: string; at: number } };
 
@@ -114,11 +110,6 @@ export class Workspace {
   readonly jobs: JobRunner;
   readonly jobBook: JobBook;
   /**
-   * The jobs that wake for each email sent to an address of the workspace's own domains (card kcard_41b154077c). The
-   * workspace object starts its look when an email's notice arrives, and again by its alarm while emails wait.
-   */
-  readonly emailJobs: EmailJobs;
-  /**
    * The loops on its agents' Loops tabs, kept as jobs of the workspace and run by the same runner. The limits every
    * loop has unless it has its own are kept in this object, so they are the workspace's own: the cloud offers no
    * Settings page to change them yet, so a loop has 20 rounds or 2 hours unless it is given limits of its own.
@@ -144,8 +135,6 @@ export class Workspace {
       members: (groupId) => options.agents.members(groupId).map(({ id, name, jobsOnly }) => ({ id, name, jobsOnly })),
       agentName: (agentId) => options.agents.agent(agentId)?.spec.name ?? null,
       efforts: () => null,
-      // A job may wake for each email sent to an address of the own domains; the cloud has no Outlook mailbox.
-      emailWakeProblem: (groupId, wake, runnerId) => this.emailWakeProblem(groupId, wake, runnerId),
       ...(options.accessNeeds && { accessNeeds: options.accessNeeds }),
       ...(options.jobExtras && {
         models: (agentId: string) => options.jobExtras!.models(agentId),
@@ -212,23 +201,6 @@ export class Workspace {
     );
     // A card that lands in a column starts the jobs that wake for it, as on a person's computer (card kcard_716c18fa97).
     this.kanban.on("landed", (landing) => this.jobs.onCardLanded(landing));
-    // An email sent to an address of the own domains starts the jobs that watch it (card kcard_41b154077c).
-    this.emailJobs = new EmailJobs(
-      this.store,
-      {
-        outlookConnected: () => false,
-        outlookNewest: async () => [],
-        domainNewest: (groupId, address) => {
-          if (!this.store.mailAliases(groupId).some((alias) => alias.address === address)) return null;
-          return this.store
-            .domainEmails(groupId, [address], { limit: 50 })
-            .map((each) => ({ id: each.id, from: each.fromEmail, subject: each.subject, at: each.receivedAt }));
-        },
-        problem: (groupId, wake, runnerId) => this.emailWakeProblem(groupId, wake, runnerId),
-      },
-      this.jobs,
-      this.kanban,
-    );
     // Each question answered on Waiting on you goes on the workspace's Decisions page, as on a person's own computer.
     this.kanban.onAnswer(new DecisionsRecorder(this.items));
     this.cardMoves = new CardMoves(
@@ -313,22 +285,11 @@ export class Workspace {
   boot(): void {
     this.notices.boot();
     this.jobs.boot();
-    // No timer in an object: each email's notice and the object's alarm start the look.
-    this.emailJobs.start(null);
   }
 
   close(): void {
     this.notices.close();
     this.jobs.close();
-    this.emailJobs.close();
-  }
-
-  /** Why a job cannot wake for this mailbox with this agent, or null when it can: only the own domains are watched here. */
-  emailWakeProblem(groupId: string, wake: EmailWake, runnerId: string | null): string | null {
-    return emailWakeProblem(this.store, groupId, wake, runnerId, {
-      outlookConnected: null,
-      agentName: (agentId) => this.options.agents.agent(agentId)?.spec.name ?? null,
-    });
   }
 
   /** Change the workspace's name, its logo, its colour, its goal, or the rules of its board. */

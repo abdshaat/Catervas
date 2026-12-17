@@ -466,8 +466,8 @@ export interface KanbanNotices {
 }
 
 /**
- * Something Catervas itself does when the person answers a card's question, such as the email an agent asked to
- * send (email-sources.ts). It returns true when it takes the answer over: then it tells
+ * Something Catervas itself does when the person answers a card's question, such as adding the decision to the
+ * workspace's Decisions page. It returns true when it takes the answer over: then it tells
  * the agent the outcome itself, and the board does not tell it that the question was answered.
  */
 export interface KanbanAnswerAction {
@@ -487,7 +487,7 @@ export interface CardLanding {
 }
 
 export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [landing: CardLanding] }> {
-  /** What runs on an answer, such as the mailbox's waiting sends, each asked in turn. */
+  /** What runs on an answer, such as the Decisions page's record, each asked in turn. */
   private readonly actions: KanbanAnswerAction[] = [];
 
   constructor(

@@ -434,10 +434,9 @@ let made_ = 0;
 describe("jobs on the cloud host", () => {
   const job = (runner: string, steps: unknown[]) => ({ name: "Morning notes", schedule: { days: "every day", time: "07:00" }, runner, steps });
 
-  // Card kcard_41b154077c: the cloud offered both choices and then refused to save them. Since then an email to an
-  // address of the workspace's own domains starts the job's run, and a pull request comment stays refused, because the
-  // cloud does not watch pull request comments yet.
-  it("refuses a job that wakes for a pull request comment, or for an Outlook mailbox, which the cloud does not have", async () => {
+  // Card kcard_41b154077c: the cloud does not watch pull request comments yet. Email left Catervas on 16 December 2026
+  // (owner), so no job wakes when an email arrives, here or anywhere, and the old mail addresses are gone.
+  it("refuses a job that wakes for a pull request comment or for an email, and has no mail addresses", async () => {
     const made = await call("ada", "POST", "/api/groups", { name: `No watches ${++made_}`, welcomePage: true });
     const groupId = made.body.id as string;
     const created = await call("ada", "POST", "/api/agents", { name: "Ray", harness: { id: "goose" }, groupId, approvals: "auto-all" });
@@ -446,79 +445,16 @@ describe("jobs on the cloud host", () => {
     const byComment = await call("ada", "POST", `/api/groups/${groupId}/jobs`, { name: "Comments", pullRequestComment: {}, runner: agentId, steps });
     expect(byComment.status).toBe(400);
     expect(JSON.stringify(byComment.body)).toContain("only in Catervas on your own computer");
-    const byOutlook = await call("ada", "POST", `/api/groups/${groupId}/jobs`, { name: "Outlook", email: {}, runner: agentId, steps });
-    expect(byOutlook.status).toBe(400);
-    expect(JSON.stringify(byOutlook.body)).toContain("no Outlook mailbox");
-    const byStranger = await call("ada", "POST", `/api/groups/${groupId}/jobs`, { name: "Mail", email: { address: "support@acme.com" }, runner: agentId, steps });
-    expect(byStranger.status).toBe(400);
-    expect(JSON.stringify(byStranger.body)).toContain("not an address of the workspace's own domains");
-  });
-
-  it("starts a run for each email sent to an address of the own domains, one after another, and none for older mail", async () => {
-    services.relayApps = { google: false, cloudflare: true };
-    try {
-      const groupId = (await call("ada", "POST", "/api/groups", { name: `Mail jobs ${++made_}` })).body.id as string;
-      const begun = await call("ada", "POST", `/api/groups/${groupId}/email/domains/sign-in`);
-      const start = new URL(begun.body.url);
-      // The page the browser comes back to is a web page, not JSON.
-      await worker.fetch(`https://catervas.test/api/groups/${groupId}/oauth/callback?state=${start.searchParams.get("state")}&code=relay-code`, { headers: { [STAND_IN_HEADER]: "ada" } });
-      const domain = `jobs${made_}.acme.com`;
-      const added = await call("ada", "POST", `/api/groups/${groupId}/email/domains`, { name: domain });
-      expect(added.status, JSON.stringify(added.body)).toBe(201);
-      const [tag, box] = [...services.mail.boxes.entries()].find(([, each]) => each.push?.includes(groupId))!;
-      // The person opens Cloudflare's confirmation link for the workspace's Catervas address.
-      for (const each of services.cloudflare.destinations.values()) if (each.email === box.address) each.verified = "2026-12-09T00:00:00Z";
-      expect((await call("ada", "POST", `/api/groups/${groupId}/email/domains/${added.body.domains[0].id}/aliases`, { name: "support", readers: null })).status).toBe(201);
-      const address = `support@${domain}`;
-      const raw = (subject: string) => ["From: Dana <dana@example.com>", `To: ${address}`, `Subject: ${subject}`, "Content-Type: text/plain", "", `About ${subject}.`, ""].join("\r\n");
-      const notice = async (...ids: string[]) => {
-        for (const id of ids) services.mail.waiting.set(id, { tag, to: address, from: "dana@example.com", at: Date.now(), raw: raw(`Order ${id}`) });
-        const answer = await worker.fetch(`https://catervas.test${new URL(box.push!).pathname}`, { method: "POST" });
-        expect(answer.status).toBe(204);
-      };
-
-      // An email that came before the job was switched on starts no run.
-      await notice(`old-${made_}`);
-      const created = await call("ada", "POST", "/api/agents", { name: "Ray", harness: { id: "goose" }, groupId, approvals: "auto-all" });
-      const agentId = created.body.id as string;
-      workspaceOf.set(agentId, groupId);
-      const job = await call("ada", "POST", `/api/groups/${groupId}/jobs`, {
-        name: "Answer orders",
-        email: { address, perHour: 2 },
-        runner: agentId,
-        steps: [{ key: "a", kind: "task", title: "Answer", instructions: "Do the first part." }],
-      });
-      expect(job.status, JSON.stringify(job.body)).toBe(201);
-      const jobId = job.body.id as string;
-      expect((await call("ada", "PUT", `/api/jobs/${jobId}/switch`, { on: true })).status).toBe(200);
-
-      // Two emails in one notice: the first starts a run at once, and the second waits for it to end, then starts its own.
-      await notice(`first-${made_}`, `second-${made_}`);
-      const runs = await until(async () => {
-        const all = (await call("ada", "GET", `/api/jobs/${jobId}/runs`)).body as { state: string; trigger: string }[];
-        return all.length === 2 && all.every((run) => run.state === "done") ? all : null;
-      }, 20_000);
-      expect(runs.map((run) => run.trigger)).toEqual(["email", "email"]);
-      // The older email never started a run, not even later.
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      expect(((await call("ada", "GET", `/api/jobs/${jobId}/runs`)).body as unknown[]).length).toBe(2);
-
-      // A third email within the hour waits for the limit of 2 runs, and the alarm looks again when the hour of the
-      // first run ends, not every minute.
-      await notice(`third-${made_}`);
-      const stub = env.WORKSPACES.get(env.WORKSPACES.idFromName(groupId));
-      const looks = await runInDurableObject(stub, async (instance, state) => ({
-        wakeups: (instance as unknown as { workspace: { store: { wakeups(scope: string): { at: number }[] } } }).workspace.store.wakeups("email-jobs"),
-        alarm: await state.storage.getAlarm(),
-      }));
-      expect(looks.wakeups).toHaveLength(1);
-      expect(looks.wakeups[0]!.at - Date.now()).toBeGreaterThan(50 * 60_000);
-      expect(looks.wakeups[0]!.at - Date.now()).toBeLessThan(61 * 60_000);
-      expect(looks.alarm).not.toBeNull();
-      expect(((await call("ada", "GET", `/api/jobs/${jobId}/runs`)).body as unknown[]).length).toBe(2);
-    } finally {
-      services.relayApps = { google: false, cloudflare: false };
+    for (const email of [{}, { address: "support@acme.com" }]) {
+      const byEmail = await call("ada", "POST", `/api/groups/${groupId}/jobs`, { name: "Mail", email, runner: agentId, steps });
+      expect(byEmail.status).toBe(400);
+      expect(JSON.stringify(byEmail.body)).toContain("Email left Catervas");
     }
+    expect((await call("ada", "GET", `/api/groups/${groupId}/email/domains`)).status).toBe(404);
+    expect((await call("ada", "GET", `/api/groups/${groupId}/email`)).status).toBe(404);
+    // The mail Worker's old notice address now needs a sign-in like every other address, and starts nothing.
+    const notice = await worker.fetch(`https://catervas.test/api/mail-in/${groupId}/${"t".repeat(32)}`, { method: "POST" });
+    expect(notice.status).not.toBe(204);
   });
 
   it("tells a run that writes something down to say so in the step's summary, not in a reply", async () => {

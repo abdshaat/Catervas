@@ -56,12 +56,6 @@ const machine: Access = { right: null, where: "machine" };
 const signedIn: Access = { right: null, where: "signed-in" };
 const at = (where: Where, right: Right, refused?: string): Access => ({ right, where, ...(refused && { refused }) });
 
-/**
- * The refusal for a Member who tries to open the workspace's mailbox. The mailbox belongs to the workspace, and only
- * its Owners connect, read and disconnect it; no person connects a private mailbox (owner, 5 December 2026).
- */
-const MAILBOX_REFUSED = "Only an Owner of this workspace can set up its email. The mail belongs to the workspace, and its Owners look after it.";
-
 /** Who may call each route, by its method and path. */
 export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/health": open,
@@ -334,24 +328,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "DELETE /api/groups/:id/kanban/cards/:card": at("group", "write"),
   "POST /api/groups/:id/kanban/cards/:card/files": at("group", "write"),
   "DELETE /api/groups/:id/kanban/cards/:card/files/:fileId": at("group", "write"),
-  // The workspace's mailbox, set up in the Email section of Settings. Anyone in the workspace may see whether one is
-  // connected; signing in and what agents may do are an Owner's.
-  "GET /api/groups/:id/email": at("group", "write"),
-  "POST /api/groups/:id/email/sign-in": at("group", "manage-connections", MAILBOX_REFUSED),
-  "DELETE /api/groups/:id/email/sign-in": at("group", "manage-connections", MAILBOX_REFUSED),
-  "PUT /api/groups/:id/email/settings": at("group", "manage-connections", MAILBOX_REFUSED),
-  // Email with the workspace's own domains, as the Outlook mailbox: anyone in the workspace may see which domains it
-  // has; signing in to Cloudflare and changing domains and aliases are an Owner's.
-  "GET /api/groups/:id/email/domains": at("group", "write"),
-  "POST /api/groups/:id/email/domains/sign-in": at("group", "manage-connections", MAILBOX_REFUSED),
-  "DELETE /api/groups/:id/email/domains/sign-in": at("group", "manage-connections", MAILBOX_REFUSED),
-  "GET /api/groups/:id/email/domains/zones": at("group", "manage-connections", MAILBOX_REFUSED),
-  "POST /api/groups/:id/email/domains": at("group", "manage-connections", MAILBOX_REFUSED),
-  "POST /api/groups/:id/email/domains/check": at("group", "manage-connections", MAILBOX_REFUSED),
-  "DELETE /api/groups/:id/email/domains/:domain": at("group", "manage-connections", MAILBOX_REFUSED),
-  "POST /api/groups/:id/email/domains/:domain/aliases": at("group", "manage-connections", MAILBOX_REFUSED),
-  "PUT /api/groups/:id/email/aliases/:alias": at("group", "manage-connections", MAILBOX_REFUSED),
-  "DELETE /api/groups/:id/email/aliases/:alias": at("group", "manage-connections", MAILBOX_REFUSED),
 };
 
 /**

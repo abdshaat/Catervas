@@ -59,11 +59,10 @@ import { ConnectorSignIn, type PendingSignIn, type PendingSignIns } from "../../
 import { respond } from "../../daemon/src/mcp-server.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_INSTRUCTIONS, SEARCH_CONSOLE_TOOLS, SEARCH_CONSOLE_URL, VISIBILITY_SIGN_IN, callSearchConsoleTool, keepVisibilitySignIn, searchConsoleRequest } from "../../daemon/src/search-console.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "../../daemon/src/jobs-from-visibility.js";
+import { forgetEmailSecrets, noteJobsFromEmail } from "../../daemon/src/email-left.js";
 import { SEARCH_CONSOLE_SCOPE } from "../../daemon/src/sign-in-limits.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "../../daemon/src/sign-in-relay.js";
 import { GoogleApp } from "../../daemon/src/google.js";
-import { DomainMail } from "../../daemon/src/domain-mail.js";
-import { registerDomainMailRoutes } from "../../daemon/src/domain-mail-routes.js";
 import { DesignSystem } from "../../daemon/src/design-system.js";
 import { registerDesignSystemRoutes } from "../../daemon/src/design-system-routes.js";
 import { registerCloudContext } from "./context.js";
@@ -138,8 +137,6 @@ export interface CloudEnv {
   AGENT_EFFORT?: string;
   /** Catervas's sign-in relay, through which a workspace signs in to Google and Cloudflare. Left out, auth.catervas.com. */
   SIGN_IN_RELAY_URL?: string;
-  /** The Catervas mail Worker, which keeps the email of a workspace's own domains. Left out, mail.catervas.com. */
-  CATERVAS_MAIL_URL?: string;
 }
 
 /** The pieces a deployment plugs into a workspace's object. Each has a built-in piece. */
@@ -215,6 +212,8 @@ async function guarded<T>(work: () => Promise<T>): Promise<Answer<T>> {
 const GITHUB_REPOSITORIES = "github.repositories";
 /** When the agents of a workspace that was signed in for Visibility were given the Search Console connector. */
 const SEARCH_CONSOLE_GIVEN_KEY = "search-console.given";
+/** When the workspace forgot its mail sign-ins and keys, after email left Catervas (16 December 2026). */
+const EMAIL_SECRETS_GONE_KEY = "email.secrets-gone";
 
 /** The key under which the time of each agent's last finished reply is kept, followed by the agent's id. */
 const REPLIED = "onboarding.replied.";
@@ -299,15 +298,6 @@ export interface HarnessChoices {
 /** How the id of an approval request begins when Catervas itself asks it, and not the harness, as on the daemon. */
 export const OWNER_QUESTION = "catervas-ask-";
 
-/**
- * Where the Catervas mail Worker sends its notice of each new email for one workspace, with the workspace's push token,
- * a secret only the workspace and its mailbox know. The Worker answers it before any sign-in, and the workspace's
- * object checks the token. Cloudflare Access lets this path through without a sign-in.
- */
-export const MAIL_PUSH_PREFIX = "/api/mail-in/";
-export function mailPushPath(groupId: string, token: string): string {
-  return `${MAIL_PUSH_PREFIX}${encodeURIComponent(groupId)}/${encodeURIComponent(token)}`;
-}
 /** Catervas's own tools for agents, by the last part of their address at `http://catervas.internal`. */
 export const AGENT_TOOLS = ["workspace", "whiteboard", "jobs"] as const;
 
@@ -334,9 +324,6 @@ const MOST_FOLLOWED = 4;
  *
  * A deployment gives the pieces of its own by extending this class and overriding `pieces`.
  */
-/** How long after a job's hourly limit frees a place the alarm looks again for the emails that wait. */
-const EMAIL_JOB_LOOK_LATER_MS = 1_000;
-
 export class WorkspaceObject extends DurableObject<CloudEnv> {
   private readonly workspace: Workspace;
   private readonly wakeups: AlarmWakeups;
@@ -369,10 +356,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   private readonly contextLearn: ContextLearn;
   /** The fixed steps around Cato's work on a card (daemon context/fixed-steps.ts), run in the agent's container. */
   private readonly fixedSteps: FixedSteps;
-  /** The mail of the workspace's own domains, made the first time it is asked for, once the vault opens. */
-  private domainMailMade: Promise<DomainMail> | null = null;
-  /** The alarm's wake-up that looks again when the hourly limit of a job that wakes for each email frees a place. */
-  private readonly emailJobWakeups: Wakeups;
 
   constructor(ctx: DurableObjectState, env: CloudEnv) {
     super(ctx, env);
@@ -574,32 +557,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
         if (!agents) throw new CatervasError(503, "This deployment gives agents no containers, so Catervas cannot build a code map here.");
         return agents.get(agents.idFromName(agentId)).readCodemap(tarball);
       },
-    });
-    // Email with the workspace's own domains (domain-mail-routes.ts). The cloud offers no Outlook mailbox, so the short
-    // view of the Outlook part says that it is not offered here, and the Email section of Settings shows only the domains.
-    registerDomainMailRoutes(this.routes, {
-      domainMail: async (id) => {
-        this.workspace.mustBe(id);
-        return this.domainMail();
-      },
-    });
-    this.routes.get<{ Params: { id: string } }>("/api/groups/:id/email", async (request) => ({
-      groupId: this.workspace.mustBe(request.params.id),
-      offered: false,
-      signedIn: false,
-      ended: false,
-      account: null,
-      canSend: false,
-      note: null,
-      settings: { off: [], level: "draft", folders: "main" },
-      folders: [],
-      counts: { agentDrafts: 0, waiting: 0 },
-    }));
-    this.emailJobWakeups = this.wakeups.wakeupsFor("email-jobs", () => void this.lookForEmailJobs(), Date.now);
-    this.emailJobWakeups.start();
-    // When a run ends, the next email that waits for the job starts its run, as the minute look does on a computer.
-    this.workspace.jobs.on("jobs", () => {
-      if (this.holdsWorkspace() && this.workspace.emailJobs.waiting()) void this.lookForEmailJobs();
     });
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     if (this.workspace.specOrNull()) this.afterVisibilityLeft();
@@ -894,7 +851,6 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     }
     // context-learn's scope is closed too, so that a second forget, which finds no tables, has no scope left to read.
     this.contextLearn.close();
-    this.emailJobWakeups.close();
     this.workspace.close();
     for (const socket of this.ctx.getWebSockets()) socket.close(1000, "This workspace was deleted.");
     if (spec) await this.workspace.bytes.removeGroup(spec.id);
@@ -1724,6 +1680,9 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   private afterVisibilityLeft(): void {
     const groupId = this.workspace.spec().id;
     handOverJobsFromVisibility(this.workspace.store, this.workspace.jobBook, () => this.pieces().agents.members(groupId));
+    // Jobs that woke when an email arrived, which left Catervas, stay switched off, with no time to wake and a note.
+    noteJobsFromEmail(this.workspace.store, this.workspace.jobBook);
+    this.ctx.waitUntil(this.forgetEmailSecretsOnce().catch((error) => console.error(`Catervas could not forget the workspace's mail sign-ins: ${(error as Error).message}`)));
     this.ctx.waitUntil(this.giveSearchConsoleAfterVisibility().catch((error) => console.error(`Catervas could not give the Search Console connector after Visibility: ${(error as Error).message}`)));
   }
 
@@ -1734,6 +1693,13 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
    * once: the mark is set only after every agent has it, so an agent that could not be reached is tried at the next
    * waking. An agent made later is given the connector by an Owner, from the library.
    */
+  /** The mail sign-ins and keys go with the mail, once (owner, 16 December 2026: email left Catervas). */
+  private async forgetEmailSecretsOnce(): Promise<void> {
+    if (this.ctx.storage.kv.get<number>(EMAIL_SECRETS_GONE_KEY) !== undefined || !this.env.VAULT_KEY) return;
+    forgetEmailSecrets(await this.secrets(), this.workspace.spec().id);
+    this.ctx.storage.kv.put(EMAIL_SECRETS_GONE_KEY, Date.now());
+  }
+
   private async giveSearchConsoleAfterVisibility(): Promise<void> {
     if (this.ctx.storage.kv.get<number>(SEARCH_CONSOLE_GIVEN_KEY) !== undefined || !this.env.VAULT_KEY) return;
     const groupId = this.workspace.spec().id;
@@ -1836,81 +1802,12 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
     return guarded(async () => {
       const done = await (await this.workspaceSignIn()).complete(state, code, iss);
       if (done.connector === SEARCH_CONSOLE) return { connector: "Google Search Console" };
-      if (DomainMail.isConnector(done.connector)) {
-        (await this.domainMail()).completed(this.workspace.spec().id);
-        return { connector: "Cloudflare" };
-      }
       return { connector: done.connector };
     });
   }
 
   private send(): typeof fetch {
     return (this.pieces().send ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init))) as typeof fetch;
-  }
-
-  /**
-   * The workspace's email with its own domains (domain-mail.ts). The cloud keeps no connection open to the receiving
-   * program in the person's Cloudflare account: the program sends a notice of each new email to the push address
-   * below, which the Worker passes to `mailPushed`, and the email is collected then (owner, 6 December 2026).
-   */
-  private domainMail(): Promise<DomainMail> {
-    this.domainMailMade ??= (async () => {
-      const secrets = await this.secrets();
-      const signIn = await this.workspaceSignIn();
-      const relay = new SignInRelay(this.env.SIGN_IN_RELAY_URL || SIGN_IN_RELAY_URL, this.send());
-      const mail = new DomainMail({
-        signIn,
-        vault: secrets,
-        store: this.workspace.store,
-        offered: async () => (await relay.apps()).cloudflare,
-        fetch: this.send(),
-        push: (groupId, token) => `${this.origin()}${mailPushPath(groupId, token)}`,
-        ...(this.env.CATERVAS_MAIL_URL && { mailUrl: this.env.CATERVAS_MAIL_URL }),
-        keepAlive: (work) => this.ctx.waitUntil(work),
-        // A cloud object's database takes rows of 2 MB at most.
-        mostRowBytes: 1_800_000,
-      });
-      mail.on("changed", (groupId) => this.tell({ type: "email", groupId }));
-      // New mail starts the jobs that watch its address (card kcard_41b154077c).
-      mail.on("arrived", () => void this.lookForEmailJobs());
-      return mail;
-    })();
-    this.domainMailMade.catch(() => {
-      this.domainMailMade = null;
-    });
-    return this.domainMailMade;
-  }
-
-  /**
-   * Called by the Worker: the mail Worker's notice of a new email, with the workspace's push token, which is checked
-   * here. Answers whether the notice was taken; the email is collected before this answers.
-   */
-  async mailPushed(token: string): Promise<boolean> {
-    const spec = this.workspace.specOrNull();
-    if (!spec || !this.workspace.store.mailBox(spec.id)) return false;
-    const taken = await (await this.domainMail()).pushed(spec.id, token);
-    // The runs the email starts begin before the answer, so the object is not put away before them.
-    if (taken) await this.lookForEmailJobs();
-    await this.settle();
-    return taken;
-  }
-
-  /**
-   * Look at the jobs that wake for each email: start a run for an email that waits, and while the hour's limit of a job
-   * holds emails back, look again by the alarm when the limit frees a place (card kcard_41b154077c). The alarm is not
-   * set for a run that is going, whose end starts the next email, so a long run never wakes the object each minute.
-   */
-  private lookForEmailJobs(): Promise<void> {
-    if (!this.holdsWorkspace()) return Promise.resolve();
-    const look = this.workspace.emailJobs.check().then(() => {
-      if (!this.holdsWorkspace()) return;
-      const next = this.workspace.emailJobs.nextLook();
-      if (next === null) this.emailJobWakeups.clear("look");
-      // A little after the place frees, so that the look finds it free.
-      else this.emailJobWakeups.set("look", next + EMAIL_JOB_LOOK_LATER_MS);
-    });
-    this.ctx.waitUntil(look);
-    return look;
   }
 
   // Called by Cloudflare.
@@ -2192,7 +2089,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
             : "Catervas cannot tell which conversation this call came from, so it cannot show a card in the chat. Name the item in your reply instead.",
       };
       // The Design System's tools need no vault, so every workspace has them.
-    }, this.workspace.notices, undefined, await this.domainMail().catch(() => undefined), this.designSystem, factory, this.context, this.fixedSteps);
+    }, this.workspace.notices, this.designSystem, factory, this.context, this.fixedSteps);
     await registerWhiteboardMcp(table, this.whiteboardHost(), (agentId) => {
       const found = mirror(agentId);
       return { agentId, agentName: found.name, groupId: groupId(), fullAccess: found.approvals === "auto-all", ask: (question, kind) => this.askOwner(agentId, question, kind) };

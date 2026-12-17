@@ -278,7 +278,7 @@ export async function callOutlookTool(request: CalendarRequest, name: string, ar
   }
 }
 
-/** The permission to read the signed-in person's own name and address, which the mailbox shows. */
+/** The permission to read the signed-in person's own name and address. */
 export const OUTLOOK_PROFILE_SCOPE = "https://graph.microsoft.com/User.Read";
 
 /** The signed-in person's own name and address, from Microsoft Graph. */

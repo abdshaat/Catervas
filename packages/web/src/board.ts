@@ -521,34 +521,15 @@ export function pullRequestCommentWords(wake: { repository?: string | null }): s
   return `When someone comments on a pull request${wake.repository ? ` in ${wake.repository}` : ""}`;
 }
 
-/** The mailbox a job that wakes for each email watches: an address of the workspace's own domains, or a folder of its Outlook mailbox. */
-export interface EmailWakeWords {
-  address?: string | null;
-  folder?: string;
-  from?: string[];
-  subject?: string[];
-}
-
-/** How a job that wakes for each email reads: "When an email arrives at support@acme.com from acme.com". */
-export function emailWakeWords(wake: EmailWakeWords): string {
-  const folder = wake.folder && wake.folder.toLowerCase() !== "inbox" ? wake.folder : "Inbox";
-  const where = wake.address ? `at ${wake.address}` : `in ${folder} of the Outlook mailbox`;
-  const from = wake.from && wake.from.length > 0 ? ` from ${wake.from.join(", ")}` : "";
-  const words = wake.subject && wake.subject.length > 0 ? ` with ${wake.subject.map((word) => `"${word}"`).join(" or ")} in the subject` : "";
-  return `When an email arrives ${where}${from}${words}`;
-}
-
 /** How a workflow's schedule reads, such as "Weekdays at 07:00". */
 export function scheduleWords(
   schedule: { days: number[]; time: string; everyMinutes?: number | undefined } | undefined,
   card?: { column: string },
   pullRequestComment?: { repository?: string | null },
-  email?: EmailWakeWords,
 ): string {
   // A job that wakes each time a card lands in a column, or each time someone comments on a pull request (card kcard_716c18fa97).
   if (card) return `When a card lands in ${card.column}`;
   if (pullRequestComment) return pullRequestCommentWords(pullRequestComment);
-  if (email) return emailWakeWords(email);
   if (!schedule) return "No schedule";
   const days = [...new Set(schedule.days)].sort();
   const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

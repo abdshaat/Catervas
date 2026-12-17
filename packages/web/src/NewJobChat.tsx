@@ -444,7 +444,7 @@ function JobSteps({
         <h3 id="new-job-steps" className="text-[15px] font-semibold">
           {detail.name}
         </h3>
-        <p className="text-ink-2">{jobLine(detail, wakesWords(detail.schedule, detail.card, detail.pullRequestComment, detail.email))}</p>
+        <p className="text-ink-2">{jobLine(detail, wakesWords(detail.schedule, detail.card, detail.pullRequestComment))}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Switch
@@ -473,7 +473,7 @@ function JobSteps({
         <li className="flex items-center gap-2 rounded-md bg-sunken px-3 py-2">
           <CalendarClock size={14} aria-hidden className="text-ink-3" />
           <span className="font-medium">Wakes up</span>
-          <span className="text-ink-2">{wakesWords(detail.schedule, detail.card, detail.pullRequestComment, detail.email)}</span>
+          <span className="text-ink-2">{wakesWords(detail.schedule, detail.card, detail.pullRequestComment)}</span>
         </li>
         {draft.steps.map((step) => (
           <li key={step.key} className="space-y-1 rounded-md border border-line px-3 py-2">

@@ -75,27 +75,6 @@ export const PullRequestCommentWake = z.object({
 });
 export type PullRequestCommentWake = z.infer<typeof PullRequestCommentWake>;
 
-/**
- * When a job wakes up for each email that arrives, instead of on a schedule (card kcard_716c18fa97). The mailbox is
- * one address of the workspace's own domains, such as "support@acme.com", given as `address`; or, without `address`,
- * the workspace's Outlook mailbox, in the folder `folder`. `from` keeps it to some senders: each is an address, such
- * as "ana@acme.com", or a whole company's domain, such as "acme.com". `subject` keeps it to emails whose subject holds
- * one of the words. An empty list keeps nothing out. A job starts at most `perHour` runs in an hour.
- */
-export const EmailWake = z.object({
-  address: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'An address is written as "name@domain", such as "support@acme.com".')
-    .optional(),
-  folder: z.string().trim().min(1).max(200).default("inbox"),
-  from: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
-  subject: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
-  perHour: z.number().int().min(1).max(200).default(20),
-});
-export type EmailWake = z.infer<typeof EmailWake>;
-
 export const WorkflowStep = z.object({
   id: Id,
   kind: StepKind,
@@ -121,8 +100,6 @@ export const WorkflowStep = z.object({
   card: CardWake.optional(),
   /** Only for Wake up, instead of a schedule: it wakes up each time someone comments on a pull request. */
   pullRequestComment: PullRequestCommentWake.optional(),
-  /** Only for Wake up, instead of a schedule: it wakes up for each email that arrives. */
-  email: EmailWake.optional(),
   /**
    * Which agent does this step. Always null for now: one agent runs a whole
    * workflow. Kept so that saved workflows need no change when steps can be
@@ -281,7 +258,7 @@ export function checkWorkflow(workflow: Workflow, context: CheckContext): Workfl
   if (wakes.length === 0) say(null, "Add a Wake up step: it is where every run starts.");
   for (const extra of wakes.slice(1)) say(extra.id, "A job has only one Wake up step. Delete this one.");
   for (const wake of wakes) {
-    if (wake.card || wake.pullRequestComment || wake.email) continue;
+    if (wake.card || wake.pullRequestComment) continue;
     if (!wake.schedule) say(wake.id, "Choose when the job wakes up.");
     else if (wake.schedule.days.length === 0) say(wake.id, "Choose at least one day to wake up on.");
     else if (wake.schedule.everyMinutes !== undefined && !isCodeOnly(workflow)) {

@@ -112,10 +112,9 @@ describe("telling an agent it runs under Catervas", () => {
     expect(note).toContain("a spreadsheet, with create_spreadsheet");
     expect(note).toContain("a card on the board, with create_board_card");
     expect(note).toContain("a job, with create_job");
-    // The calendar left Catervas for its launch (owner, 29 November 2026), so the note does not name it. The mailbox
-    // came back on 5 December 2026; jobs that wake for each email did not.
-    expect(note).not.toMatch(/create_calendar_event|each time an email arrives/);
-    expect(note).toContain("list_emails and read_email");
+    // The calendar left Catervas for its launch (owner, 29 November 2026), and email left on 16 December 2026, so the
+    // note names neither.
+    expect(note).not.toMatch(/create_calendar_event|each time an email arrives|list_emails|read_email|write_email|mailbox/);
     expect(note).toContain("ask_the_person, one question per call");
     // Its instructions still hold the way of writing, so the note points there rather than repeating it.
     expect(note).toContain('set out in the section "How to\n  write to the person you work for" of your instructions');

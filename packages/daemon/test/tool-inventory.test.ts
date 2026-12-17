@@ -28,7 +28,7 @@ describe("the inventory of Cato's system tools", () => {
     const retired = retiredTools();
     expect(retired.find((entry) => entry.name === "create_document")?.replacement).toContain("create_page");
     const offered = new Set(inventory.map((entry) => entry.name));
-    for (const entry of retired) if (entry.name !== "send_email") expect(entry.stillExposed).toBe(false);
+    for (const entry of retired) expect(entry.stillExposed).toBe(false);
     expect(retired.some((entry) => offered.has(entry.name) && entry.stillExposed)).toBe(false);
   });
 

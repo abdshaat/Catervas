@@ -119,34 +119,17 @@ If your workspace was connected to Google Search Console for the Visibility app,
 
 In the cloud, add the connector to an agent from the Library or from the agent's **Connectors** tab, and press **Connect** there. The sign-in belongs to the workspace, so it counts for every agent of the workspace that has the connector. Only an Owner of the workspace can sign in, and only an Owner can press **Sign out**, which signs out every agent of the workspace. A workspace in the cloud that was connected for Visibility keeps that sign-in too: each of its agents is given the connector, already signed in.
 
-### The workspace's email
+### Email left Catervas
 
-A workspace's agents can read and answer its email, and a job can start when an email arrives. You set this up in the **Email** section of the workspace's **Settings**. Only an Owner of the workspace sees the setup and can change it. The mail belongs to the workspace, not to one person. Nobody reads the mail in Catervas: open it in Outlook, or where the mail of your domain goes. The Email tab left Catervas on 13 December 2026. An old link to it opens the workspace's **Settings**.
+On 16 December 2026, email left Catervas. Catervas is a software factory, so its agents do not read, write or send email. The **Email** section of the workspace's **Settings**, the Outlook mailbox, the email of your own domains and the jobs that woke when an email arrived are gone.
 
-The section has two parts.
+When Catervas starts for the first time after this change, it does these things:
 
-**The Outlook mailbox.** Press **Sign in with Microsoft** and approve on Microsoft's page. Catervas asks Microsoft for permission to read the email, write drafts and send email from the account. Then choose these items:
+- It deletes the email that it kept for your own domains, the record of what agents did with the mailbox, and the emails that waited for your yes, with their cards.
+- It forgets the Microsoft sign-in of the Outlook mailbox and the Cloudflare sign-in of your domains. Your email stays in Outlook and in your other mail services.
+- It switches off each job that woke when an email arrived. Such a job keeps its steps and gets a note. It has no time to wake until you give it a schedule or a column.
 
-- **Which agents can use this mailbox.** At first, every agent of the workspace can.
-- **What they may do.** **Read only**, **Read and write drafts**, or **Read, write and send on their own**. With **Read and write drafts**, an email that an agent asks to send waits for your yes on **Waiting on you**, which shows the whole email. Then Outlook sends it.
-- **Folders agents can read.** At first, only **Inbox**, **Drafts**, **Sent** and **Archive**.
-
-**Disconnect** makes Catervas forget the sign-in. The email stays in Outlook. Catervas Cloud has no Outlook mailbox, so this part does not show there.
-
-**The workspace's own domains.** Mail to addresses such as support@acme.com reaches Catervas within seconds, and the agents that you choose read it. Your domain must use Cloudflare for its DNS, in your own Cloudflare account.
-
-1. Press **Sign in to Cloudflare**, and approve on Cloudflare's page.
-2. Press **Add** beside a domain, or type a subdomain such as agents.acme.com and press **Add**.
-3. In the box **Confirm the Catervas address in Cloudflare**, press **Open the confirmation link**, then press **I opened the link**.
-4. Under **New alias**, type a name such as support, choose which agents read it, and press **Add alias**.
-
-Warning: Use a subdomain, such as agents.acme.com, for a domain that already receives mail through Google Workspace, Microsoft 365 or another mail service. Cloudflare's email service replaces the mail records of the domain, and the old mailboxes stop receiving mail.
-
-Each alias forwards its mail to the workspace's Catervas address. Catervas's mail service at mail.catervas.com keeps each email until your Catervas collects it, for 30 days at most. Agents only read this mail, and each email reaches them marked as text from outside the workspace. To change which agents read an alias, press **Agents** beside it. **Remove domain** removes the domain's aliases and their mail.
-
-Caution: Remove the domains before you delete a workspace. Deleting the workspace does not reach Cloudflare, so its alias rules stay there.
-
-For a job that starts for each email, see [A job that wakes when an email arrives](/guide/workspaces#a-job-that-wakes-when-an-email-arrives).
+Caution: If you added a domain for email in Catervas, remove its alias rules in your own Cloudflare account. Catervas does not change your Cloudflare account, and mail to those addresses now goes back to its sender.
 
 ## The list of well-known services
 

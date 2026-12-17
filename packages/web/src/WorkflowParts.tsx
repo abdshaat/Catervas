@@ -102,7 +102,7 @@ export function FrameBox({ data, selected }: NodeProps<FrameNode>) {
       <div className="board-frame-head flex h-10 items-center gap-2 rounded-t-lg border-b border-line px-3">
         <WorkflowIcon size={14} aria-hidden className="shrink-0 text-ink-3" />
         <span className="min-w-0 truncate text-[13px] font-semibold">{workflow.name || "Unnamed workflow"}</span>
-        <span className="min-w-0 truncate text-[12px] text-ink-3">{scheduleWords(wake?.schedule, wake?.card, wake?.pullRequestComment, wake?.email)}</span>
+        <span className="min-w-0 truncate text-[12px] text-ink-3">{scheduleWords(wake?.schedule, wake?.card, wake?.pullRequestComment)}</span>
         <span className="ml-auto shrink-0">
           <Readiness problems={problems} />
         </span>
@@ -129,7 +129,7 @@ export function StepBox({ data, selected }: NodeProps<StepNode>) {
   const { step } = data;
   const problems = problemsAt.get(step.id) ?? [];
   const flagged = problems.length > 0;
-  const words = step.kind === "wake" ? scheduleWords(step.schedule, step.card, step.pullRequestComment, step.email) : step.instructions;
+  const words = step.kind === "wake" ? scheduleWords(step.schedule, step.card, step.pullRequestComment) : step.instructions;
   const outline = flagged ? "border-fail" : selected ? "border-line-strong" : "border-line-mid";
   const badge = flagged && (
     <span

@@ -104,7 +104,7 @@ export const BRIEFING_END = "<!-- /catervas:briefing -->";
  * it looks the tool up, and the connector's instructions repeat the same map in fewer words. Shared with the cloud's
  * briefing, so that an agent there is sent to the same tools.
  */
-export function workspaceToolGuide(offers: { mail?: boolean; designSystem?: boolean } = {}): string[] {
+export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): string[] {
   return [
     "- These tools are in the connection called catervas-workspace, and the person sees what they make in",
     "  Catervas. Use them rather than files in your project folder, a scheduler of your own or of this",
@@ -127,7 +127,6 @@ export function workspaceToolGuide(offers: { mail?: boolean; designSystem?: bool
     "  on the board with create_board_column.",
     "- Anything that should happen on a schedule: a job, with create_job.",
     "  If the person has not said when it wakes up or what it does, ask first; then say when it first wakes.",
-    ...(offers.mail ? ["- The workspace's email: list_emails and read_email; write_email and reply_to_email only make drafts."] : []),
     // Every agent designs from the workspace's Design System by default (owner, 7 December 2026).
     ...(offers.designSystem
       ? [
@@ -302,7 +301,7 @@ export function briefing(facts: BriefingFacts): string {
   }
 
   if (facts.pages) {
-    add("", "## Catervas's own tools for the person's work", "", ...workspaceToolGuide({ mail: true, designSystem: true }));
+    add("", "## Catervas's own tools for the person's work", "", ...workspaceToolGuide({ designSystem: true }));
     add(
       facts.pages.styleInInstructions
         ? "- Write every page for the person in Catervas's way of writing, set out in the section \"How to\n  write to the person you work for\" of your instructions. Name a spreadsheet's fields and\n  choices in the same plain words."

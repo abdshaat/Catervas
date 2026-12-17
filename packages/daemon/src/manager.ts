@@ -1,12 +1,7 @@
-import WebSocket from "ws";
 import { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_HOME, contextHomeFiles, writeContextHome } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import type { CardMoves } from "./kanban-moves.js";
-import { WorkspaceMail } from "./email-sources.js";
-import { DomainMail, type DomainMailOptions } from "./domain-mail.js";
-import { EmailJobs, emailWakeProblem } from "./email-jobs.js";
-import type { EmailWake } from "@catervas/core";
 import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
 import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
 import { startFactoryRun, type StartReadiness } from "./factory/start.js";
@@ -26,6 +21,7 @@ import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO,
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
+import { forgetEmailSecrets, noteJobsFromEmail } from "./email-left.js";
 import type { DesignSystem } from "./design-system.js";
 import { EventEmitter } from "node:events";
 import { tomlProblem, yamlProblem } from "./settings-text.js";
@@ -128,7 +124,6 @@ import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
 import { WorkspaceItems, type DeletedPage, type FolderSummary, type WorkspaceItemSummary } from "./items.js";
 import { Kanban, type KanbanCardView, type KanbanComment } from "./kanban.js";
 import type { GoogleApp } from "./google.js";
-import type { MicrosoftApp } from "./microsoft.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { cardPeer, proposalOrigin } from "./context/proposals.js";
 import { conversationCards } from "./context/card-progress-tools.js";
@@ -360,12 +355,6 @@ export interface ManagerOptions {
    * gives the path of its program. A stand-in in the tests, so that they never run npm. Left out, `ensureBridge`.
    */
   ensureHelper?: (catervasHome: string, spec: BridgeSpec) => Promise<string>;
-  /** Whether catervas.com offers Catervas's Cloudflare app now, for email with a workspace's own domains. */
-  cloudflareOffered?: () => Promise<boolean>;
-  /** Stand-ins for Cloudflare and the Catervas mail Worker, in the tests. */
-  domainMail?: Pick<DomainMailOptions, "cloudflare" | "fetch" | "socket" | "mailUrl">;
-  /** Catervas's own app with Microsoft, which a workspace's Email settings sign in to Outlook with. */
-  microsoft?: MicrosoftApp;
   /** Google's Search Console service, which the Search Console connector reaches; a stand-in in the tests. */
   searchConsoleUrl?: string;
   store: Store;
@@ -666,7 +655,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         takeBackJobSkills: (agentId, runId) => this.takeBackJobSkills(agentId, runId),
         runJobCode: (agentId, code, options) => this.runJobCode(agentId, code, options),
         forgetJobKeys: (jobId) => this.vault.removePrefix(`agent/${jobId}/`),
-        emailWakeProblem: (groupId, wake, runnerId) => this.emailWakeProblem(groupId, wake, runnerId),
       },
     });
     this.jobs = this.workspaces.jobs;
@@ -756,80 +744,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A health check opened an incident: its repair goes to the agent of the run that built the application.
     this.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.store, this.kanban, groupId, incident, this.jobs.membersOf(groupId)));
     this.historyTrim = new HistoryTrim(this.store);
-    this.mail = new WorkspaceMail({
-      signIn: this.signIn,
-      vault: this.vault,
-      store: this.store,
-      kanban: this.kanban,
-      microsoft: options.microsoft,
-      callLimits: this.callLimits,
-      tell: (groupId, agentId, words, shown, about) => this.notices.tellAboutCard(groupId, agentId, words, shown, about),
-      // A run started by an email never sends one without a person's yes (card kcard_716c18fa97).
-      startedByEmail: (agentId, conversation) => this.jobs.startedByEmail(agentId, conversation),
-    });
-    this.domainMail = new DomainMail({
-      signIn: this.signIn,
-      vault: this.vault,
-      store: this.store,
-      offered: options.cloudflareOffered ?? (async () => false),
-      // The daemon keeps a WebSocket open to the workspace's mailbox at the Catervas mail Worker (domain-mail.ts); the cloud has none.
-      socket: (url, key) => new WebSocket(url, { headers: { authorization: `Bearer ${key}` } }),
-      ...options.domainMail,
-    });
-    this.domainMail.start();
-    // Jobs that wake for each email: at once for the workspace's own domains, once a minute for Outlook.
-    this.emailJobs = new EmailJobs(
-      this.store,
-      {
-        outlookConnected: (groupId) => this.mail.connected(groupId),
-        outlookNewest: async (groupId, folder) =>
-          (await this.mail.newest(groupId, folder)).map((each) => ({
-            id: each.id,
-            from: each.from?.email ?? null,
-            subject: each.subject,
-            at: each.at ? Date.parse(each.at) : NaN,
-            draft: each.draft,
-          })),
-        domainNewest: (groupId, address) => {
-          if (!this.store.mailAliases(groupId).some((alias) => alias.address === address)) return null;
-          return this.store
-            .domainEmails(groupId, [address], { limit: 50 })
-            .map((each) => ({ id: each.id, from: each.fromEmail, subject: each.subject, at: each.receivedAt }));
-        },
-        problem: (groupId, wake, runnerId) => this.emailWakeProblem(groupId, wake, runnerId),
-      },
-      this.jobs,
-      this.kanban,
-    );
-    this.domainMail.on("arrived", (groupId) => void this.emailJobs.arrived(groupId));
   }
-
-  /** Catervas's own look at the mailboxes, for jobs that wake for each email (card kcard_716c18fa97). */
-  readonly emailJobs: EmailJobs;
-
-  /**
-   * Why a workspace's job cannot wake for this mailbox with this agent, or null when it can. An address must be one
-   * of the workspace's own domains, and the agent must be one of those an Owner lets read it. Without an address,
-   * the Outlook mailbox must be connected, or the job would never wake.
-   */
-  emailWakeProblem(groupId: string, wake: EmailWake, runnerId: string | null): string | null {
-    return emailWakeProblem(this.store, groupId, wake, runnerId, {
-      outlookConnected: (id) => this.mail.connected(id),
-      agentName: (agentId) => this.store.getAgent(agentId)?.spec.name ?? null,
-    });
-  }
-
-  /**
-   * Email with the workspace's own domains, received in the person's own Cloudflare account and pushed to Catervas
-   * the moment it arrives (owner, 5 December 2026).
-   */
-  readonly domainMail: DomainMail;
-
-  /**
-   * The Outlook mailbox an Owner connected in a workspace's Email settings, which its agents use as an Owner allows. The
-   * workspace owns it: no person connects a private mailbox of their own (owner, 5 December 2026).
-   */
-  readonly mail: WorkspaceMail;
 
   /** What belongs to a workspace rather than to one agent. */
   readonly workspaces: WorkspaceManager;
@@ -1769,8 +1684,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   deleteGroup(id: string): void {
     this.workspaces.deleteGroup(id);
     this.modelCenter.removeGroup(id);
-    this.mail.forget(id);
-    this.domainMail.forget(id);
   }
 
   /**
@@ -3353,16 +3266,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The browser came back from the service: finish the sign-in, for the agent or group that began it. */
   async completeSignIn(state: string, code: string, iss?: string): Promise<AgentView | GroupView> {
     const { agentId: holderId, connector } = await this.signIn.complete(state, code, iss);
-    // The same for a workspace's mailbox, signed in to in its Email settings: it is no connector of any agent.
-    if (isGroupId(holderId) && WorkspaceMail.isMailConnector(connector)) {
-      this.mail.completed(holderId);
-      return this.workspaces.groupChanged(holderId);
-    }
-    // The same for a workspace's Cloudflare sign-in, for its own email domains.
-    if (isGroupId(holderId) && DomainMail.isConnector(connector)) {
-      this.domainMail.completed(holderId);
-      return this.workspaces.groupChanged(holderId);
-    }
     // The page that says "Connected" is shown once the agent can use the connection.
     await this.connectionChanged(holderId, connector);
     return isGroupId(holderId) ? this.workspaces.groupChanged(holderId) : this.changed(holderId);
@@ -4641,7 +4544,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.store.deleteLoopsOf(id);
       // Cards given to the agent go back to nobody.
       this.kanban.forgetAgent(id);
-      if (record.spec.group) this.domainMail.forgetAgent(record.spec.group.groupId, id);
       const group = this.workspaces.groupOf(record.spec);
       this.notices.onRemoved(record.spec);
       this.emit("removed", id);
@@ -4661,6 +4563,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const handed = handOverJobsFromVisibility(this.store, this.jobBook, (groupId) => this.workspaces.members(groupId));
     if (handed > 0) console.log(`Catervas gave ${handed === 1 ? "1 job" : `${handed} jobs`} that belonged to Visibility to their workspace's first agent, switched off.`);
     for (const { spec } of this.store.listGroups()) forgetVisibilitySecrets(this.vault, spec.id);
+    // Jobs that woke when an email arrived, which left Catervas, stay switched off, with no time to wake and a note.
+    const noted = noteJobsFromEmail(this.store, this.jobBook);
+    if (noted > 0) console.log(`Catervas switched off ${noted === 1 ? "1 job" : `${noted} jobs`} that woke when an email arrived, because email left Catervas.`);
+    for (const { spec } of this.store.listGroups()) forgetEmailSecrets(this.vault, spec.id);
     // A new workspace whose default Cato was owed when Catervas went down gets it now, once.
     for (const { spec } of this.store.listGroups()) {
       if (spec.defaultCato !== "pending") continue;
@@ -4744,12 +4650,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.jobs.close();
     this.exports.close();
     this.workspaces.pullRequestComments.close();
-    this.emailJobs.close();
     this.historyTrim.close();
     this.contextLearn.close();
     this.codemapCheck.close();
     this.notices.close();
-    this.domainMail.stop();
     this.detaching = true;
     for (const live of this.live.values()) live.client?.close();
     this.live.clear();
