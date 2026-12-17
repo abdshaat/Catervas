@@ -1446,3 +1446,8 @@ summary {
     padding-left: 52px;
   }
 }
+
+/* A card on the board that waits on the person reading: a pink edge on its left (redesign of 16 December 2026). */
+.kanban-card-wait {
+  box-shadow: inset 3px 0 0 var(--color-wait), 0 1px 2px rgb(20 22 26 / 0.04);
+}
