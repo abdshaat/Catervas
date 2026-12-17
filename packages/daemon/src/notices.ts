@@ -85,10 +85,12 @@ export function turnNews(stored: StoredEvent): TurnNews | null {
   return null;
 }
 
-/** Who is calling a tool about the goal: an agent, in the workspace it belongs to. */
+/** Who is calling a tool: an agent, in the workspace it belongs to. */
 export interface NoticeCaller {
   agentId: string;
   groupId: string;
+  /** The conversation the call said it came from, if it said. */
+  conversation?: string | null;
 }
 
 /** A workspace's goal as the dashboard shows it. */
@@ -419,7 +421,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
    * does not come again as a message.
    */
   arrived(caller: NoticeCaller): string {
-    const sessionId = this.sessionOf(caller.agentId);
+    const sessionId = this.callingSession(caller);
     // Not in a conversation a job's run opened, and not while the workspace's notices are held.
     if (sessionId === null || !this.host.usable(caller.agentId, sessionId) || this.held(caller.groupId)) return "";
     // Only what belongs in this very conversation, such as a comment on the card being worked on here. A new card
@@ -434,6 +436,18 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
     const text =
       waiting.length === 1 ? waiting[0]!.prompt : waiting.map((message, index) => `--- ${index + 1} of ${waiting.length} ---\n${message.prompt}`).join("\n\n");
     return `\n\n${waiting.length === 1 ? "This arrived for you while you were working. It is" : `These ${waiting.length} things arrived for you while you were working. They are`} handed to you here and will not come again as a message, so deal with ${waiting.length === 1 ? "it" : "them"} in this reply:\n\n${text}`;
+  }
+
+  /**
+   * The conversation a tool call came from: the one the call named, or, when it named none, the only conversation
+   * in which the agent is replying. It is never guessed among several, because what is handed over goes into the
+   * answer of this very call: a guess handed one conversation's notice, such as the person's answer to a question
+   * asked there, to another conversation of the same agent.
+   */
+  private callingSession(caller: NoticeCaller): string | null {
+    if (caller.conversation) return caller.conversation;
+    const busy = this.host.busy(caller.agentId);
+    return busy.length === 1 ? busy[0]! : null;
   }
 
   /** Write down that notices were handed to an agent in one of its conversations. */
