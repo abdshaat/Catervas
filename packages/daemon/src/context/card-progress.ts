@@ -139,12 +139,13 @@ export class CardProgress {
 
   /**
    * Make the card's first checks from its description when its work starts and it has none (checksFromCard): each
-   * checklist line, or each sentence that starts with "Done when". Gives the checks it made.
+   * checklist line, or each sentence that starts with "Done when", after a failing test first when a label is "Bug".
+   * Gives the checks it made.
    */
-  makeFromCard(groupId: string, cardId: string, description: string): AcceptanceCheck[] {
+  makeFromCard(groupId: string, cardId: string, description: string, labels: readonly string[] = []): AcceptanceCheck[] {
     if (!this.data.hasCard(groupId, cardId) || this.data.checks(groupId, cardId).length > 0) return [];
     const at = this.now();
-    for (const each of checksFromCard(description)) this.data.addCheck(groupId, { id: newCheckId(), card: cardId, requirement: each.requirement, howToCheck: each.howToCheck, at, by: "Catervas" });
+    for (const each of checksFromCard(description, labels)) this.data.addCheck(groupId, { id: newCheckId(), card: cardId, requirement: each.requirement, howToCheck: each.howToCheck, at, by: "Catervas" });
     return this.data.checks(groupId, cardId);
   }
 

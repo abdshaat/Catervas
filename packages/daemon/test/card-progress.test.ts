@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { catervasOpening, cardWorkNote, checksFromCard, withoutWorkspaceNote, type AcceptanceCheck, type Handover, type StoredEvent } from "@catervas/core";
+import { BUG_FIRST_CHECK, catervasOpening, cardWorkNote, checksFromCard, withoutWorkspaceNote, type AcceptanceCheck, type Handover, type StoredEvent } from "@catervas/core";
 import { startDaemon, type AgentView, type GroupView, type KanbanCardDetail } from "../src/index.js";
 import { CARD_PROGRESS_TOOLS } from "../src/context/card-progress-tools.js";
 import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
@@ -40,6 +40,25 @@ describe("the checks Catervas makes from a card, and the note a card's new conve
     ]);
     expect(checksFromCard("Chase the late invoices.")).toEqual([]);
     expect(checksFromCard(Array.from({ length: 30 }, (_, n) => `- [ ] Check ${n}`).join("\n"))).toHaveLength(20);
+  });
+
+  it("puts a failing test first on a card labelled Bug, and only there (card kcard_bb599cb2ae)", () => {
+    const failing = BUG_FIRST_CHECK.requirement;
+    expect(failing).toBe("A test reproduces the bug and fails before the fix");
+    // A bug card with no checklist and no Done-when sentence still gets the failing test.
+    expect(checksFromCard("The invoice total adds the tax twice.", ["Bug"])).toEqual([BUG_FIRST_CHECK]);
+    // The label is found in any case and with spaces around it.
+    expect(checksFromCard("The total is wrong.", ["Website", " bug "]).map((each) => each.requirement)).toEqual([failing]);
+    // The failing test comes before the card's own checks.
+    expect(checksFromCard("- [ ] The total shows the tax once\n- [ ] The page loads", ["Bug"]).map((each) => each.requirement)).toEqual([failing, "The total shows the tax once", "The page loads"]);
+    // The limit of 20 checks holds, with the failing test first.
+    const many = checksFromCard(Array.from({ length: 30 }, (_, n) => `- [ ] Check ${n}`).join("\n"), ["Bug"]);
+    expect(many).toHaveLength(20);
+    expect(many[0]!.requirement).toBe(failing);
+    expect(many[19]!.requirement).toBe("Check 18");
+    // A card without the label, or with a label that only holds the word, is not a bug card.
+    expect(checksFromCard("Chase the late invoices.", ["Debugging", "Website"])).toEqual([]);
+    expect(checksFromCard("Chase the late invoices.")).toEqual([]);
   });
 
   it("names the handover, every check with its state and the next check, and always asks for the handover at the end", () => {
@@ -209,6 +228,19 @@ describe("a card's checks and handover on the installed version", () => {
     await client.call("PATCH", `/api/groups/${group.id}/kanban/cards/${made.id}`, { assignee: null });
     await client.call("PATCH", `/api/groups/${group.id}/kanban/cards/${made.id}`, { assignee: agent.id });
     expect((await client.call<{ checks: AcceptanceCheck[] }>("GET", checks(made.id))).checks).toHaveLength(3);
+  });
+
+  it("gives a card labelled Bug the failing test as its first check when the work starts (card kcard_bb599cb2ae)", async () => {
+    const made = await newCard({ title: "Tax counted twice", description: "The invoice total adds the tax twice.\n\n- [ ] The total adds the tax once", labels: ["Bug"], assignee: agent.id });
+    const listed = (await client.call<{ checks: AcceptanceCheck[] }>("GET", checks(made.id))).checks;
+    expect(listed.map((each) => [each.position, each.requirement, each.state, each.createdBy])).toEqual([
+      [1, "A test reproduces the bug and fails before the fix", "open", "Catervas"],
+      [2, "The total adds the tax once", "open", "Catervas"],
+    ]);
+    expect(listed[0]!.howToCheck).toMatch(/fails on the code before the fix/);
+    const first = await waitForNotice("Tax counted twice");
+    expect(first.text).toContain("1. [open] A test reproduces the bug and fails before the fix");
+    expect(first.text).toContain(`The next check to work on is 1 (${listed[0]!.id}).`);
   });
 
   it("gives the handover to the card's next conversation when the old one cannot be picked up after a restart", async () => {
