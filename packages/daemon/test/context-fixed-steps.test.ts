@@ -403,6 +403,24 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     client.daemon.manager.notices.release(group.id, "test");
   });
 
+  it("leaves the index of Cato's worktree alone while it reads the branch's facts, so that Cato's own commit never meets a lock", async () => {
+    // A plain `git status` saves a refreshed index and holds the worktree's index.lock while it does. A commit that
+    // Cato (or a test) makes at that moment then fails with "index.lock: File exists" (card kcard_826ec0fed1).
+    const made = await newCard({ title: "Show the discount", description: "- [ ] The page shows the discount", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    const folder = workOn(made.id, false);
+    client.daemon.manager.notices.hold(group.id, "test");
+    // Same contents, older times: the index's saved file times no longer match, so a `git status` that may write saves a new index.
+    const past = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(path.join(folder, "invoice.ts"), past, past);
+    const index = path.resolve(folder, git(folder, "rev-parse", "--git-path", "index"));
+    const before = fs.readFileSync(index);
+    expect(await tool(cato.id, sessionId, "open_pull_request", { title: "Discount", body: "Shows it." })).toContain("Catervas ran the verify command");
+    await steps().settled();
+    expect(fs.readFileSync(index).equals(before)).toBe(true);
+    client.daemon.manager.notices.release(group.id, "test");
+  });
+
   it("opens a task of an epic's pull request into the epic's branch, made from the base branch when GitHub lacks it", async () => {
     await tool(cato.id, (await client.newSession(cato.id)).id, "create_page", { name: "Tax spec", markdown: "# Goal\n\nShow the tax." });
     const helperSession = (await client.newSession(cato.id)).id;

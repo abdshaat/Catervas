@@ -167,6 +167,8 @@ find . -maxdepth 4 \\( -name node_modules -o -name .pnpm-store -o -name .cache \
 
 // Facts about the branch in the folder found: $1 the branch, $2 the base branch, $3 1 when the folder has it checked
 // out, $4 the project's base branch, which an epic's branch is made from when GitHub does not have it yet.
+// `--no-optional-locks`: a plain `git status` saves a refreshed index and holds the worktree's index.lock meanwhile, so
+// a commit that Cato makes in its worktree at that moment failed with "index.lock: File exists" (card kcard_826ec0fed1).
 const FACTS_SCRIPT = `branch="$1"; base="$2"; project="$4"
 git fetch --quiet origin "$base" >/dev/null 2>&1 || true
 [ "$project" != "$base" ] && { git fetch --quiet origin "$project" >/dev/null 2>&1 || true; }
@@ -177,7 +179,7 @@ if git rev-parse --verify -q "refs/remotes/origin/$base" >/dev/null; then from="
 elif git rev-parse --verify -q "refs/remotes/origin/$project" >/dev/null; then from="origin/$project"
 else from="$base"; fi
 printf 'ahead=%s\\n' "$(git rev-list --count "$from..refs/heads/$branch" 2>/dev/null || echo 0)"
-if [ "$3" = 1 ]; then printf 'uncommitted=%s\\n' "$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"; else echo uncommitted=0; fi`;
+if [ "$3" = 1 ]; then printf 'uncommitted=%s\\n' "$(git --no-optional-locks status --porcelain 2>/dev/null | wc -l | tr -d ' ')"; else echo uncommitted=0; fi`;
 
 function lines(output: string): Record<string, string> {
   const facts: Record<string, string> = {};
