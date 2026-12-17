@@ -38,7 +38,8 @@ import { AgentContextMenu, AgentMenuButton, anchorBelow, FloatingMenu, MENU_ITEM
 import { BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
-import { PageTree } from "./PageTree";
+import { PageTree, setPageOpen } from "./PageTree";
+import { pageTrail } from "./pageTree";
 import { PersonMark } from "./PersonMark";
 import { FirstStepsRow } from "./FirstUse";
 import { mayMakeWorkspaces, showsMembers } from "./people";
@@ -48,7 +49,7 @@ import { openPlace } from "./Shell";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { LogoMark, Seal, statusOf } from "./ui";
 import { foldersOf, itemsOf } from "./workspaceItems";
-import { deletedRoots } from "./pageVersions";
+import { changedPages, deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
 import { MAKE_TONE, WHITEBOARD_TONE } from "./itemIcon";
 import { SIGN_OUT_ADDRESS } from "./cloudWords";
@@ -230,6 +231,7 @@ function MainNav({
   const boards = group?.boards.length ?? 0;
   const jobs = group ? groupJobCount(state.jobStatuses, group.id) : 0;
   const pageCount = items.filter((each) => each.kind === "page").length;
+  const changed = changedPages(items);
   const places = sidebarPlaces(offers, group !== undefined, group !== undefined && itemsOf(group) !== null);
   const deleted = group ? deletedRoots(group.deletedPages ?? []) : { rows: [], anyNew: false };
   const firstAgent = members.find((agent) => !agent.jobsOnly);
@@ -299,6 +301,21 @@ function MainNav({
                   </span>
                   <span className="min-w-0 flex-1 truncate">Pages</span>
                 </button>
+                {changed.length > 0 && (
+                  // Pages that someone else changed since the person last looked: pressing the dot unfolds the tree to each.
+                  <button
+                    type="button"
+                    className="side-mini"
+                    title={`${changed.length} ${changed.length === 1 ? "page" : "pages"} changed since you last looked. Show them.`}
+                    aria-label={`${changed.length} ${changed.length === 1 ? "page" : "pages"} changed since you last looked. Show them.`}
+                    onClick={() => {
+                      setPagesOpen(true);
+                      for (const each of changed) for (const parent of pageTrail(items, each.id)) setPageOpen(parent.id, true);
+                    }}
+                  >
+                    <span aria-hidden className="size-2 rounded-full bg-changed" />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="side-mini opacity-0 group-hover/pages:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"

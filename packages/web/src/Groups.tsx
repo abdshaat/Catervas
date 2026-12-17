@@ -31,6 +31,7 @@ import { FolderMenu, ItemMenu } from "./Folders";
 import { FOLDER_TONE, iconFor, MAKE_TONE, toneFor } from "./itemIcon";
 import { NewAgent, WorkspaceMark, WorkspaceMenu } from "./Rail";
 import { SETTINGS_TABS } from "./Sidebar";
+import { stepWorkspace } from "./workspaceOrder";
 import { AgentsNotOfferedText } from "./NotOffered";
 import {
   foldersIn,
@@ -302,6 +303,12 @@ function Workspace({
       <WorkspaceHandover group={group} />
     </Section>
   );
+  // Move up and Move down in the workspace's menu set the order the switcher lists (the sidebar's workspace rows had them).
+  const moveWorkspace = (step: -1 | 1) => {
+    const order = store.snapshot().groups.map((each) => each.id);
+    const next = stepWorkspace(order, group.id, step);
+    return next === order ? undefined : () => void store.reorderGroups(next);
+  };
   const placeLabel = tab === "overview" ? "Home" : tab === "list" ? "Board" : (tabs.find((each) => each.id === tab)?.label ?? "Home");
   const running = runningCount(members);
   const facts = [
@@ -356,7 +363,7 @@ function Workspace({
               // In the cloud the workspace signs in to GitHub by itself, with a code (owner, 6 December 2026).
               offers.hostedAgents && <CloudWorkspaceGitHubButton group={group} owner={mayManagePeople(groupPeople)} />
             )}
-            <WorkspaceMenu group={group} memberCount={members.length} size="header" />
+            <WorkspaceMenu group={group} memberCount={members.length} size="header" moveUp={moveWorkspace(-1)} moveDown={moveWorkspace(1)} />
           </span>
         </div>
       </header>

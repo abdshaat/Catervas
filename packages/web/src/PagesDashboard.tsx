@@ -85,6 +85,37 @@ function insideWords(page: WorkspaceItemSummary): string | null {
  * and all of them, newest change first, with a search and a choice of who changed them last. It replaces the
  * pages part of the workspace's list, which showed only names.
  */
+/**
+ * Which list the dashboard shows: All, Mine, Pinned or Recent. These lists sat in the column beside the rail until the
+ * redesign of 16 December 2026, which left one sidebar; they are now a switch at the top of the dashboard itself.
+ */
+export function ListSwitch<T extends string>({ lists, chosen, onChoose, label }: { lists: { id: T; label: string }[]; chosen: T; onChoose: (id: T) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex items-center gap-1 rounded-lg border border-line p-0.5">
+      {lists.map((each) => (
+        <button
+          key={each.id}
+          role="radio"
+          aria-checked={chosen === each.id}
+          onClick={() => onChoose(each.id)}
+          className={`rounded-md px-2.5 py-1 text-[12px] transition-colors pointer-coarse:min-h-11 ${
+            chosen === each.id ? "bg-active font-medium text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
+          }`}
+        >
+          {each.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const PAGE_LISTS: { id: PagesList; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "mine", label: "Mine" },
+  { id: "pinned", label: "Pinned" },
+  { id: "recent", label: "Recent" },
+];
+
 export function PagesDashboard({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
   const { agents, me } = useCatervas();
   const pins = usePins(group.id);
@@ -121,6 +152,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
             className={`${FIELD} w-full pl-8`}
           />
         </label>
+        <ListSwitch lists={PAGE_LISTS} chosen={list} onChoose={setPagesList} label="Which pages" />
         <div role="radiogroup" aria-label="Changed last by" className="flex items-center gap-1 rounded-lg border border-line p-0.5">
           {FILTERS.map((filter) => (
             <button
