@@ -1371,8 +1371,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }),
       prTemplate: spec.prTemplate ?? DEFAULT_PR_TEMPLATE,
       ...(uses.group && { notices: true }),
-      ...(getAdapter(spec.harness.id)?.cato && { cato: true }),
+      ...(getAdapter(spec.harness.id)?.cato && { cato: true, helperModels: this.helperModelsOf(spec) }),
     });
+  }
+
+  /**
+   * The models a Cato agent may give a helper: those of the Model center service it starts on when that is an
+   * Anthropic key, and the one it runs on itself (card kcard_f47c6ac7d5). Goose takes any of them in `delegate`'s
+   * `model`, on the same service.
+   */
+  private helperModelsOf(spec: AgentSpec): { models: string[]; current: string | null } {
+    const adapter = getAdapter(spec.harness.id);
+    const chosen = adapter ? this.modelCenterSource(spec, adapter) : null;
+    // Only an Anthropic key is proven with a model for each helper (wire capture, 17 December 2026): on any other
+    // service the note names no model, and a helper runs on Cato's.
+    const way = chosen?.source.kind === "anthropic" ? adapter?.modelKinds?.anthropic : undefined;
+    const models = (way?.models ?? []).map((each) => each.value);
+    const picked = readModelPick(spec.settings[MODEL_PICK_SETTING]);
+    const current = picked?.sourceId === chosen?.source.id && picked && models.includes(picked.model) ? picked.model : (models[0] ?? null);
+    return { models, current };
   }
 
   /**

@@ -208,7 +208,7 @@ If you press **Wake up** while the limit is reached, Catervas refuses at once. N
 
 When a conversation has content, a panel on the right of the chat shows the progress of the work. To fold a part at the top of the panel, click its name. The checkpoints card stays at the bottom of the panel, where you can always see it.
 
-- **Subagents** lists each helper agent that the agent started in this conversation, when it started one. Each row shows the helper's task, its state (Working, Done, Failed or Stopped), its kind, its number of steps and how long it took. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
+- **Subagents** lists each helper agent that the agent started in this conversation, when it started one. Each row shows the helper's letter, its task and its state (Working, Done, Failed or Stopped). While a helper works, the row shows what it does now. When it ends, the row shows its number of steps and how long it took. The row also shows the helper's model. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
 - **To do** shows the agent's own to-do list, when it keeps one. A tick shows beside each item that is done.
 - **Outputs** lists everything that the conversation made or changed, newest first. These items are pages and spreadsheets of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
 - **Used in this conversation** shows the files that you attached and the connectors that the agent used, with their logos. It also shows how many web searches the agent made, how many web pages it read, and the skills that it used.
@@ -224,19 +224,21 @@ An agent in the cloud shows the panel in the same way, and Catervas makes the pa
 
 ### Subagents
 
-Some agent programs can give part of a task to a helper agent, called a subagent. For example, Claude Code can send a subagent to search the code while it writes a plan. Catervas shows each subagent in three places:
+Some agent programs can give part of a task to a helper agent, called a subagent. For example, Cato or Claude Code can send a subagent to search the code while it writes a plan. Each subagent gets a letter (A, B, C and so on), so that you can tell them apart. Catervas shows each subagent in these places:
 
-- In the chat, where the agent started it, as a card with the subagent's task and state.
-- In the panel beside the chat, in the part **Subagents**.
-- In the subagent's own thread, which opens when you click the card or its row in the panel.
+- In the panel beside the chat, in the part **Subagents**. This part is where you follow the subagents' work. When a subagent starts, the panel opens by itself on a wide screen. In a narrower window, the **Progress** button above the chat shows how many subagents work.
+- In the chat, where the agent started it, as one line with the subagent's letter, its task and its state.
+- In the subagent's own thread, which opens when you click its row in the panel or its line in the chat.
 
-The thread shows what the agent asked the subagent to do, then the subagent's thoughts, steps and words, in the same form as the chat. It updates while the subagent works. The main chat shows only the main agent's own words and steps. You cannot write to a subagent, so its thread has no message box. When a subagent needs your permission, the question shows in the main chat, where you answer it.
+The thread shows what the agent asked the subagent to do, then the subagent's thoughts, steps and words, in the same form as the chat, then its answer. It updates while the subagent works. The main chat shows only the main agent's own words and steps. You cannot write to a subagent, so its thread has no message box. When a subagent needs your permission, the question shows in the main chat, where you answer it. The question names the subagent that asks, such as "Subagent A".
 
 On a wide screen, the chat splits into two halves: the conversation on the left and the thread on the right. The panel beside the chat steps aside while a thread is open, unless the screen is very wide. To see another subagent, use the arrows at the top of the thread. To close the thread, press the ✕ or the Esc key. In a narrower window, the thread opens over the chat, and the ✕ takes you back.
 
 A subagent in the background works on after the agent's reply ends. Its state stays **Working** until it ends.
 
-Today Catervas shows the subagents of Claude Code in this way.
+**Models and effort.** When Cato uses an Anthropic key, it can give each subagent one of that key's models, such as a smaller model for a simple search. With another service, each subagent uses Cato's own model. A subagent of Cato always uses the same effort as Cato. Claude Code can also choose a model for a subagent. The panel and the thread show the model of each subagent when the agent program tells it.
+
+Catervas shows the subagents of Cato and of Claude Code in this way.
 
 ## Approvals
 

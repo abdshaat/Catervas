@@ -1,15 +1,16 @@
-import { Ban, Bot, Check, ChevronLeft, ChevronRight, LoaderCircle, PanelRight, X } from "lucide-react";
+import { Ban, Check, ChevronLeft, ChevronRight, LoaderCircle, PanelRight, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { StoredEvent } from "@catervas/core";
 import type { ChatItem } from "./chat";
 import { Markdown } from "./Markdown";
-import { subagentThread, SUBAGENT_STATE_WORDS, took, type Subagent } from "./subagents";
+import { modelWords, subagentThread, SUBAGENT_STATE_WORDS, took, type Subagent } from "./subagents";
 import { Button, StatusPill, type Status } from "./ui";
 
 /**
- * Subagents beside the chat (owner, 15 December 2026, card kcard_e92066c12f): a row for each in the Progress panel, a
- * card in the main chat where the agent started one, and its own thread, which opens beside the chat on a wide screen
- * and over it on a narrower one.
+ * Subagents beside the chat (owner, 15 December 2026, card kcard_e92066c12f): a row for each in the Progress panel, and
+ * its own thread, which opens beside the chat on a wide screen and over it on a narrower one. Since 16 December 2026
+ * (owner, card kcard_f47c6ac7d5) the chat holds only one plain line where the agent started one, and each subagent has
+ * a letter and a colour of its own, its model and what it does now, so that a person tells them apart.
  */
 
 const TONE: Record<Subagent["state"], Status> = {
@@ -52,39 +53,76 @@ export function SubagentMark({ state }: { state: Subagent["state"] }) {
   return <Ban size={16} aria-hidden className="shrink-0 text-ink-3" />;
 }
 
-/** The line under a subagent's name: its kind, whether it works in the background, its steps and its time. */
-function detailWords(subagent: Subagent, now: number): string {
+/**
+ * The square mark of a subagent: its letter, in Ink on a sunken square with a hairline. It stays grey, because in the
+ * dashboard's design system colour marks only places, states and workspaces, and a coloured square with a white
+ * letter is a workspace's tile.
+ */
+export function SubagentBadge({ subagent, size = 18 }: { subagent: Pick<Subagent, "letter">; size?: number }) {
+  return (
+    <span
+      aria-hidden
+      className="inline-flex shrink-0 items-center justify-center rounded-[5px] border border-line-strong bg-sunken font-semibold text-ink"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.56) }}
+    >
+      {subagent.letter}
+    </span>
+  );
+}
+
+/** What a subagent runs on: its model, and its effort or that it keeps the main agent's. */
+export function runsOnWords(subagent: Subagent, agentName: string): string | null {
+  const effort = subagent.effort !== null ? `${subagent.effort} effort` : subagent.kind === "Cato helper" ? `same effort as ${agentName}` : null;
+  return [subagent.model !== null ? modelWords(subagent.model) : null, effort].filter((part): part is string => part !== null).join(" · ") || null;
+}
+
+/** The line of what a subagent does: its latest step while it works, otherwise its state, steps and time. */
+function nowWords(subagent: Subagent, now: number): string {
   const steps = subagent.steps === 0 ? null : `${subagent.steps} ${subagent.steps === 1 ? "step" : "steps"}`;
-  return [subagent.kind, subagent.background ? "Background" : null, subagent.state === "working" && subagent.latest ? subagent.latest : steps, took(subagent, now)]
+  if (subagent.state === "working") return [subagent.latest ? `Now: ${subagent.latest}` : "Working", took(subagent, now)].join(" · ");
+  return [SUBAGENT_STATE_WORDS[subagent.state], steps, took(subagent, now)].filter((part): part is string => part !== null).join(" · ");
+}
+
+/** The line of what kind of subagent it is and what it runs on. */
+function kindWords(subagent: Subagent, agentName: string): string {
+  return [subagent.kind === "Cato helper" ? null : subagent.kind, runsOnWords(subagent, agentName), subagent.background ? "Background" : null]
     .filter((part): part is string => part !== null && part !== "")
     .join(" · ");
 }
 
-/** The part "Subagents" of the Progress panel: one row for each, newest last, the open one marked. */
-export function SubagentRows({ subagents, openId, onOpen }: { subagents: Subagent[]; openId: string | null; onOpen: (id: string) => void }) {
+/**
+ * The part "Subagents" of the Progress panel: one row for each, in the order they started, the open one marked. Each
+ * row has the subagent's letter, its task, its state mark, what it does now, and what it runs on.
+ */
+export function SubagentRows({ subagents, openId, onOpen, agentName }: { subagents: Subagent[]; openId: string | null; onOpen: (id: string) => void; agentName: string }) {
   const now = useNow(subagents.some((subagent) => subagent.state === "working"));
   return (
     <ul className="-mx-1 space-y-0.5" aria-label="Subagents of this conversation">
       {subagents.map((subagent) => {
         const open = subagent.id === openId;
+        const kind = kindWords(subagent, agentName);
         return (
           <li key={subagent.id}>
             <button
               type="button"
               aria-current={open ? "true" : undefined}
-              title={`Open ${subagent.name} beside the chat`}
+              title={`Open subagent ${subagent.letter} beside the chat`}
               onClick={() => onOpen(subagent.id)}
               className={`group flex w-full items-start gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors ${open ? "bg-active" : "hover:bg-hover"}`}
             >
-              <span className="mt-0.5">
-                <SubagentMark state={subagent.state} />
+              <span className="mt-px">
+                <SubagentBadge subagent={subagent} />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-ink">{subagent.name}</span>
-                <span className="block truncate text-[12px] text-ink-3">
-                  <span className="sr-only">{SUBAGENT_STATE_WORDS[subagent.state]}. </span>
-                  {detailWords(subagent, now)}
+                <span className="flex items-center gap-1.5">
+                  <span className="sr-only">Subagent {subagent.letter}: </span>
+                  <span className="min-w-0 flex-1 truncate text-ink" title={subagent.name}>
+                    {subagent.name}
+                  </span>
+                  <SubagentMark state={subagent.state} />
                 </span>
+                <span className={`block truncate text-[12px] ${subagent.state === "working" ? "text-work-ink" : subagent.state === "failed" ? "text-fail-ink" : "text-ink-2"}`}>{nowWords(subagent, now)}</span>
+                {kind !== "" && <span className="block truncate text-[12px] text-ink-3">{kind}</span>}
               </span>
               <PanelRight size={14} aria-hidden className={`mt-0.5 shrink-0 text-ink-3 ${open ? "" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`} />
             </button>
@@ -95,27 +133,26 @@ export function SubagentRows({ subagents, openId, onOpen }: { subagents: Subagen
   );
 }
 
-/** Where the agent started a subagent, the main chat shows this card in place of a plain step. */
-export function SubagentCard({ subagent, open, onOpen }: { subagent: Subagent; open: boolean; onOpen?: (id: string) => void }) {
-  const now = useNow(subagent.state === "working");
+/**
+ * Where the agent started a subagent, the main chat shows one plain line: the subagent's letter, that it started, its
+ * task and its state. Its work is in the Progress panel and its thread, not in the chat (owner, 16 December 2026).
+ */
+export function SubagentLine({ subagent, open, onOpen }: { subagent: Subagent; open: boolean; onOpen?: (id: string) => void }) {
   const body = (
     <>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sunken text-ink-2" aria-hidden>
-        <Bot size={16} />
+      <SubagentBadge subagent={subagent} size={16} />
+      <span className="min-w-0 flex-1 truncate">
+        <span className="text-ink-3">Started subagent {subagent.letter}: </span>
+        <span className="text-ink-2">{subagent.name}</span>
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[12px] text-ink-3">Subagent</span>
-        <span className="block truncate text-[14px] font-medium text-ink">{subagent.name}</span>
-        <span className="block truncate text-[12px] text-ink-3">{detailWords(subagent, now)}</span>
-      </span>
-      <StatusPill status={TONE[subagent.state]} />
-      {onOpen && <ChevronRight size={16} aria-hidden className="shrink-0 text-ink-3" />}
+      <span className={`shrink-0 ${subagent.state === "working" ? "text-work-ink" : subagent.state === "failed" ? "text-fail-ink" : "text-ink-3"}`}>{SUBAGENT_STATE_WORDS[subagent.state]}</span>
+      {onOpen && <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3" />}
     </>
   );
-  const look = `flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${open ? "border-line-strong bg-active" : "border-line-mid hover:bg-hover"}`;
+  const look = `flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left text-[13px] ${open ? "bg-active" : ""}`;
   if (!onOpen) return <div className={look}>{body}</div>;
   return (
-    <button type="button" className={look} title={open ? "Open beside the chat" : "Open its work beside the chat"} aria-pressed={open} onClick={() => onOpen(subagent.id)}>
+    <button type="button" className={`${look} hover:bg-hover`} title="See its work beside the chat" aria-pressed={open} onClick={() => onOpen(subagent.id)}>
       {body}
     </button>
   );
@@ -131,6 +168,7 @@ export function SubagentThread({
   events,
   sessionId,
   program,
+  agentName,
   renderItem,
   onOpen,
   onClose,
@@ -141,6 +179,8 @@ export function SubagentThread({
   sessionId: string;
   /** The agent program's id, such as "goose", for the words on a subagent whose steps it does not report. */
   program: string;
+  /** The name of the agent that started it, which a subagent works for. */
+  agentName: string;
   renderItem: (item: ChatItem) => ReactNode;
   onOpen: (id: string) => void;
   onClose: () => void;
@@ -150,7 +190,8 @@ export function SubagentThread({
   const at = subagents.findIndex((each) => each.id === subagent.id);
   const previous = at > 0 ? subagents[at - 1] : undefined;
   const next = at >= 0 && at < subagents.length - 1 ? subagents[at + 1] : undefined;
-  const said = thread.items.some((item) => item.kind === "assistant" && item.text.trim() !== "");
+  // Its answer shows below its steps, unless its last words already say the same, as a handed-back report does.
+  const said = subagent.result !== null && thread.items.some((item) => item.kind === "assistant" && item.text.trim() === subagent.result!.trim());
   // Escape closes the thread, unless the person is typing in a box, where Escape has its own use.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -174,23 +215,30 @@ export function SubagentThread({
   }, [thread.items.length, subagent.id, subagent.state]);
   const unreported =
     program === "goose"
-      ? "Cato does not pass on its helper's steps. You see what the helper was asked and its answer."
+      ? "This helper ran before Catervas could follow a Cato helper's steps. You see what it was asked and its answer."
       : "This subagent's steps are not marked as its own, so they show in the main chat.";
+  const runsOn = runsOnWords(subagent, agentName);
   return (
     <aside aria-label={`Subagent: ${subagent.name}`} className="flex h-full min-w-0 flex-1 flex-col border-l border-line bg-surface text-[14px]">
       <div className="flex items-start gap-2 border-b border-line px-4 pt-2.5 pb-2">
-        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-sunken text-ink-2" aria-hidden>
-          <Bot size={15} />
+        <span className="mt-0.5">
+          <SubagentBadge subagent={subagent} size={28} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[12px] text-ink-3">Subagent{subagents.length > 1 ? ` ${at + 1} of ${subagents.length}` : ""}</p>
+          <p className="text-[12px] text-ink-3">
+            Subagent {subagent.letter}
+            {subagents.length > 1 ? ` of ${subagents.length}` : ""} · works for {agentName}
+          </p>
           <h2 className="truncate text-[15px] font-semibold text-ink" title={subagent.name}>
             {subagent.name}
           </h2>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-3">
             <StatusPill status={TONE[subagent.state]} />
-            <span className="min-w-0 truncate">{detailWords(subagent, now)}</span>
+            <span className="min-w-0 truncate">{nowWords(subagent, now)}</span>
           </p>
+          {(runsOn !== null || (subagent.kind !== null && subagent.kind !== "Cato helper")) && (
+            <p className="mt-0.5 truncate text-[12px] text-ink-3">{kindWords(subagent, agentName)}</p>
+          )}
         </div>
         <div className="flex shrink-0 items-center">
           {subagents.length > 1 && (

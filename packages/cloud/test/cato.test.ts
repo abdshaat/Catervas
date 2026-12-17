@@ -108,6 +108,26 @@ describe("Cato in the cloud", () => {
     expect(Object.keys(again)).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
   });
 
+  // Card kcard_f47c6ac7d5: Cato's note names the models it can give a helper, for the way in it starts on at this very
+  // start (the way is settled before the note is written), and only for an Anthropic key, the one way proven.
+  it("names the models for a helper in Cato's note on an Anthropic key, from the first start on, and none on a Claude token", async () => {
+    const { groupId, agentId } = await catoAgent();
+    expect((await call("PUT", `/api/groups/${groupId}/model-key`, { key: API_KEY })).status).toBe(200);
+    expect((await call("POST", `/api/agents/${agentId}/start`)).status).toBeLessThan(300);
+    const box = boxOf(agentId);
+    const note = box.disk.home.get(".goose/config/CATERVAS.md")!;
+    expect(note).toContain("## Helpers");
+    expect(note).toMatch(/These models work: `claude-[a-z0-9-]+`/);
+    expect(note).toContain("A helper keeps your effort.");
+
+    await call("POST", `/api/agents/${agentId}/stop`);
+    expect((await call("PUT", `/api/groups/${groupId}/model-key`, { key: TOKEN })).status).toBe(200);
+    expect((await call("POST", `/api/agents/${agentId}/start`)).status).toBeLessThan(300);
+    const after = box.disk.home.get(".goose/config/CATERVAS.md")!;
+    expect(after).toContain("A helper runs on your model.");
+    expect(after).not.toContain("These models work");
+  });
+
   it("refuses a Claude token in words that say so where the deployment takes no pasted tokens, and says it offers none", async () => {
     const { groupId } = await catoAgent();
     // The route: the Worker checks the key with the deployment's setting before anything is kept.

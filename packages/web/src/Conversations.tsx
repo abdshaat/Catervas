@@ -403,8 +403,22 @@ export function ConversationBar({
       <PreviewButton previews={previews} />
       {sidePanel.available && !sidePanel.open && (
         // Opens the panel beside the chat again once it was closed.
-        <Button variant="quiet" dense icon={<PanelRight size={14} aria-hidden />} aria-label="Progress" title="Show the progress panel" onClick={() => choosePanel(true)}>
+        <Button
+          variant="quiet"
+          dense
+          icon={<PanelRight size={14} aria-hidden />}
+          aria-label={sidePanel.working > 0 ? `Progress: ${sidePanel.working} ${sidePanel.working === 1 ? "subagent works" : "subagents work"}` : "Progress"}
+          title="Show the progress panel"
+          onClick={() => choosePanel(true)}
+        >
           <span className="max-sm:hidden">Progress</span>
+          {sidePanel.working > 0 && (
+            // The subagents at work, so that the person knows where to look while the panel is closed.
+            <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-work-soft px-1.5 py-px text-[11px] font-medium text-work-ink" aria-hidden>
+              <LoaderCircle size={10} className="animate-spin motion-reduce:animate-none" />
+              {sidePanel.working}
+            </span>
+          )}
         </Button>
       )}
       {!agent.jobsOnly && (
