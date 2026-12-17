@@ -417,6 +417,9 @@ describe("an agent's object", () => {
     expect(box.disk.project.get("a.txt")).toBe("one");
     await asleep(id);
     // A death with no warning: the snapshot of the last sleep is older than the timed save, so it is not used.
+    // The agent stays awake until a timed save (every 3 s) holds b.txt. With the idle time of 1 s it could fall asleep
+    // first on a busy computer, and a sleep's save is not a timed one, so the wait below timed out (17 December 2026).
+    agentSettings.idleMs = 60_000;
     await send(id, sessionId, "write b.txt two");
     await until(async () => (await said(id, sessionId)).includes("wrote b.txt"));
     // A timed save named after b.txt was written holds it. Until 2026-12-06 any save of the last 2 seconds was
@@ -425,6 +428,7 @@ describe("an agent's object", () => {
     await until(() => box.saved.some((name) => name.startsWith("project-light-") && Number(name.split("-").pop()) > written));
     await env.AGENTS.get(env.AGENTS.idFromName(id)).kill();
     await until(async () => (await call("ada", "GET", `/api/agents/${id}`)).body.state === "stopped");
+    agentSettings.idleMs = 1_000;
     await send(id, sessionId, "after the death");
     await until(async () => (await said(id, sessionId)).includes("echo: after the death"));
     expect(box.starts.at(-1)!.snapshot ?? null).toBeNull();
