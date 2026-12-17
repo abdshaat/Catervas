@@ -213,6 +213,14 @@ const JOB_OF: Record<CheckingKind, string> = { judge: JUDGE_JOB, evaluator: EVAL
 /** Words at the start of Catervas's message about a failed verify (core verifyFailedWords), by which its reply is known. */
 const VERIFY_FAILED_MARK = "Catervas ran the verify command";
 
+/**
+ * The steps after the pull request, the last two of every default workflow (core context.ts). Told only that the pull
+ * request is open, Cato on Haiku took it as the end of the card and proposed no lesson in 0 of 3 runs (card
+ * kcard_b30c87e789), so each message that says the pull request is open ends with them.
+ */
+export const AFTER_PULL_REQUEST_WORDS =
+  "Before you end your reply, do the last steps of the card: write how its work stands with write_card_handover, then propose what the next conversation must know about the code, tests or repository with propose_context_change, one item at a time, each with its evidence.";
+
 export class FixedSteps {
   private readonly running = new Map<string, Promise<unknown>>();
   private readonly now: () => number;
@@ -507,9 +515,12 @@ export class FixedSteps {
       const startedByJudge = last !== null && JUDGE_MARKS.some((mark) => last.includes(mark));
       const judge = await this.judgeFor(groupId, cardId, agentId, conversation, copy, null, startedByJudge);
       if (judge.state !== "accepted" && judge.state !== "none") return;
-      // The judge accepted, or gave no answer, while the card's computer slept: the pull request opens now.
+      // The judge accepted, or gave no answer, before this reply ended, or while the card's computer slept: the pull
+      // request opens now. Cato was told that Catervas tells it the judge's answer, and the steps after the pull request
+      // are still to do, so it is told here, as afterJudge tells it.
       const opened = await this.openAfterJudge(groupId, cardId, copy, judge, verified);
       this.kanban.note(groupId, cardId, opened.note);
+      this.notices.tellAboutCard(groupId, agentId, opened.words, `The judge answered on card "${card.title}".`, { cardId });
       return;
     }
     const url = await this.openPullRequest(agentId, copy, card.title, this.forgottenBody(groupId, card.title, cardId, copy, [verifyLine(verified)]));
@@ -591,6 +602,7 @@ export class FixedSteps {
             ? `Verify marked check ${marked.join(", ")} passed.`
             : "No check was named, so no check was marked."
           : "No check was marked, because verify did not run.",
+        AFTER_PULL_REQUEST_WORDS,
       ].join("\n");
     });
   }
@@ -855,6 +867,7 @@ export class FixedSteps {
       marked.length > 0 ? `Verify marked check ${marked.join(", ")} passed.` : "No check was marked.",
       ...(notMet.length > 0 ? [`Check ${notMet.join(", ")} stays open, because the judge did not find it met in the change.`] : []),
       ...(screen.length > 0 && !sameEvaluator ? [`Catervas's evaluator now tests check ${screen.map((check) => `${check.position} (${check.id})`).join(", ")} on a screen. Catervas tells you what it finds.`] : []),
+      AFTER_PULL_REQUEST_WORDS,
     ];
     return { words: lines.join("\n"), note: `${opener} ${verifyLine(verified)} ${verdict}${marked.length > 0 ? ` Verify marked check ${marked.join(", ")} passed.` : ""}`.slice(0, 600) };
   }

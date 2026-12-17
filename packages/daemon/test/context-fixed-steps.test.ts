@@ -334,6 +334,25 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     client.daemon.manager.notices.release(group.id, "test");
   });
 
+  it("names the steps after the pull request, the handover and the lesson, when it tells Cato the pull request is open", async () => {
+    // The real proof with Cato on Haiku (card kcard_b30c87e789): told only "The pull request is open", Cato took it as
+    // the end of the card and never proposed a lesson. The message must name what comes next.
+    const made = await newCard({ title: "Show the total", description: "- [ ] The page shows the total", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    const [check] = await checks(made.id);
+    workOn(made.id, true);
+    expect(await tool(cato.id, sessionId, "open_pull_request", { title: "Total", body: "Shows it.", checks: [{ check: check!.id, evidence: "total.test.ts passed." }] })).toContain("No pull request is open yet");
+    await until(() => steps().state(group.id, made.id).pullRequest);
+    const told = await until(() =>
+      client.daemon.manager.store
+        .recentEventsOfType(cato.id, "message.delta", 5000)
+        .map((stored) => (stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "user" ? stored.event.text : ""))
+        .find((text) => text.includes("The pull request is open")),
+    );
+    expect(told).toContain("write_card_handover");
+    expect(told).toContain("propose_context_change");
+  });
+
   it(`stops the card's work after ${REPAIR_LIMIT} failed repairs, writes the cause on the card and gives it to the person`, async () => {
     const made = await newCard({ title: "Show the rate", description: "- [ ] The page shows the rate", assignee: cato.id });
     const sessionId = await conversationOf(made.id);
