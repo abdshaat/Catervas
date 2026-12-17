@@ -15,13 +15,13 @@ Above **Make the workspace**, a yellow figure shows the workspace's agent: **Cat
 - On your own computer, choose one of the GitHub accounts that this computer is signed in to.
 - In Catervas Cloud, press **Sign in**, with GitHub's logo. GitHub shows a short code. Press the copy symbol to copy the code, then press **Open**. Type the code on GitHub and confirm. The page sees by itself when you are done.
 
-**Open the workspace** takes you to the workspace's Home. You can also connect GitHub later, from the GitHub button at the right of the workspace's tabs. Each later product or client gets a new workspace, from the switcher at the top left.
+**Open the workspace** takes you to the workspace's Home. You can also connect GitHub later, from the GitHub button at the right end of the bar at the top. Each later product or client gets a new workspace, from the switcher at the top of the sidebar.
 
-The kind you chose gives you a short checklist on your workspace's Home, under the message box, called **First steps**. The checklist takes you to a first finished piece of work and shows you the main places. Every checklist starts with three steps: make the workspace, add an agent to it and sign the agent in. Then the checklist shows you **Waiting on you**, a place on the dark bar on the left. In this place, agents ask for your yes before they act.
+The kind you chose gives you a short checklist on your workspace's Home, under the message box, called **First steps**. The checklist takes you to a first finished piece of work and shows you the main places. Every checklist starts with three steps: make the workspace, add an agent to it and sign the agent in. Then the checklist shows you **Waiting on you**, a place in the sidebar on the left. In this place, agents ask for your yes before they act.
 
-The last steps depend on the kind of project. For **Client work**, the agent writes a brief for the client into a page. For **Software product**, you connect GitHub and ask for one small change. For **Financial management**, you connect the service that keeps your books, such as QuickBooks or Harvest, and give the agent a first task with it. For **Content generation**, the agent writes a first draft into a page. For **Marketing**, you switch on the weekly content plan in **Schedule**. Each step has a button that takes you to the place where you do it, or does the step where it is, such as **Connect** with GitHub's logo. The step ticks itself when the work is really done. A **First steps** row at the foot of the list beside the dark bar shows your progress from any page.
+The last steps depend on the kind of project. For **Client work**, the agent writes a brief for the client into a page. For **Software product**, you connect GitHub and ask for one small change. For **Financial management**, you connect the service that keeps your books, such as QuickBooks or Harvest, and give the agent a first task with it. For **Content generation**, the agent writes a first draft into a page. For **Marketing**, you switch on the weekly content plan in **Schedule**. Each step has a button that takes you to the place where you do it, or does the step where it is, such as **Connect** with GitHub's logo. The step ticks itself when the work is really done. A **First steps** row at the foot of the sidebar shows your progress from any page.
 
-The **×** at the top right of the checklist hides it from Home. The **First steps** row stays at the foot of the list beside the dark bar and says **Show**. Press it to show the checklist again. **Choose another**, on the checklist, changes the kind of project.
+The **×** at the top right of the checklist hides it from Home. The **First steps** row stays at the foot of the sidebar and says **Show**. Press it to show the checklist again. **Choose another**, on the checklist, changes the kind of project.
 
 ## Making an agent by hand
 
@@ -41,7 +41,7 @@ An agent made with a new workspace takes its name from the workspace, such as "M
 
 You cannot move an agent into a workspace later, and only agents in a workspace can use pages, the board and jobs. A workspace can hold several agents. Later, you can make another agent with one of these controls:
 
-- the **+** on the workspace's row in the list beside the dark bar
+- the **+** beside the heading **Agents** in the sidebar
 - **New agent** on a workspace's Home
 
 [Workspaces](/guide/workspaces#several-agents-in-one-workspace) explains what the agents of one workspace share.

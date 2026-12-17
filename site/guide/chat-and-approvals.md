@@ -108,6 +108,8 @@ The agent's computer already has what it needs to read and change PDF, Word, Exc
 
 The agent's conversations are in a menu above the chat, so the chat has the whole width of the page. The button at the top left names the open conversation. When no conversation is open, the button says **New conversation**. Press the button to see the list.
 
+The sidebar also lists the open agent's newest conversations under its row, up to five. **All conversations** under them shows the rest.
+
 At the top, under **Working now**, are the conversations where the agent is still busy. In these conversations, the agent works on an answer, or waits for you to allow something. Below them are all the others, under **Today**, **Yesterday**, **This week** and **Earlier**. The conversation that you or the agent wrote in most recently comes first. A conversation goes under the day of its last message, not the day that it began. For example, a conversation that you started yesterday and continued today is at the top of **Today**.
 
 A conversation shows in one place only, so a conversation under **Working now** does not show again below. Below **Working now**, the menu lists only the 20 most recent conversations. To see older conversations, press **Show older** at the bottom of the menu. To find a conversation by its title, type in the search box at the top of the menu. The search looks through all the conversations, the older ones too. To choose a conversation with the keyboard, use the up and down arrows and Enter. Escape closes the menu.
@@ -242,9 +244,9 @@ When an agent wants to do something that needs permission, it stops and asks. Th
 
 - in the chat
 - on the **Home** page
-- under **Waiting on you** in the dark bar on the left
+- under **Waiting on you** in the sidebar on the left
 
-**Waiting on you** has the answer buttons, so you do not need to open each agent to answer. The pink count at the top right says how many requests wait in the workspace on the screen. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
+**Waiting on you** has the answer buttons, so you do not need to open each agent to answer. The pink count beside **Waiting on you** in the sidebar says how many requests wait in the workspace on the screen. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
 
 Each agent has one of three settings, in its Settings under **Safety**:
 

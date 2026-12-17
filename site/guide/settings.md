@@ -1,14 +1,14 @@
 # Settings for all of Catervas
 
-**Settings** is at the foot of the sidebar, just below Voice typing. It holds the choices for the whole of Catervas, not for one agent. Each agent has its own settings in a different place: the **⋯** menu beside its name.
+**Settings** is at the foot of the sidebar. It opens the workspace's Settings, and the sidebar then lists their parts. Under the heading **Catervas** are the parts for the whole of Catervas, not for one workspace or one agent. Each agent has its own settings in a different place: the **⋯** menu beside its name.
 
-The page has five sections. Their names show on the left of the page (along the top on a phone).
+This page describes the parts under **Catervas**. Each part shows only where this Catervas offers it. On a phone, these parts also show as a row at the top of the page. The workspace's own parts are in [Workspaces](/guide/workspaces).
 
 ## Appearance
 
 Choose how Catervas looks: **Light**, **Dark**, or **Match my computer**. **Match my computer** follows your computer's own setting through the day. Each choice shows a small picture of the page in that look.
 
-Catervas opens in Light until you choose. Catervas remembers your choice only in the browser where you made it. So another browser can look different. The small switch at the foot of the sidebar changes the same setting.
+Catervas opens in Light until you choose. Catervas remembers your choice only in the browser where you made it. So another browser can look different. The menu of your own row, at the foot of the sidebar, changes the same setting.
 
 ## Accounts
 
@@ -16,7 +16,7 @@ These Settings hold no AI model. Each workspace keeps its keys and plans in its 
 
 **GitHub accounts** are the accounts that your agents and workspaces can act as on GitHub. Each one says which workspaces and agents use it. **Connect a GitHub account** adds one account. Catervas shows a short code, and you enter it on GitHub. Then the account appears in the list.
 
-When you connect an account here, Catervas only knows about it. To let an agent use the account, choose it in that agent's Settings, under Access. Or choose it on the workspace's Shared access tab.
+When you connect an account here, Catervas only knows about it. To let an agent use the account, choose it in that agent's Settings, under Access. Or choose it in **Shared access**, in the workspace's **Settings**.
 
 **Your own apps** lists Microsoft, Google, Slack and GitHub. Catervas signs you in to them through catervas.com. In this section, you can use a free app of your own instead. Each service says what it is for and how it signs in now. **Set up…** shows the numbered steps to register an app. **Change…** replaces its ID, and **Forget…** removes it. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
 

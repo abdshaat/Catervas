@@ -12,10 +12,10 @@ The context has four kinds of file:
 ## Opening the Context center
 
 1. Open the workspace.
-2. Press **+** at the end of the row of tabs.
+2. Press **Settings** in the sidebar.
 3. Choose **Context**.
 
-The tab then stays in the row. The address of the Context center is the workspace's address with `/context` at the end.
+The address of the Context center is the workspace's address with `/context` at the end.
 
 ## The numbers at the top
 
@@ -98,7 +98,7 @@ Cato does the code work of a card on the branch `card/` followed by the card's i
 
 For a task of an epic, the pull request goes into the epic's branch.
 
-The judge and the evaluator are jobs that Catervas makes by itself, `context-judge` and `context-evaluator`, so you see their runs on the Schedule tab. They are switched off, because Catervas starts each run itself. Each run uses the agent's model, at low effort. If the judge cannot run or gives no answer, the pull request opens anyway and says so, and no check is marked.
+The judge and the evaluator are jobs that Catervas makes by itself, `context-judge` and `context-evaluator`, so you see their runs in **Schedule**. They are switched off, because Catervas starts each run itself. Each run uses the agent's model, at low effort. If the judge cannot run or gives no answer, the pull request opens anyway and says so, and no check is marked.
 
 If the project description has no verify command for a repository, Catervas opens the pull request without verify and without the judge, and says so on the pull request. Catervas then does not stop Cato from moving the card to Done, because nothing can mark its checks. A card with no code is not stopped either.
 

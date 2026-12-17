@@ -8,7 +8,9 @@ This is the default behaviour. An agent makes the item here, not as a file in it
 
 ## Making one
 
-Point at the workspace in the sidebar, press its **+**, and choose **New page** or **New spreadsheet**. Give it a name, and it opens. A new page goes at the end of the workspace's pages. To put it in a different place, drag it. The workspace's **All files** tab has the same **New** buttons.
+To make a page, point at **Pages** in the sidebar and press its **+**. Catervas makes a page named "Untitled" at the end of the workspace's pages, and opens it. To put it in a different place, drag it.
+
+To make a spreadsheet, press **New** on the **Sheets** screen. You can also use the **New** buttons in **All files**, which **Open all** on the workspace's Home opens.
 
 Catervas saves everything a moment after you stop typing. The thin bar at the top of a page says who changed it last and whether Catervas saved your latest change.
 
@@ -32,7 +34,7 @@ You cannot put pictures and files into a page yet.
 
 ### Finding a page
 
-**Pages** on the dark bar on the left opens the workspace's pages on one screen. The screen shows these parts, from the top:
+Press the word **Pages** in the sidebar to open the workspace's pages on one screen. The screen shows these parts, from the top:
 
 - the pages that you pinned
 - the six pages changed most recently, each with who changed it last and when
@@ -40,30 +42,32 @@ You cannot put pictures and files into a page yet.
 
 To find a page, type in the search box. The search finds a page by its name, by the pages it sits inside or by who changed it last. Choose **Agents** or **People** to see only what agents or people changed last.
 
+The switch beside the search box chooses which pages the screen shows:
+
+- **All** shows every page, as above.
+- **Mine** shows the pages that you changed last.
+- **Pinned** shows the pages that you pinned.
+- **Recent** shows the pages changed in the last seven days.
+
+Each of the last three shows its pages as cards. **Show all pages** shows everything again.
+
 To pin a page, point at it and press its pin mark. The page then shows at the top of this screen and on the workspace's Home. A blue dot marks a page that someone else changed since you last opened it. Each card shows the first lines of its page, so you can see the difference between pages without opening them.
 
-While the Pages screen is open, the list beside the dark bar holds only the workspace's pages. At its top are **All pages**, **Mine** (the pages you changed last), **Pinned** and **Recent** (changed in the last seven days). Each one shows that set of pages as cards, with how many there are. **Show all pages** shows everything again. Under them are the tree of pages and the **Deleted** list. **+** at the top writes a new page.
+In the sidebar, the small arrow at the right end of **Pages** opens the tree of pages. The **Deleted** list is at its end. When you open a page, the tree opens by itself.
 
-In the sidebar, a workspace keeps each kind of thing in a list of its own:
+While a page or a spreadsheet is open, your agents stay in the sidebar beside it. To go back to an agent, press its name.
 
-- its agents
-- **Pages**, with the **Deleted** list under them
-- **Whiteboards**
-- **Sheets**, with the folders that hold them.
-
-When you open a page or a spreadsheet from this sidebar, the sidebar stays as it is. Your agents stay in the list beside the page. To go back to an agent, press its name. A page that you open from a chat, a card or Waiting on you also keeps the sidebar that you had. The **Deleted** list does the same. A page that you open from a bookmark or in a new tab shows the workspace's sidebar, with your agents. Only **Pages** and **Sheets** on the dark bar open their own screens and lists.
-
-**Sheets** is on the dark bar on the left, just under **Pages**. It keeps the workspace's spreadsheets apart from its pages, on a screen laid out like the Pages screen. At the top are the ones that you pinned, then the six changed most recently. Then all of them follow, newest change first. Each one shows its folder, who changed it last and when.
+**Sheets** shows in the sidebar, under the places, when the workspace has spreadsheets. It keeps the workspace's spreadsheets apart from its pages, on a screen laid out like the Pages screen. At the top are the ones that you pinned, then the six changed most recently. Then all of them follow, newest change first. Each one shows its folder, who changed it last and when.
 
 Each card shows the top left corner of the spreadsheet's first table. That corner holds up to five columns with their names, and the first four rows.
 
-Type in the search box to find one by its name, its folder or who changed it last. **New** makes a spreadsheet or a folder. In the list beside the dark bar, **All sheets**, **Mine**, **Pinned** and **Recent** choose what the screen shows. Below them are the folders and everything in them.
+Type in the search box to find one by its name, its folder or who changed it last. **New** makes a spreadsheet or a folder. The switch beside the search box chooses **All**, **Mine**, **Pinned** or **Recent**, as on the Pages screen.
 
-When you open a spreadsheet from anywhere, Catervas highlights **Sheets**. As a result, the item that you opened is always in the list beside it. The workspace's page has the same screen as its **Sheets** tab.
+When you open a spreadsheet from anywhere, Catervas highlights **Sheets** in the sidebar.
 
 ### Pages inside pages
 
-A page can hold other pages, and those pages can hold more, as deep as you like. In the sidebar, under the workspace's heading **Pages**, a page with pages inside has a small arrow. The arrow shows or hides them. When you point at a name, the whole path to it shows.
+A page can hold other pages, and those pages can hold more, as deep as you like. In the tree under **Pages** in the sidebar, a page with pages inside has a small arrow. The arrow shows or hides them. When you point at a name, the whole path to it shows.
 
 - **To make a page inside another from the sidebar**, point at that page's row and press the **+** beside **⋯**. Catervas makes a page named "New page" at the end of the pages inside it. The new page opens, ready for a new name. With the keyboard, press **Tab** from the page's name to reach the **+**. On a phone, the **+** is always shown.
 - **To make a page inside the one you are on**, type **/** and choose **Page inside**. The new page's line sits where you typed, with its emoji and name. Click the line to open the page.
@@ -114,7 +118,7 @@ The button **Version 14**, in the thin bar at the top of the page, lists the ver
 
 ### Changed since you last looked
 
-Someone else, such as an agent, can change a page after you last opened it. Then the page's name is in bold in the sidebar, with a blue dot. A folded page with a changed page inside has a blue ring. The heading **Pages** says how many pages changed. Press it to see them. When you open the page, the mark goes.
+Someone else, such as an agent, can change a page after you last opened it. Then the page's name is in bold in the sidebar, with a blue dot. A folded page with a changed page inside has a blue ring. A blue dot also shows on the **Pages** row of the sidebar. Press this dot to open the tree at each changed page. When you open the page, the mark goes.
 
 At the top of the page, a blue line says who changed it, with **Show what I saw last**. A thin blue line beside each paragraph shows what is new.
 
@@ -152,13 +156,11 @@ The pages stay useful when they stay short. The loop template **Tidy the knowled
 
 Folders keep a workspace's spreadsheets in order. Pages do not go in folders. Instead, pages sit inside each other. You and the workspace's agents can both make folders, and a folder can sit inside another.
 
-- **To make a folder**, use the **+** beside the workspace in the sidebar and choose **New folder**. Or press **New folder** on the workspace's **All files** tab.
-- **To make something inside a folder**, open the folder's **⋯** menu. Then choose **New spreadsheet here** or **New folder inside**. On the **All files** tab, open the folder first. Then the **New** buttons make things inside it.
+- **To make a folder**, press **New** on the **Sheets** screen, or **New folder** in **All files**.
+- **To make something inside a folder**, open the folder's **⋯** menu. Then choose **New spreadsheet here** or **New folder inside**. In **All files**, open the folder first. Then the **New** buttons make things inside it.
 - **To move a spreadsheet**, open its **⋯** menu and choose **Move to…**. Then pick a folder or **Top of the workspace**. A folder's own **⋯** menu moves the folder, with everything in it.
 - **To rename a folder**, choose **Rename** in its **⋯** menu.
 - **Deleting a folder keeps what was in it.** Its spreadsheets and folders move up into the folder that it was in. A folder that moves up can have the same name as one already there. Then Catervas adds a number to its name, such as "Notes (2)".
-
-In the sidebar, a folder opens and closes when you click it. Catervas remembers which folders you left open.
 
 You can ask an agent to put its work in a folder. Then the agent can make the folder, put new spreadsheets in it and move existing ones. It can also rename a page, a spreadsheet or a folder when you ask, without asking you first.
 
