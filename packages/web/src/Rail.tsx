@@ -1064,7 +1064,10 @@ export function NewAgent({
   variant,
   groups = [],
   group,
+  agentOnly = false,
 }: {
+  /** Makes only an agent, as the "+" beside the sidebar's Agents heading does, never a page or a spreadsheet. */
+  agentOnly?: boolean;
   harnesses: HarnessView[];
   containers: boolean;
   /**
@@ -1082,7 +1085,7 @@ export function NewAgent({
   const [open, setOpen] = useState(false);
   const { offers, people, agents } = useCatervas();
   // A workspace's "+" first asks what to make once Catervas keeps pages and spreadsheets.
-  const offersItems = variant === "row" && group !== undefined && itemsOf(group) !== null;
+  const offersItems = !agentOnly && variant === "row" && group !== undefined && itemsOf(group) !== null;
   const firstStep = offersItems ? "choose" : "agent";
   const [making, setMaking] = useState<"choose" | "agent" | "folder" | Makeable>(firstStep);
   const [workspaceName, setWorkspaceName] = useState("");

@@ -399,6 +399,7 @@ function Workspace({
   const extraTabs = tabs.filter((each) => extra.includes(each.id));
   // The pill measures again when the row itself changes, not only when another tab is chosen.
   const tabPill = useSlidingPill(tabRowRef, `${tab} ${row.join(" ")}`);
+  const placeLabel = tab === "overview" ? "Home" : tab === "list" ? "Board" : (tabs.find((each) => each.id === tab)?.label ?? "Home");
   const running = runningCount(members);
   const facts = [
     offers.agents ? `${members.length} ${members.length === 1 ? "agent" : "agents"}` : null,
@@ -410,89 +411,53 @@ function Workspace({
     .join(" · ");
   return (
     <main className="fade-in flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* A thin band of the workspace's colour across the top of its page, the same colour as its tile. */}
-      <div aria-hidden data-testid="workspace-band" className="h-[3px] shrink-0" style={{ background: `var(--color-ws-${group.colour})` }} />
-      <header className="shrink-0 px-4 pt-5 md:px-6">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {/* One thin header, as in the redesign of 16 December 2026: where the person is, and the place's own actions.
+          The places themselves are rows of the sidebar, and the workspace's other tabs are parts of its Settings. */}
+      <header className={`sticky top-0 z-10 shrink-0 bg-canvas ${tab === "overview" ? "" : "border-b border-line"}`}>
+        <div className="flex h-12 items-center gap-2 pr-3 pl-4 md:pl-5">
           <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
             <ArrowLeft size={16} aria-hidden />
           </Button>
-          <WorkspaceMark name={group.name} logo={group.logo} colour={group.colour} size={32} />
-          <div className="min-w-[11rem] flex-1">
-            <h1 className="truncate text-[20px] leading-7 font-semibold tracking-tight">{group.name}</h1>
-            <p className="text-[12px] text-ink-3">
-              {facts}
-              {offers.monthSpending && offers.agents && members.length > 0 && (
-                <>
-                  {facts ? " · " : ""}
-                  <MonthSpending groupId={group.id} />
-                </>
-              )}
-            </p>
-          </div>
-          {/* On a phone the actions move under the name, so the facts are not squeezed. */}
-          <span className="ml-auto flex items-center gap-1">
-            <NewAgent variant="group" group={group} harnesses={harnesses} containers={containers} />
+          <nav aria-label="Where you are" className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-medium">
+            <button className="truncate font-normal text-ink-3 hover:text-ink" onClick={() => setTab("overview")}>
+              {group.name}
+            </button>
+            <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3" />
+            <h1 className="truncate font-sans text-[13.5px] font-medium tracking-normal" id={`ws-tab-${tab}`}>
+              {placeLabel}
+            </h1>
+          </nav>
+          {(tab === "board" || tab === "list") && (
+            <div role="group" aria-label="How the board shows its cards" className="ml-2 flex rounded-lg bg-sunken p-0.5 ring-1 ring-line">
+              {(["board", "list"] as const).map((each) => (
+                <button
+                  key={each}
+                  aria-pressed={tab === each}
+                  onClick={() => setTab(each)}
+                  className={`h-6 rounded-md px-2.5 text-[12.5px] ${tab === each ? "bg-raised font-medium text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink"}`}
+                >
+                  {each === "board" ? "Board" : "List"}
+                </button>
+              ))}
+            </div>
+          )}
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            {tab === "overview" && offers.monthSpending && offers.agents && members.length > 0 && (
+              <span className="mr-1 text-[12.5px] text-ink-3 max-sm:hidden">
+                <MonthSpending groupId={group.id} />
+              </span>
+            )}
+            {offers.github ? (
+              <WorkspaceGitHubButton group={group} github={github} />
+            ) : (
+              // In the cloud the workspace signs in to GitHub by itself, with a code (owner, 6 December 2026).
+              offers.hostedAgents && <CloudWorkspaceGitHubButton group={group} owner={mayManagePeople(groupPeople)} />
+            )}
             <WorkspaceMenu group={group} memberCount={members.length} size="header" />
           </span>
         </div>
-        <div className="mt-4 flex items-center gap-1 border-b border-line pb-2">
-          <div
-            ref={tabRowRef}
-            role="tablist"
-            aria-label={`Views of ${group.name}`}
-            className="scroll-hint relative flex min-w-0 items-center gap-1 overflow-x-auto"
-          >
-            <span ref={tabPill} aria-hidden className="slide-pill" />
-            {shownTabs.map((each) => (
-              <button
-                key={each.id}
-                role="tab"
-                data-chosen={tab === each.id ? "" : undefined}
-                id={`ws-tab-${each.id}`}
-                aria-selected={tab === each.id}
-                aria-controls="ws-view"
-                onClick={() => setTab(each.id)}
-                className={`relative flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors pointer-coarse:h-11 ${
-                  tab === each.id ? "text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
-                }`}
-              >
-                {each.label}
-                {each.count !== undefined && <span className="tabular text-[12px] font-normal text-ink-3">{each.count}</span>}
-              </button>
-            ))}
-          </div>
-          {extraTabs.length + addedTabs.length > 0 && (
-            <MoreTabs
-              choices={tabs.filter((each) => !MAIN_TABS.includes(each.id))}
-              added={addedTabs}
-              visiting={visiting}
-              onAdd={(id) => {
-                setAddedTabs([...addedTabs.filter((each) => each !== id), id]);
-                setTab(id);
-              }}
-              onRemove={(id) => {
-                setAddedTabs(addedTabs.filter((each) => each !== id));
-                if (tab === id) setTab("overview");
-              }}
-            />
-          )}
-          {/* The workspace's GitHub account sits at the right end of the tab row (the owner's wish of 27 November 2026). */}
-          {offers.github ? (
-            <span className={GITHUB_SLOT}>
-              <WorkspaceGitHubButton group={group} github={github} />
-            </span>
-          ) : (
-            // In the cloud the workspace signs in to GitHub by itself, with a code (owner, 6 December 2026).
-            offers.hostedAgents && (
-              <span className={GITHUB_SLOT}>
-                <CloudWorkspaceGitHubButton group={group} owner={mayManagePeople(groupPeople)} />
-              </span>
-            )
-          )}
-        </div>
       </header>
-      <div ref={tabPanel} id="ws-view" role="tabpanel" aria-labelledby={`ws-tab-${tab}`} className="space-y-4 px-4 pt-4 pb-10 md:px-6">
+      <div ref={tabPanel} id="ws-view" role="region" aria-labelledby={`ws-tab-${tab}`} className="space-y-4 px-4 pt-4 pb-10 md:px-6">
         {waiting.length > 0 && (
           <div role="status" className="notice pop-in flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
             <span className="min-w-0 flex-1">
