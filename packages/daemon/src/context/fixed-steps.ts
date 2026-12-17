@@ -516,11 +516,12 @@ export class FixedSteps {
       const judge = await this.judgeFor(groupId, cardId, agentId, conversation, copy, null, startedByJudge);
       if (judge.state !== "accepted" && judge.state !== "none") return;
       // The judge accepted, or gave no answer, before this reply ended, or while the card's computer slept: the pull
-      // request opens now. Cato was told that Catervas tells it the judge's answer, and the steps after the pull request
-      // are still to do, so it is told here, as afterJudge tells it.
+      // request opens now. When Cato asked for it, Cato was told that Catervas tells it the judge's answer, and the steps
+      // after the pull request are still to do, so it is told here, as afterJudge tells it. A forgotten pull request is
+      // only noted on the card, as one opened with no judge is.
       const opened = await this.openAfterJudge(groupId, cardId, copy, judge, verified);
       this.kanban.note(groupId, cardId, opened.note);
-      this.notices.tellAboutCard(groupId, agentId, opened.words, `The judge answered on card "${card.title}".`, { cardId });
+      if (judge.ask) this.notices.tellAboutCard(groupId, agentId, opened.words, `The judge answered on card "${card.title}".`, { cardId });
       return;
     }
     const url = await this.openPullRequest(agentId, copy, card.title, this.forgottenBody(groupId, card.title, cardId, copy, [verifyLine(verified)]));
