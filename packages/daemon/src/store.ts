@@ -1699,6 +1699,84 @@ const MIGRATIONS: string[] = [
   // The Context center (epic kcard_00f632befa): each workspace's context files for Cato, their versions, the items of
   // the memory and the notes, and the changes Cato proposes. The statements are in context/schema.ts.
   CONTEXT_TABLES_STEP_SQL,
+  // The health checks of maintained applications (MVP epic, card kcard_1fe3900834). factory_health holds, for each
+  // policy, the job that runs its checks, whether a person stopped them, and the scheduled wake-up of the last check,
+  // from which the next check counts the wake-ups that were missed. factory_observations keeps what each check saw
+  // and each gap, and only checks that ran are pruned, so that gaps stay; factory_incidents groups failed checks by application, release and symptom, and the unique index
+  // keeps one open incident for each, whatever restarts or catch-up runs do.
+  `CREATE TABLE IF NOT EXISTS factory_health (
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     application_id TEXT NOT NULL,
+     job_id TEXT,
+     stopped_at INTEGER,
+     stopped_by TEXT,
+     last_slot_at INTEGER,
+     last_success_at INTEGER,
+     last_release TEXT,
+     PRIMARY KEY (group_id, application_id)
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS factory_health_job ON factory_health(job_id);
+   CREATE TABLE IF NOT EXISTS factory_observations (
+     id TEXT PRIMARY KEY,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     application_id TEXT NOT NULL,
+     outcome TEXT NOT NULL,
+     at INTEGER NOT NULL,
+     data TEXT NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS factory_observations_app ON factory_observations(group_id, application_id, outcome, at);
+   CREATE TABLE IF NOT EXISTS factory_incidents (
+     id TEXT PRIMARY KEY,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     application_id TEXT NOT NULL,
+     release TEXT NOT NULL,
+     symptom TEXT NOT NULL,
+     state TEXT NOT NULL,
+     last_at INTEGER NOT NULL,
+     data TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS factory_incidents_open ON factory_incidents(group_id, application_id, release, symptom) WHERE state = 'open';
+   CREATE INDEX IF NOT EXISTS factory_incidents_app ON factory_incidents(group_id, application_id, last_at);`,
+  // The repairs of deployed regressions (MVP epic, card kcard_488bb74605): one row for each repair, and the unique
+  // index keeps one repair for each incident, so that a repeated alert or a second start gives the same repair back.
+  `CREATE TABLE IF NOT EXISTS factory_repairs (
+     id TEXT PRIMARY KEY,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     application_id TEXT NOT NULL,
+     incident_id TEXT NOT NULL,
+     state TEXT NOT NULL,
+     updated_at INTEGER NOT NULL,
+     data TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS factory_repairs_incident ON factory_repairs(group_id, incident_id);
+   CREATE INDEX IF NOT EXISTS factory_repairs_app ON factory_repairs(group_id, application_id, updated_at);`,
+  // The improvements of a maintained application against its policy's targets (MVP epic, card kcard_9871f621fb): one
+  // row for each target of each policy revision, so that approving the same policy again gives the same rows back.
+  `CREATE TABLE IF NOT EXISTS factory_improvements (
+     id TEXT PRIMARY KEY,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     application_id TEXT NOT NULL,
+     target_id TEXT NOT NULL,
+     policy_revision INTEGER NOT NULL,
+     state TEXT NOT NULL,
+     updated_at INTEGER NOT NULL,
+     data TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS factory_improvements_target ON factory_improvements(group_id, application_id, target_id, policy_revision);
+   CREATE INDEX IF NOT EXISTS factory_improvements_app ON factory_improvements(group_id, application_id, updated_at);`,
+  // The rollouts of maintained applications to their test environment (MVP epic, card kcard_37a2fcc3ec): one row for
+  // each delivered change rolled out, and one for each recovery of a failed rollout, so a second start gives it back.
+  `CREATE TABLE IF NOT EXISTS factory_deployments (
+     id TEXT PRIMARY KEY,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     application_id TEXT NOT NULL,
+     source_id TEXT NOT NULL,
+     state TEXT NOT NULL,
+     updated_at INTEGER NOT NULL,
+     data TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS factory_deployments_source ON factory_deployments(group_id, source_id);
+   CREATE INDEX IF NOT EXISTS factory_deployments_app ON factory_deployments(group_id, application_id, updated_at);`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2571,6 +2649,12 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   factory_plans: "workspace",
   factory_policies: "workspace",
   factory_runs: "workspace",
+  factory_health: "workspace",
+  factory_observations: "workspace",
+  factory_incidents: "workspace",
+  factory_repairs: "workspace",
+  factory_improvements: "workspace",
+  factory_deployments: "workspace",
   design_systems_sections: "workspace",
   design_systems_entries: "workspace",
   design_systems_comments: "workspace",

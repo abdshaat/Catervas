@@ -628,7 +628,11 @@ export class AgentData {
 
   /** Whom a conversation of an agent is with, such as "card:<id>" for a card's conversation, or null for none. */
   teamPeerOf(agentId: string, sessionId: string): string | null {
-    const row = this.db.prepare(`SELECT peer_id FROM team_conversations WHERE agent_id = ? AND session_id = ? LIMIT 1`).get(agentId, sessionId) as { peer_id: string } | undefined;
+    // A card's row comes first: a new agent's first conversation is opened by a card and also kept as the general one
+    // (peer ""), and the general row alone hid the card from every caller (proposals, faults, card marks).
+    const row = this.db
+      .prepare(`SELECT peer_id FROM team_conversations WHERE agent_id = ? AND session_id = ? ORDER BY peer_id LIKE 'card:%' DESC, peer_id LIMIT 1`)
+      .get(agentId, sessionId) as { peer_id: string } | undefined;
     return row?.peer_id ?? null;
   }
 

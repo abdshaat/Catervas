@@ -10,9 +10,15 @@ import type { EmailWake } from "@catervas/core";
 import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
 import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
 import { startFactoryRun, type StartReadiness } from "./factory/start.js";
+import { approveMaintenancePolicy, type MaintainedApplication } from "./factory/maintenance.js";
+import { maintenanceWithHealth, parseStopBody, setHealthStopped } from "./factory/health.js";
+import type { HealthState } from "./store-workspace.js";
 import { FactoryRunner } from "./factory/execute.js";
 import { deliver, reportWriter, type DeliveryInput } from "./factory/deliver.js";
-import type { FactoryRun } from "@catervas/core";
+import { giveRepairCard, RepairTools } from "./factory/repair.js";
+import { ImprovementTools, syncAllImprovements, syncImprovements } from "./factory/improvement.js";
+import { DeploymentTools } from "./factory/deployment.js";
+import type { FactoryRun, MaintenancePolicy } from "@catervas/core";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
@@ -124,7 +130,7 @@ import { Kanban, type KanbanCardView, type KanbanComment } from "./kanban.js";
 import type { GoogleApp } from "./google.js";
 import type { MicrosoftApp } from "./microsoft.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
-import { proposalOrigin } from "./context/proposals.js";
+import { cardPeer, proposalOrigin } from "./context/proposals.js";
 import { conversationCards } from "./context/card-progress-tools.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
 import { ContextLearn, recordFailedAttempt } from "./context/learn.js";
@@ -563,6 +569,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // A failed attempt is a fault of its conversation, for the count of faults that repeat and context-learn.
       failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure, (agentId, conversation) => this.store.teamPeerOf(agentId, conversation)),
       deliver: (caller, run, input) => this.deliverFactoryRun(caller, run, input),
+      // Repairs of deployed regressions (card kcard_488bb74605): the pull request is checked with the GitHub sign-in
+      // of the epic's agent, as a delivery is, and the report page is written in the workspace.
+      repairs: new RepairTools(this.store, {
+        spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
+        github: (caller, run) => this.factoryGitHub(caller, run),
+        writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),
+      }),
+      // Improvements against a policy's measurable targets (card kcard_9871f621fb), checked and reported as repairs are.
+      improvements: new ImprovementTools(this.store, {
+        spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
+        github: (caller, run) => this.factoryGitHub(caller, run),
+        writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),
+      }),
+      // Rollouts of delivered changes to the test environment, verified by Catervas itself (card kcard_37a2fcc3ec).
+      deployments: new DeploymentTools(this.store, {
+        spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
+        github: (caller, run) => this.factoryGitHub(caller, run),
+        writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),
+      }),
     });
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
@@ -728,6 +753,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     );
     this.fixedSteps.guardFinish();
     this.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
+    // A health check opened an incident: its repair goes to the agent of the run that built the application.
+    this.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.store, this.kanban, groupId, incident, this.jobs.membersOf(groupId)));
     this.historyTrim = new HistoryTrim(this.store);
     this.mail = new WorkspaceMail({
       signIn: this.signIn,
@@ -2535,11 +2562,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Deliver a verified software factory run (card kcard_bbc1c3f50d): the pull request is checked with the GitHub
    * sign-in of the epic's agent, and the report page is written in the workspace.
    */
-  private async deliverFactoryRun(caller: { groupId: string; agentId: string }, run: FactoryRun, input: DeliveryInput): Promise<unknown> {
+  /** The GitHub sign-in of a run's epic agent, for reading its pull requests, or null when it has none. */
+  private factoryGitHub(caller: { groupId: string; agentId: string }, run: FactoryRun): ((route: string) => ReturnType<GitHub["apiGet"]>) | null {
     const epic = this.store.listKanbanEpics([run.applicationId]).get(run.applicationId);
     const spec = this.store.getAgent(epic?.agentId ?? caller.agentId)?.spec;
     const github = spec ? this.uses(spec).github : null;
-    const get = github ? (route: string) => this.github.apiGet(github.accountId, route) : null;
+    return github ? (route: string) => this.github.apiGet(github.accountId, route) : null;
+  }
+
+  private async deliverFactoryRun(caller: { groupId: string; agentId: string }, run: FactoryRun, input: DeliveryInput): Promise<unknown> {
+    const epic = this.store.listKanbanEpics([run.applicationId]).get(run.applicationId);
+    const spec = this.store.getAgent(epic?.agentId ?? caller.agentId)?.spec;
+    const get = this.factoryGitHub(caller, run);
     const title = this.store.getKanbanCard(run.applicationId)?.title ?? run.applicationId;
     const done = await deliver(this.store, caller.groupId, run, input, get, reportWriter(this.items, caller.groupId, spec?.name ?? "Catervas"), title, Date.now());
     return {
@@ -2562,6 +2596,40 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   factoryRuns(groupId: string): FactoryRun[] {
     this.group(groupId);
     return this.store.factoryRuns(groupId);
+  }
+
+  /** A workspace's delivered applications and their maintenance policies (card kcard_39a2f74f2d). */
+  maintenance(groupId: string): MaintainedApplication[] {
+    this.group(groupId);
+    return maintenanceWithHealth(this.store, groupId, Date.now());
+  }
+
+  /** A person approves the maintenance policy of one delivered application; its health checks job follows it. */
+  approveMaintenancePolicy(groupId: string, body: unknown, person: string | null): MaintenancePolicy {
+    this.group(groupId);
+    const policy = approveMaintenancePolicy(this.store, groupId, body, person);
+    this.jobs.syncHealth(groupId, policy.applicationId);
+    // Each target of the policy gets its improvement and card (card kcard_9871f621fb), even while the checks pass.
+    syncImprovements(this.store, this.kanban, groupId, policy.applicationId, this.jobs.membersOf(groupId));
+    return policy;
+  }
+
+  /**
+   * Give every policy's targets their improvement and card (card kcard_9871f621fb), as when Catervas starts, also
+   * when a stop came between the two. Called once the jobs have begun, so that the agents and their work are ready.
+   */
+  syncImprovementsAtStart(): void {
+    syncAllImprovements(this.store, this.kanban, (groupId) => this.jobs.membersOf(groupId));
+  }
+
+  /** A person stops or resumes one application's health checks (card kcard_1fe3900834). */
+  stopHealthChecks(groupId: string, body: unknown, person: string | null): HealthState {
+    this.group(groupId);
+    const { applicationId, stopped } = parseStopBody(body);
+    const state = setHealthStopped(this.store, groupId, applicationId, stopped, person, this.jobs.membersOf(groupId), Date.now());
+    this.jobs.refresh();
+    if (!stopped) syncImprovements(this.store, this.kanban, groupId, applicationId, this.jobs.membersOf(groupId));
+    return state;
   }
 
   /** Test one source of a workspace's Model center against its maker and keep what it showed. */
@@ -3412,7 +3480,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         proposalOrigin({
           conversation: conversation ?? null,
           inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
-          peer: conversation === undefined ? null : this.store.teamPeerOf(agentId, conversation),
+          peer: cardPeer(conversationCards(conversation ?? null, false, (session) => this.store.cardsOfConversation(agentId, session), (cardId) => this.store.getKanbanCard(cardId)?.assignee === agentId)),
           lastMessage: async () => (conversation === undefined ? null : this.store.lastUserMessage(agentId, conversation)),
           contextJob: conversation === undefined ? null : this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(conversation)?.runId),
         }),

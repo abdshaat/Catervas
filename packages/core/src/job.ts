@@ -31,6 +31,7 @@ export const STEP_SIZE: Record<StepKind, { width: number; height: number }> = {
   end: { width: 160, height: 48 },
   note: { width: 200, height: 90 },
   code: { width: 220, height: 72 },
+  health: { width: 220, height: 72 },
 };
 
 /** The space between a workflow's frame and its steps, and below its title bar. */
@@ -91,7 +92,8 @@ const JobKey = z.string().trim().min(1, "Every step needs a key.").max(40);
 
 export const JobStepInput = z.object({
   key: JobKey,
-  kind: z.enum(["task", "check", "ask", "end", "note", "code"]),
+  /** "health" (Check health) is made only by Catervas, from a maintenance policy; a job sent with one is refused. */
+  kind: z.enum(["task", "check", "ask", "end", "note", "code", "health"]),
   title: z.string().max(200).optional(),
   /** What the agent is told or asked; for Run code, the code itself, which a shell runs in the project folder. */
   instructions: z.string().max(WORKFLOW_LIMITS.text).optional(),

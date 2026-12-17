@@ -52,6 +52,7 @@ import type {
   HarnessFileView,
   HarnessView,
   LibraryConnector,
+  MaintainedApplication,
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
@@ -68,7 +69,7 @@ import { nextPoll, readAfter } from "./polling";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
 import type { ModelKeyStatus, Spending, SpendingNotice } from "./workspaceKeys";
-import type { FactoryRun, ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/core";
+import type { FactoryRun, MaintenancePolicy, ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/core";
 import type { CloudConnector, CloudGitHub, GitHubAttempt } from "./cloudSignIn";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
@@ -3271,6 +3272,30 @@ class Store {
     }
     await this.loadKanban(groupId);
     return { detail: await call<KanbanCardDetail>("GET", `/api/groups/${groupId}/kanban/cards/${cardId}`) };
+  }
+
+  /** The workspace's delivered applications and their maintenance policies, or none when they cannot be read. */
+  async maintenance(groupId: string): Promise<MaintainedApplication[]> {
+    return call<MaintainedApplication[]>("GET", `/api/groups/${groupId}/factory/maintenance`).catch(() => [] as MaintainedApplication[]);
+  }
+
+  /** Approve a maintenance policy. The answer is the approved policy, or why Catervas refused, for the form to show. */
+  async approveMaintenancePolicy(groupId: string, body: Record<string, unknown>): Promise<{ policy: MaintenancePolicy } | { error: string }> {
+    try {
+      return { policy: await call<MaintenancePolicy>("PUT", `/api/groups/${groupId}/factory/maintenance`, body) };
+    } catch (error) {
+      return { error: (error as Error).message };
+    }
+  }
+
+  /** Stop or resume one application's health checks. The answer is nothing, or why Catervas refused. */
+  async stopHealthChecks(groupId: string, applicationId: string, stopped: boolean): Promise<{ error: string } | null> {
+    try {
+      await call("POST", `/api/groups/${groupId}/factory/maintenance/stop`, { applicationId, stopped });
+      return null;
+    } catch (error) {
+      return { error: (error as Error).message };
+    }
   }
 
   /** The newest software factory run of an epic, or null when it has none or it cannot be read. */

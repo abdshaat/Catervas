@@ -54,6 +54,15 @@ const NOT_ASKED =
   "The person did not ask that here, so nothing was proposed. Questions, research and evaluations stay out of the project's context.";
 
 /** Decide where a call came from. */
+/**
+ * The peer of a conversation for ProposalFacts, from conversationCards: "card:<id>" when a card opened it, the card
+ * given to the caller first, else null. Never the store's teamPeerOf alone: a new agent's first conversation is also
+ * kept as its general one (peer ""), and teamPeerOf can give that row, which refused every proposal of the card.
+ */
+export function cardPeer(cards: readonly string[] | string): string | null {
+  return Array.isArray(cards) && cards.length > 0 ? `card:${cards[0]}` : null;
+}
+
 export async function proposalOrigin(facts: ProposalFacts): Promise<ProposalOrigin> {
   if (facts.conversation === null) return { refused: NO_CONVERSATION };
   if (facts.inRun) return facts.contextJob ? { from: "job", job: facts.contextJob, conversation: facts.conversation } : { refused: IN_RUN };

@@ -40,6 +40,8 @@ export const services = {
   seen: [] as { url: string; authorization: string | null; userAgent: string | null }[],
   /** The repositories the stand-in GitHub holds code for, by "owner/name" in small letters: each branch's commit, and each commit's tarball. */
   code: new Map<string, { branches: Record<string, string>; tarballs: Record<string, Uint8Array> }>(),
+  /** The pull requests the stand-in GitHub holds, by "owner/name#number": head commit, base branch, check result and files. */
+  pulls: new Map<string, { head: string; base: string; checks: "success" | "failure" | "running"; files: { filename: string; status: string }[] }>(),
   /** The key each call to the keyed service carried, in whichever header it came. */
   keyed: [] as (string | null)[],
   /** The tools the stand-in Memory connector was called with, in order. */
@@ -70,6 +72,10 @@ export const services = {
   },
   /** The calls to the stand-in Search Console, as "METHOD path". */
   searchAsks: [] as string[],
+  /** What the stand-in GitHub says of two commits, by "owner/name base...head": whether the head holds the base. */
+  compare: new Map<string, "ahead" | "identical" | "behind" | "diverged">(),
+  /** The stand-in test environment of a maintained application at rollout.expenses.example: what it runs and answers. */
+  testSite: { release: null as string | null, list: 200 },
 };
 
 async function standInServices(input: string | URL | Request, init?: RequestInit): Promise<Response> {
@@ -96,6 +102,29 @@ async function standInServices(input: string | URL | Request, init?: RequestInit
     return json({ data: ids.map((id) => ({ type: "model", id, display_name: id })), has_more: false });
   }
   if (url.host === "api.github.test" && url.pathname === "/user") return json({ login: "ada-on-github" });
+  // Pull requests, for a delivery or a repair: the pull request, its files, and the checks of a commit.
+  const pull = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)(\/files)?$/.exec(url.pathname);
+  if (url.host === "api.github.test" && pull) {
+    const held = services.pulls.get(`${pull[1]!.toLowerCase()}#${pull[2]}`);
+    if (!held) return json({ message: "Not Found" }, 404);
+    if (pull[3]) return json(held.files);
+    return json({ head: { sha: held.head }, base: { ref: held.base }, html_url: `https://github.test/${pull[1]}/pull/${pull[2]}`, state: "open", merged: false });
+  }
+  const checks = /^\/repos\/([^/]+\/[^/]+)\/commits\/([0-9a-f]+)\/(check-runs|status)$/.exec(url.pathname);
+  if (url.host === "api.github.test" && checks) {
+    const held = [...services.pulls.entries()].find(([key, each]) => key.startsWith(`${checks[1]!.toLowerCase()}#`) && each.head === checks[2])?.[1];
+    if (checks[3] === "status") return json({ statuses: [] });
+    return json({ check_runs: held ? [{ status: held.checks === "running" ? "in_progress" : "completed", conclusion: held.checks === "running" ? null : held.checks }] : [] });
+  }
+  // Whether one commit holds another, for a rollout to the test environment (card kcard_37a2fcc3ec).
+  const compare = /^\/repos\/([^/]+\/[^/]+)\/compare\/(.+)$/.exec(url.pathname);
+  if (url.host === "api.github.test" && compare) return json({ status: services.compare.get(`${compare[1]!.toLowerCase()} ${compare[2]}`) ?? "diverged" });
+  // The test environment of a maintained application: its health address names its release, and its list answers.
+  if (url.host === "rollout.expenses.example") {
+    if (services.testSite.release === null) return new Response("no answer", { status: 502 });
+    if (url.pathname === "/health") return json({ release: services.testSite.release });
+    return new Response("list", { status: services.testSite.list });
+  }
   // The code of repositories, for the code map: the commit at a branch's tip, and the tarball of a commit.
   const code = /^\/repos\/([^/]+\/[^/]+)\/(commits|tarball)\/([^/?]+)$/.exec(url.pathname);
   if (url.host === "api.github.test" && code) {

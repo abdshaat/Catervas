@@ -7,6 +7,7 @@ import { AgentProgramOptions, Section } from "./Settings";
 import { store, useCatervas } from "./store";
 import { ModelCenterSection } from "./ModelCenter";
 import { EmailSettingsSection } from "./EmailSettings";
+import { MaintenanceSection } from "./MaintenanceSettings";
 import { Button, FIELD } from "./ui";
 import { LOGO_ACCEPT, logoFromFile } from "./workspaceLogo";
 
@@ -25,6 +26,7 @@ export function WorkspaceSettings({ group }: { group: GroupView }) {
       {programs.map((agent) => (
         <AgentProgramOptions key={agent.id} agent={agent} />
       ))}
+      <MaintenanceSection group={group} />
       {offers.email && <EmailSettingsSection group={group} />}
       <WorkspaceNameSection group={group} />
       <WorkspaceColourSection group={group} />
