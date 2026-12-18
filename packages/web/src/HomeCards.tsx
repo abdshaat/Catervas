@@ -20,10 +20,10 @@ import { Button, buttonClass, orderedAnswers, Seal } from "./ui";
  */
 export const HOME_CARDS = [
   { id: "waiting", label: "Waiting on you" },
+  { id: "recent", label: "Recent" },
   { id: "pages", label: "Pages and sheets" },
   { id: "jobs", label: "Coming up on the schedule" },
   { id: "agents", label: "Agents" },
-  { id: "recent", label: "Recent chats" },
   { id: "access", label: "Shared access" },
   { id: "pinned", label: "Pinned" },
 ] as const;
@@ -37,7 +37,8 @@ export type HomeCard = (typeof HOME_CARDS)[number]["id"];
 export function homeCardsFor(offers: { agents: boolean; jobs: boolean; shelf: boolean }, hasItems: boolean): HomeCard[] {
   return HOME_CARDS.map((card) => card.id).filter(
     (card) =>
-      ((card !== "waiting" && card !== "recent") || offers.agents) &&
+      (card !== "waiting" || offers.agents) &&
+      (card !== "recent" || offers.agents || hasItems) &&
       (card !== "jobs" || offers.jobs) &&
       (card !== "access" || offers.shelf) &&
       ((card !== "pages" && card !== "pinned") || hasItems),
@@ -45,10 +46,11 @@ export function homeCardsFor(offers: { agents: boolean; jobs: boolean; shelf: bo
 }
 
 /** The cards that are off Home until the person adds them with Customise (the owner's design of 2026-11-25). */
-export const OFF_HOME_AT_FIRST: HomeCard[] = ["agents", "recent", "access", "pinned"];
+export const OFF_HOME_AT_FIRST: HomeCard[] = ["pages", "jobs", "agents", "access", "pinned"];
 
-// A new name, so that the choices saved before the cards were cut to three do not bring the other four back.
-const HIDDEN_KEY = "catervas.home.hidden.v2";
+// A new name, so that Home opens as the redesign of 16 December 2026 drew it (Waiting on you, then Recent) also in a
+// browser that saved its choice of cards before; v2 was the cut to three cards of 25 November 2026.
+const HIDDEN_KEY = "catervas.home.hidden.v3";
 
 /** The cards kept off Home, from what this browser saved, or the first choice when nothing usable was saved. */
 export function hiddenCardsFrom(saved: string | null): HomeCard[] {

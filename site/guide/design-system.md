@@ -8,7 +8,7 @@ The agent can make a live example of a component, an animation or a whole screen
 
 ## Opening the Design System
 
-Press **Apps** on the dark bar, then **Design System**. For its first two weeks in your browser, it has a small **New** label there. You can drag **Design System** onto the dark bar to keep it there, as with any other place.
+Press **Design System** in the sidebar. It is the last of the places, under **Schedule**.
 
 You can also ask the workspace's agent, for example "Create the design system for this project". When the agent finishes, it answers with a link to the design system, which opens it in the same tab.
 

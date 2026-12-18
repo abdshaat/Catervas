@@ -137,9 +137,9 @@ export function placeToOpen(
       // the host does not offer, such as the goal on a host without agents. The Calendar tab left
       // on 29 November 2026, and the Visibility tab on 13 December 2026, so an old address to either opens the overview too.
       // The goal had its place on the tab "team" until workspaces held one agent (26 November 2026); an old address opens it.
-      // The Email tab left on 13 December 2026: its setup moved to the Email section of Settings, which an old address
-      // to it opens where the host offers email.
-      const tab = place.tab === "team" ? "goal" : place.tab === "email" ? (known.offers.email ? "settings" : "overview") : place.tab;
+      // The Email tab left on 13 December 2026, and email left Catervas on 16 December 2026: an old address to it opens
+      // the overview.
+      const tab = place.tab === "team" ? "goal" : place.tab === "email" ? "overview" : place.tab;
       const offeredTab =
         WORKSPACE_TABS.includes(tab) &&
         (tab !== "activity" || known.offers.activity) &&

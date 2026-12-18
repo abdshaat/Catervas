@@ -1,5 +1,5 @@
 import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
-import { ArrowLeft, ChevronDown, MoreHorizontal } from "lucide-react";
+import { ChevronDown, MoreHorizontal } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { ConnectorConfig } from "@catervas/core";
 import type {
@@ -15,7 +15,7 @@ import { Directory, EcosystemsSection, ListRow, Modal, Shelf } from "./Directory
 import { ofKind } from "./directory";
 import { FloatingMenu, MenuItem, anchorBelow } from "./Menu";
 import { store } from "./store";
-import { Button, ConfirmButton, FIELD } from "./ui";
+import { Button, ConfirmButton, FIELD, PageHeader } from "./ui";
 
 function words(text: string): string[] {
   return text.split(/[\s,]+/).filter(Boolean);
@@ -214,12 +214,9 @@ export function Library({
 
   return (
     <main className="fade-in min-h-0 flex-1 overflow-y-auto">
-      <div className={`w-full max-w-[1120px] px-4 pt-6 pb-12 md:px-10 md:pt-10 mx-auto`}>
-        <div className={alwaysBack ? "mb-2" : "mb-2 md:hidden"}>
-          <Button variant="quiet" dense icon={<ArrowLeft size={14} aria-hidden />} onClick={onBack}>
-            Back
-          </Button>
-        </div>
+      {/* The thin header of the redesign of 16 December 2026, as every other screen has. */}
+      <PageHeader title="Library" onBack={onBack} alwaysBack={alwaysBack} />
+      <div className={`w-full max-w-[1120px] px-4 pt-6 pb-12 md:px-10 md:pt-8 mx-auto`}>
         <Directory
           headingLevel={1}
           title="Library"

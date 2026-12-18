@@ -7,6 +7,8 @@ import { useSyncExternalStore } from "react";
 export interface PanelChoice {
   open: boolean;
   available: boolean;
+  /** How many subagents of the open conversation work now, for the Progress button while the panel is closed. */
+  working: number;
 }
 
 /** Where the browser remembers whether the person closed the panel. */
@@ -28,11 +30,11 @@ function remembered(): string | null {
 }
 
 // On a wide screen it is open until the person closes it; on a narrower one it starts closed each time.
-let choice: PanelChoice = { open: wide() && remembered() !== "closed", available: false };
+let choice: PanelChoice = { open: wide() && remembered() !== "closed", available: false, working: 0 };
 const listeners = new Set<() => void>();
 
 function set(next: PanelChoice): void {
-  if (next.open === choice.open && next.available === choice.available) return;
+  if (next.open === choice.open && next.available === choice.available && next.working === choice.working) return;
   choice = next;
   for (const listener of listeners) listener();
 }
@@ -61,4 +63,17 @@ export function choosePanel(open: boolean): void {
 /** Say whether the open conversation has anything for the panel, which decides whether the Progress button shows. */
 export function panelAvailable(available: boolean): void {
   set({ ...choice, available });
+}
+
+/** Say how many subagents of the open conversation work now. */
+export function subagentsWorking(working: number): void {
+  set({ ...choice, working });
+}
+
+/**
+ * A subagent started: on a wide screen the panel opens, so that the person sees it in Progress beside the chat
+ * (owner, 16 December 2026). On a narrower one the panel would cover the chat, so the Progress button counts it instead.
+ */
+export function showSubagentStart(): void {
+  if (wide() && !choice.open) set({ ...choice, open: true });
 }

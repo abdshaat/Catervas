@@ -88,15 +88,6 @@ export class CardMoves {
       }
     }
     const list = [...ids];
-    // An export only copies the cards, so a waiting change does not hold it back.
-    const waiting = forExport ? [] : list.filter((id) => this.store.kanbanCardWaitsToAct(id));
-    if (waiting.length > 0) {
-      const titles = waiting.map((id) => `"${this.store.getKanbanCard(id)?.title ?? id}"`).join(", ");
-      throw new CatervasError(
-        409,
-        `${titles} ${waiting.length === 1 ? "has" : "have"} an email waiting for your yes, which belongs to the agent of this workspace. Answer it first, then move the card.`,
-      );
-    }
     const columns = this.store.listKanbanColumns(groupId);
     const columnName = new Map(columns.map((column) => [column.id, column.name]));
     const records = list.map((id) => this.store.getKanbanCard(id)!);

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeAdapter, registerAdapter } from "@catervas/adapters";
 import { agentPaths, SOUL, type AgentExport } from "@catervas/core";
 import type { AgentView, HarnessFileView } from "../src/index.js";
-import { BRIEFING_END, BRIEFING_START, withBriefing, withoutBriefing } from "../src/briefing.js";
+import { BRIEFING_END, BRIEFING_START, briefing, catoHelperLines, withBriefing, withoutBriefing } from "../src/briefing.js";
 import { DEFAULT_INSTRUCTIONS_PATH } from "../src/manager.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
@@ -112,10 +112,9 @@ describe("telling an agent it runs under Catervas", () => {
     expect(note).toContain("a spreadsheet, with create_spreadsheet");
     expect(note).toContain("a card on the board, with create_board_card");
     expect(note).toContain("a job, with create_job");
-    // The calendar left Catervas for its launch (owner, 29 November 2026), so the note does not name it. The mailbox
-    // came back on 5 December 2026; jobs that wake for each email did not.
-    expect(note).not.toMatch(/create_calendar_event|each time an email arrives/);
-    expect(note).toContain("list_emails and read_email");
+    // The calendar left Catervas for its launch (owner, 29 November 2026), and email left on 16 December 2026, so the
+    // note names neither.
+    expect(note).not.toMatch(/create_calendar_event|each time an email arrives|list_emails|read_email|write_email|mailbox/);
     expect(note).toContain("ask_the_person, one question per call");
     // Its instructions still hold the way of writing, so the note points there rather than repeating it.
     expect(note).toContain('set out in the section "How to\n  write to the person you work for" of your instructions');
@@ -265,5 +264,27 @@ describe("the note's place in an instructions file", () => {
     expect(withBriefing(once, "Second.")).toBe(`${BRIEFING_START}\nSecond.\n${BRIEFING_END}\n\nMine.\n`);
     expect(withoutBriefing(once)).toBe("\nMine.\n");
     expect(withBriefing("", "Only.")).toBe(`${BRIEFING_START}\nOnly.\n${BRIEFING_END}\n`);
+  });
+});
+
+// Cato could not see or choose a helper's model (owner, 16 December 2026, card kcard_f47c6ac7d5). Its note now names
+// the models of the service it runs on, as `delegate` takes them, and says that a helper keeps its effort.
+describe("Cato's note on helpers", () => {
+  const facts = { name: "Builder", home: "/h", workspace: "/w", container: false, ports: null, group: null, github: null, connectors: [], prTemplate: "" };
+
+  it("lists the models a helper can run on and the one Cato runs on, and says the effort cannot be set", () => {
+    const note = briefing({ ...facts, cato: true, helperModels: { models: ["claude-sonnet-5-5", "claude-haiku-5-5"], current: "claude-sonnet-5-5" } });
+    expect(note).toContain("## Helpers");
+    expect(note).toContain("These models work: `claude-sonnet-5-5`, `claude-haiku-5-5`.");
+    expect(note).toContain("You run on `claude-sonnet-5-5`.");
+    expect(note).toContain("Never give `provider`");
+    expect(note).toContain("A helper keeps your effort.");
+  });
+
+  it("is left out for another program, and names no model when the service has none listed", () => {
+    expect(briefing({ ...facts, helperModels: { models: ["x"], current: null } })).not.toContain("## Helpers");
+    const none = catoHelperLines({ models: [], current: null }).join("\n");
+    expect(none).toContain("A helper runs on your model.");
+    expect(none).not.toContain("These models work");
   });
 });

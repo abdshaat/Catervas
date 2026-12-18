@@ -12,10 +12,10 @@ The context has four kinds of file:
 ## Opening the Context center
 
 1. Open the workspace.
-2. Press **+** at the end of the row of tabs.
+2. Press **Settings** in the sidebar.
 3. Choose **Context**.
 
-The tab then stays in the row. The address of the Context center is the workspace's address with `/context` at the end.
+The address of the Context center is the workspace's address with `/context` at the end.
 
 ## The numbers at the top
 
@@ -89,16 +89,18 @@ Catervas runs these steps around Cato's work on a card. Cato cannot skip them, b
 
 Cato does the code work of a card on the branch `card/` followed by the card's id, such as `card/kcard_1a2b3c4d5e`. The card's first message names this branch.
 
+When you give a card to Cato, Catervas makes the card's acceptance checks from its description: one for each checklist line, or else one for each sentence that starts with "Done when". A card with the label **Bug** gets one more check, in first place: "A test reproduces the bug and fails before the fix".
+
 - **Verify before a pull request.** Write the verify command of each repository in the project description, such as "Verify command: `pnpm lint && pnpm test`". When Cato asks for the card's pull request, Catervas first runs this command on the last commit of the card's branch. If the command fails, Cato gets only the lines that show the failure, at most 4,000 characters, and no pull request opens.
 - **The judge.** After verify passes, and before the pull request opens, Catervas's judge compares the change with the card, its acceptance checks and its scope. The judge is a separate conversation of the same agent, with a new context: it gets the card, its checks and the change, and none of the work that led to it. If the change goes beyond the card, the judge refuses it with its reason, and Cato must take that part out. A refusal counts as a failed repair. When the judge accepts, Catervas opens the pull request, with a line from verify and a line from the judge.
-- **Checks before Done.** After verify runs on a card's code, Catervas does not let Cato move the card to Done while one of the card's acceptance checks is open or failed. Verify marks a check as passed when the pull request opens, Cato names the check with its evidence, and the judge agrees that the change meets it. You can always move a card yourself.
+- **Checks before Done.** When a card has code, Catervas does not let Cato move the card to Done while one of the card's acceptance checks is open or failed. A card has code when verify ran on it, or when its branch has commits that verify did not check yet. Verify marks a check as passed when the pull request opens, Cato names the check with its evidence, and the judge agrees that the change meets it. You can always move a card yourself.
 - **The evaluator.** The judge also says which checks a person must try on a screen, such as a page or a form. After the pull request opens, Catervas's evaluator, another separate conversation of the agent, starts the app, tries each of these checks in the Chromium browser as a person does, and marks each check passed or failed. Its screenshots are on the card, under its files. The evaluator only tests: it does not change the code. A check that it marks failed counts as a failed repair.
 - **A pull request that is not forgotten.** When Cato ends a reply with commits on the card's branch and no pull request, Catervas runs verify. If verify passes, Catervas opens the pull request and writes its address on the card.
 - **A limit on repairs.** Each commit that fails verify counts as one repair, and so does each refusal of the judge and each check that the evaluator marks failed. A reply to Catervas's message about a failure that does not fix it also counts. After three failed repairs, Catervas stops the work on the card, writes the cause on the card and gives the card to you. Give the card to Cato again when you want the work to go on.
 
 For a task of an epic, the pull request goes into the epic's branch.
 
-The judge and the evaluator are jobs that Catervas makes by itself, `context-judge` and `context-evaluator`, so you see their runs on the Schedule tab. They are switched off, because Catervas starts each run itself. Each run uses the agent's model, at low effort. If the judge cannot run or gives no answer, the pull request opens anyway and says so, and no check is marked.
+The judge and the evaluator are jobs that Catervas makes by itself, `context-judge` and `context-evaluator`, so you see their runs in **Schedule**. They are switched off, because Catervas starts each run itself. Each run uses the agent's model, at low effort. If the judge cannot run or gives no answer, the pull request opens anyway and says so, and no check is marked.
 
 If the project description has no verify command for a repository, Catervas opens the pull request without verify and without the judge, and says so on the pull request. Catervas then does not stop Cato from moving the card to Done, because nothing can mark its checks. A card with no code is not stopped either.
 

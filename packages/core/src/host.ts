@@ -44,15 +44,6 @@ export interface HostOffers {
    * tell the workspace's object how each card conversation stands (card kcard_0ca36d0a96).
    */
   cardWorkMarks: boolean;
-  /**
-   * The workspace's email, which its agents use with their email tools and which jobs can wake for, set up in the
-   * Email section of the workspace's Settings (the Email tab left on 13 December 2026; people read no mail in
-   * Catervas). On a person's own computer it holds the workspace's Outlook mailbox, which an Owner signs in to, and
-   * email with the workspace's own domains in the person's Cloudflare account. The workspace owns both; a person cannot
-   * connect a private mailbox of their own (owner, 5 December 2026). Catervas Cloud offers only the own domains
-   * (6 December 2026).
-   */
-  email: boolean;
   /** A workspace's export on a schedule into storage the company owns, which an Owner sets on the workspace's settings. */
   exports: boolean;
   /**
@@ -125,7 +116,6 @@ export const EVERYTHING_OFFERED: HostOffers = {
   monthSpending: true,
   activity: true,
   cardWorkMarks: true,
-  email: true,
   exports: true,
   handover: true,
   connectorAccess: true,

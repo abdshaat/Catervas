@@ -206,6 +206,31 @@ export function describeNoticeEngine(host: TestHost): void {
       expect(t.sent[1]).toMatchObject({ sessionId });
     });
 
+    it("hands what arrived only to the conversation the tool call came from, when the agent replies in several", async () => {
+      const t = make();
+      const made = t.hub();
+      made.boot();
+      // Bo works on two cards, each in a conversation of its own.
+      card(t, made, "kcard_asks", "First card.");
+      await until(() => t.sent.length === 1);
+      card(t, made, "kcard_other", "Second card.");
+      await until(() => t.sent.length === 2);
+      const asking = t.sent[0]!.sessionId;
+      const other = t.sent[1]!.sessionId;
+      expect(other).not.toBe(asking);
+      // In the first card's conversation Bo asks the person a question; then both conversations are busy.
+      made.followCard(t.bo.id, "kcard_question", asking);
+      t.busy.set(t.bo.id, new Set([asking, other]));
+      card(t, made, "kcard_question", "The person answered: Yes.");
+      await sleep(50);
+      expect(t.sent).toHaveLength(2);
+      // A tool call from the other conversation must not carry the answer, which belongs to the asking one.
+      expect(made.arrived({ agentId: t.bo.id, groupId: t.group.id, conversation: other })).toBe("");
+      // Nor a call that does not say where it came from, while two conversations are busy.
+      expect(made.arrived({ agentId: t.bo.id, groupId: t.group.id })).toBe("");
+      expect(made.arrived({ agentId: t.bo.id, groupId: t.group.id, conversation: asking })).toContain("The person answered: Yes.");
+    });
+
     it("reads a store saved while agents wrote to each other: their waiting messages are not handed over, a team's pause is let go, and cards still go", async () => {
       const t = make();
       // Saved before workspaces held one agent: a message from a teammate waiting for Bo, and a team the person paused.

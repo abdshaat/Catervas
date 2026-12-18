@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { BoardDoc, BoardSide } from "./board.js";
 import {
   CardWake,
-  EmailWake,
   EVERY_MINUTES,
   PullRequestCommentWake,
   exitsOf,
@@ -134,24 +133,21 @@ export const JobInput = z.object({
   card: CardWake.optional(),
   /** Instead of a schedule: wake up each time someone comments on a pull request of the workspace's repositories. */
   pullRequestComment: PullRequestCommentWake.optional(),
-  /** Instead of a schedule: wake up for each email that arrives in the workspace's mailbox. */
-  email: EmailWake.optional(),
   steps: z.array(JobStepInput).min(1, "A job needs at least one step after it wakes up.").max(WORKFLOW_LIMITS.steps - 2),
 });
 export type JobInput = z.infer<typeof JobInput>;
 
 /** The ways a job can wake up, each named by its field: one of them, never two. */
-export const WAKE_CHOICES = 'Give one of "schedule" (days and a time), "card" (the column a card lands in), "pullRequestComment" (a pull request comment) or "email" (an email that arrives).';
+export const WAKE_CHOICES = 'Give one of "schedule" (days and a time), "card" (the column a card lands in) or "pullRequestComment" (a pull request comment).';
 
 /** When a job's words say it wakes up. */
 export function wakeOf(
   input: JobInput,
-): { schedule: { days: number[]; time: string; everyMinutes?: number } } | { card: CardWake } | { pullRequestComment: PullRequestCommentWake } | { email: EmailWake } {
-  const given = [input.schedule, input.card, input.pullRequestComment, input.email].filter((each) => each !== undefined).length;
+): { schedule: { days: number[]; time: string; everyMinutes?: number } } | { card: CardWake } | { pullRequestComment: PullRequestCommentWake } {
+  const given = [input.schedule, input.card, input.pullRequestComment].filter((each) => each !== undefined).length;
   if (given > 1) throw new Error(`A job wakes up in one way only. ${WAKE_CHOICES}`);
   if (input.card) return { card: input.card };
   if (input.pullRequestComment) return { pullRequestComment: input.pullRequestComment };
-  if (input.email) return { email: input.email };
   if (input.schedule) {
     const { days, time, everyMinutes } = input.schedule;
     return { schedule: { days: days as number[], time: time ?? "00:00", ...(everyMinutes !== undefined && { everyMinutes }) } };
@@ -395,9 +391,7 @@ export function describeWorkflow(workflow: Workflow): JobInput {
       ? { card: wake.card }
       : wake?.pullRequestComment
         ? { pullRequestComment: wake.pullRequestComment }
-        : wake?.email
-          ? { email: wake.email }
-          : wake?.schedule?.everyMinutes
+        : wake?.schedule?.everyMinutes
             ? { schedule: { days: wake.schedule.days, everyMinutes: wake.schedule.everyMinutes } }
             : { schedule: { days: wake?.schedule?.days ?? [], time: wake?.schedule?.time ?? "07:00" } }),
     steps: ordered.map((step) => {

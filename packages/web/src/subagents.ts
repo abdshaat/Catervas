@@ -28,10 +28,35 @@ export interface Subagent {
   /** Its answer, as the call that started it gave it back, when it gave one. */
   result: string | null;
   /**
-   * False when the agent program reports none of the subagent's own steps or words, as Cato (Goose 1.62.0) does with
-   * a helper, and as conversations from before 15 December 2026 do: the thread then shows its instructions and answer.
+   * False when the agent program reports none of the subagent's own steps or words, as conversations from before 15
+   * December 2026 do (and Cato's from before 17 December 2026): the thread then shows its instructions and answer.
    */
   reported: boolean;
+  /**
+   * Its letter, A for the first subagent of the conversation, B for the second and so on, so that a person tells them
+   * apart at a glance in the Progress panel, the chat and the thread (owner, 16 December 2026, card kcard_f47c6ac7d5).
+   * The mark stays grey: in the dashboard's design system colour marks only places, states and workspaces.
+   */
+  letter: string;
+  /** The model it runs on, as the agent program named it, such as "claude-haiku-5-5", or null when unknown. */
+  model: string | null;
+  /** The effort it was given, such as "low", or null when the agent program gives none of its own. */
+  effort: string | null;
+}
+
+/** A, B, … Z, then AA, AB and so on. */
+export function subagentLetter(at: number): string {
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  return at < 26 ? letters[at]! : subagentLetter(Math.floor(at / 26) - 1) + letters[at % 26]!;
+}
+
+/** A model's name in plain words: "claude-haiku-5-5" is "Claude Haiku 5.5", and Claude Code's "haiku" is "Haiku". */
+export function modelWords(model: string): string {
+  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?(?:-\d{8})?$/i.exec(model);
+  if (claude) return `Claude ${claude[1]![0]!.toUpperCase()}${claude[1]!.slice(1)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  if (/^(haiku|sonnet|opus|fable)$/i.test(model)) return model[0]!.toUpperCase() + model.slice(1).toLowerCase();
+  const slash = model.lastIndexOf("/");
+  return slash >= 0 ? model.slice(slash + 1) : model;
 }
 
 /** How the agent program names its kinds of subagent, in plain words. */
@@ -55,6 +80,8 @@ type Call = {
   ts: number;
   endTs: number | null;
   finishedInTurn: boolean;
+  /** The model its subagent runs on, as the agent program reported it on the call. */
+  model: string | null;
 };
 
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
@@ -93,6 +120,17 @@ export function outputText(output: unknown): string | null {
 /** Claude Code's answer to a launch in the background, which is a note for the model and not the subagent's answer. */
 const LAUNCH_NOTE = /^Async agent launched successfully/;
 
+/** Cato's (Goose's) answer to a delegate call in a conversation from before 17 December 2026, which is a note too. */
+const DELEGATED_NOTE = /^Delegated to subagent \S+$/;
+
+/** What a subagent's step does, as its latest step shows it: the command it runs, or the tool's name. */
+function latestWords(name: string, input: unknown): string {
+  const given = record(input);
+  const command = words(given.command) ?? words(given.path) ?? words(given.file_path) ?? words(given.query);
+  const line = (command ?? name).split("\n")[0]!;
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+}
+
 /** Claude Code's answer to a call whose subagent handed its report back with SubagentHandback, which is a note too. */
 const HANDED_NOTE = /^This agent's report was delivered to you/;
 
@@ -125,10 +163,10 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
         child.report = words(record(event.input).message) ?? child.report;
       } else if (event.type === "tool.call") {
         child.count += 1;
-        child.latest = event.name;
+        child.latest = latestWords(event.name, event.input);
         child.running.add(event.id);
       } else if (event.type === "tool.update") {
-        if (event.name !== undefined) child.latest = event.name;
+        if (event.name !== undefined && child.running.has(event.id)) child.latest = event.name;
         if (event.status !== "running") child.running.delete(event.id);
         child.failed = event.status === "failed";
       } else if (event.type === "message.delta") child.said = true;
@@ -139,7 +177,7 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       for (const call of calls.values()) if (call.status === "waiting" || call.status === "running") call.finishedInTurn = false;
     } else if (event.type === "waiting.update") waits.push({ seq, ids: new Set(event.items.map((item) => item.id)) });
     else if (event.type === "tool.call") {
-      calls.set(event.id, { id: event.id, first: event.name, name: event.name, input: record(event.input), status: "waiting", output: undefined, task: null, seq, ts, endTs: null, finishedInTurn: true });
+      calls.set(event.id, { id: event.id, first: event.name, name: event.name, input: record(event.input), status: "waiting", output: undefined, task: null, seq, ts, endTs: null, finishedInTurn: true, model: null });
     } else if (event.type === "tool.update") {
       const call = calls.get(event.id);
       if (!call) continue;
@@ -148,6 +186,7 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       if (event.input !== undefined) call.input = { ...call.input, ...record(event.input) };
       if (event.output !== undefined) call.output = event.output;
       if (event.task !== undefined) call.task = event.task;
+      if (event.model !== undefined) call.model = event.model;
       if (event.status !== "running") call.endTs = ts;
     }
   }
@@ -158,7 +197,7 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
     const said = outputText(call.output);
     // A launch in the background, also in a conversation from before the call carried the subagent's id.
     const launchNote = said !== null && LAUNCH_NOTE.test(said);
-    const handedNote = said !== null && HANDED_NOTE.test(said);
+    const handedNote = said !== null && (HANDED_NOTE.test(said) || DELEGATED_NOTE.test(said));
     const task = call.task ?? (launchNote ? (/agentId:\s*([A-Za-z0-9_-]+)/.exec(said!)?.[1] ?? null) : null);
     const background = call.input.run_in_background === true || task !== null || launchNote;
     let state: Subagent["state"];
@@ -199,6 +238,9 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       ended,
       result: child?.report ?? (launchNote || handedNote ? null : said),
       reported: child !== undefined,
+      letter: "",
+      model: call.model ?? words(call.input.model),
+      effort: words(call.input.effort) ?? words(call.input.reasoning_effort),
     });
   }
   // A subagent whose start is in a turn not loaded yet, such as one started in the background some turns ago: its
@@ -220,9 +262,13 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       ended: working ? null : child.last,
       result: child.report,
       reported: true,
+      letter: "",
+      model: null,
+      effort: null,
     });
   }
-  return list;
+  // Letters follow the order of starting, so that a subagent keeps its own as more start.
+  return list.map((subagent, at) => ({ ...subagent, letter: subagentLetter(at) }));
 }
 
 /**

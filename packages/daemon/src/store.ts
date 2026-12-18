@@ -1777,6 +1777,35 @@ const MIGRATIONS: string[] = [
    );
    CREATE UNIQUE INDEX IF NOT EXISTS factory_deployments_source ON factory_deployments(group_id, source_id);
    CREATE INDEX IF NOT EXISTS factory_deployments_app ON factory_deployments(group_id, application_id, updated_at);`,
+  // Email left Catervas (owner, 16 December 2026: "Catervas agents will not be able to read or write emails"), and the
+  // owner chose that all it kept goes, with no copy: the mail of the own domains, the Outlook activity, the sends
+  // that waited for a yes with their cards, and the jobs' marks. A job that woke when an email arrived stays, switched
+  // off, and its id waits in `jobs_from_email` until Catervas starts and takes the email out of its wake-up with a
+  // note (email-left.ts). The step makes `email_pending_sends` first, so that it is safe to run twice.
+  `CREATE TABLE IF NOT EXISTS jobs_from_email (
+     job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE
+   );
+   INSERT OR IGNORE INTO jobs_from_email (job_id, group_id)
+     SELECT id, group_id FROM jobs
+     WHERE group_id IS NOT NULL AND json_valid(spec) AND EXISTS (
+       SELECT 1 FROM json_each(jobs.spec, '$.steps') AS step
+       WHERE json_extract(step.value, '$.kind') = 'wake' AND json_type(step.value, '$.email') = 'object'
+     );
+   UPDATE jobs SET enabled = 0 WHERE id IN (SELECT job_id FROM jobs_from_email);
+   CREATE TABLE IF NOT EXISTS email_pending_sends (card_id TEXT PRIMARY KEY);
+   DELETE FROM kanban_cards WHERE id IN (SELECT card_id FROM email_pending_sends);
+   DELETE FROM wakeups WHERE scope = 'email-jobs';
+   DROP TABLE IF EXISTS email_pending_sends;
+   DROP TABLE IF EXISTS email_activity;
+   DROP TABLE IF EXISTS email_job_mail;
+   DROP TABLE IF EXISTS email_job_marks;
+   DROP TABLE IF EXISTS domain_emails;
+   DROP TABLE IF EXISTS mail_aliases;
+   DROP TABLE IF EXISTS mail_domains;
+   DROP TABLE IF EXISTS mail_destinations;
+   DROP TABLE IF EXISTS mail_boxes;
+   DROP TABLE IF EXISTS mail_receivers;`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -1794,32 +1823,11 @@ export const CODE_STYLES_STEP = MIGRATIONS.findIndex((step) => step.includes("--
 /** The number of the step that dropped Visibility's tables and kept its jobs for the hand-over, for its test. */
 export const VISIBILITY_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS jobs_from_visibility ("));
 
+/** The number of the step that deleted the stored mail and kept the email jobs for their note, for its test. */
+export const EMAIL_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS jobs_from_email ("));
+
 /** The number of the step of the database's layout that made the people tables, for the tests of a home from before it. */
 export const PEOPLE_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS people ("));
-
-/** Something an agent did with a workspace's mailbox. */
-export interface EmailActivityRecord {
-  groupId: string;
-  messageId: string | null;
-  draftId: string | null;
-  agentId: string;
-  agentName: string;
-  action: "read" | "drafted" | "sent" | "asked";
-  createdAt: number;
-}
-
-/** An email an agent asked to send, waiting for the person's answer on a board card. */
-export interface PendingEmailSendRecord {
-  cardId: string;
-  groupId: string;
-  agentId: string;
-  agentName: string;
-  question: string;
-  draftId: string;
-  /** The email the draft answers, when it is a reply. */
-  messageId: string | null;
-  createdAt: number;
-}
 
 /** A column of a workspace's board of cards, as it is kept. */
 export interface KanbanColumnRecord {
@@ -2114,6 +2122,7 @@ export type JobRunState = "waiting" | "running" | "asking" | "done" | "failed" |
  * What started a run: its schedule, a wake-up caught up on after Catervas was off, a person pressing Run now, an
  * email that arrived, a card that landed in a column or a pull request comment.
  */
+/** How a run began. "email" is only in the history of runs from before email left Catervas (16 December 2026). */
 export type JobRunTrigger = "schedule" | "catch-up" | "manual" | "email" | "card" | "pull-request-comment";
 
 /** The card that started a run of a job that wakes each time a card lands in a column (card kcard_716c18fa97). */
@@ -2148,31 +2157,6 @@ export interface JobRunPullRequestComment {
   more: number;
 }
 
-/** The email that started a run of a job that woke for each email, kept in the history of such runs. */
-export interface JobRunEmail {
-  /** The email's id: Outlook's code, which read_email takes, or for an address of the workspace's own domains, the id read_domain_email takes. */
-  id: string;
-  /** For an email to an address of the workspace's own domains, that address; absent for the Outlook mailbox. */
-  address?: string | null;
-  from: string | null;
-  subject: string;
-  /** When it arrived, in UTC. */
-  receivedAt: string | null;
-}
-
-/** An email a job that wakes for each email has seen, and what became of it. */
-export interface EmailJobMailRecord {
-  jobId: string;
-  messageId: string;
-  from: string | null;
-  subject: string;
-  receivedAt: number;
-  /** "waiting" for its run; "started" once a run began for it; "skipped" when it was too old when Catervas saw it. */
-  state: "waiting" | "started" | "skipped";
-  runId: string | null;
-  seenAt: number;
-}
-
 /** What the agent reported for one step, or what the person answered. */
 export interface JobStepReport {
   pass: number;
@@ -2184,8 +2168,6 @@ export interface JobStepReport {
 
 /** How far a run has got. Saved after every step, so that a restarted Catervas goes on from the same place. */
 export interface JobRunProgress {
-  /** For a run started by an email, that email. */
-  email?: JobRunEmail | null;
   /** For a run started by a card that landed in a column, that card. */
   card?: JobRunCard | null;
   /** For a run started by a pull request comment, that comment. */
@@ -2600,16 +2582,6 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   // Workspace data.
   boards: "workspace",
   discord_workspace_channels: "workspace",
-  email_activity: "workspace",
-  email_job_mail: "workspace",
-  email_job_marks: "workspace",
-  email_pending_sends: "workspace",
-  mail_receivers: "workspace",
-  mail_boxes: "workspace",
-  mail_destinations: "workspace",
-  mail_domains: "workspace",
-  mail_aliases: "workspace",
-  domain_emails: "workspace",
   deleted_seen: "workspace",
   job_drawings: "workspace",
   job_ids: "workspace",
@@ -2622,6 +2594,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   job_loop_choices: "workspace",
   job_access_asks: "workspace",
   jobs_from_visibility: "workspace",
+  jobs_from_email: "workspace",
   loop_templates: "workspace",
   // Catervas's own choices by name, such as the loop limits. Kept with the workspace data, as on one computer it
   // is one database; the cloud host does not offer loops, so its workspaces never read them.

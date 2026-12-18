@@ -18,6 +18,7 @@ import {
   judgeStepText,
   judgeStoppedWords,
   stoppedWords,
+  unverifiedFinishRefusal,
   verifyCommandOf,
   verifyFailedWords,
   type EvaluatorState,
@@ -53,9 +54,11 @@ import type { CardFixedSteps } from "./context-data.js";
  *   commits on the card's branch, Catervas runs verify if no run passed at that commit. A failure goes to Cato in the
  *   card's conversation. A pass with no pull request opens the forgotten pull request, and Catervas says so on the card.
  * - A move of a card to the finished column by an agent on Cato (Kanban.setFinishGuard): refused while a check is
- *   open or failed, on a card whose code work verify has checked (its row holds a verify command). Only verify marks a
- *   check, and no screen marks one yet, so a card with no code, or a project whose description names no verify command,
- *   is not refused: it would never be finished. A person's move is never refused.
+ *   open or failed, on a card whose code work verify has checked (its row holds a verify command). Before verify ran,
+ *   the workspace's tools ask first (unverifiedFinishRefusal), because the board's guard cannot look at git: commits on
+ *   the card's branch that the base branch lacks are code work too. Only verify marks a check, and no screen marks one
+ *   yet, so a card with no code, or a project whose description names no verify command, is not refused: it would never
+ *   be finished. A person's move is never refused.
  *
  * The base branch. A task of an epic opens its pull request into the epic's branch (Kanban.epicBranchOf), which
  * Catervas makes from the project's base branch when GitHub does not have it yet. Every other card uses the project's
@@ -164,6 +167,8 @@ find . -maxdepth 4 \\( -name node_modules -o -name .pnpm-store -o -name .cache \
 
 // Facts about the branch in the folder found: $1 the branch, $2 the base branch, $3 1 when the folder has it checked
 // out, $4 the project's base branch, which an epic's branch is made from when GitHub does not have it yet.
+// `--no-optional-locks`: a plain `git status` saves a refreshed index and holds the worktree's index.lock meanwhile, so
+// a commit that Cato makes in its worktree at that moment failed with "index.lock: File exists" (card kcard_826ec0fed1).
 const FACTS_SCRIPT = `branch="$1"; base="$2"; project="$4"
 git fetch --quiet origin "$base" >/dev/null 2>&1 || true
 [ "$project" != "$base" ] && { git fetch --quiet origin "$project" >/dev/null 2>&1 || true; }
@@ -174,7 +179,7 @@ if git rev-parse --verify -q "refs/remotes/origin/$base" >/dev/null; then from="
 elif git rev-parse --verify -q "refs/remotes/origin/$project" >/dev/null; then from="origin/$project"
 else from="$base"; fi
 printf 'ahead=%s\\n' "$(git rev-list --count "$from..refs/heads/$branch" 2>/dev/null || echo 0)"
-if [ "$3" = 1 ]; then printf 'uncommitted=%s\\n' "$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"; else echo uncommitted=0; fi`;
+if [ "$3" = 1 ]; then printf 'uncommitted=%s\\n' "$(git --no-optional-locks status --porcelain 2>/dev/null | wc -l | tr -d ' ')"; else echo uncommitted=0; fi`;
 
 function lines(output: string): Record<string, string> {
   const facts: Record<string, string> = {};
@@ -213,6 +218,14 @@ const JOB_OF: Record<CheckingKind, string> = { judge: JUDGE_JOB, evaluator: EVAL
 /** Words at the start of Catervas's message about a failed verify (core verifyFailedWords), by which its reply is known. */
 const VERIFY_FAILED_MARK = "Catervas ran the verify command";
 
+/**
+ * The steps after the pull request, the last two of every default workflow (core context.ts). Told only that the pull
+ * request is open, Cato on Haiku took it as the end of the card and proposed no lesson in 0 of 3 runs (card
+ * kcard_b30c87e789), so each message that says the pull request is open ends with them.
+ */
+export const AFTER_PULL_REQUEST_WORDS =
+  "Before you end your reply, do the last steps of the card: write how its work stands with write_card_handover, then propose what the next conversation must know about the code, tests or repository with propose_context_change, one item at a time, each with its evidence.";
+
 export class FixedSteps {
   private readonly running = new Map<string, Promise<unknown>>();
   private readonly now: () => number;
@@ -247,6 +260,40 @@ export class FixedSteps {
     if (this.context.fixedSteps(groupId, cardId)?.verifyCommand == null) return null;
     const card = this.kanban.card(groupId, cardId);
     return finishRefusal(card.title, this.context.cards.checks(groupId, cardId));
+  }
+
+  /**
+   * Why an agent on Cato may not finish a card with move_board_card or finish_task before verify ever ran on it, or null
+   * when it may. The board's guard (finishRefusalFor) knows code work only from a verify run, and it cannot look at git,
+   * because a move of a card does not wait. So the workspace's tools ask this first: commits on the card's branch that
+   * the base branch lacks are code work that verify must check (card kcard_8ebc4e38fb). A card with no such commits, or
+   * a project whose description names no verify command, is left to the board's guard.
+   */
+  async unverifiedFinishRefusal(caller: { groupId: string; agentId: string; conversation?: string | null }, name: string, args: Record<string, unknown>): Promise<string | null> {
+    if (name !== "move_board_card" && name !== "finish_task") return null;
+    const { groupId, agentId } = caller;
+    if (typeof args.card !== "string" || !this.host.isCato(agentId)) return null;
+    let cardId: string;
+    try {
+      const card = this.kanban.findCard(groupId, args.card);
+      const finished = this.kanban.finishedColumnId(groupId);
+      const target = name === "finish_task" ? finished : typeof args.column === "string" ? this.kanban.findColumn(groupId, args.column).id : null;
+      if (finished === null || target !== finished || card.columnId === finished) return null;
+      cardId = card.id;
+    } catch {
+      // A card or column that is not there: the tool itself gives the error.
+      return null;
+    }
+    // Once verify ran, the board's guard refuses by itself.
+    if (this.context.fixedSteps(groupId, cardId)?.verifyCommand != null) return null;
+    const title = this.kanban.card(groupId, cardId).title;
+    const checks = this.context.cards.checks(groupId, cardId);
+    if (finishRefusal(title, checks) === null) return null;
+    const copy = await this.locate(groupId, agentId, cardId, caller.conversation ?? null).catch(() => null);
+    if (!copy || copy.ahead === 0) return null;
+    const description = this.context.byName(groupId, "project", "project")?.text ?? "";
+    if (verifyCommandOf(description, copy.repository) === null) return null;
+    return unverifiedFinishRefusal(title, copy.branch, copy.ahead, checks);
   }
 
   /** The state of the card's fixed steps, or a fresh one. */
@@ -507,9 +554,13 @@ export class FixedSteps {
       const startedByJudge = last !== null && JUDGE_MARKS.some((mark) => last.includes(mark));
       const judge = await this.judgeFor(groupId, cardId, agentId, conversation, copy, null, startedByJudge);
       if (judge.state !== "accepted" && judge.state !== "none") return;
-      // The judge accepted, or gave no answer, while the card's computer slept: the pull request opens now.
+      // The judge accepted, or gave no answer, before this reply ended, or while the card's computer slept: the pull
+      // request opens now. When Cato asked for it, Cato was told that Catervas tells it the judge's answer, and the steps
+      // after the pull request are still to do, so it is told here, as afterJudge tells it. A forgotten pull request is
+      // only noted on the card, as one opened with no judge is.
       const opened = await this.openAfterJudge(groupId, cardId, copy, judge, verified);
       this.kanban.note(groupId, cardId, opened.note);
+      if (judge.ask) this.notices.tellAboutCard(groupId, agentId, opened.words, `The judge answered on card "${card.title}".`, { cardId });
       return;
     }
     const url = await this.openPullRequest(agentId, copy, card.title, this.forgottenBody(groupId, card.title, cardId, copy, [verifyLine(verified)]));
@@ -591,6 +642,7 @@ export class FixedSteps {
             ? `Verify marked check ${marked.join(", ")} passed.`
             : "No check was named, so no check was marked."
           : "No check was marked, because verify did not run.",
+        AFTER_PULL_REQUEST_WORDS,
       ].join("\n");
     });
   }
@@ -855,6 +907,7 @@ export class FixedSteps {
       marked.length > 0 ? `Verify marked check ${marked.join(", ")} passed.` : "No check was marked.",
       ...(notMet.length > 0 ? [`Check ${notMet.join(", ")} stays open, because the judge did not find it met in the change.`] : []),
       ...(screen.length > 0 && !sameEvaluator ? [`Catervas's evaluator now tests check ${screen.map((check) => `${check.position} (${check.id})`).join(", ")} on a screen. Catervas tells you what it finds.`] : []),
+      AFTER_PULL_REQUEST_WORDS,
     ];
     return { words: lines.join("\n"), note: `${opener} ${verifyLine(verified)} ${verdict}${marked.length > 0 ? ` Verify marked check ${marked.join(", ")} passed.` : ""}`.slice(0, 600) };
   }

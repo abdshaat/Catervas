@@ -71,3 +71,63 @@ describe("a subagent's steps", () => {
     expect(JSON.parse(none)).toBeNull();
   });
 });
+
+// Cato's helper (goose-acp 1.62.0, wire capture of 17 December 2026, card kcard_f47c6ac7d5): the delegate call
+// finishes at once, Goose sends none of the helper's steps, and tells its start and end only as its own notices.
+describe("a Cato helper", () => {
+  const call = (events: AgentEvent[]) => events.find((event) => event.type === "tool.call" && event.name === "delegate") as Extract<AgentEvent, { type: "tool.call" }>;
+
+  it("stays working until Goose's end notice, its steps come from its record, and its answer and model end its call", async () => {
+    const { connection, sessionId, events } = await open("goose");
+    await connection.prompt(sessionId, "delegate 2500 claude-haiku-5-5");
+    const id = call(events).id;
+    const own = events.filter((event) => event.type === "tool.update" && event.id === id);
+    // Goose's "Delegated to subagent …" does not finish the call: it stays running, then the end finishes it.
+    expect(own.map((event) => (event as { status: string }).status)).toEqual(["running", "running", "ok"]);
+    expect(own.at(-1)).toMatchObject({ model: "claude-haiku-5-5", output: { content: [{ content: { text: "The folder holds 2 files." } }] } });
+    const child = events.filter((event) => "parent" in event && event.parent === id);
+    expect(child.map((event) => event.type)).toEqual(["message.delta", "tool.call", "tool.update", "tool.update"]);
+    expect(child[1]).toMatchObject({ name: "shell", kind: "execute", input: { command: "ls" } });
+    expect(child[3]).toMatchObject({ status: "ok" });
+    // The helper's end came before the lead's turn ended, and Goose's usage counts were not kept.
+    expect(events.findIndex((event) => event === own.at(-1))).toBeLessThan(events.findIndex((event) => event.type === "turn.end"));
+    expect(events.some((event) => event.type === "raw" && JSON.stringify(event.payload).includes("usage_update"))).toBe(false);
+    const main = events.filter((event) => event.type === "message.delta" && event.parent === undefined && event.role === "assistant");
+    expect(main.map((event) => (event as { text: string }).text).join("")).toBe("I give this to a helper.The helper reported back: 2 files.");
+  });
+
+  it("that fails ends failed with Goose's reason", async () => {
+    const { connection, sessionId, events } = await open("goose");
+    await connection.prompt(sessionId, "delegate 50 - fail");
+    const id = call(events).id;
+    const last = events.filter((event) => event.type === "tool.update" && event.id === id).at(-1);
+    expect(last).toMatchObject({ status: "failed", output: { content: [{ content: { text: "the folder could not be read" } }] } });
+  });
+
+  it("stopped with the turn keeps its call open, so that the chat counts it as stopped", async () => {
+    const { connection, sessionId, events } = await open("goose");
+    await connection.prompt(sessionId, "delegate 50 - stop");
+    const id = call(events).id;
+    const own = events.filter((event) => event.type === "tool.update" && event.id === id);
+    expect(own.every((event) => (event as { status: string }).status === "running")).toBe(true);
+    expect(events.filter((event) => "parent" in event && event.parent === id).length).toBeGreaterThan(0);
+  });
+});
+
+describe("a Cato helper that asks", () => {
+  it("asks in the main conversation, names the helper that asks, and goes on once allowed", async () => {
+    const { connection, sessionId, events } = await open("goose");
+    const replying = connection.prompt(sessionId, "delegate 30 - ask");
+    let asked: Extract<AgentEvent, { type: "permission.request" }> | undefined;
+    for (let tries = 0; tries < 200 && !asked; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      asked = events.find((event) => event.type === "permission.request") as typeof asked;
+    }
+    const delegate = events.find((event) => event.type === "tool.call" && event.name === "delegate") as Extract<AgentEvent, { type: "tool.call" }>;
+    expect(asked).toMatchObject({ tool: "shell · ls", askedBy: delegate.id });
+    expect(asked && "parent" in asked).toBe(false);
+    connection.resolvePermission(asked!.id, "allow_once");
+    await replying;
+    expect(events.filter((event) => event.type === "tool.update" && event.id === delegate.id).at(-1)).toMatchObject({ status: "ok" });
+  });
+});

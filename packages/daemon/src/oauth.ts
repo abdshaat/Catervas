@@ -73,17 +73,14 @@ export interface SignInTarget {
   google?: { scopes: string[] };
   microsoft?: { scopes: string[] };
   slack?: { scopes: string[] };
-  /** A person's own Cloudflare account, signed in to only through Catervas's sign-in relay. */
-  cloudflare?: { scopes: string[] };
 }
 
 /**
  * A service that signs in with an app of Catervas's own, registered by its owner, instead of introducing itself.
- * Cloudflare has no app a person registers: it is signed in to only through the relay.
  */
-type Provider = "google" | "microsoft" | "slack" | "cloudflare";
+type Provider = "google" | "microsoft" | "slack";
 
-const PROVIDER_NAME: Record<Provider, string> = { google: "Google", microsoft: "Microsoft", slack: "Slack", cloudflare: "Cloudflare" };
+const PROVIDER_NAME: Record<Provider, string> = { google: "Google", microsoft: "Microsoft", slack: "Slack" };
 
 interface Discovery {
   issuer: string;
@@ -320,8 +317,6 @@ export class ConnectorSignIn {
         return this.microsoft;
       case "slack":
         return this.slack;
-      case "cloudflare":
-        return undefined;
     }
   }
 
@@ -379,8 +374,8 @@ export class ConnectorSignIn {
   }
 
   /**
-   * Note that a sign-in stopped being accepted, so that it is still known to have ended once its keys are gone, as
-   * the workspace's mailbox does for Outlook. Signing in again or signing out clears the note.
+   * Note that a sign-in stopped being accepted, so that it is still known to have ended once its keys are gone.
+   * Signing in again or signing out clears the note.
    */
   markLapsed(agentId: string, connector: string): void {
     this.vault.set(this.lapsedKey(agentId, connector), String(Date.now()));
@@ -471,11 +466,6 @@ export class ConnectorSignIn {
     if (target.google) return this.beginWithApp("google", agentId, connector, target.url, target.google.scopes, now);
     if (target.microsoft) return this.beginWithApp("microsoft", agentId, connector, target.url, target.microsoft.scopes, now);
     if (target.slack) return this.beginWithApp("slack", agentId, connector, target.url, target.slack.scopes, now);
-    if (target.cloudflare) {
-      checkScopes("cloudflare", target.cloudflare.scopes);
-      if ((await this.route("cloudflare")) !== "relay") throw new CatervasError(503, "Cloudflare sign-in is not ready on catervas.com yet.");
-      return this.beginThroughRelay("cloudflare", agentId, connector, target.url, target.cloudflare.scopes, now);
-    }
     const serverUrl = target.url;
     const discovery = await discover(serverUrl, this.fetch);
     const { client, returnTo: redirectUri, described } = await this.client(discovery, this.redirectUri(), agentId, connector);
@@ -506,7 +496,7 @@ export class ConnectorSignIn {
   }
 
   private async beginWithApp(
-    provider: Exclude<Provider, "cloudflare">,
+    provider: Provider,
     agentId: string,
     connector: string,
     serverUrl: string,

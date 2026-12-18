@@ -132,6 +132,16 @@ export function finishRefusal(title: string, checks: readonly AcceptanceCheck[])
 }
 
 /**
+ * The refusal to finish a card whose branch has commits that verify has not checked yet, or null when every check
+ * passed. It names the commits first, because verify has not run on the card at all.
+ */
+export function unverifiedFinishRefusal(title: string, branch: string, ahead: number, checks: readonly AcceptanceCheck[]): string | null {
+  const refusal = finishRefusal(title, checks);
+  if (refusal === null) return null;
+  return `The card's branch ${branch} has ${ahead === 1 ? "1 commit" : `${ahead} commits`} that verify has not checked yet. ${refusal}`;
+}
+
+/**
  * The last line of Catervas's message about a failed verify. Catervas knows the reply to that message by its first or its
  * last words, because a long message can be kept in several pieces.
  */

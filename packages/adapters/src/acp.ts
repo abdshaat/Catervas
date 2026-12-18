@@ -16,6 +16,7 @@ import {
   type ToolKind,
 } from "@catervas/core";
 import type { EmitFn, HarnessConnection } from "./types.js";
+import { GooseHelpers } from "./goose-helpers.js";
 import { WaitingTracker } from "./waiting.js";
 
 /**
@@ -267,6 +268,11 @@ export class AcpConnection implements HarnessConnection {
   private steering: "standard" | "goose" | null = null;
   /** The run id of each conversation's turn that is going, as Goose tells it. */
   private readonly runs = new Map<string, string>();
+  /** Cato's helpers that are working, followed through Goose's record of each (card kcard_f47c6ac7d5). */
+  private readonly helpers = new GooseHelpers(
+    (method, params) => this.request(method, params),
+    (sessionId, event) => this.emit(sessionId, event),
+  );
 
   constructor(
     input: Readable,
@@ -294,6 +300,8 @@ export class AcpConnection implements HarnessConnection {
       clientCapabilities: {
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
+        // Goose tells the start and end of a helper only to a client that takes its own notices.
+        ...(this.harnessId === "goose" && { _meta: { goose: { customNotifications: true } } }),
       },
       clientInfo: { name: "catervas", version: "0.0.0" },
     });
@@ -514,12 +522,14 @@ export class AcpConnection implements HarnessConnection {
     try {
       const result = await this.promptOrPickUp(sessionId, text);
       this.prompting.delete(sessionId);
+      await this.helpers.turnEnded(sessionId);
       this.waiting.cycleEnded(sessionId);
       // A turn Catervas ended because the usage limit refused it ends as a failure, not as the person's own stop.
       const limited = this.limited.delete(sessionId);
       this.emit(sessionId, { type: "turn.end", reason: limited ? "error" : stopReason(result?.stopReason) });
     } catch (error) {
       this.prompting.delete(sessionId);
+      await this.helpers.turnEnded(sessionId);
       // The limit was already said; Claude Code's own words for the same refusal would say it twice.
       const limited = this.limited.delete(sessionId);
       this.waiting.cycleEnded(sessionId);
@@ -630,6 +640,7 @@ export class AcpConnection implements HarnessConnection {
   close(reason: string): void {
     if (this.closed) return;
     this.closed = true;
+    this.helpers.close();
     for (const { reject } of this.pending.values()) reject(new Error(reason));
     this.pending.clear();
     this.permissions.clear();
@@ -695,7 +706,7 @@ export class AcpConnection implements HarnessConnection {
       const permissionId = `perm_${this.nextPermission++}`;
       this.permissions.set(permissionId, { rpcId: id, sessionId });
       const options = Array.isArray(params.options) ? params.options : [];
-      this.emit(sessionId, {
+      void this.askerOf(sessionId, toolCall).then((askedBy) => this.emit(sessionId, {
         type: "permission.request",
         id: permissionId,
         tool: String(toolCall.title ?? toolCall.toolCallId ?? "tool"),
@@ -712,7 +723,8 @@ export class AcpConnection implements HarnessConnection {
             ? option.kind
             : "allow_once",
         })),
-      });
+        ...(askedBy !== null && { askedBy }),
+      }));
       return;
     }
     // File and terminal requests are declined: Catervas told the harness at the
@@ -724,7 +736,22 @@ export class AcpConnection implements HarnessConnection {
     });
   }
 
+  /**
+   * The helper of Cato's that asks a permission, by its delegate call, or null when the main agent asks. A call the
+   * main agent made is known by its id; a helper's question comes under an id of its own (goose-acp 1.62.0).
+   */
+  private async askerOf(sessionId: string | null, toolCall: any): Promise<string | null> {
+    if (this.harnessId !== "goose" || sessionId === null) return null;
+    const id = typeof toolCall?.toolCallId === "string" ? toolCall.toolCallId : null;
+    if (id !== null && (this.statusKnown.has(id) || this.inputKnown.has(id))) return null;
+    return this.helpers.askedBy(sessionId, toolCall?.rawInput);
+  }
+
   private onNotification(message: RpcMessage): void {
+    if (message.method === "_goose/unstable/session/update") {
+      this.onGooseUpdate(message);
+      return;
+    }
     if (message.method !== "session/update") {
       this.raw(null, message);
       return;
@@ -760,9 +787,24 @@ export class AcpConnection implements HarnessConnection {
     }
     if (sessionId !== null) this.noteWaiting(sessionId, update);
     if (sessionId !== null) this.noteRateLimit(sessionId, update);
-    const events = this.withParent(update, this.translate(update));
+    const events = this.withParent(update, this.translate(update, sessionId));
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
+  }
+
+  /**
+   * Goose's own notices, which it sends because Catervas declares them at the handshake. A helper's start and end are
+   * used. Its counts of tokens, which come after every call to the model, are not kept: the cost comes in the
+   * standard usage update as well.
+   */
+  private onGooseUpdate(message: RpcMessage): void {
+    const update = message.params?.update ?? {};
+    if (update.sessionUpdate === "usage_update" || update.sessionUpdate === "message_usage") return;
+    if (update.sessionUpdate === "status_message" && typeof update.status?.message === "string") {
+      if (this.helpers.notice(update.status.message)) return;
+      if (update.status.type === "progress") return;
+    }
+    this.raw(typeof message.params?.sessionId === "string" ? message.params.sessionId : null, message);
   }
 
   /** The subagent that made each tool call, by the call's id, for the most recent calls. */
@@ -891,7 +933,7 @@ export class AcpConnection implements HarnessConnection {
     return now === undefined || now === known ? undefined : input;
   }
 
-  private translate(update: any): AgentEvent[] {
+  private translate(update: any, sessionId: string | null = null): AgentEvent[] {
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
         const text = contentText(update.content);
@@ -929,6 +971,13 @@ export class AcpConnection implements HarnessConnection {
           update.content !== undefined || update.rawOutput !== undefined
             ? { content: update.content, raw: update.rawOutput }
             : undefined;
+        // Cato's helper: the delegate call finishes at once, but the helper works on, so the call stays running until
+        // the helper ends (goose-helpers.ts), and Goose's "Delegated to subagent …" is not the helper's answer.
+        const child = update._meta?.goose?.subagentSessionId;
+        if (typeof child === "string" && child !== "" && sessionId !== null && update.status === "completed") {
+          this.helpers.started(sessionId, String(update.toolCallId), child);
+          return [{ type: "tool.update", id: String(update.toolCallId), status: this.statusOf(String(update.toolCallId), "in_progress") }];
+        }
         // A subagent started in the background: its id in the waiting list, which it leaves when it ends.
         const response = update._meta?.claudeCode?.toolResponse;
         const task = response && response.isAsync === true && typeof response.agentId === "string" && response.agentId !== "" ? (response.agentId as string) : undefined;

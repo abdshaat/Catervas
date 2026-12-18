@@ -135,12 +135,10 @@ describe("what the dashboard shows is the place in the address", () => {
     expect(placeToOpen(placeAt("/workspaces/grp_1/nonsense"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
-  it("opens a workspace on its overview from an old address to its Calendar, and on Settings from one to its Email tab", () => {
+  it("opens a workspace on its overview from an old address to its Calendar or its Email tab", () => {
     expect(placeToOpen(placeAt("/workspaces/grp_1/calendar"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
-    // The Email tab left on 13 December 2026, and its setup moved to the Email section of Settings.
-    expect(placeToOpen(placeAt("/workspaces/grp_1/email"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "settings" });
-    const cloud = { ...known, offers: { ...EVERYTHING_OFFERED, email: false } };
-    expect(placeToOpen(placeAt("/workspaces/grp_1/email"), cloud as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
+    // The Email tab left on 13 December 2026, and email left Catervas on 16 December 2026.
+    expect(placeToOpen(placeAt("/workspaces/grp_1/email"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
   it("opens the first-use question again from its address", () => {

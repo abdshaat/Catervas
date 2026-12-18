@@ -6,7 +6,7 @@ Start with:
 catervas doctor
 ```
 
-This command lists what it checked and marks each item that needs a fix. It says in plain words what each problem causes. While Catervas runs, the dashboard has the same check. To use it, open **Settings** at the foot of the sidebar and choose **Setup check**.
+This command lists what it checked and marks each item that needs a fix. It says in plain words what each problem causes. While Catervas runs, the dashboard has the same check. To use it, open **Settings** at the foot of the sidebar and choose **Setup check**, under **Catervas**.
 
 ## When something you asked for fails
 

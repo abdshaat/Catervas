@@ -44,7 +44,7 @@ A workspace holds the work for one project, such as one product or one client. I
 5. Under **Connect**, with GitHub's logo, sign the workspace in to GitHub. If the project has no code, skip this step.
 6. Press **Open the workspace**.
 
-**You see:** the new workspace's Home, with its agent in the list beside the dark bar. A checklist called **First steps** leads you through the next steps.
+**You see:** the new workspace's Home, with its agent under **Agents** in the sidebar. A checklist called **First steps** leads you through the next steps.
 
 If the checklist shows the step **Add an agent to it**, press **Add an agent**. Then choose the agent program and where the agent runs.
 

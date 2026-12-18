@@ -65,7 +65,7 @@
   --color-input: #ffffff;
   --color-hover: rgb(20 22 26 / 0.05);
   --color-raised: #ffffff;
-  --color-active: #ececea;
+  --color-active: #ebebe8;
   --color-line: rgb(20 22 26 / 0.1);
   --color-line-mid: #e3e3e0;
   --color-line-strong: #7a7e86;
@@ -203,15 +203,16 @@
   --color-rail: #0d0f12;
   --color-rail-hover: #1c1f24;
   --color-rail-active: #2c3138;
-  --color-canvas: #14161a;
-  --color-surface: #1c1f24;
-  --color-panel: #1c1f24;
-  --color-sidebar: #1c1f24;
-  --color-sunken: #14161a;
-  --color-input: #14161a;
+  /* The dark look of the redesign of 16 December 2026: a near-black page and a sidebar one step lighter. */
+  --color-canvas: #121316;
+  --color-surface: #1d2024;
+  --color-panel: #1d2024;
+  --color-sidebar: #17191c;
+  --color-sunken: #0e0f12;
+  --color-input: #121316;
   --color-hover: rgb(247 244 238 / 0.05);
-  --color-raised: #24282e;
-  --color-active: #2c3138;
+  --color-raised: #202328;
+  --color-active: #262a30;
   --color-line: rgb(247 244 238 / 0.08);
   --color-line-mid: #363b43;
   --color-line-strong: #757b84;
@@ -1237,4 +1238,216 @@ summary {
 .whiteboard .react-flow__handle.board-dot-hidden {
   opacity: 0;
   pointer-events: none;
+}
+
+/*
+ * The one sidebar (Sidebar.tsx, redesign of 16 December 2026, design system "Catervas dashboard"): rows of 30 px
+ * with a 16 px symbol, a faint tint under the pointer and the Active grey for the open place.
+ */
+@layer components {
+  .side-row {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    height: 30px;
+    align-items: center;
+    gap: 8px;
+    border-radius: 6px;
+    padding: 0 8px;
+    font-size: 13.5px;
+    color: var(--color-ink-2);
+    text-align: left;
+    transition: background-color var(--motion-fast, 120ms) var(--ease-out), color var(--motion-fast, 120ms) var(--ease-out);
+  }
+  .side-row:hover {
+    background: var(--color-hover);
+    color: var(--color-ink);
+  }
+  .side-row-on,
+  .side-row-on:hover {
+    background: var(--color-active);
+    color: var(--color-ink);
+    font-weight: 550;
+  }
+  .side-row-sub {
+    height: 28px;
+    font-size: 13px;
+    color: var(--color-ink-3);
+  }
+  .side-row-sub.side-row-on {
+    color: var(--color-ink);
+    font-weight: 500;
+  }
+  @media (pointer: coarse) {
+    .side-row {
+      height: 44px;
+    }
+  }
+  .side-tree {
+    margin: 1px 0 4px 15px;
+    padding-left: 8px;
+    border-left: 1px solid var(--color-line);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .side-count {
+    display: inline-flex;
+    min-width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    padding: 0 5px;
+    background: var(--color-wait);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 650;
+  }
+  .side-beat {
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
+    margin-right: 4px;
+    border-radius: 999px;
+    background: var(--color-work);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .side-beat {
+      animation: side-beat 1600ms var(--ease-out) infinite;
+    }
+  }
+  .side-icon {
+    display: inline-flex;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    color: var(--color-ink-3);
+  }
+  .side-icon:hover {
+    background: var(--color-hover);
+    color: var(--color-ink);
+  }
+  .side-mini {
+    display: inline-flex;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    color: var(--color-ink-3);
+  }
+  .side-mini:hover {
+    background: var(--color-hover);
+    color: var(--color-ink);
+  }
+  .side-search {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    height: 30px;
+    align-items: center;
+    gap: 8px;
+    border-radius: 8px;
+    padding: 0 6px 0 8px;
+    background: var(--color-raised);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+    color: var(--color-ink-3);
+    font-size: 13px;
+  }
+  .side-search:hover {
+    box-shadow: inset 0 0 0 1px var(--color-line-mid);
+    color: var(--color-ink-2);
+  }
+  .side-kbd {
+    border: 1px solid var(--color-line);
+    border-radius: 4px;
+    padding: 2px 5px;
+    background: var(--color-canvas);
+    color: var(--color-ink-3);
+    font: 500 11px/1 var(--font-mono);
+  }
+  .side-new {
+    display: inline-flex;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: var(--color-raised);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+    color: var(--color-ink-2);
+  }
+  .side-new:hover {
+    box-shadow: inset 0 0 0 1px var(--color-line-mid);
+    color: var(--color-ink);
+  }
+  .side-me {
+    display: flex;
+    width: 100%;
+    height: 40px;
+    align-items: center;
+    gap: 8px;
+    border-radius: 6px;
+    padding: 0 6px;
+    text-align: left;
+  }
+  .side-me:hover {
+    background: var(--color-hover);
+  }
+  .side-heading {
+    padding: 14px 8px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-ink-3);
+  }
+}
+
+@keyframes side-beat {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-work) 45%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-work) 0%, transparent);
+  }
+}
+
+/* Home's cards read as quiet lists in one column (redesign of 16 December 2026), not as boxes side by side. */
+.home-lists .panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.home-lists .panel > header {
+  min-height: 32px;
+  border-bottom: 0;
+  padding: 0 2px;
+}
+.home-lists .panel > header h2 {
+  color: var(--color-ink-3);
+  font-weight: 600;
+}
+.home-lists .panel > div > ul > li + li {
+  border-top: 1px solid var(--color-line);
+}
+
+/* While the sidebar is hidden, its Show button sits at the top left, so each thin header makes room for it. */
+@media (min-width: 48rem) {
+  .sidebar-hidden .page-bar {
+    padding-left: 52px;
+  }
+}
+
+/* A card on the board that waits on the person reading: a pink edge on its left (redesign of 16 December 2026). */
+.kanban-card-wait {
+  box-shadow: inset 3px 0 0 var(--color-wait), 0 1px 2px rgb(20 22 26 / 0.04);
 }

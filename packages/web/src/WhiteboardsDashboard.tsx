@@ -2,6 +2,7 @@ import type { GroupBoard, GroupView } from "@catervas/daemon";
 import { Pin as PinIcon, PinOff, Plus, Presentation, Search } from "lucide-react";
 import { useState } from "react";
 import { WHITEBOARD_TONE } from "./itemIcon";
+import { ListSwitch } from "./PagesDashboard";
 import { ago } from "./overview";
 import { isPinned, pinItem, unpin, usePins } from "./pins";
 import { boardPreview, setBoardsList, useBoardsList, type BoardsList } from "./placeLists";
@@ -42,6 +43,15 @@ export function WhiteboardsDashboard({ group }: { group: GroupView }) {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
+        <ListSwitch
+          lists={[
+            { id: "all" as const, label: "All" },
+            { id: "pinned" as const, label: "Pinned" },
+          ]}
+          chosen={list}
+          onChoose={setBoardsList}
+          label="Which whiteboards"
+        />
         <label className="relative flex min-w-[14rem] flex-1 items-center">
           <Search size={14} aria-hidden className="pointer-events-none absolute left-2.5 text-ink-3" />
           <span className="sr-only">Search the whiteboards of {group.name}</span>

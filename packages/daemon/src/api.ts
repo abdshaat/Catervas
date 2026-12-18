@@ -62,7 +62,6 @@ import { registerContextRoutes } from "./context/context-routes.js";
 import { registerCodemapRoutes } from "./context/codemap/routes.js";
 import { registerCatoSeesRoutes } from "./context/sees.js";
 import { getAdapter } from "@catervas/adapters";
-import { registerDomainMailRoutes } from "./domain-mail-routes.js";
 import { registerWhiteboardMcp } from "./whiteboard-mcp.js";
 import { registerJobsMcp } from "./jobs-mcp.js";
 import { parseLoopSave, parseLoopSettings, parseLoopTemplateDetails } from "./loop-book.js";
@@ -240,11 +239,6 @@ const KanbanMoveCardsBody = z
   .refine((body) => body.wholeBoard === true || (body.cardIds ?? []).length > 0, "Choose the cards to move, or the whole board.");
 /** The person's answer to a card's question, or the note with which they mark an ordinary card done. */
 const KanbanAnswerBody = z.object({ choices: z.array(z.string().max(200)).max(20).optional(), text: z.string().max(20_000).optional() });
-const MailSettingsBody = z.object({
-  off: z.array(z.string().min(1).max(200)).max(500).optional(),
-  level: z.enum(["read", "draft", "send"]).optional(),
-  folders: z.enum(["main", "all"]).optional(),
-});
 const VoiceBody = z.object({
   service: z.enum(["browser", "openai", "groq", "local"]),
   url: z.string().max(500).optional(),
@@ -1301,10 +1295,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/answer", async (request) => {
     const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
     manager.group(id);
-    const answered = manager.kanban.answer(id, card, KanbanAnswerBody.parse(request.body), personOf(request).id);
-    // A yes to an email an agent asked to send is carried out now: the answer says how it went.
-    const outcome = manager.mail.outcome(answered.id);
-    return outcome ? { ...answered, outcome: await outcome } : answered;
+    return manager.kanban.answer(id, card, KanbanAnswerBody.parse(request.body), personOf(request).id);
   });
   routes.delete<{ Params: Params }>("/api/groups/:id/kanban/cards/:card", async (request) => {
     const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
@@ -1325,35 +1316,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const { id, card, fileId } = request.params as Required<Pick<Params, "id" | "card">> & { fileId: string };
     manager.group(id);
     return manager.kanban.detachFile(id, card, fileId, null, personOf(request).id);
-  });
-
-  // A workspace's mailbox: the Outlook account an Owner signs in to in the Email section of the workspace's Settings.
-  // The workspace owns it, and everything but the short view needs an Owner (access.ts). Since 13 December 2026 a
-  // person reads no mail in Catervas: only the sign-in and what agents may do are set here, and agents use the mail
-  // with the email tools (email-mcp.ts).
-  routes.get<{ Params: Params; Querystring: { fresh?: string } }>("/api/groups/:id/email", async (request) => {
-    manager.group(request.params.id);
-    return manager.mail.view(request.params.id, { fresh: request.query.fresh === "1" });
-  });
-  routes.post<{ Params: Params }>("/api/groups/:id/email/sign-in", async (request) => {
-    manager.group(request.params.id);
-    return { url: await manager.mail.begin(request.params.id) };
-  });
-  routes.delete<{ Params: Params }>("/api/groups/:id/email/sign-in", async (request) => {
-    manager.group(request.params.id);
-    return manager.mail.signOut(request.params.id);
-  });
-  routes.put<{ Params: Params }>("/api/groups/:id/email/settings", async (request) => {
-    manager.group(request.params.id);
-    return manager.mail.setSettings(request.params.id, MailSettingsBody.parse(request.body));
-  });
-
-  // Email with the workspace's own domains, in the person's own Cloudflare account (domain-mail-routes.ts).
-  registerDomainMailRoutes(routes, {
-    domainMail: (groupId) => {
-      manager.group(groupId);
-      return manager.domainMail;
-    },
   });
 
   // A workspace's folders, for sorting its spreadsheets. Pages do not go in folders.
@@ -1678,12 +1640,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(groupId)) send({ type: "kanban", groupId, board: firstBoardPage(groupId) });
     };
     manager.kanban.on("changed", onKanban);
-    // A change to a workspace's mailbox, by the person or an agent: the dashboard reads what it shows again.
-    const onMail = (groupId: string) => {
-      if (inGroup(groupId)) send({ type: "email", groupId });
-    };
-    manager.mail.on("changed", onMail);
-    manager.domainMail.on("changed", onMail);
     const onJobs = (jobs: JobStatus[]) =>
       send({ type: "jobs", jobs: jobs.filter((job) => (job.groupId ? inGroup(job.groupId) : job.agentId !== null && seesAgentId(job.agentId))) });
     manager.jobs.on("jobs", onJobs);
@@ -1716,8 +1672,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.off("board", onBoard);
       manager.items.off("item", onItem);
       manager.kanban.off("changed", onKanban);
-      manager.mail.off("changed", onMail);
-      manager.domainMail.off("changed", onMail);
       manager.jobs.off("jobs", onJobs);
       manager.notices.off("goal", onGoal);
       options.firstUse.off("changed", onFirstUse);
@@ -1779,8 +1733,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.kanban,
     (agentId, secret, conversation) => manager.workspaceCaller(agentId, secret, conversation),
     manager.notices,
-    manager.mail,
-    manager.domainMail,
     manager.designSystem,
     manager.factoryTools,
     manager.context,

@@ -275,17 +275,35 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     expect((await client.call<KanbanCardDetail>("POST", `/api/groups/${group.id}/kanban/cards/${made.id}/move`, { columnId: (await done()).id })).columnId).toBe((await done()).id);
   });
 
-  it("opens the forgotten pull request also after Cato moved its card to Done before verify ever ran (finished check 6)", async () => {
+  it("refuses Cato's finish before verify ever ran on the commits of the card's branch (finished check 6)", async () => {
     // The real proof with Cato: Cato committed, moved the card to Done itself, and ended. Verify had not run on the card,
-    // so the move was not refused, and the card in Done then kept Catervas from opening the pull request.
+    // so Catervas allowed the move with the check still open (card kcard_8ebc4e38fb). Commits on the card's branch now
+    // count as code work that verify must check first.
     const made = await newCard({ title: "Show the rate", description: "- [ ] The page shows the tax rate", assignee: cato.id });
     const sessionId = await conversationOf(made.id);
     workOn(made.id, true);
-    expect(await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" })).not.toMatch(/cannot be finished yet/);
+    expect(steps().state(group.id, made.id).verifyCommand).toBeNull();
+    const refused = await tool(cato.id, sessionId, "move_board_card", { card: made.id, column: "Done" });
+    expect(refused).toContain(`The card's branch ${cardBranch(made.id)} has 1 commit that verify has not checked yet.`);
+    expect(refused).toMatch(/cannot be finished yet: one acceptance check is not passed/);
+    expect((await card(made.id)).columnId).toBe(made.columnId);
+    // The end of that reply ran verify, and the board's own guard refuses from then on.
+    await steps().settled();
+    expect(await tool(cato.id, sessionId, "finish_task", { card: made.id, note: "Built." })).toMatch(/cannot be finished yet/);
+    expect((await card(made.id)).columnId).toBe(made.columnId);
+    await until(() => steps().state(group.id, made.id).pullRequest);
+  });
+
+  it("opens the forgotten pull request of a card that is already in Done (finished check 6)", async () => {
+    // A person's move is never refused, and a card in Done must not keep Catervas from opening the pull request.
+    const made = await newCard({ title: "Show the rate twice", description: "- [ ] The page shows the tax rate twice", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    await client.call<KanbanCardDetail>("POST", `/api/groups/${group.id}/kanban/cards/${made.id}/move`, { columnId: (await done()).id });
     expect((await card(made.id)).columnId).toBe((await done()).id);
-    await client.ask(cato.id, sessionId, "I committed the rate and moved the card to Done.");
+    workOn(made.id, true);
+    await client.ask(cato.id, sessionId, "I committed the rate.");
     const url = await until(() => steps().state(group.id, made.id).pullRequest);
-    expect(ghLog()).toMatch(new RegExp(`^pr create --repo acme/shop --base main --head ${cardBranch(made.id)} --title Show the rate --body Catervas opened this pull request`, "m"));
+    expect(ghLog()).toMatch(new RegExp(`^pr create --repo acme/shop --base main --head ${cardBranch(made.id)} --title Show the rate twice --body Catervas opened this pull request`, "m"));
     expect(steps().state(group.id, made.id)).toMatchObject({ verifyPassed: true, pullRequestBy: "Catervas" });
     expect((await card(made.id)).comments?.map((each) => each.body).join("\n") ?? "").toContain(`Catervas opened the pull request ${url}`);
     // The next end of a reply in the finished card opens no second pull request.
@@ -332,6 +350,25 @@ describe("the fixed steps around Cato's work on the installed version", () => {
     expect((await card(made.id)).columnId).toBe((await done()).id);
     await steps().settled();
     client.daemon.manager.notices.release(group.id, "test");
+  });
+
+  it("names the steps after the pull request, the handover and the lesson, when it tells Cato the pull request is open", async () => {
+    // The real proof with Cato on Haiku (card kcard_b30c87e789): told only "The pull request is open", Cato took it as
+    // the end of the card and never proposed a lesson. The message must name what comes next.
+    const made = await newCard({ title: "Show the total", description: "- [ ] The page shows the total", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    const [check] = await checks(made.id);
+    workOn(made.id, true);
+    expect(await tool(cato.id, sessionId, "open_pull_request", { title: "Total", body: "Shows it.", checks: [{ check: check!.id, evidence: "total.test.ts passed." }] })).toContain("No pull request is open yet");
+    await until(() => steps().state(group.id, made.id).pullRequest);
+    const told = await until(() =>
+      client.daemon.manager.store
+        .recentEventsOfType(cato.id, "message.delta", 5000)
+        .map((stored) => (stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "user" ? stored.event.text : ""))
+        .find((text) => text.includes("The pull request is open")),
+    );
+    expect(told).toContain("write_card_handover");
+    expect(told).toContain("propose_context_change");
   });
 
   it(`stops the card's work after ${REPAIR_LIMIT} failed repairs, writes the cause on the card and gives it to the person`, async () => {
@@ -382,6 +419,24 @@ describe("the fixed steps around Cato's work on the installed version", () => {
       else expect(answer).toMatch(/Catervas stopped the work on this card and gave it to the person/);
     }
     expect((await card(made.id)).assignee).toMatchObject({ kind: "owner" });
+    client.daemon.manager.notices.release(group.id, "test");
+  });
+
+  it("leaves the index of Cato's worktree alone while it reads the branch's facts, so that Cato's own commit never meets a lock", async () => {
+    // A plain `git status` saves a refreshed index and holds the worktree's index.lock while it does. A commit that
+    // Cato (or a test) makes at that moment then fails with "index.lock: File exists" (card kcard_826ec0fed1).
+    const made = await newCard({ title: "Show the discount", description: "- [ ] The page shows the discount", assignee: cato.id });
+    const sessionId = await conversationOf(made.id);
+    const folder = workOn(made.id, false);
+    client.daemon.manager.notices.hold(group.id, "test");
+    // Same contents, older times: the index's saved file times no longer match, so a `git status` that may write saves a new index.
+    const past = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(path.join(folder, "invoice.ts"), past, past);
+    const index = path.resolve(folder, git(folder, "rev-parse", "--git-path", "index"));
+    const before = fs.readFileSync(index);
+    expect(await tool(cato.id, sessionId, "open_pull_request", { title: "Discount", body: "Shows it." })).toContain("Catervas ran the verify command");
+    await steps().settled();
+    expect(fs.readFileSync(index).equals(before)).toBe(true);
     client.daemon.manager.notices.release(group.id, "test");
   });
 

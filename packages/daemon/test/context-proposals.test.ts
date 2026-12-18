@@ -81,7 +81,7 @@ describe("who may propose, from the person's words", () => {
     expect(addKnowledge.description).toMatch(/project's code, tests or repository.*goes to propose_context_change/);
     expect(PROPOSE_CONTEXT_TOOL.description).toMatch(/not to add_knowledge, which keeps facts about the workspace and the person/);
     expect(WORKSPACE_KNOWLEDGE_GUIDE.join(" ")).toMatch(/code, tests or repository.*propose_context_change/);
-    expect(workspaceInstructions({ goal: true, mail: true, domainMail: true, designSystem: true, factory: true, context: true }).length).toBeLessThanOrEqual(4096);
+    expect(workspaceInstructions({ goal: true, designSystem: true, factory: true, context: true }).length).toBeLessThanOrEqual(4096);
   });
 });
 

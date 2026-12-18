@@ -6,7 +6,7 @@ import { previewOf, type FilePreview } from "./filePreview";
 import { ItemMenu } from "./Folders";
 import { FOLDER_TONE, iconFor, MAKE_ICON, MAKE_TONE, toneFor } from "./itemIcon";
 import { ago } from "./overview";
-import { PinToggle } from "./PagesDashboard";
+import { ListSwitch, PAGE_LISTS, PinToggle } from "./PagesDashboard";
 import { filesDashboard, type DashboardPage } from "./pagesDashboard";
 import { isPinned, usePins } from "./pins";
 import { setFilesList, useFilesList, type PagesList } from "./placeLists";
@@ -108,6 +108,7 @@ export function FilesDashboard({ group, items }: { group: GroupView; items: Work
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
+        <ListSwitch lists={PAGE_LISTS} chosen={list} onChoose={setFilesList} label="Which spreadsheets" />
         <label className="relative flex min-w-[14rem] flex-1 items-center">
           <Search size={14} aria-hidden className="pointer-events-none absolute left-2.5 text-ink-3" />
           <span className="sr-only">Search the spreadsheets of {group.name}</span>

@@ -215,16 +215,15 @@ describe("the agents' tools, as the requirements name them", () => {
       expect(names).toContain(name);
     }
     const old = ["create_document", "read_document", "write_document", "edit_document", "append_to_document", "add_page", "change_page", "delete_page"];
-    // The email tools came back with the Email place on 5 December 2026. A Catervas that offers no mailbox, as the
-    // cloud, answers them with that; this one offers them.
-    const email = ["list_email_folders", "list_emails", "read_email", "write_email", "reply_to_email", "change_email_draft", "delete_email_draft", "send_email"];
-    // The mail of a workspace's own domains came on 5 December 2026 too, offered where the mailbox is.
-    const domainEmail = ["list_domain_aliases", "list_domain_emails", "read_domain_email"];
+    // Email left Catervas on 16 December 2026 (owner: "Catervas agents will not be able to read or write emails"):
+    // the tools of the Outlook mailbox and of the workspace's own domains are offered nowhere, and each old name
+    // is answered with why.
+    const email = ["list_email_folders", "list_emails", "read_email", "write_email", "reply_to_email", "change_email_draft", "delete_email_draft", "send_email", "list_domain_aliases", "list_domain_emails", "read_domain_email"];
     // Visibility's tools left with it on 13 December 2026.
     const visibilityLeft = ["read_visibility", "save_visibility_draft", "change_visibility_settings", "ask_ai_assistants", "read_visibility_answers", "choose_visibility_fix", "start_visibility_draft", "add_visibility_fix", "publish_visibility_draft", "create_visibility_job", "give_job_to_visibility"];
     // The tools of slides and creatives left with them on 13 December 2026.
     const designsLeft = ["create_design", "read_design", "add_slide", "change_slide", "delete_slide", "add_pieces", "change_pieces", "delete_pieces", "add_picture"];
-    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...domainEmail, ...visibilityLeft, ...designsLeft].sort());
+    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft].sort());
     for (const name of designsLeft) {
       expect(names).not.toContain(name);
       const answer = (await mcp.call(name, {})).error;
@@ -236,18 +235,16 @@ describe("the agents' tools, as the requirements name them", () => {
       expect(names).not.toContain(name);
       expect((await mcp.call(name, {})).error, name).toMatch(/Visibility left Catervas/);
     }
-    for (const name of domainEmail) {
-      expect(names).toContain(name);
-      expect(REMOVED_TOOLS[name]).toMatch(/offers no email with the workspace's own domains/);
-    }
     // The workspace's own calendar left Catervas on 13 December 2026, and its tool names went with it.
     for (const name of ["list_calendar_events", "create_calendar_event", "change_calendar_event", "delete_calendar_event"]) {
       expect(names).not.toContain(name);
       expect(REMOVED_TOOLS[name]).toBeUndefined();
     }
     for (const name of email) {
-      expect(names).toContain(name);
-      expect(REMOVED_TOOLS[name]).toMatch(/offers no workspace mailbox/);
+      expect(names).not.toContain(name);
+      const answer = (await mcp.call(name, {})).error;
+      expect(answer, name).toMatch(/Email left Catervas/);
+      expect(answer, name).toMatch(/do not read, write or send email/);
     }
     for (const name of old) {
       expect(names).not.toContain(name);

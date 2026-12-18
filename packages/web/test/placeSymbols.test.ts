@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   AppsSymbol,
   BoardSymbol,
-  EmailSymbol,
   HomeSymbol,
   LibrarySymbol,
   PagesSymbol,
@@ -29,7 +28,6 @@ const CUT = [
   LibrarySymbol,
   WhiteboardsSymbol,
   BoardSymbol,
-  EmailSymbol,
   ScheduleSymbol,
 ];
 

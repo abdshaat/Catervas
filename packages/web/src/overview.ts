@@ -1,5 +1,5 @@
 import { checkWorkflow, nextWake, stepLabel, type BoardScope, type StepKind, type Workflow, type WorkflowProblem } from "@catervas/core";
-import type { AgentView, BoardView, GroupView, JobRunView, JobStatus, SessionView } from "@catervas/daemon";
+import type { AgentView, BoardView, GroupView, JobRunView, JobStatus, SessionView, WorkspaceItemSummary } from "@catervas/daemon";
 import { scheduleWords } from "./board";
 
 /*
@@ -137,9 +137,9 @@ export function jobsOnBoard(
       scope: board.scope,
       groupId: board.groupId,
       ownerName: board.groupId === null ? board.name : `${board.name} · ${board.title}`,
-      schedule: scheduleWords(wake?.schedule, wake?.card, wake?.pullRequestComment, wake?.email),
+      schedule: scheduleWords(wake?.schedule, wake?.card, wake?.pullRequestComment),
       next: wake?.schedule ? nextWake(wake.schedule, now) : null,
-      frequency: wake?.card ? "Each time a card lands" : wake?.pullRequestComment ? "Each pull request comment" : wake?.email ? "Each email that arrives" : frequencyWords(wake?.schedule),
+      frequency: wake?.card ? "Each time a card lands" : wake?.pullRequestComment ? "Each pull request comment" : frequencyWords(wake?.schedule),
       runner: runner ? { id: runner.id, name: runner.name } : null,
       steps: workflow.steps.filter((step) => step.kind === "task" || step.kind === "check" || step.kind === "ask").length,
       outline: jobOutline(workflow),
@@ -260,6 +260,23 @@ export function recentConversations(
     .flatMap((agent) => (sessions[agent.id] ?? []).map((session) => ({ agent: { id: agent.id, name: agent.name }, session })))
     .sort((a, b) => b.session.createdAt - a.session.createdAt)
     .slice(0, limit);
+}
+
+/** One line of Home's Recent list: a page or spreadsheet that changed, or a conversation that was written in. */
+export type RecentEntry =
+  | { kind: "item"; item: WorkspaceItemSummary; at: number }
+  | { kind: "chat"; agent: Pick<AgentView, "id" | "name">; session: SessionView; at: number };
+
+/**
+ * What changed lately in a workspace, newest first, as Home's Recent list shows it (redesign of 16 December 2026):
+ * its pages and spreadsheets by their last change, and its conversations by when they were last written in.
+ */
+export function recentActivity(items: WorkspaceItemSummary[], conversations: RecentConversation[], limit: number): RecentEntry[] {
+  const entries: RecentEntry[] = [
+    ...items.map((item) => ({ kind: "item" as const, item, at: item.updatedAt ?? item.createdAt })),
+    ...conversations.map(({ agent, session }) => ({ kind: "chat" as const, agent, session, at: session.lastActiveAt ?? session.createdAt })),
+  ];
+  return entries.sort((a, b) => b.at - a.at).slice(0, limit);
 }
 
 /** "Just now", "5 min ago", "3 h ago", "Yesterday" or "12 Nov", for a time in the past. */

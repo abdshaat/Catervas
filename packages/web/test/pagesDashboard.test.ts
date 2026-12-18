@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { EVERYTHING_OFFERED } from "@catervas/core";
+import { sidebarPlaces } from "../src/Sidebar";
 import type { WorkspaceItemSummary } from "@catervas/daemon";
 import { changedByWords, filesDashboard, pagesDashboard, RECENT_COUNT } from "../src/pagesDashboard";
 import { placeOf } from "../src/space";
@@ -51,19 +53,17 @@ describe("the Pages dashboard", () => {
   });
 });
 
-// The owner's wish of 22 November: in the sidebar each kind of thing has a list of its own.
+// The redesign of 16 December 2026: one sidebar, its places in a fixed order, with the pages as a tree under Pages.
 describe("the workspace's sidebar", () => {
-  it("lists pages, then whiteboards, then sheets, each under its own heading", () => {
-    const rail = readFileSync(new URL("../src/Rail.tsx", import.meta.url), "utf8");
-    const branch = rail.slice(rail.indexOf('<ul className="unfold space-y-0.5 pt-0.5">'));
-    const pages = branch.indexOf("<PagesHeading");
-    const boards = branch.indexOf("<SidebarHeading>Whiteboards</SidebarHeading>");
-    const files = branch.indexOf("<SidebarHeading>{SHEETS_HEADING}</SidebarHeading>");
-    expect(pages).toBeGreaterThan(0);
-    expect(boards).toBeGreaterThan(pages);
-    expect(files).toBeGreaterThan(boards);
-    expect(branch.indexOf("<BoardRow")).toBeGreaterThan(boards);
-    expect(branch).not.toContain("<SidebarHeading>Folders</SidebarHeading>");
+  it("lists Home, Waiting on you, Board, Pages, Schedule and Design System, then the agents", () => {
+    expect(sidebarPlaces(EVERYTHING_OFFERED, true, true)).toEqual(["home", "waiting", "board", "pages", "jobs", "design-system"]);
+    const sidebar = readFileSync(new URL("../src/Sidebar.tsx", import.meta.url), "utf8");
+    const places = sidebar.indexOf('<ul aria-label="Places"');
+    const tree = sidebar.indexOf("<PageTree");
+    const agents = sidebar.indexOf('<ul aria-label="Agents"');
+    expect(places).toBeGreaterThan(0);
+    expect(tree).toBeGreaterThan(places);
+    expect(agents).toBeGreaterThan(tree);
   });
 });
 

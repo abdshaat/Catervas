@@ -466,8 +466,8 @@ export interface KanbanNotices {
 }
 
 /**
- * Something Catervas itself does when the person answers a card's question, such as the email an agent asked to
- * send (email-sources.ts). It returns true when it takes the answer over: then it tells
+ * Something Catervas itself does when the person answers a card's question, such as adding the decision to the
+ * workspace's Decisions page. It returns true when it takes the answer over: then it tells
  * the agent the outcome itself, and the board does not tell it that the question was answered.
  */
 export interface KanbanAnswerAction {
@@ -487,7 +487,7 @@ export interface CardLanding {
 }
 
 export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [landing: CardLanding] }> {
-  /** What runs on an answer, such as the mailbox's waiting sends, each asked in turn. */
+  /** What runs on an answer, such as the Decisions page's record, each asked in turn. */
   private readonly actions: KanbanAnswerAction[] = [];
 
   constructor(
@@ -1488,8 +1488,9 @@ export class Kanban extends EventEmitter<{ changed: [groupId: string]; landed: [
     const description = card.description.trim() === "" ? [] : ["", "What it says:", card.description.trim().slice(0, 2000)];
     const giver = by === null ? personWords : by;
     // The work starts, also when an agent takes the card itself: a card with no acceptance checks gets the ones its
-    // description names (core checksFromCard), before the agent is told, so that its first message holds them.
-    if (card.assignee?.kind === "agent" && card.assignee.id !== before) new CardProgress(this.store.context).makeFromCard(groupId, card.id, card.description);
+    // description names (core checksFromCard), with a failing test first on a card labelled Bug, before the agent is
+    // told, so that its first message holds them.
+    if (card.assignee?.kind === "agent" && card.assignee.id !== before) new CardProgress(this.store.context).makeFromCard(groupId, card.id, card.description, card.labels);
     if (card.assignee?.kind === "agent" && card.assignee.id !== before && card.assignee.name !== by) {
       if (!rules.tellAssignee) return;
       // A task of an epic is finished with finish_task, which its own lines say, so the usual last step is left out.

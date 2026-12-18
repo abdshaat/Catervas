@@ -1,0 +1,176 @@
+import fs from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+import { afterAll, describe, expect, it } from "vitest";
+import { DB_NAME } from "@catervas/core";
+import type { GroupView } from "../src/index.js";
+import type { JobDetail } from "../src/job-book.js";
+import { EMAIL_LEFT_NOTE, forgetEmailSecrets } from "../src/email-left.js";
+import { EMAIL_LEFT_STEP, Store } from "../src/store.js";
+import { Client, boot, tempHome } from "./helpers.js";
+
+/*
+ * Email left Catervas (owner, 16 December 2026: "Catervas agents will not be able to read or write emails"), and the
+ * owner chose that all the mail Catervas kept goes. The stored mail, the mail activity, the sends that waited for a yes
+ * and their cards go; a job that woke when an email arrived stays, switched off, with no time to wake and a note.
+ */
+
+const homes: string[] = [];
+afterAll(() => {
+  for (const home of homes) fs.rmSync(home, { recursive: true, force: true });
+});
+
+/** The mail tables as they were before the step, with a row in each that the step must delete. */
+const OLD_MAIL = `
+  CREATE TABLE IF NOT EXISTS email_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id TEXT NOT NULL, message_id TEXT, draft_id TEXT, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, action TEXT NOT NULL, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS email_pending_sends (card_id TEXT PRIMARY KEY REFERENCES kanban_cards(id) ON DELETE CASCADE, group_id TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, question TEXT NOT NULL, draft_id TEXT NOT NULL, message_id TEXT, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS email_job_marks (job_id TEXT PRIMARY KEY, since INTEGER NOT NULL, told_at INTEGER);
+  CREATE TABLE IF NOT EXISTS mail_boxes (group_id TEXT PRIMARY KEY, tag TEXT NOT NULL, address TEXT NOT NULL, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS domain_emails (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, subject TEXT NOT NULL);`;
+
+/**
+ * Put a home back to just before the step that took email out: the old mail tables with a row in each, the job woken
+ * by an email, and the card that asked to send one.
+ */
+function asBeforeEmailLeft(home: string, groupId: string, emailJobId: string, sendCardId: string): void {
+  const db = new Database(path.join(home, DB_NAME));
+  db.exec(OLD_MAIL);
+  db.prepare(`INSERT INTO email_activity (group_id, agent_id, agent_name, action, created_at) VALUES (?, 'a', 'Ada', 'read', 1)`).run(groupId);
+  db.prepare(`INSERT INTO email_pending_sends (card_id, group_id, agent_id, agent_name, question, draft_id, created_at) VALUES (?, ?, 'a', 'Ada', 'Send it?', 'd1', 1)`).run(sendCardId, groupId);
+  db.prepare(`INSERT INTO email_job_marks (job_id, since) VALUES (?, 1)`).run(emailJobId);
+  db.prepare(`INSERT INTO mail_boxes (group_id, tag, address, created_at) VALUES (?, 't', 'in+t@in.catervas.com', 1)`).run(groupId);
+  db.prepare(`INSERT INTO domain_emails (id, group_id, subject) VALUES ('m1', ?, 'Order 1')`).run(groupId);
+  db.prepare(`INSERT INTO wakeups (scope, key, at) VALUES ('email-jobs', 'look', 1)`).run();
+  // The job's wake-up as a job that woke for each email was kept: its schedule out, its email in.
+  const row = db.prepare(`SELECT spec FROM jobs WHERE id = ?`).get(emailJobId) as { spec: string };
+  const spec = JSON.parse(row.spec) as { steps: Array<Record<string, unknown>> };
+  const wake = spec.steps.find((step) => step.kind === "wake")!;
+  delete wake.schedule;
+  wake.email = { address: "support@acme.com", folder: "inbox", from: [], subject: [], perHour: 20 };
+  db.prepare(`UPDATE jobs SET spec = ? WHERE id = ?`).run(JSON.stringify(spec), emailJobId);
+  db.pragma(`user_version = ${EMAIL_LEFT_STEP}`);
+  db.close();
+}
+
+function tablesOf(home: string): string[] {
+  const db = new Database(path.join(home, DB_NAME), { readonly: true });
+  const names = (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]).map((row) => row.name);
+  db.close();
+  return names;
+}
+
+describe("Catervas after email left it", () => {
+  it("deletes the stored mail and the waiting sends, and switches off each email job with a note and no time to wake", async () => {
+    const home = tempHome();
+    homes.push(home);
+    let client: Client = await boot(home);
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: "Shop" });
+    const agent = await client.createAgent({ name: "Ada", groupId: group.id, start: false });
+    const steps = [{ key: "answer", kind: "task", title: "Answer", instructions: "Answer the order." }];
+    const mailJob = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/jobs`, { name: "Answer orders", schedule: { days: "every day", time: "07:00" }, runner: agent.id, steps });
+    const other = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/jobs`, { name: "Weekly notes", schedule: { days: "monday", time: "09:00" }, runner: agent.id, steps });
+    await client.call("PUT", `/api/jobs/${mailJob.id}/switch`, { on: true });
+    await client.call("PUT", `/api/jobs/${other.id}/switch`, { on: true });
+    const sendCard = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Send the reply to Dana?" });
+    const keptCard = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Fix the login page" });
+    await client.daemon.close();
+
+    asBeforeEmailLeft(home, group.id, mailJob.id, sendCard.id);
+    client = await boot(home);
+    try {
+      const noted = await client.call<JobDetail>("GET", `/api/jobs/${mailJob.id}`);
+      expect(noted.on).toBe(false);
+      expect(noted.agent?.id).toBe(agent.id);
+      expect(noted.steps.find((step) => step.kind === "note")?.instructions).toBe(EMAIL_LEFT_NOTE);
+      expect(noted.steps.find((step) => step.kind === "task")?.instructions).toBe(steps[0]!.instructions);
+      // The email is gone from its wake-up, which now has no day to wake on.
+      expect(JSON.stringify(noted)).not.toContain("support@acme.com");
+      expect(noted.schedule?.days).toEqual([]);
+      expect(noted.nextWake).toBeNull();
+      // It is not ready to run until a person gives it a day or a column, and it says so.
+      expect(noted.ready).toBe(false);
+      expect(noted.problems.join(" ")).toContain("Choose at least one day");
+      // A job that did not wake for an email is not touched.
+      const untouched = await client.call<JobDetail>("GET", `/api/jobs/${other.id}`);
+      expect(untouched.on).toBe(true);
+      expect(untouched.steps.some((step) => step.kind === "note")).toBe(false);
+      // The card that asked to send an email is gone; every other card stays.
+      const board = await client.call<{ cards: { id: string }[] }>("GET", `/api/groups/${group.id}/kanban`);
+      const cards = board.cards.map((card) => card.id);
+      expect(cards).toContain(keptCard.id);
+      expect(cards).not.toContain(sendCard.id);
+      const tables = tablesOf(home);
+      expect(tables.filter((name) => /^(email_|mail_|domain_emails)/.test(name))).toEqual([]);
+      expect(tables).toContain("jobs_from_email");
+      const db = new Database(path.join(home, DB_NAME), { readonly: true });
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM wakeups WHERE scope = 'email-jobs'`).get()).toEqual({ n: 0 });
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM jobs_from_email`).get()).toEqual({ n: 0 });
+      db.close();
+
+      // A second start gives no second note.
+      await client.daemon.close();
+      client = await boot(home);
+      expect((await client.call<JobDetail>("GET", `/api/jobs/${mailJob.id}`)).steps.filter((step) => step.kind === "note")).toHaveLength(1);
+    } finally {
+      await client.destroyAll().catch(() => undefined);
+      await client.daemon.close();
+    }
+  });
+
+  it("is safe to run twice, as a later test that replays the steps does", () => {
+    const file = path.join(tempHome(), DB_NAME);
+    homes.push(path.dirname(file));
+    new Store(file).close();
+    const db = new Database(file);
+    db.pragma(`user_version = ${EMAIL_LEFT_STEP}`);
+    db.close();
+    const store = new Store(file);
+    expect(store.jobsFromEmail()).toEqual([]);
+    store.close();
+  });
+
+  it("refuses a new job that wakes when an email arrives, and says why", async () => {
+    const home = tempHome();
+    homes.push(home);
+    const client = await boot(home);
+    try {
+      const group = await client.call<GroupView>("POST", "/api/groups", { name: "Jobs" });
+      const agent = await client.createAgent({ groupId: group.id, start: false });
+      const refused = await client
+        .call("POST", `/api/groups/${group.id}/jobs`, {
+          name: "Mail",
+          email: { address: "support@acme.com" },
+          runner: agent.id,
+          steps: [{ key: "a", kind: "task", instructions: "Do it." }],
+        })
+        .catch((error: Error & { status?: number }) => error);
+      expect((refused as { status?: number }).status).toBe(400);
+      expect((refused as Error).message).toContain("Email left Catervas");
+    } finally {
+      await client.destroyAll();
+      await client.daemon.close();
+    }
+  });
+
+  it("forgets a workspace's mail sign-ins and keys, and nothing else", () => {
+    const kept = new Map<string, string>([
+      ["agent/grp_1/connector/email-outlook/oauth", "x"],
+      ["agent/grp_1/connector/email-outlook/settings", "x"],
+      ["agent/grp_1/connector/email-cloudflare/oauth", "x"],
+      ["group/grp_1/mail-box/key", "x"],
+      ["group/grp_1/mail-box/push", "x"],
+      ["agent/grp_1/connector/search-console/oauth", "x"],
+      ["agent/grp_2/connector/email-outlook/oauth", "x"],
+    ]);
+    const secrets = {
+      get: (name: string) => kept.get(name),
+      has: (name: string) => kept.has(name),
+      set: (name: string, value: string) => void kept.set(name, value),
+      removePrefix: (prefix: string) => {
+        for (const name of [...kept.keys()]) if (name.startsWith(prefix)) kept.delete(name);
+      },
+    };
+    forgetEmailSecrets(secrets as never, "grp_1");
+    expect([...kept.keys()].sort()).toEqual(["agent/grp_1/connector/search-console/oauth", "agent/grp_2/connector/email-outlook/oauth"]);
+  });
+});

@@ -12,7 +12,7 @@ Catervas is built on a few ideas. Each idea has one name, and the dashboard uses
 
 A **workspace** holds the work for one project. A project can be a client's work, your own product or an open source project. The workspace keeps the project's GitHub account, its connectors, its skills, its pages, its board and its agent. Nothing in one workspace reaches another workspace.
 
-Each workspace has a colour of its own. The colour shows on the workspace's tile in the sidebar and as a thin band at the top of its pages. Read more in [Workspaces](/guide/workspaces).
+Each workspace has a colour of its own. The colour shows on the workspace's tile in the sidebar and on the head of its agents' Cato. Read more in [Workspaces](/guide/workspaces).
 
 ### Agent
 
@@ -22,7 +22,7 @@ A workspace can have several agents that you talk to, and agents that only run i
 
 ### Agent program
 
-An **agent program** is the program that gives an AI model its tools, such as Cato, Claude Code, Codex or Hermes. Cato is the default. Cato is Catervas's own agent program, built on the open-source program Goose. Catervas does not include an agent program. It runs the programs that are on your computer, and it offers to install a missing program with the command that its makers publish.
+An **agent program** is the program that gives an AI model its tools, such as Cato, Claude Code, Codex or Hermes. Cato is the default. Cato is Catervas's own agent program, built on the open-source program Goose, and Catervas installs it by itself. Catervas does not include the other agent programs. It runs the ones that are on your computer, and it offers to install a missing program with the command that its makers publish.
 
 An agent needs an AI key or plan of your own, from the company that makes the model. Catervas provides no AI model, and you pay that company directly. You give the keys and plans to a workspace, in its **Model center**, and every agent of the workspace takes its model from there. Cato takes four kinds: an Anthropic API key, a Claude subscription token, a ChatGPT plan or an OpenRouter key. Read more in [Giving agents a model](/guide/signing-in).
 
@@ -38,7 +38,7 @@ You give an agent work in a **chat**, which is a conversation with that agent. E
 
 ### Waiting on you
 
-**Waiting on you** is the one place for everything that needs your answer. Examples are a question from an agent, a request to run a command and a decision for a job. Its pink count in the dark bar on the left shows how many items wait.
+**Waiting on you** is the one place for everything that needs your answer. Examples are a question from an agent, a request to run a command and a decision for a job. Its pink count in the sidebar on the left shows how many items wait.
 
 ## Planning work
 
@@ -60,7 +60,7 @@ A **loop** is one piece of work that an agent does again and again. After each t
 
 ### Goal
 
-A **goal** is a larger result that you want the workspace's agent to reach. You write it on the **Goal** tab, then you hand it to the agent. The agent works on it in a chat of its own and reports how the goal stands.
+A **goal** is a larger result that you want the workspace's agent to reach. You write it in **Goal**, in the workspace's **Settings**, then you hand it to the agent. The agent works on it in a chat of its own and reports how the goal stands.
 
 ## Giving an agent more abilities
 
