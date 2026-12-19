@@ -2117,6 +2117,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * stopped. The move waits while a reply is written or a background command still runs, which a restart would cut.
    */
   private async takeBetterModelSource(agentId: string): Promise<void> {
+    // A move under way, for a limit or to a better source: the message goes once the agent runs again. Two
+    // conversations written to seconds apart would otherwise send the second into an agent that restarts.
+    const moving = this.modelMoves.get(agentId);
+    if (moving) {
+      await moving.catch(() => undefined);
+      return;
+    }
     const record = this.store.getAgent(agentId);
     if (!record || record.state !== "running" || !record.spec.group || this.modelMoving.has(agentId)) return;
     const adapter = getAdapter(record.spec.harness.id);
@@ -2135,11 +2142,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if ((this.live.get(agentId)?.busy.size ?? 0) > 0 || this.waitingAfterReply(agentId).length > 0) return;
     this.modelMoving.add(agentId);
     try {
-      await this.restart(agentId);
+      await this.moveModel(agentId);
     } catch (error) {
       console.error(`The move of agent ${agentId} to a ready model source failed: ${(error as Error).message}`);
     } finally {
       this.modelMoving.delete(agentId);
+    }
+  }
+
+  /** The restarts of agents that move to another Model center source, which messages sent meanwhile wait for. */
+  private readonly modelMoves = new Map<string, Promise<unknown>>();
+
+  /** Restart an agent onto another source, and let a message sent in the meantime wait until it runs again. */
+  private async moveModel(agentId: string): Promise<void> {
+    const move = this.restart(agentId);
+    this.modelMoves.set(agentId, move);
+    try {
+      await move;
+    } finally {
+      if (this.modelMoves.get(agentId) === move) this.modelMoves.delete(agentId);
     }
   }
 
@@ -2629,12 +2650,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * the agent starts again on it and the message is sent again in the same conversation; otherwise the conversation
    * says that the agents stopped, and why.
    */
-  private async onModelRefusal(agentId: string, sessionId: string | null, message: string): Promise<void> {
+  private async onModelRefusal(agentId: string, sessionId: string | null, message: string, timeWords: string[] = [message]): Promise<void> {
     const inUse = this.modelInUse.get(agentId);
     if (!inUse || !isLimitRefusal(message) || this.modelMoving.has(agentId)) return;
     this.modelMoving.add(agentId);
     try {
-      this.modelCenter.markLimited(inUse.groupId, inUse.sourceId, message);
+      this.modelCenter.markLimited(inUse.groupId, inUse.sourceId, message, timeWords);
       this.emit("model-center", inUse.groupId);
       const record = this.record(agentId);
       const adapter = getAdapter(record.spec.harness.id);
@@ -2659,7 +2680,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The refused reply has ended. Left marked as being written, the restart would note it as cut short and send
       // the general note that the agent was restarted in place of the person's own message, which goes next.
       if (sessionId !== null && lastText) this.liveState(agentId).busy.delete(sessionId);
-      await this.restart(agentId);
+      await this.moveModel(agentId);
       if (sessionId !== null && last && lastText) await this.prompt(agentId, sessionId, last.text, last.author);
     } catch (error) {
       console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
@@ -5550,9 +5571,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         .filter((stored) => stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "assistant" && stored.event.parent === undefined)
         .sort((a, b) => a.seq - b.seq)
         .slice(-6)
-        .map((stored) => (stored.event.type === "message.delta" ? stored.event.text : ""))
-        .join("");
-      void this.onModelRefusal(agentId, sessionId, `${said} ${raw.event.message}`);
+        .map((stored) => (stored.event.type === "message.delta" ? stored.event.text : ""));
+      // The reset time is read from the error itself first, then from the newest words back: the words before may
+      // hold an earlier refusal of the same conversation, with an older reset time.
+      void this.onModelRefusal(agentId, sessionId, `${said.join("")} ${raw.event.message}`, [raw.event.message, ...said.reverse()]);
     }
   }
 

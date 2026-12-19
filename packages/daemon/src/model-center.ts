@@ -1,4 +1,5 @@
 import {
+  limitResetsAt,
   limitRestsUntil,
   MODEL_SOURCE_INFO,
   MODEL_SOURCE_KINDS,
@@ -157,10 +158,13 @@ export class ModelCenter {
    * every rest lasted an hour from the last refusal, so a refusal at 20:38 kept a Claude subscription off until 21:38
    * although Claude had said that it resets at 21:00.
    */
-  markLimited(groupId: string, sourceId: string, problem: string): void {
+  markLimited(groupId: string, sourceId: string, problem: string, timeWords: readonly string[] = [problem]): void {
     const saved = this.read(groupId);
     if (!saved.sources.some((each) => each.id === sourceId)) return;
-    const until = limitRestsUntil(problem, this.now());
+    const now = this.now();
+    // The first words that give a reset time decide it, the error's own before the reply's.
+    const withTime = timeWords.find((words) => limitResetsAt(words, now) !== null);
+    const until = limitRestsUntil(withTime ?? problem, now);
     const words = problem.replace(/\s+/g, " ").trim().slice(0, 240);
     this.write(groupId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: until, lastProblem: words } : each)) });
   }

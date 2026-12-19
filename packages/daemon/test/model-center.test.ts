@@ -203,15 +203,35 @@ describe("the Model center of a workspace", () => {
     await addKey(group.id, "sk-ant-api03-words-anthropic-WRDS", undefined, "Subscription");
     await addKey(group.id, "xai-words-fallback-NEXT", undefined, "Fallback key");
     const agent = await client.createAgent({ groupId: group.id });
-    const { said } = await refuse(agent.id, "You've hit your 5-hour limit · resets 4pm (America/New_York)");
+    // Claude Code's words name a time of day on New York's clock, here two hours from now.
+    const resets = Math.floor((Date.now() + 2 * 60 * 60 * 1000) / 60_000) * 60_000;
+    const clock = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(resets).replace(" ", "").toLowerCase();
+    const { said } = await refuse(agent.id, `You've hit your 5-hour limit · resets ${clock} (America/New_York)`);
     expect(said).toContain("Subscription reached its limit");
     expect(said).toContain("moves to Fallback key");
     await running(agent.id);
     expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("xai");
-    // The rest ends at the next 4:05 pm in New York, within a day.
+    // The rest ends five minutes after that reset.
     const rested = (await center(group.id)).sources.find((each) => each.label === "Subscription")!;
-    expect(rested.limitedUntil! - Date.now()).toBeLessThanOrEqual(24 * 60 * 60 * 1000 + 5 * 60 * 1000);
-    expect(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(rested.limitedUntil!)).toBe("4:05 PM");
+    expect(rested.limitedUntil).toBe(resets + 5 * 60 * 1000);
+  });
+
+  it("takes the reset time of the newest refusal, not of an earlier one in the same conversation", async () => {
+    const group = await newGroup("Newest time");
+    await addKey(group.id, "sk-ant-api03-newest-anthropic-NEWT", undefined, "Only key");
+    const agent = await client.createAgent({ groupId: group.id });
+    const utc = (at: number) => new Date(at).toISOString().slice(0, 16).replace("T", " ");
+    const soon = Math.floor((Date.now() + 60 * 60 * 1000) / 60_000) * 60_000;
+    const { session } = await refuse(agent.id, `Usage limit reached. It resets at ${utc(soon)} UTC.`);
+    const source = (await center(group.id)).sources[0]!;
+    expect(source.limitedUntil).toBe(soon + 5 * 60 * 1000);
+    await client.call("PATCH", `/api/groups/${group.id}/model-center/sources/${source.id}`, { tryAgain: true });
+    // A second refusal in the same conversation, whose earlier words still hold the first time.
+    const later = soon + 3 * 24 * 60 * 60 * 1000;
+    const before = (await client.events(agent.id)).length;
+    await client.prompt(agent.id, session.id, `limited-if FAKE_ANTHROPIC_KEY Weekly limit reached. It resets at ${utc(later)} UTC.`);
+    await client.waitForEvents(agent.id, (all) => all.slice(before).some((each: StoredEvent) => each.sessionId === session.id && each.event.type === "message.delta" && each.event.text.includes("reached its limit")), 30_000);
+    expect((await center(group.id)).sources[0]!.limitedUntil).toBe(later + 5 * 60 * 1000);
   });
 
   it("starts an agent on a resting key rather than with none, when every key it can use rests", async () => {
@@ -247,6 +267,23 @@ describe("the Model center of a workspace", () => {
     // The next message moves the agent back, in the same conversation.
     expect(await client.ask(agent.id, session.id, "service")).toBe("anthropic");
     expect((await center(group.id)).agents[0]?.sourceId).toBe(main.id);
+  });
+
+  it("lets a second message sent during a move wait for it, instead of failing", async () => {
+    const group = await newGroup("Two at once");
+    await addKey(group.id, "sk-ant-api03-twice-anthropic-TWCE", undefined, "Main key");
+    await addKey(group.id, "xai-twice-fallback-NEXT", undefined, "Fallback key");
+    const agent = await client.createAgent({ groupId: group.id });
+    const before = (await client.events(agent.id)).length;
+    const { session } = await refuse(agent.id);
+    await client.waitForEvents(agent.id, (all) => all.slice(before).filter((each: StoredEvent) => each.sessionId === session.id && each.event.type === "turn.end").length >= 2, 30_000);
+    const main = (await center(group.id)).sources.find((each) => each.label === "Main key")!;
+    await client.call("PATCH", `/api/groups/${group.id}/model-center/sources/${main.id}`, { tryAgain: true });
+    // Two conversations written to at once, as the owner wrote "continue" to two of them seconds apart.
+    const one = await client.newSession(agent.id);
+    const two = await client.newSession(agent.id);
+    const answers = await Promise.all([client.ask(agent.id, one.id, "service"), client.ask(agent.id, two.id, "service")]);
+    expect(answers).toEqual(["anthropic", "anthropic"]);
   });
 
   it("lists every model of every key the agent can use under the chat box, and starts on the one chosen", async () => {
