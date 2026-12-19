@@ -8,7 +8,7 @@ import type { JobDetail } from "../src/job-book.js";
 import { BOARD_ARCHIVE_NAME } from "../src/board-left.js";
 import { EMAIL_LEFT_NOTE, forgetEmailSecrets } from "../src/email-left.js";
 import { EMAIL_LEFT_STEP, Store } from "../src/store.js";
-import { Client, boot, tempHome } from "./helpers.js";
+import { Client, boot, restoreBoardTables, tempHome } from "./helpers.js";
 
 /*
  * Email left Catervas (owner, 16 December 2026: "Catervas agents will not be able to read or write emails"), and the
@@ -31,27 +31,13 @@ const OLD_MAIL = `
   CREATE TABLE IF NOT EXISTS mail_boxes (group_id TEXT PRIMARY KEY, tag TEXT NOT NULL, address TEXT NOT NULL, created_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS domain_emails (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, subject TEXT NOT NULL);`;
 
-/** The board's tables, tables first, as the old steps make them in a new database, from a store made for the purpose. */
-function boardSchema(): string[] {
-  const file = path.join(tempHome(), DB_NAME);
-  homes.push(path.dirname(file));
-  new Store(file).close();
-  const db = new Database(file, { readonly: true });
-  const rows = db
-    .prepare(`SELECT type, sql FROM sqlite_master WHERE sql IS NOT NULL AND (name LIKE 'kanban%' OR (type <> 'table' AND tbl_name LIKE 'kanban%'))`)
-    .all() as { type: string; sql: string }[];
-  db.close();
-  const rank = (type: string) => (type === "table" ? 0 : type === "index" ? 1 : 2);
-  return rows.sort((a, b) => rank(a.type) - rank(b.type)).map((row) => row.sql);
-}
-
 /**
  * Put a home back to just before the step that took email out: the old mail tables with a row in each, the job woken
  * by an email, and on the board the card that asked to send one beside a card that stays.
  */
 function asBeforeEmailLeft(home: string, groupId: string, emailJobId: string, sendCardId: string, keptCardId: string): void {
   const db = new Database(path.join(home, DB_NAME));
-  for (const sql of boardSchema()) db.exec(sql);
+  restoreBoardTables(db);
   const { owner_id: owner } = db.prepare(`SELECT owner_id FROM groups WHERE id = ?`).get(groupId) as { owner_id: string };
   db.prepare(`INSERT INTO kanban_columns (id, owner_id, group_id, name, position, created_at, updated_at) VALUES ('kcol_todo', ?, ?, 'To do', 0, 1, 1)`).run(owner, groupId);
   const card = db.prepare(`INSERT INTO kanban_cards (id, owner_id, group_id, column_id, title, position, created_at, updated_at) VALUES (?, ?, ?, 'kcol_todo', ?, ?, 1, 1)`);

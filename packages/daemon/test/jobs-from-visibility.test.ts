@@ -7,7 +7,7 @@ import { WORKSPACE_CONNECTOR, type GroupView } from "../src/index.js";
 import type { JobDetail } from "../src/job-book.js";
 import { VISIBILITY_LEFT_NOTE } from "../src/jobs-from-visibility.js";
 import { Store, VISIBILITY_LEFT_STEP } from "../src/store.js";
-import { Client, boot, tempHome } from "./helpers.js";
+import { Client, boot, restoreBoardTables, tempHome } from "./helpers.js";
 
 /*
  * Visibility left Catervas (owner, 13 December 2026, card kcard_ae315e4a67). Its tables are dropped with everything
@@ -26,6 +26,8 @@ function asBeforeVisibilityLeft(home: string, groupId: string, jobIds: string[])
            CREATE TABLE IF NOT EXISTS visibility_settings (group_id TEXT PRIMARY KEY, brand TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);`);
   for (const jobId of jobIds) db.prepare(`INSERT INTO visibility_jobs (job_id, group_id, added_at) VALUES (?, ?, ?)`).run(jobId, groupId, 1);
   db.prepare(`INSERT INTO visibility_settings (group_id, created_at) VALUES (?, ?)`).run(groupId, 1);
+  // The daemon dropped the board's tables at its start; the old steps replayed here need them.
+  restoreBoardTables(db);
   db.pragma(`user_version = ${VISIBILITY_LEFT_STEP}`);
   db.close();
 }
