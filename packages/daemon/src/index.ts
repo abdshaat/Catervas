@@ -37,10 +37,8 @@ import { FirstUse } from "./first-use.js";
 export { AgentManager, CatervasError } from "./manager.js";
 export type {
   AgentView,
-  BoardView,
   ConnectorView,
   EcosystemAdded,
-  GroupBoard,
   GroupView,
   HarnessFileView,
   HarnessView,
@@ -75,7 +73,7 @@ export {
   type Verdict,
 } from "./sockets.js";
 export type { SlackStatus } from "./slack-bridge.js";
-export type { ConnectedPage, DeletedPage, PageConnections, PageContent, PageVersion, FolderSummary, ItemKind, WorkspaceItem, WorkspaceItemSummary } from "./items.js";
+export type { ConnectedPage, DeletedPage, PageConnections, PageContent, PageVersion, ItemKind, WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 export type { PageChange, VersionInfo } from "./page-store.js";
 export type { KanbanAssignee, KanbanBoard, KanbanCardDetail, KanbanCardView, KanbanColumnView, KanbanComment, KanbanPlace } from "./kanban.js";
 export type { PageTextHit } from "./page-search.js";
@@ -83,7 +81,6 @@ export { KANBAN_PAGE_SIZE } from "./kanban.js";
 export type { PictureType, WorkspaceFileSummary } from "./files.js";
 export type { MaintainedApplication } from "./factory/maintenance.js";
 export type { HealthStatus } from "./factory/health.js";
-export type { FieldInfo, RecordInfo, TableRead } from "./tables.js";
 export { WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
 export { type DesignComment, type DesignEntry, type DesignLibraryView, type DesignSection, type DesignSystemSummary, type DesignSystemView } from "./design-system.js";
 export { JOBS_CONNECTOR, JOB_QUESTION, JOB_LIMITS, type JobLimits, type JobRunView, type JobStatus, type EffortLevels } from "./job-runs.js";
@@ -443,8 +440,6 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   }
 
   // Jobs begin only now that agents can reach the daemon to report their steps.
-  // A saved whiteboard can add, change or remove a job, so dashboards are told again.
-  manager.on("board", () => manager.jobs.refresh());
   manager.jobs.boot();
   // Every maintenance policy's targets have their improvement and card (factory/improvement.ts).
   manager.syncImprovementsAtStart();

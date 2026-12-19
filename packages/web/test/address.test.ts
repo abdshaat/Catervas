@@ -21,12 +21,11 @@ const places: [Place, string][] = [
   [{ page: "groups", groupId: "grp_1", tab: "overview" }, "/workspaces/grp_1"],
   [{ page: "groups", groupId: "grp_1", tab: "board" }, "/workspaces/grp_1/board"],
   [{ page: "groups", groupId: "grp_1", tab: "jobs" }, "/workspaces/grp_1/jobs"],
-  [{ page: "groups", groupId: "grp_1", tab: "files" }, "/workspaces/grp_1/files"],
+  [{ page: "groups", groupId: "grp_1", tab: "pages" }, "/workspaces/grp_1/pages"],
   [{ page: "groups", groupId: "grp_1", tab: "design-system" }, "/workspaces/grp_1/design-system"],
   [{ page: "groups", groupId: "grp_1", tab: "design-system", designSystem: "dsy_1" }, "/workspaces/grp_1/design-system/dsy_1"],
   [{ page: "item", groupId: "grp_1", itemId: "page_1" }, "/workspaces/grp_1/items/page_1"],
   [{ page: "deleted", groupId: "grp_1" }, "/workspaces/grp_1/deleted"],
-  [{ page: "board", boardId: "brd_1" }, "/whiteboards/brd_1"],
 ];
 
 describe("each place has an address, and the address names the place again", () => {
@@ -46,7 +45,7 @@ describe("each place has an address, and the address names the place again", () 
   });
 
   it("names no place for an address that is not one, so the dashboard opens its first page", () => {
-    for (const address of ["/nothing", "/agents/ag_1/nonsense", "/settings/nonsense", "/workspaces/grp_1/items/page_1/more", "/whiteboards", "/%E0%A4%A"]) {
+    for (const address of ["/nothing", "/agents/ag_1/nonsense", "/settings/nonsense", "/workspaces/grp_1/items/page_1/more", "/whiteboards", "/whiteboards/brd_1", "/%E0%A4%A"]) {
       expect(placeAt(address)).toBeNull();
     }
   });
@@ -97,7 +96,6 @@ describe("what the dashboard shows is the place in the address", () => {
     selectedGroupId: null,
     workspaceTab: "overview",
     selectedItem: null,
-    selectedBoardId: null,
     ...over,
   });
 
@@ -121,7 +119,7 @@ describe("what the dashboard shows is the place in the address", () => {
     expect(shownPlace(shown({ page: "deleted", selectedGroupId: "grp_1" }))).toEqual({ page: "deleted", groupId: "grp_1" });
   });
 
-  const group = { id: "grp_1", name: "Research", boards: [{ id: "brd_1" }], items: [{ id: "page_1" }] } as unknown as GroupView;
+  const group = { id: "grp_1", name: "Research", items: [{ id: "page_1", kind: "page" }] } as unknown as GroupView;
   const known = { agents: [{ id: "ag_1", group: { id: "grp_1", name: "Research" } }, { id: "ag_2", group: null }], groups: [group], offers: EVERYTHING_OFFERED };
 
   it("opens an agent on the tab its address names, and on its chat where the agent has no such tab", () => {
@@ -139,6 +137,17 @@ describe("what the dashboard shows is the place in the address", () => {
     expect(placeToOpen(placeAt("/workspaces/grp_1/calendar"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
     // The Email tab left on 13 December 2026, and email left Catervas on 16 December 2026.
     expect(placeToOpen(placeAt("/workspaces/grp_1/email"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
+  });
+
+  it("opens Pages from an old address to the Files tab, and the overview from one to the Whiteboards tab", () => {
+    // Spreadsheets, whiteboards and folders left Catervas in December 2026.
+    expect(placeToOpen(placeAt("/workspaces/grp_1/files"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "pages" });
+    expect(placeToOpen(placeAt("/workspaces/grp_1/whiteboards"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
+  });
+
+  it("opens nothing from an old address to a spreadsheet, so the dashboard opens its first page", () => {
+    const withSheet = { ...known, groups: [{ ...group, items: [{ id: "page_1", kind: "page" }, { id: "sht_1", kind: "spreadsheet" }] }] };
+    expect(placeToOpen(placeAt("/workspaces/grp_1/items/sht_1"), withSheet as never)).toBeNull();
   });
 
   it("opens the first-use question again from its address", () => {

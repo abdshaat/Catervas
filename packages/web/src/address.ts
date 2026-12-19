@@ -18,9 +18,11 @@ import type { GlobalSection } from "./globalSettings";
  * | An agent, on a tab, in a chat      | `/agents/ag_1`, `/agents/ag_1/skills`, `?conversation=ses_1` |
  * | A workspace, on a tab              | `/workspaces/grp_1`, `/workspaces/grp_1/board`  |
  * | One design system of the library   | `/workspaces/grp_1/design-system/dsy_1`         |
- * | A page or spreadsheet             | `/workspaces/grp_1/items/page_1`                |
+ * | A page                             | `/workspaces/grp_1/items/page_1`                |
  * | A workspace's deleted pages        | `/workspaces/grp_1/deleted`                     |
- * | A whiteboard                       | `/whiteboards/brd_1`                            |
+ *
+ * Whiteboards had addresses of their own, `/whiteboards/brd_1`, until whiteboards left Catervas in December 2026. Such
+ * an address now names no place, so the dashboard opens as it does at `/`.
  */
 
 const ALONE = new Set(["waiting", "library", "discord", "voice"]);
@@ -51,8 +53,6 @@ export function addressOf(place: Place): string {
     case "deleted":
       // A place kept before workspaces were named in it can only be shown as the workspace's own address.
       return place.groupId ? `/workspaces/${part(place.groupId)}/deleted` : "/";
-    case "board":
-      return `/whiteboards/${part(place.boardId)}`;
     case "settings":
       return place.section && place.section !== "appearance" ? `/settings/${part(place.section)}` : "/settings";
     default:
@@ -94,7 +94,6 @@ export function placeAt(pathname: string, search = ""): Place | null {
     if (parts.length === 4 && third === "design-system") return { page: "groups", groupId: second!, tab: "design-system", designSystem: fourth! };
     return null;
   }
-  if (first === "whiteboards" && parts.length === 2) return { page: "board", boardId: second! };
   return null;
 }
 

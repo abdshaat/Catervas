@@ -161,7 +161,7 @@ export const LOGOS: Record<string, string> = {
 
 /**
  * Connectors whose mark is shown in its real brand colours, from the file of the
- * same name in public/logos (the coloured marks the whiteboard also uses). A mark
+ * same name in public/logos (the coloured technology marks, kept in core's logos.ts). A mark
  * whose brand colour is black or near black stays in the ink colour, because it
  * would vanish on the dark theme. Each round of the loop "Real coloured logos for
  * every connector" adds names here.
@@ -197,7 +197,7 @@ COLOURED_LOGOS["grep"] = "/logos/vercel-tile.svg";
 // Round 11: dark marks on a white tile, pale marks on a black tile.
 for (const name of ["braintrust", "lucid", "plane", "gitbook", "intercom", "instatus"]) COLOURED_LOGOS[name] = `/logos/${name}-tile.svg`;
 // Round 12: two connectors that had only an initial. Heroku's coloured file is the
-// whiteboard's (from Devicon, MIT), on a white tile. Playwright's is the official logo from
+// technology mark from Devicon (MIT), on a white tile. Playwright's is the official logo from
 // playwright.dev (the Playwright project, Apache License 2.0).
 COLOURED_LOGOS["heroku"] = "/logos/heroku-tile.svg";
 COLOURED_LOGOS["playwright"] = "/logos/playwright.svg";

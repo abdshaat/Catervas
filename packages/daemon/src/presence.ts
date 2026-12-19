@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 
-/** One person who has a page, spreadsheet or design open on a dashboard. */
+/** One person who has a page open on a dashboard. */
 export interface Viewer {
   personId: string;
   name: string;

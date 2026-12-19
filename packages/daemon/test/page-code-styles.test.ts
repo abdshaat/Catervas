@@ -87,8 +87,8 @@ describe("the repair of pages stored before the fix", () => {
     let store = new Store(file);
     store.saveGroup({ id: "grp_code", ownerId: "local", name: "Code", connectors: [], skills: [], github: null } as never);
     const items = new WorkspaceItems(store);
-    const broken = items.create("grp_code", "page", "Broken", "alice", "Before.");
-    const fine = items.create("grp_code", "page", "Fine", "alice", "**Bold** and `code`.");
+    const broken = items.createPage("grp_code", "Broken", "alice", "Before.");
+    const fine = items.createPage("grp_code", "Fine", "alice", "**Bold** and `code`.");
     store.pages.save(broken.id, BROKEN, "Broken", "alice", 1000, true);
     store.pages.markSeen(broken.id, "");
     const brokenBefore = store.pages.info(broken.id)!.version;

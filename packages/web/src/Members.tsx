@@ -149,7 +149,7 @@ export function MembersView({
         <Panel title="What everyone here can do">
           <ul className="list-disc space-y-1.5 py-3 pr-4 pl-8 text-[13px] text-ink-2">
             <li>Talk to every agent and read every conversation</li>
-            <li>Change pages, spreadsheets, whiteboards and cards</li>
+            <li>Change pages and cards</li>
             <li>Start and stop agents, and answer their questions</li>
           </ul>
           <p className="border-t border-line px-4 py-2.5 text-[12px] text-pretty text-ink-2">

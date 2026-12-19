@@ -1,16 +1,14 @@
-# Pages and spreadsheets
+# Pages
 
-A workspace can hold pages and spreadsheets as well as agents. You and every agent in the workspace see the same ones. So an agent can write you a report, keep a list up to date for you, or read the notes that you left it.
+A workspace can hold pages as well as agents. A page is a written document, such as notes, a plan, a report or a checklist. You and every agent in the workspace see the same pages. So an agent can write you a report, keep a list up to date for you, or read the notes that you left it.
 
-Catervas tells the agents in a workspace that they can do this. Sometimes you ask for something that you will read or keep. Examples are a plan, a summary, meeting notes or a list of things to track. Then the agent puts it in a page or a spreadsheet and tells you what it made. If you ask for "a document", an agent makes a page.
+Catervas tells the agents in a workspace that they can do this. Sometimes you ask for something that you will read or keep. Examples are a plan, a summary, meeting notes or a list of things to track. Then the agent puts it in a page and tells you what it made. If you ask for "a document", an agent makes a page.
 
-This is the default behaviour. An agent makes the item here, not as a file in its project folder or in another service, unless you ask for that. Agents write pages in the plain way that Catervas asks for. That way puts the main point first, explains every technical term, and uses whole sentences.
+This is the default behaviour. An agent makes the page here, not as a file in its project folder or in another service, unless you ask for that. Agents write pages in the plain way that Catervas asks for. That way puts the main point first, explains every technical term, and uses whole sentences.
 
-## Making one
+## Making a page
 
 To make a page, point at **Pages** in the sidebar and press its **+**. Catervas makes a page named "Untitled" at the end of the workspace's pages, and opens it. To put it in a different place, drag it.
-
-To make a spreadsheet, press **New** on the **Sheets** screen. You can also use the **New** buttons in **All files**, which **Open all** on the workspace's Home opens.
 
 Catervas saves everything a moment after you stop typing. The thin bar at the top of a page says who changed it last and whether Catervas saved your latest change.
 
@@ -55,15 +53,7 @@ To pin a page, point at it and press its pin mark. The page then shows at the to
 
 In the sidebar, the small arrow at the right end of **Pages** opens the tree of pages. The **Deleted** list is at its end. When you open a page, the tree opens by itself.
 
-While a page or a spreadsheet is open, your agents stay in the sidebar beside it. To go back to an agent, press its name.
-
-**Sheets** shows in the sidebar, under the places, when the workspace has spreadsheets. It keeps the workspace's spreadsheets apart from its pages, on a screen laid out like the Pages screen. At the top are the ones that you pinned, then the six changed most recently. Then all of them follow, newest change first. Each one shows its folder, who changed it last and when.
-
-Each card shows the top left corner of the spreadsheet's first table. That corner holds up to five columns with their names, and the first four rows.
-
-Type in the search box to find one by its name, its folder or who changed it last. **New** makes a spreadsheet or a folder. The switch beside the search box chooses **All**, **Mine**, **Pinned** or **Recent**, as on the Pages screen.
-
-When you open a spreadsheet from anywhere, Catervas highlights **Sheets** in the sidebar.
+While a page is open, your agents stay in the sidebar beside it. To go back to an agent, press its name.
 
 ### Pages inside pages
 
@@ -74,7 +64,7 @@ A page can hold other pages, and those pages can hold more, as deep as you like.
 - **To move a page**, drag it onto another page in the sidebar to put it inside. Or drag it between two rows to put it there. You can also choose **Move to…** in its **⋯** menu and pick a page or the top level. A page moves with every page inside it, and links to it keep working. A notice says where it went, with **Undo**.
 - At the top left of a page, in the thin bar, is the path through the pages that it sits in. Each part of the path is a link.
 
-Pages do not go in folders. Every page is at the top level of the workspace or inside another page.
+Every page is at the top level of the workspace or inside another page.
 
 ### Emojis
 
@@ -152,88 +142,9 @@ Words from outside the workspace, such as an email or a web page, are different.
 
 The pages stay useful when they stay short. The loop template **Tidy the knowledge base** merges repeats and splits long pages. **Map the project** completes Where things are for a large project. See [Loops](/guide/loops).
 
-## Folders
-
-Folders keep a workspace's spreadsheets in order. Pages do not go in folders. Instead, pages sit inside each other. You and the workspace's agents can both make folders, and a folder can sit inside another.
-
-- **To make a folder**, press **New** on the **Sheets** screen, or **New folder** in **All files**.
-- **To make something inside a folder**, open the folder's **⋯** menu. Then choose **New spreadsheet here** or **New folder inside**. In **All files**, open the folder first. Then the **New** buttons make things inside it.
-- **To move a spreadsheet**, open its **⋯** menu and choose **Move to…**. Then pick a folder or **Top of the workspace**. A folder's own **⋯** menu moves the folder, with everything in it.
-- **To rename a folder**, choose **Rename** in its **⋯** menu.
-- **Deleting a folder keeps what was in it.** Its spreadsheets and folders move up into the folder that it was in. A folder that moves up can have the same name as one already there. Then Catervas adds a number to its name, such as "Notes (2)".
-
-You can ask an agent to put its work in a folder. Then the agent can make the folder, put new spreadsheets in it and move existing ones. It can also rename a page, a spreadsheet or a folder when you ask, without asking you first.
-
-## Spreadsheets
-
-A spreadsheet works like a base in Airtable. It holds one or more **tables**, shown as tabs along the top. Each table has **fields**, its columns, and **records**, its rows.
-
-Every field has a type, shown by the icon in its header:
-
-| Type | What it holds |
-| --- | --- |
-| Single line text | A short piece of text, such as a name |
-| Long text | Text of any length, with line breaks |
-| Number | A number |
-| Checkbox | Ticked or not |
-| Single select | One choice from a list, such as a status |
-| Multiple select | Any number of choices from a list, such as tags |
-| Date | A date |
-| URL | A web address, which opens when clicked |
-| Email | An email address |
-
-The first field names each record and stays in place when you scroll sideways. A new spreadsheet starts with a Name, a Notes and a Status field, and three empty records for you to complete.
-
-### Typing and moving around
-
-Click a cell and start to type to fill the cell. **Enter** keeps what you typed, **Tab** keeps it and moves right, and **Escape** removes it. The arrow keys move between cells, **Delete** empties a cell, and **Space** ticks a checkbox.
-
-In a long text cell, a larger box opens. Click elsewhere, or press **Ctrl+Enter**, when you finish. In a select field, a list of choices opens. Type to find a choice, or type a new name and choose **Add** to make a new choice.
-
-You can copy a block of cells from any spreadsheet program and paste it with **Ctrl+V**. The block fills the cells to the right of and below the cell that you picked. If the block runs past the end, Catervas adds records. Catervas skips a value that does not fit its field, such as a word in a number field, and a line says why.
-
-**Ctrl+Z** undoes and **Ctrl+Shift+Z** redoes. On a Mac, use **⌘** in place of **Ctrl**.
-
-### Records
-
-The **Add record** row at the bottom adds a record. Point at a record's number to see a tick box to select it and an **open** button. To show all the fields of a record in a panel, open the record or press **Shift+Space**. The panel has arrows to move to the next and previous records. When you tick several records, Catervas offers to delete them together.
-
-### Fields
-
-The **+** at the end of the headers adds a field. Each header has a menu (the arrow beside its name, or a right-click). The menu edits the field, inserts a new one to its left or right, sorts by it, filters by it, hides it or deletes it. Drag the edge of a header to make the field wider.
-
-When you change a field's type, Catervas keeps each value that fits the new type. When a text field becomes a select field, each different value becomes a choice. Every choice needs a name of its own. While a choice is empty, or two choices share a name, the panel says so and does not save.
-
-### Hiding, filtering, sorting and searching
-
-The bar above the grid has **Hide fields**, **Filter** and **Sort**, and a search button (or **Ctrl+F**). **Hide fields**, **Filter** and **Sort** each show how many rules are in use. These controls change only what you see. Catervas keeps hidden fields, and agents still see every record and field. The foot of the grid counts the records shown.
-
-Spreadsheets have no formulas.
-
-### Downloading as an Excel file
-
-**Download as Excel** is at the right of the bar above the grid. It downloads the whole spreadsheet as an Excel file (`.xlsx`) named after it. Excel, Google Sheets, Numbers and LibreOffice all open this file. On a phone, the button shows only its download arrow.
-
-Each table becomes a worksheet of the same name, with the field names in bold in the top row. Excel opens on the table that you had open. The values change like this:
-
-- Numbers stay numbers, with the same number of decimal places.
-- Dates are real dates.
-- A checkbox is TRUE or FALSE.
-- A select field holds its choices' names.
-
-Text that starts with **=** stays text, so Excel never runs it as a formula.
-
-The file holds every record and every field, even the ones that a filter or **Hide fields** hides from your screen. As a result, the file misses nothing by accident. Records keep the order that your sort gives them. The changes that you just made go in too, even if Catervas did not save them yet.
-
-A few things change on the way, because Excel has rules of its own:
-
-- A worksheet's name can be at most 31 characters and cannot hold any of `: \ / ? * [ ]`. So Catervas shortens a longer name and changes those marks to spaces.
-- A cell in Excel holds at most 32,767 characters, so Catervas cuts longer text at that length.
-- A date before March 1900 goes in as text.
-
 ## When an agent changes what you have open
 
-An agent can change a page or spreadsheet while you have it open. Then the page or spreadsheet shows the new version, and a line names the agent. You can be in the middle of typing at that time. Then your text stays, and Catervas asks which version to keep:
+An agent can change a page while you have it open. Then the page shows the new version, and a line names the agent. You can be in the middle of typing at that time. Then your text stays, and Catervas asks which version to keep:
 
 - yours, saved over the agent's
 - the agent's, which removes yours.
@@ -248,10 +159,8 @@ In **Deleted pages**, each row says where the page was, who deleted it and when.
 
 **Bring back** returns a page to where it was, with the pages inside it. If the page that it sat inside is gone, the page returns at the top level. **Remove for good** asks first, and only you can do it. Until then, a link to a deleted page is grey and dashed, and opens the page read only.
 
-**A spreadsheet** keeps no versions, so Catervas asks before it deletes one. An agent can delete one too. But Catervas asks you first, in the chat and under Waiting on you, unless you set that agent's approvals to allow everything.
-
-When you delete a workspace, Catervas deletes its pages and spreadsheets with it.
+When you delete a workspace, Catervas deletes its pages with it.
 
 ## When an agent changes what you edit
 
-An agent can save a page or spreadsheet while you have changes of your own that are not saved yet. Then a notice asks which version to keep. You can leave without a choice. In that case, nothing that you typed is lost. Catervas keeps your version as a new page or spreadsheet beside the original. The name of your version is the original name with "(your version)" at the end.
+An agent can save a page while you have changes of your own that are not saved yet. Then a notice asks which version to keep. You can leave without a choice. In that case, nothing that you typed is lost. Catervas keeps your version as a new page beside the original. The name of your version is the original name with "(your version)" at the end.

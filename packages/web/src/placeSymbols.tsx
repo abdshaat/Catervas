@@ -122,18 +122,6 @@ export function PagesSymbol(props: SymbolProps) {
   );
 }
 
-/** Sheets: a green sheet with its grid cut out. */
-export function SheetsSymbol(props: SymbolProps) {
-  return (
-    <CutSymbol
-      {...props}
-      keep={<rect x="3" y="3" width="18" height="18" rx="2.4" />}
-      cut={<path d="M3 9h18M3 15h18M9.5 9v12" strokeWidth="1.6" />}
-      body={<rect x="3" y="3" width="18" height="18" rx="2.4" fill={COLOURS.green} />}
-    />
-  );
-}
-
 /** Library: three violet books, the last one leaning, with a band cut across the first two spines. */
 export function LibrarySymbol(props: SymbolProps) {
   return (
@@ -152,28 +140,6 @@ export function LibrarySymbol(props: SymbolProps) {
           <rect x="2.5" y="3.5" width="4.6" height="17.5" fill={COLOURS.violet} />
           <rect x="8.4" y="6.5" width="4.6" height="14.5" fill={COLOURS.violetLight} />
           <rect x="13" y="2" width="11" height="22" fill={COLOURS.violetDeep} />
-        </>
-      }
-    />
-  );
-}
-
-/** Whiteboards: an orange board on two pale legs, with a drawn wave cut out. */
-export function WhiteboardsSymbol(props: SymbolProps) {
-  return (
-    <CutSymbol
-      {...props}
-      keep={
-        <>
-          <rect x="2" y="2.5" width="20" height="13.5" rx="2.2" />
-          <path d="M8.2 17.6 6.4 21.8M15.8 17.6l1.8 4.2" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
-        </>
-      }
-      cut={<path d="M5.8 11.2c1.3-3.2 2.8-3.2 3.8 0s2.6 3.1 3.8 0 2.4-3 3.8-.6" strokeWidth="1.9" />}
-      body={
-        <>
-          <rect x="2" y="2.5" width="20" height="13.5" fill={COLOURS.orange} />
-          <rect x="2" y="16.5" width="20" height="7" fill={COLOURS.orangeLight} />
         </>
       }
     />

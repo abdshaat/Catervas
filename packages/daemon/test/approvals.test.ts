@@ -122,7 +122,7 @@ describe("a request no person's message led to", () => {
         steps: [{ key: "ok", kind: "ask", instructions: "Shall I go ahead?", approve: "go" }, { key: "go", kind: "task", instructions: "Go ahead." }],
         runner: builder.id,
       } as never,
-      { on: false, drawOn: null },
+      { on: false },
     );
     await owner.call("POST", `/api/jobs/${job.id}/run`);
     const forOwner = await waitingFor(owner, builder.id);

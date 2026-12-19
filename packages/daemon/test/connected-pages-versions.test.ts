@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView, type WorkspaceItem } from "../src/index.js";
 import { WorkspaceItems } from "../src/items.js";
 import { Store } from "../src/store.js";
-import { Client, tempHome } from "./helpers.js";
+import { Client, tempHome, oldSpreadsheet } from "./helpers.js";
 
 /*
  * Connected pages, stage 4 (2026-11-18): versions shown to the owner and to agents, the Deleted list, and the mark on
@@ -250,8 +250,8 @@ describe("deleting a page, and bringing it back", () => {
   });
 
   it("refuses to delete a spreadsheet made earlier, and asks the owner nothing", async () => {
-    const sheet = await client.call<WorkspaceItem>("POST", `/api/groups/${group.id}/items`, { kind: "spreadsheet", name: "Ask first" });
-    expect((await mcp.call("delete_item", { item: sheet.id })).error).toContain("is a spreadsheet, not a page");
+    const sheet = oldSpreadsheet(client.daemon, group.id, "Ask first");
+    expect((await mcp.call("delete_item", { item: sheet.id })).error).toContain("nothing called");
     expect((await client.agent(ada.id)).pendingPermissions).toEqual([]);
   });
 });

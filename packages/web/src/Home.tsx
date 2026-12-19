@@ -2,9 +2,9 @@ import { isChanging } from "./agentState";
 import { Bot, ChevronRight, Layers, LoaderCircle, MessageSquare, Play, Search, Square } from "lucide-react";
 import { useRef, useState } from "react";
 import { useSlidingPill } from "./motion";
-import type { AgentView, BoardView, GroupView, HarnessView, SessionView } from "@catervas/daemon";
+import type { AgentView, GroupView, HarnessView, SessionView } from "@catervas/daemon";
 import { JobsHowTheyRun, NeedsYou, Panel, PanelEmpty, RecentList, StateBar, WorkspaceList } from "./Dashboard";
-import { groupJobCount, recentConversations, runningCount } from "./overview";
+import { groupJobCount, jobsTimeZone, recentConversations, runningCount } from "./overview";
 import { JobsComingUp, useListedJobs } from "./JobsView";
 import { AgentContextMenu, AgentMenuButton, useContextMenu } from "./Menu";
 import { NewAgent, WorkspaceMark } from "./Rail";
@@ -80,7 +80,6 @@ export function Home({
   harnesses,
   containers,
   groups,
-  boards,
   sessions,
   onOpen,
   onBack,
@@ -89,7 +88,6 @@ export function Home({
   agents: AgentView[];
   harnesses: HarnessView[];
   containers: boolean;
-  boards: Record<string, BoardView>;
   sessions: Record<string, SessionView[]>;
   onOpen: (agentId: string) => void;
   onBack: () => void;
@@ -113,7 +111,7 @@ export function Home({
     needs.length === 0 ? "Nothing needs you." : `${needs.join(", ")}.`.replace(/^./, (first) => first.toUpperCase())
   }`;
 
-  // Every job: each workspace's, and each loose agent's own, drawn on a whiteboard or not.
+  // Every job: each workspace's, and each loose agent's own.
   const jobs = useListedJobs(
     groups,
     agents.filter((agent) => agent.group === null),
@@ -274,7 +272,7 @@ export function Home({
               count={jobs?.length}
             >
               {/* Said first, so that the times are read as what they are. */}
-              <JobsHowTheyRun timeZone={Object.values(boards)[0]?.timeZone} />
+              <JobsHowTheyRun timeZone={jobsTimeZone(jobStatuses)} />
               {jobs !== null && jobs.length === 0 ? (
                 <PanelEmpty>
                   No jobs yet. A job is work that runs on a schedule.

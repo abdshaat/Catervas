@@ -12,11 +12,9 @@ import {
   Plus,
   Search,
   Settings as SettingsIcon,
-  Sheet,
   SquarePen,
   Sun,
   Trash2,
-  Presentation,
   Flag,
   BookOpen,
   Users,
@@ -46,10 +44,9 @@ import { LOOSE_SPACE, store, useCatervas, type State, type WorkspaceTab } from "
 import { openPlace } from "./Shell";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { Button, LogoMark, Seal, statusOf } from "./ui";
-import { foldersOf, itemsOf } from "./workspaceItems";
+import { itemsOf } from "./workspaceItems";
 import { changedPages, deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
-import { MAKE_TONE, WHITEBOARD_TONE } from "./itemIcon";
 import { UNTITLED } from "./conversationMenu";
 import type { GlobalSection } from "./globalSettings";
 
@@ -215,7 +212,7 @@ function MainNav({
   const [pagesOpen, setPagesOpen] = usePagesOpen();
   // A page that is opened shows in the tree, so the tree opens with it.
   useEffect(() => {
-    if (openItem?.kind === "page" && !pagesOpen) setPagesOpen(true);
+    if (openItem && !pagesOpen) setPagesOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openItem?.id]);
   const members = agentsOn(space, agents, groups);
@@ -224,10 +221,8 @@ function MainNav({
     onShown();
   };
   const onTab = (tab: WorkspaceTab) => page === "groups" && state.workspaceTab === tab && state.selectedGroupId === group?.id;
-  const sheets = group ? items.filter((each) => each.kind !== "page").length + foldersOf(group).length : 0;
-  const boards = group?.boards.length ?? 0;
   const jobs = group ? groupJobCount(state.jobStatuses, group.id) : 0;
-  const pageCount = items.filter((each) => each.kind === "page").length;
+  const pageCount = items.length;
   const changed = changedPages(items);
   const places = sidebarPlaces(offers, group !== undefined, group !== undefined && itemsOf(group) !== null);
   const deleted = group ? deletedRoots(group.deletedPages ?? []) : { rows: [], anyNew: false };
@@ -337,7 +332,7 @@ function MainNav({
               {pagesOpen && (
                 <ul aria-label="Pages" className="side-tree unfold">
                   {pageCount > 0 ? (
-                    <PageTree groupId={group.id} items={items} selectedItemId={openItem?.kind === "page" ? openItem.id : null} />
+                    <PageTree groupId={group.id} items={items} selectedItemId={openItem?.id ?? null} />
                   ) : (
                     <li className="px-2 py-1 text-[12px] text-ink-3">No pages yet</li>
                   )}
@@ -374,28 +369,6 @@ function MainNav({
           {group && places.includes("design-system") && (
             <li>
               <SideRow icon={<DesignSystemSymbol size={16} />} label="Design System" active={onTab("design-system")} onClick={() => go("design-system")} />
-            </li>
-          )}
-          {/* Spreadsheets and whiteboards leave Catervas (card "Remove spreadsheets, whiteboards and folders"). Until
-              then a workspace that still has some keeps a quiet row for each, so that nothing becomes unreachable. */}
-          {group && itemsOf(group) !== null && (sheets > 0 || (page === "item" && openItem && openItem.kind !== "page")) && (
-            <li>
-              <SideRow
-                icon={<Sheet size={15} aria-hidden className={MAKE_TONE.spreadsheet} />}
-                label="Sheets"
-                active={onTab("files") || (page === "item" && openItem !== undefined && openItem.kind !== "page")}
-                onClick={() => go("files")}
-              />
-            </li>
-          )}
-          {group && (boards > 0 || page === "board") && (
-            <li>
-              <SideRow
-                icon={<Presentation size={15} aria-hidden className={WHITEBOARD_TONE} />}
-                label="Whiteboards"
-                active={onTab("whiteboards") || page === "board"}
-                onClick={() => go("whiteboards")}
-              />
             </li>
           )}
         </ul>

@@ -7,26 +7,21 @@ import {
   JobInput,
   JobStepInput,
   nextWake,
-  placeForNewWorkflow,
   stepLabel,
-  type BoardDoc,
-  type BoardScope,
   type Schedule,
   type Workflow,
 } from "@catervas/core";
 import { z, ZodError } from "zod";
 import { CatervasError } from "./errors.js";
 import { JOB_RUN_EFFORT, type EffortLevels, type JobRunner, type JobRunView } from "./job-runs.js";
-import { DEFAULT_JOB_EFFORT, NO_JOB_EXTRAS, type JobDrawing, type JobExtras, type JobRow, type JobRunRecord, type JobRunState, type Store } from "./store.js";
+import { DEFAULT_JOB_EFFORT, NO_JOB_EXTRAS, type JobExtras, type JobRow, type JobRunRecord, type JobRunState, type Store } from "./store.js";
 
 /**
  * Jobs, kept on their own. A job belongs to a workspace, or to an agent in no
- * workspace, and needs no whiteboard: it is made, read, changed, switched,
- * run and deleted here, by the Jobs screen and by the agents' job tools alike.
- * The dashboard can still draw a job on one whiteboard, until whiteboards leave
- * it too; the agents' tools no longer draw. The drawing shows the job itself, so
- * changing either changes the job. Removing the drawing, or deleting the
- * whiteboard, leaves the job as it is.
+ * workspace: it is made, read, changed, switched, run and deleted here, by the
+ * Jobs screen and by the agents' job tools alike. Whiteboards left Catervas; a
+ * job drawn on one before keeps that row in the database until a later step
+ * removes it, and nothing here reads it.
  * Running is job-runs.ts's.
  */
 
@@ -41,12 +36,6 @@ export interface JobBookHost {
   agentName(agentId: string): string | null;
   /** The effort levels the agent's harness offers, or null when it offers none. */
   efforts(agentId: string): EffortLevels;
-  /** The whiteboards a job of this owner may be drawn on. */
-  boards(owner: JobOwner): { scope: BoardScope; boardId: string; name: string }[];
-  /** What is on a whiteboard now. */
-  doc(scope: BoardScope): BoardDoc;
-  /** Tell open dashboards that these whiteboards changed, by their rows. */
-  boardsChanged(boardIds: string[]): void;
   /**
    * The models the agent's program offers, once a conversation has told Catervas, or null while they are not known.
    * A host whose agents cannot be given a model per job leaves this out.
@@ -156,8 +145,6 @@ export interface JobSummary {
   /** The connectors and skills from the shelf given to its runs alone, by name. */
   connectors: string[];
   skills: string[];
-  /** Where it is drawn, or null when it is drawn on no whiteboard. */
-  drawing: JobDrawing | null;
   /** Whether it passes the checks a job must pass before it can run. */
   ready: boolean;
   version: number;
@@ -179,8 +166,6 @@ export interface JobDetail extends JobSummary {
   missingKeys: Record<string, string[]>;
   /** The agents that can be chosen to run it: a workspace's agents, or null for an agent's own job. */
   agents: { id: string; name: string }[] | null;
-  /** The whiteboards it can be drawn on. */
-  whiteboards: { boardId: string; name: string }[];
   /** Its run that is going, if one is. */
   run: JobRunView | null;
   /**
@@ -242,14 +227,9 @@ function newId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${randomBytes(5).toString("hex")}`;
 }
 
-/** Ids that are not used on the board, or in the job, yet. */
-function idMaker(doc: BoardDoc | null, taken: string[] = []): (prefix: "s" | "l" | "w") => string {
-  const used = new Set<string>([
-    ...taken,
-    ...(doc?.items.map((item) => item.id) ?? []),
-    ...(doc?.arrows.map((arrow) => arrow.id) ?? []),
-    ...(doc?.workflows.flatMap((workflow) => [workflow.id, ...workflow.steps.map((step) => step.id), ...workflow.links.map((link) => link.id)]) ?? []),
-  ]);
+/** Ids that are not used in the job yet. */
+function idMaker(taken: string[] = []): (prefix: "s" | "l" | "w") => string {
+  const used = new Set<string>(taken);
   return (prefix) => {
     let id = newId(prefix);
     while (used.has(id)) id = newId(prefix);
@@ -334,11 +314,6 @@ export class JobBook {
     return job.agentId ?? job.workflow.runnerId;
   }
 
-  /** The whiteboards a job of this owner can be drawn on. */
-  whiteboardsOf(owner: JobOwner): { boardId: string; name: string }[] {
-    return this.host.boards(owner).map(({ boardId, name }) => ({ boardId, name }));
-  }
-
   list(owner: JobOwner): JobSummary[] {
     return this.store.jobsOf(owner).map((job) => this.summary(job));
   }
@@ -384,7 +359,6 @@ export class JobBook {
       model: job.extras.model,
       connectors: job.extras.connectors,
       skills: job.extras.skills,
-      drawing: job.drawing,
       ready: problems.length === 0,
       version: job.version,
     };
@@ -392,7 +366,6 @@ export class JobBook {
 
   detail(jobId: string, owner?: JobOwner): JobDetail {
     const job = this.job(jobId, owner);
-    const jobOwner = this.ownerOf(job);
     const runnerId = this.runnerOf(job);
     return {
       ...this.summary(job),
@@ -407,7 +380,6 @@ export class JobBook {
           .filter(([, missing]) => missing.length > 0),
       ),
       agents: job.groupId === null ? null : this.host.members(job.groupId),
-      whiteboards: this.whiteboardsOf(jobOwner),
       run: this.runner.goingRun(job.id),
       accessNeeds: runnerId === null ? [] : (this.host.accessNeeds?.(job.id, runnerId) ?? []),
     };
@@ -437,38 +409,28 @@ export class JobBook {
 
   // ---- making and changing -------------------------------------------------
 
-  /**
-   * Make a job from a whole description. It is refused, with what to fix, when it is not ready to run. It is
-   * drawn on a whiteboard only when `drawOn` names one.
-   */
-  create(owner: JobOwner, input: z.output<typeof JobSave>, options: { on: boolean; drawOn?: string | null; defaultRunner?: string | null }): JobRow {
+  /** Make a job from a whole description. It is refused, with what to fix, when it is not ready to run. */
+  create(owner: JobOwner, input: z.output<typeof JobSave>, options: { on: boolean; defaultRunner?: string | null }): JobRow {
     const id = (() => {
       let made = newId("w");
       while (this.store.jobIdTaken(made)) made = newId("w");
       return made;
     })();
     const runnerId = this.chooseRunner(owner, input.runner === undefined ? (options.defaultRunner ?? null) : input.runner);
-    const board = options.drawOn ? this.board(owner, options.drawOn) : null;
-    const doc = board ? this.host.doc(board.scope) : null;
-    const place = doc ? placeForNewWorkflow(doc) : { x: 0, y: 0 };
-    const workflow = this.ready(owner, input, { id, ...place, runnerId }, doc);
+    const workflow = this.ready(owner, input, { id, x: 0, y: 0, runnerId });
     const effort = this.chooseEffort("agentId" in owner ? owner.agentId : runnerId, input.effort, DEFAULT_JOB_EFFORT);
     const extras = this.chooseExtras("agentId" in owner ? owner.agentId : runnerId, input, NO_JOB_EXTRAS);
     const ownerId = this.ownerIdOf(owner);
     const now = this.now();
-    this.store.inTransaction(() => {
-      this.store.insertJob({ id, ownerId, owner, workflow, effort, enabled: options.on, now, extras });
-      if (board) this.store.drawJob(id, board.scope, workflow, now);
-    });
-    if (board) this.host.boardsChanged([board.boardId]);
+    this.store.insertJob({ id, ownerId, owner, workflow, effort, enabled: options.on, now, extras });
     this.runner.refresh();
     return this.store.getJob(id)!;
   }
 
   /**
    * Replace a job with a whole description: its name, schedule, steps, agent and effort. Refused, with what to
-   * fix, when it is not ready to run, and when it was changed since the version the change was made on. A job
-   * that is drawn is laid out again where its frame is. A run that is going goes on with the steps it began with.
+   * fix, when it is not ready to run, and when it was changed since the version the change was made on. A run that
+   * is going goes on with the steps it began with.
    */
   /**
    * Save a job's new words. `unready` keeps a job that is not ready to run, such as one that lost its way to wake when
@@ -482,14 +444,11 @@ export class JobBook {
     }
     const jobOwner = this.ownerOf(job);
     const runnerId = this.chooseRunner(jobOwner, input.runner === undefined ? job.workflow.runnerId : input.runner);
-    const doc = job.drawing ? this.host.doc(job.drawing.scope) : null;
-    const others = doc ? { ...doc, workflows: doc.workflows.filter((each) => each.id !== job.id) } : null;
     const { x, y, needs } = job.workflow;
-    const workflow = this.ready(jobOwner, input, { id: job.id, x, y, runnerId, needs }, others, options.unready === true);
+    const workflow = this.ready(jobOwner, input, { id: job.id, x, y, runnerId, needs }, options.unready === true);
     const effort = this.chooseEffort(job.agentId ?? runnerId, input.effort, job.effort);
     const extras = this.chooseExtras(job.agentId ?? runnerId, input, job.extras);
     this.store.updateJob(job.id, { workflow, effort, extras }, this.now());
-    if (job.drawing) this.host.boardsChanged([job.drawing.boardId]);
     this.runner.refresh();
     return this.store.getJob(job.id)!;
   }
@@ -536,69 +495,16 @@ export class JobBook {
     return this.runner.runNow(this.job(jobId, owner).id);
   }
 
-  /** Delete a job for good, and its drawing. A run that is going finishes with the steps it began with. */
+  /** Delete a job for good. A run that is going finishes with the steps it began with. */
   delete(jobId: string, owner?: JobOwner): void {
     const job = this.job(jobId, owner);
     this.refuseKept(job);
     this.store.deleteJob(job.id, this.now());
     this.host.forgetKeys?.(job.id);
-    if (job.drawing) this.host.boardsChanged([job.drawing.boardId]);
     this.runner.refresh();
-  }
-
-  // ---- drawing -------------------------------------------------------------
-
-  /** Draw a job on one of its owner's whiteboards, by the board's name or id, beside what is there. A job drawn elsewhere moves. */
-  drawOn(jobId: string, wanted: string, owner?: JobOwner): JobRow {
-    const job = this.job(jobId, owner);
-    this.refuseKept(job);
-    const board = this.board(this.ownerOf(job), wanted);
-    if (job.drawing?.boardId === board.boardId) return job;
-    const doc = this.host.doc(board.scope);
-    let workflow: Workflow = { ...job.workflow, ...placeForNewWorkflow(doc) };
-    // Steps whose ids are already used on that board get new ones, so the board keeps one id for each thing.
-    const used = new Set([...doc.items.map((item) => item.id), ...doc.arrows.map((arrow) => arrow.id)]);
-    for (const other of doc.workflows) for (const id of [other.id, ...other.steps.map((s) => s.id), ...other.links.map((l) => l.id)]) used.add(id);
-    if (workflow.steps.some((step) => used.has(step.id)) || workflow.links.some((link) => used.has(link.id))) {
-      const make = idMaker(doc, [job.id]);
-      const ids = new Map(workflow.steps.map((step) => [step.id, make("s")]));
-      workflow = {
-        ...workflow,
-        steps: workflow.steps.map((step) => ({ ...step, id: ids.get(step.id)! })),
-        links: workflow.links.map((link) => ({ ...link, id: make("l"), from: ids.get(link.from) ?? link.from, to: ids.get(link.to) ?? link.to })),
-      };
-    }
-    this.store.drawJob(job.id, board.scope, workflow, this.now());
-    this.host.boardsChanged([...(job.drawing ? [job.drawing.boardId] : []), board.boardId]);
-    this.runner.refresh();
-    return this.store.getJob(job.id)!;
-  }
-
-  /** Take a job's drawing off its whiteboard. The job is kept as it is, switched on or off as it was. */
-  removeDrawing(jobId: string, owner?: JobOwner): JobRow {
-    const job = this.job(jobId, owner);
-    if (job.drawing) {
-      this.store.removeDrawing(job.id, this.now());
-      this.host.boardsChanged([job.drawing.boardId]);
-      this.runner.refresh();
-    }
-    return this.store.getJob(job.id)!;
   }
 
   // ---- checks --------------------------------------------------------------
-
-  private board(owner: JobOwner, wanted: string): { scope: BoardScope; boardId: string; name: string } {
-    const boards = this.host.boards(owner);
-    const found = boards.find((each) => each.boardId === wanted) ?? boards.filter((each) => each.name === wanted)[0];
-    if (!found) {
-      const names = boards.map((each) => `"${each.name}"`).join(", ");
-      throw new CatervasError(404, `There is no whiteboard called "${wanted}" to draw the job on. ${names ? `The whiteboards are: ${names}.` : "There is no whiteboard yet."}`);
-    }
-    if (boards.filter((each) => each.name === wanted).length > 1 && found.boardId !== wanted) {
-      throw new CatervasError(409, `More than one whiteboard is called "${wanted}". Name it by its id.`);
-    }
-    return found;
-  }
 
   private ownerIdOf(owner: JobOwner): string {
     return this.store.ownerIdOf(owner);
@@ -715,7 +621,7 @@ export class JobBook {
   }
 
   /** Build the job's steps, and refuse it with what to fix, by the save's own step keys, when it is not ready to run. */
-  private ready(owner: JobOwner, input: JobInput, frame: Parameters<typeof buildWorkflow>[1], doc: BoardDoc | null, unready = false): Workflow {
+  private ready(owner: JobOwner, input: JobInput, frame: Parameters<typeof buildWorkflow>[1], unready = false): Workflow {
     if (input.pullRequestComment) {
       if (!this.host.pullRequestRepositories) {
         throw new CatervasError(400, "A job that wakes when someone comments on a pull request works only in Catervas on your own computer for now.");
@@ -739,7 +645,7 @@ export class JobBook {
     }
     let workflow: Workflow;
     try {
-      workflow = buildWorkflow(input, frame, idMaker(doc, [frame.id]));
+      workflow = buildWorkflow(input, frame, idMaker([frame.id]));
     } catch (error) {
       if (error instanceof ZodError) throw new CatervasError(400, `The job could not be read. ${error.issues[0]?.message ?? ""}`);
       if (error instanceof Error) throw new CatervasError(400, error.message);

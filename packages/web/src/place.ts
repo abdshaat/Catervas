@@ -4,7 +4,7 @@ import { itemsOf } from "./workspaceItems";
 import { offersLibrary } from "./hostOffers";
 import { agentTabsFor, type AgentTab } from "./agentTabs";
 import type { GlobalSection } from "./globalSettings";
-import type { Place as RailPlace } from "./space";
+import { keptPlace, type Place as RailPlace } from "./space";
 
 /**
  * Where the person is in the dashboard. It is kept in the browser's own storage for this tab, so that a reload opens
@@ -22,7 +22,6 @@ export type Place =
    * same sidebar. It is kept for this tab only and is not part of the address.
    */
   | { page: "item"; groupId: string; itemId: string; from?: RailPlace }
-  | { page: "board"; boardId: string }
   /** `from` is kept as an item's is, so that the Deleted list opened beside an agent keeps that sidebar on a reload. */
   | { page: "deleted"; groupId?: string; from?: RailPlace }
   | { page: "settings"; section?: GlobalSection }
@@ -41,7 +40,6 @@ export interface Whereabouts {
   selectedItem: { groupId: string; itemId: string } | null;
   /** The place on the rail the open item was opened from, as `space.ts` reads it. */
   itemPlace?: RailPlace | null;
-  selectedBoardId: string | null;
   agentTab?: AgentTab;
   globalSection?: GlobalSection;
   /** What decides whether the first-use question covers the page, as `App.tsx` decides it. */
@@ -52,7 +50,7 @@ export interface Whereabouts {
 }
 
 /** Every tab a workspace's page can have, as `WorkspaceTab` in `store.ts` lists them. */
-const WORKSPACE_TABS = ["overview", "list", "goal", "board", "jobs", "activity", "pages", "files", "whiteboards", "design-system", "context", "items", "access", "members", "settings"];
+const WORKSPACE_TABS = ["overview", "list", "goal", "board", "jobs", "activity", "pages", "design-system", "context", "access", "members", "settings"];
 
 const PAGES_ALONE = new Set(["home", "waiting", "library", "discord", "voice"]);
 
@@ -85,7 +83,6 @@ export function shownPlace(state: Whereabouts): Place | null {
     if (!state.selectedItem) return null;
     return { page: "item", ...state.selectedItem, ...(state.itemPlace && { from: state.itemPlace }) };
   }
-  if (state.page === "board") return state.selectedBoardId ? { page: "board", boardId: state.selectedBoardId } : null;
   if (state.page === "deleted") {
     const from = state.itemPlace ? { from: state.itemPlace } : {};
     return state.selectedGroupId ? { page: "deleted", groupId: state.selectedGroupId, ...from } : { page: "deleted", ...from };
@@ -114,13 +111,15 @@ function offered(page: string, offers: HostOffers): boolean {
 
 /**
  * The state that opens a saved place again, or null when it can no longer be shown: the agent, the workspace, the
- * page or the whiteboard is gone, or the person may no longer see it. Then the dashboard opens as it always does.
+ * page is gone, or the person may no longer see it. Then the dashboard opens as it always does.
  */
 export function placeToOpen(
   place: Place | null,
   known: { agents: (Pick<AgentView, "id"> & Partial<Pick<AgentView, "group">>)[]; groups: GroupView[]; offers: HostOffers },
 ): (Partial<Whereabouts> & { askingFirstUse?: boolean }) | null {
   if (!place) return null;
+  // A whiteboard, kept for this tab before whiteboards left Catervas in December 2026, can no longer be shown.
+  if ((place.page as string) === "board") return null;
   switch (place.page) {
     case "agents": {
       const agent = known.agents.find((each) => each.id === place.agentId);
@@ -139,7 +138,16 @@ export function placeToOpen(
       // The goal had its place on the tab "team" until workspaces held one agent (26 November 2026); an old address opens it.
       // The Email tab left on 13 December 2026, and email left Catervas on 16 December 2026: an old address to it opens
       // the overview.
-      const tab = place.tab === "team" ? "goal" : place.tab === "email" ? "overview" : place.tab;
+      // Spreadsheets, whiteboards and folders left Catervas in December 2026: the tabs "files" and "items" ("All files"),
+      // which listed pages and spreadsheets in their folders, open Pages, and the tab "whiteboards" opens the overview.
+      const tab =
+        place.tab === "team"
+          ? "goal"
+          : place.tab === "email" || place.tab === "whiteboards"
+            ? "overview"
+            : place.tab === "files" || place.tab === "items"
+              ? "pages"
+              : place.tab;
       const offeredTab =
         WORKSPACE_TABS.includes(tab) &&
         (tab !== "activity" || known.offers.activity) &&
@@ -157,16 +165,12 @@ export function placeToOpen(
         page: "item",
         selectedGroupId: place.groupId,
         selectedItem: { groupId: place.groupId, itemId: place.itemId },
-        ...(typeof place.from === "string" && { itemPlace: place.from }),
+        ...(keptPlace(place.from) !== null && { itemPlace: keptPlace(place.from) }),
       };
-    }
-    case "board": {
-      const group = known.groups.find((each) => each.boards.some((board) => board.id === place.boardId));
-      return group ? { page: "board", selectedGroupId: group.id, selectedBoardId: place.boardId } : null;
     }
     case "deleted": {
       // A place kept before 25 November 2026 has no workspace, and opens on the workspace that was last on screen.
-      const from = typeof place.from === "string" ? { itemPlace: place.from } : {};
+      const from = keptPlace(place.from) !== null ? { itemPlace: keptPlace(place.from) } : {};
       if (place.groupId === undefined) return { page: "deleted", ...from };
       return known.groups.some((group) => group.id === place.groupId) ? { page: "deleted", selectedGroupId: place.groupId, ...from } : null;
     }

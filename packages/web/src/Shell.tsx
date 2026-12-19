@@ -31,19 +31,11 @@ export function openPlace(place: Place, space: string | null): void {
       // The Pages dashboard of the workspace: every page, with the pinned and recent ones first.
       if (group) store.showGroup(group.id, "pages");
       return;
-    case "files":
-      // Every spreadsheet of the workspace, with the folders that hold them.
-      if (group) store.showGroup(group.id, "files");
-      return;
     case "board":
       if (group) store.showGroup(group.id, "board");
       return;
     case "jobs":
       if (group) store.showGroup(group.id, "jobs");
-      return;
-    case "whiteboards":
-      // The Whiteboards dashboard of the workspace: every whiteboard as a card with a picture of what is on it.
-      if (group) store.showGroup(group.id, "whiteboards");
       return;
     case "design-system":
       // The Design System: the look and the voice of the workspace's project.

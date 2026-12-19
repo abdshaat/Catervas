@@ -7,19 +7,19 @@ import { Button, buttonClass } from "./ui";
 import { itemsOf, type Makeable } from "./workspaceItems";
 
 /**
- * What a card in a conversation can be. Slides and creatives left Catervas on 13 December 2026, but an older
- * conversation still names them.
+ * What a card in a conversation can be. Slides and creatives left Catervas on 13 December 2026, and spreadsheets in
+ * December 2026, but an older conversation still names them.
  */
-export type ItemCardKind = Makeable | "slides" | "creative";
+export type ItemCardKind = Makeable | "spreadsheet" | "slides" | "creative";
 
 export const KIND_WORD: Record<ItemCardKind, string> = { page: "Page", spreadsheet: "Spreadsheet", slides: "Slides", creative: "Creative" };
 
-/** True for slides or a creative, which left Catervas. */
-export function leftCatervas(kind: ItemCardKind): kind is "slides" | "creative" {
-  return kind === "slides" || kind === "creative";
+/** True for a spreadsheet, slides or a creative, which left Catervas. */
+export function leftCatervas(kind: ItemCardKind): kind is "spreadsheet" | "slides" | "creative" {
+  return kind === "spreadsheet" || kind === "slides" || kind === "creative";
 }
 
-/** A card's symbol and its colour. Slides and creatives that left show a grey symbol of a file that is gone. */
+/** A card's symbol and its colour. Spreadsheets, slides and creatives that left show a grey symbol of a file that is gone. */
 export function itemCardLook(kind: ItemCardKind): { Icon: LucideIcon; tone: string } {
   return leftCatervas(kind) ? { Icon: FileX, tone: "text-ink-3" } : { Icon: MAKE_ICON[kind], tone: MAKE_TONE[kind] };
 }
@@ -40,7 +40,7 @@ export function useItemNow(groupId: string, itemId: string, name: string): { nam
 }
 
 /**
- * A page or spreadsheet the agent made or changed during its reply, as a card under the reply
+ * A page the agent made or changed during its reply, as a card under the reply
  * with a button that opens it (owner, 26 November 2026).
  */
 export function ChangedItemCard({

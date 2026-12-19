@@ -53,7 +53,7 @@ On the left you can change these items:
 - its **priority**: Urgent, High, Normal or Low
 - its **labels**, short words such as "Bug" or "Website"
 - its **description**, in the same editor as pages, so lists, tables and formulas work. **Show more** hides the rest of a long description.
-- its **files**. Press **Attach file** to add a PDF, a document, a spreadsheet or a picture, up to 20 MB each.
+- its **files**. Press **Attach file** to add a PDF, a document, a spreadsheet file or a picture, up to 20 MB each.
 
 On the right is the card's **activity**. The activity shows its comments and what changed on it, such as "moved it from To do to Doing". These items are in one timeline, with a heading for each day. Write a comment in the box at the bottom and press **Comment**, or Ctrl and Enter. The button at the top of the window hides the activity, so that the card can use the whole width.
 

@@ -14,7 +14,11 @@ export interface Step {
   state: "waiting" | "running" | "done" | "failed";
 }
 
-/** What Catervas's own tools do, in plain words. */
+/**
+ * What Catervas's own tools do, in plain words. The tools of slides and creatives (13 December 2026), and of
+ * spreadsheets and whiteboards (December 2026), left Catervas, but they stay here so that an older conversation still
+ * says in plain words what its agent did.
+ */
 const OWN_TOOL_WORDS: Record<string, string> = {
   create_page: "Made a page",
   write_page: "Rewrote a page",

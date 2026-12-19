@@ -1,16 +1,15 @@
-import { FileText, MessagesSquare, Moon, Play, Search, Settings as SettingsIcon, Settings2, Sheet, Square, Sun, Layers, Mic, RotateCw, UserCheck } from "lucide-react";
+import { FileText, MessagesSquare, Moon, Play, Search, Settings as SettingsIcon, Settings2, Square, Sun, Layers, Mic, RotateCw, UserCheck } from "lucide-react";
 import type { KanbanCardView, PageTextHit } from "@catervas/daemon";
 import { chatAgentsIn } from "./goal";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createElement } from "react";
-import { iconFor, MAKE_TONE, toneFor } from "./itemIcon";
+import { MAKE_TONE } from "./itemIcon";
 import { itemHits, matchesQuery, type ItemSection } from "./itemSearch";
 import { PageMark } from "./PageTree";
 import { WorkspaceMark } from "./Rail";
 import { store, useCatervas } from "./store";
 import { setThemeChoice, useThemeChoice } from "./theme";
 import { Seal, StatusDot, statusOf } from "./ui";
-import { foldersOf, itemsOf } from "./workspaceItems";
+import { itemsOf } from "./workspaceItems";
 import { openDirectory } from "./Directory";
 import { BoardSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
 import { commandRank, commandWorkspace, newThingTitle, PAGE_TEXT_MIN_LETTERS, pagesFoundInside } from "./commandActions";
@@ -31,7 +30,7 @@ interface Entry {
   run: () => void;
 }
 
-const SECTIONS: Entry["section"][] = ["Agents", "Go to", "Workspaces", "Pages", "Spreadsheets", "Cards", "Actions"];
+const SECTIONS: Entry["section"][] = ["Agents", "Go to", "Workspaces", "Pages", "Cards", "Actions"];
 
 /** The command bar: type to go to any screen, agent, workspace or page, or to start and stop agents. */
 export function CommandBar({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -208,17 +207,17 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         section: "Workspaces",
         run: () => store.showGroup(group.id),
       });
-      // Where each is, so that two of the same name can be told apart: a page by the pages it sits inside, and
-      // anything else by its folder. Both find it too.
+      // Where each is, so that two of the same name can be told apart: a page by the pages it sits inside, which find
+      // it too.
       const items = itemsOf(group) ?? [];
-      for (const hit of itemHits(group.name, items, foldersOf(group))) {
+      for (const hit of itemHits(group.name, items)) {
         const item = items.find((each) => each.id === hit.itemId)!;
         list.push({
           id: `item-${item.id}`,
           label: hit.label,
           also: hit.also,
           where: hit.where,
-          icon: item.kind === "page" ? <PageMark page={item} /> : createElement(iconFor(item), { size: 15, className: toneFor(item) }),
+          icon: <PageMark page={item} />,
           section: hit.section,
           run: () => store.showItem(group.id, item.id),
         });
