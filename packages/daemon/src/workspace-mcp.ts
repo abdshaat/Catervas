@@ -5,6 +5,7 @@ import type { WorkspaceFiles, WorkspaceFileSummary } from "./files.js";
 import { CatervasError } from "./errors.js";
 import { kindName, type WorkspaceItems } from "./items.js";
 import { registerMcpServer, type McpTool } from "./mcp-server.js";
+import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
 import { workspaceOverview, type OverviewSources } from "./workspace-context.js";
@@ -50,7 +51,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     `This connector is your Catervas workspace: ${listed}. The people of the workspace see the same things, so what you make here is what they read. Look these tools up whenever a request touches one of them, and use them rather than files in your project folder, a scheduler of your own or another service, unless the person asks for that.`,
     "",
     "Which tools for which request:",
-    "- A doc, a report, notes, a plan or a summary: a page. Make it with create_page, find what pages say with search_pages, read one with read_page (one part with \"section\"), and change it with edit_page, append_to_page or write_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
+    "- A doc, a report, notes, a plan or a summary: a page. Make it with create_page, find what pages say with search_pages, read one with read_page (one part with \"section\"), and change it with edit_page, append_to_page or write_page. A page as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
     // Where the Context center is offered, a lesson about the code goes there and add_knowledge keeps the workspace's
     // facts (owner, 15 December 2026): with both named for every lesson, agents took add_knowledge, which asks no one.
     offers.context
@@ -102,6 +103,20 @@ const BASE_TOOLS = [
         note: { type: "string", description: "One short line about the file, shown on its card, such as \"Added a column with the yearly total.\" Left out, the card shows none." },
       },
       required: ["path"],
+    },
+  },
+  {
+    name: "export_page",
+    description:
+      'Make a Word file (.docx) or a PDF file of one page of the workspace and give it to the person, as give_file does: the chat shows it under your reply as a card with a Download button. The file holds the page\'s name, headings, text with its styles, links to web addresses, lists, checklists, quotes, code, tables, formulas as their LaTeX and the workspace\'s own pictures. The pages inside the page are left out, and a link to another page is written as its words. Use it when the person asks for a page as a Word or PDF file, to print it or to send it to someone, and say in your reply what the file is called. It changes nothing in the page and asks nobody. Example: {"page": "Launch plan", "format": "pdf"}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        page: pageRef,
+        format: { type: "string", enum: ["docx", "pdf"], description: '"docx" for a Word file, or "pdf" for a PDF file.' },
+        note: { type: "string", description: "One short line about the file, shown on its card. Left out, the card shows none." },
+      },
+      required: ["page", "format"],
     },
   },
   {
@@ -790,6 +805,18 @@ async function callTool(
       const file = await files.giveFromPath(groupId, asked, caller.folder, agentName);
       handOver(file, note);
       return `The person can now download ${file.name} (${attachmentSize(file.bytes)}) from the chat, under your reply. Say in your reply what it is.`;
+    }
+    case "export_page": {
+      const format = exportFormatOf(args.format);
+      const note = noteOf(args);
+      // The conversation is known before anything is made, so that a refused call leaves no copy behind.
+      const handOver = caller.handOver;
+      if (typeof handOver === "string") throw new CatervasError(409, handOver);
+      const record = items.resolve(groupId, text(args, "page")!, "page");
+      const made = await exportPage(items, files, record.id, format, groupId);
+      const file = await files.give(groupId, made.name, made.bytes, agentName);
+      handOver(file, note);
+      return `The person can now download ${file.name} (${attachmentSize(file.bytes)}), a ${EXPORT_FORMATS[format].label} file of the page "${record.name}", from the chat, under your reply. Say in your reply what it is.`;
     }
     case "show_in_chat": {
       const showItem = caller.showItem ?? "A card cannot be shown in the chat here. Name the item in your reply instead.";
