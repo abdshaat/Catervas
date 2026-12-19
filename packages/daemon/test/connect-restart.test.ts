@@ -129,7 +129,7 @@ describe("connecting something to a running agent", () => {
     // The conversation was picked up again in the restarted harness.
     expect((await sessions(agent.id)).find((one) => one.id === session.id)?.live).toBe(true);
 
-    expect(await connectorNames(agent.id)).toEqual(["database", "catervas-whiteboard", "catervas-jobs"]);
+    expect(await connectorNames(agent.id)).toEqual(["database", "catervas-jobs"]);
   });
 
   it("carries on every conversation that was waiting on a command left running, not only the one still replying", async () => {
@@ -191,7 +191,7 @@ describe("connecting something to a running agent", () => {
 
     expect((await sessions(agent.id)).find((one) => one.id === session.id)?.live).toBe(false);
     expect(told(await client.events(agent.id))).toEqual(["hello"]);
-    expect(await connectorNames(agent.id)).toEqual(["database", "catervas-whiteboard", "catervas-jobs"]);
+    expect(await connectorNames(agent.id)).toEqual(["database", "catervas-jobs"]);
   });
 
   it("waits for the task to end when the harness could not pick the conversation up again", async () => {
@@ -220,7 +220,7 @@ describe("connecting something to a running agent", () => {
       await sleep(25);
     }
     await client.waitForAgent(agent.id, (view) => view.state === "running");
-    expect(await connectorNames(agent.id)).toEqual(["database", "catervas-whiteboard", "catervas-jobs"]);
+    expect(await connectorNames(agent.id)).toEqual(["database", "catervas-jobs"]);
   });
 
   it("waits for a command left running to end when the harness could not pick the conversation up again", async () => {
@@ -243,7 +243,7 @@ describe("connecting something to a running agent", () => {
     }
     expect(reply((await client.events(agent.id)).filter((stored) => stored.sessionId === session.id))).toMatch(/finished bg/);
     await client.waitForAgent(agent.id, (view) => view.state === "running");
-    expect(await connectorNames(agent.id)).toEqual(["database", "catervas-whiteboard", "catervas-jobs"]);
+    expect(await connectorNames(agent.id)).toEqual(["database", "catervas-jobs"]);
   });
 
   it("waits for a browser sign-in to be finished before restarting", async () => {
@@ -265,7 +265,7 @@ describe("connecting something to a running agent", () => {
     const view = await client.agent(agent.id);
     expect(view.state).toBe("running");
     expect((await sessions(agent.id)).find((one) => one.id === session.id)?.live).toBe(false);
-    expect(await connectorNames(agent.id)).toEqual(["notes", "catervas-whiteboard", "catervas-jobs"]);
+    expect(await connectorNames(agent.id)).toEqual(["notes", "catervas-jobs"]);
   });
 
   it("restarts every running agent of a workspace given a connector", async () => {
@@ -282,7 +282,7 @@ describe("connecting something to a running agent", () => {
     await attachDatabase(space.id, "groups");
 
     expect((await sessions(chat.id)).find((one) => one.id === open.id)?.live).toBe(false);
-    expect(await connectorNames(chat.id)).toEqual(["database", "catervas-workspace", "catervas-whiteboard", "catervas-jobs"]);
+    expect(await connectorNames(chat.id)).toEqual(["database", "catervas-workspace", "catervas-jobs"]);
     const restarted = await states.until(jobs.id, (seen) => seen.includes("stopped") && seen[seen.length - 1] === "running");
     expect(restarted.indexOf("stopped")).toBeLessThan(restarted.lastIndexOf("running"));
     // The stopped one is shown with its new connector, but never started.

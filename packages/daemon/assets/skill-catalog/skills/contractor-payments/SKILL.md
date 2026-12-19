@@ -12,11 +12,11 @@ Tax rules change and differ by country. Check the current rules on the tax offic
 
 ## 1. Before the first payment
 
-Ask which country the firm is in and keep a record per contractor, such as a spreadsheet "Freelancers":
+Ask which country the firm is in and keep a record per contractor, such as a table in a page "Freelancers":
 
 - name, business name, country, email, the work they do and their rate;
 - the contract or statement of work, and its end date;
-- payment details are kept in the bank or payment service, never in a page or spreadsheet;
+- payment details are kept in the bank or payment service, never in a page;
 - the tax form collected and the date it was received.
 
 **United States:** collect Form W-9, which gives the contractor's taxpayer identification number, before the first payment. If a payee does not give a correct number, the payer must hold back part of each payment for the IRS (backup withholding, 24% at the time of writing). A contractor outside the United States usually gives a form from the W-8 family instead; that is a question for the accountant.

@@ -989,8 +989,8 @@ describe("jobs of a workspace", () => {
     const made = await tool(alice, "create_job", { ...asked, runner: "bob-runs" });
     expect(made).toMatchObject({ on: true, ready: true, runBy: "bob-runs" });
     expect(made.message).toContain("switched on: it wakes up every day at 12:00");
-    // It needs no whiteboard: none was made for it.
-    expect(made.drawnOn).toBeNull();
+    // It needs no whiteboard: none was made for it, and the answer names none.
+    expect(made).not.toHaveProperty("drawnOn");
     expect((await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!.boards).toEqual([]);
     const job = { id: made.id as string };
     expect(await status(job)).toMatchObject({ enabled: true, ready: true });
@@ -1012,7 +1012,7 @@ describe("jobs of a workspace", () => {
     expect(made.message).toContain("switched off");
     const read = await tool(alice, "read_job", { job: made.id });
     expect(read.on).toBe(false);
-    const { id: _id, drawnOn: _board, runner: _runner, on: _on, effort: _effort, effortsOffered: _offered, ...description } = read;
+    const { id: _id, runner: _runner, on: _on, effort: _effort, effortsOffered: _offered, ...description } = read;
     expect(await tool(alice, "update_job", { job: made.id, ...description })).toMatchObject({ on: false });
     expect(await tool(alice, "update_job", { job: made.id, ...description, on: true })).toMatchObject({ on: true });
     expect((await tool(alice, "update_job", { job: made.id, ...description, on: "yes" })).error).toContain('"on" must be true or false');

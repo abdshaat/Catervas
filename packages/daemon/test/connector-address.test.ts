@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startDaemon, WHITEBOARD_CONNECTOR, type AgentView } from "../src/index.js";
+import { JOBS_CONNECTOR, startDaemon, type AgentView } from "../src/index.js";
 import { connectorCaller } from "../src/mcp-server.js";
 import { Client, tempHome } from "./helpers.js";
 
@@ -32,7 +32,7 @@ async function list(url: string, authorization: string): Promise<number> {
 describe("a connector's secret in its address", () => {
   it("lets a call in whose headers were masked", async () => {
     const servers: { name: string; url: string; headers: { name: string; value: string }[] }[] = await client.connectors(agent.id);
-    const server = servers.find((each) => each.name === WHITEBOARD_CONNECTOR)!;
+    const server = servers.find((each) => each.name === JOBS_CONNECTOR)!;
     const secret = server.headers[0]!.value.replace(/^Bearer\s+/, "");
     expect(await list(server.url, MASKED)).toBe(401);
     expect(await list(`${server.url}?catervas_key=${encodeURIComponent(secret)}`, MASKED)).toBe(200);

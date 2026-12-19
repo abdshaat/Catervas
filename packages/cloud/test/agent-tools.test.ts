@@ -201,18 +201,18 @@ describe("Catervas's own tools for a cloud agent", () => {
     expect(await until(() => boxOf()?.prompted[before + 1])).toBe("again");
   });
 
-  it("asks the person before an agent deletes a spreadsheet, and deletes it once they allow it", async () => {
+  it("keeps an agent from a spreadsheet made earlier, which only the dashboard keeps now", async () => {
     const { groupId, agentId } = await workspace();
     const sheet = await call("ada", "POST", `/api/groups/${groupId}/items`, { kind: "spreadsheet", name: "Costs" });
     expect(sheet.status, JSON.stringify(sheet.body)).toBe(201);
-    const deleting = StandInRunner.callTool!(agentId, "workspace", "delete_item", { item: "Costs" });
-    await allow(agentId, "Costs");
-    expect(await deleting).toContain("The owner allowed it");
+    // Spreadsheets left Catervas for agents: delete_item takes only a page, and nobody is asked.
+    expect(await StandInRunner.callTool!(agentId, "workspace", "delete_item", { item: "Costs" })).toContain('"Costs" is a spreadsheet, not a page.');
+    expect(await StandInRunner.callTool!(agentId, "workspace", "read_table", { item: "Costs" })).toContain("Spreadsheets left Catervas");
     const groups = (await call("ada", "GET", "/api/groups")).body as { id: string; items: { name: string }[] }[];
-    expect(groups.find((each) => each.id === groupId)!.items.map((item) => item.name)).not.toContain("Costs");
+    expect(groups.find((each) => each.id === groupId)!.items.map((item) => item.name)).toContain("Costs");
   });
 
-  it("serves the whiteboard and jobs tools, and refuses an agent of no workspace", async () => {
+  it("serves the workspace and jobs tools, no whiteboard tools, and refuses an agent of no workspace", async () => {
     const { groupId, agentId } = await workspace();
     const list = async (connector: string) =>
       (await (
@@ -222,9 +222,17 @@ describe("Catervas's own tools for a cloud agent", () => {
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
         })
       ).json()) as { result: { tools: { name: string }[] } };
-    expect((await list("whiteboard")).result.tools.map((tool) => tool.name)).toContain("draw_diagram");
+    // Whiteboards left Catervas: their address is gone, and the workspace offers none of their tools.
+    const whiteboard = await proxyFor({ agentId, groupId, to: "tools" }).fetch("http://catervas.internal/whiteboard", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(whiteboard.status).toBe(404);
     expect((await list("jobs")).result.tools.map((tool) => tool.name)).toEqual(["finish_step", "save_loop", "list_loops"]);
-    expect((await list("workspace")).result.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["create_page", "create_board_card", "create_job"]));
+    const workspaceTools = (await list("workspace")).result.tools.map((tool) => tool.name);
+    expect(workspaceTools).toEqual(expect.arrayContaining(["create_page", "create_board_card", "create_job"]));
+    for (const gone of ["draw_diagram", "read_whiteboard", "create_spreadsheet", "read_table", "create_folder", "move_item"]) expect(workspaceTools).not.toContain(gone);
     const stranger = await proxyFor({ agentId: "ag_stranger", groupId, to: "tools" }).fetch("http://catervas.internal/workspace", { method: "POST", body: "{}" });
     expect(stranger.status).toBe(403);
   });

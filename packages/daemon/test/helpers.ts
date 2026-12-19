@@ -90,9 +90,9 @@ export class Client {
 
   /** The secret an agent proves itself with, as its harness has it in CATERVAS_AGENT_SECRET. */
   async secretOf(agentId: string): Promise<string> {
-    // Every agent is given the whiteboard connector, whose requests carry the secret.
-    const whiteboard = (await this.connectors(agentId)).find((each) => each.name === "catervas-whiteboard")!;
-    return whiteboard.headers.find((header) => header.name === "Authorization")!.value.replace(/^Bearer /, "");
+    // Every agent is given the jobs connector, whose requests carry the secret.
+    const jobs = (await this.connectors(agentId)).find((each) => each.name === "catervas-jobs")!;
+    return jobs.headers.find((header) => header.name === "Authorization")!.value.replace(/^Bearer /, "");
   }
 
   /** The connectors an agent's harness was given: asked in a new conversation, or as told to one made with `jobsAgent`. */

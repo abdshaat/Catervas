@@ -24,12 +24,11 @@ import { cardPeer, proposalOrigin } from "../../daemon/src/context/proposals.js"
 import { conversationCards } from "../../daemon/src/context/card-progress-tools.js";
 import { workspaceNote } from "../../daemon/src/workspace-context.js";
 import { clientExport, exportSourceOf } from "../../daemon/src/workspace-export.js";
-import { registerWhiteboardMcp, type WhiteboardHost } from "../../daemon/src/whiteboard-mcp.js";
 import { registerJobsMcp } from "../../daemon/src/jobs-mcp.js";
 import { JOB_QUESTION, type JobStatus } from "../../daemon/src/job-runs.js";
 import { UnreachableProjectFolder, type ProjectFolder } from "../../daemon/src/project-folder.js";
 import type { HarnessOption, StoredEvent, ToolKind, WorkspaceActivity } from "@catervas/core";
-import { BoardDoc, EMPTY_BOARD, MAX_ATTACHMENT_BYTES } from "@catervas/core";
+import { MAX_ATTACHMENT_BYTES } from "@catervas/core";
 import { CatervasError } from "../../daemon/src/errors.js";
 import type { Usage, Verdict } from "../../daemon/src/sockets.js";
 import { holderOf, type ConversationBoxObject } from "./conversation-box.js";
@@ -299,7 +298,7 @@ export interface HarnessChoices {
 export const OWNER_QUESTION = "catervas-ask-";
 
 /** Catervas's own tools for agents, by the last part of their address at `http://catervas.internal`. */
-export const AGENT_TOOLS = ["workspace", "whiteboard", "jobs"] as const;
+export const AGENT_TOOLS = ["workspace", "jobs"] as const;
 
 /** What an open dashboard's connection keeps with it, through the object being put away: whose it is, and the agents whose chat it follows. */
 interface StreamAttachment {
@@ -342,7 +341,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
   /** Notes to the account database not yet written, waited for before a call is answered. */
   private readonly notes: Promise<unknown>[] = [];
   /**
-   * Questions Catervas put to a person for an agent, such as whether to delete a spreadsheet, waiting for the
+   * Questions Catervas put to a person for an agent, such as whether to delete a job, waiting for the
    * answer. Kept while the object is awake only: a question whose object was put away meanwhile is answered "no".
    */
   private readonly ownerQuestions = new Map<string, (allowed: boolean) => void>();
@@ -1576,8 +1575,8 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
 
   /**
    * A call from an agent's container to one of Catervas's own tools for agents, passed on by the proxy, which
-   * knows the agent from the container the call came from: the workspace's pages, spreadsheets, board of
-   * cards, jobs and goal, its whiteboards, and the report of a job's step.
+   * knows the agent from the container the call came from: the workspace's pages, board of cards, jobs and goal,
+   * and the report of a job's step.
    */
   async agentTool(agentId: string, tool: string, method: string, headers: Record<string, string>, body: string | null): Promise<Response> {
     if (!this.isAgent(agentId)) return Response.json({ error: "This agent is not in this workspace." }, { status: 403 });
@@ -2090,42 +2089,12 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
       };
       // The Design System's tools need no vault, so every workspace has them.
     }, this.workspace.notices, this.designSystem, factory, this.context, this.fixedSteps);
-    await registerWhiteboardMcp(table, this.whiteboardHost(), (agentId) => {
-      const found = mirror(agentId);
-      return { agentId, agentName: found.name, groupId: groupId(), fullAccess: found.approvals === "auto-all", ask: (question, kind) => this.askOwner(agentId, question, kind) };
-    });
     await registerJobsMcp(table, this.workspace.jobs, (agentId) => mirror(agentId).id, this.workspace.loops);
     return table;
   }
 
-  /** The workspace's whiteboards as the whiteboard tools reach them. A change is made to the newest version and saved in one step. */
-  private whiteboardHost(): WhiteboardHost {
-    const workspace = this.workspace;
-    return {
-      boards: () => workspace.store.listBoards(workspace.spec().id).map((entry) => ({ scope: { kind: "board" as const, id: entry.id }, name: entry.name })),
-      doc: (scope) => workspace.store.getBoard(scope)?.doc ?? EMPTY_BOARD,
-      change: (scope, change) => {
-        const saved = workspace.store.getBoard(scope);
-        const parsed = BoardDoc.safeParse(change(saved?.doc ?? EMPTY_BOARD));
-        if (!parsed.success) {
-          throw new CatervasError(400, `The whiteboard could not take this change: ${parsed.error.issues.map((issue) => issue.message).join(" ")}`);
-        }
-        workspace.saveBoard(scope, parsed.data, saved?.version ?? 0);
-        workspace.jobs.refresh();
-      },
-      createBoard: (groupId, name) => {
-        const made = workspace.createBoard(groupId, { name });
-        return { scope: made.scope, name: made.title };
-      },
-      renameBoard: (boardId, name) => {
-        const view = workspace.renameBoard(boardId, { name });
-        return { scope: view.scope, name: view.title };
-      },
-    };
-  }
-
   /**
-   * Ask a person to approve something an agent wants Catervas itself to do, such as deleting a spreadsheet. The
+   * Ask a person to approve something an agent wants Catervas itself to do, such as deleting a job. The
    * question is put in the agent's chat and the Inbox like any approval request, by the agent's own object, which
    * tells this object the answer. Resolves true when the person allows it.
    */
