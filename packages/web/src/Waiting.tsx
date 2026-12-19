@@ -9,6 +9,8 @@ import { waitingCount } from "./Rail";
 import { approvalsNewestFirst, cardsWaitingOnYou, givenBy, type CardForYou } from "./waitingCards";
 import { AnswerCard } from "./AnswerCard";
 import { ChatQuestions } from "./ChatQuestions";
+import { ThreadCard } from "./Threads";
+import { drawnInThreads, questionsLeftOver, unsettledGroups, waitingOnYouCount, type ReasonGroup } from "./threads";
 const store = dashboard;
 import { Button, EmptyNote, orderedAnswers, PageHeader, Seal } from "./ui";
 
@@ -46,7 +48,13 @@ export function WaitingOnYou({
   onOpen: (agentId: string) => void;
   onBack: () => void;
 }) {
-  const { people, me, kanban } = useCatervas();
+  const { people, me, kanban, threads: threadLists } = useCatervas();
+  // The threads of the workspace on screen, read when Waiting on you shows and again at each change.
+  useEffect(() => {
+    if (groupId !== null) void store.loadThreads(groupId);
+  }, [groupId]);
+  const threads = groupId === null ? undefined : threadLists[groupId];
+  const groups = unsettledGroups(threads ?? []);
   const cards = groupId === null ? [] : cardsWaitingOnYou(kanban[groupId], people[groupId]?.you ?? null);
   const youId = me?.personId ?? null;
   const all = approvalsNewestFirst(agents.flatMap((agent) => agent.pendingPermissions.map((permission) => ({ agent, permission }))));
@@ -56,17 +64,20 @@ export function WaitingOnYou({
   const anyShared = agents.some(sharedHere);
   const othersFirst = all.filter(({ agent, permission }) => sharedHere(agent) && permission.askFirst && !asksYouFirst(permission.askFirst, youId));
   const waiting = all.filter((each) => !othersFirst.includes(each));
-  const count = waitingCount(agents) + cards.length;
+  const count = waitingOnYouCount(threads, waitingCount(agents), cards.length);
   const answered = useAnswered(anyShared, all.length);
   // Questions an agent asked inside a chat with ask_in_chat, answerable here as on the chat's own card.
-  const inChats = agents
+  const allInChats = agents
     .flatMap((agent) => (agent.chatQuestions ?? []).map((question) => ({ agent, question })))
     .sort((a, b) => b.question.askedAt - a.question.askedAt);
+  // A question that a "Needs you" thread card shows is answered there, so it is not listed twice.
+  const inChats = questionsLeftOver(allInChats, drawnInThreads(groups));
   // What waits, by the kind of answer it needs: a pick, the person's own words, something to do, or a yes.
   const decisions = cards.filter(({ card }) => card.ask?.kind === "choice" || card.ask?.kind === "yes-no");
   const questions = cards.filter(({ card }) => card.ask?.kind === "text");
   const tasks = cards.filter((each) => !decisions.includes(each) && !questions.includes(each));
   const kinds = [
+    ...groups.map((group) => ({ id: `waiting-${group.reason}`, title: group.title, count: group.threads.length })),
     { id: "waiting-decisions", title: "Decisions", count: decisions.length },
     { id: "waiting-questions", title: "Questions", count: questions.length },
     { id: "waiting-chats", title: "Asked in a chat", count: inChats.length },
@@ -97,6 +108,11 @@ export function WaitingOnYou({
             ))}
           </nav>
         )}
+        {groups.map((group) => (
+          <Section key={group.reason} id={`waiting-${group.reason}`} title={group.title} hint={REASON_HINTS[group.reason]} count={group.threads.length}>
+            {threadItems(group)}
+          </Section>
+        ))}
         {decisions.length > 0 && groupId !== null && (
           <Section id="waiting-decisions" title="Decisions" hint="Pick an answer, or write your own." count={decisions.length}>
             {cardItems(decisions, groupId, youId)}
@@ -198,6 +214,29 @@ export function WaitingOnYou({
   );
 
   // A plain function, not a component, so that a question's own state is kept when the page is drawn again.
+  function threadItems(group: ReasonGroup) {
+    return group.threads.map((thread) => {
+      const agent = agents.find((each) => each.id === thread.agentId);
+      // A thread that needs the person also shows its questions asked in the chat, so that they are answered here.
+      const questions = group.reason === "needs-you" && agent ? (agent.chatQuestions ?? []).filter((question) => question.sessionId === thread.sessionId) : [];
+      return (
+        <ThreadCard key={`${thread.agentId}-${thread.sessionId}`} thread={thread} onOpen={onOpen} requests={thread.requests.filter((request) => request.state !== "closed")}>
+          {agent && questions.length > 0 &&
+            questions.map((question) => (
+              <ChatQuestions
+                key={question.id}
+                item={{ kind: "questions", key: question.askedAt, id: question.id, questions: question.questions }}
+                agent={agent}
+                sessionId={question.sessionId}
+                shared={sharedHere(agent)}
+                marked={false}
+              />
+            ))}
+        </ThreadCard>
+      );
+    });
+  }
+
   function approvalItems(list: typeof all) {
     return (
           <>
@@ -266,6 +305,14 @@ export function WaitingOnYou({
     );
   }
 }
+
+/** A short line under each group of threads, saying what the person can do. */
+const REASON_HINTS: Record<ReasonGroup["reason"], string> = {
+  "needs-you": "An agent waits for your answer or your decision.",
+  idle: "Nothing goes on, and work is left. Open the thread to go on, or close what you no longer want.",
+  merge: "The work is done. It waits for its pull request to be merged.",
+  working: "An agent works on these now.",
+};
 
 /** One kind of thing waiting, under its heading, in two columns where the page is wide enough. */
 function Section({ id, title, hint, count, children }: { id: string; title: string; hint?: string; count: number; children: ReactNode }) {
