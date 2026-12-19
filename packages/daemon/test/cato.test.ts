@@ -193,7 +193,7 @@ describe("the text of catervas-guide", () => {
   });
 
   it("covers each kind of request the Cato build names", () => {
-    for (const tool of ["create_page", "edit_page", "create_board_card", "create_job", "read_design_system", "give_file", "ask_the_person", "add_knowledge"]) {
+    for (const tool of ["create_page", "edit_page", "add_request", "settle_request", "create_job", "read_design_system", "give_file", "ask_the_person", "add_knowledge"]) {
       expect(text, tool).toContain(`\`${tool}\``);
     }
     // Spreadsheets, folders and whiteboards left Catervas: the guide names none of their tools, nor any other tool

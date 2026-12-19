@@ -111,7 +111,9 @@ describe("telling an agent it runs under Catervas", () => {
     expect(note).toContain("Pages sit inside other pages.");
     // Spreadsheets left Catervas: a list to keep track of is a table in a page.
     expect(note).toContain("- A list of things to keep track of: a table in a page, written with create_page");
-    expect(note).toContain("a card on the board, with create_board_card");
+    // Since threads (19 December 2026) work is tracked as the requests of each thread, not as cards.
+    expect(note).toContain("- Each conversation is a thread. Record each request of the person with add_request before you start");
+    expect(note).not.toMatch(/create_board_card|read_task_board/);
     expect(note).toContain("a job, with create_job");
     // The calendar left Catervas for its launch (owner, 29 November 2026), and email left on 16 December 2026, so the
     // note names neither.
@@ -137,7 +139,8 @@ describe("telling an agent it runs under Catervas", () => {
     expect(note).toContain("Keep your replies short. Start with the result");
     expect(note).toContain("Give the full explanation, your reasoning and the evidence when the person asks for them");
     expect(note).toContain("into a page of the workspace or a\n  pull request");
-    expect(note).toContain("A comment is short: the result or the question.");
+    // "A comment is short" was about comments on cards, which left with the board.
+    expect(note).not.toContain("comment_on_board_card");
 
     // Once the person has taken the way of writing out of the instructions, the note carries it itself.
     await client.call("PUT", `/api/agents/${agent.id}/files/instructions`, { content: "Be brief.\n" });
@@ -197,11 +200,12 @@ describe("telling an agent it runs under Catervas", () => {
     const note = await systemPrompt(lead.id);
     expect(note).toContain("## Work Catervas hands you");
     expect(note).toContain('You are an agent of the workspace "builders".');
-    // Several agents may share a workspace; they reach each other only through comments on cards.
+    // Several agents may share a workspace; they work independently, each in its own threads. Comments on cards, their
+    // one way to reach each other, left with the board.
     expect(note).toContain("It can hold other agents beside you.");
-    expect(note).toContain("write a comment on a board card that is given to it.");
+    expect(note).toContain("work independently, not as a team, each in its own\n  threads.");
     expect(note).toContain("Read it with read_goal");
-    expect(note).toContain("Only the person gives cards");
+    expect(note).not.toMatch(/board card|gives cards/);
     expect(note).toContain("You cannot send messages to other agents, and they cannot see your conversations.");
     for (const gone of ["teammate", "catervas-team", "read_team", "send_message", "assign_task", "manager"]) expect(note).not.toContain(gone);
     // The note is written when the agent starts, so it names nothing that the person can change afterwards.
