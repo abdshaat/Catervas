@@ -585,7 +585,7 @@ export function designSystemSearchText(store: Store, groupId: string): { id: str
 function inDeletedList(row: DesignSystemRow): CatervasError {
   return new CatervasError(
     404,
-    `The design system "${row.name}" (${row.id}) is in the Deleted list, so it cannot be read or changed. The person can bring it back from the Deleted list in the dashboard.`,
+    `The design system "${row.name}" (${row.id}) is in the Deleted list, so it cannot be read or changed. Bring it back with delete_artifact and "restore": true, or the person can from the Deleted list in the dashboard.`,
   );
 }
 

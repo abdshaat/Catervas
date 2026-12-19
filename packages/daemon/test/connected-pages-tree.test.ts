@@ -295,16 +295,22 @@ describe("the agents' tools, as the requirements name them", () => {
     const instructions = WORKSPACE_TEXT.instructions();
     const initialized = await mcp.rpc("initialize", { protocolVersion: "2025-06-18" });
     expect(initialized.instructions).toBe(instructions);
-    expect(instructions).not.toMatch(/document/i);
+    // Since the plan "Artifacts" (owner, 19 December 2026) pages and design systems are artifacts, and a page is an
+    // artifact of the kind "document": the nine artifact tools and the instructions that teach them say so. No old
+    // document tool is named, and every other tool still never says document.
+    const artifactTools = ["list_artifacts", "create_artifact", "read_artifact", "edit_artifact", "rewrite_artifact", "rename_artifact", "move_artifact", "delete_artifact", "artifact_versions"];
+    expect(instructions).toMatch(/a document artifact/);
+    expect(instructions).not.toMatch(/\b(create|read|write|edit|append_to)_document\b/);
     expect(instructions).not.toMatch(/\bblocks?\b/i);
+    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(artifactTools));
     for (const tool of tools) {
       const text = `${tool.name} ${tool.description} ${JSON.stringify(tool.inputSchema)}`;
-      expect(text, tool.name).not.toMatch(/document/i);
+      if (!artifactTools.includes(tool.name)) expect(text, tool.name).not.toMatch(/document/i);
       expect(text, tool.name).not.toMatch(/\bblocks?\b/i);
       // Every tool for pages has "page" in its name, and no other tool does.
       const forPages = /page/.test(tool.name);
       if (!forPages) expect(tool.name).not.toMatch(/page/);
-      if (/version/i.test(text)) expect(tool.name, `${tool.name} speaks of versions`).toMatch(/page|rename_item/);
+      if (/version/i.test(text)) expect(tool.name, `${tool.name} speaks of versions`).toMatch(/page|rename_item|artifact/);
     }
     const pageTools = tools.filter((tool) => tool.name.includes("page")).map((tool) => tool.name).sort();
     expect(pageTools).toEqual([

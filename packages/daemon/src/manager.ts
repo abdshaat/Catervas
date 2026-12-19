@@ -120,6 +120,7 @@ import { WorkspaceItems, type DeletedPage, type WorkspaceItemSummary } from "./i
 import { Kanban, type KanbanCardView, type KanbanComment } from "./kanban.js";
 import type { GoogleApp } from "./google.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
+import { ARTIFACT_TOOL_NAMES, artifactCallIsForDesignSystem } from "./artifact-tools.js";
 import { cardPeer, proposalOrigin } from "./context/proposals.js";
 import { conversationCards } from "./context/card-progress-tools.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
@@ -280,6 +281,17 @@ export function isDesignSystemToolName(name: string | undefined): boolean {
   if (typeof name !== "string") return false;
   const match = /^(?:mcp__)?([a-z0-9-]+)(?:__|[.:/])([a-z_]+)$/.exec(name);
   return match !== null && match[1] === WORKSPACE_CONNECTOR && DESIGN_SYSTEM_TOOL_NAMES.has(match[2]!);
+}
+
+/**
+ * The artifact tool a tool's own name is, of the workspace connection, or null (plan "Artifacts", 19 December 2026).
+ * Such a tool asks nobody when its call is about a design system, as the Design System's tools do, and asks as the page
+ * tools do when it is about a document; which of them is read from the call's input (`artifactCallIsForDesignSystem`).
+ */
+export function artifactToolOf(name: string | undefined): string | null {
+  if (typeof name !== "string") return null;
+  const match = /^(?:mcp__)?([a-z0-9-]+)(?:__|[.:/])([a-z_]+)$/.exec(name);
+  return match !== null && match[1] === WORKSPACE_CONNECTOR && ARTIFACT_TOOL_NAMES.has(match[2]!) ? match[2]! : null;
 }
 
 /**
@@ -5565,12 +5577,29 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // Only the tool's own name counts, which the harness gives apart from the words it shows.
     // The words shown are no proof: for a shell command they are the command itself, so a
     // command that merely contained the tool's name would otherwise be allowed without the person.
-    if (!isGoalToolName(event.toolName) && !isGiveFileToolName(event.toolName) && !isAskInChatToolName(event.toolName) && !isDesignSystemToolName(event.toolName)) return;
+    const own = isGoalToolName(event.toolName) || isGiveFileToolName(event.toolName) || isAskInChatToolName(event.toolName) || isDesignSystemToolName(event.toolName);
+    if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input)) return;
     // Such a tool changes no file and runs no command, so a request of such a kind is not one.
     if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return;
     // Once only: an answer that holds for good is the person's to give.
     const allow = event.options.find((option) => option.kind === "allow_once");
     if (allow) void this.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
+  }
+
+  /**
+   * Whether a permission request is for an artifact tool's call about a design system, which asks nobody, as the
+   * Design System's own tools do. The call's input is the one the harness sent with its question, or else the one of
+   * the call it began before it asked; without it, or for a document, the person is asked, as for the page tools.
+   */
+  private artifactCallForDesignSystem(agentId: string, toolName: string | undefined, toolCallId: string | undefined, input: unknown): boolean {
+    const tool = artifactToolOf(toolName);
+    const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
+    if (tool === null || !groupId) return false;
+    if (input !== undefined && input !== null) return artifactCallIsForDesignSystem(this.items, groupId, tool, input);
+    if (!toolCallId) return false;
+    const call = this.store.recentEventsOfType(agentId, "tool.call", 50).find((stored) => stored.event.type === "tool.call" && stored.event.id === toolCallId);
+    if (!call || call.event.type !== "tool.call") return false;
+    return artifactCallIsForDesignSystem(this.items, groupId, tool, call.event.input);
   }
 
   /**

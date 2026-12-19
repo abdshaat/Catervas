@@ -63,6 +63,14 @@ export function catervasToolSentence(tool: string, input: Record<string, unknown
       return { kind: "job", what: `Asked to delete the job ${say("job") ?? ""}`.trim() };
     case "delete_item":
       return { kind: "item", what: `Deleted ${say("item") ?? "an item"}` };
+    // A document made or changed with the artifact tools is noted from the change it shows in the chat, as a page is.
+    // Bringing one back is noted the same way, as undelete_page is.
+    case "delete_artifact":
+      return input.restore === true ? null : { kind: "item", what: `Deleted ${say("artifact") ?? "an artifact"}` };
+    case "create_artifact":
+      return typeof input.kind === "string" && /^design[\s_-]*system$/i.test(input.kind.trim())
+        ? { kind: "item", what: `Made the design system ${say("name") ?? ""}`.trim() }
+        : null;
     case "ask_the_person":
       return { kind: "question", what: `Asked you on Waiting on you: ${say("question") ?? "a question"}` };
     case "ask_in_chat":
