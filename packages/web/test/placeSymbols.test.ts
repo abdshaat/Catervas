@@ -9,6 +9,7 @@ import {
   PagesSymbol,
   ScheduleSymbol,
   WaitingSymbol,
+  SettledSymbol,
   DetailsSymbol,
   GeneralSymbol,
   InstructionsSymbol,
@@ -21,6 +22,7 @@ import {
 const CUT = [
   HomeSymbol,
   WaitingSymbol,
+  SettledSymbol,
   PagesSymbol,
   LibrarySymbol,
   BoardSymbol,

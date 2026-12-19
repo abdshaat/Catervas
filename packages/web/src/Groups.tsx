@@ -1,6 +1,7 @@
 import { GitHubMark } from "./WorkspaceGitHub";
 import { Archive, ShieldCheck, Bot, ChevronRight, Clock, Layers, Plus, Share2, Trash2, Menu as MenuIcon } from "lucide-react";
 import { PagesDashboard } from "./PagesDashboard";
+import { SettledView } from "./Settled";
 import { useState } from "react";
 import { useFadeOnChange, useSlidingPill } from "./motion";
 import type {
@@ -274,7 +275,7 @@ function Workspace({
     const next = stepWorkspace(order, group.id, step);
     return next === order ? undefined : () => void store.reorderGroups(next);
   };
-  const placeLabel = tab === "overview" ? "Home" : tab === "list" ? "Board" : (tabs.find((each) => each.id === tab)?.label ?? "Home");
+  const placeLabel = tab === "overview" ? "Home" : tab === "list" ? "Board" : tab === "settled" ? "Settled" : (tabs.find((each) => each.id === tab)?.label ?? "Home");
   const running = runningCount(members);
   const facts = [
     offers.agents ? `${members.length} ${members.length === 1 ? "agent" : "agents"}` : null,
@@ -347,6 +348,7 @@ function Workspace({
         {tab === "board" && <KanbanView group={group} agents={agents} />}
         {tab === "list" && <KanbanView group={group} agents={agents} layout="list" />}
         {tab === "jobs" && <JobsView group={group} agents={agents} />}
+        {tab === "settled" && offers.agents && <SettledView group={group} />}
         {tab === "activity" && offers.activity && <ActivityView group={group} />}
         {tab === "overview" && (
           <div className="@container">

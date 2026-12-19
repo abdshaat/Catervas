@@ -33,6 +33,7 @@ import { agentsOn, spaceOn } from "./Shell";
 import { ShowSidebarButton, Sidebar } from "./Sidebar";
 import { LOOSE_SPACE } from "./space";
 import { cardsWaitingOnYou } from "./waitingCards";
+import { waitingOnYouCount } from "./threads";
 import { Library } from "./Library";
 import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
 import { agentTabsFor, AGENT_TAB_LABELS, onAgentTabWanted, type AgentTab } from "./agentTabs";
@@ -136,6 +137,11 @@ export function App() {
   useEffect(() => {
     if (spaceGroupId !== null && !boardHeld && state.phase === "ready") void store.loadKanban(spaceGroupId);
   }, [spaceGroupId, boardHeld, state.phase]);
+  // Its threads too, for the count beside Waiting on you and the requests beside a chat (threads, 19 December 2026).
+  const threadsHeld = spaceGroupId !== null && state.threads[spaceGroupId] !== undefined;
+  useEffect(() => {
+    if (spaceGroupId !== null && !threadsHeld && state.phase === "ready" && state.offers.agents) void store.loadThreads(spaceGroupId, true);
+  }, [spaceGroupId, threadsHeld, state.phase, state.offers.agents]);
 
   if (state.phase === "loading") {
     return (
@@ -177,7 +183,9 @@ export function App() {
   const space = spaceOn(state);
   const agentsHere = agentsOn(space, state.agents, state.groups);
   const cardsHere = spaceGroupId === null ? [] : cardsWaitingOnYou(state.kanban[spaceGroupId], state.people[spaceGroupId]?.you ?? null);
-  const waitingHere = waitingCount(agentsHere) + cardsHere.length;
+  // The workspace's unsettled threads and its cards given to the person; for the agents in no workspace, and until the
+  // threads are read, the approvals and questions waiting as before.
+  const waitingHere = waitingOnYouCount(spaceGroupId === null ? undefined : state.threads[spaceGroupId], waitingCount(agentsHere), cardsHere.length);
 
   return (
     <div className="fade-in flex h-full bg-canvas">

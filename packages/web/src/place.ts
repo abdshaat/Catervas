@@ -50,7 +50,7 @@ export interface Whereabouts {
 }
 
 /** Every tab a workspace's page can have, as `WorkspaceTab` in `store.ts` lists them. */
-const WORKSPACE_TABS = ["overview", "list", "goal", "board", "jobs", "activity", "pages", "design-system", "context", "access", "members", "settings"];
+const WORKSPACE_TABS = ["overview", "list", "goal", "board", "jobs", "activity", "pages", "design-system", "context", "access", "members", "settings", "settled"];
 
 const PAGES_ALONE = new Set(["home", "waiting", "library", "discord", "voice"]);
 
@@ -151,7 +151,8 @@ export function placeToOpen(
       const offeredTab =
         WORKSPACE_TABS.includes(tab) &&
         (tab !== "activity" || known.offers.activity) &&
-        (tab !== "goal" || known.offers.agents);
+        (tab !== "goal" || known.offers.agents) &&
+        (tab !== "settled" || known.offers.agents);
       // A design system that was deleted since is not known here: the Design System then shows its library instead.
       const system = offeredTab && tab === "design-system" && place.designSystem ? { openDesignSystem: place.designSystem } : {};
       return { page: "groups", selectedGroupId: place.groupId, workspaceTab: offeredTab ? tab : "overview", ...system };

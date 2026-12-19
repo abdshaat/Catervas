@@ -9,7 +9,7 @@ import type { WorkspaceTab } from "./store";
 export const MAIN_TABS: WorkspaceTab[] = ["overview", "board", "pages"];
 
 /** Every tab a workspace's page can have. */
-export const ALL_TABS: WorkspaceTab[] = ["overview", "list", "goal", "board", "jobs", "activity", "pages", "design-system", "context", "access", "members", "settings"];
+export const ALL_TABS: WorkspaceTab[] = ["overview", "list", "goal", "board", "jobs", "activity", "pages", "design-system", "context", "access", "members", "settings", "settled"];
 
 export const ADDED_TABS_KEY = "catervas.workspace.tabs";
 

@@ -20,6 +20,10 @@ export function openPlace(place: Place, space: string | null): void {
     case "waiting":
       store.showPage("waiting");
       return;
+    case "settled":
+      // The threads of the workspace that are finished, newest first, by day (threads, 19 December 2026).
+      if (group) store.showGroup(group.id, "settled");
+      return;
     case "agents": {
       // The list of the workspace's agents, each with its ecosystems; an agent opens from there or the sidebar.
       if (agentsOn(space, agents, groups).length > 0) store.showAgentsList();

@@ -45,6 +45,7 @@ export type {
   PendingPermission,
   SessionView,
   WorkspaceSpending,
+  WorkspaceThread,
 } from "./manager.js";
 export type { RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 export {

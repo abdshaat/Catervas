@@ -36,9 +36,13 @@ An agent needs an AI key or plan of your own, from the company that makes the mo
 
 You give an agent work in a **chat**, which is a conversation with that agent. Each agent can have many chats. Read more in [Chat, approvals and previews](/guide/chat-and-approvals).
 
+### Thread
+
+Each chat is also a **thread**. In a thread, the agent keeps a short list of what you asked for, and each item on the list is a **request**. A thread is **settled** when every request in it is finished. A thread that is not settled is **unsettled**. Catervas decides this by itself. Read more in [Threads](/guide/chat-and-approvals#threads).
+
 ### Waiting on you
 
-**Waiting on you** is the one place for everything that needs your answer. Examples are a question from an agent, a request to run a command and a decision for a job. Its pink count in the sidebar on the left shows how many items wait.
+**Waiting on you** is the one place for everything that needs your answer. Examples are a question from an agent, a request to run a command and a decision for a job. At its top, it lists every unsettled thread of the workspace. Its pink count in the sidebar on the left shows how many threads and cards wait. **Settled**, under it in the sidebar, lists the threads that are finished.
 
 ## Planning work
 

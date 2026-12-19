@@ -5,11 +5,12 @@ export const LOOSE_SPACE = "loose";
 
 /**
  * The places on the dark rail, top to bottom, as the owner settled them on 2026-11-22. Sheets ("files") and
- * Whiteboards left in December 2026, with spreadsheets, whiteboards and folders.
+ * Whiteboards left in December 2026, with spreadsheets, whiteboards and folders. Settled, the threads of a workspace
+ * that are finished, came under Waiting on you on 19 December 2026 (threads).
  */
-export type Place = "home" | "waiting" | "agents" | "pages" | "board" | "jobs" | "design-system" | "library" | "voice" | "settings";
+export type Place = "home" | "waiting" | "settled" | "agents" | "pages" | "board" | "jobs" | "design-system" | "library" | "voice" | "settings";
 
-const PLACES: readonly string[] = ["home", "waiting", "agents", "pages", "board", "jobs", "design-system", "library", "voice", "settings"];
+const PLACES: readonly string[] = ["home", "waiting", "settled", "agents", "pages", "board", "jobs", "design-system", "library", "voice", "settings"];
 
 /**
  * A place kept in this browser, as one of today's places, or null when it names none. A place kept before December
@@ -123,7 +124,9 @@ export function placeOf(state: PageState): Place | null {
             ? "pages"
             : state.workspaceTab === "design-system"
               ? "design-system"
-              : "home";
+              : state.workspaceTab === "settled"
+                ? "settled"
+                : "home";
     default:
       return null;
   }

@@ -62,8 +62,8 @@ The sidebar on the left holds every place of Catervas. From the top down, it has
 
 - **The workspace switcher**: the workspace's tile and name, with a down arrow. Its menu lists your workspaces, then **Agents in no workspace** when there are such agents. Then come **New workspace** and **Workspace settings**. When the menu holds more than six entries, it also has a search box.
 - **The button that hides the sidebar**, at the top right of the sidebar. The section "Hiding the sidebar" below describes it.
-- **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New chat** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New chat** starts it first.
-- **The places**, always in this order: **Home**, **Waiting on you**, **Board**, **Pages**, **Schedule** and **[Design System](/guide/design-system)**. **Waiting on you** shows a pink count of what waits on you. **Schedule** shows the number of jobs.
+- **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New thread** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New thread** starts it first.
+- **The places**, always in this order: **Home**, **Waiting on you**, **Settled**, **Board**, **Pages**, **Schedule** and **[Design System](/guide/design-system)**. **Waiting on you** shows a pink count: the number of unsettled threads in the workspace, plus the cards on the board given to you. **Settled** lists the threads that are finished. [Threads](/guide/chat-and-approvals#threads) explains both. **Schedule** shows the number of jobs.
 - **Agents**, with a row for each agent of the workspace.
 - **At the foot**: **First steps** while the checklist is on, then **Library**, **Settings** and your own row, with your initial, your name and your email.
 
@@ -82,8 +82,8 @@ Under the heading **Agents**, each agent has a row with its Cato and its name. T
 
 The name of a stopped agent is grey. When you point at a row, or reach it with the Tab key, two buttons show at its right end. On a touch screen they always show:
 
-- **New chat** (a pen on a square) starts a new conversation with that agent. When the agent is stopped, **New chat** starts it first.
-- **⋯** opens the agent's menu. You can also right-click the row. The menu also holds **New chat**.
+- **New thread** (a pen on a square) starts a new conversation with that agent. When the agent is stopped, **New thread** starts it first.
+- **⋯** opens the agent's menu. You can also right-click the row. The menu also holds **New thread**.
 
 Under its row, the open agent lists its newest conversations, up to five. **All conversations** shows the rest. Press a conversation to open it.
 
