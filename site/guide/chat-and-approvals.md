@@ -189,6 +189,7 @@ When an agent waits for a result, its conversation shows the turning circle in t
 
 When a conversation has content, a panel on the right of the chat shows the progress of the work. To fold a part at the top of the panel, click its name. The checkpoints card stays at the bottom of the panel, where you can always see it.
 
+- **Requests**, at the top, lists the requests of the conversation, each with its mark, and a **Close** button beside each open request. While the thread is not settled, a line under the list says why: **Needs you**, **Idle**, **Waiting for merge** or **Working**, with a sentence when there is one. The panel opens for a conversation as soon as it has a request. [Threads](#threads) below explains the marks.
 - **Subagents** lists each helper agent that the agent started in this conversation, when it started one. The list has two groups. **Working** comes first and holds the helpers that work now, in the order they started. **Finished** comes next and holds the helpers that are done, failed or stopped, the newest first. While a helper still works, **Finished** is folded: press it to open it. When the last helper ends, **Finished** opens by itself. Each row shows the helper's letter, its task and its state (Working, Done, Failed or Stopped). While a helper works, the row shows what it does now. When it ends, the row shows its number of steps and how long it took. The row also shows the helper's model. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
 - **To do** shows the agent's own to-do list, when it keeps one. A tick shows beside each item that is done.
 - **Outputs** lists everything that the conversation made or changed, newest first. These items are pages of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
@@ -219,6 +220,44 @@ A subagent in the background works on after the agent's reply ends. Its state st
 
 Catervas shows the subagents of Cato and of Claude Code in this way.
 
+## Threads
+
+Each conversation with an agent is a **thread**. In a thread, the agent keeps a short list of what you asked for. Each item on the list is a **request**, such as "Fix the login page" or "Write a plan for the new screen". The agent adds a request when you ask for something. It marks the request as finished when the work is done, with a short result.
+
+A thread is **settled** when every request in it is finished. Catervas decides this by itself, from the requests and from what happens in the conversation. A thread that is not settled is **unsettled**.
+
+A request that changes code, such as a new feature or a bug fix, is finished only when its pull request is merged. A pull request is a proposed change to the code. It becomes part of the project only when someone accepts it, which is called a merge. Until then, the request waits for the merge.
+
+Each request has a mark:
+
+| Mark | What it means |
+| --- | --- |
+| ○ | Open. The agent works on it, or did not finish it yet. |
+| ◐ | Waiting for merge. The agent finished the work, and its pull request is not merged yet. Words such as "PR 12 open" name the pull request. |
+| ✓ | Settled. The request is finished. |
+| ✕ | Closed by you. You said that you no longer want it. |
+
+### Unsettled threads on Waiting on you
+
+At its top, **Waiting on you** lists every unsettled thread of the workspace, in four groups, in this order:
+
+- **Needs you**: the agent waits for your answer, your approval or your decision. A question that the agent asked in the chat shows on the thread's card, and you can answer it there. This group also holds a thread whose pull request was closed without a merge, because only you can say what happens next.
+- **Idle**: nothing happens in the thread, and work is left. For example, a request is still open, or the thread has no request yet. The thread that waited longest is at the top.
+- **Waiting for merge**: the work is done, and it waits for the merge of its pull request.
+- **Working**: the agent works on the thread now.
+
+Each thread is a card. The card shows the thread's title, the agent's name and the time of the last change. Under them are the requests with their marks. When Catervas knows more, a sentence in a soft pill follows, such as "PR 344 was closed without a merge." Press the title to open the conversation. Except in **Idle**, the thread with the newest change is at the top of its group.
+
+The pink count beside **Waiting on you** in the sidebar is the number of unsettled threads in the workspace, plus the cards on the board given to you. For agents in no workspace, the count is the number of approvals and questions that wait.
+
+### Closing a request
+
+If you no longer want something that you asked for, press **Close** beside the open request. The button is on the thread's card on **Waiting on you**, and in the panel beside the chat. Only you can close a request. A closed request no longer keeps its thread unsettled.
+
+### Settled
+
+**Settled**, under **Waiting on you** in the sidebar, lists the settled threads of the workspace. The newest is at the top. The threads are in groups by the day they settled: **Today**, **Yesterday**, and then the date. Under each request, Settled shows the first line of its result, or "Closed by you" for a request that you closed. Press a thread's title to open the conversation and continue it.
+
 ## Approvals
 
 When an agent wants to do something that needs permission, it stops and asks. The request shows in three places:
@@ -227,7 +266,7 @@ When an agent wants to do something that needs permission, it stops and asks. Th
 - on the **Home** page
 - under **Waiting on you** in the sidebar on the left
 
-**Waiting on you** has the answer buttons, so you do not need to open each agent to answer. The pink count beside **Waiting on you** in the sidebar says how many requests wait in the workspace on the screen. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
+**Waiting on you** has the answer buttons, so you do not need to open each agent to answer. While an approval waits, its thread is in the group **Needs you**. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
 
 Each agent has one of three settings, in its Settings under **Safety**:
 
@@ -243,9 +282,9 @@ The tools of connectors have their own levels, in the agent's Settings under **A
 
 ## Questions and decisions for you
 
-When an agent needs something from you, it asks on **Waiting on you**. It does not write the question into a page, where you can miss it. A request can be a question, a decision between a few options, a yes or no, or a task that only you can do. An example of such a task is to make a Discord app or a Google app.
+When an agent needs something from you, it asks on **Waiting on you**. It does not write the question into a page, where you can miss it. The agent can ask a question, ask for a decision between a few options or a yes or no, or give you a task that only you can do. An example of such a task is to make a Discord app or a Google app.
 
-The page sorts the requests into sections. On a wide screen, the sections are side by side in two columns:
+Below the groups of threads, the page sorts these questions into sections. On a wide screen, the cards of a section are side by side in two columns:
 
 - **Decisions**: choose an answer, or yes or no
 - **Questions**: answer in your own words
@@ -254,7 +293,7 @@ The page sorts the requests into sections. On a wide screen, the sections are si
 - **Approvals**: an agent or a job step that waits for your yes
 - **Spending**
 
-In each section, the newest request is at the top and the oldest is at the bottom. The buttons at the top go to each section. Each request is a card that you answer on the page:
+In each section, the newest question is at the top and the oldest is at the bottom. The buttons at the top go to each group and section. Each question is a card that you answer on the page:
 
 | What the agent needs | How you answer |
 | --- | --- |
@@ -283,7 +322,7 @@ If the card holds one question with one answer, a press on a choice sends it at 
 
 Your answers go to the agent as your next message in the same conversation, so you see them in the chat. The card then says that you answered it. If the agent still replies when you answer, your answers wait until the agent finishes. If you write in the chat instead of on the card, the card closes. As a result, an old answer cannot reach a conversation that continued without it.
 
-Until you answer, **Waiting on you** also lists the same questions under **Asked in a chat** and counts them. So you can answer them there, and you do not need to open the conversation. An answer in either place closes the card in both places. Discord and Slack show no cards, so there the questions show as text, and you answer in words.
+Until you answer, **Waiting on you** also shows the same questions on the card of their thread, under **Needs you**. A question that no thread card shows is under **Asked in a chat**. So you can answer them there, and you do not need to open the conversation. An answer in either place closes the card in both places. Discord and Slack show no cards, so there the questions show as text, and you answer in words.
 
 ## Modes
 
