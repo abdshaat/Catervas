@@ -431,6 +431,11 @@ export function App() {
               store.closeSettings();
               store.showAgentTab("skills");
             }}
+            onOpenConnectors={() => {
+              // Connectors are added, signed in and removed on the agent's own Connectors tab.
+              store.closeSettings();
+              store.showAgentTab("connectors");
+            }}
           />
         </SettingsPanel>
       )}
@@ -977,7 +982,7 @@ function AgentPage({
           ) : tab === "terminal" ? (
             <Terminal agent={agent} session={sessionId} />
           ) : tab === "customize" ? (
-            <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} />
+            <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} onOpenConnectors={() => setTab("connectors")} />
           ) : tab === "connectors" ? (
             <AgentConnectors agent={agent} />
           ) : tab === "loops" && offers.loops ? (
@@ -1017,10 +1022,12 @@ function CustomizePage({
   agent,
   restartWaiting,
   onOpenSkills,
+  onOpenConnectors,
 }: {
   agent: AgentView;
   restartWaiting: boolean;
   onOpenSkills: () => void;
+  onOpenConnectors: () => void;
 }) {
   const state = useCatervas();
   const [section, setSection] = useState<SettingsSection>("instructions");
@@ -1043,6 +1050,7 @@ function CustomizePage({
       github={state.github}
       restartWaiting={restartWaiting}
       onOpenSkills={onOpenSkills}
+      onOpenConnectors={onOpenConnectors}
     />
   );
 }

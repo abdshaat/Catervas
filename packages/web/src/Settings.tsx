@@ -58,6 +58,7 @@ import { parseSettings, preApproves, withSetting, type FormValue } from "./setti
 import { Terminal } from "./Terminal";
 import { addedFileName, addedFileProblem } from "./addedFiles";
 import { ConnectorAccess } from "./ConnectorAccess";
+import { connectorTitle } from "./connectorNames";
 import { store, useCatervas, type SettingsSection, type State, type Toolchain } from "./store";
 import { sleepsWhenIdle } from "./wake";
 import { optionsWords } from "./cloudWords";
@@ -124,6 +125,7 @@ export function Settings({
   restartWaiting,
   skillCatalog,
   onOpenSkills,
+  onOpenConnectors,
 }: {
   agent: AgentView;
   /** The section to open on, such as Harness when the chat sent the person to sign in. */
@@ -139,6 +141,8 @@ export function Settings({
   skillCatalog: SkillCatalogEntry[];
   /** Opens the agent's Skills tab. */
   onOpenSkills: () => void;
+  /** Opens the agent's Connectors tab, where connectors are added, signed in and removed. */
+  onOpenConnectors: () => void;
 }) {
   const [name, setName] = useState(agent.name);
   const [nameSaved, setNameSaved] = useState(false);
@@ -322,18 +326,14 @@ export function Settings({
           <GitHubSection agent={agent} github={github} />
         </Section>
 
-        <Section
-          title="Connectors"
-          icon={<ConnectorsSymbol size={17} />}
-          hint="A new one restarts the agent, and its task carries on."
-          info={
-            "Outside services this agent can use. Each is this agent's own, with its own account. Changes apply the next time the agent is started." +
-            (agent.group
-              ? ` It can also use the connectors of the workspace “${agent.group.name}”, which are changed on the workspace's screen. To use a different account for one of them, add the same connector here.`
-              : "")
-          }
-        >
-          <Connectors agent={agent} library={connectors} catalog={catalog} />
+        {/* Connectors and skills are managed on the agent's own tabs. Until 18 December 2026 Access listed them a second
+            time, with their own Remove buttons, which the owner found confusing. Access now names them and leads there. */}
+        <Section title="Connectors" icon={<ConnectorsSymbol size={17} />}>
+          <OnItsTab
+            words={connectorsWords(agent, catalog)}
+            button="Open the Connectors tab"
+            onOpen={onOpenConnectors}
+          />
         </Section>
 
         {offers.connectorAccess && (
@@ -352,16 +352,8 @@ export function Settings({
           </Section>
         )}
 
-        <Section
-          title="Skills"
-          icon={<SkillsSymbol size={17} />}
-          hint="Changes apply on the next start."
-          info={
-            "Sets of instructions this agent can call on. Changes apply the next time the agent is started." +
-            (agent.group ? ` It can also call on the skills of the workspace “${agent.group.name}”.` : "")
-          }
-        >
-          <Skills agent={agent} library={skills} catalog={skillCatalog} onBrowse={onOpenSkills} />
+        <Section title="Skills" icon={<SkillsSymbol size={17} />}>
+          <OnItsTab words={skillsWords(agent)} button="Open the Skills tab" onOpen={onOpenSkills} />
         </Section>
 
         <Section
@@ -2138,11 +2130,37 @@ const DETAIL_SYMBOLS: Record<string, React.ReactNode> = {
  * What there is to know about an agent at a glance: the facts that lists and
  * headers leave out, so that they show only names and states.
  */
+/** "Context7, DeepWiki and Notion (from the workspace)", or that it has none. */
+export function connectorsWords(agent: Pick<AgentView, "name" | "connectors">, catalog: Pick<CatalogEntry, "name" | "title">[]): string {
+  if (agent.connectors.length === 0) return `${agent.name} has no connectors yet.`;
+  const own = agent.connectors.filter((connector) => !connector.inherited).map((connector) => connectorTitle(connector.name, catalog));
+  const shared = agent.connectors.filter((connector) => connector.inherited).map((connector) => connectorTitle(connector.name, catalog));
+  return [own.join(", "), shared.length > 0 ? `${shared.join(", ")} (from the workspace)` : ""].filter(Boolean).join(". ");
+}
+
+/** "pdf, docx (from the workspace)", or that it has none. */
+export function skillsWords(agent: Pick<AgentView, "name" | "skills" | "inheritedSkills">): string {
+  if (agent.skills.length + agent.inheritedSkills.length === 0) return `${agent.name} has no skills yet.`;
+  return [agent.skills.join(", "), agent.inheritedSkills.length > 0 ? `${agent.inheritedSkills.join(", ")} (from the workspace)` : ""]
+    .filter(Boolean)
+    .join(". ");
+}
+
+/** One line that names what the agent has, and the button to the tab where it is changed. */
+function OnItsTab({ words, button, onOpen }: { words: string; button: string; onOpen: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p className="min-w-0 flex-1 text-[13px] text-ink-2">{words}</p>
+      <Button dense onClick={onOpen}>
+        {button}
+      </Button>
+    </div>
+  );
+}
+
 function Details({ agent }: { agent: AgentView }) {
-  const { harnesses } = useCatervas();
+  const { harnesses, catalog } = useCatervas();
   const harness = harnesses.find((each) => each.id === agent.harness.id);
-  const own = agent.connectors.filter((connector) => !connector.inherited);
-  const shared = agent.connectors.filter((connector) => connector.inherited);
   const skills = [...agent.skills, ...agent.inheritedSkills];
   const rows: [string, React.ReactNode][] = [
     [
@@ -2159,17 +2177,7 @@ function Details({ agent }: { agent: AgentView }) {
     ["Runs", agent.runtime.type === "local" ? "On this computer" : "In a container"],
     ["Model", agent.group ? "The workspace's Model center" : "None, because it is in no workspace"],
     ["GitHub", agent.github ? `${agent.github.login}${agent.githubInherited ? ", from the workspace" : ""}` : "Not connected"],
-    [
-      "Connectors",
-      agent.connectors.length === 0
-        ? "None"
-        : [
-            own.map((connector) => connector.name).join(", "),
-            shared.length > 0 ? `${shared.map((connector) => connector.name).join(", ")} (from the workspace)` : "",
-          ]
-            .filter(Boolean)
-            .join("; "),
-    ],
+    ["Connectors", agent.connectors.length === 0 ? "None" : connectorsWords(agent, catalog)],
     [
       "Skills",
       skills.length === 0
