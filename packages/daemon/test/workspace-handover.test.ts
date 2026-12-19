@@ -42,14 +42,17 @@ describe("handing a workspace over to its client", () => {
     const page = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Brief" });
     const read = await client.call<{ revision: number }>("GET", `/api/items/${page.id}`);
     await client.call("PUT", `/api/items/${page.id}/content`, { content: { markdown: "# Brief\n\nA new shop front.", blocks: null }, revision: read.revision });
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Send the logo files" });
+    // A thread with a request, which the zip keeps in threads.md (before threads, a card in board.md).
+    const session = await client.newSession(ada.id);
+    await client.ask(ada.id, session.id, `workspace-tool add_request ${JSON.stringify({ words: "Send the logo files" })}`);
 
     const response = await fetch(`${client.daemon.url}/api/groups/${group.id}/export/download`, { headers: { authorization: `Bearer ${client.daemon.token}` } });
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/zip");
     expect(response.headers.get("content-disposition")).toMatch(/attachment; filename="Client-A-\d{4}-\d{2}-\d{2}\.zip"/);
     const names = zipNames(new Uint8Array(await response.arrayBuffer()));
-    expect(names).toEqual(expect.arrayContaining(["board.md", "manifest.json", "people.csv"]));
+    expect(names).toEqual(expect.arrayContaining(["threads.md", "manifest.json", "people.csv"]));
+    expect(names).not.toContain("board.md");
     expect(names.some((name) => name.startsWith("pages/") && name.endsWith(".md"))).toBe(true);
 
     await client.call("POST", `/api/groups/${group.id}/close`);

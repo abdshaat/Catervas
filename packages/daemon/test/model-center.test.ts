@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ModelCenterView, StoredEvent } from "@catervas/core";
+import { withoutWorkspaceNote, type ModelCenterView, type StoredEvent } from "@catervas/core";
 import type { AgentView, GroupView } from "../src/index.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
@@ -137,7 +137,8 @@ describe("the Model center of a workspace", () => {
     const sent = events
       .slice(before)
       .filter((each: StoredEvent) => each.sessionId === session.id && each.event.type === "message.delta" && each.event.role === "user")
-      .map((each: StoredEvent) => (each.event.type === "message.delta" ? each.event.text : ""));
+      .map((each: StoredEvent) => (each.event.type === "message.delta" ? withoutWorkspaceNote(each.event.text).body : ""));
+    // The first carries Catervas's note about the thread, as every first message in a workspace does since threads.
     expect(sent).toEqual(["limited-if FAKE_ANTHROPIC_KEY", "limited-if FAKE_ANTHROPIC_KEY"]);
     expect(await client.ask(agent.id, session.id, "service")).toBe("xai");
     expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("xai");

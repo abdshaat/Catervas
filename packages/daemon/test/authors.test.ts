@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { StoredEvent } from "@catervas/core";
+import { withoutWorkspaceNote, type StoredEvent } from "@catervas/core";
 import { startDaemon, type AgentView, type Daemon, type GroupView } from "../src/index.js";
 import { StandInPeople } from "../src/sockets.js";
 import { Client, tempHome } from "./helpers.js";
@@ -79,7 +79,8 @@ describe("a message in a workspace of one person", () => {
     const session = await owner.newSession(solo.id);
     expect(await owner.ask(solo.id, session.id, "who")).toBe("from nobody named");
     const events = await owner.events(solo.id);
-    expect(userText(events, session.id)).toEqual(["who"]);
+    // Since threads every first message in a workspace carries Catervas's note about the thread, but no person's line.
+    expect(userText(events, session.id).map((text) => withoutWorkspaceNote(text).body)).toEqual(["who"]);
     expect(events.some((each) => each.event.type === "message.author")).toBe(false);
   });
 });
