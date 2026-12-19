@@ -1,5 +1,7 @@
 import {
+  mergedResult,
   requestIsOpen,
+  stateAfterPullRequests,
   threadState,
   type LinkedPullRequest,
   type ThreadFacts,
@@ -188,6 +190,43 @@ export class Threads {
     this.store.updateThreadRequest(next);
     this.host.changed(agentId, sessionId);
     return next;
+  }
+
+  /**
+   * GitHub's news about a request's pull requests, found on the thread's branch or asked about again. A request whose
+   * every linked pull request is merged settles here, with no step from the person or the agent.
+   */
+  applyPullRequests(agentId: string, id: string, pullRequests: LinkedPullRequest[]): ThreadRequest | null {
+    const request = this.store.threadRequest(agentId, id);
+    if (!request || !requestIsOpen(request)) return request;
+    const withNews: ThreadRequest = { ...request, pullRequests };
+    const state = stateAfterPullRequests(withNews);
+    let next: ThreadRequest = { ...withNews, state };
+    if (state === "settled") {
+      const merged = mergedResult(next);
+      next = { ...next, endedAt: this.now(), result: request.result ? `${request.result}\n${merged}` : merged };
+    }
+    if (JSON.stringify(next) === JSON.stringify(request)) return request;
+    // Only the times of the last question changed: kept, but nobody needs to read the thread again.
+    const quiet = state === request.state && JSON.stringify(next.pullRequests.map(({ checkedAt: _, ...rest }) => rest)) === JSON.stringify(request.pullRequests.map(({ checkedAt: _, ...rest }) => rest));
+    this.store.updateThreadRequest(next);
+    if (!quiet) this.host.changed(agentId, request.sessionId);
+    return next;
+  }
+
+  /**
+   * A command in the thread opened a pull request, such as `gh pr create`. It belongs to the newest open code
+   * request; without one, to the newest open request, which then changes code. With no open request it waits in the
+   * conversation's marks, and settle_request takes it.
+   */
+  linkFromSession(agentId: string, sessionId: string, url: string, state: LinkedPullRequest["state"]): void {
+    if (this.linkedInThread(agentId, sessionId, url)) return;
+    const open = this.store.threadRequests(agentId, sessionId).filter(requestIsOpen);
+    const target = [...open].reverse().find((request) => request.code) ?? open.at(-1);
+    if (!target) return;
+    const next: ThreadRequest = { ...target, code: true, pullRequests: withPullRequests(target.pullRequests, [url], state) };
+    this.store.updateThreadRequest(next);
+    this.host.changed(agentId, sessionId);
   }
 
   /** Whether a pull request is linked to any request of the thread. */

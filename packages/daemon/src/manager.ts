@@ -166,6 +166,7 @@ import {
 } from "./manager-shared.js";
 import { Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
 import { isThreadToolName } from "./thread-tools.js";
+import { ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
 import { NO_LIMITS, type CallLimits } from "./call-limits.js";
@@ -741,6 +742,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       sessionPullRequest: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.pullRequest ?? null,
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
     });
+    this.threadPullRequests = new ThreadPullRequests(this.store, this.threads, {
+      agents: () => this.store.listAgents().flatMap((record) => (record.spec.group ? [{ agentId: record.spec.id, groupId: record.spec.group.groupId }] : [])),
+      account: (groupId) => {
+        const spec = this.store.listGroups().find((group) => group.spec.id === groupId)?.spec;
+        return spec?.github ? { accountId: spec.github.accountId, repositories: spec.repositories ?? null } : null;
+      },
+      get: (accountId, route) => this.github.apiGet(accountId, route),
+    });
     this.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
     // A health check opened an incident: its repair goes to the agent of the run that built the application.
     this.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.store, this.kanban, groupId, incident, this.jobs.membersOf(groupId)));
@@ -789,6 +798,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly historyTrim: HistoryTrim;
   /** The person's requests in each conversation, and whether each thread is settled. */
   readonly threads: Threads;
+  /** Links code requests to their pull requests and settles them at the merge, by asking GitHub. */
+  readonly threadPullRequests: ThreadPullRequests;
 
   /** Whether the agent is in the middle of a reply in this conversation. */
   busyIn(agentId: string, sessionId: string): boolean {
@@ -958,6 +969,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const before = this.store.getSession(agentId, sessionId)?.remote ?? null;
     const after = afterCommand(before, command, event.status === "ok", event.output);
     if (after !== null && after !== before) this.store.setSessionRemote(agentId, sessionId, after);
+    // A pull request the thread just opened belongs to its open code request, which then waits for the merge.
+    if (after?.pullRequest && after.pullRequest.url !== before?.pullRequest?.url) {
+      this.threads.linkFromSession(agentId, sessionId, after.pullRequest.url, after.pullRequest.state);
+    }
     // The record of the workspace's agents' actions names the push and the pull request, and the GitHub account.
     if (event.status === "ok" && command.pushes) {
       const opened = command.opens && after?.pullRequest && after.pullRequest.url !== before?.pullRequest?.url ? after.pullRequest.url : null;
@@ -4572,6 +4587,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.exports.close();
     this.workspaces.pullRequestComments.close();
     this.historyTrim.close();
+    this.threadPullRequests.close();
     this.contextLearn.close();
     this.codemapCheck.close();
     this.notices.close();
@@ -4847,7 +4863,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // (owner, 29 November 2026): its steps say what to do, and it must go on doing exactly that.
     // A command to the agent's program, such as /compact, is left as it is too: what follows its name are its arguments.
     if (first && record.spec.group && takesWorkspaceNote(text) && !this.store.runSessions(agentId).has(sessionId)) {
-      sent = withWorkspaceNote(sent, this.workspaceNoteFor(record.spec));
+      sent = withWorkspaceNote(sent, `${this.workspaceNoteFor(record.spec)}\n\n${threadNote(sessionId)}`);
     }
     await this.client(agentId).request("session.prompt", {
       sessionId: session.harnessSessionId,
@@ -5863,4 +5879,15 @@ export interface WorkspaceThread extends ThreadView {
   title: string | null;
   createdAt: number;
   lastActiveAt: number;
+}
+
+/**
+ * What the first message of a thread tells the agent about the thread itself: to record the person's requests, and
+ * where code work goes, so that Catervas finds its pull request by the branch (design "Threads: settled and unsettled work").
+ */
+export function threadNote(sessionId: string): string {
+  return [
+    "This conversation is a thread. Record each request of the person with add_request before you start it, and settle it with settle_request when it is finished.",
+    `For a change to code, work in a new git worktree on the branch \`${threadBranch(sessionId)}\` and open the pull request from it. Catervas links that pull request to the request and settles the request when the pull request is merged.`,
+  ].join(" ");
 }
