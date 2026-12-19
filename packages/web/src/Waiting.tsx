@@ -174,7 +174,7 @@ export function WaitingOnYou({
             {approvalItems(othersFirst)}
           </Section>
         )}
-        {count === 0 && (
+        {count === 0 && kinds.length === 0 && (
           <EmptyNote>
             When an agent, a job or a card needs you, it shows here.
           </EmptyNote>
