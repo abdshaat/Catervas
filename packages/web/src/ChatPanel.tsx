@@ -103,7 +103,7 @@ export function ChatPanel({
         <Button dense iconOnly variant="quiet" aria-label="Close the panel" title="Close the panel" icon={<X size={15} aria-hidden />} onClick={onClose} />
       </div>
       {subagents.length > 0 && onOpenSubagent && (
-        <Section title={`Subagents · ${subagents.length}${subagents.some((subagent) => subagent.state === "working") ? ` · ${subagents.filter((subagent) => subagent.state === "working").length} working` : ""}`}>
+        <Section title={`Subagents · ${subagents.length}`}>
           <SubagentRows subagents={subagents} openId={openSubagent} onOpen={onOpenSubagent} agentName={agent.name} />
         </Section>
       )}
