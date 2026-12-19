@@ -228,7 +228,27 @@ describe("the agents' tools, as the requirements name them", () => {
     const sheetsLeft = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
     const foldersLeft = ["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"];
     const whiteboardsLeft = ["list_whiteboards", "read_whiteboard", "create_whiteboard", "rename_whiteboard", "draw_diagram", "redraw_diagram", "remove_diagram"];
-    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft, ...sheetsLeft, ...foldersLeft, ...whiteboardsLeft].sort());
+    // The board, its cards and epics, and the software factory left Catervas with threads (owner, 19 December 2026).
+    const boardLeft = [
+      "create_board_card", "change_board_card", "move_board_card", "comment_on_board_card", "read_board_card", "read_task_board", "create_board_column",
+      "create_epic", "read_epic", "finish_task", "read_card_handover", "write_card_handover", "read_acceptance_checks", "mark_acceptance_check",
+      "judge_change", "open_pull_request", "report_blocker",
+    ];
+    const factoryLeft = [
+      "get_run_context", "get_run_status", "record_evidence", "deliver_run", "start_repair", "finish_repair", "record_repair_evidence",
+      "start_improvement", "finish_improvement", "record_improvement_evidence", "start_deployment", "verify_deployment", "start_recovery",
+    ];
+    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft, ...sheetsLeft, ...foldersLeft, ...whiteboardsLeft, ...boardLeft, ...factoryLeft].sort());
+    for (const name of boardLeft) {
+      expect(names).not.toContain(name);
+      const answer = (await mcp.call(name, {})).error;
+      expect(answer, name).toMatch(/The board, its cards and epics left Catervas/);
+      expect(answer, name).toMatch(/add_request/);
+    }
+    for (const name of factoryLeft) {
+      expect(names).not.toContain(name);
+      expect((await mcp.call(name, {})).error, name).toMatch(/The software factory left Catervas/);
+    }
     for (const name of designsLeft) {
       expect(names).not.toContain(name);
       const answer = (await mcp.call(name, {})).error;
