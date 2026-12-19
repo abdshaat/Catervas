@@ -25,6 +25,7 @@ Read a tool's description before you first use it.
 | How their website shows in Google search | The Google Search Console connector, where the agent has it: `list_sites`, then `query_search_analytics`, `list_sitemaps` and `inspect_url`. Write what you find on a page. |
 | A website, an app, a screen or anything else people will see | The Design System: `read_design_system` before you design, and follow it. If it is empty or lacks what you need, fill it first with `write_design_system`. |
 | A file they asked for, or a file they sent you to change | Save it in your project folder, a changed file under a new name beside the original, and hand it over with `give_file`. |
+| A document as a Word or PDF file | `export_page`, with `format` "docx" or "pdf". It hands the file over as `give_file` does. |
 | To see a page in the chat | `show_in_chat`. Catervas already shows each page that you make or change, so do not call it then. |
 
 ## Questions to the person

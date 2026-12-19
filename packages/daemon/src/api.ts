@@ -49,6 +49,7 @@ import { AccessChange, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, refusalSentence } 
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import type { WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
+import { exportFormatOf, exportHeaders, exportPage } from "./page-export.js";
 import { registerConnectorProxy } from "./proxy.js";
 import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
@@ -949,6 +950,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return reply.code(201).send(manager.items.createPage(request.params.id, body.name, null, "", body.parentId ?? null, body.emoji ?? null));
   });
   routes.get<{ Params: Params }>("/api/items/:id", async (request) => manager.items.get(request.params.id));
+  // A page as a Word or PDF file, which the browser saves (page-export.ts). A page in the Deleted list is not found.
+  routes.get<{ Params: Params; Querystring: { format?: string } }>("/api/items/:id/export", async (request, reply) => {
+    const format = exportFormatOf(request.query.format);
+    const file = await exportPage(manager.items, manager.files, request.params.id, format);
+    for (const [name, value] of Object.entries(exportHeaders(file))) reply.header(name, value);
+    return reply.send(Buffer.from(file.bytes));
+  });
   routes.put<{ Params: Params }>(
     "/api/items/:id/content",
     // A page can be larger than an ordinary request.

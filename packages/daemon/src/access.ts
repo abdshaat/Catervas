@@ -223,6 +223,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PATCH /api/items/:id": at("item", "write"),
   "DELETE /api/items/:id": at("item", "write"),
   "PUT /api/items/:id/content": at("item", "write"),
+  "GET /api/items/:id/export": at("item", "write"),
   "GET /api/items/:id/viewers": at("item", "write"),
   "POST /api/items/:id/undelete": at("item", "write"),
   "DELETE /api/items/:id/for-good": at("item", "write"),

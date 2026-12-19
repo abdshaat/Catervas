@@ -16,6 +16,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | A list of things to track in rows | A table in a page, with `create_page` and `edit_page` |
 | Slides or a deck | A PowerPoint file, made with the `pptx` skill and given with `give_file` |
 | A file, or a changed copy of a file they sent | `give_file`, with the file from the project folder |
+| A page as a Word or PDF file | `export_page`, which gives the file in the chat |
 | A task or work to track | A card, with `create_board_card` |
 | Work on a schedule | A job, with `create_job` |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
@@ -50,6 +51,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `list_page_versions` | Lists a page's earlier versions. |
 | `restore_page_version` | Brings back an earlier version of a page. |
 | `undelete_page` | Brings back a deleted page. |
+| `export_page` | Makes a Word file or a PDF file of one page, and gives it to the person with a download button in the chat. |
 | `add_knowledge` | Writes down a fact about the workspace or its people, such as where something is, in a knowledge page. A lesson about a project's code goes to the Context center instead. |
 | `propose_context_change` | Proposes a lesson about a project's code, tests or repository for the [Context center](./context-center.md). It waits there until a person approves it. |
 

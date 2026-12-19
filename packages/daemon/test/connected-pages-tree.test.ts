@@ -311,6 +311,7 @@ describe("the agents' tools, as the requirements name them", () => {
       "append_to_page",
       "create_page",
       "edit_page",
+      "export_page",
       "list_page_versions",
       "move_page",
       "read_page",

@@ -119,6 +119,7 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "  with the pptx skill, one idea a slide, and handed over with give_file.",
     "- A file the person asked for, or sent and asked you to change: save it in your project folder, a",
     "  changed file under a new name beside the original, and hand it over with give_file.",
+    "- A page that the person asks for as a Word or PDF file: export_page, which hands the file over.",
     "- A page that the person asks to see: show it in the chat with show_in_chat.",
     "  Catervas shows each page you make or change in the chat and its panel by itself, so do not call it then.",
     "- Work to track, a task or something to do: a card on the board, with create_board_card. Move each",

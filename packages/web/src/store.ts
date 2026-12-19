@@ -227,6 +227,26 @@ export interface State {
 /** The sections of an agent's settings panel. */
 export type SettingsSection = "details" | "general" | "instructions" | "access" | "safety" | "manage";
 
+/** Where the daemon gives a page as a Word file or a PDF file. */
+export function pageExportAddress(itemId: string, format: "docx" | "pdf"): string {
+  return `/api/items/${encodeURIComponent(itemId)}/export?format=${format}`;
+}
+
+/** The file name a download's header gives, in full with every letter where it says so, or `fallback`. */
+export function fileNameOf(disposition: string | null, fallback: string): string {
+  if (!disposition) return fallback;
+  const full = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (full) {
+    try {
+      return decodeURIComponent(full[1]!.trim());
+    } catch {
+      // A name that is not written correctly is read from the plain form instead.
+    }
+  }
+  const plain = /filename="([^"]*)"/i.exec(disposition);
+  return plain?.[1] || fallback;
+}
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -2572,6 +2592,34 @@ class Store {
     });
     this.showItem(groupId, item.id);
     return true;
+  }
+
+  /**
+   * Download a page as a Word file or a PDF file, which the daemon makes from the page. The browser saves it under the
+   * page's name. A page that cannot be exported says why in the notice at the top, rather than saving the refusal.
+   */
+  async exportPage(itemId: string, format: "docx" | "pdf"): Promise<void> {
+    await this.attempt(async () => {
+      let response: Response;
+      try {
+        response = await fetch(pageExportAddress(itemId, format));
+      } catch {
+        throw new HttpError(0, NOT_ANSWERING);
+      }
+      if (!response.ok) {
+        const data = await response.json().catch(() => undefined);
+        throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true);
+      }
+      const address = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = address;
+      link.download = fileNameOf(response.headers.get("content-disposition"), `Page.${format}`);
+      document.body.append(link);
+      link.click();
+      link.remove();
+      // The browser has taken the file by the time the next task runs.
+      setTimeout(() => URL.revokeObjectURL(address), 1000);
+    }, "exportPage");
   }
 
   async renameItem(itemId: string, name: string): Promise<void> {
