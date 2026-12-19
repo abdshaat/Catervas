@@ -1,0 +1,489 @@
+/**
+ * The artifact tools of the workspace connection (plan "Artifacts", 19 December 2026): one set of nine tools for both
+ * kinds of artifact, documents (the pages of the sidebar) and design systems. An artifact is named by its id, by a
+ * name only one artifact has, or by its path through the artifacts it sits inside, and its kind is always read from
+ * its row, never from its id. The older page tools and Design System tools keep working beside these, because many
+ * texts and running agents name them; for a document these tools reach the same code as the page tools.
+ */
+import { CatervasError } from "./errors.js";
+import { DESIGN_SECTIONS, openAddress } from "./design-system.js";
+import { WHOLE_PAGE_LIMIT } from "./page-search.js";
+import type { ItemRecord } from "./store.js";
+import type { ItemKind, WorkspaceItem, WorkspaceItems, WorkspaceItemSummary } from "./items.js";
+
+/** What a design system's Overview and Voice keep, as an agent gives them. Shared with write_design_system. */
+export const DESIGN_FIELDS_HELP =
+  "For overview and voice only. overview: name (the design system's own name, as the library shows it; give it only to rename the design system), summary, audience, personality (a list of words), principles (a list). voice, how the product talks to its users: density (1 for few words and more symbols, up to 5 for explaining everything fully), tone, reading_level, symbols (when to use symbols or emoji), use (a list of words to use), avoid (a list), examples (a list of {poor, good, why}).";
+
+/** The fields of the items of each section of a design system. Shared with write_design_system. */
+export const DESIGN_ITEMS_HELP = [
+  "For every other section: the items to add or change, each with name and the fields of its section.",
+  "colours: light (a CSS colour such as #1F6FEB), dark (its value in the dark look), usage, on (the name of the colour it sits on, to check contrast), group (such as Brand, Neutral or State).",
+  "typography: family (a CSS font list), size, weight, line_height, letter_spacing, transform, usage, sample (a line of example text).",
+  "spacing and radius: value (such as 8px), usage. shadows: value (a CSS box-shadow), dark, usage. strokes: width, style (solid, dashed, dotted), colour, usage.",
+  "components: description, usage, html, css, js, height. animations: the same, and duration, easing, trigger; or kind speed with value (such as 120ms, used as var(--ds-motion-NAME)) or kind easing with value (such as cubic-bezier(0.2, 0, 0, 1), used as var(--ds-ease-NAME)), for hover, press and other small movements.",
+  "mockups, a whole screen: description, html, css, js, width, height; or canvas {width, height, placed: [{component, x, y, w, h}]} to lay out components by name.",
+  "assets: kind (logo, icon, picture, font, other), svg (the SVG text) or data_url (a base64 data address), family (for a font), usage, background.",
+].join(" ");
+
+/** How the code of components, animations and mockups is written. Shared with write_design_system. */
+export const DESIGN_CODE_HELP =
+  'Components, animations and mockups are HTML, CSS and a script that run in a closed frame. It loads nothing from the internet, so use no outside files, fonts or pictures. Use the design\'s values as CSS variables: var(--ds-color-NAME), var(--ds-space-NAME), var(--ds-radius-NAME), var(--ds-shadow-NAME), var(--ds-stroke-NAME), var(--ds-asset-NAME), var(--ds-motion-NAME) and var(--ds-ease-NAME) for the time and easing of every transition and animation, and the class ds-text-NAME, where NAME is the item\'s name in small letters with dashes. Show an asset as a picture with <img src="asset:NAME">. The frame\'s <html> has data-theme light or dark. Show a component\'s states side by side in one html. An animation plays when the person presses Play, so start it when the frame loads, and loop it when that helps to see it.';
+
+/** What a call says when it asks about a design system's versions. The plan gives no date for them, so none is given. */
+export const NO_DESIGN_SYSTEM_VERSIONS =
+  "Design systems have no versions yet, and no date is set for them: an earlier state of a design system cannot be read or brought back. Read it as it is now with read_artifact.";
+
+const artifact = {
+  type: "string",
+  description: 'The artifact: its id, its exact name when only one artifact has it, or its path through the artifacts it sits inside, such as "Plan/Brand".',
+};
+const kindArg = { type: "string", enum: ["document", "design system"] };
+
+/** The nine tools, in the order they are listed: before the older page tools. */
+export const ARTIFACT_TOOLS = [
+  {
+    name: "list_artifacts",
+    description:
+      'List the workspace\'s artifacts: its documents (what the sidebar shows as pages) and its design systems, in the order the sidebar shows them. Each comes with its id, its kind ("document" or "design system"), its name, its emoji (documents only), its path through the artifacts it sits inside, and in "inside" the id of the one it sits inside (null at the top level). A document someone else changed since you last read it says "changedSinceYouRead". Give "kind" to list one kind only, and "words" to list only those whose name or path holds every word; to find what documents and design systems say, use search_pages. With "deleted", it also lists the Deleted list, from which delete_artifact with "restore" brings one back. Example: {"kind": "design system"}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { ...kindArg, description: '"document" or "design system", to list one kind only. Left out, both.' },
+        words: { type: "string", description: 'Words that the name or path of each artifact listed holds, such as "brand". Left out, every artifact.' },
+        deleted: { type: "boolean", description: "Also list the artifacts in the Deleted list. Left out, they are not listed." },
+      },
+    },
+  },
+  {
+    name: "create_artifact",
+    description:
+      'Make a new artifact: a document, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, or a design system, the look and voice of a project. Use it rather than a file in your project folder or another service. Put it inside any other artifact with "inside", by its id, name or path; left out, it goes at the top level. A document takes an emoji, so that the person finds it at a glance, and its first text in Markdown. In the Markdown, name another document in plain words, as each stands alone and exports on its own; write a formula as LaTeX between single dollar signs, such as $E = mc^2$ (\\$ for a dollar sign that must never start a formula), and a checklist the person ticks off as lines such as "- [ ] Send the invoice". A design system is made empty: fill it with edit_artifact, one section for each call, and read_artifact shows the sections still empty. Do not put open questions or decisions for the person in a document: ask each one with ask_the_person. Example: {"kind": "document", "name": "Launch plan", "inside": "Plan", "emoji": "🚀", "markdown": "# Launch plan\\n\\nWe launch in May."}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { ...kindArg, description: '"document" or "design system".' },
+        name: { type: "string", description: "Its name. A design system's name is one no other design system of the workspace has." },
+        inside: { ...artifact, description: 'The artifact to make it inside, a document or a design system, named as for any artifact, such as "Plan". Left out, the top level.' },
+        emoji: { type: "string", description: "For a document: one emoji, such as 📘. It may be left out." },
+        markdown: { type: "string", description: "For a document: its first text, in Markdown. It may be left out." },
+      },
+      required: ["kind", "name"],
+    },
+  },
+  {
+    name: "read_artifact",
+    description: `Read an artifact. The answer starts with its kind. A document comes as Markdown, with its emoji, its path, its version (the number artifact_versions uses) and its revision (the number rewrite_artifact takes); the documents inside it are listed under its text on lines such as "↳ Design", which are not part of the text. With "section" it reads one part of a document, under one heading, and a document longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline unless "whole" is true. A design system comes with its twelve sections in short (${DESIGN_SECTIONS.join(", ")}), every value as a CSS variable in "css", the sections still empty and the open comments of people; with "section", one section in full, the code of components, animations and mockups included, and with "item", one item. Read the design system before you design or build a website, an app, a screen or anything else people see, and follow it. Give the person the Markdown link in "open" when you talk about a design system. Example: {"artifact": "Plan/Brand", "section": "colours"}.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        artifact,
+        section: {
+          type: "string",
+          description: `One part to read. A document: a heading, such as "Costs", or its number in the document's outline; the part runs to the next heading of the same or a higher level. A design system: one of its sections (${DESIGN_SECTIONS.join(", ")}).`,
+        },
+        item: { type: "string", description: "A design system only: one item to read in full, by its name or id." },
+        whole: { type: "boolean", description: `A document only: true to read one longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters whole. Left out, such a document answers with its outline.` },
+      },
+      required: ["artifact"],
+    },
+  },
+  {
+    name: "edit_artifact",
+    description:
+      'Change part of an artifact, with the steps of its kind. A document, which makes a new version of it: "find" an exact passage that appears once (include enough of the text around it) and "replace" it, empty to remove it, or "append" Markdown at its end. To tick a checklist item, replace "- [ ] Send the invoice" with "- [x] Send the invoice". A design system, which people see change at once in the Design System: one "section" for each call, with "items" to add or change by name (give only the fields that change), "fields" for overview and voice, "notes" for the section\'s notes, and "remove" for the names of items to delete. When the person asks you to create the design system, fill all twelve sections: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. Steps of the other kind are refused. To replace a whole document, use rewrite_artifact. Examples: {"artifact": "Launch plan", "find": "in May", "replace": "in June"}; {"artifact": "Brand", "section": "colours", "items": [{"name": "Primary", "light": "#1F6FEB", "dark": "#58A6FF"}]}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        artifact,
+        find: { type: "string", description: "A document only: the exact Markdown to replace." },
+        replace: { type: "string", description: 'A document only: what to put in place of "find". Empty to remove it.' },
+        append: { type: "string", description: "A document only: Markdown to add at its end." },
+        section: { type: "string", enum: [...DESIGN_SECTIONS], description: "A design system only: the section to change." },
+        items: {
+          type: "array",
+          description: `A design system only. ${DESIGN_ITEMS_HELP} ${DESIGN_CODE_HELP}`,
+          items: { type: "object", properties: { name: { type: "string" }, rename: { type: "string", description: "A new name for an item that has one already." } }, required: ["name"] },
+        },
+        fields: { type: "object", description: `A design system only. ${DESIGN_FIELDS_HELP}` },
+        notes: { type: "string", description: "A design system only: the section's notes in Markdown, such as rules to follow and mistakes to avoid. Replaces its notes." },
+        remove: { type: "array", items: { type: "string" }, description: "A design system only: names of items of the section to delete." },
+      },
+      required: ["artifact"],
+    },
+  },
+  {
+    name: "rewrite_artifact",
+    description:
+      'Replace the whole text of a document with new Markdown, which makes a new version of it. Pass the revision that read_artifact gave, to be refused if someone changed the document since. The "↳" lines for the documents inside are left out, and those documents stay where they are; to put one inside, use move_artifact. Name another document in plain words: each stands alone. For a small change use edit_artifact instead, so that you do not undo what someone else changed meanwhile. A design system has no whole text to replace: change it one section at a time with edit_artifact. Example: {"artifact": "Launch plan", "markdown": "# Launch plan\\n\\nWe launch in June.", "revision": 4}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        artifact,
+        markdown: { type: "string", description: "The document's whole new text, in Markdown." },
+        revision: { type: "integer", description: "The revision read_artifact gave. Optional." },
+      },
+      required: ["artifact", "markdown"],
+    },
+  },
+  {
+    name: "rename_artifact",
+    description:
+      'Give an artifact a new name. A document\'s new name makes a new version of it. A design system\'s new name is its name everywhere, in the Design System and in the sidebar, and no two design systems of a workspace share one. Example: {"artifact": "Plan/Brand", "name": "Bakery brand"}.',
+    inputSchema: { type: "object", properties: { artifact, name: { type: "string", description: "The new name." } }, required: ["artifact", "name"] },
+  },
+  {
+    name: "move_artifact",
+    description:
+      'Put an artifact inside another artifact, or at the top level of the workspace. Documents and design systems nest both ways: a document can sit inside a design system, and a design system inside a document. It moves with everything inside it, and goes at the end of the one it is put inside, or just before the artifact named in "before" there. An artifact cannot go inside itself or inside one that is inside it. Examples: {"artifact": "Brand", "inside": "Plan"}; {"artifact": "Brand"} puts it at the top level.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        artifact,
+        inside: { ...artifact, description: "The artifact to put it inside, a document or a design system. Empty or left out for the top level." },
+        before: { ...artifact, description: "An artifact in the place it moves to, to put it just before. Left out, it goes at the end." },
+      },
+      required: ["artifact"],
+    },
+  },
+  {
+    name: "delete_artifact",
+    description:
+      'Put an artifact in the Deleted list, a document or a design system, with everything inside it. It asks nobody, because both kinds can be brought back with all they hold; the answer says how many went with it. With "restore": true it brings one back from the Deleted list instead, with those that went with it, to where it was, or to the top level when that one is gone; a design system whose name was taken meanwhile comes back with a free name, such as "Brand 2". list_artifacts with "deleted" shows the Deleted list. Example: {"artifact": "Old plan"}, then {"artifact": "Old plan", "restore": true}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        artifact: { ...artifact, description: `${artifact.description} With "restore", the id or exact name of one in the Deleted list.` },
+        restore: { type: "boolean", description: "True to bring the artifact back from the Deleted list instead of deleting it." },
+      },
+      required: ["artifact"],
+    },
+  },
+  {
+    name: "artifact_versions",
+    description:
+      'The versions of a document: every change to its text, name or emoji is one. Without more, it lists them, newest first, each with its number, when it was made and who made it (an agent\'s name, or the owner). With "version", it reads that version: its text, name and emoji as they were then. With "restore", it brings that version back as a new version; the versions after it are kept, and the documents inside stay where they are, so nothing is lost and nobody is asked. Design systems have no versions yet. Example: {"artifact": "Launch plan", "restore": 3}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        artifact,
+        version: { type: "integer", description: "The number of a version to read." },
+        restore: { type: "integer", description: "The number of a version to bring back." },
+      },
+      required: ["artifact"],
+    },
+  },
+] as const;
+
+/** The names of the nine artifact tools. */
+export const ARTIFACT_TOOL_NAMES: ReadonlySet<string> = new Set(ARTIFACT_TOOLS.map((tool) => tool.name));
+
+/** What the artifact tools need of the Design System (design-system.ts). */
+export interface ArtifactDesignSystem {
+  forAgent(groupId: string, args: { system?: unknown; section?: unknown; item?: unknown }): unknown;
+  writeForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
+  createSystem(groupId: string, input: { name?: unknown }, by: { name: string; agent: boolean }): { id: string; name: string };
+  renameSystem(groupId: string, systemId: string, name: unknown): { id: string; name: string };
+}
+
+/** What a call of an artifact tool works with. */
+export interface ArtifactHost {
+  items: WorkspaceItems;
+  /** The workspace's Design System, or undefined where the host offers none: then design systems are refused. */
+  designSystem: ArtifactDesignSystem | undefined;
+  groupId: string;
+  agentName: string;
+  /** Call one of the older page tools for a document, so that both give the same answer. */
+  pageTool: (name: string, args: Record<string, unknown>) => Promise<unknown>;
+}
+
+type Args = Record<string, unknown>;
+
+/** A kind as an agent gives it: "document" or "design system", and the words close to them. */
+export function artifactKindOf(value: unknown): ItemKind {
+  const word = typeof value === "string" ? value.trim().toLowerCase().replace(/[\s_-]+/g, " ") : "";
+  if (word === "document" || word === "doc" || word === "page") return "page";
+  if (word === "design system" || word === "designsystem") return "design_system";
+  throw new CatervasError(400, '"kind" is "document" or "design system".');
+}
+
+/** What a kind is called to an agent. */
+export function artifactKindWord(kind: string): "document" | "design system" {
+  return kind === "design_system" ? "design system" : "document";
+}
+
+/** True when an argument holds something: not left out, not null, not empty text and not an empty list. */
+function given(args: Args, key: string): boolean {
+  const value = args[key];
+  if (value === undefined || value === null) return false;
+  if (typeof value === "string") return value !== "";
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "object") return Object.keys(value).length > 0;
+  return true;
+}
+
+function text(args: Args, key: string): string {
+  const value = args[key];
+  if (typeof value !== "string") throw new CatervasError(400, `"${key}" must be text.`);
+  return value;
+}
+
+/** A whole number an agent gave, or undefined when it gave none; 0 is none too, as some agents fill every field. */
+function wholeNumber(args: Args, key: string): number | undefined {
+  const value = args[key];
+  if (value === undefined || value === null || value === 0) return undefined;
+  if (typeof value !== "number") throw new CatervasError(400, `"${key}" must be a number.`);
+  return value;
+}
+
+/** An answer of a page or Design System tool, told in the words of the artifact tools, so that it names them. */
+function inArtifactWords(answer: unknown): unknown {
+  if (typeof answer === "string") {
+    return answer
+      .replace(/\bread_page\b/g, "read_artifact")
+      .replace(/\bedit_page with a passage from it\b/g, 'edit_artifact with a passage from it as "find"')
+      .replace(/\bedit_page\b/g, "edit_artifact")
+      .replace(/\bwrite_page\b/g, "rewrite_artifact")
+      .replace(/\brestore_page_version\b/g, 'artifact_versions with "restore"')
+      .replace(/the whole page/g, "the whole document")
+      .replace(/\bwrite_design_system\b/g, "edit_artifact")
+      .replace(/\bread_design_system\b/g, "read_artifact")
+      .replace(/call again with system, its id or its name/g, 'call read_artifact again with "artifact", its id or its name')
+      .replace(/Give each call system "([^"]+)"/g, 'Give each call "artifact": "$1"');
+  }
+  if (answer === null || typeof answer !== "object" || Array.isArray(answer)) return answer;
+  return Object.fromEntries(Object.entries(answer).map(([key, value]) => [key, typeof value === "string" ? inArtifactWords(value) : value]));
+}
+
+/** The order the sidebar shows the artifacts in: each one, then those inside it, by their places. */
+function inTreeOrder(all: WorkspaceItemSummary[]): WorkspaceItemSummary[] {
+  const ids = new Set(all.map((each) => each.id));
+  const byParent = new Map<string | null, WorkspaceItemSummary[]>();
+  for (const each of all) {
+    const key = each.parentId && ids.has(each.parentId) ? each.parentId : null;
+    byParent.set(key, [...(byParent.get(key) ?? []), each]);
+  }
+  for (const list of byParent.values()) list.sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  const out: WorkspaceItemSummary[] = [];
+  const seen = new Set<string>();
+  const walk = (parent: string | null) => {
+    for (const each of byParent.get(parent) ?? []) {
+      if (seen.has(each.id)) continue;
+      seen.add(each.id);
+      out.push(each);
+      walk(each.id);
+    }
+  };
+  walk(null);
+  // One on a chain that goes round is never reached from the top; it is still listed.
+  for (const each of all) if (!seen.has(each.id)) out.push(each);
+  return out;
+}
+
+/**
+ * Whether a call of an artifact tool is about a design system, read from its input before it runs, for the answer
+ * Catervas gives a harness that asks (manager.ts): a design system's tools ask nobody, and a page's tools ask as before.
+ * Only the tools that stand for a Design System tool count: make, read, change, rename, and versions, which only
+ * answer. Moving and deleting a design system had no agent tool before, so they ask. False when it cannot tell.
+ */
+export function artifactCallIsForDesignSystem(items: WorkspaceItems, groupId: string, tool: string, input: unknown): boolean {
+  if (input === null || typeof input !== "object") return false;
+  const args = input as Args;
+  try {
+    if (tool === "create_artifact") return artifactKindOf(args.kind) === "design_system";
+    if (!["read_artifact", "edit_artifact", "rename_artifact", "artifact_versions"].includes(tool)) return false;
+    if (typeof args.artifact !== "string") return false;
+    return items.resolveArtifact(groupId, args.artifact).kind === "design_system";
+  } catch {
+    return false;
+  }
+}
+
+/** Do what one of the nine artifact tools asks. */
+export async function callArtifactTool(host: ArtifactHost, name: string, args: Args): Promise<unknown> {
+  const { items, groupId, agentName } = host;
+  const designSystem = (): ArtifactDesignSystem => {
+    if (!host.designSystem) throw new CatervasError(409, "This Catervas has no Design System, so it cannot make, read or change design systems. Work with documents instead.");
+    return host.designSystem;
+  };
+  const named = (key = "artifact"): ItemRecord => items.resolveArtifact(groupId, text(args, key));
+  const openLink = (id: string, systemName: string) => `[Open ${systemName.replace(/[[\]]/g, "")} in the Design System](${openAddress(groupId, id)})`;
+  /** A document as an agent is told of it after a change. */
+  const documentAnswer = (item: WorkspaceItem) => ({
+    kind: "document" as const,
+    id: item.id,
+    name: item.name,
+    emoji: item.emoji ?? null,
+    inside: item.parentId ?? null,
+    path: item.path ?? item.name,
+    version: item.version ?? 1,
+    revision: item.revision,
+  });
+  /** A design system's place among the artifacts, with its link in the Design System. */
+  const systemAnswer = (id: string) => {
+    const entry = items.artifactSummary(id);
+    if (!entry) throw new CatervasError(404, "That design system is no longer in this workspace.");
+    return { kind: "design system" as const, id, name: entry.name, inside: entry.parentId ?? null, path: entry.path ?? entry.name, open: openLink(id, entry.name) };
+  };
+  const answerFor = (record: { id: string; kind: string }) => (record.kind === "design_system" ? systemAnswer(record.id) : documentAnswer(items.get(record.id, groupId)));
+  const placeWords = (inside: string | null) => (inside === null ? "at the top level" : `inside "${items.artifactSummary(inside)?.name ?? inside}"`);
+
+  switch (name) {
+    case "list_artifacts": {
+      const kind = given(args, "kind") ? artifactKindOf(args.kind) : null;
+      const words = typeof args.words === "string" ? args.words.toLowerCase().split(/\s+/).filter((word) => word !== "") : [];
+      const holds = (each: { name: string; path?: string }) => words.every((word) => `${each.name} ${each.path ?? ""}`.toLowerCase().includes(word));
+      const listed = inTreeOrder(items.artifacts(groupId, agentName))
+        .filter((each) => (kind === null || each.kind === kind) && holds(each))
+        .map((each) => ({
+          id: each.id,
+          kind: artifactKindWord(each.kind),
+          name: each.name,
+          ...(each.kind === "page" && { emoji: each.emoji ?? null }),
+          path: each.path ?? each.name,
+          inside: each.parentId ?? null,
+          // Only a document this agent has read can be changed since it read it.
+          ...(each.changed && each.changed.seenVersion > 0 && { changedSinceYouRead: true }),
+        }));
+      const deleted =
+        args.deleted === true
+          ? items
+              .deletedPages(groupId)
+              .filter((each) => (kind === null || each.kind === kind) && holds(each))
+              .map((each) => ({
+                id: each.id,
+                kind: artifactKindWord(each.kind),
+                name: each.name,
+                ...(each.kind === "page" && { emoji: each.emoji }),
+                deletedBy: each.deletedBy ?? "the owner",
+                deletedAt: new Date(each.deletedAt).toISOString(),
+                ...(each.rootId === each.id ? { wasInside: each.wasInside?.id ?? null, artifactsInside: each.pagesInside } : { wentWith: each.rootId }),
+              }))
+          : null;
+      return {
+        artifacts: listed,
+        ...(deleted && { deleted }),
+        ...(listed.length === 0 && { message: kind !== null || words.length > 0 ? "No artifact fits. Leave out \"kind\" or \"words\" to list them all, or find what they say with search_pages." : "This workspace has no document or design system yet. Make one with create_artifact." }),
+      };
+    }
+    case "create_artifact": {
+      const kind = artifactKindOf(args.kind);
+      const label = text(args, "name");
+      const inside = given(args, "inside") ? named("inside").id : null;
+      if (kind === "page") {
+        const made = items.createPage(groupId, label, agentName, typeof args.markdown === "string" ? args.markdown : "", inside, args.emoji ?? null);
+        return documentAnswer(made);
+      }
+      if (given(args, "markdown")) throw new CatervasError(400, 'A design system has no text, so it takes no "markdown". Make it without, then fill its sections with edit_artifact.');
+      if (given(args, "emoji")) throw new CatervasError(400, 'A design system has no emoji; the sidebar draws its own symbol. Leave out "emoji".');
+      const made = designSystem().createSystem(groupId, { name: label }, { name: agentName, agent: true });
+      if (inside !== null) items.move(made.id, inside, groupId, undefined, agentName);
+      return {
+        ...systemAnswer(made.id),
+        message: `The design system "${made.name}" was made ${placeWords(inside)}. It is empty: fill it with edit_artifact, one section for each call, and give the person the link in "open".`,
+      };
+    }
+    case "read_artifact": {
+      const record = named();
+      if (record.kind === "page") {
+        if (given(args, "item")) throw new CatervasError(400, `"item" is for a design system, and "${record.name}" is a document. Read one part of it with "section", a heading.`);
+        const read = await host.pageTool("read_page", { page: record.id, ...(args.section !== undefined && { section: args.section }), ...(args.whole !== undefined && { whole: args.whole }) });
+        return { kind: "document", ...(inArtifactWords(read) as object) };
+      }
+      if (args.whole === true) throw new CatervasError(400, `"whole" is for a long document, and "${record.name}" is a design system. Read one section in full with "section".`);
+      const read = designSystem().forAgent(groupId, { system: record.id, section: args.section, item: args.item });
+      return { kind: "design system", ...(inArtifactWords(read) as object) };
+    }
+    case "edit_artifact": {
+      const record = named();
+      const documentSteps = ["find", "replace", "append"].filter((key) => given(args, key));
+      const systemSteps = ["section", "items", "fields", "notes", "remove"].filter((key) => given(args, key));
+      if (record.kind === "page") {
+        if (systemSteps.length > 0) {
+          throw new CatervasError(
+            400,
+            `"${record.name}" is a document, and ${systemSteps.map((key) => `"${key}"`).join(", ")} ${systemSteps.length === 1 ? "is a step" : "are steps"} for a design system. Change a document with "find" and "replace", or add to its end with "append".`,
+          );
+        }
+        const finding = given(args, "find");
+        const appending = given(args, "append");
+        if (finding && appending) throw new CatervasError(400, 'Give "find" and "replace", or "append", not both in one call.');
+        if (finding) {
+          if (typeof args.replace !== "string") throw new CatervasError(400, 'Give "replace": what to put in place of "find", empty to remove it.');
+          return documentAnswer(items.editPage(groupId, record.id, text(args, "find"), args.replace, agentName));
+        }
+        if (appending) return documentAnswer(items.appendToPage(groupId, record.id, text(args, "append"), agentName));
+        throw new CatervasError(400, `Say what to change in "${record.name}": "find" an exact passage and "replace" it, or "append" Markdown at its end.`);
+      }
+      if (documentSteps.length > 0) {
+        throw new CatervasError(
+          400,
+          `"${record.name}" is a design system, and ${documentSteps.map((key) => `"${key}"`).join(", ")} ${documentSteps.length === 1 ? "is a step" : "are steps"} for a document. Change a design system one section at a time: "section", with "items", "fields", "notes" or "remove".`,
+        );
+      }
+      if (!given(args, "section")) throw new CatervasError(400, `Say which section of "${record.name}" to change with "section", one of: ${DESIGN_SECTIONS.join(", ")}.`);
+      const step: Args = { system: record.id };
+      for (const key of ["section", "items", "fields", "notes", "remove"]) if (args[key] !== undefined && args[key] !== null) step[key] = args[key];
+      const written = designSystem().writeForAgent(groupId, agentName, step);
+      return { kind: "design system", id: record.id, ...(inArtifactWords(written) as object) };
+    }
+    case "rewrite_artifact": {
+      const record = named();
+      if (record.kind !== "page") {
+        throw new CatervasError(400, `"${record.name}" is a design system, which has no whole text to replace. Change it one section at a time with edit_artifact.`);
+      }
+      const revision = args.revision;
+      if (revision !== undefined && revision !== null && typeof revision !== "number") throw new CatervasError(400, '"revision" must be a number.');
+      return documentAnswer(items.writePage(groupId, record.id, text(args, "markdown"), agentName, typeof revision === "number" ? revision : undefined));
+    }
+    case "rename_artifact": {
+      const record = named();
+      const label = text(args, "name");
+      if (record.kind === "page") return documentAnswer(items.rename(record.id, label, groupId, agentName));
+      designSystem().renameSystem(groupId, record.id, label);
+      return systemAnswer(record.id);
+    }
+    case "move_artifact": {
+      const record = named();
+      const inside = given(args, "inside") ? named("inside").id : null;
+      const before = given(args, "before") ? named("before").id : undefined;
+      items.move(record.id, inside, groupId, before, agentName);
+      return { ...answerFor(record), message: `The ${artifactKindWord(record.kind)} "${record.name}" is now ${placeWords(inside)}, with everything inside it.` };
+    }
+    case "delete_artifact": {
+      if (args.restore === true) {
+        const id = items.findDeletedArtifact(groupId, text(args, "artifact"));
+        const back = items.bringBack(id, groupId, agentName);
+        const answer = answerFor(back);
+        const withIt = back.inside === 0 ? "" : `, with the ${back.inside === 1 ? "artifact" : `${back.inside} artifacts`} that went with it`;
+        return { ...answer, broughtBack: back.inside + 1, message: `The ${artifactKindWord(back.kind)} "${answer.name}" was brought back ${placeWords(answer.inside)}${withIt}.` };
+      }
+      const record = named();
+      const { inside } = items.remove(record.id, agentName);
+      const withIt = inside === 0 ? "" : `, with the ${inside === 1 ? "artifact" : `${inside} artifacts`} inside it`;
+      return {
+        kind: artifactKindWord(record.kind),
+        id: record.id,
+        deleted: true,
+        inside,
+        message: `The ${artifactKindWord(record.kind)} "${record.name}" was put in the Deleted list${withIt}. delete_artifact with "restore": true brings it back.`,
+      };
+    }
+    case "artifact_versions": {
+      const record = named();
+      const version = wholeNumber(args, "version");
+      const restore = wholeNumber(args, "restore");
+      if (record.kind !== "page") {
+        if (version !== undefined || restore !== undefined) throw new CatervasError(400, `"${record.name}" is a design system. ${NO_DESIGN_SYSTEM_VERSIONS}`);
+        return { kind: "design system", id: record.id, name: record.name, versions: [], message: NO_DESIGN_SYSTEM_VERSIONS };
+      }
+      if (version !== undefined && restore !== undefined) throw new CatervasError(400, 'Give "version" to read one, or "restore" to bring one back, not both.');
+      if (restore !== undefined) return { kind: "document", ...(inArtifactWords(await host.pageTool("restore_page_version", { page: record.id, version: restore })) as object) };
+      if (version !== undefined) return { kind: "document", ...(inArtifactWords(await host.pageTool("read_page", { page: record.id, version })) as object) };
+      const versions = await host.pageTool("list_page_versions", { page: record.id });
+      return { kind: "document", id: record.id, name: record.name, versions };
+    }
+    default:
+      throw new CatervasError(404, `There is no tool named "${name}".`);
+  }
+}

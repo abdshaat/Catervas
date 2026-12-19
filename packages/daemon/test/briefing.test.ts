@@ -106,14 +106,19 @@ describe("telling an agent it runs under Catervas", () => {
     // Since 29 November 2026 the note sends the agent to the right tool for each kind of request in a few lines;
     // how each tool works is in its own description, which the agent reads when it looks the tool up.
     expect(note).toContain("## Catervas's own tools for the person's work");
-    expect(note).toContain("- A doc, a report, notes, a plan or a summary: a page, with create_page.");
+    // Since the plan "Artifacts" (owner, 19 December 2026) the note teaches one set of tools for documents and design
+    // systems first, and says that the older page tools still work.
+    expect(note).toContain("- A doc, a report, notes, a plan or a summary: a document artifact, with create_artifact.");
+    expect(note).toContain("Read one with read_artifact, change it\n  with edit_artifact or rewrite_artifact, and see them all with list_artifacts.");
+    expect(note).toContain("The older page tools, such as create_page, still work.");
+    expect(note).toContain("read the design system with\n  read_artifact before you design or build it, and follow it.");
     expect(note).toContain("a scheduler of your own or of this\n  computer, or another service, unless the person asks for that.");
-    expect(note).toContain("Pages sit inside other pages, and every page stands alone");
-    // Links between pages left Catervas (owner, 18 December 2026): another page is named in plain words.
-    expect(note).toContain("name another page in plain words.");
+    expect(note).toContain("Documents and design\n  systems sit inside each other, and every document stands alone");
+    // Links between pages left Catervas (owner, 18 December 2026): another document is named in plain words.
+    expect(note).toContain("name another document in plain words.");
     expect(note).not.toContain("[[");
     // Spreadsheets left Catervas: a list to keep track of is a table in a page.
-    expect(note).toContain("- A list of things to keep track of: a table in a page, written with create_page");
+    expect(note).toContain("- A list of things to keep track of: a table in a document, written with create_artifact");
     expect(note).toContain("a card on the board, with create_board_card");
     expect(note).toContain("a job, with create_job");
     // The calendar left Catervas for its launch (owner, 29 November 2026), and email left on 16 December 2026, so the
@@ -186,8 +191,8 @@ describe("telling an agent it runs under Catervas", () => {
       expect(note).toContain("## Writing a plan before you build");
       expect(note).toContain("Then ask whether to go ahead, and wait for the answer before you build");
     }
-    // An agent in a workspace writes the plan in a page; one in no workspace has no pages and writes it in its reply.
-    expect(inWorkspace).toContain("a page, made with create_page, that names each part");
+    // An agent in a workspace writes the plan in a document; one in no workspace has none and writes it in its reply.
+    expect(inWorkspace).toContain("a document, made with create_artifact, that names each part");
     expect(own).toContain("name each part in your reply");
   });
 

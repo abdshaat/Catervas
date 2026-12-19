@@ -312,7 +312,7 @@ export function addKnowledge(items: WorkspaceItems, caller: LessonCaller, input:
     const record = items.resolve(groupId, input.page.trim(), "page");
     const found = pages.find((page) => page.id === record.id);
     if (!found) {
-      throw new CatervasError(409, `"${record.name}" is not a knowledge page: its first line does not start with "Use when:". Add the lesson to one of the knowledge pages, or make one with "new_page". To change an ordinary page, use edit_page.`);
+      throw new CatervasError(409, `"${record.name}" is not a knowledge page: its first line does not start with "Use when:". Add the lesson to one of the knowledge pages, or make one with "new_page". To change an ordinary document, use edit_artifact.`);
     }
     if (found.useWhen.includes(DECISIONS_MARK)) {
       throw new CatervasError(409, `Catervas writes "${found.path}" itself, from the questions answered on Waiting on you. Add the lesson to another knowledge page.`);
@@ -358,7 +358,7 @@ export function addKnowledge(items: WorkspaceItems, caller: LessonCaller, input:
     ...(similar.length > 0 && { similar }),
     message: [
       mention,
-      ...(similar.length > 0 ? ["The lines in \"similar\" say something close. If one says otherwise, change the one that is out of date with edit_page, or ask the person which holds if you cannot tell."] : []),
+      ...(similar.length > 0 ? ["The lines in \"similar\" say something close. If one says otherwise, change the one that is out of date with edit_artifact, or ask the person which holds if you cannot tell."] : []),
       ...(size > KNOWLEDGE_LESSON_LIMITS.page
         ? [`"${target.name}" is now ${size.toLocaleString("en-US")} characters. Keep knowledge pages short so that agents read little: move one of its parts into a new knowledge page with add_knowledge and "new_page", or into a page inside it.`]
         : []),

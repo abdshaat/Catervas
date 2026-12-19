@@ -62,7 +62,10 @@ describe("the Design System's tools", () => {
   it("are offered to a workspace's agent, named apart from the design tools, and ask nobody", () => {
     const names = WORKSPACE_TEXT.tools().map((each) => each.name);
     expect(names).toEqual(expect.arrayContaining(["read_design_system", "write_design_system", "comment_on_design_system"]));
-    expect(WORKSPACE_TEXT.instructions()).toMatch(/read_design_system/);
+    // Since the plan "Artifacts" (19 December 2026) the instructions teach read_artifact for a design system, and say
+    // that the older design system tools still work.
+    expect(WORKSPACE_TEXT.instructions()).toMatch(/read its design system with read_artifact/);
+    expect(WORKSPACE_TEXT.instructions()).toMatch(/the older design system tools; use the artifact tools/);
     // Claude Code cuts a connection's instructions at 4,096 characters.
     expect(WORKSPACE_TEXT.instructions().length).toBeLessThan(4096);
     expect(isDesignSystemToolName("mcp__catervas-workspace__write_design_system")).toBe(true);
@@ -72,9 +75,10 @@ describe("the Design System's tools", () => {
 
   it("are what every agent is told to use before it designs a website or a screen, where the host offers them", () => {
     const guide = workspaceToolGuide({ designSystem: true }).join("\n");
-    expect(guide).toMatch(/A website, an app, a screen or anything else people will see: before you design or build it, read\n {2}the workspace's Design System under Apps with read_design_system/);
-    expect(workspaceToolGuide({}).join("\n")).not.toMatch(/design_system/);
-    expect(WORKSPACE_TEXT.instructions()).toContain("Before you design a site, app or screen: read_design_system");
+    expect(guide).toMatch(/A website, an app, a screen or anything else people will see: read the design system with\n {2}read_artifact before you design or build it, and follow it\./);
+    expect(guide).toMatch(/fill it first\n {2}with edit_artifact/);
+    expect(workspaceToolGuide({}).join("\n")).not.toMatch(/design_system|design system/);
+    expect(WORKSPACE_TEXT.instructions()).toContain("Before you design a site, app or screen: read its design system with read_artifact");
   });
 
   it("make no design system for a comment, when there is none yet", async () => {

@@ -55,7 +55,7 @@ export const KNOWLEDGE_LIMITS = { characters: 6000, useWhen: 200 } as const;
 export function knowledgeLines(pages: KnowledgePage[]): string[] {
   if (pages.length === 0) return [];
   const lines = [
-    `- The workspace's knowledge pages, written by its people and agents. Before you start on a task, read with read_page each page whose "use when" fits it (one part of a long page with "section"); search_pages finds anything else the pages say. When you learn something a later conversation would need, such as how the person likes things done, where something is or why something failed, write it down with add_knowledge instead of leaving it to be found out again. A lesson about a project's code, tests or repository goes to propose_context_change where you have that tool.`,
+    `- The workspace's knowledge pages, written by its people and agents. Before you start on a task, read with read_artifact each page whose "use when" fits it (one part of a long page with "section"); search_pages finds anything else the documents and design systems say. When you learn something a later conversation would need, such as how the person likes things done, where something is or why something failed, write it down with add_knowledge instead of leaving it to be found out again. A lesson about a project's code, tests or repository goes to propose_context_change where you have that tool.`,
   ];
   const lineOf = (page: KnowledgePage) => {
     const size = page.empty ? "nothing written yet" : page.characters !== undefined ? `${page.characters.toLocaleString("en-US")} characters` : null;

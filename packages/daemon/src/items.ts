@@ -532,6 +532,72 @@ export class WorkspaceItems extends EventEmitter<{
     return matching[0]!;
   }
 
+  /** Said to an agent that names an artifact in the Deleted list with an artifact tool. */
+  private artifactInDeletedList(record: ItemRecord): CatervasError {
+    const word = record.kind === "page" ? "document" : "design system";
+    return new CatervasError(404, `The ${word} "${record.name}" (${record.id}) is in the Deleted list. To use it again, bring it back with delete_artifact and "restore": true.`);
+  }
+
+  /**
+   * Find an artifact, a page or a design system, for the artifact tools (plan "Artifacts", 19 December 2026): by its
+   * id, by a name that only one live artifact has, or by its path through the artifacts it sits inside, such as
+   * "Plan/Brand". A design system is also found by its name in other letter cases, as the Design System's own tools
+   * find it. The kind is the row's. One in the Deleted list is refused with words that say how to bring it back.
+   */
+  resolveArtifact(groupId: string, given: string): ItemRecord {
+    const idOrName = withoutInvisible(given).trim();
+    if (idOrName === "") throw new CatervasError(400, 'Name the artifact: its id, its name or its path, such as "Plan/Brand".');
+    const byId = this.artifactRow(idOrName);
+    if (byId && byId.groupId === groupId) {
+      if (this.store.pages.isDeleted(byId.id)) throw this.artifactInDeletedList(byId);
+      return byId;
+    }
+    const all = this.artifactRows(groupId);
+    const tree = this.pageTree(groupId);
+    let candidates = all.filter((each) => each.name === idOrName);
+    if (candidates.length === 0) {
+      const lower = idOrName.toLowerCase();
+      candidates = all.filter((each) => each.kind === "design_system" && each.name.toLowerCase() === lower);
+    }
+    if (candidates.length === 0 && idOrName.includes("/")) {
+      // A path may start with an artifact's id instead of its own path, such as "page_1a2b3c4d5e/Design".
+      const parts = idOrName.split("/").map((part) => part.trim());
+      const root = this.artifactRow(parts[0]!);
+      if (root && root.groupId === groupId && !this.store.pages.isDeleted(root.id)) parts.splice(0, 1, tree.facts(root.id)?.path ?? root.name);
+      const wanted = parts.join("/");
+      candidates = all.filter((each) => tree.facts(each.id)?.path === wanted);
+    }
+    if (candidates.length === 0) {
+      const deleted = this.artifactRows(groupId, true).find((each) => each.name === idOrName && this.store.pages.isDeleted(each.id));
+      if (deleted) throw this.artifactInDeletedList(deleted);
+      throw new CatervasError(404, `This workspace has no document or design system called "${idOrName}". Use list_artifacts to see what it has.`);
+    }
+    if (candidates.length > 1) {
+      const ways = candidates.map((each) => `"${tree.facts(each.id)?.path ?? each.name}" (${each.kind === "page" ? "document" : "design system"}, ${each.id})`);
+      throw new CatervasError(409, `More than one artifact is called "${idOrName}"; name it by its path through the artifacts it sits inside, or by its id: ${ways.join(", ")}.`);
+    }
+    return candidates[0]!;
+  }
+
+  /**
+   * An artifact in a workspace's Deleted list, a page or a design system, by its id or its exact name, for
+   * delete_artifact with "restore". Gives its id.
+   */
+  findDeletedArtifact(groupId: string, ref: string): string {
+    const given = withoutInvisible(ref).trim();
+    const deleted = this.deletedPages(groupId);
+    const byId = deleted.find((each) => each.id === given);
+    if (byId) return byId.id;
+    const named = deleted.filter((each) => each.name === given);
+    if (named.length === 1) return named[0]!.id;
+    if (named.length > 1) {
+      throw new CatervasError(409, `More than one artifact called "${given}" is in the Deleted list; name it by its id: ${named.map((each) => each.id).join(", ")}.`);
+    }
+    const live = this.artifactRow(given) ?? this.artifactRows(groupId).find((each) => each.name === given);
+    if (live && live.groupId === groupId) throw new CatervasError(409, `"${live.name}" is not in the Deleted list.`);
+    throw new CatervasError(404, `Nothing called "${given}" is in the Deleted list. Use list_artifacts with "deleted": true to see what is there.`);
+  }
+
   /**
    * Make a page, at the top level or inside another page, with an emoji if one is given. It is stored as blocks,
    * made from the Markdown it is given, and its first version is made with it. Filing it inside a parent makes no
