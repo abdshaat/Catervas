@@ -97,8 +97,6 @@ CATERVAS_EXPORT_PASSPHRASE="your passphrase" catervas unlock-export <folder>
 
 The command writes the opened files into a folder beside the export folder. The name of this new folder ends in `-opened`.
 
-Catervas Cloud does not offer exports yet.
-
 ## Uninstalling
 
 When you uninstall Catervas, Catervas does not delete its folder.

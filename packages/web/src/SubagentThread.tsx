@@ -1,9 +1,9 @@
-import { Ban, Check, ChevronLeft, ChevronRight, LoaderCircle, PanelRight, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Ban, Check, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, PanelRight, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { StoredEvent } from "@catervas/core";
 import type { ChatItem } from "./chat";
 import { Markdown } from "./Markdown";
-import { modelWords, subagentThread, SUBAGENT_STATE_WORDS, took, type Subagent } from "./subagents";
+import { modelWords, subagentGroups, subagentThread, SUBAGENT_STATE_WORDS, took, type Subagent } from "./subagents";
 import { Button, StatusPill, type Status } from "./ui";
 
 /**
@@ -91,45 +91,130 @@ function kindWords(subagent: Subagent, agentName: string): string {
 }
 
 /**
- * The part "Subagents" of the Progress panel: one row for each, in the order they started, the open one marked. Each
- * row has the subagent's letter, its task, its state mark, what it does now, and what it runs on.
+ * The part "Subagents" of the Progress panel, in two groups (owner, 19 December 2026, card kcard_ca0d0e6ec4): Working,
+ * in the order they started, then Finished, the newest end first. A group with none is not shown. Finished is folded
+ * while a subagent still works, so the work in progress stays in sight, and opens by itself when the last one ends.
+ * Each row has the subagent's letter, its task, its state mark, what it does now, and what it runs on.
  */
 export function SubagentRows({ subagents, openId, onOpen, agentName }: { subagents: Subagent[]; openId: string | null; onOpen: (id: string) => void; agentName: string }) {
-  const now = useNow(subagents.some((subagent) => subagent.state === "working"));
+  const { working, finished } = subagentGroups(subagents);
+  const busy = working.length > 0;
+  const now = useNow(busy);
+  const [finishedOpen, setFinishedOpen] = useState(!busy);
+  // Folded again when work starts, and opened when the last subagent ends.
+  useEffect(() => setFinishedOpen(!busy), [busy]);
+  const row = (subagent: Subagent) => (
+    <SubagentRow key={subagent.id} subagent={subagent} open={subagent.id === openId} now={now} agentName={agentName} onOpen={onOpen} />
+  );
   return (
-    <ul className="-mx-1 space-y-0.5" aria-label="Subagents of this conversation">
-      {subagents.map((subagent) => {
-        const open = subagent.id === openId;
-        const kind = kindWords(subagent, agentName);
-        return (
-          <li key={subagent.id}>
-            <button
-              type="button"
-              aria-current={open ? "true" : undefined}
-              title={`Open subagent ${subagent.letter} beside the chat`}
-              onClick={() => onOpen(subagent.id)}
-              className={`group flex w-full items-start gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors ${open ? "bg-active" : "hover:bg-hover"}`}
-            >
-              <span className="mt-px">
-                <SubagentBadge subagent={subagent} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5">
-                  <span className="sr-only">Subagent {subagent.letter}: </span>
-                  <span className="min-w-0 flex-1 truncate text-ink" title={subagent.name}>
-                    {subagent.name}
-                  </span>
-                  <SubagentMark state={subagent.state} />
-                </span>
-                <span className={`block truncate text-[12px] ${subagent.state === "working" ? "text-work-ink" : subagent.state === "failed" ? "text-fail-ink" : "text-ink-2"}`}>{nowWords(subagent, now)}</span>
-                {kind !== "" && <span className="block truncate text-[12px] text-ink-3">{kind}</span>}
-              </span>
-              <PanelRight size={14} aria-hidden className={`mt-0.5 shrink-0 text-ink-3 ${open ? "" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`} />
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="space-y-2">
+      {busy && (
+        <SubagentGroup title="Working" count={working.length} tone="work" open onToggle={null}>
+          {working.map(row)}
+        </SubagentGroup>
+      )}
+      {finished.length > 0 && (
+        <SubagentGroup title="Finished" count={finished.length} tone="done" open={finishedOpen} onToggle={() => setFinishedOpen(!finishedOpen)}>
+          {finished.map(row)}
+        </SubagentGroup>
+      )}
+    </div>
+  );
+}
+
+/** One group of subagents, with its dot, its name and count, and a fold for Finished. */
+function SubagentGroup({
+  title,
+  count,
+  tone,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  count: number;
+  tone: "work" | "done";
+  open: boolean;
+  /** Null for a group that does not fold. */
+  onToggle: (() => void) | null;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const head = (
+    <>
+      <span aria-hidden className={`size-[7px] shrink-0 rounded-full ${tone === "work" ? "bg-work" : "bg-ink-3"}`} />
+      <span>
+        {title} · {count}
+      </span>
+      {onToggle && <ChevronDown size={13} aria-hidden className={`text-ink-3 transition-transform ${open ? "" : "-rotate-90"}`} />}
+    </>
+  );
+  return (
+    <div>
+      {onToggle ? (
+        <button
+          type="button"
+          id={id}
+          aria-expanded={open}
+          onClick={onToggle}
+          className="flex min-h-7 items-center gap-1.5 rounded-md px-0.5 text-[12px] font-medium text-ink-3 hover:text-ink"
+        >
+          {head}
+        </button>
+      ) : (
+        <h3 id={id} className="flex min-h-7 items-center gap-1.5 px-0.5 text-[12px] font-medium text-ink-3">
+          {head}
+        </h3>
+      )}
+      {open && (
+        <ul className="-mx-1 space-y-0.5" aria-labelledby={id}>
+          {children}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function SubagentRow({
+  subagent,
+  open,
+  now,
+  agentName,
+  onOpen,
+}: {
+  subagent: Subagent;
+  open: boolean;
+  now: number;
+  agentName: string;
+  onOpen: (id: string) => void;
+}) {
+  const kind = kindWords(subagent, agentName);
+  return (
+    <li>
+      <button
+        type="button"
+        aria-current={open ? "true" : undefined}
+        title={`Open subagent ${subagent.letter} beside the chat`}
+        onClick={() => onOpen(subagent.id)}
+        className={`group flex w-full items-start gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors ${open ? "bg-active" : "hover:bg-hover"}`}
+      >
+        <span className="mt-px">
+          <SubagentBadge subagent={subagent} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="sr-only">Subagent {subagent.letter}: </span>
+            <span className="min-w-0 flex-1 truncate text-ink" title={subagent.name}>
+              {subagent.name}
+            </span>
+            <SubagentMark state={subagent.state} />
+          </span>
+          <span className={`block truncate text-[12px] ${subagent.state === "working" ? "text-work-ink" : subagent.state === "failed" ? "text-fail-ink" : "text-ink-2"}`}>{nowWords(subagent, now)}</span>
+          {kind !== "" && <span className="block truncate text-[12px] text-ink-3">{kind}</span>}
+        </span>
+        <PanelRight size={14} aria-hidden className={`mt-0.5 shrink-0 text-ink-3 ${open ? "" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`} />
+      </button>
+    </li>
   );
 }
 

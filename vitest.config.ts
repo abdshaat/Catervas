@@ -61,8 +61,7 @@ export default defineConfig({
     // No test daemon asks GitHub whether a newer release of Catervas exists; update-check.test.ts gives its own stand-in.
     env: { CATERVAS_UPDATE_CHECK: "off", CATERVAS_KEYCHAIN: "off", CATERVAS_SIGN_IN_RELAY: "off", CATERVAS_CALL_LIMITS: "off", CATERVAS_PORT_BASE: String(portWindow()) },
     include: ["packages/*/test/**/*.test.ts"],
-    // The cloud host's tests run inside Cloudflare's local runtime, with its own settings: `pnpm --filter @catervas/cloud test`.
-    exclude: ["packages/cloud/**", "**/node_modules/**"],
+    exclude: ["**/node_modules/**"],
     testTimeout: 30_000,
     hookTimeout: 30_000,
     fileParallelism: false,

@@ -60,8 +60,6 @@ import { addedFileName, addedFileProblem } from "./addedFiles";
 import { ConnectorAccess } from "./ConnectorAccess";
 import { connectorTitle } from "./connectorNames";
 import { store, useCatervas, type SettingsSection, type State, type Toolchain } from "./store";
-import { sleepsWhenIdle } from "./wake";
-import { optionsWords } from "./cloudWords";
 import { Button, buttonClass, ConfirmButton, FIELD, ROW, rowTone, useHarnessName } from "./ui";
 
 /**
@@ -99,10 +97,6 @@ const POLICIES: { id: ApprovalPolicy; title: string; detail: string }[] = [
 ];
 
 type SectionId = SettingsSection;
-
-/** What an agent's Access settings say in the cloud, where its accounts are set from its Connectors tab. */
-export const CLOUD_ACCESS_WORDS =
-  "GitHub and connectors are on its Connectors tab. Its model comes from the workspace's Model center, in the workspace's Settings. Skills are added one at a time on its own Skills tab, or as a ready-made set from the Library.";
 
 /** Settings are split into these few sections, so only one short set of cards shows at a time. */
 const SECTIONS: { id: SectionId; label: string; icon: React.ReactNode }[] = [
@@ -150,8 +144,6 @@ export function Settings({
   // A menu can open the panel again on another section while it is open.
   useEffect(() => setSection(startSection), [startSection]);
   const show = (id: SectionId) => section === id;
-  // In the cloud, the agent's computer, its start and its accounts are decided by the cloud and the workspace.
-  const cloud = sleepsWhenIdle(agent);
   const { offers } = useCatervas();
   const sectionNav = useRef<HTMLElement>(null);
   const sectionPill = useSlidingPill(sectionNav, section);
@@ -298,7 +290,7 @@ export function Settings({
 
         {show("instructions") && (
           <>
-            <InstructionFiles agent={agent} files={files} onSaved={setFiles} cloud={cloud} />
+            <InstructionFiles agent={agent} files={files} onSaved={setFiles} />
             {/* The program's own settings files, which were in the Agent program section until 13 December 2026. */}
             <HarnessFiles
               agent={agent}
@@ -309,12 +301,7 @@ export function Settings({
           </>
         )}
 
-        {show("access") && cloud && (
-          <Section title="Access" icon={<ConnectorsSymbol size={17} />}>
-            <p className="text-[13px] text-ink-2">{CLOUD_ACCESS_WORDS}</p>
-          </Section>
-        )}
-        {show("access") && !cloud && <>
+        {show("access") && <>
         <Section
           title="GitHub"
           icon={<GitHubMark size={15} />}
@@ -430,7 +417,7 @@ export function Settings({
         </Section>
         )}
 
-        {show("general") && !cloud && !agent.jobsOnly && (
+        {show("general") && !agent.jobsOnly && (
         <Section
           title="Start with Catervas"
           icon={<Power size={15} aria-hidden />}
@@ -449,7 +436,7 @@ export function Settings({
 
         {show("safety") && <>
 
-        {agent.runtime.type === "docker" && !cloud && (
+        {agent.runtime.type === "docker" && (
           <Section
             title="Container limits"
             icon={<Box size={15} aria-hidden />}
@@ -1181,17 +1168,14 @@ function InstructionFiles({
   agent,
   files,
   onSaved,
-  cloud,
 }: {
   agent: AgentView;
   files: HarnessFileView[];
   onSaved: (files: HarnessFileView[]) => void;
-  cloud: boolean;
 }) {
   const harness = useCatervas().harnesses.find((each) => each.id === agent.harness.id);
-  // Only a program that reads a folder of extra instructions is offered added files; in the cloud the agent's
-  // computer keeps only its instructions file for now.
-  const canAdd = !cloud && harness?.extraFiles === true;
+  // Only a program that reads a folder of extra instructions is offered added files.
+  const canAdd = harness?.extraFiles === true;
   const own = files.filter((file) => file.format === "text" && !file.extra);
   const added = files.filter((file) => file.extra);
   return (
@@ -1203,8 +1187,6 @@ function InstructionFiles({
         <InstructionsCard key={`${agent.id}-${file.id}`} agent={agent} file={file} onSaved={onSaved} removable />
       ))}
       {canAdd && <AddFileCard agent={agent} taken={added.map((file) => file.label)} onSaved={onSaved} />}
-      {/* A limit a person cannot guess is said in one line. Elsewhere the one file above is all there is. */}
-      {!canAdd && cloud && <p className="text-[12px] text-ink-3">More files, such as RULES.md, work only for an agent on your own computer.</p>}
     </>
   );
 }
@@ -2522,17 +2504,15 @@ export function AgentProgramOptions({ agent }: { agent: AgentView }) {
         title={`${agent.name} · ${harnessName(agent.harness.id)}`}
         icon={<AgentProgramSymbol size={17} />}
         info={
-          optionsWords(agent)?.info ??
           "The agent program's own options for this agent. A change applies at once, in conversations already open as well as new ones. The mode and the effort can also be chosen under the message box in the chat. The model comes from the Model center above, and is chosen under the message box."
         }
       >
         {agent.options.length === 0 ? (
           <p className="text-[13px] text-ink-3">
-            {optionsWords(agent)?.none ?? `${agent.name}'s options, such as its mode, appear here once it has had a conversation.`}
+            {`${agent.name}'s options, such as its mode, appear here once it has had a conversation.`}
           </p>
         ) : (
           <div className="space-y-3">
-            {optionsWords(agent)?.asleep && <p className="text-[13px] text-ink-3">{optionsWords(agent)!.asleep}</p>}
             {agent.options.filter((option) => option.category !== "model" && option.id !== "model").map((option) => (
               <div key={option.id}>
                 <label htmlFor={`option-${option.id}`} className="block text-[13px] font-medium">

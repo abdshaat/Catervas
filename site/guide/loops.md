@@ -91,12 +91,8 @@ So that a loop never runs for ever, it stops after **20 rounds or 2 hours of wor
 
 Time that the loop waits for your answer does not count as work. When the time ends in the middle of a round, the loop pauses that round's work. The loop continues the round if you say go on.
 
-You can change both numbers for every loop in **Settings**, under **Loops**. For one loop, change them under **When it stops to ask you** when you change the loop. In the cloud, only the second way is available now. See [Loops in the cloud](#loops-in-the-cloud). A loop set to **As in Settings** follows Settings from its next start.
+You can change both numbers for every loop in **Settings**, under **Loops**. For one loop, change them under **When it stops to ask you** when you change the loop. A loop set to **As in Settings** follows Settings from its next start.
 
 ## How hard it thinks
 
 A loop's rounds think as hard as the agent is set to, unless you choose another level under **How hard it thinks**. A job is different, because its runs are at low effort unless you choose otherwise. The reason is that a loop usually does real work round after round, such as cards on the board. A higher level takes longer and costs more with the model's maker.
-
-## Loops in the cloud
-
-An agent in the cloud Catervas has the same **Loops** tab, with the same templates, and its loops run the same way. Catervas wakes a sleeping agent for a loop's first round, as it does for a job. One thing is different: the cloud has no **Loops** part in **Settings** yet. As a result, every loop there stops to ask you after 20 rounds or 2 hours of work. The exception is a loop that you give limits of its own under **When it stops to ask you**.

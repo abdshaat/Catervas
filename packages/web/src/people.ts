@@ -19,27 +19,6 @@ export interface Me {
   workspaces: { groupId: string; role: Role }[];
   /** Whether more than one person can sign in to this Catervas. Missing from a daemon that does not say. */
   severalPeople?: boolean;
-  /**
-   * Whether they may make workspaces and invite people. The cloud in its invited phase lets only its first Owners do
-   * either. Missing from a host that does not say, which lets everyone.
-   */
-  mayMakeWorkspaces?: boolean;
-  mayInvite?: boolean;
-  /**
-   * Whether they may invite a new person to this Catervas itself, with no workspace. Only the cloud says it, and only
-   * its first Owners may; there, a workspace takes only people who already signed in.
-   */
-  mayInviteToCloud?: boolean;
-}
-
-/** Whether this person may make a workspace here. */
-export function mayMakeWorkspaces(me: Me | null): boolean {
-  return me?.mayMakeWorkspaces !== false;
-}
-
-/** Whether this person may invite people here, where they also run the workspace's people. */
-export function mayInvite(me: Me | null): boolean {
-  return me?.mayInvite !== false;
 }
 
 /** A workspace's people, as every Members route answers. */

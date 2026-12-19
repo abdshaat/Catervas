@@ -18,7 +18,6 @@ import {
   Role,
   personName,
   EVERYTHING_OFFERED,
-  type HostOffers,
   type ConnectionChangeKind,
   type StoredEvent,
 } from "@catervas/core";
@@ -87,8 +86,6 @@ export interface ApiOptions {
   home: string;
   /** The key that locks the vault, written into a backup when it is kept in the keychain. */
   vaultKey: Buffer;
-  /** What this Catervas offers the dashboard. Left out, everything, as on a person's own machine. */
-  offers?: HostOffers;
   /** Whether a newer release of Catervas exists. Left out, nothing is said about updates. */
   updates?: UpdateCheck;
   /**
@@ -785,7 +782,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   // The person making the call, and their role in each workspace they are in.
   // What this Catervas offers, which the dashboard reads before anything else and shows only that.
-  routes.get("/api/host", async () => options.offers ?? EVERYTHING_OFFERED);
+  routes.get("/api/host", async () => EVERYTHING_OFFERED);
   routes.get("/api/me", async (request) => {
     const person = manager.people.person(personOf(request).id);
     return {

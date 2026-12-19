@@ -72,15 +72,6 @@ export class DiskProjectFolder implements ProjectFolder {
   }
 }
 
-/** A project folder that cannot be read from here, with the sentence that says so. */
-export class UnreachableProjectFolder implements ProjectFolder {
-  constructor(private readonly sentence: (what: string) => string) {}
-
-  async read(_file: string, { what }: { what: string }): Promise<ReadFile> {
-    throw new CatervasError(400, this.sentence(what));
-  }
-}
-
 function capital(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

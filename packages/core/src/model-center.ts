@@ -73,21 +73,8 @@ export interface ModelCenterView {
   atLimit: ModelAtLimit;
   /** For each agent of the workspace that takes its model from here: which source it uses now, or null for none. */
   agents: { id: string; name: string; sourceId: string | null; why: string | null }[];
-  /**
-   * A ChatGPT sign-in under way for this Model center, with the page to open once the harness gave it. In Catervas
-   * Cloud the sign-in uses a device code: the person opens the page and types the code there.
-   */
-  signingIn: { page: string | null; code?: string; expiresAt?: number } | null;
-  /**
-   * The kinds this Catervas takes, in place of all of them. Left out on a person's computer, which takes every kind.
-   * The cloud takes Anthropic keys, Claude tokens where its deployment allows them, and ChatGPT plans.
-   */
-  kinds?: ModelSourceKind[];
-  /**
-   * In the cloud, a ChatGPT plan joins the Model center from an agent of the workspace that a person signed in to
-   * ChatGPT: these are the agents whose plan can be shared. Left out on a person's computer.
-   */
-  chatgptAgents?: { id: string; name: string; person: string }[];
+  /** A ChatGPT sign-in under way for this Model center, with the page to open once the harness gave it. */
+  signingIn: { page: string | null } | null;
 }
 
 /** How long a source counts as at its limit after a refusal, when the maker does not say. */
@@ -173,13 +160,3 @@ export function modelOrderProblem(center: ModelCenterOrder, order: readonly stri
   return null;
 }
 
-/** The name a new source gets when the person gives none: its kind, numbered when the name is taken. */
-export function modelSourceLabel(center: ModelCenterOrder, kind: ModelSourceKind, given?: string): string {
-  const label = (given ?? "").trim().slice(0, 60);
-  if (label !== "") return label;
-  const info = MODEL_SOURCE_INFO[kind];
-  const base = info.subscription ? info.name : `${info.name} key`;
-  let name = base;
-  for (let n = 2; center.sources.some((each) => each.label === name); n++) name = `${base} (${n})`;
-  return name;
-}

@@ -8,11 +8,8 @@ import type { AgentView, JobRunView, JobStatus, SessionView, WorkspaceItemSummar
  * can be tested without a browser.
  */
 
-/**
- * The states an agent can be in, in the order the dashboards show them. "Asleep" is only for agents that sleep when
- * idle, as in the cloud; a computer's own Catervas never has one there, so it shows the same five as before.
- */
-export const STATE_ORDER = ["wait", "fail", "work", "run", "asleep", "idle"] as const;
+/** The states an agent can be in, in the order the dashboards show them. */
+export const STATE_ORDER = ["wait", "fail", "work", "run", "idle"] as const;
 export type StateKey = (typeof STATE_ORDER)[number];
 
 export const STATE_WORDS: Record<StateKey, string> = {
@@ -20,18 +17,13 @@ export const STATE_WORDS: Record<StateKey, string> = {
   fail: "Stopped with a problem",
   work: "Working",
   run: "Ready",
-  asleep: "Asleep",
   idle: "Stopped",
 };
 
-/**
- * Which state an agent is in. Starting and stopping count as working. Where agents sleep, a stopped agent is asleep,
- * and one with a message waiting is already waking, which counts as working.
- */
-export function stateKey(agent: Pick<AgentView, "state" | "activity"> & Partial<Pick<AgentView, "asleep" | "waiting">>): StateKey {
+/** Which state an agent is in. Starting and stopping count as working. */
+export function stateKey(agent: Pick<AgentView, "state" | "activity">): StateKey {
   if (agent.state === "error") return "fail";
   if (agent.state === "starting" || agent.state === "provisioning" || agent.state === "stopping") return "work";
-  if (agent.state === "stopped" && agent.asleep !== undefined) return (agent.waiting ?? 0) > 0 ? "work" : "asleep";
   if (agent.state === "stopped") return "idle";
   if (agent.activity === "awaiting-approval") return "wait";
   if (agent.activity === "busy") return "work";
@@ -39,8 +31,8 @@ export function stateKey(agent: Pick<AgentView, "state" | "activity"> & Partial<
 }
 
 /** How many agents are in each state. */
-export function countStates(agents: (Pick<AgentView, "state" | "activity"> & Partial<Pick<AgentView, "asleep" | "waiting">>)[]): Record<StateKey, number> {
-  const counts: Record<StateKey, number> = { wait: 0, fail: 0, work: 0, run: 0, asleep: 0, idle: 0 };
+export function countStates(agents: Pick<AgentView, "state" | "activity">[]): Record<StateKey, number> {
+  const counts: Record<StateKey, number> = { wait: 0, fail: 0, work: 0, run: 0, idle: 0 };
   for (const agent of agents) counts[stateKey(agent)] += 1;
   return counts;
 }

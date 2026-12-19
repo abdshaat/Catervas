@@ -5,7 +5,7 @@ import type { ConnectorConfig } from "@catervas/core";
  * Catervas people install carries no app of its own with those services (owner, 27 November 2026): it signs people
  * in through Catervas's sign-in relay at catervas.com, which holds Catervas's apps. A person may use an app of their
  * own instead, from Settings, Your own apps; and where the relay is not ready for a service, the first press of its
- * sign-in button shows the numbered steps for one (OwnAppSetup.tsx). Catervas Cloud shows none of this.
+ * sign-in button shows the numbered steps for one (OwnAppSetup.tsx).
  */
 
 export type AppProvider = "microsoft" | "google" | "slack" | "github";

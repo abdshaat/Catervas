@@ -220,7 +220,7 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
                 <p className="text-[13px] text-ink-3">{START_WORDS.githubLater}</p>
               ) : (
                 <div className="pop-in panel px-4 py-4 text-[13px]">
-                  <GitHubConnectPanel group={madeGroup} owner onConnected={onConnected} />
+                  <GitHubConnectPanel group={madeGroup} onConnected={onConnected} />
                 </div>
               )}
             </div>
@@ -317,7 +317,6 @@ export function useFirstUseTicks(): void {
             groups: state.groups,
             jobStatuses: state.jobStatuses,
             firstUse,
-            workspaceGitHub: gitHubWay(state.offers) === "cloud",
             modelCenters: state.modelCenters,
           })
         : [],
@@ -371,7 +370,6 @@ export function Checklist({ groupId }: { groupId: string }) {
     groups: state.groups,
     jobStatuses: state.jobStatuses,
     firstUse,
-    workspaceGitHub: gitHubWay(state.offers) === "cloud",
     modelCenters: state.modelCenters,
   });
   const done = steps.filter((step) => step.done).length;
@@ -430,10 +428,7 @@ export function Checklist({ groupId }: { groupId: string }) {
   );
 }
 
-/**
- * Hide the checklist, and say where it comes back from. The cloud has no Settings page, so until 6 December 2026 a
- * person there who hid it had no way to bring it back.
- */
+/** Hide the checklist, and say where it comes back from. */
 async function hideChecklist(): Promise<void> {
   await store.changeFirstUse({ hidden: true });
   store.tell(CHECKLIST_WORDS.hidden, () => void store.changeFirstUse({ hidden: false }));
@@ -593,7 +588,7 @@ function StepButton({ action, label }: { action: StepAction; label: string }) {
   }
 }
 
-/** Tick the GitHub step once the workspace is seen signed in, which in the cloud the workspace itself does not say. */
+/** Tick the GitHub step once the workspace is seen signed in. */
 function tickGitHub(): void {
   if (store.snapshot().firstUse?.ticks.github === undefined) void store.changeFirstUse({ ticked: ["github"] });
 }
@@ -604,9 +599,9 @@ function go(action: StepAction): void {
     case "sign-in": {
       // A Cato agent on this computer gets its model from its chat, where "Connect Cato to a model" waits (Cato build
       // 3). Anywhere else the key goes straight in the workspace's Model center.
-      const { agents, offers } = store.snapshot();
+      const { agents } = store.snapshot();
       const agent = agents.find((each) => each.id === action.agentId);
-      if (agent?.harness.id === "goose" && !offers.hostedAgents) void store.selectAgent(action.agentId);
+      if (agent?.harness.id === "goose") void store.selectAgent(action.agentId);
       else if (agent?.group) store.showGroup(agent.group.id, "settings");
       return;
     }
@@ -649,7 +644,6 @@ export function FirstStepsRow({ className, onShown }: { className: string; onSho
     groups: state.groups,
     jobStatuses: state.jobStatuses,
     firstUse,
-    workspaceGitHub: gitHubWay(state.offers) === "cloud",
     modelCenters: state.modelCenters,
   });
   const done = steps.filter((step) => step.done).length;

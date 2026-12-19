@@ -6,7 +6,7 @@ import type { GlobalSection } from "./globalSettings";
  * Each place in the dashboard has an address of its own (decided 25 November 2026). Until then every screen was at
  * `/`, so a newcomer who pressed the browser's Back button to undo a step left Catervas altogether, and a screen could
  * not be bookmarked or sent as a link. Both hosts already answer any address that is not a file or under `/api/` with
- * the dashboard: the daemon's not-found handler in `api.ts`, and the cloud's assets set to "single-page-application".
+ * the dashboard: the daemon's not-found handler in `api.ts`.
  *
  * | Place                              | Address                                         |
  * | ---------------------------------- | ----------------------------------------------- |

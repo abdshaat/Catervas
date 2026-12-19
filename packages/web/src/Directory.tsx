@@ -28,10 +28,8 @@ import {
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AgentView, EcosystemOffer, GroupView } from "@catervas/daemon";
 import { ServiceLogo } from "./Catalog";
-import { holdsFrom } from "./CloudSkills";
 import { AddEcosystem } from "./Ecosystems";
 import { EcosystemLogo } from "./ecosystemLogos";
-import { mayManagePeople } from "./people";
 import { WorkspaceMark } from "./Rail";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal, SymbolTile } from "./ui";
@@ -643,24 +641,14 @@ interface Recipient {
  * connector that signs in opens the service's page, and a browser lets one press open only one page.
  */
 function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent?: AgentView; onClose: () => void }) {
-  const { agents, groups, offers, cloudConnections, people } = useCatervas();
-  const route = giveRoute(item, offers.shelf);
-  const [notHere, setNotHere] = useState<Record<string, string>>({});
+  const { agents, groups } = useCatervas();
+  const route = giveRoute(item);
   /** The agent whose keys are being typed. */
   const [asking, setAsking] = useState<string | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   /** What was said after an add, by whom it was for. Shown only once the change has arrived. */
   const [said, setSaid] = useState<Record<string, string>>({});
-  const cloud = !offers.shelf;
-
-  useEffect(() => {
-    if (!cloud || item.kind !== "connector") return;
-    void store.cloudLibraryNotHere().then(setNotHere);
-    for (const agent of agents) if (!cloudConnections[agent.id]) void store.loadCloudConnections(agent.id);
-    // Read once when the dialog opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // On one agent's tab, the dialog adds to that agent alone, as it is when the dialog opens.
   const live = forAgent ? (agents.find((agent) => agent.id === forAgent.id) ?? forAgent) : undefined;
@@ -669,19 +657,17 @@ function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent
       id: agent.id,
       name: agent.name,
       agent,
-      connectors: cloud ? (cloudConnections[agent.id]?.connectors ?? []).map((each) => ({ name: each.name })) : agent.connectors,
+      connectors: agent.connectors,
       skills: agent.skills,
       inheritedSkills: agent.inheritedSkills,
     })),
-    // In the cloud a workspace is not given connectors or skills of its own.
-    ...(cloud || live ? [] : groups).map((group) => ({ id: group.id, name: group.name, group, connectors: group.connectors, skills: group.skills })),
+    ...(live ? [] : groups).map((group) => ({ id: group.id, name: group.name, group, connectors: group.connectors, skills: group.skills })),
   ];
   const secrets = item.entry?.connector.secrets ?? item.shelved?.config.secrets ?? [];
   const signsIn = (() => {
     const config = item.entry?.connector ?? item.shelved?.config;
     return config?.kind === "http" && config.signIn;
   })();
-  const whyNot = cloud && item.kind === "connector" ? notHere[item.name] : undefined;
   const has = recipients.filter((each) => holderState(item, each) !== "none").length;
 
   async function add(recipient: Recipient) {
@@ -716,16 +702,6 @@ function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent
           await store.attachSkill(recipient.id, item.name);
           text = after;
           break;
-        case "cloud-connector": {
-          const done = await store.addCloudConnector(recipient.id, item.name, secrets.length > 0 ? keys : {});
-          if (done) text = `${holdsFrom(recipient.name, done.nextWaking)}${signsIn ? " Sign in to it on the agent's Connectors tab." : ""}`;
-          break;
-        }
-        case "cloud-skill": {
-          const done = await store.changeCloudSkill(recipient.id, item.name, true);
-          if (done) text = holdsFrom(recipient.name, done.nextWaking);
-          break;
-        }
         case "none":
           break;
       }
@@ -773,22 +749,18 @@ function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent
           {live ? `Add to ${live.name}` : "Add to your agents"}
           {recipients.length > 0 && !live && (
           <span className="ml-2 text-[12px] font-normal text-ink-3">
-            {has} of {recipients.length} {cloud ? "have it" : "have it, counting workspaces"}
+            {has} of {recipients.length} have it, counting workspaces
           </span>
           )}
         </h3>
         {route === "none" ? (
           <p className="mt-2 text-ink-2">This one cannot be added here.</p>
-        ) : whyNot ? (
-          <p className="mt-2 text-ink-2">{whyNot}</p>
         ) : recipients.length === 0 ? (
           <p className="mt-2 text-ink-2">There is no agent to add it to yet. Make an agent first, then come back here.</p>
         ) : (
           <ul className="mt-2 divide-y divide-line">
             {recipients.map((recipient) => {
               const state = holderState(item, recipient);
-              const ownerOnly =
-                cloud && item.kind === "skill" && recipient.agent && !mayManagePeople(people[recipient.agent.group?.id ?? ""]);
               return (
                 <li key={recipient.id} className="py-2">
                   <div className="flex min-h-9 items-center gap-2.5">
@@ -808,8 +780,6 @@ function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent
                       </span>
                     ) : state === "workspace" && item.kind === "skill" ? (
                       <span className="text-[12px] text-ink-2">On through its workspace</span>
-                    ) : ownerOnly ? (
-                      <span className="text-[12px] text-ink-3">Only an Owner can add skills</span>
                     ) : (
                       <Button
                         dense
@@ -862,9 +832,7 @@ function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent
                         </label>
                       ))}
                       <p className="text-[12px] text-ink-3">
-                        {cloud
-                          ? "The key is kept inside the agent's computer, where the agent could read it."
-                          : "The key is kept encrypted, for this agent alone."}
+                        The key is kept encrypted, for this agent alone.
                       </p>
                       <Button type="submit" dense variant="primary" disabled={busy !== null || !secrets.every((key) => keys[key])}>
                         Add {item.title}
