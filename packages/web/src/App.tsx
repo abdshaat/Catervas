@@ -258,6 +258,8 @@ export function App() {
           <FirstUseQuestion again={state.askingFirstUse && state.firstUse.asked && !noRail} />
         ) : state.page === "library" ? (
           <Library
+            key={space}
+            skillTargets={new Set([...agentsHere.map((agent) => agent.id), ...(spaceGroupId ? [spaceGroupId] : [])])}
             connectors={state.connectors}
             catalog={state.catalog}
             skills={state.skills}

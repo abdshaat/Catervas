@@ -149,13 +149,13 @@ export function AddEcosystem({
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!agentId || busy) return;
+        if (!agent || busy) return;
         setBusy(true);
         const chosen = {
           connectors: connectors.filter((name) => !hasConnectors.includes(name) && !needsKey(name) && !notHere.connectors[name]),
           skills: skills.filter((name) => !hasSkills.includes(name) && !notHere.skills[name]),
         };
-        void store.addEcosystem(agentId, ecosystem.id, chosen).then((result) => {
+        void store.addEcosystem(agent.id, ecosystem.id, chosen).then((result) => {
           setBusy(false);
           if (result) setAdded(result);
         });
@@ -167,7 +167,7 @@ export function AddEcosystem({
         </label>
         <select
           id={`${id}-agent`}
-          value={agentId}
+          value={agent?.id ?? ""}
           required
           className={`${FIELD} mt-1 w-full`}
           onChange={(event) => setAgentId(event.target.value)}
@@ -214,7 +214,7 @@ export function AddEcosystem({
       </p>
       <pre className="whitespace-pre-wrap rounded-md bg-sunken px-3 py-2 text-[12px]">{ecosystem.instructions}</pre>
       <div className="flex gap-2">
-        <Button type="submit" variant={agentId && !busy ? "primary" : "plain"} disabled={!agentId || busy}>
+        <Button type="submit" variant={agent && !busy ? "primary" : "plain"} disabled={!agent || busy}>
           {busy ? "Adding…" : `Add the ${ecosystem.title} ready-made set`}
         </Button>
         <Button variant="quiet" onClick={onClose}>
