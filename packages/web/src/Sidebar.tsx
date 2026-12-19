@@ -32,7 +32,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
 import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
-import { AgentContextMenu, AgentMenuButton, anchorBelow, FloatingMenu, MENU_ITEM, MenuSeparator, useContextMenu } from "./Menu";
+import { AgentContextMenu, AgentMenuButton, anchorBelow, newChatWith, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
 import { BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
@@ -45,11 +45,10 @@ import { agentsOn, looseAgents, placeOf, type Place } from "./space";
 import { LOOSE_SPACE, store, useCatervas, type State, type WorkspaceTab } from "./store";
 import { openPlace } from "./Shell";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
-import { LogoMark, Seal, statusOf } from "./ui";
+import { Button, LogoMark, Seal, statusOf } from "./ui";
 import { itemsOf } from "./workspaceItems";
 import { changedPages, deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
-import { canWrite } from "./wake";
 import { SIGN_OUT_ADDRESS } from "./cloudWords";
 import { UNTITLED } from "./conversationMenu";
 import type { GlobalSection } from "./globalSettings";
@@ -256,12 +255,7 @@ function MainNav({
             title={`New chat with ${chatAgent.name}`}
             aria-label={`New chat with ${chatAgent.name}`}
             onClick={() => {
-              void store.selectAgent(chatAgent.id).then(() => {
-                store.showAgentTab("chat");
-                // A stopped agent cannot begin a conversation, as the chat's own New conversation button says: its chat
-                // opens with Start instead. An agent that sleeps wakes for the new conversation.
-                if (canWrite(chatAgent)) void store.newSession(chatAgent.id);
-              });
+              newChatWith(chatAgent);
               onShown();
             }}
           >
@@ -434,7 +428,22 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
           <span className={`min-w-0 flex-1 truncate ${stopped ? "text-ink-3" : ""}`}>{agent.name}</span>
           <span className="sr-only">{status.label}</span>
         </button>
-        <span className="hidden group-focus-within/agent:flex group-hover/agent:flex [@media(hover:none)]:flex">
+        {/* New chat and the menu show while the pointer or the keyboard is on the row, and always on a touch screen. */}
+        <span className="hidden gap-0.5 group-focus-within/agent:flex group-hover/agent:flex [@media(hover:none)]:flex">
+          {!agent.jobsOnly && (
+            <button
+              type="button"
+              aria-label={`New chat with ${agent.name}`}
+              title="New chat"
+              onClick={() => {
+                newChatWith(agent);
+                onShown();
+              }}
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-hover hover:text-ink max-sm:size-9 pointer-coarse:size-11"
+            >
+              <SquarePen size={14} aria-hidden />
+            </button>
+          )}
           <AgentMenuButton agent={agent} />
         </span>
         {asks > 0 ? (
@@ -447,19 +456,13 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
       {shown.length > 0 && (
         <ul aria-label={`Conversations with ${agent.name}`} className="side-tree unfold">
           {shown.map((session) => (
-            <li key={session.id}>
-              <SideRow
-                indent
-                label={session.title ?? UNTITLED}
-                active={agentTab === "chat" && session.id === current}
-                end={session.status === "working" ? <span aria-hidden className="side-beat" /> : session.status === "waiting" ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-wait" /> : undefined}
-                onClick={() => {
-                  store.selectSession(agent.id, session.id);
-                  store.showAgentTab("chat");
-                  onShown();
-                }}
-              />
-            </li>
+            <ConversationSideRow
+              key={session.id}
+              agent={agent}
+              session={session}
+              active={agentTab === "chat" && session.id === current}
+              onShown={onShown}
+            />
           ))}
           {list.length > CONVERSATIONS_SHOWN && (
             <li>
@@ -467,6 +470,117 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
             </li>
           )}
         </ul>
+      )}
+    </li>
+  );
+}
+
+/**
+ * A conversation under its agent in the sidebar. The "⋯" button shows when the pointer or the keyboard is on the row
+ * (always on a touch screen) and opens a menu with Delete. Delete asks first, inside the menu, because the menu is drawn
+ * apart from the row and stays when the pointer leaves the row.
+ */
+function ConversationSideRow({
+  agent,
+  session,
+  active,
+  onShown,
+}: {
+  agent: AgentView;
+  session: SessionView;
+  active: boolean;
+  onShown: () => void;
+}) {
+  const title = session.title ?? UNTITLED;
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = (refocus: boolean) => {
+    setAt(null);
+    setAsking(false);
+    if (refocus) opener.current?.focus();
+  };
+  return (
+    <li>
+      <div className={`side-row side-row-sub group/conv pr-1 ${active ? "side-row-on" : ""} ${at ? "bg-hover" : ""}`}>
+        <button
+          type="button"
+          title={title}
+          aria-current={active ? "page" : undefined}
+          onClick={() => {
+            store.selectSession(agent.id, session.id);
+            store.showAgentTab("chat");
+            onShown();
+          }}
+          className="flex min-w-0 flex-1 items-center self-stretch text-left"
+        >
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+        </button>
+        <span className={`${at ? "flex" : "hidden"} group-focus-within/conv:flex group-hover/conv:flex [@media(hover:none)]:flex`}>
+          <button
+            ref={opener}
+            type="button"
+            aria-label={`More for “${title}”`}
+            title="More"
+            aria-haspopup="menu"
+            aria-expanded={at !== null}
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-active hover:text-ink"
+            onClick={(event) => {
+              event.stopPropagation();
+              if (at) return close(false);
+              setAt(anchorBelow(opener.current, 240));
+            }}
+          >
+            <MoreHorizontal size={15} aria-hidden />
+          </button>
+        </span>
+        {session.status === "working" ? (
+          <span aria-hidden className="side-beat" />
+        ) : session.status === "waiting" ? (
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-wait" />
+        ) : null}
+      </div>
+      {at && (
+        <FloatingMenu at={at} label={`More for “${title}”`} width={240} onClose={close} opener={opener}>
+          {asking ? (
+            <div
+              role="group"
+              aria-label={`Delete “${title}”`}
+              className="space-y-1.5 px-2 py-1.5"
+              onKeyDown={(event) => {
+                // Escape takes back the question first; the menu stays open.
+                if (event.key !== "Escape") return;
+                event.stopPropagation();
+                setAsking(false);
+              }}
+            >
+              <p className="text-[12px] text-ink-2">
+                Delete “<span className="break-words">{title}</span>” and everything said in it?
+              </p>
+              <div className="flex justify-end gap-1.5">
+                <Button variant="quiet" dense onClick={() => setAsking(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  dense
+                  autoFocus
+                  onClick={() => {
+                    // The row goes away with the conversation, so nothing takes the keyboard back.
+                    close(false);
+                    void store.deleteSession(agent.id, session.id);
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <MenuItem danger icon={<Trash2 size={14} />} onSelect={() => setAsking(true)}>
+              Delete…
+            </MenuItem>
+          )}
+        </FloatingMenu>
       )}
     </li>
   );
@@ -632,7 +746,7 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
         type="button"
         aria-haspopup="menu"
         aria-expanded={at !== null}
-        aria-label={`Workspace: ${name}. Switch workspace`}
+        aria-label={`${name}. Switch workspace`}
         onClick={() => (at ? close(false) : setAt(anchorBelow(opener.current, 300)))}
         className={`relative flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-[14px] font-semibold tracking-[-0.01em] transition-colors ${at ? "bg-active" : "hover:bg-hover"}`}
       >

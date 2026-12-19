@@ -1,6 +1,6 @@
 import { GitHubConnectPanel } from "./GitHubConnect";
 import { GitHubMark } from "./WorkspaceGitHub";
-import { Archive, ArrowLeft, ShieldCheck, Bot, ChevronRight, Clock, Layers, Plus, Share2, Trash2 } from "lucide-react";
+import { Archive, ShieldCheck, Bot, ChevronRight, Clock, Layers, Plus, Share2, Trash2, Menu as MenuIcon } from "lucide-react";
 import { PagesDashboard } from "./PagesDashboard";
 import { useState } from "react";
 import { useFadeOnChange, useSlidingPill } from "./motion";
@@ -297,8 +297,8 @@ function Workspace({
           The places themselves are rows of the sidebar, and the workspace's other tabs are parts of its Settings. */}
       <header className={`sticky top-0 z-10 shrink-0 bg-canvas ${tab === "overview" ? "" : "border-b border-line"}`}>
         <div className="page-bar flex h-12 items-center gap-2 pr-3 pl-4 md:pl-5">
-          <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
-            <ArrowLeft size={16} aria-hidden />
+          <Button variant="quiet" iconOnly className="shrink-0 md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
+            <MenuIcon size={16} aria-hidden />
           </Button>
           <nav aria-label="Where you are" className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-medium">
             <button className="truncate font-normal text-ink-3 hover:text-ink" onClick={() => setTab("overview")}>

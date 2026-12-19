@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   ChevronRight,
   FileText,
   Home as HomeIcon,
@@ -13,6 +12,7 @@ import {
   Square,
   Sun,
   X,
+  Menu as MenuIcon,
 } from "lucide-react";
 import { JoiningNotice } from "./JoiningNotice";
 import { UpdateNotice } from "./UpdateNotice";
@@ -385,6 +385,11 @@ export function App() {
               store.closeSettings();
               store.showAgentTab("skills");
             }}
+            onOpenConnectors={() => {
+              // Connectors are added, signed in and removed on the agent's own Connectors tab.
+              store.closeSettings();
+              store.showAgentTab("connectors");
+            }}
           />
         </SettingsPanel>
       )}
@@ -552,8 +557,8 @@ function ItemPage({
         item={item}
         pageTop={
           <>
-            <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
-              <ArrowLeft size={16} aria-hidden />
+            <Button variant="quiet" iconOnly className="shrink-0 md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
+              <MenuIcon size={16} aria-hidden />
             </Button>
             <PagePath group={group as GroupView} page={item} />
           </>
@@ -575,8 +580,8 @@ function DeletedItemPage({ group, page, onBack }: { group: GroupView; page: Dele
   return (
     <main className="fade-in flex min-h-0 flex-1 flex-col bg-surface">
       <div className="page-bar flex h-12 shrink-0 items-center gap-2 px-2 text-[12px] text-ink-3 md:px-4">
-        <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
-          <ArrowLeft size={16} aria-hidden />
+        <Button variant="quiet" iconOnly className="shrink-0 md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
+          <MenuIcon size={16} aria-hidden />
         </Button>
         <nav aria-label="Where this is" className="flex min-w-0 flex-1 items-center gap-1.5">
           <button className="shrink-0 hover:text-ink hover:underline" onClick={() => store.showGroup(group.id)}>
@@ -781,8 +786,8 @@ function AgentPage({
         {/* One thin header, as in the redesign of 16 December 2026: the agent, its state, its parts and Start or Stop. */}
         <header className="shrink-0 border-b border-line">
           <div className="page-bar flex h-12 items-center gap-2 pr-3 pl-4 md:pl-5">
-            <Button variant="quiet" className="md:hidden" iconOnly title="Show the sidebar" aria-label="Show the sidebar" onClick={onBack}>
-              <ArrowLeft size={16} aria-hidden />
+            <Button variant="quiet" className="shrink-0 md:hidden" iconOnly title="Show the sidebar" aria-label="Show the sidebar" onClick={onBack}>
+              <MenuIcon size={16} aria-hidden />
             </Button>
             <div className="flex min-w-[5rem] flex-1 items-center gap-2 md:flex-none">
               <Seal agent={agent} size={18} />
@@ -885,7 +890,7 @@ function AgentPage({
           ) : tab === "terminal" ? (
             <Terminal agent={agent} session={sessionId} />
           ) : tab === "customize" ? (
-            <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} />
+            <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} onOpenConnectors={() => setTab("connectors")} />
           ) : tab === "connectors" ? (
             <AgentConnectors agent={agent} />
           ) : tab === "loops" && offers.loops ? (
@@ -925,10 +930,12 @@ function CustomizePage({
   agent,
   restartWaiting,
   onOpenSkills,
+  onOpenConnectors,
 }: {
   agent: AgentView;
   restartWaiting: boolean;
   onOpenSkills: () => void;
+  onOpenConnectors: () => void;
 }) {
   const state = useCatervas();
   const [section, setSection] = useState<SettingsSection>("instructions");
@@ -951,6 +958,7 @@ function CustomizePage({
       github={state.github}
       restartWaiting={restartWaiting}
       onOpenSkills={onOpenSkills}
+      onOpenConnectors={onOpenConnectors}
     />
   );
 }

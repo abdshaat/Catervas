@@ -123,6 +123,13 @@ To delete a conversation, do these steps:
 3. Press the bin button at the end of its row. On a phone, the button always shows.
 4. When Catervas asks you, confirm.
 
+You can also delete a conversation from the sidebar:
+
+1. Point at the conversation under the agent's row.
+2. Press the **⋯** button at the end of its row. On a phone, the button always shows.
+3. Choose **Delete…**.
+4. When Catervas asks you, press **Delete**.
+
 A delete removes the conversation and everything said in it, and you cannot undo it.
 
 If the agent is in the middle of a reply in that conversation, Catervas stops the reply first. Catervas does not touch the agent's other conversations.

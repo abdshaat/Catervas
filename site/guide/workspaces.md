@@ -84,7 +84,12 @@ Under the heading **Agents**, each agent has a row with its Cato and its name. T
 - a pink count, when a question or an approval waits on you
 - a blue dot that beats slowly, while the agent works.
 
-The name of a stopped agent is grey. Point at a row and press its **⋯** to open the agent's menu, or right-click the row. Under its row, the open agent lists its newest conversations, up to five. **All conversations** shows the rest. Press a conversation to open it.
+The name of a stopped agent is grey. When you point at a row, or reach it with the Tab key, two buttons show at its right end. On a touch screen they always show:
+
+- **New chat** (a pen on a square) starts a new conversation with that agent. When the agent is stopped, its chat opens, where **Start** starts it.
+- **⋯** opens the agent's menu. You can also right-click the row. The menu also holds **New chat**.
+
+Under its row, the open agent lists its newest conversations, up to five. **All conversations** shows the rest. Press a conversation to open it.
 
 ### Your own row
 

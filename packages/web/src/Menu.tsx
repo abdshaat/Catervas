@@ -1,4 +1,4 @@
-import { isChanging, wakeButtons } from "./wake";
+import { canWrite, isChanging, wakeButtons } from "./wake";
 import {
   ArrowUpRight,
   Copy,
@@ -9,6 +9,7 @@ import {
   RotateCw,
   Settings2,
   Square,
+  SquarePen,
   SquareTerminal,
   Trash2,
   SlidersHorizontal,
@@ -222,6 +223,18 @@ const TAB_ICONS: Record<AgentTab, ReactNode> = {
   jobs: <ScheduleSymbol size={14} />,
 };
 
+/**
+ * Opens a new conversation with an agent, from the sidebar's New chat buttons and from the agent's menu. A stopped
+ * agent cannot begin a conversation, as the chat's own New conversation button says: its chat opens with Start
+ * instead. An agent that sleeps wakes for the new conversation.
+ */
+export function newChatWith(agent: AgentView): void {
+  void store.selectAgent(agent.id).then(() => {
+    store.showAgentTab("chat");
+    if (canWrite(agent)) void store.newSession(agent.id);
+  });
+}
+
 function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: () => void; withOpen: boolean }) {
   const running = agent.state === "running";
   const changing = isChanging(agent);
@@ -236,6 +249,12 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
       {withOpen && (
         <MenuItem icon={<ArrowUpRight size={14} />} onSelect={act(() => void store.selectAgent(agent.id))}>
           Open
+        </MenuItem>
+      )}
+      {/* An agent that only runs jobs has no chat. */}
+      {!agent.jobsOnly && (
+        <MenuItem icon={<SquarePen size={14} />} onSelect={act(() => newChatWith(agent))}>
+          New chat
         </MenuItem>
       )}
       {running ? (
