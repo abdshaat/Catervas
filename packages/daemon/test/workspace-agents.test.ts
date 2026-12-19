@@ -9,8 +9,8 @@ import { Client, sleep, tempHome } from "./helpers.js";
  * A workspace may hold several agents that the person talks to, beside any
  * number of agents that only run jobs (owner, 7 December 2026; from
  * 26 November 2026 it held only one). They form no team. What Catervas tells
- * the workspace's agent, the cards it is given and the goal the person sets, comes to it
- * as notices. The stand-in harness uses the workspace tools as "catervas ..."
+ * the workspace's agent, the goal the person sets, comes to it as notices. The
+ * cards it was given until threads (19 December 2026) left with the board. The stand-in harness uses the workspace tools as "catervas ..."
  * at the start of a message tells it to, and answers a notice as a line
  * "fake: ..." in it says; see its own notes.
  */
@@ -141,6 +141,15 @@ describe("the goal", () => {
     expect(opened.fromCatervas).toBe(true);
   });
 
+  it("starts a stopped agent to hand it the goal", async () => {
+    const group = await newGroup();
+    const agent = await client.createAgent({ name: `Asleep${counter}`, groupId: group.id, start: false, approvals: "auto-all" });
+    await client.call("PATCH", `/api/groups/${group.id}`, { goal: "Wake up for this." });
+    await client.call("POST", `/api/groups/${group.id}/goal/start`);
+    await waitForNotice(agent.id, "Wake up for this.");
+    expect((await client.agent(agent.id)).state).toBe("running");
+  });
+
   it("cannot be handed over in a workspace with no agent, or with no goal", async () => {
     const group = await newGroup();
     expect((await refused(client.call("POST", `/api/groups/${group.id}/goal/start`))).status).toBe(409);
@@ -159,66 +168,5 @@ describe("the goal", () => {
     const reply = await client.ask(agent.id, session.id, "catervas ask-first goal working Half way.");
     expect(reply).toContain("Recorded.");
     expect((await goal(group.id)).summary).toBe("Half way.");
-  });
-});
-
-describe("cards for the workspace's agent", () => {
-  it("tells the agent about a card in a conversation of its own, and what the person writes on it there", async () => {
-    const group = await newGroup();
-    const agent = await client.createAgent({ name: `Cards${counter}`, groupId: group.id, approvals: "auto-all" });
-    const card = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Fix the footer", assignee: agent.id });
-    const given = await waitForNotice(agent.id, "Fix the footer");
-    expect(given.text).toContain("The person gave you a card");
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards/${card.id}/comments`, { body: "Use the new logo." });
-    const comment = await waitForNotice(agent.id, "Use the new logo.");
-    expect(comment.sessionId).toBe(given.sessionId);
-  });
-
-  it("starts a stopped agent to tell it about a card", async () => {
-    const group = await newGroup();
-    const agent = await client.createAgent({ name: `Asleep${counter}`, groupId: group.id, start: false, approvals: "auto-all" });
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Wake up for this", assignee: agent.id });
-    await waitForNotice(agent.id, "Wake up for this");
-    expect((await client.agent(agent.id)).state).toBe("running");
-  });
-
-  it("hands a comment on the card being worked on over in the next tool answer, and keeps a new card for a conversation of its own", async () => {
-    const group = await newGroup();
-    const agent = await client.createAgent({ name: `Busy${counter}`, groupId: group.id, approvals: "auto-all" });
-    // The card's own work: when told about it, the agent works a while and then reads the board.
-    const card = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/kanban/cards`, {
-      title: "Long work",
-      description: "fake: after 1500 board",
-      assignee: agent.id,
-    });
-    const given = await waitForNotice(agent.id, "Long work");
-    // While it works, the person writes on that card and gives it another one.
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards/${card.id}/comments`, { body: "Use the blue one." });
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Separate work", assignee: agent.id });
-    const events = await client.waitForEvents(agent.id, (all) =>
-      all.some((each) => each.sessionId === given.sessionId && each.event.type === "message.delta" && each.event.role === "assistant" && each.event.text.includes("arrived for you while you were working")),
-    );
-    const replyHere = events
-      .filter((each) => each.sessionId === given.sessionId && each.event.type === "message.delta" && each.event.role === "assistant")
-      .map((each) => (each.event as { text: string }).text)
-      .join("");
-    expect(replyHere).toContain("Use the blue one.");
-    // The board it read lists the new card, but the notice about it was not handed over here.
-    expect(replyHere).not.toContain('gave you a card on the workspace\'s board: "Separate work"');
-    const separate = await waitForNotice(agent.id, "Separate work");
-    expect(separate.sessionId).not.toBe(given.sessionId);
-  });
-
-  it("does not let the agent give a card to another agent", async () => {
-    const group = await newGroup();
-    const agent = await client.createAgent({ name: `Giver${counter}`, groupId: group.id, approvals: "auto-all" });
-    const jobs = await client.createAgent({ name: `Taker${counter}`, groupId: group.id, start: false, jobsOnly: true });
-    const card = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Someone's card" });
-    const session = await client.newSession(agent.id);
-    const reply = await client.ask(agent.id, session.id, `catervas give ${card.id} | ${jobs.name}`);
-    expect(reply).toContain("Only the person gives cards to other agents");
-    // It may still take the card itself.
-    const taken = await client.ask(agent.id, session.id, `catervas give ${card.id} | me`);
-    expect(taken).not.toContain("Only the person gives cards to other agents");
   });
 });
