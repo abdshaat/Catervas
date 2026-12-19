@@ -31,7 +31,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
 import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
 import { AgentContextMenu, AgentMenuButton, anchorBelow, newChatWith, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
-import { BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, WaitingSymbol } from "./placeSymbols";
+import { BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SettledSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { PageTree, setPageOpen } from "./PageTree";
@@ -93,14 +93,15 @@ export function Sidebar({
 }
 
 /**
- * The places the sidebar lists, top to bottom, in the order of the design: Home, Waiting on you, Board, Pages,
- * Schedule, Design System. A place this Catervas does not offer is left out, never greyed, and the places of a
+ * The places the sidebar lists, top to bottom, in the order of the design: Home, Waiting on you, Settled, Board,
+ * Pages, Schedule, Design System. Settled, the workspace's finished threads, came on 19 December 2026 (threads). A place this Catervas does not offer is left out, never greyed, and the places of a
  * workspace show only while one is on screen, so the agents in no workspace keep Home and Waiting on you only.
  */
 export function sidebarPlaces(offers: HostOffers, inWorkspace: boolean, keepsPages: boolean): Place[] {
   return [
     "home",
     ...(offers.agents ? (["waiting"] as const) : []),
+    ...(offers.agents && inWorkspace ? (["settled"] as const) : []),
     ...(inWorkspace ? (["board"] as const) : []),
     ...(inWorkspace && keepsPages ? (["pages"] as const) : []),
     ...(inWorkspace && offers.jobs ? (["jobs"] as const) : []),
@@ -274,6 +275,11 @@ function MainNav({
                 onClick={() => go("waiting")}
                 end={waiting > 0 ? <WaitCount count={waiting} label="waiting on you" /> : undefined}
               />
+            </li>
+          )}
+          {group && places.includes("settled") && (
+            <li>
+              <SideRow icon={<SettledSymbol size={16} />} label="Settled" active={onTab("settled")} onClick={() => go("settled")} />
             </li>
           )}
           {group && places.includes("board") && (

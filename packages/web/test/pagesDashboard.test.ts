@@ -55,8 +55,8 @@ describe("the Pages dashboard", () => {
 
 // The redesign of 16 December 2026: one sidebar, its places in a fixed order, with the pages as a tree under Pages.
 describe("the workspace's sidebar", () => {
-  it("lists Home, Waiting on you, Board, Pages, Schedule and Design System, then the agents", () => {
-    expect(sidebarPlaces(EVERYTHING_OFFERED, true, true)).toEqual(["home", "waiting", "board", "pages", "jobs", "design-system"]);
+  it("lists Home, Waiting on you, Settled, Board, Pages, Schedule and Design System, then the agents", () => {
+    expect(sidebarPlaces(EVERYTHING_OFFERED, true, true)).toEqual(["home", "waiting", "settled", "board", "pages", "jobs", "design-system"]);
     const sidebar = readFileSync(new URL("../src/Sidebar.tsx", import.meta.url), "utf8");
     const places = sidebar.indexOf('<ul aria-label="Places"');
     const tree = sidebar.indexOf("<PageTree");

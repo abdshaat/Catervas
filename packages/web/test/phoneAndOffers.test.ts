@@ -11,7 +11,7 @@ const cloud = { ...EVERYTHING_OFFERED, settings: false, discord: false, voice: f
 describe("the places the sidebar offers", () => {
   it("follow what this host offers, on a wide screen and on a phone alike", () => {
     // Since 16 December 2026 one sidebar lists the places on every screen; a phone shows the same sidebar over the page.
-    expect(sidebarPlaces(cloud, true, true)).toEqual(["home", "waiting", "board", "pages", "jobs", "design-system"]);
+    expect(sidebarPlaces(cloud, true, true)).toEqual(["home", "waiting", "settled", "board", "pages", "jobs", "design-system"]);
     expect(sidebarPlaces({ ...cloud, jobs: false }, true, true)).not.toContain("jobs");
     expect(sidebarPlaces({ ...cloud, designSystem: false }, true, true)).not.toContain("design-system");
     // The agents in no workspace keep only Home and Waiting on you.
