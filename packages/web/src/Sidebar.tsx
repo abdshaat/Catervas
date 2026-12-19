@@ -34,7 +34,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
 import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
-import { AgentContextMenu, AgentMenuButton, anchorBelow, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
+import { AgentContextMenu, AgentMenuButton, anchorBelow, newChatWith, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
 import { BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
@@ -51,7 +51,6 @@ import { Button, LogoMark, Seal, statusOf } from "./ui";
 import { foldersOf, itemsOf } from "./workspaceItems";
 import { changedPages, deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
-import { canWrite } from "./wake";
 import { MAKE_TONE, WHITEBOARD_TONE } from "./itemIcon";
 import { SIGN_OUT_ADDRESS } from "./cloudWords";
 import { UNTITLED } from "./conversationMenu";
@@ -261,12 +260,7 @@ function MainNav({
             title={`New chat with ${chatAgent.name}`}
             aria-label={`New chat with ${chatAgent.name}`}
             onClick={() => {
-              void store.selectAgent(chatAgent.id).then(() => {
-                store.showAgentTab("chat");
-                // A stopped agent cannot begin a conversation, as the chat's own New conversation button says: its chat
-                // opens with Start instead. An agent that sleeps wakes for the new conversation.
-                if (canWrite(chatAgent)) void store.newSession(chatAgent.id);
-              });
+              newChatWith(chatAgent);
               onShown();
             }}
           >
@@ -461,7 +455,22 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
           <span className={`min-w-0 flex-1 truncate ${stopped ? "text-ink-3" : ""}`}>{agent.name}</span>
           <span className="sr-only">{status.label}</span>
         </button>
-        <span className="hidden group-focus-within/agent:flex group-hover/agent:flex [@media(hover:none)]:flex">
+        {/* New chat and the menu show while the pointer or the keyboard is on the row, and always on a touch screen. */}
+        <span className="hidden gap-0.5 group-focus-within/agent:flex group-hover/agent:flex [@media(hover:none)]:flex">
+          {!agent.jobsOnly && (
+            <button
+              type="button"
+              aria-label={`New chat with ${agent.name}`}
+              title="New chat"
+              onClick={() => {
+                newChatWith(agent);
+                onShown();
+              }}
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-hover hover:text-ink max-sm:size-9 pointer-coarse:size-11"
+            >
+              <SquarePen size={14} aria-hidden />
+            </button>
+          )}
           <AgentMenuButton agent={agent} />
         </span>
         {asks > 0 ? (
