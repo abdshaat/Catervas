@@ -34,7 +34,8 @@ function statements(file: string): string[] {
 
 function tablesIn(sql: string): string[] {
   const found = new Set<string>();
-  for (const match of sql.matchAll(/\b(?:FROM|JOIN|INTO|UPDATE(?: OR \w+)?)\s+([a-z_]+)\b/g)) found.add(match[1]!);
+  // SQLite's own list of tables, sqlite_master, holds no data of any kind: the board's archive (board-left.ts) reads it.
+  for (const match of sql.matchAll(/\b(?:FROM|JOIN|INTO|UPDATE(?: OR \w+)?)\s+([a-z_]+)\b/g)) if (!match[1]!.startsWith("sqlite_")) found.add(match[1]!);
   // A name a statement gives its own query with WITH, such as "up" in WITH RECURSIVE up(id, n) AS (...), is no table.
   for (const match of sql.matchAll(/\b(?:WITH(?: RECURSIVE)?|,)\s*([a-z_]+)\s*(?:\([^)]*\))?\s+AS\s*\(/g)) found.delete(match[1]!);
   return [...found];
