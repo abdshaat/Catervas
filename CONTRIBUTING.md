@@ -33,8 +33,8 @@ Outside `packages/`, `docs/` holds the guide to adding a harness, the specs and 
 
 The repository has two long-lived branches:
 
-- `development` is where every change lands first. It is the branch GitHub shows first. When the maintainers switch it on, each merge also publishes a test package, `catervas@next`, on npm.
-- `main` holds released code. When a new version reaches it, GitHub makes its release, and the same version is published on npm as `catervas`.
+- `development` is where every change lands first. It is the branch GitHub shows first.
+- `main` holds released code. When a new version reaches it, GitHub makes its release. GitHub Actions does not publish to npm.
 
 ## How to send a change
 
@@ -54,7 +54,7 @@ Your name stays on your commits after the merge.
 
 ## How a release is made
 
-When `development` is ready, a maintainer opens a release pull request from `development` into `main`. Once it is merged, the Release workflow makes the tag `v<version>` and the GitHub Release, and the CI run on `main` publishes the package built from that tag to npm under the tag `latest`, unless npm has that version already. An urgent fix goes on a `hotfix/` branch made from `main`, into `main`, and `main` is then merged back into `development`. Nobody pushes to `development` or `main` directly, and GitHub enforces these rules. The rules are in [`.github/rulesets/`](.github/rulesets/README.md), and the exact steps for agents are in [`AGENTS.md`](AGENTS.md).
+When `development` is ready, a maintainer opens a release pull request from `development` into `main`. Once it is merged, the Release workflow makes the tag `v<version>` and the GitHub Release. An urgent fix goes on a `hotfix/` branch made from `main`, into `main`, and `main` is then merged back into `development`. Nobody pushes to `development` or `main` directly, and GitHub enforces these rules. The rules are in [`.github/rulesets/`](.github/rulesets/README.md), and the exact steps for agents are in [`AGENTS.md`](AGENTS.md).
 
 ## Checking your work
 
