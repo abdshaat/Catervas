@@ -25,7 +25,6 @@ import type {
   PageTextHit,
   KanbanCardDetail,
   PageChange,
-  PageConnections,
   PageVersion,
   GoalView,
   VersionInfo,
@@ -2602,19 +2601,14 @@ class Store {
     return true;
   }
 
-  /** Put a page inside another without a notice, as pasting its line there does. */
-  async movePageQuietly(pageId: string, parentId: string): Promise<void> {
-    await this.attempt(() => call("PATCH", `/api/items/${pageId}`, { parentId }), "move-page");
-  }
-
   /** Set a page's emoji, or remove it with null. */
   async setPageEmoji(pageId: string, emoji: string | null): Promise<void> {
     await this.attempt(() => call("PATCH", `/api/items/${pageId}`, { emoji }), "page-emoji");
   }
 
   /**
-   * Make a page inside another, without opening it, for "Page inside" in the editor's "/" menu, which puts its line
-   * where the person typed. Gives the new page, or null when it could not be made.
+   * Make a page inside another, without opening it, for "Page inside" in the editor's "/" menu and in the sidebar.
+   * Gives the new page, or null when it could not be made.
    */
   async createPageInside(groupId: string, parentId: string, name: string): Promise<WorkspaceItemSummary | null> {
     const made = await this.attempt(() => call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind: "page", name, parentId }), "page-inside");
@@ -2733,11 +2727,6 @@ class Store {
 
   dismissDone(): void {
     this.set({ doneNotice: null });
-  }
-
-  /** What a page is connected to: the page it sits inside, the pages inside it, and links both ways. */
-  pageConnections(pageId: string): Promise<PageConnections> {
-    return call<PageConnections>("GET", `/api/items/${pageId}/connections`);
   }
 
   /** A page with its content. */

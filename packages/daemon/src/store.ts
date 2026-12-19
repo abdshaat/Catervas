@@ -1806,6 +1806,18 @@ const MIGRATIONS: string[] = [
    DROP TABLE IF EXISTS mail_destinations;
    DROP TABLE IF EXISTS mail_boxes;
    DROP TABLE IF EXISTS mail_receivers;`,
+  // Every page stands alone (owner, 18 December 2026): a page's text never shows another page, so that each page
+  // exports on its own to Word or PDF. Pages still sit inside other pages, but only as an order: `artifact_order` holds
+  // the place of each item among those beside it (inside the same parent, or at the top level), and later other
+  // items than pages may be kept in the same order. Until then a page inside another was also a block in its parent's
+  // text, and the top level's order was in `page_top_order`, which is no longer written. The changeover itself, which
+  // fills `artifact_order` from that order, turns each link between pages into the plain name of its page and empties
+  // `page_links`, runs once in code at the first start after this step (see STANDALONE_PAGES_STEP).
+  `-- Pages stand alone.
+   CREATE TABLE IF NOT EXISTS artifact_order (
+     id TEXT PRIMARY KEY REFERENCES workspace_items(id) ON DELETE CASCADE,
+     position REAL NOT NULL
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -1825,6 +1837,9 @@ export const VISIBILITY_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes
 
 /** The number of the step that deleted the stored mail and kept the email jobs for their note, for its test. */
 export const EMAIL_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS jobs_from_email ("));
+
+/** The number of the step after which the store makes every page stand alone, once (owner, 18 December 2026). */
+export const STANDALONE_PAGES_STEP = MIGRATIONS.findIndex((step) => step.includes("-- Pages stand alone."));
 
 /** The number of the step of the database's layout that made the people tables, for the tests of a home from before it. */
 export const PEOPLE_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS people ("));
@@ -2580,6 +2595,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   team_accepted: "agent",
   team_conversations: "agent",
   // Workspace data.
+  artifact_order: "workspace",
   boards: "workspace",
   discord_workspace_channels: "workspace",
   deleted_seen: "workspace",
@@ -2738,6 +2754,23 @@ export class Store {
         `Catervas deleted ${left.spreadsheets} spreadsheets, ${left.whiteboards} whiteboards and ${left.folders} folders, which left Catervas` +
           `${left.copy ? `, after copying the database to ${left.copy}` : ""}.`,
       );
+    }
+    // Every page stands alone (owner, 18 December 2026): once, with the database copied first, the order of pages is
+    // kept in artifact_order and each link between pages becomes the plain name of its page.
+    // Should the order fail, nothing of it is kept and the pages are ordered by name; the pages are still shown, and
+    // each page stands alone when it is read or saved.
+    if (version <= STANDALONE_PAGES_STEP) {
+      try {
+        const alone = this.pages.standAloneChangeover(file);
+        if (alone.changed > 0 || alone.copy !== null) {
+          console.log(
+            `Catervas made every page stand alone: ${alone.changed === 1 ? "1 page" : `${alone.changed} pages`} lost their links to other pages or the lines of the pages inside` +
+              `${alone.copy ? `, after copying the database to ${alone.copy}` : ""}.`,
+          );
+        }
+      } catch (error) {
+        console.error(`Catervas could not make every page stand alone: ${(error as Error).message}`);
+      }
     }
   }
 

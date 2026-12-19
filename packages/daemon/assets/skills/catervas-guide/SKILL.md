@@ -15,7 +15,7 @@ Read a tool's description before you first use it.
 
 | The person asks for | Use |
 | --- | --- |
-| A document, a report, notes, a plan or a summary | A page: `create_page`. Find what pages say with `search_pages`, read one with `read_page` (one part with `section`), and change it with `edit_page`, `append_to_page` or `write_page`. |
+| A document, a report, notes, a plan or a summary | A page: `create_page`. Find what pages say with `search_pages`, read one with `read_page` (one part with `section`), and change it with `edit_page`, `append_to_page` or `write_page`. Every page stands alone, so that it exports on its own: name another page in plain words. |
 | A list of things to keep track of, in rows | A table in a page: write it in the page's Markdown with `create_page`, and keep it up to date with `edit_page`. |
 | Slides, a deck, a presentation, a creative, an advert or a social post | A PowerPoint file (.pptx): write it with the `pptx` skill in your project folder, one idea a slide, then hand it over with `give_file`. |
 | A plan of a system or a process | A page: `create_page`. Name the parts and say how each hands work to the next, then ask whether to go ahead. |

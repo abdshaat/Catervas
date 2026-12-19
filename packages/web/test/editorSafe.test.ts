@@ -46,3 +46,25 @@ describe("a page's saved blocks, made safe for the editor", () => {
     expect(opens(fine)).toBe(true);
   });
 });
+
+describe("links between pages and lines of pages inside kept from before 18 December 2026", () => {
+  const old = [
+    { type: "paragraph", content: [{ type: "text", text: "See ", styles: {} }, { type: "pageLink", props: { pageId: "page_1", name: "Cloud plan" } }, { type: "pageLink", props: { pageId: "page_2", name: "" } }] },
+    { type: "page", props: { pageId: "page_3" } },
+    { type: "bulletListItem", content: [{ type: "text", text: "Item", styles: {} }], children: [{ type: "page", props: { pageId: "page_4" } }] },
+    { type: "table", content: { type: "tableContent", rows: [{ cells: [[{ type: "pageLink", props: { pageId: "page_5", name: "Budget" } }]] }] } },
+  ];
+
+  it("open as plain text, where the editor, which no longer knows them, refuses them as they were", () => {
+    expect(opens(old)).toBe(false);
+    const safe = editorSafe(old);
+    expect(opens(safe)).toBe(true);
+    expect(safe.map((block) => (block as { type: string }).type)).toEqual(["paragraph", "bulletListItem", "table"]);
+    expect((safe[0] as { content: unknown[] }).content).toEqual([
+      { type: "text", text: "See ", styles: {} },
+      { type: "text", text: "Cloud plan", styles: {} },
+    ]);
+    expect((safe[1] as { children: unknown[] }).children).toEqual([]);
+    expect(JSON.stringify(safe[2])).toContain('{"type":"text","text":"Budget","styles":{}}');
+  });
+});

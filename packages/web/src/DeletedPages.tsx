@@ -158,7 +158,7 @@ export function DeletedPageView({ group, page }: { group: GroupView; page: Delet
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="catervas-doc-page mx-auto w-full px-2 md:px-6">
-            <PageHero page={page as unknown as WorkspaceItemSummary} readOnly connected={null} />
+            <PageHero page={page as unknown as WorkspaceItemSummary} readOnly />
           </div>
           <Suspense fallback={null}>
             <PageEditor content={item.content} onChange={() => undefined} label={`${page.name}, deleted`} groupId={group.id} pageId={page.id} editable={false} />

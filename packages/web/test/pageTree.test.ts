@@ -131,13 +131,3 @@ describe("moving a page", () => {
     expect(movedWords(items, "Guide", null, "Catervas")).toBe("Moved “Guide” to the top level of Catervas.");
   });
 });
-
-describe("moving an inner page's line in an open editor", () => {
-  it("finds the one line to move to take the new order, and where it goes", async () => {
-    const { lineToMove } = await import("../src/pageTree");
-    expect(lineToMove(["a", "b", "c"], ["c", "a", "b"])).toEqual({ id: "c", before: "a", after: null });
-    expect(lineToMove(["a", "b", "c"], ["b", "c", "a"])).toEqual({ id: "a", before: null, after: "c" });
-    expect(lineToMove(["a", "b"], ["x", "a", "b"])).toBeNull();
-    expect(lineToMove(["a", "b", "c", "d"], ["b", "a", "d", "c"])).toBeNull();
-  });
-});

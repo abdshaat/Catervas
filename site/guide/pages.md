@@ -60,19 +60,21 @@ While a page is open, your agents stay in the sidebar beside it. To go back to a
 A page can hold other pages, and those pages can hold more, as deep as you like. In the tree under **Pages** in the sidebar, a page with pages inside has a small arrow. The arrow shows or hides them. When you point at a name, the whole path to it shows.
 
 - **To make a page inside another from the sidebar**, point at that page's row and press the **+** beside **⋯**. Catervas makes a page named "New page" at the end of the pages inside it. The new page opens, ready for a new name. With the keyboard, press **Tab** from the page's name to reach the **+**. On a phone, the **+** is always shown.
-- **To make a page inside the one you are on**, type **/** and choose **Page inside**. The new page's line sits where you typed, with its emoji and name. Click the line to open the page.
-- **To move a page**, drag it onto another page in the sidebar to put it inside. Or drag it between two rows to put it there. You can also choose **Move to…** in its **⋯** menu and pick a page or the top level. A page moves with every page inside it, and links to it keep working. A notice says where it went, with **Undo**.
+- **To make a page inside the one you are on**, type **/** and choose **Page inside**. Catervas makes a page named "New page" at the end of the pages inside, and opens it.
+- **To move a page**, drag it onto another page in the sidebar to put it inside. Or drag it between two rows to put it there. You can also choose **Move to…** in its **⋯** menu and pick a page or the top level. A page moves with every page inside it. A notice says where it went, with **Undo**.
 - At the top left of a page, in the thin bar, is the path through the pages that it sits in. Each part of the path is a link.
 
-Every page is at the top level of the workspace or inside another page.
+Every page is at the top level of the workspace or inside another page. The pages inside a page are only an order, as in the sidebar. They are not part of the page's text. At the foot of a page, under its text, **Pages inside** lists them in that order. Click one to open it.
+
+### Every page stands alone
+
+The text of a page never shows another page, and a page holds no links to other pages. Each page stands alone, so you can export it on its own, for example to Word or PDF. To refer to another page, write its name in plain words. The agents do the same.
+
+Pages made before 18 December 2026 could link to other pages. Catervas changed each such link into the plain name of the page that it named. Earlier versions of a page keep what they held, but Catervas shows them the same way: with plain names, and without the lines of the pages inside.
 
 ### Emojis
 
-Each page can have one emoji. The emoji shows beside the page's name in the sidebar, in links and at the top of the page. To choose an emoji, click the large emoji above the title, or **Add an emoji** on a page without one. Then type to search, or pick a recent one. **Remove emoji** removes it.
-
-### Links between pages
-
-To link to another page inside a sentence, type **@** and the start of its name. Or type **/** and choose **Link to a page**. Then pick the page. The last choice in the list makes a new page with the name that you typed, inside this one, and links to it. A link shows the page's emoji and name, underlined, and opens the page. It keeps working when someone renames or moves that page.
+Each page can have one emoji. The emoji shows beside the page's name in the sidebar and at the top of the page. To choose an emoji, click the large emoji above the title, or **Add an emoji** on a page without one. Then type to search, or pick a recent one. **Remove emoji** removes it.
 
 ### Formulas
 
@@ -88,17 +90,6 @@ Dollar signs in ordinary text stay as they are, so "it costs $5 and $10" is not 
 To write a dollar sign that never starts a formula, write `\$`.
 
 Agents write and read formulas the same way, as LaTeX between dollar signs.
-
-### What a page is connected to
-
-The line under the title begins with **Connected** and a summary, such as "inside Board · 1 inside · links to 3 · linked from 4". Click it to see four lists:
-
-- the page that this one is inside
-- the pages inside it
-- the pages that it links to
-- the pages that link to it.
-
-On a phone, the button **Connected** opens them from the bottom of the screen.
 
 ### Versions
 
@@ -153,11 +144,11 @@ An agent can change a page while you have it open. Then the page shows the new v
 
 **A page**: you delete it from its **⋯** menu, and Catervas asks no question. It goes to the **Deleted** list in the sidebar, together with the pages inside it and all their versions. A notice says how many went, with **Undo**.
 
-If you delete a page's line while you type, Catervas deletes that page the same way. **Ctrl+Z** restores it. Agents can delete pages too. The **Deleted** list has a dot when an agent did so since you last looked.
+Agents can delete pages too. The **Deleted** list has a dot when an agent did so since you last looked.
 
 In **Deleted pages**, each row says where the page was, who deleted it and when. Pages that someone else deleted since you last looked keep a blue dot while you are on the list. When more than ten pages are there, a search box shows above the list. The search box finds pages by their name or by the name of the page that they were inside.
 
-**Bring back** returns a page to where it was, with the pages inside it. If the page that it sat inside is gone, the page returns at the top level. **Remove for good** asks first, and only you can do it. Until then, a link to a deleted page is grey and dashed, and opens the page read only.
+**Bring back** returns a page to where it was among the pages beside it, with the pages inside it. If the page that it sat inside is gone, the page returns at the end of the top level. **Remove for good** asks first, and only you can do it.
 
 When you delete a workspace, Catervas deletes its pages with it.
 

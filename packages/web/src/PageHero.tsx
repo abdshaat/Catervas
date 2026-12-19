@@ -1,35 +1,27 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { PageEmoji } from "./EmojiChooser";
 import { store } from "./store";
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
 /**
  * The top of a page, in the page itself, as Notion shows it: a large emoji, then a large title that is renamed by
- * typing on it, then what the page is connected to. Until 2026-11-19 the title sat small in a header bar above a
+ * typing on it. Until 2026-11-19 the title sat small in a header bar above a
  * framed sheet; the owner asked for pages to have Notion's calm look. The title is set in the same typeface as the
- * text below it, as in Notion, and lines up with the start of the text.
+ * text below it, as in Notion, and lines up with the start of the text. The line under the title that said what the
+ * page was connected to left with links between pages on 18 December 2026: every page stands alone.
  */
 export function PageHero({
   page,
   readOnly,
-  connected,
-  children,
 }: {
   page: WorkspaceItemSummary;
   /** An earlier version, or a page in the Deleted list: the title and emoji cannot be changed. */
   readOnly: boolean;
-  /** The Connected line, under the title. */
-  connected: ReactNode;
-  /** The Connected columns, when open. */
-  children?: ReactNode;
 }) {
   return (
     <div className="group/hero catervas-page-hero">
       <div className="flex min-h-7 items-end">{readOnly ? <StillEmoji page={page} /> : <PageEmoji page={page} hero />}</div>
       <PageTitle page={page} readOnly={readOnly} />
-      {/* Pulled left by the room its button keeps around its words, so the words line up with the title. */}
-      <div className="mt-2 -ml-2 flex min-w-0 items-center text-[13px] text-ink-3 md:-ml-1">{connected}</div>
-      {children}
     </div>
   );
 }

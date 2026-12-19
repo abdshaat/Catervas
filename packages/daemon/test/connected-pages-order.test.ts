@@ -4,7 +4,8 @@ import { Client, tempHome } from "./helpers.js";
 
 /*
  * Connected pages, stage 2b (2026-11-18): the dashboard drags a page between two rows of the sidebar's tree, which
- * puts it inside a page, or at the top level, at that place among the pages beside it.
+ * puts it inside a page, or at the top level, at that place among the pages beside it. Since 18 December 2026 the
+ * place is kept in `artifact_order` only, and never in the text of the page it sits inside.
  */
 
 let client: Client;
@@ -50,7 +51,7 @@ describe("the order of pages beside each other", () => {
     expect(await order(null)).toEqual(["Banana", "Apple", "Cherry", "Aardvark"]);
   });
 
-  it("orders the pages inside a page by where their lines sit, without a new revision of the parent", async () => {
+  it("orders the pages inside a page by artifact_order, without a new revision of the parent or a line in its text", async () => {
     const parent = await make("Shelf");
     const one = await make("One", parent.id);
     const two = await make("Two", parent.id);
@@ -62,13 +63,15 @@ describe("the order of pages beside each other", () => {
     expect(await order(parent.id)).toEqual(["Three", "One", "Two"]);
     const after = await client.call<WorkspaceItem>("GET", `/api/items/${parent.id}`);
     expect(after.revision).toBe(revision);
-    const lines = (after.content as { blocks: { type: string; props?: { pageId?: string } }[] }).blocks
-      .filter((block) => block.type === "page")
-      .map((block) => block.props!.pageId);
-    expect(lines).toEqual([three.id, one.id, two.id]);
+    expect(after.content.blocks).toBeNull();
 
     await move(three.id, parent.id, null);
     expect(await order(parent.id)).toEqual(["One", "Two", "Three"]);
+    // Many moves to the same place keep finding room between two pages, and every other page keeps its place.
+    for (let round = 0; round < 60; round++) await move(round % 2 === 0 ? three.id : one.id, parent.id, two.id);
+    expect(await order(parent.id)).toEqual(["Three", "One", "Two"]);
+    await move(two.id, parent.id, three.id);
+    expect(await order(parent.id)).toEqual(["Two", "Three", "One"]);
   });
 
   it("moves a page into another page at a place, and back out to the top level at a place", async () => {
@@ -85,32 +88,28 @@ describe("the order of pages beside each other", () => {
     expect(await order(box.id)).toEqual(["First"]);
   });
 
-  it("keeps a move when an editor that had the parent open saves the order from before it, and lets the owner's own order win", async () => {
+  it("keeps the order of the pages inside whatever an editor saves, lines of pages inside from before included", async () => {
     type Block = { id?: string; type: string; props?: { pageId?: string }; content?: unknown };
     const parent = await make("Desk");
     const a = await make("A", parent.id);
     const b = await make("B", parent.id);
     const c = await make("C", parent.id);
-    // The editor opens the parent and holds its blocks, in the order A, B, C.
     const opened = await client.call<WorkspaceItem>("GET", `/api/items/${parent.id}`);
-    const held = (opened.content as { blocks: Block[] }).blocks;
     // Meanwhile C is dragged before A in the sidebar.
     await move(c.id, parent.id, a.id);
     expect(await order(parent.id)).toEqual(["C", "A", "B"]);
 
-    // The editor saves what it holds, with a line typed by the owner and the inner pages still in the old order.
+    // An editor from before 18 December 2026 saves the lines of the pages inside in another order, with a line typed by
+    // the owner. The lines are not text, so they are dropped, and the order stays the sidebar's.
     const typed: Block = { type: "paragraph", content: [{ type: "text", text: "Typed meanwhile", styles: {} }] };
+    const lines = (ids: string[]): Block[] => ids.map((pageId) => ({ type: "page", props: { pageId } }));
     const saved = await client.call<WorkspaceItem>("PUT", `/api/items/${parent.id}/content`, {
       revision: opened.revision,
-      content: { markdown: "", blocks: [typed, ...held] },
+      content: { markdown: "", blocks: [typed, ...lines([b.id, a.id, c.id])] },
     });
     expect(await order(parent.id)).toEqual(["C", "A", "B"]);
-    expect((saved.content as { markdown: string }).markdown).toContain("Typed meanwhile");
-
-    // The owner's own new order, B before A, is kept.
-    const lines = (ids: string[]): Block[] => ids.map((pageId) => ({ type: "page", props: { pageId } }));
-    await client.call("PUT", `/api/items/${parent.id}/content`, { revision: saved.revision, content: { markdown: "", blocks: lines([c.id, b.id, a.id]) } });
-    expect(await order(parent.id)).toEqual(["C", "B", "A"]);
+    expect((saved.content as { markdown: string }).markdown).toBe("Typed meanwhile");
+    expect((saved.content as { blocks: Block[] }).blocks.map((block) => block.type)).toEqual(["paragraph"]);
   });
 
   it("puts a new top-level page at the end even when its name comes first, as a new page inside goes at the end", async () => {

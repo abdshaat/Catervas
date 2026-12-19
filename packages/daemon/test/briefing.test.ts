@@ -108,7 +108,10 @@ describe("telling an agent it runs under Catervas", () => {
     expect(note).toContain("## Catervas's own tools for the person's work");
     expect(note).toContain("- A doc, a report, notes, a plan or a summary: a page, with create_page.");
     expect(note).toContain("a scheduler of your own or of this\n  computer, or another service, unless the person asks for that.");
-    expect(note).toContain("Pages sit inside other pages.");
+    expect(note).toContain("Pages sit inside other pages, and every page stands alone");
+    // Links between pages left Catervas (owner, 18 December 2026): another page is named in plain words.
+    expect(note).toContain("name another page in plain words.");
+    expect(note).not.toContain("[[");
     // Spreadsheets left Catervas: a list to keep track of is a table in a page.
     expect(note).toContain("- A list of things to keep track of: a table in a page, written with create_page");
     expect(note).toContain("a card on the board, with create_board_card");

@@ -217,7 +217,7 @@ const PLACEHOLDER = /^\s*(\*[^*\n]+\*|_[^_\n]+_)\s*$/;
  */
 export function withLesson(markdown: string, bullet: string, section?: string): { markdown: string; section: string | null } {
   const lines = markdown.replace(/\s+$/, "").split("\n");
-  const inner = (line: string) => /^\s*↳\s*\[\[/.test(line);
+  const inner = (line: string) => /^\s*↳\s*\S/.test(line);
   // Where the page's own text ends: before its lines for the pages inside it.
   let end = lines.length;
   while (end > 0 && (inner(lines[end - 1]!) || lines[end - 1]!.trim() === "")) end -= 1;

@@ -5,19 +5,7 @@ import { holdsNothing, nearestPassage, searchPages, searchWords, useWhenOf, type
 import { newId } from "./names.js";
 import type { ItemRecord, Store } from "./store.js";
 import type { PageChange, VersionInfo } from "./page-store.js";
-import {
-  blocksToMarkdown,
-  INNER_PAGE_MARK,
-  innerPageBlock,
-  innerPageLine,
-  innerPageOf,
-  keepUnchanged,
-  mapInline,
-  markdownToBlocks,
-  type LinkLabel,
-  type PageBlock,
-  type PageLabel,
-} from "./page-markdown.js";
+import { blocksToMarkdown, INNER_PAGE_MARK, keepUnchanged, markdownToBlocks, standAlone, type PageBlock } from "./page-markdown.js";
 
 /**
  * What a workspace holds besides its board of cards: pages. Slides and creatives (kind "design") left Catervas on
@@ -152,8 +140,8 @@ function pageFacts(store: Store, record: ItemRecord): PageFacts {
 }
 
 /**
- * Each page's place among the pages beside it, from 0: by where the page store says it sits, and after those, by
- * name. `records` is the workspace's items, sorted by name, when the caller has them already.
+ * Each page's place among the pages beside it, from 0: by its place in `artifact_order`, and after those, by name.
+ * `records` is the workspace's items, sorted by name, when the caller has them already.
  */
 function pagePositions(
   store: Store,
@@ -179,92 +167,9 @@ function pagePositions(
   return out;
 }
 
-/** The pages inside a page, in the order its blocks place them. */
-function innerPageOrder(blocks: readonly PageBlock[]): string[] {
-  const ids: string[] = [];
-  const walk = (list: readonly PageBlock[]) => {
-    for (const block of list) {
-      const pageId = (block.props as { pageId?: unknown } | undefined)?.pageId;
-      if (block.type === "page" && typeof pageId === "string") ids.push(pageId);
-      if (Array.isArray(block.children)) walk(block.children as PageBlock[]);
-    }
-  };
-  walk(blocks);
-  return ids;
-}
-
 function summaryOf(store: Store, record: ItemRecord): WorkspaceItemSummary {
   const person = record.updatedBy === null ? store.workspaces.itemPerson(record.id) : null;
   return { ...summary(record, record.kind === "page" ? pageFacts(store, record) : undefined), updatedByPerson: person };
-}
-
-/**
- * What to call each page inside a page in that page's Markdown: its name, unless another page inside the same
- * parent has that name too, or the name cannot sit between double square brackets, when it is called by its id.
- * So what an agent reads is exactly what it can write back.
- */
-function innerLabels(store: Store, pageId: string): PageLabel {
-  const names = new Map<string, string>();
-  for (const child of store.pages.childrenOf(pageId)) {
-    const record = store.getItem(child);
-    if (record) names.set(child, record.name);
-  }
-  const counts = new Map<string, number>();
-  for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
-  return (id) => {
-    const name = names.get(id);
-    if (name === undefined || counts.get(name) !== 1 || /\]|\n/.test(name) || name !== name.trim() || names.has(name)) return id;
-    return name;
-  };
-}
-
-/** A page as the "Connected" lists name it. */
-export interface ConnectedPage {
-  id: string;
-  name: string;
-  emoji: string | null;
-  /** Its name and the names of the pages it sits inside, from the top down, such as "Board/Design". */
-  path: string;
-}
-
-/** What a page is connected to: the page it sits inside, the pages inside it, those it links to and those linking to it. */
-export interface PageConnections {
-  page: ConnectedPage;
-  inside: ConnectedPage | null;
-  pagesInside: ConnectedPage[];
-  linksTo: ConnectedPage[];
-  linkedFrom: ConnectedPage[];
-}
-
-/** A page's name that can sit between double square brackets and be read back as the same name. */
-const LINKABLE_NAME = /^[^[\]\n\\`*_<>&~|]+$/;
-
-/** How far apart two names are: the fewest letters to add, remove or change to make one the other, ignoring case. */
-function distance(a: string, b: string): number {
-  const x = a.toLowerCase();
-  const y = b.toLowerCase();
-  let row = Array.from({ length: y.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= x.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= y.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (x[i - 1] === y[j - 1] ? 0 : 1));
-    row = next;
-  }
-  return row[y.length]!;
-}
-
-/** The names of up to three pages closest to a name that matched none, nearest first. */
-export function closestNames(wanted: string, names: string[]): string[] {
-  const lower = wanted.toLowerCase();
-  const scored = [...new Set(names)].map((name) => {
-    const other = name.toLowerCase();
-    const near = other === lower ? -2 : other.includes(lower) || lower.includes(other) ? -1 : distance(name, wanted);
-    return { name, near };
-  });
-  return scored
-    .filter((each) => each.near < 0 || each.near <= Math.max(2, Math.floor(wanted.length / 2)))
-    .sort((a, b) => a.near - b.near || a.name.localeCompare(b.name))
-    .slice(0, 3)
-    .map((each) => each.name);
 }
 
 /** What a kind of item is called to a person. */
@@ -314,49 +219,36 @@ function stillKeptLines(before: PageBlock[], after: PageBlock[]): PageBlock[] {
 function pageContent(record: ItemRecord, store: Store): PageContent {
   const blocks = store.pages.blocks(record.id);
   // An empty page has no blocks, which the editor is told as before, by null.
-  return { markdown: blocksToMarkdown(blocks, innerLabels(store, record.id), linkLabels(store, record.groupId)), blocks: blocks.length > 0 ? blocks : null };
+  return { markdown: blocksToMarkdown(blocks), blocks: blocks.length > 0 ? blocks : null };
 }
 
+/** A line read_page gives under a page's text for each page inside it, such as "↳ Design", and the line read back. */
+const INNER_LINE = /^[ \t]*↳[ \t]*(?:\[\[([^\]\n]+)\]\]|(.+?))[ \t]*$/;
+
 /**
- * What to write between the double square brackets of each link to a page: the page's name when no other page has
- * it, else its path through its parents when no other page has that, else its id; and the id too for a name that
- * would not read back the same. So the link an agent reads finds the same page when it writes it back. A page that
- * is no longer in the workspace gives null, and its link is written as plain text.
+ * Markdown an agent wrote without the lines that name a page inside this one, such as "↳ Design", which read_page
+ * gives under the text, or "↳ [[Design]]", as such a line was written until 18 December 2026. They only say which
+ * pages sit inside, so they are left out when an agent gives them back. A line that names no page inside is text,
+ * and so is any line inside a block of code.
  */
-function linkLabels(store: Store, groupId: string): LinkLabel {
-  const records = store.listItems(groupId).filter((record) => record.kind === "page");
-  const places = store.pages.placesIn(groupId);
-  const byId = new Map(records.map((record) => [record.id, record]));
-  const nameCount = new Map<string, number>();
-  for (const record of records) nameCount.set(record.name, (nameCount.get(record.name) ?? 0) + 1);
-  const pathOf = (id: string): string[] => {
-    const parts: string[] = [];
-    const seen = new Set<string>();
-    for (let at: string | null = id; at !== null && !seen.has(at) && byId.has(at); at = places.get(at)?.parentId ?? null) {
-      seen.add(at);
-      parts.unshift(byId.get(at)!.name);
-    }
-    return parts;
-  };
-  let pathCount: Map<string, number> | null = null;
-  const fits = (text: string) => LINKABLE_NAME.test(text) && text === text.trim() && store.getItem(text) === undefined;
-  return (pageId) => {
-    const record = byId.get(pageId);
-    if (!record) return null;
-    if (nameCount.get(record.name) === 1 && fits(record.name)) return record.name;
-    pathCount ??= (() => {
-      const counts = new Map<string, number>();
-      for (const each of records) {
-        const path = pathOf(each.id).join("/");
-        counts.set(path, (counts.get(path) ?? 0) + 1);
+function withoutInnerLines(markdown: string, inside: { id: string; name: string }[]): string {
+  if (inside.length === 0 || !markdown.includes(INNER_PAGE_MARK)) return markdown;
+  const names = new Set(inside.flatMap((page) => [page.id, page.name, `${page.name} (${page.id})`]));
+  let fence: string | null = null;
+  return markdown
+    .split("\n")
+    .filter((line) => {
+      const opens = /^[ \t]*(`{3,}|~{3,})/.exec(line);
+      if (opens) {
+        if (fence === null) fence = opens[1]![0]!;
+        else if (opens[1]![0] === fence) fence = null;
+        return true;
       }
-      return counts;
-    })();
-    const parts = pathOf(pageId);
-    const path = parts.join("/");
-    if (parts.length > 1 && parts.every((part) => fits(part) && !part.includes("/")) && pathCount.get(path) === 1 && !nameCount.has(path)) return path;
-    return pageId;
-  };
+      if (fence !== null) return true;
+      const found = INNER_LINE.exec(line);
+      return !(found && names.has((found[1] ?? found[2] ?? "").trim()));
+    })
+    .join("\n");
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -560,13 +452,13 @@ export class WorkspaceItems extends EventEmitter<{
    * made from the Markdown it is given, and its first version is made with it. Filing it inside a parent makes no
    * version of the parent and does not count as a change to it.
    */
-  /** The workspace's top-level pages in the order the sidebar shows them. */
-  private topLevelOrder(groupId: string): string[] {
+  /** The pages inside a page, or at the top level with null, in the order the sidebar shows them. */
+  private siblingOrder(groupId: string, parentId: string | null): string[] {
     const records = this.pageRows(groupId);
     const places = this.store.pages.placesIn(groupId);
     const positions = pagePositions(this.store, groupId, records, places);
     return records
-      .filter((each) => each.kind === "page" && (places.get(each.id)?.parentId ?? null) === null)
+      .filter((each) => each.kind === "page" && (places.get(each.id)?.parentId ?? null) === parentId)
       .map((each) => each.id)
       .sort((a, b) => (positions.get(a) ?? 0) - (positions.get(b) ?? 0));
   }
@@ -577,15 +469,11 @@ export class WorkspaceItems extends EventEmitter<{
     const parent = inside === null ? null : this.pageRecord(inside, groupId);
     const id = newId("page");
     const record = this.store.inTransaction(() => {
-      // A new top-level page goes after the others, as a new page inside goes at the end of its parent. Until the owner
-      // has dragged a page, the top level is kept by name, so the order shown now is written down first.
-      const topLevel = parent === null ? this.topLevelOrder(groupId) : null;
+      // A new page goes after the pages beside it, at the top level or at the end of its parent.
       const made = this.store.insertItem({ id, groupId, folderId: null, kind: "page", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
-      // A new page has no pages inside, so a line for one is refused here as anywhere else.
-      const blocks = this.findLinks(made, this.placeInnerPages(made, markdownToBlocks(markdown), "agent", []), by === null ? "owner" : "agent");
-      this.store.pages.create(id, blocks, clean, by, mark);
+      this.store.pages.create(id, markdownToBlocks(markdown), clean, by, mark);
       if (parent) this.store.pages.place(id, parent.id, by);
-      if (topLevel !== null) this.store.pages.reorder(id, null, topLevel);
+      else this.store.pages.placeAtEnd(id);
       return made;
     });
     this.emit("list", groupId);
@@ -747,57 +635,14 @@ export class WorkspaceItems extends EventEmitter<{
         throw new CatervasError(400, `The page to put "${record.name}" before is not in the place it is moving to.`);
       }
     }
-    const orderBefore = parentId !== null && before !== undefined ? this.innerOrder(parentId) : null;
     this.store.inTransaction(() => {
       this.store.pages.place(id, parentId, by);
       if (before === undefined) return;
-      // The top level in the order the sidebar shows it, so that the order kept is the one the owner saw.
-      this.store.pages.reorder(id, before, this.topLevelOrder(record.groupId));
+      // The pages beside it in the order the sidebar shows them, so that the order kept is the one the owner saw.
+      this.store.pages.reorder(id, before, this.siblingOrder(record.groupId, parentId));
     });
-    if (parentId !== null && orderBefore !== null) this.movedOrders.set(parentId, { before: orderBefore, after: this.innerOrder(parentId) });
     this.emit("list", record.groupId);
     return this.get(id);
-  }
-
-  /**
-   * For a page whose inner pages were put in a new order by a move (dragging in the sidebar), the order before and
-   * after that move. Kept in memory only: it is there for an editor that had the page open during the move and
-   * saves before it has caught up, which takes seconds, not a restart.
-   */
-  private readonly movedOrders = new Map<string, { before: string[]; after: string[] }>();
-
-  /** The pages inside a page, in the order of their lines in its text. */
-  private innerOrder(pageId: string): string[] {
-    return this.store.pages.blocks(pageId).flatMap((block) => {
-      const inner = innerPageOf(block);
-      return inner === null ? [] : [inner];
-    });
-  }
-
-  /**
-   * The owner's save of a page whose inner pages were reordered by a move since the editor last caught up: when the
-   * save still has the inner pages in the order from before the move, the move wins, and the lines are given the
-   * order after it, each line keeping its place in the text. A save with any other order is the owner's own
-   * reordering, and wins; the move is then forgotten.
-   */
-  private keepMovedOrder(pageId: string, blocks: PageBlock[]): PageBlock[] {
-    const moved = this.movedOrders.get(pageId);
-    if (!moved) return blocks;
-    const saved = blocks.flatMap((block) => {
-      const inner = innerPageOf(block);
-      return inner === null ? [] : [inner];
-    });
-    const present = new Set(saved);
-    const before = moved.before.filter((id) => present.has(id));
-    const after = moved.after.filter((id) => present.has(id));
-    const same = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
-    if (!same(saved, before)) {
-      this.movedOrders.delete(pageId);
-      return blocks;
-    }
-    if (same(saved, after)) return blocks;
-    let next = 0;
-    return blocks.map((block) => (innerPageOf(block) === null ? block : innerPageBlock(after[next++]!)));
   }
 
   /** Set or remove a page's emoji. A version holds the emoji, so a new emoji is a new version. */
@@ -813,178 +658,6 @@ export class WorkspaceItems extends EventEmitter<{
     return item;
   }
 
-  /**
-   * Put a page's inner pages where its new blocks say, and keep those the blocks leave out.
-   *
-   * An inner page is a block of the kind "page". In an agent's Markdown it is a line such as "↳ [[Design]]",
-   * which comes here as a paragraph of that text and is made into the page's block; the name, or id, is looked up
-   * among the pages inside this one only. A line for a page that is not inside is refused for an agent, and kept as
-   * the owner's own words when the owner wrote it. An inner page the blocks leave out stays inside: for an agent it
-   * is put at the end, and for the owner after the block it followed before, or at the end when that one is gone.
-   */
-  private placeInnerPages(record: ItemRecord, blocks: PageBlock[], who: "agent" | "owner", before: PageBlock[]): PageBlock[] {
-    const children = this.store.pages.childrenOf(record.id);
-    const inside = new Set(children);
-    const names = new Map(children.map((child) => [child, this.pageRow(child)?.name ?? child]));
-    const find = (named: string): string | null => {
-      if (inside.has(named)) return named;
-      const matching = children.filter((child) => names.get(child) === named);
-      if (matching.length === 1) return matching[0]!;
-      if (matching.length > 1 && who === "agent") {
-        throw new CatervasError(
-          409,
-          `More than one page inside "${record.name}" is called "${named}". Write the line with the page's id instead: ${matching.map((child) => `${INNER_PAGE_MARK} [[${child}]]`).join(" or ")}.`,
-        );
-      }
-      return null;
-    };
-    const placed = new Set<string>();
-    // A page's block anywhere but at the top of the page is not where an inner page sits, so it is left out here.
-    const withoutPages = (list: PageBlock[] | undefined): PageBlock[] | undefined =>
-      list?.filter((block) => block.type !== "page").map((block) => ({ ...block, ...(block.children && { children: withoutPages(block.children) }) }));
-    const out: PageBlock[] = [];
-    for (const block of blocks) {
-      const pageId = innerPageOf(block);
-      if (pageId !== null || block.type === "page") {
-        if (pageId !== null && inside.has(pageId) && !placed.has(pageId)) {
-          placed.add(pageId);
-          out.push(innerPageBlock(pageId, block.id));
-        }
-        continue;
-      }
-      const named = innerPageLine(block);
-      if (named !== null) {
-        const found = find(named);
-        if (found !== null) {
-          if (!placed.has(found)) out.push(innerPageBlock(found, block.id));
-          placed.add(found);
-          continue;
-        }
-        if (who === "agent") {
-          throw new CatervasError(
-            400,
-            `"${named}" is not a page inside "${record.name}", so the line ${INNER_PAGE_MARK} [[${named}]] cannot be written there. Such a line only marks where a page that is already inside sits. To put an existing page inside this one, use move_page; to make a new page inside it, use create_page with "inside".`,
-          );
-        }
-      }
-      const children = withoutPages(block.children);
-      out.push(children ? { ...block, children } : block);
-    }
-    // The inner pages left out stay inside.
-    const oldIds = new Map<string, string | undefined>();
-    const follows = new Map<string, string | null>();
-    let previous: string | null = null;
-    for (const block of before) {
-      const pageId = innerPageOf(block);
-      if (pageId !== null) {
-        oldIds.set(pageId, block.id);
-        follows.set(pageId, previous);
-      }
-      previous = block.id ?? null;
-    }
-    for (const child of children) {
-      if (placed.has(child)) continue;
-      const block = innerPageBlock(child, oldIds.get(child));
-      const after = who === "owner" ? follows.get(child) : undefined;
-      const at = after === null ? 0 : after === undefined ? -1 : out.findIndex((each) => each.id === after) + 1;
-      if (who === "owner" && at >= 0 && (after === null || at > 0)) out.splice(at, 0, block);
-      else out.push(block);
-    }
-    return out;
-  }
-
-  // ---- Links between pages ----------------------------------------------------
-
-  /**
-   * Find the page of each link in a page's new blocks, and keep it by that page's id.
-   *
-   * A link read from an agent's Markdown, such as [[Design]], names its page by id, by a name only one page of the
-   * workspace has, or by its path through its parents, such as "Board/Design". One that finds no page, or several,
-   * is refused for an agent with a sentence that offers the closest names or the choices; from the owner it is
-   * kept as the text it was. A link the editor saved must open a page of this workspace, or it becomes its name in
-   * plain text, so a page never links into another workspace.
-   */
-  private findLinks(record: ItemRecord, blocks: PageBlock[], who: "agent" | "owner"): PageBlock[] {
-    const pages = this.pageRows(record.groupId).filter((each) => each.kind === "page");
-    const byId = new Map(pages.map((page) => [page.id, page]));
-    // A link already kept to a page in the Deleted list stays a link, shown greyed, until the page is removed for good.
-    const kept = new Map(this.pageRows(record.groupId, true).filter((each) => each.kind === "page").map((page) => [page.id, page]));
-    let tree: ReturnType<WorkspaceItems["pageTree"]> | null = null;
-    const pathOf = (id: string) => (tree ??= this.pageTree(record.groupId)).facts(id)?.path ?? byId.get(id)?.name ?? id;
-    const problems: string[] = [];
-    const find = (ref: string): string | null => {
-      if (byId.has(ref)) return ref;
-      const named = pages.filter((page) => page.name === ref);
-      const wanted = ref.split("/").map((part) => part.trim()).join("/");
-      const matching = named.length > 0 ? named : ref.includes("/") ? pages.filter((page) => pathOf(page.id) === wanted) : [];
-      if (matching.length === 1) return matching[0]!.id;
-      if (matching.length > 1) {
-        problems.push(
-          `More than one page is called "${ref}", so [[${ref}]] could open any of them. Write the link with the page's path or its id instead: ${matching
-            .map((page) => `"${pathOf(page.id)}" (${page.id})`)
-            .join(", ")}.`,
-        );
-        return null;
-      }
-      const near = closestNames(ref.includes("/") ? ref.slice(ref.lastIndexOf("/") + 1).trim() : ref, pages.map((page) => page.name));
-      const offered = near.map((name) => {
-        const all = pages.filter((page) => page.name === name);
-        return all.length === 1 ? `"${name}"` : all.map((page) => `"${pathOf(page.id)}" (${page.id})`).join(", ");
-      });
-      problems.push(
-        near.length > 0
-          ? `There is no page called "${ref}" to link to with [[${ref}]]. The closest ${near.length === 1 ? "is" : "are"} ${offered.join(", ")}. Write the link with one of those, or make the page first with create_page.`
-          : `There is no page called "${ref}" to link to with [[${ref}]], and no page has a name close to it. Use list_items to see the pages, or make the page first with create_page.`,
-      );
-      return null;
-    };
-    const out = mapInline(blocks, (run) => {
-      if (run.type !== "pageLink") return [run];
-      if (run.props.ref !== undefined && !run.props.pageId) {
-        const found = find(run.props.ref);
-        // A link not found stays text: the owner's as it was written, and an agent's is refused below.
-        if (found === null) return [{ type: "text", text: `[[${run.props.ref}]]`, styles: {} }];
-        return [{ type: "pageLink", props: { pageId: found, name: byId.get(found)!.name } }];
-      }
-      const target = kept.get(run.props.pageId);
-      if (!target) return run.props.name ? [{ type: "text", text: run.props.name, styles: {} }] : [];
-      return [{ type: "pageLink", props: { pageId: target.id, name: run.props.name || target.name } }];
-    });
-    if (who === "agent" && problems.length > 0) throw new CatervasError(problems.length === 1 && problems[0]!.startsWith("More") ? 409 : 400, [...new Set(problems)].join(" "));
-    return out;
-  }
-
-  /**
-   * What a page is connected to: the page it sits inside, the pages inside it in their order, the pages it links to
-   * in the order of their first link in its text, and the pages that link to it, by name.
-   */
-  connections(id: string, groupId?: string): PageConnections {
-    const record = this.pageRecord(id, groupId);
-    const records = this.pageRows(record.groupId);
-    const tree = this.pageTree(record.groupId, records);
-    const names = new Map(records.filter((each) => each.kind === "page").map((each) => [each.id, each.name]));
-    const entry = (pageId: string): ConnectedPage | null => {
-      const facts = tree.facts(pageId);
-      const name = names.get(pageId);
-      return facts && name !== undefined ? { id: pageId, name, emoji: facts.emoji, path: facts.path } : null;
-    };
-    const entries = (ids: string[]) => ids.map(entry).filter((each): each is ConnectedPage => each !== null);
-    const parentId = this.store.pages.parentOf(record.id);
-    const inside = this.store.pages
-      .childrenOf(record.id)
-      .sort((a, b) => (tree.facts(a)?.position ?? 0) - (tree.facts(b)?.position ?? 0));
-    const linkedFrom = entries(this.store.pages.linksTo(record.id)).sort(
-      (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.path.localeCompare(b.path),
-    );
-    return {
-      page: entry(record.id)!,
-      inside: parentId === null ? null : entry(parentId),
-      pagesInside: entries(inside),
-      linksTo: entries(this.store.pages.linksFrom(record.id)),
-      linkedFrom,
-    };
-  }
-
   /** Save content the dashboard sends. It says which revision it started from. */
   saveFromDashboard(id: string, content: unknown, baseRevision: number): WorkspaceItem {
     const record = this.record(id);
@@ -993,13 +666,12 @@ export class WorkspaceItems extends EventEmitter<{
       if (typeof page?.markdown !== "string" || !(page.blocks === null || Array.isArray(page.blocks))) {
         throw new CatervasError(400, "A page is saved as its Markdown and its blocks.");
       }
-      // The editor's own blocks are kept as they are; without them the blocks are built from the Markdown.
+      // The editor's own blocks are kept as they are; without them the blocks are built from the Markdown. Either way
+      // the page store makes them stand alone.
       const before = this.store.pages.blocks(record.id);
       const blocks =
         page.blocks !== null && page.blocks.length > 0 ? stillKeptLines(before, page.blocks as PageBlock[]) : markdownToBlocks(page.markdown);
-      // Until the editor shows the pages inside (stage 2b), those it leaves out are kept where they were.
-      const placed = this.findLinks(record, this.placeInnerPages(record, blocks, "owner", before), "owner");
-      return this.savePage(record, this.keepMovedOrder(record.id, placed), null, baseRevision);
+      return this.savePage(record, blocks, null, baseRevision);
     }
     // Every item given out is a page (see `record`), so nothing else reaches this.
     throw new CatervasError(400, "Catervas saves pages only.");
@@ -1013,7 +685,6 @@ export class WorkspaceItems extends EventEmitter<{
     if (JSON.stringify(blocks).length > MAX_CONTENT) {
       throw new CatervasError(413, "That is too large to save; a page may hold up to 8 MB.");
     }
-    const innerBefore = innerPageOrder(this.store.pages.blocks(record.id));
     const saved = this.store.inTransaction(() => {
       const bumped = this.store.saveItemContent(record.id, "", by, baseRevision);
       if (bumped) this.store.pages.save(record.id, blocks, bumped.name, by);
@@ -1022,25 +693,47 @@ export class WorkspaceItems extends EventEmitter<{
     if (!saved) throw stale(this.record(record.id));
     const item = full(saved, this.store);
     // A save changes only this item's entry in the sidebar, such as when it last changed, so the whole list of the
-    // workspace is not sent again (scaling study, step 2); the entry goes with the note that the item changed. A save
-    // that moved the pages inside it changes their order in the sidebar, so the list is sent then.
+    // workspace is not sent again (scaling study, step 2); the entry goes with the note that the item changed.
     this.emit("item", item);
-    if (innerPageOrder(blocks).join("\n") !== innerBefore.join("\n")) this.emit("list", record.groupId);
     return item;
   }
 
-  /** A page's Markdown as it is now, as an agent reads it, with a line for each page inside. */
+  /** A page's Markdown as it is now: its text alone. */
   private markdownOf(record: ItemRecord): string {
-    return blocksToMarkdown(this.store.pages.blocks(record.id), innerLabels(this.store, record.id), linkLabels(this.store, record.groupId));
+    return blocksToMarkdown(this.store.pages.blocks(record.id));
+  }
+
+  /** A page's Markdown as read_page gives it: its text, and under it a line for each page inside. */
+  private readMarkdownOf(record: ItemRecord): string {
+    const text = this.markdownOf(record);
+    const lines = this.innerLines(record);
+    return lines === "" ? text : text === "" ? lines : `${text}\n\n${lines}`;
+  }
+
+  /** The pages inside a page, in the order the sidebar shows them, with their names. */
+  private insideOf(record: ItemRecord): { id: string; name: string }[] {
+    return this.siblingOrder(record.groupId, record.id).map((id) => ({ id, name: this.pageRow(id)?.name ?? id }));
   }
 
   /**
-   * Store what an agent wrote, keeping each block that says the same as before as that block. Its lines for the
-   * pages inside place them; an inner page whose line it left out stays inside, at the end.
+   * The lines read_page gives under a page's text, one for each page inside it, in their order, such as "↳ Design".
+   * A name two pages inside share is followed by the page's id, so that an agent can tell them apart. They are not
+   * part of the text: the page stands alone, and the lines are left out when an agent gives them back.
+   */
+  private innerLines(record: ItemRecord): string {
+    const inside = this.insideOf(record);
+    const counts = new Map<string, number>();
+    for (const page of inside) counts.set(page.name, (counts.get(page.name) ?? 0) + 1);
+    return inside.map((page) => `${INNER_PAGE_MARK} ${counts.get(page.name) === 1 ? page.name : `${page.name} (${page.id})`}`).join("\n");
+  }
+
+  /**
+   * Store what an agent wrote, keeping each block that says the same as before as that block. The lines that name the
+   * pages inside are left out, and each name an agent wrote between double square brackets is plain text.
    */
   private saveMarkdown(record: ItemRecord, markdown: string, by: string, revision?: number): WorkspaceItem {
     const before = this.store.pages.blocks(record.id);
-    const blocks = keepUnchanged(before, this.findLinks(record, this.placeInnerPages(record, markdownToBlocks(markdown), "agent", before), "agent"));
+    const blocks = keepUnchanged(before, markdownToBlocks(withoutInnerLines(markdown, this.insideOf(record))));
     return this.savePage(record, blocks, by, revision);
   }
 
@@ -1068,7 +761,7 @@ export class WorkspaceItems extends EventEmitter<{
         revision: record.revision,
         version: latest,
         latest,
-        markdown: this.markdownOf(record),
+        markdown: this.readMarkdownOf(record),
         name: record.name,
         emoji: item.emoji ?? null,
         madeBy: info?.madeBy ?? record.updatedBy,
@@ -1102,25 +795,28 @@ export class WorkspaceItems extends EventEmitter<{
     return this.store.pages.versions(record.id);
   }
 
-  /** An earlier version of a page: its text, name and emoji as they were, and who made it and when. */
+  /**
+   * An earlier version of a page: its text, name and emoji as they were, and who made it and when. The version is kept
+   * as it was made, but it is read standing alone: a link it held is the name of its page as it is now, and a page
+   * inside it held a line for is left out.
+   */
   readVersion(id: string, number: number, groupId?: string): PageVersion {
     const record = this.pageRecord(id, groupId, true);
     if (!Number.isInteger(number) || number < 1) throw new CatervasError(400, "A version is a whole number from 1.");
     const info = this.store.pages.version(record.id, number);
-    const blocks = info ? this.store.pages.versionBlocks(record.id, number) : null;
+    const kept = info ? this.store.pages.versionBlocks(record.id, number) : null;
+    const blocks = kept ? standAlone(kept, this.store.pages.namesIn(record.groupId)) : null;
     if (!info || !blocks) {
       const latest = this.store.pages.info(record.id)?.version ?? 1;
       throw new CatervasError(404, `"${record.name}" has no version ${number}. Its versions go from 1 to ${latest}.`);
     }
-    const markdown = blocksToMarkdown(blocks, innerLabels(this.store, record.id), linkLabels(this.store, record.groupId));
-    return { ...info, content: { markdown, blocks: blocks.length > 0 ? blocks : null } };
+    return { ...info, content: { markdown: blocksToMarkdown(blocks), blocks: blocks.length > 0 ? blocks : null } };
   }
 
   /**
-   * Make a new version with an earlier version's text, name and emoji together. Nothing is lost: the versions after it
-   * stay, and no page inside is removed or moved out. Those still inside go back to where the earlier version had
-   * them, those put inside since go at the end, and those moved away or deleted since are not brought back. It asks
-   * nobody. Gives the page and the new version's number.
+   * Make a new version with an earlier version's text, name and emoji together, standing alone as `readVersion` reads
+   * it. Nothing is lost: the versions after it stay, and the pages inside stay where they are, as they are not part of
+   * the text. It asks nobody. Gives the page and the new version's number.
    */
   restoreVersion(id: string, number: number, groupId?: string, by: string | null = null): { item: WorkspaceItem; restored: number; version: number } {
     const record = this.pageRecord(id, groupId);
@@ -1128,29 +824,7 @@ export class WorkspaceItems extends EventEmitter<{
     const latest = this.store.pages.info(record.id)?.version ?? 1;
     if (number === latest) throw new CatervasError(409, `Version ${number} is the current version of "${record.name}", so there is nothing to restore.`);
     const before = this.store.pages.blocks(record.id);
-    const inside = new Set(this.store.pages.childrenOf(record.id));
-    const placed = new Set<string>();
-    const oldIds = new Map<string, string | undefined>();
-    for (const block of before) {
-      const pageId = innerPageOf(block);
-      if (pageId !== null) oldIds.set(pageId, block.id);
-    }
-    const blocks: PageBlock[] = [];
-    for (const block of (earlier.content.blocks ?? []) as PageBlock[]) {
-      const pageId = innerPageOf(block);
-      if (pageId === null && block.type !== "page") blocks.push(block);
-      else if (pageId !== null && inside.has(pageId) && !placed.has(pageId)) {
-        placed.add(pageId);
-        blocks.push(innerPageBlock(pageId, oldIds.get(pageId)));
-      }
-    }
-    // Those put inside since go at the end, in the order they are in now.
-    for (const child of [...this.innerOrder(record.id), ...inside]) {
-      if (placed.has(child) || !inside.has(child)) continue;
-      placed.add(child);
-      blocks.push(innerPageBlock(child, oldIds.get(child)));
-    }
-    const kept = keepUnchanged(before, this.findLinks(record, blocks, "owner"));
+    const kept = keepUnchanged(before, (earlier.content.blocks ?? []) as PageBlock[]);
     const saved = this.store.inTransaction(() => {
       if (earlier.name !== record.name) this.store.renameItem(record.id, earlier.name);
       const bumped = this.store.saveItemContent(record.id, "", by);
@@ -1203,15 +877,14 @@ export class WorkspaceItems extends EventEmitter<{
     const tree = this.pageTree(groupId, records);
     const found: KnowledgePage[] = [];
     // Only a page whose first blocks hold the words "use when" can be a knowledge page, so only those are turned into
-    // Markdown; and only the first line matters, so the names of what a page links to are not looked up.
+    // Markdown; and only the first line matters.
     const first = this.store.pages.firstBlocksIn(groupId, 2);
     const read = this.store.pages.agentReadTimesIn(groupId);
     for (const record of records) {
       const blocks = first.get(record.id) ?? [];
       const useWhen = /use[\s*_]*when/i.test(JSON.stringify(blocks)) ? useWhenOf(blocksToMarkdown(blocks)) : null;
       if (useWhen === null) continue;
-      // Only knowledge pages are read whole, without the names their links point to, to measure them, and each only
-      // once for each revision.
+      // Only knowledge pages are read whole to measure them, and each only once for each revision.
       const stamp = `${record.revision} ${record.updatedAt}`;
       let measured = this.knowledgeSizes.get(record.id);
       if (measured?.stamp !== stamp) {
@@ -1240,9 +913,7 @@ export class WorkspaceItems extends EventEmitter<{
   searchPages(groupId: string, query: string): { words: string[]; found: PageFound[] } {
     const records = this.pageRows(groupId).filter((record) => record.kind === "page");
     const tree = this.pageTree(groupId);
-    // The names links are written with are worked out once for the whole workspace, not once for each page, and a page
-    // whose name and stored text hold none of the words is never turned into Markdown at all.
-    const links = linkLabels(this.store, groupId);
+    // A page whose name and stored text hold none of the words is never turned into Markdown at all.
     const words = searchWords(query);
     const holds = (text: string) => words.some((word) => text.toLowerCase().includes(word));
     const stored = this.store.pages.storedTextIn(groupId);
@@ -1250,7 +921,7 @@ export class WorkspaceItems extends EventEmitter<{
     for (const record of records) {
       const path = tree.facts(record.id)?.path ?? record.name;
       if (!holds(path) && !holds(stored.get(record.id) ?? "")) continue;
-      pages.push({ id: record.id, name: record.name, path, markdown: blocksToMarkdown(this.store.pages.blocks(record.id), innerLabels(this.store, record.id), links) });
+      pages.push({ id: record.id, name: record.name, path, markdown: blocksToMarkdown(this.store.pages.blocks(record.id)) });
     }
     return searchPages(pages, query);
   }
@@ -1260,10 +931,13 @@ export class WorkspaceItems extends EventEmitter<{
     return this.saveMarkdown(record, markdown, by, revision);
   }
 
-  /** Replace one exact passage with another, on the newest version. */
+  /**
+   * Replace one exact passage with another, on the newest version, as read_page gives it, so that a passage copied
+   * with the lines of the pages inside is found too; those lines are left out again when it is saved.
+   */
   editPage(groupId: string, idOrName: string, find: string, replace: string, by: string): WorkspaceItem {
     const record = this.resolve(groupId, idOrName, "page");
-    const markdown = this.markdownOf(record);
+    const markdown = this.readMarkdownOf(record);
     if (find === "") throw new CatervasError(400, "Say which passage to replace.");
     const first = markdown.indexOf(find);
     if (first < 0) {
@@ -1283,6 +957,7 @@ export class WorkspaceItems extends EventEmitter<{
     return this.saveMarkdown(record, next, by, record.revision);
   }
 
+  /** Add Markdown at the end of a page's text. */
   appendToPage(groupId: string, idOrName: string, text: string, by: string): WorkspaceItem {
     const record = this.resolve(groupId, idOrName, "page");
     const markdown = this.markdownOf(record);

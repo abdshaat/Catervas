@@ -47,7 +47,6 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `append_to_page` | Adds text to the end of a page. |
 | `move_page` | Puts a page inside another page, or at the top level. |
 | `set_page_emoji` | Sets or removes a page's emoji. |
-| `read_page_connections` | Shows which pages a page sits inside, holds and links to. |
 | `list_page_versions` | Lists a page's earlier versions. |
 | `restore_page_version` | Brings back an earlier version of a page. |
 | `undelete_page` | Brings back a deleted page. |
@@ -61,6 +60,10 @@ Slides and creatives left Catervas on 13 December 2026, and their tools, such as
 ### Spreadsheets, folders and whiteboards
 
 Agents have no tools for spreadsheets, folders and whiteboards any more. Tools such as `create_spreadsheet`, `create_folder` and `draw_diagram` are gone, and an agent that calls one of them gets an answer that tells it what to do instead. The agent keeps a list as a table in a page, puts a page inside another page instead of in a folder, and describes a plan in a page.
+
+### Links between pages
+
+Every page stands alone, so a page holds no links to other pages, and the tool `read_page_connections` is gone. An agent names another page in plain words. If an agent still writes a page's name between double square brackets, such as `[[Cloud plan]]`, Catervas keeps the name as plain text. `read_page` lists the pages inside a page under its text, and `write_page` and `edit_page` leave those lines out.
 
 ### Listing, renaming and deleting pages
 

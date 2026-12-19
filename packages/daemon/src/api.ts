@@ -949,8 +949,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return reply.code(201).send(manager.items.createPage(request.params.id, body.name, null, "", body.parentId ?? null, body.emoji ?? null));
   });
   routes.get<{ Params: Params }>("/api/items/:id", async (request) => manager.items.get(request.params.id));
-  // What a page is connected to, for its "Connected" area: the page it sits inside, the pages inside, links both ways.
-  routes.get<{ Params: Params }>("/api/items/:id/connections", async (request) => manager.items.connections(request.params.id));
   routes.put<{ Params: Params }>(
     "/api/items/:id/content",
     // A page can be larger than an ordinary request.

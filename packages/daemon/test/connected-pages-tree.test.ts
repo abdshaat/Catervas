@@ -70,12 +70,12 @@ const versionOf = async (id: string) => ((await mcp.call("read_page", { page: id
 const markdownOf = async (id: string) => ((await mcp.call("read_page", { page: id })) as { markdown: string }).markdown;
 
 describe("pages inside pages, through the agents' tools", () => {
-  it("makes a page inside another, which shows as a line of its own in the parent", async () => {
+  it("makes a page inside another, which read_page lists on a line of its own under the parent's text", async () => {
     const board = await mcp.call("create_page", { name: "Board", markdown: "# Board\n\nWhat the board decided." });
     const design = await mcp.call("create_page", { name: "Design", markdown: "Screens.", inside: "Board", emoji: "🎨" });
     expect(design).toMatchObject({ name: "Design", emoji: "🎨", inside: board.id, path: "Board/Design", version: 1 });
     expect(design.id).toMatch(/^page_/);
-    expect(await markdownOf(board.id)).toBe("# Board\n\nWhat the board decided.\n\n↳ [[Design]]");
+    expect(await markdownOf(board.id)).toBe("# Board\n\nWhat the board decided.\n\n↳ Design");
     const read = await mcp.call("read_page", { page: "Board/Design" });
     expect(read).toMatchObject({ id: design.id, emoji: "🎨", inside: board.id, path: "Board/Design", version: 1, markdown: "Screens." });
     // list_items gives each page its emoji and the page it is inside, and no folder.
@@ -93,41 +93,54 @@ describe("pages inside pages, through the agents' tools", () => {
     expect(await mcp.call("read_page", { page: page.id, version: -1 })).toEqual({ error: "A version is a whole number from 1." });
   });
 
-  it("keeps an inner page whose line a rewrite leaves out, at the end, and moves it where its line is moved", async () => {
+  it("keeps the pages inside whatever a rewrite says, and leaves their lines out of the text", async () => {
     const parent = await mcp.call("create_page", { name: "Plan", markdown: "First.\n\nSecond." });
     const inner = await mcp.call("create_page", { name: "Costs", inside: parent.id });
     await mcp.call("write_page", { page: parent.id, markdown: "Rewritten.\n\nAgain." });
-    expect(await markdownOf(parent.id)).toBe("Rewritten.\n\nAgain.\n\n↳ [[Costs]]");
+    expect(await markdownOf(parent.id)).toBe("Rewritten.\n\nAgain.\n\n↳ Costs");
     expect((await mcp.call("read_page", { page: inner.id })).inside).toBe(parent.id);
-    // Moving the line moves where the inner page sits.
-    await mcp.call("write_page", { page: parent.id, markdown: "↳ [[Costs]]\n\nRewritten.\n\nAgain." });
-    expect(await markdownOf(parent.id)).toBe("↳ [[Costs]]\n\nRewritten.\n\nAgain.");
-    // edit_page can move it too, and the line may name the page by its id.
-    await mcp.call("edit_page", { page: parent.id, find: "↳ [[Costs]]\n\n", replace: "" });
-    expect(await markdownOf(parent.id)).toBe("Rewritten.\n\nAgain.\n\n↳ [[Costs]]");
-    await mcp.call("write_page", { page: parent.id, markdown: `Rewritten.\n\n↳ [[${inner.id}]]\n\nAgain.` });
-    expect(await markdownOf(parent.id)).toBe("Rewritten.\n\n↳ [[Costs]]\n\nAgain.");
+    // A line for a page inside is not text: written anywhere, in today's form or as it was written until 18 December
+    // 2026, by name or by id, it is left out, and the page inside stays where it is.
+    for (const line of ["↳ Costs", "↳ [[Costs]]", `↳ [[${inner.id}]]`, `↳ ${inner.id}`]) {
+      const written = await mcp.call("write_page", { page: parent.id, markdown: `${line}\n\nRewritten.\n\nAgain.` });
+      expect(written.error, line).toBeUndefined();
+      expect(await markdownOf(parent.id), line).toBe("Rewritten.\n\nAgain.\n\n↳ Costs");
+    }
+    // edit_page works on what read_page gives, and the line stays out of the text.
+    await mcp.call("edit_page", { page: parent.id, find: "Again.", replace: "Again, edited." });
+    expect(await markdownOf(parent.id)).toBe("Rewritten.\n\nAgain, edited.\n\n↳ Costs");
+    await mcp.call("append_to_page", { page: parent.id, markdown: "Last." });
+    expect(await markdownOf(parent.id)).toBe("Rewritten.\n\nAgain, edited.\n\nLast.\n\n↳ Costs");
+    const stored = await client.call<{ content: { markdown: string; blocks: { type: string }[] } }>("GET", `/api/items/${parent.id}`);
+    expect(stored.content.markdown).toBe("Rewritten.\n\nAgain, edited.\n\nLast.");
+    expect(stored.content.blocks.map((block) => block.type)).toEqual(["paragraph", "paragraph", "paragraph"]);
+    // A line in a block of code is code, and is kept.
+    await mcp.call("write_page", { page: parent.id, markdown: "```\n↳ Costs\n```" });
+    expect(await markdownOf(parent.id)).toBe("```\n↳ Costs\n```\n\n↳ Costs");
   });
 
-  it("refuses a line for a page that is not inside, naming move_page and create_page", async () => {
+  it("keeps a line for a page that is not inside as text, and refuses nothing", async () => {
     const parent = await mcp.call("create_page", { name: "Lonely" });
     await mcp.call("create_page", { name: "Elsewhere" });
-    const refused = await mcp.call("write_page", { page: parent.id, markdown: "Text.\n\n↳ [[Elsewhere]]" });
-    expect(refused.error).toMatch(/"Elsewhere" is not a page inside "Lonely"/);
-    expect(refused.error).toMatch(/move_page/);
-    expect(refused.error).toMatch(/create_page with "inside"/);
-    expect((await mcp.call("create_page", { name: "New", markdown: "↳ [[Elsewhere]]" })).error).toMatch(/move_page/);
+    const written = await mcp.call("write_page", { page: parent.id, markdown: "Text.\n\n↳ [[Elsewhere]]" });
+    expect(written.error).toBeUndefined();
+    expect(await markdownOf(parent.id)).toBe("Text.\n\n↳ Elsewhere");
+    expect((await mcp.call("read_page", { page: "Elsewhere" })).inside).toBeNull();
+    const made = await mcp.call("create_page", { name: "New", markdown: "↳ [[Elsewhere]]" });
+    expect(made.error).toBeUndefined();
+    expect(await markdownOf(made.id)).toBe("↳ Elsewhere");
   });
 
-  it("names two inner pages of one name by their ids, so what is read can be written back", async () => {
+  it("lists two pages inside of one name with their ids, and leaves both lines out when they come back", async () => {
     const parent = await mcp.call("create_page", { name: "Twins" });
     const one = await mcp.call("create_page", { name: "Notes", inside: parent.id });
     const two = await mcp.call("create_page", { name: "Notes", inside: parent.id });
     const read = await markdownOf(parent.id);
-    expect(read).toBe(`↳ [[${one.id}]]\n\n↳ [[${two.id}]]`);
+    expect(read).toBe(`↳ Notes (${one.id})\n↳ Notes (${two.id})`);
     await mcp.call("write_page", { page: parent.id, markdown: `Intro.\n\n${read}` });
     expect(await markdownOf(parent.id)).toBe(`Intro.\n\n${read}`);
-    expect((await mcp.call("write_page", { page: parent.id, markdown: "↳ [[Notes]]" })).error).toMatch(/More than one page inside "Twins" is called "Notes"/);
+    expect((await mcp.call("write_page", { page: parent.id, markdown: "↳ Notes" })).error).toBeUndefined();
+    expect(await markdownOf(parent.id)).toBe(read);
     // Both are found by their path only together, so the choices are given with their paths and ids.
     const ambiguous = (await mcp.call("read_page", { page: "Twins/Notes" })).error as string;
     expect(ambiguous).toContain(`"Twins/Notes" (${one.id})`);
@@ -148,7 +161,7 @@ describe("pages inside pages, through the agents' tools", () => {
     expect(await mcp.call("move_page", { page: "Alpha/Beta", inside: "Other" })).toMatchObject({ id: b.id, inside: other.id, path: "Other/Beta" });
     expect((await mcp.call("read_page", { page: c.id })).path).toBe("Other/Beta/Gamma");
     expect(await markdownOf(a.id)).toBe("");
-    expect(await markdownOf(other.id)).toBe("↳ [[Beta]]");
+    expect(await markdownOf(other.id)).toBe("↳ Beta");
 
     expect(await mcp.call("move_page", { page: b.id })).toMatchObject({ inside: null, path: "Beta" });
     expect(await markdownOf(other.id)).toBe("");
@@ -164,12 +177,12 @@ describe("pages inside pages, through the agents' tools", () => {
     await mcp.call("move_page", { page: elsewhere.id, inside: parent.id });
     await mcp.call("move_page", { page: inner.id });
     expect({ revision: await revisionOf(parent.id), version: await versionOf(parent.id) }).toEqual(before);
-    expect(await markdownOf(parent.id)).toBe("Being typed in.\n\n↳ [[Moved in]]");
+    expect(await markdownOf(parent.id)).toBe("Being typed in.\n\n↳ Moved in");
     // So the owner, who read the parent before, can still save; the inner page is kept where it was.
     const opened = await client.call<{ revision: number; content: { blocks: { type: string }[] } }>("GET", `/api/items/${parent.id}`);
     const typed = [{ type: "paragraph", content: [{ type: "text", text: "Being typed in, still.", styles: {} }] }];
     await client.call("PUT", `/api/items/${parent.id}/content`, { content: { markdown: "", blocks: typed }, revision: opened.revision });
-    expect(await markdownOf(parent.id)).toBe("Being typed in, still.\n\n↳ [[Moved in]]");
+    expect(await markdownOf(parent.id)).toBe("Being typed in, still.\n\n↳ Moved in");
     // A change to the parent's own text is a version, as before.
     expect(await versionOf(parent.id)).toBe(before.version + 1);
   });
@@ -186,7 +199,7 @@ describe("pages inside pages, through the agents' tools", () => {
     const names = ((await trusted.call("list_items")) as { name: string }[]).map((each) => each.name);
     expect(names).not.toContain("Old middle");
     expect(names).not.toContain("Old leaf");
-    // Its line has left the page it sat in.
+    // It is no longer listed under the page it sat in.
     expect(await markdownOf(holder.id)).toBe("");
   });
 });
@@ -211,7 +224,7 @@ describe("a page's emoji", () => {
 describe("the agents' tools, as the requirements name them", () => {
   it("offers the page tools, and answers each old name with the one to use", async () => {
     const names = ((await mcp.rpc("tools/list")).tools as { name: string }[]).map((tool) => tool.name);
-    for (const name of ["create_page", "read_page", "write_page", "edit_page", "append_to_page", "move_page", "set_page_emoji", "read_page_connections"]) {
+    for (const name of ["create_page", "read_page", "write_page", "edit_page", "append_to_page", "move_page", "set_page_emoji"]) {
       expect(names).toContain(name);
     }
     const old = ["create_document", "read_document", "write_document", "edit_document", "append_to_document", "add_page", "change_page", "delete_page"];
@@ -228,7 +241,16 @@ describe("the agents' tools, as the requirements name them", () => {
     const sheetsLeft = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
     const foldersLeft = ["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"];
     const whiteboardsLeft = ["list_whiteboards", "read_whiteboard", "create_whiteboard", "rename_whiteboard", "draw_diagram", "redraw_diagram", "remove_diagram"];
-    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft, ...sheetsLeft, ...foldersLeft, ...whiteboardsLeft].sort());
+    // Links between pages left Catervas on 18 December 2026, and the tool that listed them went with them.
+    const linksLeft = ["read_page_connections"];
+    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft, ...sheetsLeft, ...foldersLeft, ...whiteboardsLeft, ...linksLeft].sort());
+    for (const name of linksLeft) {
+      expect(names).not.toContain(name);
+      const answer = (await mcp.call(name, { page: "Board" })).error;
+      expect(answer, name).toMatch(/Links between pages left Catervas/);
+      expect(answer, name).toMatch(/every page stands alone/);
+      expect(answer, name).toMatch(/search_pages or list_items/);
+    }
     for (const name of designsLeft) {
       expect(names).not.toContain(name);
       const answer = (await mcp.call(name, {})).error;
@@ -292,7 +314,6 @@ describe("the agents' tools, as the requirements name them", () => {
       "list_page_versions",
       "move_page",
       "read_page",
-      "read_page_connections",
       "restore_page_version",
       "search_pages",
       "set_page_emoji",
