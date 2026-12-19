@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView, type WorkspaceItem } from "../src/index.js";
 import { WorkspaceItems } from "../src/items.js";
 import { Store } from "../src/store.js";
-import { Client, tempHome } from "./helpers.js";
+import { Client, tempHome, oldSpreadsheet } from "./helpers.js";
 
 /*
  * Connected pages, stage 4 (2026-11-18): versions shown to the owner and to agents, the Deleted list, and the mark on
@@ -249,13 +249,10 @@ describe("deleting a page, and bringing it back", () => {
     await expect(client.call("DELETE", `/api/items/${linker.id}/for-good`)).rejects.toMatchObject({ status: 409 });
   });
 
-  it("still asks the owner before deleting a spreadsheet", async () => {
-    const sheet = await client.call<WorkspaceItem>("POST", `/api/groups/${group.id}/items`, { kind: "spreadsheet", name: "Ask first" });
-    void mcp.call("delete_item", { item: sheet.id });
-    for (let tries = 0; tries < 200 && (await client.agent(ada.id)).pendingPermissions.length === 0; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
-    const [asked] = (await client.agent(ada.id)).pendingPermissions;
-    expect(asked?.tool).toBe('delete the spreadsheet "Ask first" in this workspace');
-    await client.call("POST", `/api/agents/${ada.id}/permissions/${asked!.id}`, { optionId: "reject" });
+  it("refuses to delete a spreadsheet made earlier, and asks the owner nothing", async () => {
+    const sheet = oldSpreadsheet(client.daemon, group.id, "Ask first");
+    expect((await mcp.call("delete_item", { item: sheet.id })).error).toContain("nothing called");
+    expect((await client.agent(ada.id)).pendingPermissions).toEqual([]);
   });
 });
 

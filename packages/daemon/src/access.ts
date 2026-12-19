@@ -1,4 +1,4 @@
-import { BoardScope, DEFAULT_OWNER, RIGHTS, roleMay, type Right } from "@catervas/core";
+import { DEFAULT_OWNER, RIGHTS, roleMay, type Right } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import type { RouteRequest } from "./routes.js";
 import type { Store } from "./store.js";
@@ -27,18 +27,12 @@ export type Where =
   | "group"
   /** The agent `:id`, in its workspace or among its owner's agents in none. */
   | "agent"
-  /** The page, spreadsheet or design `:id`. */
+  /** The page `:id`. */
   | "item"
-  /** The folder `:id`. */
-  | "folder"
   /** The job `:id`. */
   | "job"
   /** The run `:id` of a job. */
   | "run"
-  /** The whiteboard `:id` of a workspace. */
-  | "board-id"
-  /** The whiteboard named by `:kind` and `:id`: a workspace's, or an agent's in no workspace. */
-  | "board"
   /** The workspace named by `groupId` in the body, or the caller's own agents when it names none. */
   | "body-group";
 
@@ -209,12 +203,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/groups/:id/goal": at("group", "converse"),
   "POST /api/groups/:id/goal/start": at("group", "run"),
 
-  // What a workspace's people make together: whiteboards, jobs, pictures, pages, spreadsheets, folders, cards.
-  "POST /api/groups/:id/boards": at("group", "write"),
-  "PATCH /api/boards/board/:id": at("board-id", "write"),
-  "DELETE /api/boards/board/:id": at("board-id", "write"),
-  "GET /api/boards/:kind/:id": at("board", "write"),
-  "PUT /api/boards/:kind/:id": at("board", "write"),
+  // What a workspace's people make together: jobs, pictures, pages, cards.
   "GET /api/groups/:id/jobs": at("group", "write"),
   "POST /api/groups/:id/jobs": at("group", "write"),
   "GET /api/jobs/:id": at("job", "write"),
@@ -223,21 +212,13 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/jobs/:id/run": at("job", "write"),
   "GET /api/jobs/:id/runs": at("job", "write"),
   "DELETE /api/jobs/:id": at("job", "write"),
-  "PUT /api/jobs/:id/drawing": at("job", "write"),
   "PUT /api/jobs/:id/connectors/:name/keys": at("job", "write"),
-  "DELETE /api/jobs/:id/drawing": at("job", "write"),
-  "PUT /api/jobs/:kind/:id/:workflow": at("board", "write"),
-  "POST /api/jobs/:kind/:id/:workflow/run": at("board", "write"),
-  "GET /api/jobs/:kind/:id/:workflow/runs": at("board", "write"),
   "POST /api/job-runs/:id/stop": at("run", "write"),
   "POST /api/groups/:id/files": at("group", "write"),
   "GET /api/groups/:id/files": at("group", "write"),
   "GET /api/groups/:id/files/:fileId": at("group", "write"),
   "POST /api/groups/:id/items": at("group", "write"),
   "POST /api/groups/:id/deleted-pages/seen": at("group", "write"),
-  "POST /api/groups/:id/folders": at("group", "write"),
-  "PATCH /api/folders/:id": at("folder", "write"),
-  "DELETE /api/folders/:id": at("folder", "write"),
   "GET /api/items/:id": at("item", "write"),
   "PATCH /api/items/:id": at("item", "write"),
   "DELETE /api/items/:id": at("item", "write"),
@@ -381,10 +362,10 @@ export class Rights {
     return { personal: ownerId };
   }
 
-  /** The workspace of a page, spreadsheet or design, or null when there is none by that id. */
+  /** The workspace of a page, or null when there is none by that id. A spreadsheet kept from before is none. */
   placeOfItem(itemId: string): { groupId: string } | null {
     const item = this.store.workspaces.getItem(itemId);
-    return item ? { groupId: item.groupId } : null;
+    return item?.kind === "page" ? { groupId: item.groupId } : null;
   }
 
   /** The place of a job: its workspace, or its agent's. */
@@ -406,26 +387,11 @@ export class Rights {
         return this.placeOfAgent(id);
       case "item":
         return this.placeOfItem(id);
-      case "folder": {
-        const folder = this.store.workspaces.getFolder(id);
-        return folder ? { groupId: folder.groupId } : null;
-      }
       case "job":
         return this.placeOfJob(id);
       case "run": {
         const run = this.store.workspaces.getRun(id);
         return run ? this.placeOfJob(run.jobId) : null;
-      }
-      case "board-id": {
-        const entry = this.store.workspaces.boardEntry(id);
-        return entry ? { groupId: entry.groupId } : null;
-      }
-      case "board": {
-        const scope = BoardScope.safeParse({ kind: params.kind, id: params.id });
-        if (!scope.success) return null;
-        if (scope.data.kind === "agent") return this.placeOfAgent(scope.data.id);
-        const entry = this.store.workspaces.boardEntry(scope.data.id);
-        return entry ? { groupId: entry.groupId } : null;
       }
       default:
         return null;

@@ -8,7 +8,8 @@ import { daemonPaths } from "@catervas/core";
 import { type GroupView, type KanbanBoard, type KanbanCardDetail } from "../src/index.js";
 import { signingKey } from "../src/s3.js";
 import { unlockExport, type ExportManifest } from "../src/workspace-export.js";
-import { Client, boot, tempHome } from "./helpers.js";
+import { Client, boot, oldSpreadsheet, tempHome } from "./helpers.js";
+import type { Store } from "../src/store.js";
 
 /*
  * A workspace's export into storage that speaks S3. A small stand-in for the storage keeps what it is sent, so that
@@ -102,8 +103,10 @@ beforeAll(async () => {
   const page = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Plan" });
   const read = await client.call<{ revision: number }>("GET", `/api/items/${page.id}`);
   await client.call("PUT", `/api/items/${page.id}/content`, { content: { markdown: "# Plan\n\nOpen the shop in March.", blocks: null }, revision: read.revision });
-  const sheet = await client.call<{ id: string; revision: number }>("POST", `/api/groups/${group.id}/items`, { kind: "spreadsheet", name: "Prices" });
-  expect(sheet.id).toMatch(/./);
+  // A spreadsheet and a whiteboard kept from before they left Catervas, which an export no longer holds.
+  oldSpreadsheet(client.daemon, group.id, "Prices");
+  const store = (client.daemon.manager as unknown as { store: Store }).store;
+  store.createBoard("brd_prices", group.id, store.listGroups().find((each) => each.spec.id === group.id)!.spec.ownerId, "Price plan");
   const card = await client.call<KanbanCardDetail>("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Order the boxes" });
   await client.call("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Count the old ones", parentId: card.id });
   await client.call("POST", `/api/groups/${group.id}/kanban/cards/${card.id}/comments`, { body: "Ask two suppliers." });
@@ -139,7 +142,7 @@ describe("the workspace export", () => {
     const files = s3.filesOf(made.folder);
     const names = [...files.keys()].sort();
     expect(names).toEqual(
-      expect.arrayContaining(["README.txt", "board.md", "catervas.json", "manifest.json", "people.csv", "pages/Plan.md", "pages/history.json", "spreadsheets/Prices.xlsx", "files/quote.txt"]),
+      expect.arrayContaining(["README.txt", "board.md", "catervas.json", "manifest.json", "people.csv", "pages/Plan.md", "pages/history.json", "files/quote.txt"]),
     );
     const textOf = (name: string) => Buffer.from(files.get(name)!).toString("utf8");
     expect(textOf("pages/Plan.md")).toContain("Open the shop in March.");
@@ -149,10 +152,12 @@ describe("the workspace export", () => {
     expect(textOf("files/quote.txt")).toBe("Quote: 120 boxes.");
     // The calendar left Catervas for its launch (owner, 29 November 2026), so an export holds none.
     expect(names).not.toContain("calendar.json");
-    // The Excel file is a zip holding a workbook.
-    const xlsx = Buffer.from(files.get("spreadsheets/Prices.xlsx")!);
-    expect(xlsx.subarray(0, 2).toString()).toBe("PK");
-    expect(xlsx.includes(Buffer.from("xl/workbook.xml"))).toBe(true);
+    // Spreadsheets and whiteboards left Catervas, so an export holds none, even of those kept from before.
+    expect(names.filter((name) => name.startsWith("spreadsheets/") || name.startsWith("whiteboards/") || name.endsWith(".xlsx"))).toEqual([]);
+    const machine = JSON.parse(textOf("catervas.json")) as Record<string, unknown>;
+    expect(machine).not.toHaveProperty("spreadsheets");
+    expect(machine).not.toHaveProperty("whiteboards");
+    expect(textOf("README.txt")).not.toMatch(/spreadsheet|whiteboard/i);
     // The manifest lists every other file with its size.
     const manifest = JSON.parse(textOf("manifest.json")) as ExportManifest;
     expect(manifest.files.map((file) => file.path).sort()).toEqual(names.filter((name) => name !== "manifest.json"));

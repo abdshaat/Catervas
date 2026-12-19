@@ -178,7 +178,7 @@ In Catervas in the cloud, **Sign out** is in the menu of your own row, at the fo
 
 Catervas in the cloud provides no AI model. An agent there thinks with the keys and plans of its workspace's Model center. The first screen says so before you make your first agent.
 
-A workspace in the cloud has Owners and Members. A Member can talk to the agents, give the workspace's goal to its agent, and work on pages, the board and the whiteboards. Only an Owner can open an agent's terminal, write or change the workspace's goal, or change the board's settings. In the place where a Member expects one of these buttons, Catervas shows a sentence instead. The sentence says that only an Owner can do this action.
+A workspace in the cloud has Owners and Members. A Member can talk to the agents, give the workspace's goal to its agent, and work on pages and the board. Only an Owner can open an agent's terminal, write or change the workspace's goal, or change the board's settings. In the place where a Member expects one of these buttons, Catervas shows a sentence instead. The sentence says that only an Owner can do this action.
 
 A Member cannot add connections, but a Member can ask an agent to use the connections and the GitHub account that an Owner added. A Member can also approve what the agent asks to do. So add as Members only people whom you trust with these. The **Members** part of the workspace's **Settings** says this too.
 

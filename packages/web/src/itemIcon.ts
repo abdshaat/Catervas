@@ -1,4 +1,4 @@
-import { FileText, Sheet, type LucideIcon } from "lucide-react";
+import { FileText, type LucideIcon } from "lucide-react";
 import { itemWord, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 
 /*
@@ -7,12 +7,11 @@ import { itemWord, type Makeable, type WorkspaceItemSummary } from "./workspaceI
  * states. test/symbolColours.test.ts refuses a grey one.
  *
  *   a page                    FileText in MAKE_TONE.page (blue)
- *   a spreadsheet             Sheet in MAKE_TONE.spreadsheet (green)
- *   a whiteboard              Presentation in WHITEBOARD_TONE (orange, as the Whiteboards place on the rail; owner 2026-12-07)
- *   a folder                  Folder in FOLDER_TONE (amber)
  *   a card on the board       BoardSymbol
  *   a job, or the schedule    ScheduleSymbol
- *   Home, Waiting on you, Pages, Sheets, Whiteboards, Library, Apps: the place's own symbol
+ *   Home, Waiting on you, Pages, Library, Apps: the place's own symbol
+ *
+ * Spreadsheets, whiteboards and folders, with their own colours, left Catervas in December 2026.
  *
  *   a connector               ConnectorsSymbol (a magenta plug; owner 2026-12-07)
  *   a skill                   SkillsSymbol (a teal open book; owner 2026-12-07)
@@ -25,23 +24,16 @@ import { itemWord, type Makeable, type WorkspaceItemSummary } from "./workspaceI
 /** The icon for each thing a workspace keeps. */
 export const MAKE_ICON: Record<Makeable, LucideIcon> = {
   page: FileText,
-  spreadsheet: Sheet,
 };
 
 export function iconFor(item: Pick<WorkspaceItemSummary, "kind">): LucideIcon {
   return MAKE_ICON[itemWord(item)];
 }
 
-/**
- * The colour of each kind's symbol, as on the website: pages blue,
- * spreadsheets green. Whiteboards are orange, as their place on the rail, and folders amber. The colours are in styles.css (--color-kind-…).
- */
+/** The colour of each kind's symbol, as on the website: pages blue. The colours are in styles.css (--color-kind-…). */
 export const MAKE_TONE: Record<Makeable, string> = {
   page: "text-kind-page",
-  spreadsheet: "text-kind-spreadsheet",
 };
-export const WHITEBOARD_TONE = "text-kind-whiteboard";
-export const FOLDER_TONE = "text-kind-folder";
 
 export function toneFor(item: Pick<WorkspaceItemSummary, "kind">): string {
   return MAKE_TONE[itemWord(item)];

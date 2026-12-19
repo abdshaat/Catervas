@@ -8,7 +8,7 @@ import { DESIGNS_LEFT_STEP, Store } from "../../daemon/src/store.js";
 /*
  * Slides and creatives left Catervas (owner, 13 December 2026: "Remove them completely"). In the cloud, the same step
  * of the database's layout as on a computer deletes every design a workspace's object keeps, with what belongs only
- * to it, and makes no file of it. Pages and spreadsheets stay.
+ * to it, and makes no file of it. Pages stay, and so do the rows of spreadsheets kept from before.
  */
 
 const worker = (exports as unknown as { default: Fetcher }).default;
@@ -29,14 +29,18 @@ const dbOf = (instance: unknown) => ((instance as Inside).workspace.store as { d
 const count = (db: SqlDatabase, sql: string) => (db.prepare(sql).get() as { n: number }).n;
 
 describe("designs in the cloud, after slides and creatives left", () => {
-  it("are deleted by the step of the database's layout, no file is made, and pages and spreadsheets stay", async () => {
+  it("are deleted by the step of the database's layout, no file is made, and pages and old spreadsheet rows stay", async () => {
     const groupId = (await call("POST", "/api/groups", { name: "Old slides" })).body.id as string;
     const page = (await call("POST", `/api/groups/${groupId}/items`, { kind: "page", name: "Plan" })).body as { id: string };
-    const sheet = (await call("POST", `/api/groups/${groupId}/items`, { kind: "spreadsheet", name: "Costs" })).body as { id: string };
+    const sheet = { id: "sht_costs" };
     expect(page.id).toBeTruthy();
-    expect(sheet.id).toBeTruthy();
     await runInDurableObject(stubOf(groupId), async (instance) => {
       const db = dbOf(instance);
+      // A spreadsheet as Catervas kept them before spreadsheets left it.
+      db.prepare(
+        `INSERT INTO workspace_items (id, owner_id, group_id, folder_id, kind, name, content, revision, updated_by, created_at, updated_at)
+         VALUES (?, 'owner', ?, NULL, 'spreadsheet', 'Costs', '{"kind":"tables","tables":[]}', 1, NULL, 1, 1)`,
+      ).run(sheet.id, groupId);
       const itemsBefore = count(db, `SELECT COUNT(*) AS n FROM workspace_items`);
       const asBefore = () => {
         const keep = db.prepare(
@@ -63,6 +67,10 @@ describe("designs in the cloud, after slides and creatives left", () => {
       expect(count(db, `SELECT COUNT(*) AS n FROM workspace_items`)).toBe(itemsBefore);
     });
     expect((await call("GET", `/api/items/${page.id}`)).status).toBe(200);
-    expect((await call("GET", `/api/items/${sheet.id}`)).body.name).toBe("Costs");
+    // The spreadsheet's row stays in the database, and Catervas no longer gives it.
+    expect((await call("GET", `/api/items/${sheet.id}`)).status).toBe(404);
+    await runInDurableObject(stubOf(groupId), async (instance) => {
+      expect(count(dbOf(instance), `SELECT COUNT(*) AS n FROM workspace_items WHERE id = '${sheet.id}'`)).toBe(1);
+    });
   });
 });

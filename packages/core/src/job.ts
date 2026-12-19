@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { BoardDoc, BoardSide } from "./board.js";
+import type { BoardSide } from "./board.js";
 import {
   CardWake,
   EVERY_MINUTES,
@@ -360,18 +360,6 @@ function layout(steps: WorkflowStep[], links: WorkflowLink[]): { steps: Workflow
   const width = Math.max(520, ...placed.map((step) => step.x + step.width + FRAME_PAD.side));
   const height = Math.max(380, ...placed.map((step) => step.y + step.height + FRAME_PAD.bottom));
   return { steps: placed, links: sided, width, height };
-}
-
-/**
- * Where a new workflow's frame goes on a board: to the right of everything
- * already drawn, at the height of the topmost thing, so it covers nothing.
- */
-export function placeForNewWorkflow(doc: BoardDoc): { x: number; y: number } {
-  const boxes: Box[] = [...doc.items, ...doc.workflows];
-  if (boxes.length === 0) return { x: 0, y: 0 };
-  const right = Math.max(...boxes.map((box) => box.x + box.width));
-  const top = Math.min(...boxes.map((box) => box.y));
-  return { x: Math.round(right + 80), y: Math.round(top) };
 }
 
 /**

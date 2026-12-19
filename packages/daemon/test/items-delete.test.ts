@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView, type WorkspaceItem } from "../src/index.js";
 import { setDeleteWait } from "../src/workspace-mcp.js";
-import { Client, sleep, tempHome } from "./helpers.js";
+import type { Store } from "../src/store.js";
+import { Client, oldSpreadsheet, tempHome } from "./helpers.js";
 
 let client: Client;
 let billing: GroupView;
 let website: GroupView;
-/** Agents in billing that must ask before deleting: alice, the workspace's agent, and bob, which only runs jobs. */
+/** Agents in billing: alice, the workspace's agent, and bob, which only runs jobs. */
 let alice: AgentView;
 let bob: AgentView;
 /** An agent in billing that only runs jobs, which the owner gave full access ("Allow everything"). */
@@ -27,26 +28,14 @@ async function tool(agent: AgentView, name: string, args: Record<string, unknown
 }
 
 const pending = async (agentId: string) => (await client.agent(agentId)).pendingPermissions;
-const newItem = (group: GroupView, name: string, kind = "page") =>
-  client.call<WorkspaceItem>("POST", `/api/groups/${group.id}/items`, { kind, name });
+const newItem = (group: GroupView, name: string) => client.call<WorkspaceItem>("POST", `/api/groups/${group.id}/items`, { kind: "page", name });
+/** Whether a spreadsheet kept from before is still in the database, where Catervas no longer gives it. */
+const kept = (id: string) => (client.daemon.manager as unknown as { store: Store }).store.getItem(id) !== undefined;
 const exists = (id: string) =>
   client.call("GET", `/api/items/${id}`).then(
     () => true,
     () => false,
   );
-const answer = (agentId: string, permissionId: string, optionId: string) =>
-  client.call("POST", `/api/agents/${agentId}/permissions/${permissionId}`, { optionId });
-
-/** Wait until Catervas has asked the owner a question for this agent. */
-async function question(agentId: string) {
-  for (let tries = 0; tries < 200; tries++) {
-    const [first] = await pending(agentId);
-    if (first) return first;
-    await sleep(20);
-  }
-  throw new Error("The owner was never asked.");
-}
-
 beforeAll(async () => {
   client = new Client(await startDaemon({ home: tempHome(), port: 0 }));
   billing = await client.call<GroupView>("POST", "/api/groups", { name: "billing" });
@@ -63,65 +52,31 @@ afterAll(async () => {
   await client.daemon.close();
 });
 
-describe("an agent deleting a spreadsheet", () => {
-  // A page is put in the Deleted list without a question (connected pages, stage 4; connected-pages-versions.test.ts).
-  it("asks the owner first, and deletes only when the owner says yes", async () => {
-    const doc = await newItem(billing, "Old notes", "spreadsheet");
-    const call = tool(alice, "delete_item", { item: doc.id });
-    const asked = await question(alice.id);
-    expect(asked.tool).toBe('delete the spreadsheet "Old notes" in this workspace');
-    expect(asked.toolKind).toBe("delete");
-    // Nothing is deleted while the owner has not answered.
-    expect(await exists(doc.id)).toBe(true);
-    await answer(alice.id, asked.id, "allow");
-    expect(await call).toMatchObject({ deleted: true });
-    expect(await exists(doc.id)).toBe(false);
+// Spreadsheets left Catervas (Artifacts phase 1), and delete_item acts on pages only: a spreadsheet kept from before is
+// not found. A page goes to the Deleted
+// list, where it can be brought back, so deleting one asks nobody.
+describe("an agent deleting an item", () => {
+  it("puts a page in the Deleted list at once, asking nobody", async () => {
+    const page = await newItem(billing, "Old notes");
+    expect(await tool(alice, "delete_item", { item: page.id })).toMatchObject({ deleted: true });
     expect(await pending(alice.id)).toEqual([]);
-    // The question and its answer are in the agent's history, like any approval.
-    const events = (await client.events(alice.id)).map((stored) => stored.event);
-    expect(events).toContainEqual(expect.objectContaining({ type: "permission.resolved", id: asked.id, choice: "allow" }));
   });
 
-  it("keeps the item when the owner says no", async () => {
-    const sheet = await newItem(billing, "Keep me", "spreadsheet");
-    const call = tool(alice, "delete_item", { item: "Keep me" });
-    const asked = await question(alice.id);
-    expect(asked.tool).toBe('delete the spreadsheet "Keep me" in this workspace');
-    await answer(alice.id, asked.id, "reject");
-    expect(await call).toMatchObject({ deleted: false });
-    expect(await exists(sheet.id)).toBe(true);
+  it("refuses a spreadsheet made earlier, asks nobody and keeps it", async () => {
+    const sheet = oldSpreadsheet(client.daemon, billing.id, "Scratch sheet");
+    expect((await tool(alice, "delete_item", { item: sheet.id })).error).toContain("nothing called");
+    expect(await pending(alice.id)).toEqual([]);
+    expect(kept(sheet.id)).toBe(true);
   });
 
-  it("tells the agent it is still waiting, and deletes later if the owner says yes", async () => {
-    setDeleteWait(200);
-    const doc = await newItem(billing, "Later", "spreadsheet");
-    expect(await tool(alice, "delete_item", { item: doc.id })).toMatchObject({ deleted: false });
-    expect(await exists(doc.id)).toBe(true);
-    const asked = await question(alice.id);
-    await answer(alice.id, asked.id, "allow");
-    expect(await exists(doc.id)).toBe(false);
+  it("refuses a spreadsheet even for an agent the owner gave full access", async () => {
+    const sheet = oldSpreadsheet(client.daemon, billing.id, "Another sheet");
+    expect((await tool(trusted, "delete_item", { item: "Another sheet" })).error).toContain("nothing called");
+    expect(kept(sheet.id)).toBe(true);
   });
 
-  it("withdraws the question when the agent stops, and deletes nothing", async () => {
-    setDeleteWait(200);
-    const doc = await newItem(billing, "Stopped", "spreadsheet");
-    await tool(bob, "delete_item", { item: doc.id });
-    const asked = await question(bob.id);
-    await client.call("POST", `/api/agents/${bob.id}/stop`);
-    expect(await pending(bob.id)).toEqual([]);
-    await expect(answer(bob.id, asked.id, "allow")).rejects.toMatchObject({ status: 404 });
-    expect(await exists(doc.id)).toBe(true);
-  });
-
-  it("deletes at once for an agent the owner gave full access", async () => {
-    const doc = await newItem(billing, "Scratch sheet", "spreadsheet");
-    expect(await tool(trusted, "delete_item", { item: doc.id })).toMatchObject({ deleted: true });
-    expect(await exists(doc.id)).toBe(false);
-    expect(await pending(trusted.id)).toEqual([]);
-  });
-
-  it("cannot delete another workspace's item, even with full access", async () => {
-    const theirs = await newItem(website, "Theirs", "spreadsheet");
+  it("cannot delete another workspace's page, even with full access", async () => {
+    const theirs = await newItem(website, "Theirs");
     expect(await tool(trusted, "delete_item", { item: theirs.id })).toHaveProperty("error");
     expect(await exists(theirs.id)).toBe(true);
   });

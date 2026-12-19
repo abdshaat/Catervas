@@ -312,7 +312,7 @@ const MOST_FOLLOWED = 4;
 /**
  * One workspace's Durable Object: a small program with its own SQLite database, which costs nothing while it is
  * put away. It keeps the workspace part of the store, and over it the daemon's own board of cards, pages,
- * spreadsheets, whiteboards, pictures, notices and goal (see `Workspace`). The Worker passes it the calls
+ * pictures, notices and goal (see `Workspace`). The Worker passes it the calls
  * for its workspace, already checked, with the person who made each one.
  *
  * - Its one alarm serves every wake-up the notices and the job scheduler ask for.
@@ -2071,7 +2071,7 @@ export class WorkspaceObject extends DurableObject<CloudEnv> {
               this.ctx.waitUntil(agents.get(agents.idFromName(agentId)).cardAsked(conversation, groupId, cardId).catch(() => undefined));
             },
           }),
-        // A page or spreadsheet the agent made or changed shows as a card that opens it, and in the
+        // A page the agent made or changed shows as a card that opens it, and in the
         // panel beside the chat, whatever way the agent made the change (owner, 11 December 2026): a call that names no
         // conversation, such as one from the agent's own script, goes to the conversation it is replying in now.
         ...(agents && {

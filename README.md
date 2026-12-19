@@ -22,7 +22,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/dashboard-dark.svg">
-  <img src="docs/pictures/dashboard-light.svg" width="100%" alt="A drawing of the Catervas dashboard with a made-up workspace called Acme Corp website. On the left, the bar of places. Beside it, the workspace's board, schedule, agent and pages. On the right, the workspace's Home: a greeting, a box to ask the agent to do something, two questions waiting on you and the newest pages and spreadsheets.">
+  <img src="docs/pictures/dashboard-light.svg" width="100%" alt="A drawing of the Catervas dashboard with a made-up workspace called Acme Corp website. On the left, the bar of places. Beside it, the workspace's board, schedule, agent and pages. On the right, the workspace's Home: a greeting, a box to ask the agent to do something, two questions waiting on you and the newest changes, a page and a card.">
 </picture>
 
 ---
@@ -36,7 +36,7 @@ Catervas provides no AI model. You bring your own AI keys or plans, put them in 
 - **A workspace for each project**, with its own sign-ins, files and agent.
 - **Cato**, the agent of every new workspace, built on Goose. Catervas installs it for you. Claude Code, Codex and Hermes are other choices.
 - **One dashboard** in your browser for every workspace's chat, tool calls and approvals.
-- **Pages, spreadsheets, a board and whiteboards** that you and the agent share.
+- **Pages and a board of cards** that you and the agent share.
 - **Jobs** that wake the agent on a schedule.
 - **Epics** that build a whole application from a spec that you approve, task by task, with proof for each task and a pull request at the end.
 - **A Context center** for each project: the description, memory and notes on the code that Cato reads.

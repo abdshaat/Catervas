@@ -8,7 +8,6 @@ export * from "./paths.js";
 export * from "./ndjson.js";
 export * from "./runner-protocol.js";
 export * from "./table.js";
-export * from "./drawing.js";
 export * from "./logos.js";
 export * from "./job.js";
 export * from "./refusal.js";

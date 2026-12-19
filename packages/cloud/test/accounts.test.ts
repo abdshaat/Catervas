@@ -143,14 +143,15 @@ describe("the account database", () => {
     await expect(accounts.saveWorkspace({ ...spec, id: "grp_none" })).rejects.toMatchObject({ status: 404 });
   });
 
-  it("knows the workspace of a page or folder by its id, and forgets everything of a deleted workspace", async () => {
+  it("knows the workspace of a page or job by its id, and forgets everything of a deleted workspace", async () => {
     const { accounts, owner, spec } = await setUp();
     await accounts.notePlaces(spec.id, [
       { id: `item_${spec.id}`, kind: "item" },
-      { id: `fold_${spec.id}`, kind: "folder" },
+      { id: `job_${spec.id}`, kind: "job" },
     ]);
     expect(await accounts.placeOf("item", `item_${spec.id}`)).toBe(spec.id);
-    expect(await accounts.placeOf("folder", `item_${spec.id}`)).toBeUndefined();
+    expect(await accounts.placeOf("job", `job_${spec.id}`)).toBe(spec.id);
+    expect(await accounts.placeOf("job", `item_${spec.id}`)).toBeUndefined();
     await accounts.addAgent(spec.id, `ag_${spec.id}`, "Helper");
 
     await accounts.deleteWorkspace(spec.id);

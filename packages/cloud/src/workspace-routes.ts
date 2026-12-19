@@ -1,10 +1,6 @@
 import { z } from "zod";
 import {
-  BoardScope,
-  CreateBoardInput,
   MAX_ATTACHMENT_BYTES,
-  RenameBoardInput,
-  SaveBoardInput,
   UpdateGroupInput,
   type CardWork,
   type CardWorkState,
@@ -34,29 +30,23 @@ import type { FactoryRunner } from "../../daemon/src/factory/execute.js";
  */
 
 const NewItemBody = z.object({
-  kind: z.enum(["page", "spreadsheet"]),
+  kind: z.literal("page", { error: "Catervas makes pages only. Spreadsheets left Catervas." }),
   name: z.string().min(1).max(200),
-  folderId: z.string().max(100).nullable().optional(),
   parentId: z.string().max(100).nullable().optional(),
   emoji: z.string().max(40).nullable().optional(),
 });
 const ChangeItemBody = z
   .object({
     name: z.string().min(1).max(200).optional(),
-    folderId: z.string().max(100).nullable().optional(),
     parentId: z.string().max(100).nullable().optional(),
     before: z.string().max(100).nullable().optional(),
     emoji: z.string().max(40).nullable().optional(),
   })
   .refine(
-    (body) => body.name !== undefined || body.folderId !== undefined || body.parentId !== undefined || body.emoji !== undefined,
-    "Give a new name, a folder, a page to sit inside or an emoji.",
+    (body) => body.name !== undefined || body.parentId !== undefined || body.emoji !== undefined,
+    "Give a new name, a page to sit inside or an emoji.",
   )
   .refine((body) => body.before === undefined || body.parentId !== undefined, "Give the page it sits inside with the page to put it before.");
-const NewFolderBody = z.object({ name: z.string().min(1).max(120), parentId: z.string().max(100).nullable().optional() });
-const ChangeFolderBody = z
-  .object({ name: z.string().min(1).max(120).optional(), parentId: z.string().max(100).nullable().optional() })
-  .refine((body) => body.name !== undefined || body.parentId !== undefined, "Give a new name or a folder to move it into.");
 const ItemContentBody = z.object({ content: z.unknown(), revision: z.number().int().min(1) });
 const KanbanColumnBody = z.object({ name: z.string().max(200) });
 const KanbanColumnChangeBody = z
@@ -107,9 +97,6 @@ const KanbanFileBody = z.object({ fileId: z.string().min(1).max(100) });
 /** The person's answer to a card's question, or the note with which they mark an ordinary card done. */
 const KanbanAnswerBody = z.object({ choices: z.array(z.string().max(200)).max(20).optional(), text: z.string().max(20_000).optional() });
 const JobSwitchBody = z.object({ on: z.boolean() });
-/** Making a job: the whole job (see JobSave), and optionally the whiteboard to draw it on. */
-const JobCreateBody = z.object({ drawOn: z.string().min(1).nullable().optional() }).passthrough();
-const JobDrawBody = z.object({ board: z.string().min(1) });
 
 type Params = { id: string; column?: string; card?: string; number?: string; fileId?: string; message?: string };
 
@@ -182,9 +169,8 @@ export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoute
   routes.get<{ Params: Params }>("/api/groups/:id/jobs", async (request) => jobBook.list({ groupId: mine(request.params.id) }));
   routes.post<{ Params: Params }>("/api/groups/:id/jobs", async (request, reply) => {
     const groupId = mine(request.params.id);
-    const body = JobCreateBody.parse(request.body ?? {});
     // A new job is made switched off: the person switches it on once it is as they want it.
-    const made = jobBook.create({ groupId }, parseJobSave(request.body), { on: false, drawOn: body.drawOn ?? null });
+    const made = jobBook.create({ groupId }, parseJobSave(request.body), { on: false });
     return reply.code(201).send(jobBook.detail(made.id));
   });
   routes.get<{ Params: Params }>("/api/jobs/:id", async (request) => jobBook.detail(jobOf(request.params.id)));
@@ -206,46 +192,9 @@ export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoute
     jobBook.delete(jobOf(request.params.id));
     return reply.code(204).send();
   });
-  routes.put<{ Params: Params }>("/api/jobs/:id/drawing", async (request) => {
-    jobBook.drawOn(jobOf(request.params.id), JobDrawBody.parse(request.body).board);
-    return jobBook.detail(request.params.id);
-  });
-  routes.delete<{ Params: Params }>("/api/jobs/:id/drawing", async (request) => {
-    jobBook.removeDrawing(jobOf(request.params.id));
-    return jobBook.detail(request.params.id);
-  });
-  // The same, for a job named by the whiteboard it is drawn on, as the whiteboard's job card does.
-  type JobParams = { kind: string; id: string; workflow: string };
-  const drawnJob = (params: JobParams) => {
-    workspace.board(BoardScope.parse({ kind: params.kind, id: params.id }));
-    return jobOf(params.workflow);
-  };
-  routes.put<{ Params: JobParams }>("/api/jobs/:kind/:id/:workflow", async (request) => {
-    jobs.setEnabled(drawnJob(request.params), JobSwitchBody.parse(request.body).on);
-    return { ok: true };
-  });
-  routes.post<{ Params: JobParams }>("/api/jobs/:kind/:id/:workflow/run", async (request, reply) => reply.code(202).send(jobs.runNow(drawnJob(request.params))));
-  routes.get<{ Params: JobParams }>("/api/jobs/:kind/:id/:workflow/runs", async (request) => jobs.history(drawnJob(request.params)));
   routes.post<{ Params: Params }>("/api/job-runs/:id/stop", async (request) => {
     await jobs.stopRun(request.params.id);
     return { ok: true };
-  });
-
-  // Whiteboards.
-  routes.post<{ Params: Params }>("/api/groups/:id/boards", async (request, reply) =>
-    reply.code(201).send(workspace.createBoard(mine(request.params.id), CreateBoardInput.parse(request.body ?? {}))),
-  );
-  routes.patch<{ Params: { id: string } }>("/api/boards/board/:id", async (request) =>
-    workspace.renameBoard(request.params.id, RenameBoardInput.parse(request.body)),
-  );
-  routes.delete<{ Params: { id: string } }>("/api/boards/board/:id", async (request, reply) => {
-    workspace.deleteBoard(request.params.id);
-    return reply.code(204).send();
-  });
-  routes.get<{ Params: { kind: string; id: string } }>("/api/boards/:kind/:id", async (request) => workspace.board(BoardScope.parse(request.params)));
-  routes.put<{ Params: { kind: string; id: string } }>("/api/boards/:kind/:id", { bodyLimit: 8 * 1024 * 1024 }, async (request) => {
-    const body = SaveBoardInput.parse(request.body);
-    return workspace.saveBoard(BoardScope.parse(request.params), body.doc, body.version);
   });
 
   // Pictures.
@@ -271,14 +220,11 @@ export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoute
       .send(stream);
   });
 
-  // Pages and spreadsheets.
+  // Pages. A spreadsheet kept from before spreadsheets left Catervas is not found.
   routes.post<{ Params: Params }>("/api/groups/:id/items", async (request, reply) => {
     const body = NewItemBody.parse(request.body);
     const groupId = mine(request.params.id);
-    if (body.kind === "page" && (body.folderId ?? null) === null) {
-      return reply.code(201).send(items.createPage(groupId, body.name, null, "", body.parentId ?? null, body.emoji ?? null));
-    }
-    return reply.code(201).send(items.create(groupId, body.kind, body.name, null, "", undefined, undefined, body.folderId ?? null));
+    return reply.code(201).send(items.createPage(groupId, body.name, null, "", body.parentId ?? null, body.emoji ?? null));
   });
   routes.get<{ Params: Params }>("/api/items/:id", async (request) => items.get(workspace.item(request.params.id)));
   // Who has the page open: the agents that read it lately. Which people have it open is not told in the cloud yet,
@@ -295,7 +241,6 @@ export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoute
   routes.patch<{ Params: Params }>("/api/items/:id", async (request) => {
     const body = ChangeItemBody.parse(request.body);
     const id = workspace.item(request.params.id);
-    if (body.folderId !== undefined) items.moveItem(id, body.folderId);
     if (body.parentId !== undefined) items.movePage(id, body.parentId, undefined, body.before);
     if (body.emoji !== undefined) items.setEmoji(id, body.emoji);
     return body.name !== undefined ? items.rename(id, body.name) : items.get(id);
@@ -315,16 +260,6 @@ export function workspaceRoutes(workspace: Workspace, cards?: CloudCardWorkRoute
     items.restoreVersion(workspace.item(request.params.id), Number(request.params.number)),
   );
   routes.post<{ Params: Params }>("/api/items/:id/seen", async (request) => items.seen(workspace.item(request.params.id)));
-
-  // Folders.
-  routes.post<{ Params: Params }>("/api/groups/:id/folders", async (request, reply) => {
-    const body = NewFolderBody.parse(request.body);
-    return reply.code(201).send(items.createFolder(mine(request.params.id), body.name, body.parentId ?? null));
-  });
-  routes.patch<{ Params: Params }>("/api/folders/:id", async (request) =>
-    items.updateFolder(workspace.folder(request.params.id), ChangeFolderBody.parse(request.body)),
-  );
-  routes.delete<{ Params: Params }>("/api/folders/:id", async (request) => items.removeFolder(workspace.folder(request.params.id)));
 
   // The board of cards. What a person does here is done by them, so the agent is null and the person is named.
   // The dashboard reads one page of each column at a time, newest first.

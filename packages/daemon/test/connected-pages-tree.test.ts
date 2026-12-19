@@ -338,10 +338,11 @@ describe("the changeover to pages", () => {
     const items = new WorkspaceItems(store);
     const read = items.readPage("grp_old", "doc_old1");
     expect(read.markdown).toBe("# Minutes\n\nWe met.");
-    expect(read.item).toMatchObject({ id: "doc_old1", kind: "page", folderId: null, parentId: null, path: "Minutes", emoji: null });
+    expect(read.item).toMatchObject({ id: "doc_old1", kind: "page", parentId: null, path: "Minutes", emoji: null });
+    expect(store.getItem("doc_old1")?.folderId).toBeNull();
     expect(read.version).toBe(1);
-    // Folders are left as they are, even the ones that become empty.
-    expect(items.folders("grp_old").map((folder) => folder.path)).toEqual(["Notes"]);
+    // Folders are left as they are in the database, even the ones that become empty.
+    expect(store.listFolders("grp_old").map((folder) => folder.name)).toEqual(["Notes"]);
     store.close();
 
     // Opened again, nothing is converted again.
@@ -361,7 +362,11 @@ describe("the changeover to pages", () => {
     first.insertFolder({ id: "fld_s1", groupId: "grp_s1", parentId: null, name: "Box" }, "local");
     const items = new WorkspaceItems(first);
     const page = items.createPage("grp_s1", "In a box", "alice", "Text.");
-    const sheet = items.create("grp_s1", "spreadsheet", "Sheet", "alice", "", undefined, undefined, "fld_s1");
+    // A spreadsheet, as Catervas kept them before they left it: written straight into the database.
+    const sheet = first.insertItem(
+      { id: "sht_s1", groupId: "grp_s1", folderId: "fld_s1", kind: "spreadsheet", name: "Sheet", content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: "alice" },
+      "local",
+    );
     first.close();
     // As stage 1 left it: a page stored as blocks, of the kind "document", in a folder.
     const db = new Database(file);
@@ -372,9 +377,10 @@ describe("the changeover to pages", () => {
 
     const store = new Store(file);
     const after = new WorkspaceItems(store);
-    expect(after.get(page.id)).toMatchObject({ kind: "page", folderId: null });
+    expect(after.get(page.id)).toMatchObject({ kind: "page" });
+    expect(store.getItem(page.id)?.folderId).toBeNull();
     expect(after.readPage("grp_s1", page.id)).toMatchObject({ markdown: "Text.", version: 1 });
-    expect(after.get(sheet.id).folderId).toBe("fld_s1");
+    expect(store.getItem(sheet.id)?.folderId).toBe("fld_s1");
     store.close();
   });
 });

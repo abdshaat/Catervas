@@ -8,7 +8,6 @@ import {
   type GroupView,
   type WorkspaceItem,
 } from "../src/index.js";
-import type { TableBook } from "@catervas/core";
 import { Client, tempHome } from "./helpers.js";
 
 let client: Client;
@@ -251,29 +250,6 @@ describe("the workspace connector", () => {
   });
 });
 
-// Agents no longer make or change spreadsheets; the dashboard still keeps those made before.
-describe("spreadsheets in the dashboard", () => {
-  it("refuses a spreadsheet the dashboard sends that is not made of tables", async () => {
-    const made = await client.call<WorkspaceItem>("POST", `/api/groups/${billing.id}/items`, { kind: "spreadsheet", name: "Checked" });
-    await expect(
-      client.call("PUT", `/api/items/${made.id}/content`, { content: { sheets: {} }, revision: made.revision }),
-    ).rejects.toMatchObject({ status: 400 });
-    const book = made.content as TableBook;
-    expect(book.kind).toBe("tables");
-    const saved = await client.call<WorkspaceItem>("PUT", `/api/items/${made.id}/content`, { content: book, revision: made.revision });
-    expect(saved.revision).toBe(made.revision + 1);
-  });
-
-  it("says what to change when a spreadsheet the dashboard sends has a choice with no name", async () => {
-    const made = await client.call<WorkspaceItem>("POST", `/api/groups/${billing.id}/items`, { kind: "spreadsheet", name: "Named" });
-    const book = structuredClone(made.content as TableBook);
-    book.tables[0]!.fields[2]!.choices![0]!.name = "";
-    await expect(
-      client.call("PUT", `/api/items/${made.id}/content`, { content: book, revision: made.revision }),
-    ).rejects.toMatchObject({ status: 400, message: 'A choice of "Status" in "Table 1" has no name. Give it one.' });
-  });
-});
-
 describe("the name of the workspace connector", () => {
   it("cannot be taken by a connector of the owner's", async () => {
     await expect(
@@ -283,9 +259,9 @@ describe("the name of the workspace connector", () => {
 });
 
 describe("deleting a workspace", () => {
-  it("deletes its documents and spreadsheets with it", async () => {
+  it("deletes its pages with it", async () => {
     const empty = await client.call<GroupView>("POST", "/api/groups", { name: "short-lived" });
-    const doc = await client.call<WorkspaceItem>("POST", `/api/groups/${empty.id}/items`, { kind: "spreadsheet", name: "Gone" });
+    const doc = await client.call<WorkspaceItem>("POST", `/api/groups/${empty.id}/items`, { kind: "page", name: "Gone" });
     await client.call("DELETE", `/api/groups/${empty.id}`);
     await expect(client.call("GET", `/api/items/${doc.id}`)).rejects.toMatchObject({ status: 404 });
   });

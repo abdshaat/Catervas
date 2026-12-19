@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView, type PageConnections, type WorkspaceItem } from "../src/index.js";
 import { closestNames } from "../src/items.js";
 import { blocksToMarkdown, markdownToBlocks, type PageBlock } from "../src/page-markdown.js";
-import { Client, tempHome } from "./helpers.js";
+import { Client, oldSpreadsheet, tempHome } from "./helpers.js";
 
 /*
  * Connected pages, stage 3 (2026-11-18): links between pages and what a page is connected to. A link is written
@@ -115,11 +115,11 @@ describe("links between pages, written by agents", () => {
     expect(await markdownOf("Notes")).toBe("Read [[Team/Jobs]] and [[Board/Jobs]].");
   });
 
-  it("refuses a link to a spreadsheet, as pages link only to pages", async () => {
-    // Agents no longer make spreadsheets, but one made earlier in the dashboard can still be there.
-    await client.call<WorkspaceItem>("POST", `/api/groups/${group.id}/items`, { kind: "spreadsheet", name: "Budget" });
+  it("refuses a link to a spreadsheet kept from before, as pages link only to pages", async () => {
+    // Spreadsheets left Catervas, but one made earlier can still be in the database, where it is not found.
+    oldSpreadsheet(client.daemon, group.id, "Budget");
     const refused = await mcp.call("create_page", { name: "Money", markdown: "See [[Budget]]." });
-    expect(refused.error).toMatch(/"Budget" is a spreadsheet, and a page links only to other pages/);
+    expect(refused.error).toMatch(/There is no page called "Budget" to link to/);
   });
 
   it("gives back what it read unchanged when an agent writes it back", async () => {

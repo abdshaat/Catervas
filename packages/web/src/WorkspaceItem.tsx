@@ -12,9 +12,8 @@ import { ChangedBand, EarlierVersionBand, VersionButton } from "./Versions";
 import { PageHero } from "./PageHero";
 import { itemWord, type WorkspaceItemSummary } from "./workspaceItems";
 
-// Each editor is large, so it is fetched only the first time one is opened.
+// The editor is large, so it is fetched only the first time a page is opened.
 const PageEditor = lazy(() => import("./PageEditor"));
-const TableEditor = lazy(() => import("./TableEditor"));
 
 function Loading({ what }: { what: string }) {
   return (
@@ -196,7 +195,7 @@ function NoticeBand({
 }
 
 /**
- * The body of an open page or spreadsheet. The page around it (the title,
+ * The body of an open page. The page around it (the title,
  * the way back to the workspace, the menu) is drawn by the dashboard.
  */
 export function WorkspaceItemView(props: {
@@ -251,9 +250,7 @@ class ItemFailure extends Component<{ what: string; children: ReactNode }, { fai
 function useSinceLastLooked(item: WorkspaceItemSummary): { change: PageChange; changedBlocks: string[] } | null {
   const [since, setSince] = useState<{ change: PageChange; changedBlocks: string[] } | null>(null);
   const asked = useRef(false);
-  const isPage = item.kind === "page";
   useEffect(() => {
-    if (!isPage) return;
     const first = !asked.current;
     if (!first && !item.changed) return;
     asked.current = true;
@@ -266,7 +263,7 @@ function useSinceLastLooked(item: WorkspaceItemSummary): { change: PageChange; c
       .catch(() => {
         // The mark stays; it is cleared the next time the page is opened.
       });
-  }, [item.id, isPage, item.changed]);
+  }, [item.id, item.changed]);
   return since;
 }
 
@@ -301,9 +298,8 @@ function ItemBody({
   pageMenu?: ReactNode;
 }) {
   const sync = useItemSync(item.id);
-  const what = item.kind === "page" ? "page" : "spreadsheet";
-  // A spreadsheet has no connections; asking only for pages keeps it from asking at all.
-  const connections = useConnections(groupId, item.kind === "page" ? item.id : "");
+  const what = "page";
+  const connections = useConnections(groupId, item.id);
   const [connectedShown, showConnected] = useConnectedOpen();
   const since = useSinceLastLooked(item);
   const [bandShown, setBandShown] = useState(true);
@@ -326,8 +322,7 @@ function ItemBody({
 
   const last = sync.item;
   const notSaved = sync.status === "failed" || sync.status === "refused";
-  // Who changed it last and whether the latest change is saved. A spreadsheet shows this at the end
-  // of its row of tabs, as Airtable shows such things, so it does not take a row of its own.
+  // Who changed it last and whether the latest change is saved, in the page's top bar.
   const saveLine = (
     <>
       {shared && others && <PresenceBar others={others} />}
@@ -344,7 +339,7 @@ function ItemBody({
   const bands = (
     <>
       {shared && !sync.notice && <WritingBand others={others} what={what} />}
-      {sync.notice?.kind === "conflict" && item.kind === "page" && shared ? (
+      {sync.notice?.kind === "conflict" && shared ? (
         <RefusedSave
           mine={markdownOf(sync.mine())}
           newest={markdownOf(last.content)}
@@ -368,14 +363,14 @@ function ItemBody({
           here is saved, and it is lost when you leave.
         </div>
       )}
-      {item.kind === "page" && since && bandShown && !earlier && (
+      {since && bandShown && !earlier && (
         <ChangedBand
           change={since.change}
           onShowSeen={() => store.viewVersion(item.id, since.change.seenVersion)}
           onDismiss={() => setBandShown(false)}
         />
       )}
-      {item.kind === "page" && earlier && (
+      {earlier && (
         <EarlierVersionBand
           version={earlier}
           onRestore={() => {
@@ -389,73 +384,61 @@ function ItemBody({
       )}
     </>
   );
-  if (item.kind === "page") {
-    const connectedLine = (
-      <ConnectedLine groupId={groupId} groupName={groupName} connections={connections} open={connectedShown} onOpen={showConnected} />
-    );
-    return (
-      // A page as Notion lays one out: a thin bar at the top with where it is on the left and its version, who edited
-      // it last and its menu on the right; under it, on a plain surface with no frame, a large emoji and title and
-      // the text, in one column (2026-11-19).
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="page-bar flex h-12 shrink-0 items-center gap-2 px-2 text-[12px] text-ink-3 md:px-4">
-          <div className="flex min-w-0 flex-1 items-center gap-1">{pageTop}</div>
-          {/* While an earlier version is shown, who edited the current one and whether it is saved would be read as
-              being about the earlier one, so they wait until the current version is back. */}
-          {!earlier && saveLine}
-          <VersionButton
-            pageId={item.id}
-            current={item.version ?? 1}
-            shown={picking}
-            seenVersion={since?.change.seenVersion ?? null}
-            onPick={(number) => store.viewVersion(item.id, number)}
-          />
-          {pageMenu}
-        </div>
-        {bands}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <div className="catervas-doc-page mx-auto w-full px-2 md:px-6">
-            {/* An earlier version shows the name and emoji it had then. */}
-            <PageHero page={earlier ? { ...item, name: earlier.name, emoji: earlier.emoji } : item} readOnly={earlier !== null} connected={connectedLine}>
-              {connectedShown && connections && <ConnectedColumns groupId={groupId} groupName={groupName} connections={connections} inline />}
-            </PageHero>
-          </div>
-          <Suspense fallback={<Loading what={what} />}>
-            {earlier ? (
-              // An earlier version, read-only; a new editor each time, so nothing typed can reach it.
-              <PageEditor
-                key={`${item.id}-version-${earlier.number}`}
-                content={earlier.content}
-                onChange={() => undefined}
-                label={`${item.name}, version ${earlier.number}`}
-                groupId={groupId}
-                pageId={item.id}
-                editable={false}
-              />
-            ) : (
-              <PageEditor
-                key={`${item.id}-${sync.shown.key}`}
-                content={sync.shown.content}
-                onChange={sync.changed}
-                label={item.name}
-                groupId={groupId}
-                pageId={item.id}
-                marked={since?.changedBlocks}
-              />
-            )}
-          </Suspense>
-        </div>
-      </div>
-    );
-  }
+  const connectedLine = (
+    <ConnectedLine groupId={groupId} groupName={groupName} connections={connections} open={connectedShown} onOpen={showConnected} />
+  );
   return (
+    // A page as Notion lays one out: a thin bar at the top with where it is on the left and its version, who edited
+    // it last and its menu on the right; under it, on a plain surface with no frame, a large emoji and title and
+    // the text, in one column (2026-11-19).
     <div className="flex min-h-0 flex-1 flex-col">
+      <div className="page-bar flex h-12 shrink-0 items-center gap-2 px-2 text-[12px] text-ink-3 md:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-1">{pageTop}</div>
+        {/* While an earlier version is shown, who edited the current one and whether it is saved would be read as
+            being about the earlier one, so they wait until the current version is back. */}
+        {!earlier && saveLine}
+        <VersionButton
+          pageId={item.id}
+          current={item.version ?? 1}
+          shown={picking}
+          seenVersion={since?.change.seenVersion ?? null}
+          onPick={(number) => store.viewVersion(item.id, number)}
+        />
+        {pageMenu}
+      </div>
       {bands}
-      <Suspense fallback={<Loading what={what} />}>
-        {/* The spreadsheet is not built anew when a newer version arrives: it takes the new
-            content in place, so the scroll, the selected cell and a half-typed cell stay. */}
-        <TableEditor key={item.id} content={sync.shown.content} onChange={sync.changed} aside={saveLine} name={item.name} />
-      </Suspense>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="catervas-doc-page mx-auto w-full px-2 md:px-6">
+          {/* An earlier version shows the name and emoji it had then. */}
+          <PageHero page={earlier ? { ...item, name: earlier.name, emoji: earlier.emoji } : item} readOnly={earlier !== null} connected={connectedLine}>
+            {connectedShown && connections && <ConnectedColumns groupId={groupId} groupName={groupName} connections={connections} inline />}
+          </PageHero>
+        </div>
+        <Suspense fallback={<Loading what={what} />}>
+          {earlier ? (
+            // An earlier version, read-only; a new editor each time, so nothing typed can reach it.
+            <PageEditor
+              key={`${item.id}-version-${earlier.number}`}
+              content={earlier.content}
+              onChange={() => undefined}
+              label={`${item.name}, version ${earlier.number}`}
+              groupId={groupId}
+              pageId={item.id}
+              editable={false}
+            />
+          ) : (
+            <PageEditor
+              key={`${item.id}-${sync.shown.key}`}
+              content={sync.shown.content}
+              onChange={sync.changed}
+              label={item.name}
+              groupId={groupId}
+              pageId={item.id}
+              marked={since?.changedBlocks}
+            />
+          )}
+        </Suspense>
+      </div>
     </div>
   );
 }

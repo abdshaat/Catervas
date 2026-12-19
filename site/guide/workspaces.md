@@ -6,7 +6,7 @@ A **workspace** keeps the work for one project in a place of its own. It holds t
 
 A workspace can hold several agents that you talk to. For example, on your own computer you can add a Cato agent beside a Claude Code agent and talk to each one in its own chat. In Catervas in the cloud, every agent is a Cato agent. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them. In Catervas in the cloud, a workspace can hold at most 10 agents of both kinds together.
 
-The agents of a workspace share its pages, board, knowledge base, whiteboards and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connectors, conversations and folder. The skills and connectors that you give to the whole workspace go to every agent in it.
+The agents of a workspace share its pages, board, knowledge base and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connectors, conversations and folder. The skills and connectors that you give to the whole workspace go to every agent in it.
 
 The agents work independently. Catervas does not make them a team, and they do not send messages to each other. One agent can only reach another agent through a comment on a board card that is given to that agent. Only you give a card to an agent.
 
@@ -76,8 +76,6 @@ The sidebar does not show a place that this Catervas does not offer. For agents 
 ### Pages in the sidebar
 
 The small arrow at the right end of **Pages** opens the tree of the workspace's pages inside the sidebar. **Deleted** is at the end of the tree. When you point at the **Pages** row, a **+** shows. Press it to make a new page. Press the word **Pages** to open the Pages screen, with every page. When you open a page, the tree opens by itself.
-
-A workspace that has spreadsheets also shows a **Sheets** row under the places. A workspace that has whiteboards also shows a **Whiteboards** row. A workspace with neither shows neither row.
 
 ### Agents in the sidebar
 
@@ -149,7 +147,7 @@ To give the page more room, press the button at the top right of the sidebar. Yo
 
 ## Going anywhere, and doing common things, with Ctrl and K
 
-Press Ctrl and K together (Cmd and K on a Mac), or **Search** at the top of the sidebar, to open the command bar. Type a few letters to go to an agent, a workspace, a page, a spreadsheet or a screen such as Settings.
+Press Ctrl and K together (Cmd and K on a Mac), or **Search** at the top of the sidebar, to open the command bar. Type a few letters to go to an agent, a workspace, a page or a screen such as Settings.
 
 In a workspace, the command bar also searches inside the workspace's pages and cards together. It finds the pages whose text holds the words that you typed, and shows the line that holds them beside each page's name. It also finds the cards of the workspace's board whose title or description holds the words. Choose a page to open it, or a card to open it on the board. It also offers these actions:
 
@@ -161,7 +159,7 @@ Use the up and down arrows and Enter to choose. Escape closes the command bar.
 
 ## Going back, and links to a screen
 
-Every screen of the dashboard has its own web address, which the browser shows in its address bar. These screens include an agent's chat and each of its tabs, and each place of a workspace and each part of its Settings. They also include a page, a whiteboard, Settings and Waiting on you. As a result, the browser's Back and Forward buttons move between the screens that you opened, in the order that you opened them. Back never takes you out of Catervas while there is a screen to go back to.
+Every screen of the dashboard has its own web address, which the browser shows in its address bar. These screens include an agent's chat and each of its tabs, and each place of a workspace and each part of its Settings. They also include a page, Settings and Waiting on you. As a result, the browser's Back and Forward buttons move between the screens that you opened, in the order that you opened them. Back never takes you out of Catervas while there is a screen to go back to.
 
 When you reload the page, you stay on the same screen. You can also bookmark a screen, or paste its address into another tab of the same browser.
 
@@ -206,17 +204,15 @@ Under the box, four choices say what you want the agent to do with your words:
 At first, Home shows two cards:
 
 - **Waiting on you** shows the first three questions that the workspace's agents wait on, each with its answers. So you can say yes or no without opening the agent. **See all** opens **Waiting on you** in the sidebar, which lists every one.
-- **Recent** shows the five newest changes in the workspace, newest first: pages and spreadsheets by their last change, and conversations by the last message. Each row shows when it changed. Press one to open it. **See all** opens the Pages screen.
+- **Recent** shows the five newest changes in the workspace, newest first: pages by their last change, and conversations by the last message. Each row shows when it changed. Press one to open it. **See all** opens the Pages screen.
 
 The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. Five more cards are available there:
 
-- **Pages and sheets** shows the five newest pages and spreadsheets in the workspace, newest first. Each one shows when it was made, and a page shows its own emoji when it has one. Press one to open it. **Open all** opens **All files**, a list of every page and spreadsheet in the workspace.
-
-  **Sheets** in the sidebar lists only the spreadsheets, when the workspace has some. **Pages** in the sidebar opens a screen of every page. "Finding a page" in [Pages and spreadsheets](/guide/pages-and-spreadsheets) describes this screen.
+- **Pages** shows the five newest pages in the workspace, newest first. Each one shows when it was made, and its own emoji when it has one. Press one to open it. **Open all** opens the Pages screen, with every page of the workspace. "Finding a page" in [Pages](/guide/pages) describes this screen.
 - **Coming up on the schedule** lists the workspace's jobs, soonest wake-up first, with how each last run went. Press one to open it in **Schedule**. The section "Schedule" below describes this place.
 - **Agents** lists every agent in the workspace with what it does now, and **See all** opens the full list of agents. A workspace can have more than four agents. Then a thin bar above the list shows how many agents are in each state: waiting for you, working, ready or stopped.
 - **Shared access** summarises the GitHub account, connectors and skills that the workspace shares. **Manage** opens the full controls.
-- **Pinned** keeps what you open often. To add a page or file, choose **Pin to Home** in its **⋯** menu. To add a link to any website, press **Pin a link**. To remove a pin, point at it and press its pin mark. This browser keeps the pins. If the **Pinned** card is off, Catervas puts it on Home when you pin a page or file.
+- **Pinned** keeps what you open often. To add a page, choose **Pin to Home** in its **⋯** menu. To add a link to any website, press **Pin a link**. To remove a pin, point at it and press its pin mark. This browser keeps the pins. If the **Pinned** card is off, Catervas puts it on Home when you pin a page.
 
 Your choice holds for every workspace and stays after Catervas restarts.
 
@@ -257,90 +253,6 @@ You cannot move an existing agent into a workspace, take it out of one or move i
 In an agent's Settings, everything that comes from the workspace shows the workspace's name. You change these items in the workspace's own **Settings**, such as **Shared access**.
 
 One agent can reach a service as a different account from the rest of the workspace. To do this, add the same connector in that agent's own Settings. Then sign in there. Only that agent uses this connector.
-
-## The workspace's whiteboards
-
-A whiteboard is a page for notes, shapes and arrows that every agent in the workspace shares. A new workspace has none until you make one. You can add as many as you like, or delete them all.
-
-**Whiteboards** in the sidebar opens every whiteboard of the workspace on one screen. The sidebar shows this row only when the workspace has a whiteboard. Each whiteboard shows as a card with a small picture of its drawings, its name and the time of its last change. To pin a card, point at it and press its pin mark.
-
-- **To add one**, use one of these:
-  - **New whiteboard** in the workspace's **⋯** menu, at the right end of the bar at the top, or on a whiteboard's own page
-  - **New whiteboard** on the Whiteboards screen
-  - **Start a new whiteboard** after the last card
-- **To open one**, press its card.
-- **To rename or delete one**, use the **…** at the top of its page. Catervas asks before it deletes a whiteboard. Then it removes everything on the whiteboard for good, including its workflows.
-
-### Shapes and symbols
-
-A shape can be a rectangle, a rounded rectangle, an ellipse or a diamond, drawn as an outline in greys. It can also be one of the symbols for drawing how a system fits together. A symbol is a small coloured picture of what the part is, with its words under it. Examples are a bucket for file storage, or a shipping container for a program in a container. System diagrams usually show parts this way. Arrows join the picture itself.
-
-| Symbol | Use it for |
-|---|---|
-| Person | A person, such as a customer or you |
-| Website or browser | A website, or a web app open in a browser |
-| Phone app | An app on a phone |
-| Server | A program that runs all the time |
-| Background worker | A program that works through jobs in the background, such as making thumbnails |
-| Function | A small program that runs when it is called and then stops, such as a Cloudflare Worker |
-| Container | A program packed in a container |
-| Virtual machine | A whole computer that runs inside another one |
-| Durable Object | One Cloudflare Durable Object: a program with its own storage |
-| AI model | An AI model that a program asks questions |
-| Database | A database, such as the one that holds customers and orders |
-| Cache | Fast memory in front of slower data |
-| Storage bucket | File storage, such as where photos or backups are kept |
-| Disk | A disk kept for one program |
-| Data warehouse | Where data is gathered for reports |
-| Search index | What a search box searches in |
-| Document | A file or a report |
-| Queue | Work or messages that wait their turn, such as emails that wait to be sent |
-| Event stream | Events sent out to everything that listens for them, such as a topic |
-| Email | Sending or receiving email |
-| Timer or schedule | Something that happens at set times |
-| API gateway | The front door that requests come through |
-| Load balancer | Spreads requests over several copies of a program |
-| Content delivery network | Copies of files served close to the people who read them |
-| DNS | The internet's address book, which turns a name such as example.com into an address |
-| Firewall | What keeps unwanted traffic out |
-| Sign-in service | Where people sign in |
-| Secret store | Where keys and passwords are kept |
-| Monitoring | Logs, measurements and alerts about how well the system works |
-| Cloud service | A service someone else runs, such as a payment provider |
-| Technology logo | A product known by its logo, such as Kubernetes or Stripe |
-
-To add a shape, press **Shape** in the toolbar. Then pick its shape in the bar that appears above it. The symbols are under **Symbols** in that bar, in groups by kind, each with its picture and name. A paler tone shows the picture faded. This tone suits a part that is planned but not built yet.
-
-### Technology logos
-
-Any shape can also show the logo of the technology that it is built with, such as Node.js, Rust, Kubernetes, PostgreSQL or Amazon Web Services. To add a logo, do these steps:
-
-1. Select the shape.
-2. Press **Logo** in the bar above it.
-3. Pick a logo. Or type part of its name, such as "postgres" or "k8s", and press Enter.
-
-A symbol carries its logo in the corner of its picture, so a server shows that it runs Node.js. A rectangle or rounded rectangle shows the logo above its words. The **Technology logo** symbol is the logo on its own. **No logo** in the same list removes the logo.
-
-A group can show a logo before its title too. An example is a Kubernetes cluster or an Amazon Web Services account that holds the boxes of the group. To add it, select the group and press **Logo**.
-
-Catervas has about 160 logos, of programming languages, databases, cloud providers and well-known services. The logos belong to their makers, and Catervas shows them only to name their technology.
-
-### Agents draw their plans on the whiteboard
-
-Agents can draw on whiteboards too. Sometimes you ask an agent to build something with several parts that work together, such as a data pipeline or a set of services. Then the agent first draws the plan:
-
-- a box for each part, with the symbol that says what it is
-- the logo of the technology that the part uses, when the agent knows it
-- related parts in labelled groups, such as "Where data is kept"
-- an arrow for each hand-over
-
-The agent tells you in the chat which whiteboard has the drawing. It waits for you to say "go ahead" before it starts to build. If you want it to continue without this stop, say so in your message.
-
-The drawing appears at once on any whiteboard that you have open, beside what is already there. So it never covers your own notes. Catervas places the drawing so that groups never overlap and arrows run through the gaps between boxes. When you move a group, everything in it moves. If you move a single box, its arrows become plain curves that follow it. The title of the drawing says which agent drew it.
-
-You can move any box, change its words, add boxes or delete boxes. Then tell the agent that you changed the drawing. The agent reads the whiteboard again and builds what the drawing now shows. If you and an agent change the same whiteboard at the same moment, Catervas keeps both changes.
-
-An agent can make a new whiteboard in its workspace, rename one when you ask, and redraw or remove its own drawings. Its drawings never change your own notes and shapes, or the jobs on a whiteboard. An agent makes jobs in a different way, which the next sections describe. It asks you before it removes a drawing that another agent made, unless you set it to **Allow everything**. An agent in no workspace draws on its own whiteboard, on the **Whiteboard** tab of its page.
 
 ## Schedule
 
@@ -501,12 +413,6 @@ You can also ask an agent from any chat. Open a chat with any agent in the works
 - **To change or delete a job**, open it in **Schedule**, or ask the agent. An agent asks you before it deletes a job, unless you set its approvals to **Allow everything**.
 - **A job you ask an agent for is switched on**, unless you tell it to leave the job switched off.
 
-### Showing a job on a whiteboard
-
-A job needs no whiteboard. If you want to see it as a drawing, open the job's **⋯** menu and choose **Show on a whiteboard…**. Then pick one of the workspace's whiteboards or a new one. The drawing and **Schedule** always show the same job. When you change the job in one of them, the change goes to the job.
-
-While a job has a drawing, a line under its name says where the drawing is, with **Open the drawing** and **Remove the drawing**. When you remove the drawing, the job stays as it is and still runs on its schedule. Jobs with drawings from before **Schedule** existed keep their drawings.
-
 ### Running a job
 
 A job that is switched on wakes up at its time, on the clock of the computer that Catervas runs on. Here is what happens then.
@@ -532,9 +438,9 @@ A few things to know:
 
 Only agents in a workspace can make jobs this way.
 
-## Pages and spreadsheets
+## Pages
 
-A workspace can also hold pages and spreadsheets that you and its agent share. Pages can sit inside each other and link to each other, as in Notion. Catervas keeps every change to a page as a version. To add a page, point at **Pages** in the sidebar and press its **+**. [Pages and spreadsheets](/guide/pages-and-spreadsheets) explains how they work.
+A workspace can also hold pages that you and its agent share. Pages can sit inside each other and link to each other, as in Notion. Catervas keeps every change to a page as a version. To add a page, point at **Pages** in the sidebar and press its **+**. [Pages](/guide/pages) explains how they work.
 
 ## When a change takes effect
 
@@ -548,7 +454,7 @@ Each workspace keeps a record of what its agents did, and as which account. To s
 
 The record notes these actions:
 
-- a page or spreadsheet that an agent made or changed, with **Open** to see it;
+- a page that an agent made or changed, with **Open** to see it;
 - a card that an agent made, moved, changed or wrote a comment on;
 - a job that an agent made or changed, a question that it asked you, and a file that it gave you;
 - each use of an outside service's tool, such as Notion, with the account that the agent used;
@@ -564,7 +470,7 @@ When an agent only reads, the record notes nothing. You can show the record to a
 
 When the work for a client ends, you can give the client everything in the workspace and then close the workspace. Only an Owner of the workspace can do this, on Catervas on your computer and in Catervas Cloud. The steps are under **Hand over to the client**. On your computer, this section is in **Shared access**, in the workspace's **Settings**. In Catervas Cloud, it is at the end of **General**, in the workspace's **Settings**.
 
-1. Press **Download for the client**. Catervas makes one zip file of the whole workspace: its pages as Markdown files, its spreadsheets as Excel files, and its board, whiteboards, jobs and files. The zip file holds no key, password or sign-in.
+1. Press **Download for the client**. Catervas makes one zip file of the whole workspace: its pages as Markdown files, and its board, jobs and files. The zip file holds no key, password or sign-in.
 2. Give the zip file to the client.
 3. Press **Close**, type the workspace's name, and press **Close the workspace**.
 
@@ -574,4 +480,4 @@ Warning: Download the zip file before you close the workspace. Closing deletes t
 
 ## Deleting a workspace
 
-You can delete a workspace only when it has no agents in it. If it still has agents, Catervas lists them, and you delete those first. When you then delete the workspace, Catervas removes its pages, spreadsheets, whiteboards, connectors, keys, sign-ins and skills for good. Catervas asks first, and the question lists what the workspace holds. When it holds pages, spreadsheets or whiteboards, you type the workspace's name to confirm.
+You can delete a workspace only when it has no agents in it. If it still has agents, Catervas lists them, and you delete those first. When you then delete the workspace, Catervas removes its pages, connectors, keys, sign-ins and skills for good. Catervas asks first, and the question lists what the workspace holds. When it holds pages, you type the workspace's name to confirm.

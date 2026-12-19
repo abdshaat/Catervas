@@ -201,15 +201,20 @@ describe("Catervas's own tools for a cloud agent", () => {
     expect(await until(() => boxOf()?.prompted[before + 1])).toBe("again");
   });
 
-  it("keeps an agent from a spreadsheet made earlier, which only the dashboard keeps now", async () => {
+  it("keeps an agent and the dashboard from a spreadsheet made earlier", async () => {
     const { groupId, agentId } = await workspace();
-    const sheet = await call("ada", "POST", `/api/groups/${groupId}/items`, { kind: "spreadsheet", name: "Costs" });
-    expect(sheet.status, JSON.stringify(sheet.body)).toBe(201);
-    // Spreadsheets left Catervas for agents: delete_item takes only a page, and nobody is asked.
-    expect(await StandInRunner.callTool!(agentId, "workspace", "delete_item", { item: "Costs" })).toContain('"Costs" is a spreadsheet, not a page.');
+    // Nobody makes a spreadsheet any more, so one is written into the workspace's database, as an earlier Catervas kept it.
+    expect((await call("ada", "POST", `/api/groups/${groupId}/items`, { kind: "spreadsheet", name: "New costs" })).status).toBe(400);
+    await runInDurableObject(env.WORKSPACES.get(env.WORKSPACES.idFromName(groupId)), async (instance) => {
+      const store = (instance as unknown as { workspace: { store: { insertItem: (item: object, ownerId: string) => unknown } } }).workspace.store;
+      store.insertItem({ id: "sht_costs", groupId, folderId: null, kind: "spreadsheet", name: "Costs", content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: null }, "ada");
+    });
+    // Spreadsheets left Catervas: delete_item finds none, and nobody is asked.
+    expect(await StandInRunner.callTool!(agentId, "workspace", "delete_item", { item: "Costs" })).toContain('nothing called "Costs"');
     expect(await StandInRunner.callTool!(agentId, "workspace", "read_table", { item: "Costs" })).toContain("Spreadsheets left Catervas");
     const groups = (await call("ada", "GET", "/api/groups")).body as { id: string; items: { name: string }[] }[];
-    expect(groups.find((each) => each.id === groupId)!.items.map((item) => item.name)).toContain("Costs");
+    expect(groups.find((each) => each.id === groupId)!.items.map((item) => item.name)).not.toContain("Costs");
+    expect((await call("ada", "GET", "/api/items/sht_costs")).status).toBe(404);
   });
 
   it("serves the workspace and jobs tools, no whiteboard tools, and refuses an agent of no workspace", async () => {

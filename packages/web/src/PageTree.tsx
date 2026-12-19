@@ -1,6 +1,6 @@
 import { ChevronRight, FileText, Plus } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
-import { ItemMenu } from "./Folders";
+import { ItemMenu } from "./ItemMenu";
 import { MAKE_TONE } from "./itemIcon";
 import { useContextMenu } from "./Menu";
 import {
@@ -339,7 +339,7 @@ function NewPageInside({ groupId, parent }: { groupId: string; parent: Workspace
   );
 }
 
-/** The small heading over a part of a workspace in the sidebar, such as "Pages" or "Folders". */
+/** The small heading over a part of a workspace in the sidebar, such as "Pages". */
 export function SidebarHeading({ children }: { children: React.ReactNode }) {
   return (
     <li role="presentation" className="pt-2.5 pb-0.5 pl-8 text-[12px] font-medium text-ink-3">

@@ -1,5 +1,5 @@
 import { env, evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { GroupSpec } from "@catervas/core";
+import { GroupSpec, buildWorkflow } from "@catervas/core";
 import { describe, expect, it } from "vitest";
 import { ROUTE_ACCESS } from "../../daemon/src/access.js";
 import { Accounts } from "../src/accounts.js";
@@ -154,18 +154,68 @@ describe("a workspace's object", () => {
     expect((await left.call("GET", `/api/groups/${left.id}/kanban`)).body!.cards).toEqual([]);
   });
 
-  it("keeps whiteboards and folders, and knows their workspace in the account database", async () => {
-    const { id, call, accounts } = await setUp();
-    const board = await call("POST", `/api/groups/${id}/boards`, {});
-    expect(board.status).toBe(201);
-    const boardId = board.body!.scope.id as string;
-    expect(await accounts.placeOf("board", boardId)).toBe(id);
-    const saved = await call("PUT", `/api/boards/board/${boardId}`, { doc: { items: [], arrows: [], workflows: [] }, version: 0 });
-    expect(saved.body).toMatchObject({ version: 1, title: "Whiteboard" });
-    // A save made on an old version is refused.
-    expect((await call("PUT", `/api/boards/board/${boardId}`, { doc: { items: [], arrows: [], workflows: [] }, version: 0 })).status).toBe(409);
-    const folder = await call("POST", `/api/groups/${id}/folders`, { name: "Designs" });
-    expect(await accounts.placeOf("folder", folder.body!.id)).toBe(id);
+  it("keeps no whiteboard, folder or spreadsheet, and gives none kept from before", async () => {
+    const { id, stub, call, accounts } = await setUp();
+    // A whiteboard, a folder and a spreadsheet as an earlier Catervas kept them, written straight into the database.
+    await runInDurableObject(stub, async (instance) => {
+      const store = (instance as unknown as { workspace: Workspace }).workspace.store;
+      store.createBoard("brd_kept", id, ada.id, "Old plans");
+      store.insertFolder({ id: "fld_kept", groupId: id, parentId: null, name: "Research" }, ada.id);
+      store.insertItem({ id: "sht_kept", groupId: id, folderId: null, kind: "spreadsheet", name: "Costs", content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: null }, ada.id);
+    });
+    const gone: [string, string, unknown?][] = [
+      ["POST", `/api/groups/${id}/boards`, {}],
+      ["GET", "/api/boards/board/brd_kept"],
+      ["PUT", "/api/boards/board/brd_kept", { doc: { items: [], arrows: [], workflows: [] }, version: 0 }],
+      ["PATCH", "/api/boards/board/brd_kept", { name: "New" }],
+      ["DELETE", "/api/boards/board/brd_kept"],
+      ["POST", `/api/groups/${id}/folders`, { name: "Designs" }],
+      ["PATCH", "/api/folders/fld_kept", { name: "New" }],
+      ["DELETE", "/api/folders/fld_kept"],
+      ["GET", "/api/items/sht_kept"],
+      ["PATCH", "/api/items/sht_kept", { name: "New" }],
+      ["DELETE", "/api/items/sht_kept"],
+    ];
+    for (const [method, path, body] of gone) expect((await call(method, path, body)).status, `${method} ${path}`).toBe(404);
+    expect((await call("POST", `/api/groups/${id}/items`, { kind: "spreadsheet", name: "New costs" })).status).toBe(400);
+    // The workspace lists only its pages, and the account database is told of no spreadsheet.
+    const page = await call("POST", `/api/groups/${id}/items`, { kind: "page", name: "Plan" });
+    expect(await accounts.placeOf("item", page.body!.id)).toBe(id);
+    expect(await accounts.placeOf("item", "sht_kept")).toBeUndefined();
+    const mine = (await stub.listedView()) as unknown as Record<string, unknown>;
+    expect(mine).not.toHaveProperty("boards");
+    expect(mine).not.toHaveProperty("folders");
+    expect((mine.items as { name: string }[]).map((each) => each.name)).toEqual(["Plan"]);
+  });
+
+  it("answers 404 to the routes of a job named by a whiteboard and to its drawing, and tells the jobs' time zone", async () => {
+    const { id, stub, call } = await setUp();
+    // A job of the workspace, written into its database: this workspace has no agent to run one made through its route.
+    const jobId = "w_morning";
+    await runInDurableObject(stub, async (instance) => {
+      const store = (instance as unknown as { workspace: Workspace }).workspace.store;
+      let next = 0;
+      const workflow = buildWorkflow(
+        { name: "Morning check", schedule: { days: [1, 2, 3, 4, 5], time: "09:00" }, steps: [{ key: "a", kind: "task", title: "Look", instructions: "Look." }] },
+        { id: jobId, x: 0, y: 0, runnerId: null },
+        (prefix) => `${prefix}_${++next}`,
+      );
+      store.insertJob({ id: jobId, ownerId: ada.id, owner: { groupId: id }, workflow, effort: "low", enabled: false, now: Date.now() });
+    });
+    for (const [method, path, body] of [
+      ["PUT", `/api/jobs/board/brd_kept/${jobId}`, { on: true }],
+      ["POST", `/api/jobs/board/brd_kept/${jobId}/run`],
+      ["GET", `/api/jobs/board/brd_kept/${jobId}/runs`],
+      ["PUT", `/api/jobs/${jobId}/drawing`, { board: "brd_kept" }],
+      ["DELETE", `/api/jobs/${jobId}/drawing`],
+    ] as [string, string, unknown?][]) {
+      expect((await call(method, path, body)).status, `${method} ${path}`).toBe(404);
+    }
+    const detail = (await call("GET", `/api/jobs/${jobId}`)).body!;
+    expect(detail).not.toHaveProperty("drawing");
+    expect(detail).not.toHaveProperty("whiteboards");
+    const statuses = (await stub.jobStatuses()) as unknown as { jobId: string; timeZone: string }[];
+    expect(statuses.find((each) => each.jobId === jobId)?.timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
   it("keeps pictures' bytes in R2", async () => {

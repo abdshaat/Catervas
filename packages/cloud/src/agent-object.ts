@@ -1415,7 +1415,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
   }
 
   /**
-   * Show in a conversation a card for a page or spreadsheet the agent made or changed there with
+   * Show in a conversation a card for a page the agent made or changed there with
    * the workspace's tools, called by the workspace's object, which checked the conversation, as on a person's computer.
    */
   async itemChanged(sessionId: string | null, change: ItemChange): Promise<Answer<{ ok: true }>> {
@@ -1429,7 +1429,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
     });
   }
 
-  /** Show in a conversation a page or spreadsheet the agent showed the person with show_in_chat. */
+  /** Show in a conversation a page the agent showed the person with show_in_chat. */
   async itemShown(sessionId: string, item: ShownItem): Promise<Answer<{ ok: true }>> {
     return guarded(async () => {
       if (!this.store.getSession(this.agentId(), sessionId)) throw new CatervasError(404, "There is no conversation with that id.");

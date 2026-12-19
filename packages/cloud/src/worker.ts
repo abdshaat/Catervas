@@ -102,8 +102,8 @@ function firstUseFrom(json: string | null): { firstUse: FirstUse; saved: () => s
 }
 
 /**
- * What the cloud host offers the dashboard, as it stands: the workspaces, with their pages, spreadsheets,
- * whiteboards, pictures, board of cards, jobs and people; agents where the deployment has agent objects; and the
+ * What the cloud host offers the dashboard, as it stands: the workspaces, with their pages, pictures, board of
+ * cards, jobs and people; agents where the deployment has agent objects; and the
  * workspace's model key and spending limit. A workspace's jobs run on its own object and wake its agents as needed.
  * The Ecosystems section of "Connectors and skills" is offered without the rest of that page. A shelf of connectors
  * and skills, Discord, voice and the global settings are not offered in the cloud yet. Changes are sent as they
@@ -382,16 +382,10 @@ async function workspaceOf(access: Access, params: Record<string, string>, accou
       return (await accounts.workspace(id)) ? id : undefined;
     case "item":
       return place("item");
-    case "folder":
-      return place("folder");
-    case "board-id":
-      return place("board");
     case "job":
       return place("job");
     case "run":
       return place("run");
-    case "board":
-      return params.kind === "board" ? place("board") : null;
     case "agent":
       return env.AGENTS ? accounts.workspaceOfAgent(id) : null;
     default:

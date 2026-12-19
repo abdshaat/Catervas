@@ -13,7 +13,7 @@ In a workspace, Catervas adds a short note for the agent to the first message of
 - the cards in progress, and the cards given to the agent
 - the questions that wait on you
 - the workspace's goal
-- the workspace's [knowledge pages](/guide/pages-and-spreadsheets#pages-every-agent-knows-about)
+- the workspace's [knowledge pages](/guide/pages#pages-every-agent-knows-about)
 
 The agent can ask for the same note again later. The chat shows your message as you typed it, without the note. A run of a job or a loop gets no note, so the run follows its steps exactly.
 
@@ -88,15 +88,15 @@ The agent can give the same kinds of file that you can attach, up to 20 MB. Cate
 
 ### Opening what the agent made or changed
 
-When an agent makes or changes a page or a spreadsheet in its workspace, a card under its reply names the item. The card also says whether the agent made the item or changed it. Press **Open** on the card to go directly to the item. Each item shows one time under a reply, however many times the agent changed it in that reply. If somebody deleted the item after that, the card says so and has no button.
+When an agent makes or changes a page in its workspace, a card under its reply names the page. The card also says whether the agent made the page or changed it. Press **Open** on the card to go directly to the page. Each page shows one time under a reply, however many times the agent changed it in that reply. If somebody deleted the page after that, the card says so and has no button.
 
 Catervas adds this card by itself, however the agent made the change. For example, an agent can change a page with a script of its own. Then the card shows in the conversation that the agent replies in at that moment. If the agent replies in no conversation at that moment, no card shows.
 
-You can also ask the agent to show you an item, for example "show me the launch plan". The agent then puts a card for the item under its reply. That card says only what the item is, because the agent did not make or change it.
+You can also ask the agent to show you a page, for example "show me the launch plan". The agent then puts a card for the page under its reply. That card says only what the page is, because the agent did not make or change it.
 
 When an agent makes or changes a page in Notion through the Notion connector, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
 
-An agent in the cloud shows these cards in the same way, for its workspace's pages and spreadsheets and for Notion.
+An agent in the cloud shows these cards in the same way, for its workspace's pages and for Notion.
 
 #### Files with an agent in the cloud
 
@@ -210,7 +210,7 @@ When a conversation has content, a panel on the right of the chat shows the prog
 
 - **Subagents** lists each helper agent that the agent started in this conversation, when it started one. Each row shows the helper's letter, its task and its state (Working, Done, Failed or Stopped). While a helper works, the row shows what it does now. When it ends, the row shows its number of steps and how long it took. The row also shows the helper's model. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
 - **To do** shows the agent's own to-do list, when it keeps one. A tick shows beside each item that is done.
-- **Outputs** lists everything that the conversation made or changed, newest first. These items are pages and spreadsheets of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
+- **Outputs** lists everything that the conversation made or changed, newest first. These items are pages of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
 - **Used in this conversation** shows the files that you attached and the connectors that the agent used, with their logos. It also shows how many web searches the agent made, how many web pages it read, and the skills that it used.
 - **Checkpoints**, the card at the bottom, is the timeline of the agent's latest reply.
 
@@ -371,7 +371,7 @@ Each time an agent starts, Catervas also tells it that it works inside Catervas.
 - that you read its work in the chat, not in a terminal
 - to ask you to add a connection in Catervas, and not to ask for a password
 
-An agent in a workspace also learns that it can make [pages and spreadsheets](/guide/pages-and-spreadsheets) for you, in the same plain style. You can ask such an agent for a document, a report, notes or a spreadsheet. By default, it then makes a page or a spreadsheet in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
+An agent in a workspace also learns that it can make [pages](/guide/pages) for you, in the same plain style. You can ask such an agent for a document, a report, notes or a list. By default, it then makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
 
 Claude Code gets this note together with its own built-in instructions, so the note does not show in the instructions file. Codex and Hermes find the note at the top of their instructions file, between two marker lines. Catervas writes that part again at every start, so a change inside it does not last. Write your own instructions below it.
 

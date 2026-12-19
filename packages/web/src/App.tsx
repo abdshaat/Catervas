@@ -10,15 +10,13 @@ import {
   Play,
   Search,
   Settings as SettingsIcon,
-  Sheet,
   Square,
   Sun,
   X,
-  Plus,
 } from "lucide-react";
 import { JoiningNotice } from "./JoiningNotice";
 import { UpdateNotice } from "./UpdateNotice";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { playOut, useFadeOnChange, useSlidingPill } from "./motion";
 import type { AgentView, DeletedPage, GroupView } from "@catervas/daemon";
 import { Chat } from "./Chat";
@@ -39,8 +37,8 @@ import { Library } from "./Library";
 import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
 import { agentTabsFor, AGENT_TAB_LABELS, onAgentTabWanted, type AgentTab } from "./agentTabs";
 import { returnFocusToOpener } from "./menuKeys";
-import { ItemMenu } from "./Folders";
-import { BoardMenu, COMMAND_KEY, waitingCount, WorkspaceMark } from "./Rail";
+import { ItemMenu } from "./ItemMenu";
+import { COMMAND_KEY, waitingCount } from "./Rail";
 import { Connectors, Settings } from "./Settings";
 import { AgentJobsView } from "./JobsView";
 import { LoopsView } from "./LoopsView";
@@ -61,24 +59,10 @@ import { CloudSkills } from "./CloudSkills";
 import { WorkspaceItemView } from "./WorkspaceItem";
 import { PagePath } from "./PagePath";
 import { DeletedList, DeletedPageView } from "./DeletedPages";
-import { iconFor, toneFor } from "./itemIcon";
-import { foldersOf, itemsOf, trailTo } from "./workspaceItems";
+import { itemsOf } from "./workspaceItems";
 import { FirstUseQuestion, useFirstUseTicks } from "./FirstUse";
 import { mayMakeWorkspaces } from "./people";
 import { OwnAppSetup } from "./OwnAppSetup";
-
-// The whiteboard brings its own drawing library, so it is loaded only when one is opened.
-const LazyWhiteboard = lazy(() => import("./Whiteboard").then((module) => ({ default: module.Whiteboard })));
-
-function Whiteboard(props: React.ComponentProps<typeof LazyWhiteboard>) {
-  return (
-    <Suspense
-      fallback={<div className="flex flex-1 items-center justify-center text-[13px] text-ink-3">Opening the whiteboard…</div>}
-    >
-      <LazyWhiteboard {...props} />
-    </Suspense>
-  );
-}
 
 export function App() {
   const state = useCatervas();
@@ -126,13 +110,11 @@ export function App() {
     return () => document.removeEventListener("keydown", onKey);
   }, [railHidden, setRailHidden]);
 
-  // On a phone, opening a workspace, one of its whiteboards, a page or the Agents page moves on from the sidebar to it.
+  // On a phone, opening a workspace, a page or the Agents page moves on from the sidebar to it.
   const opened =
     state.page === "groups"
       ? `groups:${state.selectedGroupId}`
-      : state.page === "board"
-        ? `board:${state.selectedBoardId}`
-        : state.page === "item"
+      : state.page === "item"
           ? `item:${state.selectedItem?.itemId}`
           : state.page === "deleted"
             ? `deleted:${state.selectedGroupId}`
@@ -194,8 +176,6 @@ export function App() {
     setNarrow("agent");
     void store.selectAgent(agentId);
   };
-  const boardGroup = state.page === "board" ? state.groups.find((group) => group.id === state.selectedGroupId) : undefined;
-  const openBoard = boardGroup?.boards.find((board) => board.id === state.selectedBoardId);
   const itemGroup = state.selectedItem ? state.groups.find((group) => group.id === state.selectedItem!.groupId) : undefined;
   const item = itemGroup ? itemsOf(itemGroup)?.find((each) => each.id === state.selectedItem!.itemId) : undefined;
   // A page in the Deleted list, opened from the list or from a link to it, is shown read only (stage 4).
@@ -298,30 +278,6 @@ export function App() {
             alwaysBack={noRail}
             onBack={() => (noRail ? store.showPage("agents") : setNarrow("list"))}
           />
-        ) : state.page === "board" && boardGroup && openBoard ? (
-          <main className="flex min-h-0 flex-1 flex-col">
-            <PageHeader
-              title={openBoard.name}
-              subtitle={`A whiteboard of the ${boardGroup.name} workspace, shared by every agent in it.`}
-              onBack={() => setNarrow("list")}
-              action={
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="quiet"
-                    dense
-                    icon={<Plus size={14} aria-hidden />}
-                    onClick={() => void store.createBoard(boardGroup.id)}
-                  >
-                    New whiteboard
-                  </Button>
-                  <BoardMenu key={openBoard.id} board={openBoard} size="header" />
-                </div>
-              }
-            />
-            <div className="flex min-h-0 flex-1 flex-col border-t border-line">
-              <Whiteboard key={openBoard.id} scope={{ kind: "board", id: openBoard.id }} />
-            </div>
-          </main>
         ) : state.page === "item" && itemGroup && item ? (
           <ItemPage group={itemGroup} item={item} onBack={() => setNarrow("list")} />
         ) : state.page === "item" && itemGroup && deletedItem ? (
@@ -342,7 +298,6 @@ export function App() {
             catalog={state.catalog}
             github={state.github}
             restartWaiting={state.restartWaiting}
-            boards={state.boards}
             sessions={state.sessions}
             onBack={() => (noRail ? store.showPage("agents") : setNarrow("list"))}
           />
@@ -394,7 +349,6 @@ export function App() {
             harnesses={state.harnesses}
             containers={state.containers}
             groups={state.groups}
-            boards={state.boards}
             sessions={state.sessions}
             onOpen={openAgent}
             onBack={() => setNarrow("list")}
@@ -473,8 +427,6 @@ function useDocumentTitle(state: ReturnType<typeof useCatervas>) {
           ? "Welcome"
         : state.page === "groups"
           ? (group?.name ?? "Workspaces")
-          : state.page === "board"
-            ? `${group?.boards.find((board) => board.id === state.selectedBoardId)?.name ?? "Whiteboard"} · ${group?.name ?? "Workspace"}`
           : state.page === "item"
             ? (item?.name ?? group?.name ?? null)
             : (PAGE_TITLES[state.page] ?? null);
@@ -582,7 +534,7 @@ function ConnectionLine({ state }: { state: ReturnType<typeof useCatervas> }) {
   return null;
 }
 
-/** A workspace's open page or spreadsheet: where it is, its name and menu, and its body. */
+/** A workspace's open page: where it is, its name and menu, and its body. */
 function ItemPage({
   group,
   item,
@@ -592,66 +544,22 @@ function ItemPage({
   item: NonNullable<ReturnType<typeof itemsOf>>[number];
   onBack: () => void;
 }) {
-  const Icon = iconFor(item);
-  // An earlier version is shown in the page's place, and cannot be changed there.
-  const readOnly = useCatervas().viewingVersion?.itemId === item.id;
-  if (item.kind === "page") {
-    // A page lays out its own top bar and title, as Notion does, on the plain surface of a page (2026-11-19).
-    return (
-      <main className="fade-in flex min-h-0 flex-1 flex-col bg-surface">
-        <WorkspaceItemView
-          groupId={group.id}
-          item={item}
-          pageTop={
-            <>
-              <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
-                <ArrowLeft size={16} aria-hidden />
-              </Button>
-              <PagePath group={group as GroupView} page={item} />
-            </>
-          }
-          pageMenu={<ItemMenu groupId={group.id} item={item} size="header" />}
-        />
-      </main>
-    );
-  }
+  // A page lays out its own top bar and title, as Notion does, on the plain surface of a page (2026-11-19).
   return (
-    <main className="fade-in flex min-h-0 flex-1 flex-col">
-      <header className="page-bar shrink-0 border-b border-line px-4 pt-5 pb-3 md:px-6">
-        <div className="flex items-center gap-3">
-          <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
-            <ArrowLeft size={16} aria-hidden />
-          </Button>
-          <Icon size={22} aria-hidden className={`shrink-0 ${toneFor(item)}`} />
-          <div className="min-w-0 flex-1">
-            {
-              <nav aria-label="Where this is" className="flex min-w-0 items-center gap-1.5 text-[12px] text-ink-3">
-                <WorkspaceMark name={group.name} logo={group.logo} colour={group.colour} size={14} />
-                <button className="shrink-0 hover:text-ink hover:underline" onClick={() => store.showGroup(group.id)}>
-                  {group.name}
-                </button>
-                {/* The folders it sits in, from the top down. */}
-                {trailTo(foldersOf(group as GroupView), item.folderId ?? null).map((folder) => (
-                  <span key={folder.id} className="flex min-w-0 items-center gap-1.5">
-                    <ChevronRight size={12} aria-hidden className="shrink-0" />
-                    <span className="truncate">{folder.name}</span>
-                  </span>
-                ))}
-              </nav>
-            }
-            <div className="flex min-w-0 items-center gap-2">
-              <h1 className="truncate text-[20px] leading-7 font-semibold tracking-tight" title={item.name}>
-                {item.name}
-              </h1>
-              {readOnly && <ReadOnlyMark />}
-            </div>
-          </div>
-          <ItemMenu groupId={group.id} item={item} size="header" />
-        </div>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <WorkspaceItemView groupId={group.id} item={item} />
-      </div>
+    <main className="fade-in flex min-h-0 flex-1 flex-col bg-surface">
+      <WorkspaceItemView
+        groupId={group.id}
+        item={item}
+        pageTop={
+          <>
+            <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
+              <ArrowLeft size={16} aria-hidden />
+            </Button>
+            <PagePath group={group as GroupView} page={item} />
+          </>
+        }
+        pageMenu={<ItemMenu groupId={group.id} item={item} size="header" />}
+      />
     </main>
   );
 }

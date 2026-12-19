@@ -1,8 +1,8 @@
 import type { ChatQuestion, FirstReader, ModelPicks, WorkspaceColour } from "@catervas/core";
-import type { WaitingItem, AgentSpec, BoardDoc, BoardScope, ConnectorConfig, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption, McpServerSpec } from "@catervas/core";
+import type { WaitingItem, AgentSpec, ConnectorConfig, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption, McpServerSpec } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
-import type { DeletedPage, FolderSummary, WorkspaceItemSummary } from "./items.js";
+import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
 import type { RemoteCommand, PullRequestState } from "./remote.js";
 import type { RunnerClient } from "./runner-client.js";
 
@@ -74,40 +74,11 @@ export interface GroupView {
   connectedRepositories: string[] | null;
   /** The ids of the agents in the group. */
   members: string[];
-  /** The workspace's whiteboards, oldest first. A workspace can have none. */
-  boards: GroupBoard[];
-  /** The workspace's pages and spreadsheets, by name. */
+  /** The workspace's pages, by name. */
   items: WorkspaceItemSummary[];
-  /** The workspace's folders for its spreadsheets, sorted by path. */
-  folders: FolderSummary[];
   /** The workspace's Deleted list: the pages deleted, newest first, then those that went with them (stage 4). */
   deletedPages: DeletedPage[];
   createdAt: number;
-}
-
-/** One of a workspace's whiteboards, as listed under the workspace. */
-export interface GroupBoard {
-  id: string;
-  name: string;
-  /** How many workflows are drawn on it. */
-  workflows: number;
-}
-
-/** A whiteboard as the dashboard sees it. */
-export interface BoardView {
-  scope: BoardScope;
-  /** The name of the workspace or agent it belongs to. */
-  name: string;
-  /** The board's own name. An agent's own board is called "Whiteboard". */
-  title: string;
-  /** The workspace it belongs to, or null for an agent's own board. */
-  groupId: string | null;
-  doc: BoardDoc;
-  /** 0 for a board nothing has been saved on yet. */
-  version: number;
-  updatedAt: number | null;
-  /** The time zone of the computer Catervas runs on, which a workflow's wake-up time is in. */
-  timeZone: string;
 }
 
 export interface PendingPermission {

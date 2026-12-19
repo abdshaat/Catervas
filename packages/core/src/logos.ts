@@ -1,7 +1,7 @@
 /**
- * The technology logos a box on a whiteboard can carry, such as Node.js,
- * Kubernetes or PostgreSQL. This list is the one record of which logos exist:
- * the board checks a box's logo against it, agents are told its ids, and
+ * The technology logos the dashboard shows, such as Node.js, Kubernetes or
+ * PostgreSQL, first made for the whiteboard, which left Catervas. This list is
+ * the one record of which logos exist, and
  * `scripts/whiteboard-logos.mjs` makes each logo's picture from it, as
  * `packages/web/public/logos/<id>.svg`.
  *
