@@ -32,6 +32,7 @@ import type {
   WorkspaceFileSummary,
   WorkspaceItem,
   WorkspaceSpending,
+  WorkspaceThread,
 } from "@catervas/daemon";
 import { moveCardLocally, placeToSend, type ShownPlace } from "./kanbanBoard";
 import { membersFromStream, type ItemViewers, type Me, type Members } from "./people";
@@ -159,6 +160,12 @@ export interface State {
    * finished column, are listed.
    */
   cardWorkMarks: Record<string, Record<string, CardWorkState>>;
+  /**
+   * Every thread of a workspace's agents, by the workspace's id, once read: each conversation with the person's
+   * requests and whether it is settled (threads, owner, 19 December 2026). Waiting on you, Settled and the panel
+   * beside the chat read it.
+   */
+  threads: Record<string, WorkspaceThread[]>;
   /** A card to open on its board as soon as the board is shown, as Waiting on you asks; null when none. */
   cardToOpen: { groupId: string; cardId: string } | null;
   /** The card open in its window on a board now, for the command bar's "Give this card to …"; null when none is. */
@@ -348,6 +355,7 @@ class Store {
     activityChanges: {},
     cardWorkChanges: {},
     cardWorkMarks: {},
+    threads: {},
     cardToOpen: null,
     openCard: null,
     jobStatuses: [],
@@ -808,6 +816,8 @@ class Store {
       quietly<SkillInfo[]>("/api/skills", (skills) => this.set({ skills })),
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
     ]);
+    // The threads of every workspace read so far: a change missed while the connection was down is not lost.
+    for (const groupId of Object.keys(this.state.threads)) void this.loadThreads(groupId, true);
     // The conversations of every agent whose list has been opened, and the open page.
     for (const agentId of Object.keys(this.state.sessions)) {
       if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
@@ -906,6 +916,10 @@ class Store {
           this.keepKanban(board);
         } else void this.loadKanban(groupId, true);
       }
+    } else if (message.type === "threads") {
+      // A thread's requests or state may have changed: the threads of its workspace are read again a moment later,
+      // once for a burst of changes, and only where they were read already.
+      this.threadsSoon(message.groupId as string);
     } else if (message.type === "cardWork") {
       // What an agent does with a card changed: an open card reads its work again; nothing else is read.
       const cardId = message.cardId as string;
@@ -2310,6 +2324,47 @@ class Store {
     );
   }
 
+  private threadTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private threadReads = new Map<string, number>();
+
+  /**
+   * Read every thread of a workspace's agents, with their requests and states. `quiet` is for a read nobody asked for,
+   * after a change elsewhere: a failure then shows no problem and leaves the threads as they were. An answer that a
+   * later read overtook is not kept.
+   */
+  async loadThreads(groupId: string, quiet = false): Promise<void> {
+    if (!this.state.offers.agents) return;
+    const asked = (this.threadReads.get(groupId) ?? 0) + 1;
+    this.threadReads.set(groupId, asked);
+    const read = () => call<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`);
+    const answer = quiet ? await read().catch(() => undefined) : await this.attempt(read, "loadThreads");
+    if (answer && this.threadReads.get(groupId) === asked) this.set({ threads: { ...this.state.threads, [groupId]: answer.threads } });
+  }
+
+  /** Read a workspace's threads again about 300 ms from now, once, however many changes come before then; only for threads read already. */
+  threadsSoon(groupId: string): void {
+    if (!this.state.threads[groupId] || this.threadTimers.has(groupId)) return;
+    this.threadTimers.set(
+      groupId,
+      setTimeout(() => {
+        this.threadTimers.delete(groupId);
+        void this.loadThreads(groupId, true);
+      }, 300),
+    );
+  }
+
+  /**
+   * Close a request of a thread: the person no longer wants it. Only the person decides this. The threads of the
+   * agent's workspace are read again at once, so that the request shows as closed without waiting for the live note.
+   */
+  async closeRequest(agentId: string, sessionId: string, requestId: string): Promise<void> {
+    const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/requests/${encodeURIComponent(requestId)}/close`;
+    const done = await this.attempt(() => call("POST", route).then(() => true), "closeRequest");
+    if (!done) return;
+    const groupId = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
+    if (groupId) await this.loadThreads(groupId, true);
+  }
+
   private keepKanban(board: KanbanBoard): void {
     this.set({ kanban: { ...this.state.kanban, [board.groupId]: board } });
   }
@@ -3360,7 +3415,7 @@ const MOVES: (keyof State)[] = [
 ];
 
 /** The tabs of a workspace's page. */
-export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "jobs" | "activity" | "pages" | "design-system" | "context" | "access" | "members" | "settings";
+export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "jobs" | "activity" | "pages" | "design-system" | "context" | "access" | "members" | "settings" | "settled";
 
 export const store = new Store();
 
