@@ -1,5 +1,5 @@
 import type { DeletedPage, GroupView, WorkspaceItem } from "@catervas/daemon";
-import { ArrowLeft, LoaderCircle, RotateCcw, Search, Trash2 } from "lucide-react";
+import { LoaderCircle, RotateCcw, Search, Trash2, Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PageHero } from "./PageHero";
 import { PageMark } from "./PageTree";
@@ -32,8 +32,8 @@ export function DeletedList({ group, onBack }: { group: GroupView; onBack: () =>
     <main className="fade-in flex min-h-0 flex-1 flex-col">
       <header className="page-bar shrink-0 border-b border-line px-4 pt-5 pb-3 md:px-6">
         <div className="flex items-center gap-3">
-          <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
-            <ArrowLeft size={16} aria-hidden />
+          <Button variant="quiet" iconOnly className="shrink-0 md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
+            <MenuIcon size={16} aria-hidden />
           </Button>
           <Trash2 size={22} aria-hidden className="shrink-0 text-ink-3" />
           <div className="min-w-0 flex-1">

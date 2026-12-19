@@ -764,7 +764,7 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
         type="button"
         aria-haspopup="menu"
         aria-expanded={at !== null}
-        aria-label={`Workspace: ${name}. Switch workspace`}
+        aria-label={`${name}. Switch workspace`}
         onClick={() => (at ? close(false) : setAt(anchorBelow(opener.current, 300)))}
         className={`relative flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-[14px] font-semibold tracking-[-0.01em] transition-colors ${at ? "bg-active" : "hover:bg-hover"}`}
       >

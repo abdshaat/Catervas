@@ -2277,7 +2277,7 @@ export function InfoTip({ label, text }: { label: string; text: string }) {
         type="button"
         aria-label={`More about ${label}`}
         aria-describedby={id}
-        className="inline-flex size-5 items-center justify-center rounded-md text-ink-3 hover:text-ink focus-visible:text-ink"
+        className="inline-flex size-6 items-center justify-center rounded-md text-ink-3 hover:text-ink focus-visible:text-ink"
       >
         <Info size={13} aria-hidden />
       </button>
