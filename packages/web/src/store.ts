@@ -3281,10 +3281,14 @@ class Store {
     return this.kanbanChange(() => call<KanbanBoard>("DELETE", `/api/groups/${groupId}/kanban/cards/${cardId}`));
   }
 
-  /** Open an agent's settings in a panel over its page, on one section. */
+  /**
+   * Open an agent's settings on one section. Since 19 December 2026 (owner) an agent's settings live in one place, its
+   * Customize tab: the menu's Details and Settings, the state pill and every "open Settings" button open that tab, which
+   * picks up the section asked for (and the delete question) from `settingsPanel` and then clears it.
+   */
   openSettings(agentId: string, section: SettingsSection = "general", options: { confirmDelete?: boolean } = {}): void {
-    if (this.state.selectedAgentId !== agentId || this.state.page !== "agents") void this.selectAgent(agentId);
     this.set({ settingsPanel: { agentId, section, ...(options.confirmDelete && { confirmDelete: true }) } });
+    void this.selectAgent(agentId, "customize");
   }
 
   closeSettings(): void {

@@ -126,6 +126,8 @@ export function Settings({
   skillCatalog,
   onOpenSkills,
   onOpenConnectors,
+  askedAt = 0,
+  confirmDelete = false,
 }: {
   agent: AgentView;
   /** The section to open on, such as Harness when the chat sent the person to sign in. */
@@ -143,12 +145,16 @@ export function Settings({
   onOpenSkills: () => void;
   /** Opens the agent's Connectors tab, where connectors are added, signed in and removed. */
   onOpenConnectors: () => void;
+  /** Changes each time a section is asked for, so that the same section can be asked for again. */
+  askedAt?: number;
+  /** True when "Delete…" asked, so that the delete question is already showing. */
+  confirmDelete?: boolean;
 }) {
   const [name, setName] = useState(agent.name);
   const [nameSaved, setNameSaved] = useState(false);
   const [section, setSection] = useState<SectionId>(startSection);
-  // A menu can open the panel again on another section while it is open.
-  useEffect(() => setSection(startSection), [startSection]);
+  // A menu can ask again for a section while the settings are open.
+  useEffect(() => setSection(startSection), [startSection, askedAt]);
   const show = (id: SectionId) => section === id;
   // In the cloud, the agent's computer, its start and its accounts are decided by the cloud and the workspace.
   const cloud = sleepsWhenIdle(agent);
@@ -164,12 +170,12 @@ export function Settings({
     return "settings" in parsed && preApproves(parsed.settings);
   });
   const harnessName = useHarnessName();
-  const [confirming, setConfirming] = useState(() => store.snapshot().settingsPanel?.confirmDelete === true);
+  const [confirming, setConfirming] = useState(confirmDelete);
   const { removing: removingNow } = useCatervas();
   const removing = removingNow[agent.id] === true;
   useEffect(() => setName(agent.name), [agent.id, agent.name]);
   // Opened from "Delete…" in a menu, the question is already showing; otherwise it waits to be asked.
-  useEffect(() => setConfirming(store.snapshot().settingsPanel?.confirmDelete === true), [agent.id]);
+  useEffect(() => setConfirming(confirmDelete), [agent.id, confirmDelete, askedAt]);
 
   const visible = (id: string) => agent.toolchains === null || agent.toolchains.includes(id);
   function toggleToolchain(id: string) {
