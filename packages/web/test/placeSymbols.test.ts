@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   AppsSymbol,
+  ArtifactsSymbol,
   BoardSymbol,
   HomeSymbol,
   LibrarySymbol,
@@ -20,6 +21,7 @@ import {
 
 const CUT = [
   HomeSymbol,
+  ArtifactsSymbol,
   WaitingSymbol,
   PagesSymbol,
   LibrarySymbol,

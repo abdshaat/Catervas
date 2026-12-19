@@ -53,7 +53,7 @@ import { AgentsOverview } from "./AgentsOverview";
 import { WorkspaceItemView } from "./WorkspaceItem";
 import { PagePath } from "./PagePath";
 import { DeletedList, DeletedPageView } from "./DeletedPages";
-import { itemsOf } from "./workspaceItems";
+import { artifactsOf, itemsOf } from "./workspaceItems";
 import { FirstUseQuestion, useFirstUseTicks } from "./FirstUse";
 import { OwnAppSetup } from "./OwnAppSetup";
 
@@ -391,6 +391,9 @@ function useDocumentTitle(state: ReturnType<typeof useCatervas>) {
         ? (agent?.name ?? (state.agents.length === 0 ? "Welcome" : "Home"))
         : state.agents.length === 0 && (state.page === "home" || state.page === "waiting")
           ? "Welcome"
+        : state.page === "groups" && state.workspaceTab === "design-system" && state.openDesignSystem && group
+          ? // An open design system names the tab, as an open page does.
+            (artifactsOf(group).find((each) => each.id === state.openDesignSystem)?.name ?? group.name)
         : state.page === "groups"
           ? (group?.name ?? "Workspaces")
           : state.page === "item"

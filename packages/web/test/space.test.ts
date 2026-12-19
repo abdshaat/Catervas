@@ -61,7 +61,11 @@ describe("the place of the rail that is open", () => {
     expect(placeOf({ page: "groups", workspaceTab: "overview" })).toBe("home");
     expect(placeOf({ page: "groups", workspaceTab: "board" })).toBe("board");
     expect(placeOf({ page: "groups", workspaceTab: "jobs" })).toBe("jobs");
-    expect(placeOf({ page: "groups", workspaceTab: "items" })).toBe("pages");
+    // The Artifacts place, a design system opened from it, and the tabs of before 19 December 2026 that it replaced.
+    expect(placeOf({ page: "groups", workspaceTab: "artifacts" })).toBe("artifacts");
+    expect(placeOf({ page: "groups", workspaceTab: "design-system" })).toBe("artifacts");
+    expect(placeOf({ page: "groups", workspaceTab: "pages" })).toBe("artifacts");
+    expect(placeOf({ page: "groups", workspaceTab: "items" })).toBe("artifacts");
     expect(placeOf({ page: "groups", workspaceTab: "goal" })).toBe("home");
   });
 
@@ -93,13 +97,17 @@ describe("a page opened from a place stays in that place (owner, 9 December 2026
     expect(itemPlaceFor({ page: "item", workspaceTab: "overview", itemPlace: "agents" })).toBe("agents");
   });
 
-  it("keeps Pages for a page opened there", () => {
-    expect(itemPlaceFor({ page: "groups", workspaceTab: "pages", groups: [pages] })).toBe("pages");
-    expect(placeOf({ page: "item", workspaceTab: "overview", itemPlace: "pages" })).toBe("pages");
+  it("keeps Artifacts for a page opened there, and for one opened from a design system", () => {
+    expect(itemPlaceFor({ page: "groups", workspaceTab: "artifacts", groups: [pages] })).toBe("artifacts");
+    expect(itemPlaceFor({ page: "groups", workspaceTab: "design-system", groups: [pages] })).toBe("artifacts");
+    expect(placeOf({ page: "item", workspaceTab: "overview", itemPlace: "artifacts" })).toBe("artifacts");
   });
 
-  it("counts a place kept on Sheets as Pages, and one kept on Whiteboards as Home, after they left in December 2026", () => {
-    expect(keptPlace("files")).toBe("pages");
+  it("counts a place kept on Sheets, Pages or Design System as Artifacts, and one kept on Whiteboards as Home", () => {
+    expect(keptPlace("files")).toBe("artifacts");
+    expect(keptPlace("pages")).toBe("artifacts");
+    expect(keptPlace("design-system")).toBe("artifacts");
+    expect(keptPlace("artifacts")).toBe("artifacts");
     expect(keptPlace("whiteboards")).toBe("home");
     expect(keptPlace("agents")).toBe("agents");
     expect(keptPlace("nonsense")).toBeNull();
@@ -110,15 +118,15 @@ describe("a page opened from a place stays in that place (owner, 9 December 2026
     // Such as an address opened in a new tab, a bookmark, or a tab whose kept place is older than 9 December 2026.
     expect(placeOf({ page: "item", workspaceTab: "overview", itemPlace: null })).toBe("home");
     expect(placeOf({ page: "item", workspaceTab: "overview", groups: [pages] })).toBe("home");
-    // The next page opened from that sidebar keeps it, rather than staying in Pages.
+    // The next page opened from that sidebar keeps it, rather than staying in Artifacts.
     expect(itemPlaceFor({ page: "item", workspaceTab: "overview", itemPlace: null })).toBe("home");
   });
 
   it("opens the Deleted list in the place the person is in, as a page opens", () => {
     expect(itemPlaceFor({ page: "agents", workspaceTab: "overview" })).toBe("agents");
     expect(placeOf({ page: "deleted", workspaceTab: "overview", itemPlace: "agents" })).toBe("agents");
-    expect(itemPlaceFor({ page: "groups", workspaceTab: "pages" })).toBe("pages");
-    expect(placeOf({ page: "deleted", workspaceTab: "overview", itemPlace: "pages" })).toBe("pages");
+    expect(itemPlaceFor({ page: "groups", workspaceTab: "artifacts" })).toBe("artifacts");
+    expect(placeOf({ page: "deleted", workspaceTab: "overview", itemPlace: "artifacts" })).toBe("artifacts");
     expect(placeOf({ page: "deleted", workspaceTab: "overview" })).toBe("home");
   });
 });

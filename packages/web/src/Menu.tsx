@@ -97,6 +97,7 @@ export function MenuItem({
   disabled = false,
   shortcut,
   title,
+  about,
 }: {
   icon: ReactNode;
   children: ReactNode;
@@ -106,6 +107,8 @@ export function MenuItem({
   shortcut?: string;
   /** Said when the pointer rests on it, such as why it cannot be chosen. */
   title?: string;
+  /** A short line under the item's name that says what it makes, as in the menu "New artifact". */
+  about?: string;
 }) {
   return (
     <button
@@ -113,13 +116,20 @@ export function MenuItem({
       tabIndex={-1}
       disabled={disabled}
       title={title}
-      className={`${MENU_ITEM} ${danger ? "!text-fail-ink" : ""}`}
+      className={`${MENU_ITEM} ${about ? "!h-auto min-h-8 py-1.5" : ""} ${danger ? "!text-fail-ink" : ""}`}
       onClick={onSelect}
     >
-      <span aria-hidden className={`flex size-4 items-center justify-center ${danger ? "" : "text-ink-3"}`}>
+      <span aria-hidden className={`flex items-center justify-center ${about ? "size-5" : "size-4"} ${danger ? "" : "text-ink-3"}`}>
         {icon}
       </span>
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {about ? (
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate">{children}</span>
+          <span className="text-[12px] leading-[1.35] text-ink-3">{about}</span>
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1 truncate">{children}</span>
+      )}
       {shortcut && <kbd className="font-sans text-[11px] text-ink-3">{shortcut}</kbd>}
     </button>
   );

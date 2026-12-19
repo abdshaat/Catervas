@@ -21,6 +21,8 @@ const places: [Place, string][] = [
   [{ page: "groups", groupId: "grp_1", tab: "overview" }, "/workspaces/grp_1"],
   [{ page: "groups", groupId: "grp_1", tab: "board" }, "/workspaces/grp_1/board"],
   [{ page: "groups", groupId: "grp_1", tab: "jobs" }, "/workspaces/grp_1/jobs"],
+  [{ page: "groups", groupId: "grp_1", tab: "artifacts" }, "/workspaces/grp_1/artifacts"],
+  // Addresses of before 19 December 2026 still read as the tab they name; `placeToOpen` opens the Artifacts place.
   [{ page: "groups", groupId: "grp_1", tab: "pages" }, "/workspaces/grp_1/pages"],
   [{ page: "groups", groupId: "grp_1", tab: "design-system" }, "/workspaces/grp_1/design-system"],
   [{ page: "groups", groupId: "grp_1", tab: "design-system", designSystem: "dsy_1" }, "/workspaces/grp_1/design-system/dsy_1"],
@@ -139,10 +141,37 @@ describe("what the dashboard shows is the place in the address", () => {
     expect(placeToOpen(placeAt("/workspaces/grp_1/email"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
-  it("opens Pages from an old address to the Files tab, and the overview from one to the Whiteboards tab", () => {
+  it("opens Artifacts from an old address to the Files tab, and the overview from one to the Whiteboards tab", () => {
     // Spreadsheets, whiteboards and folders left Catervas in December 2026.
-    expect(placeToOpen(placeAt("/workspaces/grp_1/files"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "pages" });
+    expect(placeToOpen(placeAt("/workspaces/grp_1/files"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
     expect(placeToOpen(placeAt("/workspaces/grp_1/whiteboards"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
+  });
+
+  it("opens the Artifacts place, or the same design system, from the addresses of the Pages and Design System places (19 December 2026)", () => {
+    const withSystem = { ...known, groups: [{ ...group, items: [{ id: "page_1", kind: "page" }, { id: "dsy_1", kind: "design_system" }] }] };
+    const open = (address: string) => placeToOpen(placeAt(address), withSystem as never);
+    expect(open("/workspaces/grp_1/artifacts")).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
+    expect(open("/workspaces/grp_1/pages")).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
+    // The Design System's library opens the Artifacts place on its chip "Design systems".
+    expect(open("/workspaces/grp_1/design-system")).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts", artifactKind: "design_system" });
+    // One design system opens its own screen, by its own address and by the address of an item, which agents give out.
+    const system = { page: "groups", selectedGroupId: "grp_1", workspaceTab: "design-system", openDesignSystem: "dsy_1" };
+    expect(open("/workspaces/grp_1/design-system/dsy_1")).toEqual(system);
+    expect(open("/workspaces/grp_1/items/dsy_1")).toEqual(system);
+    // A page keeps opening the page screen.
+    expect(open("/workspaces/grp_1/items/page_1")).toEqual({ page: "item", selectedGroupId: "grp_1", selectedItem: { groupId: "grp_1", itemId: "page_1" } });
+    // Where design systems are not offered, the library's address opens the Artifacts place on every kind, and a
+    // design system's address the overview.
+    const noSystems = { ...withSystem, offers: { ...withSystem.offers, designSystem: false } };
+    expect(placeToOpen(placeAt("/workspaces/grp_1/design-system"), noSystems as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
+    expect(placeToOpen(placeAt("/workspaces/grp_1/design-system/dsy_1"), noSystems as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
+  });
+
+  it("shows the Artifacts place's own address, never the old library's, once the state rests there", () => {
+    const at = (over: Partial<Whereabouts>) => addressOf(shownPlace({ page: "groups", selectedAgentId: null, selectedSession: {}, selectedGroupId: "grp_1", workspaceTab: "overview", selectedItem: null, ...over })!);
+    expect(at({ workspaceTab: "artifacts" })).toBe("/workspaces/grp_1/artifacts");
+    expect(at({ workspaceTab: "design-system", openDesignSystem: null })).toBe("/workspaces/grp_1/artifacts");
+    expect(at({ workspaceTab: "design-system", openDesignSystem: "dsy_1" })).toBe("/workspaces/grp_1/design-system/dsy_1");
   });
 
   it("opens nothing from an old address to a spreadsheet, so the dashboard opens its first page", () => {

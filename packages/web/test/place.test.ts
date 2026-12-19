@@ -48,7 +48,7 @@ describe("a reload opens the place that was open", () => {
 
   it("opens the goal from an address kept when it was on the tab of the team", () => {
     expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "goal" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "goal" });
-    // One design system of the Design System's library is a place of its own, and only on that tab.
+    // One design system is a place of its own, and only on that tab.
     const system = shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "design-system", openDesignSystem: "dsy_1" }));
     expect(system).toEqual({ page: "groups", groupId: "grp_1", tab: "design-system", designSystem: "dsy_1" });
     expect(placeToOpen(system, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "design-system", openDesignSystem: "dsy_1" });
@@ -64,11 +64,32 @@ describe("a reload opens the place that was open", () => {
     expect(placeToOpen(item, known)).toEqual({ page: "item", selectedGroupId: "grp_1", selectedItem: { groupId: "grp_1", itemId: "page_1" } });
   });
 
-  it("opens Pages for a tab kept on Files or All files, and the overview for one kept on Whiteboards", () => {
+  it("opens Artifacts for a tab kept on Files or All files, and the overview for one kept on Whiteboards", () => {
     // Spreadsheets, whiteboards and folders left Catervas in December 2026.
-    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "files" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "pages" });
-    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "items" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "pages" });
+    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "files" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
+    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "items" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
     expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "whiteboards" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
+  });
+
+  it("opens Artifacts for a place kept for this tab on Pages or on the Design System's library (19 December 2026)", () => {
+    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "pages" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
+    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "design-system" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts", artifactKind: "design_system" });
+    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "artifacts" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
+    // A page kept as opened from Pages or the Design System counts as opened from Artifacts.
+    for (const from of ["pages", "design-system", "files"]) {
+      expect(placeToOpen({ page: "item", groupId: "grp_1", itemId: "page_1", from } as never, known)).toEqual({
+        page: "item",
+        selectedGroupId: "grp_1",
+        selectedItem: { groupId: "grp_1", itemId: "page_1" },
+        itemPlace: "artifacts",
+      });
+    }
+    expect(placeToOpen({ page: "deleted", groupId: "grp_1", from: "pages" } as never, known)).toEqual({ page: "deleted", selectedGroupId: "grp_1", itemPlace: "artifacts" });
+  });
+
+  it("opens a design system kept as an item for this tab on its own screen", () => {
+    const withSystem = { ...known, groups: [{ ...group, items: [{ id: "page_1", kind: "page" }, { id: "dsy_1", kind: "design_system" }] } as unknown as GroupView] };
+    expect(placeToOpen({ page: "item", groupId: "grp_1", itemId: "dsy_1" }, withSystem)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "design-system", openDesignSystem: "dsy_1" });
   });
 
   it("opens a page of its own, such as Waiting on you", () => {

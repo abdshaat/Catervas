@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowLeft, Check, Code2, Copy, Download, ExternalLink, LayoutTemplate, Maximize2, MessageSquare, MessageSquarePlus, Pencil, Plus, Send, Trash2, Upload, X } from "lucide-react";
+import { Check, Code2, Copy, Download, ExternalLink, LayoutTemplate, Maximize2, MessageSquare, MessageSquarePlus, Pencil, Plus, Send, Trash2, Upload, X } from "lucide-react";
 import type { GroupView } from "@catervas/daemon";
 import { Button, buttonClass, ConfirmButton } from "./ui";
 import { mockupPageAddress } from "./mockupAddress";
 import { Markdown } from "./Markdown";
 import { DesignSystemSymbol } from "./placeSymbols";
-import { DesignSystemLibrary } from "./DesignSystemLibrary";
+import { PagePath } from "./PagePath";
 import { store, useCatervas } from "./store";
 import { CommentThreads, pinNumbers } from "./DesignSystemComments";
 import { AnimationPoster, CanvasEditor, CanvasView, canvasOf, PlayControl, PreviewFrame, stageClass, type Canvas, type PreviewTheme } from "./DesignSystemPreview";
@@ -33,9 +33,10 @@ import {
 } from "./designSystemApi";
 
 /*
- * The Design System, an app under Apps (owner, 7 December 2026; design on the page "Design System app (design)").
- * A workspace holds a library of design systems (card kcard_9687894a43): the app opens on their cards
- * (DesignSystemLibrary.tsx), and a card opens one design system here, the look and the voice of a project in twelve
+ * A design system's screen (owner, 7 December 2026; design on the page "Design System app (design)").
+ * A workspace holds several design systems (card kcard_9687894a43). Since 19 December 2026 they are artifacts beside
+ * the pages: the Artifacts place (PagesDashboard.tsx) lists them, and a card or a row of the sidebar's tree opens one
+ * design system here, the look and the voice of a project in twelve
  * sections, which the person and the workspace's agents both fill. Components, animations and mockups run live in closed frames
  * (DesignSystemPreview.tsx). The person drags components onto a canvas, reorders items by dragging, drops files into
  * Assets, comments on any item or spot, and sends a suggestion to the agent (DesignSystemComments.tsx). The screen
@@ -53,29 +54,21 @@ export function openDesignSystemAt(section: DesignSection): void {
   sectionToOpen = section;
 }
 
-/** The app: the library of design systems, or the one the person opened, which the address also names. */
+/**
+ * The design system the person opened, which the address also names. Without one, which the store never leaves, it
+ * shows nothing: the Design System's library of before 19 December 2026 is the Artifacts place now.
+ */
 export function DesignSystemApp({ group }: { group: GroupView }) {
   const systemId = useCatervas().openDesignSystem;
-  const [notice, setNotice] = useState<string | null>(null);
-  if (systemId === null) {
-    return (
-      <DesignSystemLibrary
-        group={group}
-        notice={notice}
-        onOpen={(id) => {
-          setNotice(null);
-          store.openDesignSystem(id);
-        }}
-      />
-    );
-  }
+  if (systemId === null) return null;
   return (
     <OneDesignSystem
       key={systemId}
       group={group}
       systemId={systemId}
       onBack={(words, gone) => {
-        setNotice(words);
+        // The notice, such as "That design system is no longer in this workspace.", shows at the foot of the screen.
+        if (words) store.tell(words);
         store.openDesignSystem(null, gone);
       }}
     />
@@ -83,7 +76,7 @@ export function DesignSystemApp({ group }: { group: GroupView }) {
 }
 
 /**
- * One design system of the library, with its sections. `onBack` returns to the library: `gone` is true after a delete
+ * One design system, with its sections. `onBack` leaves it for the Artifacts place: `gone` is true after a delete
  * or when the design system is no longer there, with a notice in the second case.
  */
 function OneDesignSystem({ group, systemId, onBack }: { group: GroupView; systemId: string; onBack: (notice: string | null, gone: boolean) => void }) {
@@ -166,10 +159,9 @@ function OneDesignSystem({ group, systemId, onBack }: { group: GroupView; system
       {/* The design's own fonts, so that the type samples show in them. They come from inside the page only. */}
       <style>{fontFaces(view.css)}</style>
       <div className="mb-2 flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <button type="button" onClick={() => onBack(null, false)} className="flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-ink-2 hover:bg-hover hover:text-ink">
-          <ArrowLeft size={14} aria-hidden />
-          All design systems
-        </button>
+        {/* Where it sits: the workspace, and the pages and design systems it is inside (19 December 2026). Until then
+            a button led back to the library of design systems, which is the Artifacts place now. */}
+        <PagePath group={group} page={{ id: systemId }} />
         <ConfirmButton dense variant="quiet" aria-label={`Delete ${view.system.name}`} title="Delete" question={`Delete ${view.system.name} with everything in it? It goes to the Deleted list, where it can be brought back.`} confirmLabel="Delete" onConfirm={() => void remove()}>
           <Trash2 size={14} aria-hidden />
           Delete
@@ -1941,7 +1933,7 @@ function AskSheet({ view, base, onClose, onProblem }: { view: DesignSystemView; 
         <h3 className="font-semibold">Ask {view.agent}</h3>
       </SheetHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <p className="mb-3 text-ink-2">{view.agent} gets the request as a card on the board, and its changes show in the Design System as it works.</p>
+        <p className="mb-3 text-ink-2">{view.agent} gets the request as a card on the board, and its changes show in this design system as it works.</p>
         <AskForm view={view} base={base} onSent={() => undefined} onProblem={onProblem} />
       </div>
     </Layer>
