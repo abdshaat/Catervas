@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { agentPaths, buildWorkflow, JobInput, type BoardScope } from "@catervas/core";
-import { startDaemon, type AgentView, type BoardView, type JobRunView, type SessionView } from "../src/index.js";
+import { agentPaths } from "@catervas/core";
+import { startDaemon, type AgentView, type JobRunView, type SessionView } from "../src/index.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 import { callJobTool } from "../src/workspace-jobs.js";
 
@@ -52,13 +52,8 @@ async function draw(steps: Step[], schedule: Record<string, unknown> = { days: "
   refusing = false;
   const agent = await client.createAgent({ approvals: "auto-all", start: false });
   refusing = true;
-  const scope: BoardScope = { kind: "agent", id: agent.id };
-  const board = await client.call<BoardView>("GET", `/api/boards/agent/${agent.id}`);
-  let made = 0;
-  const id = `w_code${++counter}`;
-  const workflow = buildWorkflow(JobInput.parse({ name: `Code job ${counter}`, schedule, steps }), { id, x: 0, y: 0, runnerId: null }, (prefix) => `${prefix}_${id}_${++made}`);
-  await client.call("PUT", `/api/boards/${scope.kind}/${scope.id}`, { doc: { ...board.doc, workflows: [...board.doc.workflows, workflow] }, version: board.version });
-  return { id, agent };
+  const made = await client.call<{ id: string }>("POST", `/api/agents/${agent.id}/jobs`, { name: `Code job ${++counter}`, schedule, steps });
+  return { id: made.id, agent };
 }
 
 const runs = (job: { id: string }) => client.call<JobRunView[]>("GET", `/api/jobs/${job.id}/runs`);
@@ -146,10 +141,10 @@ describe("a job of Run code steps", () => {
   });
 
   it("refuses to wake an agent's job every few minutes", async () => {
-    const job = await draw([{ key: "think", kind: "task", instructions: "Think." }], { days: "every day", everyMinutes: 5 });
-    const detail = await client.call<{ problems: string[]; ready: boolean }>("GET", `/api/jobs/${job.id}`);
-    expect(detail.ready).toBe(false);
-    expect(detail.problems.join(" ")).toContain("Only a job made of Run code steps can wake every few minutes");
+    // The job is refused when it is made, with the reason.
+    await expect(draw([{ key: "think", kind: "task", instructions: "Think." }], { days: "every day", everyMinutes: 5 })).rejects.toThrow(
+      "Only a job made of Run code steps can wake every few minutes",
+    );
   });
 
   it("runs code and agent steps in one job, starting the agent only for the agent's steps", async () => {
