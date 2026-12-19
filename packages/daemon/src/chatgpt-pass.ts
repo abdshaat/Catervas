@@ -9,8 +9,7 @@
  * Catervas therefore keeps the only real sign-in, in the Model center, and renews it itself, once, before it
  * expires. Each agent gets a file whose expiry lies far in the future and whose renewal token is worth nothing, so
  * that Goose never renews. On a person's computer the file holds the real access token, and Catervas writes the
- * new one into every agent's file after each renewal. In Catervas Cloud the file holds a stand-in, and the proxy
- * outside the container puts the real access token on each call.
+ * new one into every agent's file after each renewal.
  */
 
 /** Goose's sign-in file for chatgpt_codex, as Goose writes and reads it (its TokenData). */

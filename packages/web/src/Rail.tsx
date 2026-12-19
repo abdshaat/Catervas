@@ -1,5 +1,4 @@
 import type { WorkspaceColour } from "@catervas/core";
-import { newAgentChoices } from "./cloudWords";
 import { ArrowDown, ArrowUp, ArrowUpRight, FileText, FolderPlus, MoreHorizontal, Pencil, Plus, Presentation, Settings as SettingsIcon, Sheet, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentView, GroupBoard, GroupView, HarnessView } from "@catervas/daemon";
@@ -365,10 +364,9 @@ export function NewAgent({
   const [fixedAt, setFixedAt] = useState({ top: 0, left: 0 });
   // An agent's group is chosen here, when it is made, and at no later time.
   const [chosenGroup, setChosenGroup] = useState("");
-  const choices = newAgentChoices(offers);
   // Where every agent must be in a workspace, the first one is chosen until the person picks another.
   const groupId =
-    group?.id ?? (groups.some((each) => each.id === chosenGroup) ? chosenGroup : choices.noWorkspace ? null : (groups[0]?.id ?? null));
+    group?.id ?? (groups.some((each) => each.id === chosenGroup) ? chosenGroup : null);
   // Only an Owner makes agents in a workspace of several people; anyone else is told so before choosing a program.
   const chosen = group ?? groups.find((each) => each.id === groupId);
   const refusedHere = chosen ? addAgentRefusal(people[chosen.id], chosen.name) : null;
@@ -553,7 +551,7 @@ export function NewAgent({
                 <button
                   key={harness.id}
                   className="flex min-h-8 py-1 pointer-coarse:min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] transition-colors hover:bg-hover"
-                  onClick={() => (choices.askWhere ? setAsking(harness) : create(harness.id, "docker", false))}
+                  onClick={() => setAsking(harness)}
                 >
                   <HarnessLogo harness={harness} size={22} />
                   <span>
@@ -582,7 +580,7 @@ export function NewAgent({
                     className={`${FIELD} mt-1 w-full`}
                     onChange={(event) => setChosenGroup(event.target.value)}
                   >
-                    {choices.noWorkspace && <option value="">None</option>}
+                    <option value="">None</option>
                     {groups.map((each) => (
                       <option key={each.id} value={each.id}>
                         {each.name}
@@ -597,7 +595,7 @@ export function NewAgent({
                   It stays in “{group.name}”.
                 </p>
               )}
-              {!group && choices.fromFile && (
+              {!group && (
               <label className="flex w-full cursor-pointer rounded-md px-3 py-2 text-[13px] text-ink-2 hover:bg-hover hover:text-ink focus-within:bg-hover">
                 <span>
                   From a saved file…

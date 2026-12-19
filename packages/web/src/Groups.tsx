@@ -1,4 +1,3 @@
-import { GitHubConnectPanel } from "./GitHubConnect";
 import { GitHubMark } from "./WorkspaceGitHub";
 import { Archive, ArrowLeft, ShieldCheck, Bot, Check, ChevronRight, Clock, FileText, Folder, FolderPlus, Layers, MessageSquare, Plus, Share2, Sheet, Trash2 } from "lucide-react";
 import { PagesDashboard } from "./PagesDashboard";
@@ -32,7 +31,6 @@ import { FOLDER_TONE, iconFor, MAKE_TONE, toneFor } from "./itemIcon";
 import { NewAgent, WorkspaceMark, WorkspaceMenu } from "./Rail";
 import { SETTINGS_TABS } from "./Sidebar";
 import { stepWorkspace } from "./workspaceOrder";
-import { AgentsNotOfferedText } from "./NotOffered";
 import {
   foldersIn,
   foldersOf,
@@ -55,14 +53,12 @@ import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
 import { Checklist } from "./FirstUse";
 import { CustomiseCards, homeCardsFor, PinnedCard, useHiddenCards, WaitingCard } from "./HomeCards";
 import { MembersView } from "./Members";
-import { WorkspaceKeysView } from "./WorkspaceKeys";
 import { WorkspaceExport } from "./WorkspaceExport";
 import { DesignSystemApp } from "./DesignSystem";
 import { ContextCenter } from "./ContextCenter";
 import { WorkspaceNameSection, WorkspaceSettings } from "./WorkspaceSettings";
 import { WorkspaceHandover } from "./WorkspaceHandover";
-import { mayInvite, mayMakeWorkspaces, mayManagePeople, showsMembers } from "./people";
-import { CloudWorkspaceGitHubButton } from "./CloudWorkspaceGitHub";
+import { showsMembers } from "./people";
 import { Button, FIELD, PageHeader, ROW, rowTone, Seal, StatusDot, statusOf } from "./ui";
 
 /** A form's button becomes the main button once there is something to send. */
@@ -283,9 +279,6 @@ function Workspace({
     { id: "context" as const, label: "Context" },
     ...(items !== null ? [{ id: "items" as const, label: "All files", count: items.length }] : []),
     ...(offers.shelf ? [{ id: "access" as const, label: "Shared access" }] : []),
-    // Only where the host keeps the workspace's own model key and spending limit, as in the cloud.
-    // Where the keys are in the Model center of Settings, this tab keeps only the spending.
-    ...(offers.workspaceKeys ? [{ id: "keys" as const, label: offers.modelCenter ? "Spending" : "Model and spending" }] : []),
     // Only where more than one person can be in a workspace: on one person's own machine nothing changes.
     ...(showsMembers(groupPeople, me) ? [{ id: "members" as const, label: "Members", count: groupPeople ? groupPeople.members.length + groupPeople.invitations.length : undefined }] : []),
     // Its name and logo; also opened from Settings in its "⋯" menu.
@@ -358,12 +351,7 @@ function Workspace({
                 <MonthSpending groupId={group.id} />
               </span>
             )}
-            {offers.github ? (
-              <WorkspaceGitHubButton group={group} github={github} />
-            ) : (
-              // In the cloud the workspace signs in to GitHub by itself, with a code (owner, 6 December 2026).
-              offers.hostedAgents && <CloudWorkspaceGitHubButton group={group} owner={mayManagePeople(groupPeople)} />
-            )}
+            {offers.github && <WorkspaceGitHubButton group={group} github={github} />}
             <WorkspaceMenu group={group} memberCount={members.length} size="header" moveUp={moveWorkspace(-1)} moveDown={moveWorkspace(1)} />
           </span>
         </div>
@@ -434,11 +422,7 @@ function Workspace({
                     )
                   }
                 >
-                  {members.length === 0 && !offers.agents ? (
-                    <PanelEmpty>
-                      <AgentsNotOfferedText titled />
-                    </PanelEmpty>
-                  ) : members.length === 0 ? (
+                  {members.length === 0 ? (
                     <PanelEmpty
                       action={<NewAgent variant="group" group={group} harnesses={harnesses} containers={containers} />}
                     >
@@ -556,29 +540,17 @@ function Workspace({
         {tab === "context" && <ContextCenter group={group} />}
         {tab === "items" && items !== null && <ItemList group={group} items={items} />}
         {tab === "members" && (
-          <MembersView group={group} people={groupPeople} invites={mayInvite(me)} cloudInvites={me?.mayInviteToCloud === true} startsAlone={me?.mayInviteToCloud !== undefined} />
+          <MembersView group={group} people={groupPeople} />
         )}
-        {tab === "keys" && <WorkspaceKeysView group={group} people={groupPeople} />}
         {tab === "settings" && <WorkspaceSettings group={group} />}
-        {/* Where there is no Shared access tab, as in the cloud, the handover is the last part of Settings. */}
-        {tab === "settings" && offers.handover && ownerHere && !offers.shelf && <div className="mt-4 max-w-3xl">{handover}</div>}
         {tab === "access" && (
           <div className="max-w-3xl space-y-4">
-            {offers.shelf ? (
-              <>
-                <Section title="GitHub" icon={<GitHubMark size={15} />} hint="Agents act as this account, unless one has its own.">
-                  <GitHubSection agent={group} github={github} />
-                </Section>
-                <Section title="Connectors" icon={<ConnectorsSymbol size={17} />} hint="Changes apply on the next start.">
-                  <Connectors agent={group} library={connectors} catalog={catalog} />
-                </Section>
-              </>
-            ) : (
-              // In the cloud the workspace signs in to GitHub by itself and each agent keeps its own connectors. Until
-              // 7 December 2026 this tab showed the computer's forms there, and the GitHub part said "GitHub sign-in is
-              // not set up for this installation yet" (owner, from the checklist's Connect GitHub).
-              <CloudWorkspaceAccess group={group} members={members} owner={ownerHere} />
-            )}
+            <Section title="GitHub" icon={<GitHubMark size={15} />} hint="Agents act as this account, unless one has its own.">
+              <GitHubSection agent={group} github={github} />
+            </Section>
+            <Section title="Connectors" icon={<ConnectorsSymbol size={17} />} hint="Changes apply on the next start.">
+              <Connectors agent={group} library={connectors} catalog={catalog} />
+            </Section>
             {offers.connectorAccess && (
               <Section
                 title="Levels of access"
@@ -902,53 +874,10 @@ function JobsLoading() {
   );
 }
 
-/** The words of a workspace's GitHub and connectors in the cloud, kept together so that the tests can read them. */
-export const CLOUD_ACCESS_PANEL_WORDS = {
-  github: "The account its agents act as on GitHub, unless one has a sign-in of its own.",
-  connectors:
-    "Here each agent has its own connectors and its own sign-ins.",
-  noAgents: "Make an agent first. Then add connectors to it.",
-};
-
-/** A workspace's GitHub and connectors in the cloud, where each agent keeps its own connectors. */
-export function CloudWorkspaceAccess({ group, members, owner }: { group: GroupView; members: AgentView[]; owner: boolean }) {
-  return (
-    <>
-      {/* The workspace's GitHub sign-in in place, with its logo, as on the start page (owner, 7 December 2026). */}
-      <div className="panel px-4 py-4 text-[13px]">
-        <GitHubConnectPanel group={group} owner={owner} way="cloud" />
-      </div>
-      <Section title="Connectors" icon={<ConnectorsSymbol size={17} />} hint={CLOUD_ACCESS_PANEL_WORDS.connectors}>
-        {members.length === 0 ? (
-          <p className="text-[13px] text-ink-3">{CLOUD_ACCESS_PANEL_WORDS.noAgents}</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {members.map((agent) => (
-              <Button
-                key={agent.id}
-                icon={<ConnectorsSymbol size={15} />}
-                aria-label={`Connectors of ${agent.name}`}
-                title={`Connectors of ${agent.name}`}
-                onClick={() => void store.selectAgent(agent.id, "connectors")}
-              >
-                {agent.name}
-              </Button>
-            ))}
-            <Button variant="quiet" onClick={() => store.showPage("library")}>
-              Open the Library
-            </Button>
-          </div>
-        )}
-      </Section>
-    </>
-  );
-}
-
 function NewGroup({ first }: { first: boolean }) {
   // The same card as "New workspace" in the workspace switcher, so that a workspace is made one way only.
   const [making, setMaking] = useState(false);
-  const { offers, me } = useCatervas();
-  if (!mayMakeWorkspaces(me)) return null;
+  const { offers } = useCatervas();
   return (
     <Section
       title={first ? "Make your first workspace" : "Make another workspace"}
@@ -991,7 +920,7 @@ function Group({
 }) {
   const [confirming, setConfirming] = useState(false);
   const members = agents.filter((agent) => group.members.includes(agent.id));
-  const { offers, people } = useCatervas();
+  const { offers } = useCatervas();
 
   return (
     <div className="space-y-4">
@@ -1032,30 +961,21 @@ function Group({
         />
       </Section>
 
-      {offers.shelf ? (
-        <>
-          <Section
-            title="GitHub"
-            icon={<GitHubMark size={15} />}
-            hint="Agents act as this account, unless one has its own."
-          >
-            <GitHubSection agent={group} github={github} />
-          </Section>
+      <Section
+        title="GitHub"
+        icon={<GitHubMark size={15} />}
+        hint="Agents act as this account, unless one has its own."
+      >
+        <GitHubSection agent={group} github={github} />
+      </Section>
 
-          <Section
-            title="Connectors"
-            icon={<ConnectorsSymbol size={17} />}
-            hint="A new connection restarts the running agents, and their tasks carry on. A removed one goes on the next start."
-          >
-            <Connectors agent={group} library={connectors} catalog={catalog} />
-          </Section>
-        </>
-      ) : (
-        // In the cloud there is no shelf of a computer to share connectors from: each agent has its own connectors and
-        // sign-ins, and the workspace signs in to GitHub by itself. Until 6 December 2026 this place showed the
-        // computer's forms, and adding a connector answered "This is not offered by Catervas in the cloud yet".
-        <CloudWorkspaceAccess group={group} members={members} owner={mayManagePeople(people[group.id])} />
-      )}
+      <Section
+        title="Connectors"
+        icon={<ConnectorsSymbol size={17} />}
+        hint="A new connection restarts the running agents, and their tasks carry on. A removed one goes on the next start."
+      >
+        <Connectors agent={group} library={connectors} catalog={catalog} />
+      </Section>
 
       {offers.connectorAccess && (
         <Section

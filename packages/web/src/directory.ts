@@ -401,26 +401,14 @@ export function holderState(
 }
 
 /**
- * How an item is given to an agent on this Catervas. On a computer, it goes through the shared shelf: a
- * well-known connector or a ready-made skill is put on the shelf first. In the cloud there is no shelf, so the
- * cloud's own calls give the agent its copy straight away; a connector added by address is not offered there.
+ * How an item is given to an agent on this Catervas: it goes through the shared shelf, and a well-known connector or
+ * a ready-made skill is put on the shelf first.
  */
-export type GiveRoute =
-  | "shelf-catalog-connector"
-  | "shelf-own-connector"
-  | "shelf-catalog-skill"
-  | "shelf-own-skill"
-  | "cloud-connector"
-  | "cloud-skill"
-  | "none";
+export type GiveRoute = "shelf-catalog-connector" | "shelf-own-connector" | "shelf-catalog-skill" | "shelf-own-skill" | "none";
 
-export function giveRoute(item: Pick<DirectoryItem, "kind" | "entry" | "shelved" | "readyMade">, shelf: boolean): GiveRoute {
-  if (item.kind === "connector") {
-    if (shelf) return item.entry ? "shelf-catalog-connector" : item.shelved ? "shelf-own-connector" : "none";
-    return item.entry ? "cloud-connector" : "none";
-  }
-  if (shelf) return item.readyMade ? "shelf-catalog-skill" : "shelf-own-skill";
-  return item.readyMade ? "cloud-skill" : "none";
+export function giveRoute(item: Pick<DirectoryItem, "kind" | "entry" | "shelved" | "readyMade">): GiveRoute {
+  if (item.kind === "connector") return item.entry ? "shelf-catalog-connector" : item.shelved ? "shelf-own-connector" : "none";
+  return item.readyMade ? "shelf-catalog-skill" : "shelf-own-skill";
 }
 
 /** What the switch above the directory shows: everything, only connectors, or only skills. */

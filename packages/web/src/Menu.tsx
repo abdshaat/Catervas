@@ -1,4 +1,4 @@
-import { isChanging, wakeButtons } from "./wake";
+import { isChanging } from "./agentState";
 import {
   ArrowUpRight,
   Copy,
@@ -225,8 +225,6 @@ const TAB_ICONS: Record<AgentTab, ReactNode> = {
 function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: () => void; withOpen: boolean }) {
   const running = agent.state === "running";
   const changing = isChanging(agent);
-  // An agent that sleeps is put to sleep and woken, not stopped and started, and has no restart.
-  const words = wakeButtons(agent);
   const act = (action: () => void) => () => {
     close();
     action();
@@ -245,17 +243,15 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
             disabled={changing}
             onSelect={act(() => void store.lifecycle(agent.id, "stop"))}
           >
-            {words?.sleep ?? "Stop"}
+            Stop
           </MenuItem>
-          {!words && (
-            <MenuItem
-              icon={<RotateCw size={14} />}
-              disabled={changing}
-              onSelect={act(() => void store.lifecycle(agent.id, "restart"))}
-            >
-              Restart
-            </MenuItem>
-          )}
+          <MenuItem
+            icon={<RotateCw size={14} />}
+            disabled={changing}
+            onSelect={act(() => void store.lifecycle(agent.id, "restart"))}
+          >
+            Restart
+          </MenuItem>
         </>
       ) : (
         <MenuItem
@@ -263,7 +259,7 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
           disabled={changing}
           onSelect={act(() => void store.lifecycle(agent.id, "start"))}
         >
-          {words?.wake ?? "Start"}
+          Start
         </MenuItem>
       )}
       {/* On a phone the agent page has no room for its tab row, so its views are offered here. */}

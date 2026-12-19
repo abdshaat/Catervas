@@ -141,7 +141,7 @@ interface ShelfEntry {
  * The Library: every connector and skill, laid out as Claude's directory of plugins is. At the top are a search
  * box, a switch for connectors or skills, and Add, for a connector by its address or a skill written here. Then
  * come what is on this Catervas's shelf, the ecosystems, and the directory's rows and categories. Where this
- * Catervas has no shelf, as in the cloud, the shelf and Add are left out.
+ * Catervas has no shelf, the shelf and Add are left out.
  */
 export function Library({
   agents,
@@ -166,7 +166,7 @@ export function Library({
   onBack: () => void;
   /** Show the way back on wide screens too, for when there is no left column. */
   alwaysBack?: boolean;
-  /** Whether this Catervas has a shelf. Without one, as in the cloud, the shelf and Add are left out. */
+  /** Whether this Catervas has a shelf. Without one, the shelf and Add are left out. */
   shelf?: boolean;
 }) {
   const [adding, setAdding] = useState<"connector" | "skill" | null>(null);

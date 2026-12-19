@@ -7,10 +7,8 @@ import type { ContextList } from "../src/context/context-center.js";
 import {
   CONTEXT_HOME,
   CONTEXT_TITLES,
-  CONTEXT_RUN_CHARACTERS,
   COMPACTION_SUMMARY,
   codemapNotePath,
-  contextRuns,
   withGooseMemoryOff,
   workflowSkillPath,
   writeContextHome,
@@ -74,21 +72,11 @@ describe("turning Goose's memory extension off in its settings file", () => {
   });
 });
 
-describe("the paths and runs of the delivery", () => {
+describe("the paths of the delivery", () => {
   it("puts a note under its repository and area, and no name leads out of the folder", () => {
     expect(codemapNotePath("ashaat-catervas/Catervas", "daemon")).toBe(".catervas/context/codemap/ashaat-catervas/Catervas/daemon.md");
     expect(codemapNotePath("../../x", "../etc/passwd")).toBe(".catervas/context/codemap/-/-/x/-etc-passwd.md");
     expect(codemapNotePath("", "a b")).toBe(".catervas/context/codemap/-/a-b.md");
-  });
-
-  it("splits a large delivery into runs, and only the last one removes, with every path kept", () => {
-    const write = Array.from({ length: 30 }, (_, at) => ({ path: `n/${at}.md`, content: "x".repeat(5_000) }));
-    const runs = contextRuns({ write, remove: ["gone.md"], owned: "n" });
-    expect(runs.length).toBeGreaterThan(1);
-    expect(runs.flatMap((run) => run.write)).toEqual(write);
-    for (const run of runs) expect(run.write.reduce((sum, file) => sum + file.path.length + file.content.length, 0)).toBeLessThanOrEqual(CONTEXT_RUN_CHARACTERS);
-    expect(runs.slice(0, -1).every((run) => run.remove.length === 0 && run.owned === undefined)).toBe(true);
-    expect(runs.at(-1)).toMatchObject({ remove: ["gone.md"], owned: "n", keep: write.map((file) => file.path) });
   });
 
   it("writes only what changed, removes what has no text, and keeps the notes folder to the list", () => {

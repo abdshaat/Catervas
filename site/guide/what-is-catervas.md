@@ -53,7 +53,7 @@ Each workspace keeps these things for its own project:
 
 Catervas provides no AI model. It does not include, resell or charge for model use. Each workspace uses your own key or plan from the company that makes the model. Examples are an Anthropic API key, a Claude subscription, a ChatGPT plan and an OpenRouter account. You keep them in the workspace's Model center, and you pay that company directly.
 
-Catervas is not a hosted service. It runs on your computer, and only that computer can open the dashboard. You do not need a Catervas account. A version of Catervas in the cloud is in testing with invited people only, and nobody can sign up for it yet.
+Catervas is not a hosted service. It runs on your computer, and only that computer can open the dashboard. You do not need a Catervas account. Catervas is open source under the MIT License.
 
 Catervas does not make a team of agents. A workspace can hold several agents, but each works on its own. They reach each other only through comments on board cards.
 

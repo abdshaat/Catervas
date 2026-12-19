@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronRight,
   KeyRound,
-  LogOut,
   Mic,
   Monitor,
   Moon,
@@ -22,7 +21,6 @@ import {
   BookOpen,
   Users,
   Activity as ActivityIcon,
-  Wallet,
   Share2,
   Palette,
   Repeat,
@@ -42,7 +40,7 @@ import { PageTree, setPageOpen } from "./PageTree";
 import { pageTrail } from "./pageTree";
 import { PersonMark } from "./PersonMark";
 import { FirstStepsRow } from "./FirstUse";
-import { mayMakeWorkspaces, showsMembers } from "./people";
+import { showsMembers } from "./people";
 import { agentsOn, looseAgents, placeOf, type Place } from "./space";
 import { LOOSE_SPACE, store, useCatervas, type State, type WorkspaceTab } from "./store";
 import { openPlace } from "./Shell";
@@ -51,9 +49,8 @@ import { Button, LogoMark, Seal, statusOf } from "./ui";
 import { foldersOf, itemsOf } from "./workspaceItems";
 import { changedPages, deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
-import { canWrite } from "./wake";
+import { canWrite } from "./agentState";
 import { MAKE_TONE, WHITEBOARD_TONE } from "./itemIcon";
-import { SIGN_OUT_ADDRESS } from "./cloudWords";
 import { UNTITLED } from "./conversationMenu";
 import type { GlobalSection } from "./globalSettings";
 
@@ -116,7 +113,7 @@ export function sidebarPlaces(offers: HostOffers, inWorkspace: boolean, keepsPag
 }
 
 /** The tabs of a workspace that are parts of Settings in the sidebar, not places of their own. */
-export const SETTINGS_TABS: WorkspaceTab[] = ["settings", "goal", "context", "activity", "members", "access", "keys"];
+export const SETTINGS_TABS: WorkspaceTab[] = ["settings", "goal", "context", "activity", "members", "access"];
 
 /** Whether the screen is a part of Settings, so that the sidebar lists the parts of Settings. */
 export function inSettings(state: Pick<State, "page" | "workspaceTab">): boolean {
@@ -701,7 +698,7 @@ function PersonRow() {
               {theme === each.id && <Check size={14} aria-hidden />}
             </button>
           ))}
-          {(offers.voice || offers.signOut) && <MenuSeparator />}
+          {offers.voice && <MenuSeparator />}
           {offers.voice && (
             <button
               role="menuitem"
@@ -716,13 +713,6 @@ function PersonRow() {
               Voice typing
             </button>
           )}
-          {offers.signOut && (
-            // A plain link: the sign-in in front of the host ends the session at this address and shows its own page.
-            <a role="menuitem" tabIndex={-1} href={SIGN_OUT_ADDRESS} className={MENU_ITEM}>
-              <LogOut size={14} aria-hidden className="text-ink-3" />
-              Sign out
-            </a>
-          )}
         </FloatingMenu>
       )}
     </>
@@ -736,7 +726,7 @@ function asking(agents: AgentView[]): number {
 
 /** The top of the sidebar: which workspace is on screen, and its menu of the others. */
 export function WorkspaceSwitcher({ space }: { space: string | null }) {
-  const { groups, agents, offers, me } = useCatervas();
+  const { groups, agents, offers } = useCatervas();
   const opener = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const [find, setFind] = useState("");
@@ -831,21 +821,19 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
             </button>
           )}
           {shownGroups.length === 0 && shownLoose.length === 0 && <p className="px-2.5 py-2 text-[13px] text-ink-3">Nothing has that name.</p>}
-          {(mayMakeWorkspaces(me) || group) && <MenuSeparator />}
-          {mayMakeWorkspaces(me) && (
-            <button
-              role="menuitem"
-              tabIndex={-1}
-              className={MENU_ITEM}
-              onClick={() => {
-                close(false);
-                setMaking(true);
-              }}
-            >
-              <Plus size={15} aria-hidden className="text-ink-3" />
-              New workspace
-            </button>
-          )}
+          <MenuSeparator />
+          <button
+            role="menuitem"
+            tabIndex={-1}
+            className={MENU_ITEM}
+            onClick={() => {
+              close(false);
+              setMaking(true);
+            }}
+          >
+            <Plus size={15} aria-hidden className="text-ink-3" />
+            New workspace
+          </button>
           {group && (
             <button
               role="menuitem"
@@ -902,7 +890,6 @@ function SettingsNav({ space, onShown }: { space: string | null; onShown: () => 
         { id: "context", label: "Context", icon: <BookOpen size={15} aria-hidden /> },
         ...(showsMembers(people[group.id], me) ? [{ id: "members" as const, label: "Members", icon: <Users size={15} aria-hidden /> }] : []),
         ...(offers.shelf ? [{ id: "access" as const, label: "Shared access", icon: <Share2 size={15} aria-hidden /> }] : []),
-        ...(offers.workspaceKeys ? [{ id: "keys" as const, label: offers.modelCenter ? "Spending" : "Model and spending", icon: <Wallet size={15} aria-hidden /> }] : []),
         ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity", icon: <ActivityIcon size={15} aria-hidden /> }] : []),
       ]
     : [];

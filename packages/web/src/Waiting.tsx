@@ -1,4 +1,3 @@
-import { X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { PersonMark } from "./PersonMark";
@@ -7,7 +6,6 @@ import { store as dashboard, useCatervas } from "./store";
 import { isJobQuestion } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { waitingCount } from "./Rail";
-import { noticeTitle, type SpendingNotice } from "./workspaceKeys";
 import { approvalsNewestFirst, cardsWaitingOnYou, givenBy, type CardForYou } from "./waitingCards";
 import { AnswerCard } from "./AnswerCard";
 import { ChatQuestions } from "./ChatQuestions";
@@ -48,7 +46,7 @@ export function WaitingOnYou({
   onOpen: (agentId: string) => void;
   onBack: () => void;
 }) {
-  const { people, me, notices, groups, kanban } = useCatervas();
+  const { people, me, kanban } = useCatervas();
   const cards = groupId === null ? [] : cardsWaitingOnYou(kanban[groupId], people[groupId]?.you ?? null);
   const youId = me?.personId ?? null;
   const all = approvalsNewestFirst(agents.flatMap((agent) => agent.pendingPermissions.map((permission) => ({ agent, permission }))));
@@ -58,7 +56,7 @@ export function WaitingOnYou({
   const anyShared = agents.some(sharedHere);
   const othersFirst = all.filter(({ agent, permission }) => sharedHere(agent) && permission.askFirst && !asksYouFirst(permission.askFirst, youId));
   const waiting = all.filter((each) => !othersFirst.includes(each));
-  const count = waitingCount(agents) + notices.length + cards.length;
+  const count = waitingCount(agents) + cards.length;
   const answered = useAnswered(anyShared, all.length);
   // Questions an agent asked inside a chat with ask_in_chat, answerable here as on the chat's own card.
   const inChats = agents
@@ -75,7 +73,6 @@ export function WaitingOnYou({
     { id: "waiting-tasks", title: "Tasks for you", count: tasks.length },
     { id: "waiting-approvals", title: "Approvals", count: waiting.length },
     { id: "waiting-others", title: "Asked of someone else", count: othersFirst.length },
-    { id: "waiting-spending", title: "Spending", count: notices.length },
   ].filter((kind) => kind.count > 0);
   return (
     <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -159,11 +156,6 @@ export function WaitingOnYou({
             count={othersFirst.length}
           >
             {approvalItems(othersFirst)}
-          </Section>
-        )}
-        {notices.length > 0 && (
-          <Section id="waiting-spending" title="Spending" count={notices.length}>
-            <Notices notices={notices} groupName={(groupId) => groups.find((group) => group.id === groupId)?.name ?? "A workspace"} />
           </Section>
         )}
         {count === 0 && (
@@ -327,33 +319,5 @@ function useAnswered(shared: boolean, waitingNow: number): Answered[] {
     };
   }, [shared, waitingNow]);
   return shared ? answered : [];
-}
-
-/**
- * The notices about a workspace's spending, which the cloud host puts in each Owner's Waiting on you: at four fifths of the
- * monthly limit, and at the limit. Each opens the workspace's Spending tab, where the limit is changed.
- */
-function Notices({ notices, groupName }: { notices: SpendingNotice[]; groupName: (groupId: string) => string }) {
-  return (
-    <>
-      {notices.map((notice) => (
-        <li key={notice.id} className="panel min-w-0 px-4 py-3.5 text-[13px]">
-          <p className={notice.kind === "spending.reached" ? "font-medium text-fail-ink" : "font-medium text-ink"}>
-            {noticeTitle(notice, groupName(notice.groupId))}
-          </p>
-          <p className="mt-1 text-ink-2 [overflow-wrap:anywhere]">{notice.text}</p>
-          <p className="mt-1 text-[12px] text-ink-3">
-            {new Date(notice.at).toLocaleString(undefined, { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}
-          </p>
-          <div className="mt-2.5 flex flex-wrap items-center gap-1">
-            <Button onClick={() => store.showGroup(notice.groupId, "keys")}>Change the limit</Button>
-            <Button variant="quiet" iconOnly aria-label="Dismiss" title="Dismiss" onClick={() => void store.dismissNotice(notice)}>
-              <X size={15} aria-hidden />
-            </Button>
-          </div>
-        </li>
-      ))}
-    </>
-  );
 }
 

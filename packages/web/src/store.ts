@@ -61,20 +61,15 @@ import type { GlobalSection } from "./globalSettings";
 import { historyKey, mergeEvents, type HistoryPart, type HistoryState } from "./history";
 import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waiting";
-import { nextPoll, readAfter } from "./polling";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
-import type { ModelKeyStatus, Spending, SpendingNotice } from "./workspaceKeys";
 import type { FactoryRun, MaintenancePolicy, ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/core";
-import type { CloudConnector, CloudGitHub, GitHubAttempt } from "./cloudSignIn";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
 import { firstPage, startReads } from "./hostOffers";
 import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
-import { anyLost, liveEventStep, mergeGroups, NO_LONGER_A_MEMBER, PING_MS, streamsToChange, TRIES_BEFORE_CHECK } from "./workspaceStreams";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
-import { sleepsWhenIdle, withWakes, type Wake } from "./wake";
 import { previewAddress } from "./previewAddress";
 import { checkedSignInPage } from "./signInPage";
 
@@ -84,9 +79,7 @@ export interface Toolchain {
 }
 
 export interface State {
-  phase: "loading" | "ready" | "signed-out" | "offline" | "not-invited";
-  /** Where a person the cloud's gate refused can ask for a place, when the gate names it. */
-  waitlist?: string | null;
+  phase: "loading" | "ready" | "signed-out" | "offline";
   /**
    * Whether the live connection to Catervas is open. "lost" once a try to open
    * it has failed, until one works. While it is lost the page says so, because
@@ -134,14 +127,8 @@ export interface State {
   me: Me | null;
   /** Each workspace's people, by the workspace's id, once read. */
   people: Record<string, Members>;
-  /** Each workspace's model key status and month's spending, by the workspace's id, once read. Only the cloud keeps them. */
-  keys: Record<string, { key: ModelKeyStatus; spending: Spending }>;
   /** Each workspace's Model center, once its Settings were opened. */
   modelCenters: Record<string, ModelCenterView>;
-  /** The notices about spending for the person reading, newest first, where the host keeps a spending limit. */
-  notices: SpendingNotice[];
-  /** What each cloud agent is signed in to, by the agent's id, once read. */
-  cloudConnections: Record<string, { github: CloudGitHub; connectors: CloudConnector[] }>;
   /** Who else has each open page or spreadsheet open, by the item's id, as the live stream last said. */
   viewers: Record<string, ItemViewers>;
   /** The group shown on the Groups page. */
@@ -223,8 +210,6 @@ export interface State {
    * waiting to be sent once it is free. They are kept only while this page is open.
    */
   waiting: Record<string, WaitingMessage[]>;
-  /** Agents in the cloud the person has asked to wake, by the agent's id, from the press until the host says it is awake. */
-  wakes: Record<string, Wake>;
   /** The last thing that went wrong, in words fit to show. */
   problem: string | null;
   /**
@@ -249,34 +234,12 @@ export interface State {
 /** The sections of an agent's settings panel. */
 export type SettingsSection = "details" | "general" | "instructions" | "access" | "safety" | "manage";
 
-/** A workspace's own GitHub sign-in in the cloud, as `GET /api/groups/:id/github` gives it. Never the token. */
-export interface CloudWorkspaceGitHub {
-  signedIn: boolean;
-  login: string | null;
-  at: number | null;
-  /** The repositories its agents may work on, as "owner/name"; none means every one the account can reach. */
-  repositories: string[];
-}
-
-/** An invitation to Catervas Cloud itself, as `GET /api/cloud-invitations` gives it. */
-export interface CloudInvitation {
-  email: string;
-  invitedBy: string;
-  createdAt: number;
-  expiresAt: number;
-}
-
 export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
     /** Catervas said that this browser is not signed in to it, rather than that something else is. */
     readonly signedOut = false,
-    /**
-     * The cloud's gate refused the person, who signed in but was not invited. The gate may name where to ask for a
-     * place, such as a waitlist; the product itself keeps no address of a deployment.
-     */
-    readonly notInvited: { waitlist: string | null } | null = null,
   ) {
     super(message);
   }
@@ -289,18 +252,6 @@ export class HttpError extends Error {
  */
 function isSignedOut(error: unknown): boolean {
   return error instanceof HttpError && error.signedOut;
-}
-
-/** The gate's refusal of a person who was not invited, with where to ask for a place, or null for any other failure. */
-export function notInvitedBy(error: unknown): { waitlist: string | null } | null {
-  return error instanceof HttpError ? error.notInvited : null;
-}
-
-/** The waitlist address a gate named, when it is a web address; anything else is not shown as a link. */
-export function waitlistFrom(data: { notInvited?: unknown; waitlist?: unknown } | undefined): { waitlist: string | null } | null {
-  if (data?.notInvited !== true) return null;
-  const given = typeof data.waitlist === "string" ? data.waitlist : "";
-  return { waitlist: /^https:\/\/[^\s"<>]+$/.test(given) ? given : null };
 }
 
 /** Where an agent's or a group's own routes begin. A group's id starts with "grp_". */
@@ -324,7 +275,7 @@ async function call<T>(method: string, route: string, body?: unknown): Promise<T
   const text = await response.text();
   const data = text === "" ? undefined : JSON.parse(text);
   if (!response.ok) {
-    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, waitlistFrom(data));
+    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true);
   }
   return data as T;
 }
@@ -395,10 +346,6 @@ class Store {
     askingFirstUse: false,
     me: null,
     people: {},
-    keys: {},
-    notices: [],
-    cloudConnections: {},
-    wakes: {},
     viewers: {},
     page: "agents",
     agentTab: "chat",
@@ -433,23 +380,6 @@ class Store {
   private retry = 0;
   /** True while a workspace is being made, which can take a few seconds when its agent is made with it. */
   private makingGroup = false;
-  /**
-   * Where the host keeps one live connection for each workspace, as the cloud host does: each workspace's
-   * connection, how many tries in a row have failed, and whether the last try of its own failed.
-   */
-  private workspaceStreams = new Map<string, { socket: WebSocket | null; retry: number; failing: boolean; closing: boolean }>();
-  private pinger: ReturnType<typeof setInterval> | null = null;
-  private catchingUp: ReturnType<typeof setTimeout> | null = null;
-  /**
-   * Agents whose chat comes over their workspace's live connection, as the cloud host sends it, by the workspace
-   * whose connection brings it. While the open agent is here, the dashboard does not ask for its events.
-   */
-  private streamFollowed = new Map<string, string>();
-  /**
-   * Agents whose events are being read once to fill a gap, with the events that came over the connection meanwhile.
-   * Those are applied after what was read, so that no event is put before an older one and lost.
-   */
-  private filling = new Map<string, StoredEvent[]>();
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -470,10 +400,6 @@ class Store {
     }
     if (patch.space !== undefined && patch.space !== this.state.space) keepSpace(patch.space);
     this.state = { ...this.state, ...patch };
-    // An agent being woken in the cloud shows as waking from the press, whatever the host said last.
-    if (patch.agents !== undefined || patch.wakes !== undefined) {
-      this.state = { ...this.state, ...withWakes(this.state.agents, this.state.wakes) };
-    }
     for (const listener of this.listeners) listener();
     // Once the dashboard is shown, where the person is goes into this tab's storage, for the next reload, and into
     // the address bar. Only a change that moves the person adds a step to the browser's history; a change of what
@@ -693,12 +619,6 @@ class Store {
     };
     // What this Catervas offers comes first; what it does not offer is not asked for, and starts empty.
     const host = await read<HostOffers>("/api/host");
-    // A person who signed in but was not invited is refused by the cloud's gate on every call, so nothing else is read.
-    const refused = host.ok ? null : notInvitedBy(host.error);
-    if (refused) {
-      this.set({ phase: "not-invited", waitlist: refused.waitlist });
-      return;
-    }
     const offers: HostOffers = host.ok ? { ...EVERYTHING_OFFERED, ...host.value } : EVERYTHING_OFFERED;
     const offered = startReads(offers);
     const ask = <T>(route: string, nothing: T): ReturnType<typeof read<T>> =>
@@ -787,10 +707,6 @@ class Store {
     });
     // A Catervas without one live connection shows changes when the page is read again.
     if (offers.live && this.socket === null && !this.reconnecting) this.connect();
-    else if (!offers.live && offers.agents) this.startPolling();
-    // A host with one connection for each workspace: the changes of each arrive on its own.
-    if (offers.workspaceLive) this.syncWorkspaceStreams();
-    if (offers.workspaceKeys) void this.loadNotices();
     if (offers.ownApps) void this.loadOwnApps();
     if (offers.updates) void this.loadUpdate();
     // The workspaces' goals are not needed to show the dashboard, and a host that keeps none leaves them empty.
@@ -820,258 +736,6 @@ class Store {
 
   /** Whether a try to connect again is waiting for its turn. */
   private reconnecting = false;
-
-  /** The wait before the next look at the host, where it has no live connection, or null while none is set. */
-  private poller: ReturnType<typeof setTimeout> | null = null;
-  /** Whether this dashboard looks at the host from time to time, for a host with agents but no live connection. */
-  private polling = false;
-
-  /** Ask the host again from time to time, for a host with agents but no live connection, such as the cloud's. */
-  private startPolling(): void {
-    if (this.polling) return;
-    this.polling = true;
-    this.pollAfter();
-  }
-
-  /** Wait for the next look at the host: as long as `nextPoll` says, or the given time. No look is set while it says none. */
-  private pollAfter(wait?: number): void {
-    const open = this.state.agents.find((agent) => agent.id === this.state.selectedAgentId);
-    const delay = wait ?? nextPoll(open, document.hidden, this.streamsLive(), open !== undefined && this.streamFollowed.has(open.id));
-    this.poller = delay === null ? null : setTimeout(() => void this.pollOnce().finally(() => this.pollAfter()), delay);
-  }
-
-  /** Look at the host now, rather than at the next turn: the open agent has changed, so its answer may be coming. */
-  private pollNow(): void {
-    if (!this.polling) return;
-    if (this.poller !== null) clearTimeout(this.poller);
-    this.pollAfter(0);
-  }
-
-  /** Whether every workspace's live connection is open, so that it brings the agents' changes and the notices. */
-  private streamsLive(): boolean {
-    if (!this.state.offers.workspaceLive || this.workspaceStreams.size === 0) return false;
-    return [...this.workspaceStreams.values()].every((stream) => stream.socket?.readyState === WebSocket.OPEN);
-  }
-
-  /**
-   * Open a live connection for each workspace the person is in, and close the one of a workspace they are no longer
-   * in. For a host that keeps one for each workspace, as the cloud host does.
-   */
-  private syncWorkspaceStreams(): void {
-    if (!this.state.offers.workspaceLive) return;
-    const { toOpen, toClose } = streamsToChange(this.workspaceStreams.keys(), this.state.groups.map((group) => group.id));
-    for (const groupId of toClose) this.closeWorkspaceStream(groupId);
-    for (const groupId of toOpen) {
-      this.workspaceStreams.set(groupId, { socket: null, retry: 0, failing: false, closing: false });
-      this.openWorkspaceStream(groupId);
-    }
-    if (this.pinger === null && this.workspaceStreams.size > 0) {
-      // A quiet connection is sent "ping" from time to time, which the host answers without waking anything.
-      this.pinger = setInterval(() => {
-        for (const stream of this.workspaceStreams.values()) {
-          if (stream.socket?.readyState === WebSocket.OPEN) stream.socket.send("ping");
-        }
-      }, PING_MS);
-    }
-    this.showWhetherLost();
-  }
-
-  private closeWorkspaceStream(groupId: string): void {
-    const stream = this.workspaceStreams.get(groupId);
-    this.workspaceStreams.delete(groupId);
-    if (stream) {
-      stream.closing = true;
-      stream.socket?.close();
-    }
-  }
-
-  private openWorkspaceStream(groupId: string): void {
-    const stream = this.workspaceStreams.get(groupId);
-    if (!stream || stream.closing) return;
-    const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${protocol}://${window.location.host}/api/groups/${encodeURIComponent(groupId)}/stream`);
-    stream.socket = socket;
-    let opened = false;
-    socket.onopen = () => {
-      opened = true;
-      const wasCutOff = stream.retry > 0 || stream.failing;
-      stream.retry = 0;
-      stream.failing = false;
-      this.showWhetherLost();
-      // Whatever changed while this workspace was cut off was never sent, so it is read again.
-      if (wasCutOff) this.catchUpSoon();
-      // The open agent's chat comes over this connection again, from where it was left.
-      const open = this.state.selectedAgentId;
-      if (open !== null) this.followOnWorkspace(open);
-    };
-    socket.onmessage = (message) => {
-      if (message.data === "pong") return;
-      this.receiveFromWorkspace(groupId, JSON.parse(message.data as string));
-    };
-    socket.onclose = (closed) => {
-      this.forgetFollowed(groupId);
-      if (stream.closing || this.workspaceStreams.get(groupId) !== stream) return;
-      stream.socket = null;
-      // The person was removed from the workspace, or left it: its connection is not tried again.
-      if (closed.code === NO_LONGER_A_MEMBER) {
-        this.closeWorkspaceStream(groupId);
-        void this.rereadGroups();
-        this.showWhetherLost();
-        return;
-      }
-      // As with a person's own computer: a connection that was open is tried again at once, quietly. A try that
-      // itself fails says the connection is lost.
-      if (!opened) stream.failing = true;
-      stream.retry += 1;
-      this.showWhetherLost();
-      // While the connection is down it brings nothing, so the dashboard asks the host from time to time again.
-      if (!this.poller) this.pollNow();
-      // A workspace that keeps refusing may have been deleted or left in another tab: the list is read again.
-      if (stream.retry % TRIES_BEFORE_CHECK === 0) void this.rereadGroups();
-      setTimeout(() => this.openWorkspaceStream(groupId), retryDelay(stream.retry));
-    };
-  }
-
-  /** Say the connection is lost while any workspace's connection cannot be opened, and that it is back after. */
-  private showWhetherLost(): void {
-    const lost = anyLost(this.workspaceStreams.values());
-    if (lost && this.state.connection !== "lost") this.set({ connection: "lost" });
-    if (!lost && this.state.connection === "lost" && this.state.offers.workspaceLive) this.set({ connection: "live" });
-  }
-
-  /** Read the workspaces again, and follow them with their connections. */
-  private async rereadGroups(): Promise<void> {
-    const groups = await call<GroupView[]>("GET", "/api/groups").catch(() => null);
-    if (!groups) return;
-    this.receive({ type: "groups", groups });
-  }
-
-  /** Catch up once, even when several workspaces' connections come back together. */
-  private catchUpSoon(): void {
-    if (this.catchingUp !== null) return;
-    this.catchingUp = setTimeout(() => {
-      this.catchingUp = null;
-      void this.catchUp();
-    }, 300);
-  }
-
-  /** The agents whose chat came over a workspace's connection, which has closed: their events are asked for again. */
-  private forgetFollowed(groupId: string): void {
-    for (const [agentId, from] of this.streamFollowed) if (from === groupId) this.streamFollowed.delete(agentId);
-  }
-
-  /**
-   * Follow an agent's chat over its workspace's live connection, where the host sends it so. Only once its first
-   * look has been taken, so that the events before it are read as history, a conversation at a time.
-   */
-  private followOnWorkspace(agentId: string): void {
-    if (!this.state.offers.workspaceLive || !this.live.has(agentId)) return;
-    const groupId = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
-    const socket = groupId ? this.workspaceStreams.get(groupId)?.socket : undefined;
-    if (socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ type: "subscribe", agentId }));
-  }
-
-  /**
-   * Read once the agent's events after the last one held, and apply them before those that came over the connection
-   * meanwhile. Done when its chat starts to come over the connection, and when one event seems to be missing.
-   */
-  private async fillEvents(agentId: string): Promise<void> {
-    if (this.filling.has(agentId)) return;
-    this.filling.set(agentId, []);
-    let read = false;
-    try {
-      const held = Math.max(this.liveFrom.get(agentId) ?? 0, lastSeq(this.state.events[agentId] ?? []));
-      const news = await call<StoredEvent[]>("GET", `/api/agents/${agentId}/events?after=${held}`);
-      for (const stored of news) this.receive({ type: "event", agentId, ...stored });
-      read = true;
-    } catch {
-      // Nothing was read. What came meanwhile is let go too, so that the next event, or the next change to the
-      // agent, shows the gap and reads it again; applied now, it would leave the gap behind it for good.
-    } finally {
-      const meanwhile = this.filling.get(agentId) ?? [];
-      this.filling.delete(agentId);
-      if (read) for (const stored of meanwhile) this.receive({ type: "event", agentId, ...stored });
-    }
-  }
-
-  /** A message on one workspace's connection, in the cloud host's words, applied as the single connection's are. */
-  private receiveFromWorkspace(groupId: string, message: any): void {
-    if (message.type === "subscribed") {
-      const agentId = message.agentId as string;
-      this.streamFollowed.set(agentId, groupId);
-      // What came after the first look and before the connection followed is read once.
-      void this.fillEvents(agentId);
-    } else if (message.type === "event") {
-      const { type: _type, agentId, ...stored } = message as { type: string; agentId: string } & StoredEvent;
-      const held = Math.max(this.liveFrom.get(agentId) ?? 0, lastSeq(this.state.events[agentId] ?? []));
-      const step = liveEventStep(held, stored.seq, this.filling.has(agentId));
-      // An event missing between the last held and this one, such as one lost while the agent was put away, is read.
-      if (step === "fill") void this.fillEvents(agentId);
-      if (step === "apply") this.receive(message);
-      else this.filling.get(agentId)?.push(stored);
-    } else if (message.type === "error") {
-      // A follow the workspace refused, such as for an agent just deleted: its events are asked for as before.
-    } else if (message.type === "groups") {
-      // Only this workspace is sent, so the others stay as they were.
-      this.receive({ type: "groups", groups: mergeGroups(this.state.groups, message.groups as GroupView[]) });
-    } else if (message.type === "people") {
-      void this.loadPeople([groupId]);
-    } else if (message.type === "notice") {
-      void this.loadNotices();
-    } else {
-      this.receive(message);
-      // Another person's message woke or busied the open agent: its answer is read at once, not at the next turn.
-      if (message.type === "agent" && (message.agent as AgentView | undefined)?.id === this.state.selectedAgentId) this.pollNow();
-    }
-  }
-
-  /** One look at the host: the agents as they stand, and the open agent's new events. */
-  async pollOnce(): Promise<void> {
-    try {
-      // Where the workspaces' live connections are open, they bring the agents and the notices: only the open
-      // agent's new chat events are read, once its history has been read.
-      const selected = this.state.selectedAgentId;
-      if (selected !== null && this.streamsLive() && this.streamFollowed.has(selected)) {
-        // Its chat comes over the connection. A change to the agent, such as the end of a reply, still reads once
-        // what came after the last event held, in case one was lost on the way.
-        await this.fillEvents(selected);
-        return;
-      }
-      if (selected !== null && this.streamsLive() && this.live.has(selected)) {
-        const held = Math.max(this.liveFrom.get(selected) ?? 0, lastSeq(this.state.events[selected] ?? []));
-        const news = await call<StoredEvent[]>("GET", `/api/agents/${selected}/events?after=${held}`);
-        for (const stored of news) this.receive({ type: "event", agentId: selected, ...stored });
-        return;
-      }
-      const agents = await call<AgentView[]>("GET", "/api/agents");
-      for (const agent of agents) if (agent.state !== "running") this.clearRestart(agent.id);
-      this.set({
-        agents,
-        ...(selected !== null && !agents.some((agent) => agent.id === selected) && { selectedAgentId: agents[0]?.id ?? null }),
-      });
-      if (this.state.offers.workspaceKeys) void this.loadNotices();
-      const open = agents.find((agent) => agent.id === this.state.selectedAgentId);
-      if (open?.lastEvent === undefined) return;
-      if (!this.live.has(open.id)) {
-        // The first look at this agent: what is already in it is read as history, as with a live connection.
-        if (!this.liveFrom.has(open.id)) this.liveFrom.set(open.id, open.lastEvent);
-        this.live.add(open.id);
-        const sessionId = this.state.selectedSession[open.id];
-        if (sessionId) void this.loadHistory(open.id, sessionId);
-        // From here on its chat can come over its workspace's connection, where the host sends it so.
-        this.followOnWorkspace(open.id);
-        return;
-      }
-      const held = Math.max(this.liveFrom.get(open.id) ?? 0, lastSeq(this.state.events[open.id] ?? []));
-      const after = readAfter(open, held);
-      if (after === null) return;
-      const news = await call<StoredEvent[]>("GET", `/api/agents/${open.id}/events?after=${after}`);
-      for (const stored of news) this.receive({ type: "event", agentId: open.id, ...stored });
-    } catch (error) {
-      if (isSignedOut(error)) this.set({ phase: "signed-out" });
-    }
-  }
 
   private connect(): void {
     this.reconnecting = false;
@@ -1155,12 +819,6 @@ class Store {
     if (this.state.page === "board" && boardId !== null) {
       await quietly<BoardView>(boardPath({ kind: "board", id: boardId } as BoardScope), (board) => this.keepBoard(board));
     }
-    // Where each workspace has its own connection, the board of cards, the people and the notices come only on it.
-    if (this.state.offers.workspaceLive) {
-      for (const groupId of Object.keys(this.state.kanban)) void this.loadKanban(groupId);
-      void this.loadPeople(this.state.groups.map((group) => group.id));
-      if (this.state.offers.workspaceKeys) void this.loadNotices();
-    }
   }
 
   private receive(message: any): void {
@@ -1238,7 +896,6 @@ class Store {
       const gone = this.state.page === "board" && !existing.has(`board:${this.state.selectedBoardId}`);
       // Leaving a whiteboard that is gone replaces its address, so that Back does not lead to it.
       this.byItselfDo(() => this.set({ groups, boards, ...(gone && { page: "groups" as const, selectedBoardId: null }) }));
-      this.syncWorkspaceStreams();
     } else if (message.type === "board") {
       this.keepBoard(message.board as BoardView);
     } else if (message.type === "first-use") {
@@ -1319,7 +976,6 @@ class Store {
    * everything since the last event held is asked for, so nothing is missed.
    */
   private follow(agentId: string): void {
-    this.followOnWorkspace(agentId);
     if (this.socket?.readyState !== WebSocket.OPEN) return;
     const from = this.liveFrom.get(agentId);
     const after = from === undefined ? undefined : Math.max(from, lastSeq(this.state.events[agentId] ?? []));
@@ -1395,8 +1051,6 @@ class Store {
     const agentTab = tab ?? (this.state.selectedAgentId === agentId ? this.state.agentTab : "chat");
     this.set({ selectedAgentId: agentId, page: "agents", settingsPanel: panel, agentTab });
     this.follow(agentId);
-    // Where the dashboard asks the host from time to time, the newly open agent may be busy: it looks now.
-    this.pollNow();
     await this.loadSessions(agentId);
   }
 
@@ -1477,7 +1131,7 @@ class Store {
       }),
     ).finally(() => this.set({ working: null }));
     if (!agent) return;
-    // With no live connection, as in the cloud, nothing else tells the dashboard of the new agent: it is kept here,
+    // With no live connection open, nothing else tells the dashboard of the new agent: it is kept here,
     // and the workspaces are read again so that it shows in its workspace, before it is opened.
     if (this.socket === null) await this.keepMadeAgent(agent);
     await this.selectAgent(agent.id);
@@ -1500,48 +1154,9 @@ class Store {
   }
 
   async lifecycle(agentId: string, action: "start" | "stop" | "restart"): Promise<void> {
-    const agent = this.state.agents.find((each) => each.id === agentId);
-    if (action === "start" && agent && sleepsWhenIdle(agent)) return this.wake(agentId);
     await this.attempt(() => call("POST", `/api/agents/${agentId}/${action}`));
     this.clearRestart(agentId);
     await this.loadSessions(agentId);
-  }
-
-  /**
-   * Wake an agent in the cloud. The page shows it waking from the press, because the host answers only once the
-   * agent is awake. A second press while it wakes does nothing. If waking fails, the reason is kept beside the
-   * Wake up button, which comes back.
-   */
-  private async wake(agentId: string): Promise<void> {
-    if (this.state.wakes[agentId]?.failed === null) return;
-    this.noteWaking(agentId);
-    try {
-      await call("POST", `/api/agents/${agentId}/start`);
-      this.settle("wake");
-    } catch (error) {
-      if (isSignedOut(error)) this.set({ phase: "signed-out" });
-      this.wakeFailed(agentId, (error as Error).message);
-      return;
-    }
-    // The agent wakes: the dashboard looks now, and goes on looking while it is busy.
-    if (this.polling) this.pollNow();
-    else void this.pollOnce();
-    await this.loadSessions(agentId);
-  }
-
-  /** Show an agent in the cloud as waking from now on, such as when a message or a terminal is about to wake it. */
-  noteWaking(agentId: string): void {
-    const agent = this.state.agents.find((each) => each.id === agentId);
-    if (!agent || !sleepsWhenIdle(agent) || agent.state === "running") return;
-    if (this.state.wakes[agentId]?.failed === null) return;
-    const wake: Wake = { since: Date.now(), failed: null, ...(agent.state === "error" && { fromProblem: true }) };
-    this.set({ wakes: { ...this.state.wakes, [agentId]: wake } });
-  }
-
-  /** Say beside an agent in the cloud that waking it failed, and why. */
-  wakeFailed(agentId: string, reason: string): void {
-    if (!this.state.wakes[agentId]) return;
-    this.set({ wakes: { ...this.state.wakes, [agentId]: { ...this.state.wakes[agentId]!, failed: reason } } });
   }
 
   /** Change one of the harness's options, such as the model, at once and for new conversations too. */
@@ -1587,7 +1202,7 @@ class Store {
           }
           return true;
         }, `remove:${agentId}`);
-        // With no live connection, as in the cloud, the agent leaves the lists here.
+        // With no live connection open, the agent leaves the lists here.
         if (gone && this.socket === null) {
           const agents = this.state.agents.filter((agent) => agent.id !== agentId);
           const home = homeAfterDeleting({ space: this.state.space, groups: this.state.groups, agents });
@@ -1643,14 +1258,14 @@ class Store {
 
   /**
    * The message box on Home (idea 13, 25 November 2026): start the agent when it is stopped, send the message in a
-   * new conversation, then open that conversation. An agent that sleeps in the cloud is woken by the message itself.
+   * new conversation, then open that conversation.
    * Says what went wrong, or null once the message has reached the agent; the box then keeps what was typed.
    * Files the person attached on Home go with the message, by the ids their uploads were given.
    */
   async promptFromHome(agentId: string, text: string, onStarting?: () => void, attachments: Attached[] = []): Promise<string | null> {
     const agent = this.state.agents.find((each) => each.id === agentId);
     if (!agent) return "That agent is not here any more.";
-    if (agent.state !== "running" && !sleepsWhenIdle(agent)) {
+    if (agent.state !== "running") {
       onStarting?.();
       let view: AgentView;
       try {
@@ -1679,7 +1294,7 @@ class Store {
   async startJobChat(agentId: string, text: string): Promise<{ sessionId: string } | { problem: string }> {
     const agent = this.state.agents.find((each) => each.id === agentId);
     if (!agent) return { problem: "That agent is not here any more." };
-    if (agent.state !== "running" && !sleepsWhenIdle(agent)) {
+    if (agent.state !== "running") {
       let view: AgentView;
       try {
         view = await call<AgentView>("POST", `/api/agents/${agentId}/start`);
@@ -1692,8 +1307,8 @@ class Store {
       if (view.state !== "running") return { problem: view.error ? `${agent.name} could not be started: ${view.error}` : `${agent.name} did not start.` };
     }
     // Followed before the message goes, so that the reply's first events are not missed. It becomes the agent the
-    // dashboard follows, without opening its page, so that a lost connection, or the cloud's reading every few
-    // seconds, keeps the conversation shown here up to date.
+    // dashboard follows, without opening its page, so that a lost connection keeps the conversation shown here up to
+    // date once it is back.
     localStorage.setItem("catervas.agent", agentId);
     this.set({ selectedAgentId: agentId });
     this.follow(agentId);
@@ -1710,8 +1325,6 @@ class Store {
     sessionId: string | null,
     attachments: Attached[] = [],
   ): Promise<string | null> {
-    // A message to an agent asleep in the cloud wakes it, which takes a few seconds: the page says so at once.
-    this.noteWaking(agentId);
     const sessions = this.state.sessions[agentId] ?? [];
     const selected = sessions.find((session) => session.id === sessionId);
     // A conversation from before a restart is carried on where the harness can pick it up again.
@@ -1745,14 +1358,7 @@ class Store {
         this.raise((error as Error).message, "send");
       }
     }
-    // A message that did not get through wakes nothing.
-    if (sent === null && this.state.wakes[agentId]?.failed === null) {
-      const { [agentId]: _none, ...rest } = this.state.wakes;
-      this.set({ wakes: rest });
-    }
     void this.loadSessions(agentId);
-    // The agent's answer is coming: where the dashboard asks the host from time to time, it looks now.
-    if (sent !== null) this.pollNow();
     return sent;
   }
 
@@ -1792,7 +1398,6 @@ class Store {
       return;
     }
     if (answer.outcome === "sent") this.sentAt.set(key, lastSeq(this.state.events[agentId] ?? []));
-    this.pollNow();
   }
 
   /** Send a waiting message into the agent's work now, out of its turn in the list. */
@@ -2651,11 +2256,6 @@ class Store {
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/chatgpt`, {}), "addChatGptPlan");
   }
 
-  /** End a ChatGPT sign-in for the Model center under way (Catervas Cloud's device code). */
-  cancelChatGptPlan(groupId: string): Promise<boolean> {
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("DELETE", `/api/groups/${groupId}/model-center/chatgpt`), "cancelChatGptPlan");
-  }
-
   renameModelSource(groupId: string, sourceId: string, label: string): Promise<boolean> {
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("PATCH", `/api/groups/${groupId}/model-center/sources/${sourceId}`, { label }), "renameModelSource");
   }
@@ -2686,134 +2286,6 @@ class Store {
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("PUT", `/api/groups/${groupId}/model-center/at-limit`, { atLimit }), "setModelAtLimit");
   }
 
-  /** Read a workspace's model key status and spending. A part that cannot be read stays as it was. */
-  async loadKeys(groupId: string): Promise<boolean> {
-    const [key, spending] = await Promise.all([
-      call<ModelKeyStatus>("GET", `/api/groups/${groupId}/model-key`).catch(() => null),
-      call<Spending>("GET", `/api/groups/${groupId}/spending`).catch(() => null),
-    ]);
-    const held = this.state.keys[groupId];
-    const nextKey = key ?? held?.key;
-    const nextSpending = spending ?? held?.spending;
-    if (nextKey && nextSpending) this.set({ keys: { ...this.state.keys, [groupId]: { key: nextKey, spending: nextSpending } } });
-    return Boolean(nextKey && nextSpending);
-  }
-
-  /** Read what a cloud agent is signed in to: GitHub and its connectors. A part that cannot be read stays as it was. */
-  async loadCloudConnections(agentId: string): Promise<void> {
-    const [github, connectors] = await Promise.all([
-      call<CloudGitHub>("GET", `/api/agents/${agentId}/github`).catch(() => null),
-      call<CloudConnector[]>("GET", `/api/agents/${agentId}/connectors`).catch(() => null),
-    ]);
-    const held = this.state.cloudConnections[agentId];
-    const nextGitHub = github ?? held?.github ?? { saved: false };
-    const nextConnectors = connectors ?? held?.connectors ?? [];
-    this.set({ cloudConnections: { ...this.state.cloudConnections, [agentId]: { github: nextGitHub, connectors: nextConnectors } } });
-  }
-
-  /** Start signing a cloud agent in to GitHub: the host gives a short code the person confirms on github.com. */
-  beginGitHub(agentId: string): Promise<GitHubAttempt | undefined> {
-    return this.attempt(() => call<GitHubAttempt>("POST", `/api/agents/${agentId}/github/sign-in`), "beginGitHub");
-  }
-
-  /** How a GitHub sign-in under way stands. */
-  gitHubAttempt(agentId: string, attemptId: string): Promise<GitHubAttempt | undefined> {
-    return this.attempt(() => call<GitHubAttempt>("GET", `/api/agents/${agentId}/github/sign-in/${attemptId}`), "gitHubAttempt");
-  }
-
-  /** In the cloud: the workspace's own GitHub sign-in, which its agents use when they have none of their own. */
-  workspaceGitHub(groupId: string): Promise<CloudWorkspaceGitHub | undefined> {
-    return this.attempt(() => call<CloudWorkspaceGitHub>("GET", `/api/groups/${groupId}/github`), "workspaceGitHub");
-  }
-
-  beginWorkspaceGitHub(groupId: string): Promise<GitHubAttempt | undefined> {
-    return this.attempt(() => call<GitHubAttempt>("POST", `/api/groups/${groupId}/github/sign-in`), "beginWorkspaceGitHub");
-  }
-
-  workspaceGitHubAttempt(groupId: string, attemptId: string): Promise<GitHubAttempt | undefined> {
-    return this.attempt(() => call<GitHubAttempt>("GET", `/api/groups/${groupId}/github/sign-in/${attemptId}`), "workspaceGitHubAttempt");
-  }
-
-  /** In the cloud: every repository the workspace's GitHub account reaches, for the dropdown on its GitHub panel. */
-  workspaceRepositoryChoices(groupId: string): Promise<{ repositories: { fullName: string; private: boolean }[]; moreOnGitHub: string | null } | undefined> {
-    return this.attempt(() => call<{ repositories: { fullName: string; private: boolean }[]; moreOnGitHub: string | null }>("GET", `/api/groups/${groupId}/github/repositories`), "workspaceGitHub");
-  }
-
-  setWorkspaceRepositories(groupId: string, repositories: string[]): Promise<CloudWorkspaceGitHub | undefined> {
-    return this.attempt(() => call<CloudWorkspaceGitHub>("PUT", `/api/groups/${groupId}/github/repositories`, { repositories }), "workspaceGitHub");
-  }
-
-  forgetWorkspaceGitHub(groupId: string): Promise<CloudWorkspaceGitHub | undefined> {
-    return this.attempt(() => call<CloudWorkspaceGitHub>("DELETE", `/api/groups/${groupId}/github`), "workspaceGitHub");
-  }
-
-  /** Sign a cloud agent out of GitHub. */
-  async forgetGitHub(agentId: string): Promise<void> {
-    const done = await this.attempt(() => call("DELETE", `/api/agents/${agentId}/github`), "forgetGitHub");
-    if (done !== undefined) void this.loadCloudConnections(agentId);
-  }
-
-  /** In the cloud: the library connectors an agent cannot be given yet, each with why. Nothing when it cannot be read. */
-  async cloudLibraryNotHere(): Promise<Record<string, string>> {
-    try {
-      return await call<Record<string, string>>("GET", "/api/catalog/not-here");
-    } catch {
-      return {};
-    }
-  }
-
-  /**
-   * In the cloud: give an agent one connector from the library, with the keys it needs. Answers whether the agent
-   * uses it only from its next waking, or undefined when the host refused.
-   */
-  async addCloudConnector(agentId: string, name: string, keys: Record<string, string>): Promise<{ nextWaking: boolean } | undefined> {
-    const added = await this.attempt(
-      () => call<{ connectors: CloudConnector[]; nextWaking?: boolean }>("POST", `/api/agents/${agentId}/connectors/from-library`, { name, keys }),
-      "addCloudConnector",
-    );
-    if (!added) return undefined;
-    const held = this.state.cloudConnections[agentId];
-    this.set({ cloudConnections: { ...this.state.cloudConnections, [agentId]: { github: held?.github ?? { saved: false }, connectors: added.connectors } } });
-    return { nextWaking: added.nextWaking === true };
-  }
-
-  /**
-   * In the cloud: give an agent a connector of the person's own, by its address or by the command that starts it.
-   * Answers true when the host kept it, or undefined when the host refused, which the screen then shows.
-   */
-  async addOwnCloudConnector(agentId: string, body: Record<string, unknown>): Promise<true | undefined> {
-    const connectors = await this.attempt(() => call<CloudConnector[]>("POST", `/api/agents/${agentId}/connectors`, body), "addOwnCloudConnector");
-    if (!connectors) return undefined;
-    const held = this.state.cloudConnections[agentId];
-    this.set({ cloudConnections: { ...this.state.cloudConnections, [agentId]: { github: held?.github ?? { saved: false }, connectors } } });
-    return true;
-  }
-
-  /** In the cloud: take a connector away from an agent, with its key or sign-in. */
-  async removeCloudConnector(agentId: string, name: string): Promise<void> {
-    const connectors = await this.attempt(() => call<CloudConnector[]>("DELETE", `/api/agents/${agentId}/connectors/${encodeURIComponent(name)}`), "removeCloudConnector");
-    if (!connectors) return;
-    const held = this.state.cloudConnections[agentId];
-    this.set({ cloudConnections: { ...this.state.cloudConnections, [agentId]: { github: held?.github ?? { saved: false }, connectors } } });
-  }
-
-  /**
-   * In the cloud: give an agent one ready-made skill, or take one away. The agent's new view is kept at once.
-   * Answers whether the change holds only from the agent's next waking, or undefined when the host refused.
-   */
-  async changeCloudSkill(agentId: string, name: string, has: boolean): Promise<{ nextWaking: boolean } | undefined> {
-    const changed = await this.attempt(
-      () =>
-        has
-          ? call<{ agent: AgentView; nextWaking?: boolean }>("POST", `/api/agents/${agentId}/skills`, { name })
-          : call<{ agent: AgentView; nextWaking?: boolean }>("DELETE", `/api/agents/${agentId}/skills/${encodeURIComponent(name)}`),
-      "changeCloudSkill",
-    );
-    if (!changed) return undefined;
-    this.set({ agents: this.state.agents.map((other) => (other.id === agentId ? { ...other, ...changed.agent } : other)) });
-    return { nextWaking: changed.nextWaking === true };
-  }
-
   /** The address of a connector's sign-in page, for the browser to go to, or undefined when the host refused. */
   async connectorSignIn(agentId: string, name: string): Promise<string | undefined> {
     const answer = await this.attempt(
@@ -2821,53 +2293,6 @@ class Store {
       "connectorSignIn",
     );
     return answer?.url;
-  }
-
-  /** Read the notices about spending for the person reading. Left as they were when they cannot be read. */
-  async loadNotices(): Promise<void> {
-    const notices = await call<SpendingNotice[]>("GET", "/api/notices").catch(() => null);
-    if (notices) this.set({ notices });
-  }
-
-  /** Put a notice about spending away. It goes at once, and comes back if the host refuses. */
-  async dismissNotice(notice: SpendingNotice): Promise<void> {
-    this.set({ notices: this.state.notices.filter((each) => each.id !== notice.id) });
-    const done = await this.attempt(async () => {
-      await call("DELETE", `/api/groups/${notice.groupId}/notices/${notice.id}`);
-      return true;
-    }, "dismissNotice");
-    if (!done) void this.loadNotices();
-  }
-
-  /** Keep one part of a workspace's keys, once the whole has been read; else read the whole. */
-  private keepKeys(groupId: string, part: { key: ModelKeyStatus } | { spending: Spending }): void {
-    const held = this.state.keys[groupId];
-    if (held) this.set({ keys: { ...this.state.keys, [groupId]: { ...held, ...part } } });
-    else void this.loadKeys(groupId);
-  }
-
-  /** An Owner saves the workspace's model key. It is sent once and never read back. True when it was saved. */
-  async saveModelKey(groupId: string, key: string): Promise<boolean> {
-    const status = await this.attempt(() => call<ModelKeyStatus>("PUT", `/api/groups/${groupId}/model-key`, { key }), "saveModelKey");
-    if (!status) return false;
-    this.keepKeys(groupId, { key: status });
-    return true;
-  }
-
-  /** An Owner removes the workspace's model key. */
-  async forgetModelKey(groupId: string): Promise<boolean> {
-    const status = await this.attempt(() => call<ModelKeyStatus>("DELETE", `/api/groups/${groupId}/model-key`), "forgetModelKey");
-    if (!status) return false;
-    this.keepKeys(groupId, { key: status });
-    return true;
-  }
-
-  /** An Owner sets the monthly limit in dollars, or takes it away with null. */
-  async setSpendingLimit(groupId: string, limitUsd: number | null): Promise<boolean> {
-    const spending = await this.attempt(() => call<Spending>("PUT", `/api/groups/${groupId}/spending`, { limitUsd }), "setSpendingLimit");
-    if (!spending) return false;
-    this.keepKeys(groupId, { spending });
-    return true;
   }
 
   /** The page or spreadsheet this dashboard shows, and whether its person is typing in it, as last told to Catervas. */
@@ -2912,20 +2337,6 @@ class Store {
   /** Ask someone to join a workspace. They join when they first sign in with this email address. */
   invite(groupId: string, email: string, role: "owner" | "member"): Promise<boolean> {
     return this.peopleChange(groupId, () => call<Members>("POST", `/api/groups/${groupId}/invitations`, { email: email.trim(), role }));
-  }
-
-  /** The open and ended invitations to Catervas Cloud itself, which only its first Owners read. */
-  cloudInvitations(): Promise<CloudInvitation[] | undefined> {
-    return this.attempt(() => call<CloudInvitation[]>("GET", "/api/cloud-invitations"), "cloud-invitations");
-  }
-
-  /** Invite a new person to Catervas Cloud, with no workspace: they sign in and start alone. */
-  inviteToCloud(email: string): Promise<CloudInvitation[] | undefined> {
-    return this.attempt(() => call<CloudInvitation[]>("POST", "/api/cloud-invitations", { email: email.trim() }), "cloud-invitations");
-  }
-
-  cancelCloudInvitation(email: string): Promise<CloudInvitation[] | undefined> {
-    return this.attempt(() => call<CloudInvitation[]>("DELETE", `/api/cloud-invitations/${encodeURIComponent(email)}`), "cloud-invitations");
   }
 
   cancelInvitation(groupId: string, invitationId: string): Promise<boolean> {
@@ -3008,7 +2419,7 @@ class Store {
 
   /**
    * Read what the agent does with each card of a board, for the marks on its tiles (card kcard_669f08a4a7). A host that
-   * does not offer the marks, such as a cloud deployment without agents, is not asked. A read that fails leaves the marks as they were.
+   * does not offer the marks is not asked. A read that fails leaves the marks as they were.
    */
   async loadCardWorkMarks(groupId: string): Promise<void> {
     if (!this.state.offers.cardWorkMarks) return;
@@ -3661,7 +3072,7 @@ class Store {
     });
     if (!group) return false;
     const known = this.state.groups.some((other) => other.id === group.id);
-    // With no live connection, as in the cloud, nothing else tells the dashboard of the workspace's new agent, so
+    // With no live connection open, nothing else tells the dashboard of the workspace's new agent, so
     // the agents are read again here, before the workspace opens. Until 9 December 2026 they were not, and the
     // new workspace looked empty until the page was loaded again (owner, in chat).
     const agents = firstAgent && this.socket === null ? await call<AgentView[]>("GET", "/api/agents").catch(() => null) : null;
@@ -3753,8 +3164,8 @@ class Store {
 
   /**
    * Close a workspace that was handed over to its client: its agents, with their sign-ins, and then the workspace go.
-   * The list of workspaces and agents is read again at once, because in the cloud no other connection says that the
-   * workspace is gone, and the person goes home.
+   * The list of workspaces and agents is read again at once, so that the workspace is gone from the lists even while
+   * the live connection is closed, and the person goes home.
    */
   async closeGroup(groupId: string): Promise<void> {
     const closed = await this.attempt(async () => {
@@ -4086,7 +3497,7 @@ const MOVES: (keyof State)[] = [
 ];
 
 /** The tabs of a workspace's page. */
-export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "jobs" | "activity" | "pages" | "files" | "whiteboards" | "design-system" | "context" | "items" | "access" | "members" | "keys" | "settings";
+export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "jobs" | "activity" | "pages" | "files" | "whiteboards" | "design-system" | "context" | "items" | "access" | "members" | "settings";
 
 export const store = new Store();
 

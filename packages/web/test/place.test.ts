@@ -33,8 +33,8 @@ describe("a reload opens the place that was open", () => {
   });
 
   it("opens the same workspace on the same tab", () => {
-    const place = shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "keys" }));
-    expect(placeToOpen(place, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "keys" });
+    const place = shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "members" }));
+    expect(placeToOpen(place, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "members" });
   });
 
   it("opens the workspace's Home from an old address to the Visibility tab", () => {

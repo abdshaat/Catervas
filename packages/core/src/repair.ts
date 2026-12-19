@@ -3,8 +3,8 @@
  * gets at most one repair. The repair is proven by results pinned to commits, as a run's final check is: the fault is
  * reproduced in a clean copy at the release the policy names, a new regression test fails there, and the same test,
  * the approved tests, the policy's journeys and every earlier repair's regression test pass at one fix commit. Only
- * then may the fix leave as a tested pull request. These are plain data and pure rules, so that the daemon and
- * Catervas Cloud decide alike. No record holds a secret.
+ * then may the fix leave as a tested pull request. These are plain data and pure rules, kept apart from the daemon.
+ * No record holds a secret.
  */
 import { z } from "zod";
 import { FACTORY_SCHEMA_VERSION, sameRelease } from "./factory.js";

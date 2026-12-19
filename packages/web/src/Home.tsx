@@ -1,4 +1,4 @@
-import { isChanging, wakeButtons } from "./wake";
+import { isChanging } from "./agentState";
 import { Bot, ChevronRight, Layers, LoaderCircle, MessageSquare, Play, Search, Square } from "lucide-react";
 import { useRef, useState } from "react";
 import { useSlidingPill } from "./motion";
@@ -15,8 +15,7 @@ import { LibrarySymbol, ScheduleSymbol } from "./placeSymbols";
 import { store, useCatervas } from "./store";
 import { Button, PageHeader, Seal, StatusDot, StatusPill, statusOf, type Status } from "./ui";
 
-// "Asleep" holds only agents that sleep when idle, as in the cloud; a computer's own Catervas never has one there.
-const STATES = ["Waiting for you", "Working", "Ready", "Asleep", "Stopped", "Stopped with a problem"] as const;
+const STATES = ["Waiting for you", "Working", "Ready", "Stopped", "Stopped with a problem"] as const;
 type StateGroup = (typeof STATES)[number];
 
 /** Which state group an agent belongs to. Agents that are starting or stopping count as working. */
@@ -25,7 +24,6 @@ export function stateOf(status: Status): StateGroup {
   if (status.tone === "work" || status.pulse) return "Working";
   if (status.tone === "run") return "Ready";
   if (status.tone === "fail") return "Stopped with a problem";
-  if (status.label === "Asleep") return "Asleep";
   return "Stopped";
 }
 
@@ -330,9 +328,7 @@ export function AgentListRow({
   const status = statusOf(agent);
   const running = agent.state === "running";
   const changing = isChanging(agent);
-  // Where agents sleep, the row's button wakes the agent or puts it to sleep, in those words.
-  const words = wakeButtons(agent);
-  const action = running ? (words?.sleep ?? "Stop") : (words?.wake ?? "Start");
+  const action = running ? "Stop" : "Start";
   const context = useContextMenu();
   return (
     <li

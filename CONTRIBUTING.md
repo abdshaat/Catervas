@@ -34,7 +34,7 @@ Outside `packages/`, `docs/` holds the guide to adding a harness, the specs and 
 The repository has two long-lived branches:
 
 - `development` is where every change lands first. It is the branch GitHub shows first. When the maintainers switch it on, each merge also publishes a test package, `catervas@next`, on npm.
-- `main` holds released code. When a new version reaches it, GitHub makes its release, and the same version is published on npm as `catervas`. The hosted service runs `main` too.
+- `main` holds released code. When a new version reaches it, GitHub makes its release, and the same version is published on npm as `catervas`.
 
 ## How to send a change
 

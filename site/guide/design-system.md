@@ -128,7 +128,3 @@ Press **Comments** at the top to see every open comment of the design system in 
 Open the design system, then press **Ask** and the agent's name at the top. The agent's card names the design system, so it changes that one. Write what you want, or pick one of the examples, such as "Make a mockup of the main screen on a phone", then press **Send to** and the agent's name.
 
 The agent reads the Design System before it makes anything people see, and follows it.
-
-## The Design System in Catervas Cloud
-
-Catervas Cloud offers the Design System too, and it works in the same way. Each workspace keeps its own design systems. The agents there read and fill them with the same tools, and each example runs in the same closed frame.

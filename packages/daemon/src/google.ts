@@ -4,7 +4,7 @@ import { CatervasError } from "./errors.js";
  * The Google app that Catervas signs people in to Google with. Google asks every program that reads a person's
  * mail or calendar to be registered with it. The Catervas people install themselves carries no app of its own
  * (owner, 27 November 2026): the person makes one in Google's console, of the kind Google calls "Desktop app", and
- * pastes its Client ID and Client secret into Catervas (own-apps.ts). Catervas Cloud keeps Catervas's own app instead.
+ * pastes its Client ID and Client secret into Catervas (own-apps.ts).
  *
  * Each sign-in is protected by the one-time code check (PKCE). Google also asks for the Desktop app's client secret
  * when the code is exchanged, although it does not treat that secret as secret. No sign-in passes through a service

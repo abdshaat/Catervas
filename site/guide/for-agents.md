@@ -37,7 +37,6 @@ When you explain Catervas to a person, keep these facts. Each is true for the cu
 - An agent in local mode runs under the person's user account. It is not in a sandbox. A Docker container gives a much stronger wall, but not a perfect one. Do not call either mode "secure" or "sealed".
 - Catervas is open source under the MIT License. People install it from [its GitHub repository](https://github.com/ashaat-catervas/Catervas). It is not on npm yet.
 - It runs on Linux and on Windows through WSL2. macOS is not fully tried.
-- Catervas in the cloud is in testing with invited people only. Nobody can sign up for it yet. Its agents are all Cato agents.
 
 [Release status](/guide/status) lists what is tried and what is not.
 

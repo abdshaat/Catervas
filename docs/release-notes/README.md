@@ -12,7 +12,7 @@ Write the note for the people who use Catervas, not for its developers:
 
 - Start with a heading for each kind of change: "New", "Changed" and "Fixed". Leave out a heading with nothing under it.
 - Give one line for each change that a person can see or use, in plain words, and say where in Catervas it is.
-- Leave out changes that only touch tests, the build or the cloud.
+- Leave out changes that only touch tests or the build.
 - Keep it short: a person reads it in the dashboard, in a small window.
 
 An example:
