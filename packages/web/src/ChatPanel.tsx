@@ -2,7 +2,7 @@ import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
 import { Bot, Box, Check, ChevronDown, Circle, Download, FileText, Globe, LoaderCircle, Paperclip, Pencil, Sparkles, SquareTerminal, X } from "lucide-react";
 import { attachmentKind, attachmentSize, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ChatItem } from "./chat";
 import { mergedOverview, replyCheckpoints, type CheckpointStep, type Step } from "./chatSteps";
 import { Checkpoints, type Checkpoint } from "./Checkpoints";
@@ -13,6 +13,132 @@ import { store } from "./store";
 import { SubagentRows } from "./SubagentThread";
 import type { Subagent } from "./subagents";
 import { Button } from "./ui";
+import { clampPanelWidth, KEY_STEP, PANEL_DEFAULT, PANEL_MIN, rememberedPanelWidth, roomForPanel, savePanelWidth } from "./chatPanelWidth";
+
+/** At this width and wider the panel sits beside the chat (`xl` in Chat.tsx); narrower, it covers the chat. */
+const BESIDE_CHAT = "(min-width: 1280px)";
+
+function besideChat(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(BESIDE_CHAT).matches;
+}
+
+interface PanelSize {
+  box: React.RefObject<HTMLElement | null>;
+  /** The width shown: the chosen width, kept inside the room there is. */
+  width: number;
+  /** The widest the panel may be now. */
+  room: number;
+  /** Take a new width while the edge moves; `keep` also remembers it in the browser. */
+  set: (width: number, keep: boolean) => void;
+}
+
+/**
+ * The width of the panel, which the person changes by dragging its left edge (owner, 19 December 2026). The width
+ * lives here and not in the chat, so that a drag draws only the panel again. The room is measured on the chat's
+ * whole area, beside the panel, whenever that area or the window changes size, so that the chat keeps its least
+ * width and a smaller window narrows the panel by itself.
+ */
+function usePanelWidth(): PanelSize {
+  const box = useRef<HTMLElement>(null);
+  const [chosen, setChosen] = useState(rememberedPanelWidth);
+  const [room, setRoom] = useState(() => roomForPanel(typeof window === "undefined" ? 1440 : window.innerWidth, besideChat()));
+  useLayoutEffect(() => {
+    // The panel sits in a wrapper inside the chat's area (Chat.tsx); that area keeps its width while the panel changes.
+    const area = box.current?.parentElement?.parentElement;
+    if (!area) return;
+    const measure = () => setRoom(roomForPanel(area.getBoundingClientRect().width, besideChat()));
+    measure();
+    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    watch?.observe(area);
+    window.addEventListener("resize", measure);
+    return () => {
+      watch?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+  const width = clampPanelWidth(chosen, room);
+  return {
+    box,
+    width,
+    room,
+    set: (next, keep) => {
+      const kept = clampPanelWidth(next, room);
+      setChosen(kept);
+      if (keep) savePanelWidth(kept);
+    },
+  };
+}
+
+/**
+ * The left edge of the panel, which changes its width: drag it, or reach it with Tab and press the arrow keys
+ * (Shift moves further, Home and End go to the narrowest and the widest). A double press gives back the first width.
+ */
+function ResizeEdge({ size }: { size: PanelSize }) {
+  const [dragging, setDragging] = useState(false);
+  const start = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const from = event.clientX;
+    const was = size.width;
+    let last = was;
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    setDragging(true);
+    // The whole page shows the resize pointer and selects no text while the edge moves.
+    document.body.classList.add("resizing-panel");
+    const moved = (move: PointerEvent) => {
+      // The edge is on the left, so moving it to the left widens the panel.
+      last = was + (from - move.clientX);
+      size.set(last, false);
+    };
+    const done = () => {
+      target.removeEventListener("pointermove", moved);
+      target.removeEventListener("pointerup", done);
+      target.removeEventListener("pointercancel", done);
+      document.body.classList.remove("resizing-panel");
+      setDragging(false);
+      size.set(last, true);
+    };
+    target.addEventListener("pointermove", moved);
+    target.addEventListener("pointerup", done);
+    target.addEventListener("pointercancel", done);
+  };
+  const keys = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? KEY_STEP * 4 : KEY_STEP;
+    const next =
+      event.key === "ArrowLeft" ? size.width + step
+      : event.key === "ArrowRight" ? size.width - step
+      : event.key === "Home" ? PANEL_MIN
+      : event.key === "End" ? size.room
+      : null;
+    if (next === null) return;
+    event.preventDefault();
+    size.set(next, true);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Width of the progress panel"
+      aria-valuemin={PANEL_MIN}
+      aria-valuemax={size.room}
+      aria-valuenow={size.width}
+      tabIndex={0}
+      title="Drag to change the width. Double-click to go back to the first width."
+      onPointerDown={start}
+      onKeyDown={keys}
+      onDoubleClick={() => size.set(PANEL_DEFAULT, true)}
+      className="group/edge absolute inset-y-0 -left-1.5 z-10 w-3 cursor-col-resize touch-none outline-none max-md:hidden"
+    >
+      <span
+        aria-hidden
+        className={`absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors duration-150 ${
+          dragging ? "bg-focus" : "bg-transparent group-hover/edge:bg-line-mid group-focus-visible/edge:bg-focus"
+        }`}
+      />
+    </div>
+  );
+}
 
 /** How many of the latest steps show before the earlier ones fold away. */
 const STEPS_SHOWN = 3;
@@ -94,8 +220,15 @@ export function ChatPanel({
     overview.pagesRead > 0 && `${overview.pagesRead} ${overview.pagesRead === 1 ? "page" : "pages"}`,
   ].filter(Boolean).join(", ");
   const used = overview.uploads.length > 0 || connectors.length > 0 || web !== "" || overview.skills.length > 0;
+  const size = usePanelWidth();
   return (
-    <aside aria-label="Progress of this conversation" className="flex h-full w-[24rem] max-w-[100vw] shrink-0 flex-col border-l border-line bg-surface text-[13px]">
+    <aside
+      ref={size.box}
+      aria-label="Progress of this conversation"
+      style={{ width: size.width }}
+      className="relative flex h-full max-w-[100vw] shrink-0 flex-col border-l border-line bg-surface text-[13px]"
+    >
+      <ResizeEdge size={size} />
       {/* What the conversation made and used scrolls; the checkpoints card stays at the bottom, in sight. */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3">
       <div className="flex items-center gap-1 pb-1">
