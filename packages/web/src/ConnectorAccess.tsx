@@ -350,7 +350,7 @@ function CategoryRow({
             <span className="ml-2 text-[11px] font-normal uppercase tracking-wide text-ink-3">{KIND_LABELS[category.kind]}</span>
           )}
         </div>
-        <div className="text-[12px] text-ink-3">{KIND_MEANINGS[category.kind]}</div>
+        <div className="text-[12px] text-ink-3">{category.meaning ?? KIND_MEANINGS[category.kind]}</div>
         <button type="button" aria-expanded={showTools} onClick={openTools} className="text-[12px] text-ink-2 underline-offset-2 hover:underline">
           {category.tools.length} {category.tools.length === 1 ? "tool" : "tools"}
           {newTools.length > 0 && <span className="ml-1 text-work-ink">· {newTools.length} new to look at</span>}
