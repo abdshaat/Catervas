@@ -17,7 +17,7 @@ import {
 import { JoiningNotice } from "./JoiningNotice";
 import { UpdateNotice } from "./UpdateNotice";
 import { useEffect, useRef, useState } from "react";
-import { playOut, useFadeOnChange, useSlidingPill } from "./motion";
+import { useFadeOnChange, useSlidingPill } from "./motion";
 import type { AgentView, DeletedPage, GroupView } from "@catervas/daemon";
 import { Chat } from "./Chat";
 import { CommandBar } from "./CommandBar";
@@ -36,7 +36,6 @@ import { cardsWaitingOnYou } from "./waitingCards";
 import { Library } from "./Library";
 import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
 import { agentTabsFor, AGENT_TAB_LABELS, onAgentTabWanted, type AgentTab } from "./agentTabs";
-import { returnFocusToOpener } from "./menuKeys";
 import { ItemMenu } from "./ItemMenu";
 import { COMMAND_KEY, waitingCount } from "./Rail";
 import { Connectors, Settings } from "./Settings";
@@ -174,7 +173,6 @@ export function App() {
   // A page in the Deleted list, opened from the list or from a link to it, is shown read only (stage 4).
   const deletedItem = itemGroup && !item ? (itemGroup.deletedPages ?? []).find((each) => each.id === state.selectedItem!.itemId) : undefined;
   const deletedGroup = state.page === "deleted" ? state.groups.find((group) => group.id === state.selectedGroupId) : undefined;
-  const panelAgent = state.settingsPanel ? state.agents.find((each) => each.id === state.settingsPanel!.agentId) : undefined;
   // One workspace fills the screen at a time (the owner's choice of 2026-11-22).
   const space = spaceOn(state);
   const agentsHere = agentsOn(space, state.agents, state.groups);
@@ -254,7 +252,7 @@ export function App() {
         <ConnectionLine state={state} />
         {state.offers.updates && <UpdateNotice />}
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
-        {!(panelAgent && state.settingsPanel) && <ProblemNotice state={state} className="mx-4 mt-4 md:mx-6" />}
+        <ProblemNotice state={state} className="mx-4 mt-4 md:mx-6" />
         {/* While a person has no workspace, and may make one, the start page asks for their first project. */}
         {state.firstUse && (noRail || state.askingFirstUse) ? (
           <FirstUseQuestion again={state.askingFirstUse && state.firstUse.asked && !noRail} />
@@ -354,36 +352,6 @@ export function App() {
           />
         )}
       </div>
-      {panelAgent && state.settingsPanel && !(state.page === "agents" && agentTab === "customize" && panelAgent.id === agent?.id && !state.settingsPanel.confirmDelete) && (
-        <SettingsPanel
-          agent={panelAgent}
-          section={state.settingsPanel.section}
-          onClose={() => store.closeSettings()}
-          notice={<ProblemNotice state={state} className="mx-4 mt-3 md:mx-6" />}
-        >
-          <Settings
-            agent={panelAgent}
-            startSection={state.settingsPanel.section}
-            toolchains={state.toolchains}
-            connectors={state.connectors}
-            skills={state.skills}
-            skillCatalog={state.skillCatalog}
-            catalog={state.catalog}
-            github={state.github}
-            restartWaiting={state.restartWaiting[panelAgent.id] === true}
-            onOpenSkills={() => {
-              // "Browse the library" in Settings leads to the agent's own Skills tab.
-              store.closeSettings();
-              store.showAgentTab("skills");
-            }}
-            onOpenConnectors={() => {
-              // Connectors are added, signed in and removed on the agent's own Connectors tab.
-              store.closeSettings();
-              store.showAgentTab("connectors");
-            }}
-          />
-        </SettingsPanel>
-      )}
       </div>
       </div>
       {!noRail && <CommandBar open={commandOpen} onClose={() => setCommandOpen(false)} />}
@@ -610,94 +578,6 @@ function waitingWords(agents: AgentView[]): string {
   return `${count} ${count === 1 ? "question is" : "questions are"} waiting for your answer, from ${names}.`;
 }
 
-function SettingsPanel({
-  agent,
-  section,
-  onClose,
-  notice,
-  children,
-}: {
-  agent: AgentView;
-  section: SettingsSection;
-  onClose: () => void;
-  /** The notice of a failure, shown under the panel's heading. */
-  notice?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-  }, []);
-  // The panel slides back out to the right before it is closed, the way it came in.
-  const leaving = useRef(false);
-  const close = () => {
-    if (leaving.current) return;
-    leaving.current = true;
-    playOut(
-      dialog.current,
-      [
-        { transform: "none", opacity: 1 },
-        { transform: "translateX(24px)", opacity: 0 },
-      ],
-      () => {
-        onClose();
-        // The keyboard goes back to the button the panel was opened from, not to the page itself.
-        requestAnimationFrame(() => returnFocusToOpener(document.getElementById("main-content")));
-      },
-      { duration: 160, backdrop: true },
-    );
-  };
-  return (
-    <dialog
-      ref={dialog}
-      aria-label={`${section === "details" ? "Details" : "Settings"} of ${agent.name}`}
-      onCancel={(event) => {
-        event.preventDefault();
-        // Escape inside a confirmation or a menu closes that first, not the panel.
-        if (document.activeElement?.closest("[role=group], [role=menu]")) return;
-        close();
-      }}
-      onClick={(event) => {
-        if (event.target === dialog.current) close();
-      }}
-      onKeyDown={(event) => {
-        // Tab goes round inside the panel, so it never walks out into the page behind or the browser's bar.
-        if (event.key !== "Tab" || !dialog.current) return;
-        const stops = [...dialog.current.querySelectorAll<HTMLElement>(
-          'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-        )].filter((element) => element.offsetParent !== null);
-        if (stops.length === 0) return;
-        const first = stops[0]!;
-        const last = stops[stops.length - 1]!;
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }}
-      className="sheet fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-full max-w-none md:w-[min(920px,calc(100vw-256px))] border-l border-line bg-canvas p-0 text-ink shadow-pop backdrop:bg-black/40"
-    >
-      <div className="flex h-full flex-col">
-        <header className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-3 md:px-6">
-          <Seal agent={agent} size={28} />
-          <div className="min-w-0 flex-1">
-            <p className="text-[12px] text-ink-3">Settings</p>
-            <h2 className="truncate text-[16px] leading-6 font-semibold">{agent.name}</h2>
-          </div>
-          <Button variant="quiet" iconOnly aria-label="Close the settings" title="Close (Esc)" onClick={close}>
-            <X size={16} aria-hidden />
-          </Button>
-        </header>
-        {notice}
-        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-      </div>
-    </dialog>
-  );
-}
-
 function AgentPage({
   agent,
   sessions,
@@ -889,18 +769,21 @@ function CustomizePage({
   onOpenConnectors: () => void;
 }) {
   const state = useCatervas();
-  const [section, setSection] = useState<SettingsSection>("instructions");
-  // "Delete…" in a menu still opens the panel, where the question is already showing.
-  const asked = state.settingsPanel?.agentId === agent.id && !state.settingsPanel.confirmDelete ? state.settingsPanel : null;
+  // The section asked for by a menu, the state pill or a notice, with a number that changes on each ask, so that asking
+  // for the section already chosen still opens it. "Delete…" asks with the delete question already showing.
+  const [ask, setAsk] = useState<{ section: SettingsSection; confirmDelete: boolean; n: number }>({ section: "instructions", confirmDelete: false, n: 0 });
+  const asked = state.settingsPanel?.agentId === agent.id ? state.settingsPanel : null;
   useEffect(() => {
     if (!asked) return;
-    setSection(asked.section);
+    setAsk((before) => ({ section: asked.section, confirmDelete: asked.confirmDelete === true, n: before.n + 1 }));
     store.closeSettings();
   }, [asked]);
   return (
     <Settings
       agent={agent}
-      startSection={section}
+      startSection={ask.section}
+      askedAt={ask.n}
+      confirmDelete={ask.confirmDelete}
       toolchains={state.toolchains}
       connectors={state.connectors}
       skills={state.skills}

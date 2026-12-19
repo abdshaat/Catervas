@@ -385,7 +385,7 @@ Each agent has a **Terminal** tab. This tab is a command line that runs inside t
 
 ## The Customize tab
 
-Beside Terminal, the **Customize** tab holds everything that you can change about the agent. It shows these settings in the page itself, not in a panel over the page. It has the same sections as the agent's settings in the **⋯** menu, and it opens on **Instructions**.
+The **Customize** tab holds everything that you can change about the agent: **Details**, **General**, **Instructions**, **Access**, **Safety** and **Manage**. It is the only place for the agent's settings. **Details** and **Settings** in the agent's **⋯** menu open this tab on that section, and so does the agent's state beside its name. **Delete…** in the menu opens **Manage** with the question already showing. When you open the tab yourself, it opens on **Instructions**.
 
 **Instructions** shows the agent program's own instructions file, such as `CLAUDE.md` for Claude Code. The agent reads this file at the start of every conversation. Below it, **Add a file** makes another instructions file beside it. Type a name such as `RULES.md` and press **Add**. The new file shows as a card of its own, where you write it, save it, or delete it. If the name has no `.md` ending, Catervas adds it.
 
