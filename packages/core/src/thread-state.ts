@@ -25,6 +25,8 @@ export interface LinkedPullRequest {
   title: string | null;
   /** When GitHub was last asked about it, in milliseconds; zero when it never was. */
   checkedAt: number;
+  /** The failed checks already counted as faults, each as "<commit>:<check name>", so that each counts once. */
+  failedChecks?: string[];
 }
 
 export interface ThreadRequest {

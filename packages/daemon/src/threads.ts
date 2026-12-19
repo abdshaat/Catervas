@@ -38,6 +38,11 @@ export interface ThreadsHost {
   prompt?(agentId: string, sessionId: string, text: string): Promise<void>;
   /** Whether a conversation is a run of a job or a loop, whose steps Catervas sends itself. */
   isRun?(agentId: string, sessionId: string): boolean;
+  /**
+   * A sign that the work of a thread went wrong, for the count of repeated faults that context-learn reads (gap 2 of
+   * "Threads: plan for the four gaps before the merge"). The key is the same for the same fault in any thread.
+   */
+  fault?(agentId: string, sessionId: string, key: string, text: string): void;
 }
 
 /** A thread as the dashboard and the agent read it. */
@@ -113,9 +118,16 @@ export class Threads {
     // A question, a reply that goes on, something it started, an error, a usage limit or the person's stop: no message.
     if (facts.asking || facts.busy || facts.waitsOnStarted || facts.helpersWorking || facts.agentFailed || facts.lastEnd !== "done") return null;
     const marks = this.store.threadMarks(agentId, sessionId);
-    if (marks.nudges >= MAX_NUDGES) return null;
     const requests = this.store.threadRequests(agentId, sessionId);
     const open = requests.filter((request) => request.state === "open");
+    if (marks.nudges >= MAX_NUDGES) {
+      // The agent stopped three times without progress: counted once as a fault, then the thread waits as Idle.
+      if (marks.nudges === MAX_NUDGES && open.length > 0) {
+        this.store.setThreadMarks(agentId, sessionId, { nudges: MAX_NUDGES + 1 });
+        this.host.fault?.(agentId, sessionId, "stalled", `The agent stopped three times without progress, with these requests open: ${open.map((request) => request.words).join("; ")}`);
+      }
+      return null;
+    }
     // Only open requests: a message with no request yet shows on Waiting on you as Idle, and Catervas does not guess at it.
     if (open.length === 0) return null;
     const text = `Continue with the open requests of this thread:\n${open.map((request) => `- ${request.words} (${request.id})`).join("\n")}\nSettle each one with settle_request when it is finished. If you need the person, ask them with ask_in_chat or ask_the_person.`;
@@ -247,6 +259,8 @@ export class Threads {
     };
     this.store.updateThreadRequest(next);
     this.handled(agentId, sessionId);
+    // The person said that a finished request is wrong or not finished: the clearest sign that the work went wrong.
+    this.host.fault?.(agentId, sessionId, "reopened", `The person opened the request "${request.words}" again. Its result was: ${request.result ?? "none"}`);
     this.host.changed(agentId, sessionId);
     return next;
   }
@@ -298,8 +312,19 @@ export class Threads {
     // Only the times of the last question changed: kept, but nobody needs to read the thread again.
     const quiet = state === request.state && JSON.stringify(next.pullRequests.map(({ checkedAt: _, ...rest }) => rest)) === JSON.stringify(request.pullRequests.map(({ checkedAt: _, ...rest }) => rest));
     this.store.updateThreadRequest(next);
+    // Every linked pull request closed without a merge: the work did not land.
+    const allClosed = (list: readonly LinkedPullRequest[]) => list.length > 0 && list.every((pull) => pull.state === "closed");
+    if (allClosed(next.pullRequests) && !allClosed(request.pullRequests)) {
+      const repos = [...new Set(next.pullRequests.map((pull) => pull.repo))].join(", ");
+      this.host.fault?.(agentId, request.sessionId, `pull request closed: ${repos}`, `Every pull request of the request "${request.words}" was closed without a merge: ${next.pullRequests.map((pull) => pull.url).join(", ")}`);
+    }
     if (!quiet) this.host.changed(agentId, request.sessionId);
     return next;
+  }
+
+  /** A check of a linked pull request failed on GitHub, once for each check and commit. */
+  checkFailed(agentId: string, sessionId: string, repo: string, check: string, url: string, words: string): void {
+    this.host.fault?.(agentId, sessionId, `check failed: ${repo}: ${check}`, `The check "${check}" failed on ${url}, for the request "${words}".`);
   }
 
   /**

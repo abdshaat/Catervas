@@ -673,6 +673,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
       prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text),
       isRun: (agentId, sessionId) => this.store.runSessions(agentId).has(sessionId),
+      // A sign that a thread's work went wrong counts as a fault, which context-learn reads (gap 2 of the plan).
+      fault: (agentId, sessionId, key, text) => {
+        const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
+        if (!groupId) return;
+        try {
+          this.context.recordFault(groupId, { fault: key, conversation: sessionId, text, source: `thread ${sessionId}` });
+        } catch (error) {
+          console.error(`A fault of thread ${sessionId} could not be counted: ${(error as Error).message}`);
+        }
+      },
     }, Date.now, options.threadContinueMs);
     this.threadPullRequests = new ThreadPullRequests(this.store, this.threads, {
       agents: () => this.store.listAgents().flatMap((record) => (record.spec.group ? [{ agentId: record.spec.id, groupId: record.spec.group.groupId }] : [])),

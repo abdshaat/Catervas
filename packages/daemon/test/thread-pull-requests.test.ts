@@ -97,3 +97,62 @@ describe("ThreadPullRequests", () => {
     expect(threads.view("alice", "ses_5").requests[0]).toMatchObject({ id: plain.id, code: true });
   });
 });
+
+describe("faults of threads (gap 2)", () => {
+  function withFaults(answers: (route: string) => { status: number | null; body: unknown }) {
+    const store = memoryStore();
+    const faults: { key: string; text: string }[] = [];
+    const sent: string[] = [];
+    const threads = new Threads(store, {
+      liveFacts: () => quiet,
+      sessionPullRequest: () => null,
+      changed: () => undefined,
+      prompt: async (_a, _s, text) => void sent.push(text),
+      fault: (_a, _s, key, text) => void faults.push({ key, text }),
+    });
+    const watch = new ThreadPullRequests(store, threads, {
+      agents: () => [{ agentId: "alice", groupId: "launch" }],
+      account: () => ({ accountId: "acct", repositories: ["acme/site"] }),
+      get: async (_account, route) => answers(route),
+    });
+    return { threads, watch, faults, sent };
+  }
+
+  it("counts a request the person opens again", () => {
+    const { threads, faults } = withFaults(() => ({ status: 200, body: [] }));
+    const request = threads.add("alice", "s1", "Write the notes", false);
+    threads.settle("alice", "s1", request.id, "Page: Notes");
+    threads.reopen("alice", "s1", request.id);
+    expect(faults).toEqual([{ key: "reopened", text: 'The person opened the request "Write the notes" again. Its result was: Page: Notes' }]);
+  });
+
+  it("counts a code request whose pull requests all closed without a merge, once", async () => {
+    const { threads, watch, faults } = withFaults(() => ({ status: 200, body: { title: "Fix", state: "closed", merged_at: null } }));
+    const request = threads.add("alice", "s2", "Fix the footer", true);
+    threads.settle("alice", "s2", request.id, "Fixed.", ["https://github.com/acme/site/pull/9"]);
+    await watch.tick();
+    await watch.tick();
+    expect(faults.map((each) => each.key)).toEqual(["pull request closed: acme/site"]);
+  });
+
+  it("counts each failed check of an open pull request's newest commit once", async () => {
+    const { threads, watch, faults } = withFaults((route) =>
+      route.includes("/check-runs")
+        ? { status: 200, body: { check_runs: [{ name: "test", conclusion: "failure" }, { name: "lint", conclusion: "success" }] } }
+        : { status: 200, body: { title: "Add search", state: "open", head: { sha: "abc123def4567890" } } },
+    );
+    const request = threads.add("alice", "s3", "Add search", true);
+    threads.settle("alice", "s3", request.id, "Built.", ["https://github.com/acme/site/pull/12"]);
+    await watch.tick();
+    await watch.tick();
+    expect(faults.map((each) => each.key)).toEqual(["check failed: acme/site: test"]);
+  });
+
+  it("counts an agent that stopped three times without progress, once", async () => {
+    const { threads, faults, sent } = withFaults(() => ({ status: 200, body: [] }));
+    threads.add("alice", "s4", "Build the page", false);
+    for (let round = 0; round < 6; round++) await threads.continueIfNeeded("alice", "s4");
+    expect(sent).toHaveLength(3);
+    expect(faults.map((each) => each.key)).toEqual(["stalled"]);
+  });
+});

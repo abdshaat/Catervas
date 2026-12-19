@@ -58,7 +58,7 @@ export class ThreadPullRequests {
         for (const request of this.store.threadRequests(agentId)) {
           if (!request.code || !requestIsOpen(request)) continue;
           try {
-            await this.look(agentId, request.id, request.sessionId, request.pullRequests, account);
+            await this.look(agentId, request.id, request.sessionId, request.pullRequests, account, request.words);
           } catch (error) {
             // One request's trouble must not stop the others.
             console.warn(`catervas: could not check the pull requests of request ${request.id}: ${(error as Error).message}`);
@@ -76,6 +76,7 @@ export class ThreadPullRequests {
     sessionId: string,
     linked: readonly LinkedPullRequest[],
     account: { accountId: string; repositories: string[] | null },
+    words = "",
   ): Promise<void> {
     let pulls = [...linked];
     // The thread's own branch, in each repository the person chose, while no linked pull request is still open.
@@ -103,14 +104,37 @@ export class ThreadPullRequests {
         if ((pull.state === "merged" || pull.state === "closed") && pull.checkedAt > 0) return pull;
         const answer = await this.host.get(account.accountId, `/repos/${pull.repo}/pulls/${pull.number}`);
         if (answer.status !== 200 || answer.body === null || typeof answer.body !== "object") return pull;
+        const state = stateFrom(answer.body);
+        const sha = typeof answer.body.head?.sha === "string" ? (answer.body.head.sha as string) : null;
+        const failedChecks = state === "open" && sha ? await this.failedChecks(agentId, sessionId, account.accountId, pull, sha, words) : (pull.failedChecks ?? []);
         return {
           ...pull,
-          state: stateFrom(answer.body),
+          state,
           title: typeof answer.body.title === "string" ? answer.body.title : pull.title,
           checkedAt: this.now(),
+          ...(failedChecks.length > 0 && { failedChecks }),
         };
       }),
     );
     this.threads.applyPullRequests(agentId, requestId, pulls);
+  }
+
+  /**
+   * The checks of an open pull request's newest commit that failed, as GitHub's check runs say. Each new failure counts
+   * once as a fault of the thread (gap 2 of "Threads: plan for the four gaps before the merge"). Gives the failures
+   * counted so far.
+   */
+  private async failedChecks(agentId: string, sessionId: string, accountId: string, pull: LinkedPullRequest, sha: string, words: string): Promise<string[]> {
+    const counted = [...(pull.failedChecks ?? [])];
+    const answer = await this.host.get(accountId, `/repos/${pull.repo}/commits/${sha}/check-runs?per_page=50`);
+    const runs = answer.status === 200 && Array.isArray(answer.body?.check_runs) ? (answer.body.check_runs as { name?: unknown; conclusion?: unknown }[]) : [];
+    for (const run of runs) {
+      if (typeof run.name !== "string" || (run.conclusion !== "failure" && run.conclusion !== "timed_out")) continue;
+      const mark = `${sha.slice(0, 12)}:${run.name}`;
+      if (counted.includes(mark)) continue;
+      counted.push(mark);
+      this.threads.checkFailed(agentId, sessionId, pull.repo, run.name, pull.url, words);
+    }
+    return counted.slice(-50);
   }
 }
