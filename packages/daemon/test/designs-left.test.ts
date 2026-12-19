@@ -45,7 +45,7 @@ function count(home: string, sql: string): number {
 }
 
 describe("designs, after slides and creatives left", () => {
-  it("are deleted with what belongs only to them, no file is made, and pages and spreadsheets stay", async () => {
+  it("are deleted with what belongs only to them, no file is made, and pages stay", async () => {
     const home = tempHome();
     homes.push(home);
     let client: Client = await boot(home);
@@ -65,11 +65,11 @@ describe("designs, after slides and creatives left", () => {
       expect(count(home, `SELECT COUNT(*) AS n FROM workspace_activity WHERE item_id LIKE 'dsn_%'`)).toBe(0);
       // No PowerPoint file, or any other file, was made of them.
       expect(count(home, `SELECT COUNT(*) AS n FROM workspace_files`)).toBe(0);
-      // The page, its versions and the spreadsheet are as they were.
-      expect(count(home, `SELECT COUNT(*) AS n FROM workspace_items`)).toBe(2);
+      // The page and its versions are as they were. Spreadsheets left Catervas later (owner, 18 December 2026), so
+      // the same start deletes the spreadsheet too.
+      expect(count(home, `SELECT COUNT(*) AS n FROM workspace_items`)).toBe(1);
       expect(JSON.stringify(await client.call<WorkspaceItem>("GET", `/api/items/${page.id}`))).toContain("First words.");
-      // The spreadsheet's row stays in the database, though Catervas no longer gives it.
-      expect(count(home, `SELECT COUNT(*) AS n FROM workspace_items WHERE id = '${sheet.id}' AND name = 'Costs'`)).toBe(1);
+      expect(count(home, `SELECT COUNT(*) AS n FROM workspace_items WHERE id = '${sheet.id}'`)).toBe(0);
       expect(count(home, `SELECT COUNT(*) AS n FROM page_versions`)).toBe(versionsBefore);
     } finally {
       await client.daemon.close();
@@ -80,7 +80,7 @@ describe("designs, after slides and creatives left", () => {
     client = await boot(home);
     try {
       expect(count(home, `SELECT COUNT(*) AS n FROM workspace_items WHERE kind = 'design'`)).toBe(0);
-      expect(count(home, `SELECT COUNT(*) AS n FROM workspace_items`)).toBe(2);
+      expect(count(home, `SELECT COUNT(*) AS n FROM workspace_items`)).toBe(1);
     } finally {
       await client.daemon.close();
     }

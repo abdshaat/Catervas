@@ -341,8 +341,9 @@ describe("the changeover to pages", () => {
     expect(read.item).toMatchObject({ id: "doc_old1", kind: "page", parentId: null, path: "Minutes", emoji: null });
     expect(store.getItem("doc_old1")?.folderId).toBeNull();
     expect(read.version).toBe(1);
-    // Folders are left as they are in the database, even the ones that become empty.
-    expect(store.listFolders("grp_old").map((folder) => folder.name)).toEqual(["Notes"]);
+    // The changeover leaves folders alone; folders then left Catervas (owner, 18 December 2026), so the same start
+    // deletes them.
+    expect(store.listFolders("grp_old")).toEqual([]);
     store.close();
 
     // Opened again, nothing is converted again.
@@ -353,7 +354,7 @@ describe("the changeover to pages", () => {
     expect(fs.existsSync(`${file}.before-connected-pages`)).toBe(false);
   });
 
-  it("moves pages converted at stage 1 out of their folders, and leaves spreadsheets in theirs", () => {
+  it("moves pages converted at stage 1 out of their folders, and the spreadsheets and folders that left go", () => {
     const home = tempHome();
     homes.push(home);
     const file = path.join(home, "catervas.db");
@@ -380,7 +381,9 @@ describe("the changeover to pages", () => {
     expect(after.get(page.id)).toMatchObject({ kind: "page" });
     expect(store.getItem(page.id)?.folderId).toBeNull();
     expect(after.readPage("grp_s1", page.id)).toMatchObject({ markdown: "Text.", version: 1 });
-    expect(store.getItem(sheet.id)?.folderId).toBe("fld_s1");
+    // Spreadsheets and folders left Catervas (owner, 18 December 2026), so the same start deletes both.
+    expect(store.getItem(sheet.id)).toBeUndefined();
+    expect(store.listFolders("grp_s1")).toEqual([]);
     store.close();
   });
 });
