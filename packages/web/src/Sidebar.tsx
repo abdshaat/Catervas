@@ -53,7 +53,7 @@ import type { GlobalSection } from "./globalSettings";
 /**
  * The one sidebar of the dashboard (redesign of 16 December 2026, design system "Catervas dashboard"). It took the
  * place of the dark rail of places, the top bar and the side list beside them. From top to bottom: the workspace
- * switcher, Search and New chat, the places of the workspace, its Agents with the open agent's conversations, and
+ * switcher, Search and New thread, the places of the workspace, its Agents with the open agent's conversations, and
  * Library, Settings and the person at the foot. Settings put their own parts in this same column, with Back at the
  * top, so the dashboard never has a second column.
  */
@@ -249,8 +249,8 @@ function MainNav({
           <button
             type="button"
             className="side-new"
-            title={`New chat with ${chatAgent.name}`}
-            aria-label={`New chat with ${chatAgent.name}`}
+            title={`New thread with ${chatAgent.name}`}
+            aria-label={`New thread with ${chatAgent.name}`}
             onClick={() => {
               newChatWith(chatAgent);
               onShown();
@@ -425,13 +425,13 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
           <span className={`min-w-0 flex-1 truncate ${stopped ? "text-ink-3" : ""}`}>{agent.name}</span>
           <span className="sr-only">{status.label}</span>
         </button>
-        {/* New chat and the menu show while the pointer or the keyboard is on the row, and always on a touch screen. */}
+        {/* New thread and the menu show while the pointer or the keyboard is on the row, and always on a touch screen. */}
         <span className="hidden gap-0.5 group-focus-within/agent:flex group-hover/agent:flex [@media(hover:none)]:flex">
           {!agent.jobsOnly && (
             <button
               type="button"
-              aria-label={`New chat with ${agent.name}`}
-              title="New chat"
+              aria-label={`New thread with ${agent.name}`}
+              title="New thread"
               onClick={() => {
                 newChatWith(agent);
                 onShown();
