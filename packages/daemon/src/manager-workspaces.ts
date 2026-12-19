@@ -185,10 +185,15 @@ export class WorkspaceManager {
       followCard: (agentId, cardId, conversation) => this.notices.followCard(agentId, cardId, conversation),
     }, (groupId) => this.store.account.members(groupId).map((member) => ({ id: member.personId, name: member.name, role: member.role })));
     this.exports = new WorkspaceExports(this.store, this.vault, this.kanban, (groupId) => this.exportSource(groupId));
-    this.designSystem = new DesignSystem(this.store, this.kanban, (groupId) => {
-      const agent = chatAgentOf(this.members(groupId));
-      return agent ? { id: agent.id, name: agent.name } : null;
-    });
+    this.designSystem = new DesignSystem(
+      this.store,
+      this.kanban,
+      (groupId) => {
+        const agent = chatAgentOf(this.members(groupId));
+        return agent ? { id: agent.id, name: agent.name } : null;
+      },
+      this.items,
+    );
     this.cardMoves = new CardMoves(
       this.store,
       this.kanban,

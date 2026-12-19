@@ -405,10 +405,13 @@ describe("the library of design systems", () => {
     expect(card.description).toContain(`/workspaces/${launch.id}/design-system/${second.id}`);
   });
 
-  it("deletes a design system with everything in it, and leaves the others", async () => {
+  it("deletes a design system with everything in it, into the Deleted list, and leaves the others", async () => {
     await client.call("POST", `${library()}/${second.id}/comments`, { target: "section:colours", text: "Too red." });
     await client.call("DELETE", `${library()}/${second.id}`);
-    expect((await raw("GET", `${library()}/${second.id}`)).status).toBe(404);
+    const gone = await raw("GET", `${library()}/${second.id}`);
+    expect(gone.status).toBe(404);
+    // It went to the Deleted list (plan "Artifacts"), and the words say so.
+    expect(await gone.text()).toContain("Deleted list");
     const names = (await client.call<DesignLibraryView>("GET", library())).systems.map((each) => each.name);
     expect(names).toEqual(["Launch", "Marketing site", "Watch app"]);
     expect((await client.call<DesignSystemView>("GET", base())).entries.length).toBeGreaterThan(3);

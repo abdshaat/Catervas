@@ -362,10 +362,13 @@ export class Rights {
     return { personal: ownerId };
   }
 
-  /** The workspace of a page, or null when there is none by that id. A spreadsheet kept from before is none. */
+  /**
+   * The workspace of an artifact, a page or a design system, or null when there is none by that id. A spreadsheet kept
+   * from before is none. The routes of one item then refuse a design system wherever only a page will do.
+   */
   placeOfItem(itemId: string): { groupId: string } | null {
     const item = this.store.workspaces.getItem(itemId);
-    return item?.kind === "page" ? { groupId: item.groupId } : null;
+    return item?.kind === "page" || item?.kind === "design_system" ? { groupId: item.groupId } : null;
   }
 
   /** The place of a job: its workspace, or its agent's. */

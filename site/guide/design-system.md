@@ -19,7 +19,22 @@ The Design System opens on a card for each design system. A card shows the first
 - To open a design system, press its card. Press **All design systems** to come back to the cards.
 - To make a new design system, press **New design system**. It is empty, and it has a name such as "Design system 2" until you change it.
 - To change the name, open the design system and press the pencil beside its name. The name in the Overview is the same name.
-- To delete a design system with everything in it, open it, press **Delete** at the top, then press **Delete** again.
+- To delete a design system with everything in it, open it, press **Delete** at the top, then press **Delete** again. The design system goes to the **Deleted** list in the sidebar, with everything that it holds.
+
+A workspace holds up to 50 design systems. A design system in the **Deleted** list does not count.
+
+## Bringing a design system back
+
+The **Deleted** list shows a deleted design system with the Design System's symbol. You cannot open it there.
+
+- To bring it back, press **Bring back**. It returns to where it was, with its sections, items and comments. If another design system took its name in the meantime, the returned design system gets a number after its name, such as "Brand 2".
+- To remove it for good, press **Remove for good**, then confirm. Only you can do this, and it cannot be undone.
+
+While a design system is in the **Deleted** list, the agent cannot read it, change it or comment on it.
+
+## Finding a design system
+
+The search of the command bar (Ctrl and K) finds a design system by its name. In a workspace, it also finds a design system by the words inside it: its summary, the notes of its sections, and the names and descriptions of its colours, text styles, components and screens. A result says that it is a design system, and opens it. When the agent searches the workspace's pages, it finds design systems in the same way.
 
 Each design system has its own address, so you can keep a link to it or send the link to someone in the workspace.
 

@@ -7,11 +7,20 @@ export type WorkspaceItemKind = WorkspaceItemSummary["kind"];
 
 /**
  * A workspace's pages, or null when this Catervas does not keep any yet. Spreadsheets, whiteboards and folders left
- * Catervas in December 2026; an entry of another kind, from an older Catervas, is left out.
+ * Catervas in December 2026; an entry of another kind, from an older Catervas, is left out. The daemon also lists the
+ * workspace's design systems among its artifacts (kind "design_system"); they are left out here too, so that the
+ * Pages place, its tree and every page screen see pages only until the Artifacts place shows both. A page inside a
+ * design system then shows at the top level of the Pages tree.
  */
 export function itemsOf(group: GroupView): WorkspaceItemSummary[] | null {
   const items = (group as GroupView & { items?: unknown }).items;
   return Array.isArray(items) ? (items as WorkspaceItemSummary[]).filter((item) => (item.kind as string) === "page") : null;
+}
+
+/** A workspace's artifacts, its pages and its design systems, as the daemon lists them, for search. */
+export function artifactsOf(group: GroupView): WorkspaceItemSummary[] {
+  const items = (group as GroupView & { items?: unknown }).items;
+  return Array.isArray(items) ? (items as WorkspaceItemSummary[]).filter((item) => (item.kind as string) === "page" || (item.kind as string) === "design_system") : [];
 }
 
 /**

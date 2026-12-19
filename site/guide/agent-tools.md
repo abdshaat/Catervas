@@ -42,7 +42,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | --- | --- |
 | `create_page` | Makes a new page. |
 | `read_page` | Reads a page as Markdown, or one part of it. |
-| `search_pages` | Finds the pages that hold given words, best first. |
+| `search_pages` | Finds the pages and design systems that hold given words, best first. |
 | `write_page` | Replaces the whole text of a page. |
 | `edit_page` | Replaces one exact passage of a page. |
 | `append_to_page` | Adds text to the end of a page. |

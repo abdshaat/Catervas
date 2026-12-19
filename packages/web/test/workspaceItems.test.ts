@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GroupView } from "@catervas/daemon";
-import { itemsOf, recentItems, type WorkspaceItemSummary } from "../src/workspaceItems";
+import { artifactsOf, itemsOf, recentItems, type WorkspaceItemSummary } from "../src/workspaceItems";
 
 const item = (id: string): WorkspaceItemSummary => ({
   id,
@@ -20,6 +20,19 @@ describe("a workspace's items", () => {
 
   it("says when this Catervas keeps no items at all", () => {
     expect(itemsOf({} as GroupView)).toBeNull();
+    expect(artifactsOf({} as GroupView)).toEqual([]);
+  });
+
+  it("leaves design systems out of the pages, and lists them among the artifacts for search", () => {
+    // A design system's id says nothing of its kind: the first one of a workspace has "dsy_" and the workspace's id.
+    const system = { ...item("dsy_grp_a"), kind: "design_system", parentId: "doc_a", position: 1 } as WorkspaceItemSummary;
+    const sheet = { ...item("sht_1"), kind: "spreadsheet" } as unknown as WorkspaceItemSummary;
+    const group = { items: [item("doc_a"), system, sheet] } as unknown as GroupView;
+    expect(itemsOf(group)?.map((each) => each.id)).toEqual(["doc_a"]);
+    expect(artifactsOf(group).map((each) => [each.id, each.kind])).toEqual([
+      ["doc_a", "page"],
+      ["dsy_grp_a", "design_system"],
+    ]);
   });
 });
 

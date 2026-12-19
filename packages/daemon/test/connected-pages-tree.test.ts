@@ -154,7 +154,7 @@ describe("pages inside pages, through the agents' tools", () => {
     const other = await mcp.call("create_page", { name: "Other" });
     expect((await mcp.call("read_page", { page: "Alpha/Beta/Gamma" })).id).toBe(c.id);
 
-    expect((await mcp.call("move_page", { page: a.id, inside: a.id })).error).toMatch(/cannot go inside itself or inside a page that is inside it/);
+    expect((await mcp.call("move_page", { page: a.id, inside: a.id })).error).toMatch(/cannot go inside itself or inside a page or design system that is inside it/);
     expect((await mcp.call("move_page", { page: a.id, inside: c.id })).error).toMatch(/cannot go inside itself/);
 
     // Beta moves with Gamma inside it.

@@ -319,12 +319,16 @@ export class PageStore {
     return (this.db.prepare(`SELECT page_id FROM page_parents WHERE parent_id = ? ${live}`).all(pageId) as { page_id: string }[]).map((row) => row.page_id);
   }
 
-  /** Every page of a workspace with its emoji and the page it sits inside. */
+  /**
+   * Every artifact of a workspace not in the Deleted list, a page or a design system, with the artifact it sits inside.
+   * A page also has its emoji and version; a design system has neither, and is given no emoji and version 1.
+   */
   placesIn(groupId: string): Map<string, { emoji: string | null; parentId: string | null; version: number }> {
     const rows = this.db
       .prepare(
-        `SELECT p.id, p.emoji, p.version, pp.parent_id FROM pages p JOIN workspace_items i ON i.id = p.id
-         LEFT JOIN page_parents pp ON pp.page_id = p.id WHERE i.group_id = ? AND p.id NOT IN (SELECT page_id FROM page_deleted)`,
+        `SELECT i.id, p.emoji, IFNULL(p.version, 1) AS version, pp.parent_id FROM workspace_items i LEFT JOIN pages p ON p.id = i.id
+         LEFT JOIN page_parents pp ON pp.page_id = i.id
+         WHERE i.group_id = ? AND (p.id IS NOT NULL OR i.kind = 'design_system') AND i.id NOT IN (SELECT page_id FROM page_deleted)`,
       )
       .all(groupId) as { id: string; emoji: string | null; version: number; parent_id: string | null }[];
     return new Map(rows.map((row) => [row.id, { emoji: row.emoji, parentId: row.parent_id, version: row.version }]));
@@ -373,14 +377,34 @@ export class PageStore {
       .run(pageId, position);
   }
 
-  /** A place after every page beside a page inside `parentId`, or at the top level of its workspace with null. */
+  /**
+   * Give each design system with no place in `artifact_order` one after the artifacts beside it, in the order of its
+   * workspace's library, as a design system made before 19 December 2026 has none. Runs at every start, after the
+   * changeover of pages that standing alone may still run, so that it never takes a place a page gets there. Gives how
+   * many got a place.
+   */
+  placeDesignSystems(): number {
+    const waiting = this.db
+      .prepare(
+        `SELECT i.id FROM workspace_items i JOIN design_systems d ON d.id = i.id
+         WHERE i.kind = 'design_system' AND i.id NOT IN (SELECT id FROM artifact_order) ORDER BY i.group_id, d.position, d.created_at, d.id`,
+      )
+      .all() as { id: string }[];
+    if (waiting.length === 0) return 0;
+    this.db.transaction(() => {
+      for (const { id } of waiting) this.placeAtEnd(id);
+    });
+    return waiting.length;
+  }
+
+  /** A place after every artifact beside one inside `parentId`, or at the top level of its workspace with null. */
   private endOf(pageId: string, parentId: string | null): number {
     const row = (
       parentId === null
         ? this.db
             .prepare(
               `SELECT MAX(o.position) AS at FROM artifact_order o JOIN workspace_items i ON i.id = o.id
-               WHERE i.group_id = ? AND i.kind = 'page' AND o.id <> ? AND o.id NOT IN (SELECT page_id FROM page_parents)`,
+               WHERE i.group_id = ? AND i.kind IN ('page', 'design_system') AND o.id <> ? AND o.id NOT IN (SELECT page_id FROM page_parents)`,
             )
             .get(this.groupOf(pageId), pageId)
         : this.db
