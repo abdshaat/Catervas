@@ -54,6 +54,10 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     "- A list of things to keep track of in rows: a table in a page, made with create_page and kept up to date with edit_page.",
     "- A file the person asked for, or sent and asked you to change, slides and decks too: save it in your project folder and hand it over with give_file. Make slides as a PowerPoint file with the pptx skill.",
     ...(offers.threads ? [`- ${THREAD_INSTRUCTIONS}`] : []),
+    // The questions' line went with the board's instructions on 19 December 2026 by mistake; ask_the_person stays.
+    offers.threads
+      ? "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat. A connector sign-in: ask_to_sign_in."
+      : "- A quick question for the person while they are talking with you in this chat, never inside a page: ask_in_chat. A connector sign-in: ask_to_sign_in.",
     "- Anything that should happen on a schedule, cron jobs too: a job, with create_job. Change one with update_job.",
     ...(offers.goal ? ["- The goal the person set for the workspace: read_goal, and report_goal to say how it stands."] : []),
     ...(offers.designSystem
