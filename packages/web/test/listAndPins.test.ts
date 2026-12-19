@@ -1,30 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { KanbanCardView } from "@catervas/daemon";
-import { orderCards } from "../src/KanbanList";
 import { parsePins, pinnableUrl, shownPins } from "../src/pins";
 import { itemsOf } from "../src/workspaceItems";
 import type { GroupView } from "@catervas/daemon";
 
-const card = (id: string, position: number, extra: Partial<KanbanCardView> = {}) =>
-  ({ id, title: id, position, dueDate: null, assignee: null, labels: [], columnId: "c" , ...extra }) as KanbanCardView;
-
-describe("the List view's order", () => {
-  const cards = [
-    card("b", 0, { dueDate: "2026-12-02", assignee: { kind: "agent", id: "a1", name: "Writer" } }),
-    card("a", 1),
-    card("c", 2, { dueDate: "2026-11-28", assignee: { kind: "owner" } }),
-  ];
-
-  it("keeps the board's order unless asked otherwise", () => {
-    expect(orderCards(cards, "board").map((each) => each.id)).toEqual(["b", "a", "c"]);
-  });
-
-  it("orders by title, by due day with undated cards last, and by who has it with nobody last", () => {
-    expect(orderCards(cards, "title").map((each) => each.id)).toEqual(["a", "b", "c"]);
-    expect(orderCards(cards, "due").map((each) => each.id)).toEqual(["c", "b", "a"]);
-    expect(orderCards(cards, "given").map((each) => each.id)).toEqual(["b", "c", "a"]);
-  });
-});
 
 describe("pins", () => {
   it("only pins web addresses, adding https:// when it is left out", () => {

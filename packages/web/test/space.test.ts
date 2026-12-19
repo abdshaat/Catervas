@@ -59,7 +59,7 @@ describe("the place of the rail that is open", () => {
 
   it("follows the workspace page's tab", () => {
     expect(placeOf({ page: "groups", workspaceTab: "overview" })).toBe("home");
-    expect(placeOf({ page: "groups", workspaceTab: "board" })).toBe("board");
+    expect(placeOf({ page: "groups", workspaceTab: "settled" })).toBe("settled");
     expect(placeOf({ page: "groups", workspaceTab: "jobs" })).toBe("jobs");
     expect(placeOf({ page: "groups", workspaceTab: "items" })).toBe("pages");
     expect(placeOf({ page: "groups", workspaceTab: "goal" })).toBe("home");
@@ -83,9 +83,9 @@ describe("a page opened from a place stays in that place (owner, 9 December 2026
     expect(itemPlaceFor({ page: "agents", workspaceTab: "overview", groups: [pages] })).toBe("agents");
   });
 
-  it("keeps Home, the board and Waiting on you too", () => {
+  it("keeps Home, Settled and Waiting on you too", () => {
     expect(itemPlaceFor({ page: "groups", workspaceTab: "overview" })).toBe("home");
-    expect(itemPlaceFor({ page: "groups", workspaceTab: "board" })).toBe("board");
+    expect(itemPlaceFor({ page: "groups", workspaceTab: "settled" })).toBe("settled");
     expect(itemPlaceFor({ page: "waiting", workspaceTab: "overview" })).toBe("waiting");
   });
 
@@ -101,6 +101,8 @@ describe("a page opened from a place stays in that place (owner, 9 December 2026
   it("counts a place kept on Sheets as Pages, and one kept on Whiteboards as Home, after they left in December 2026", () => {
     expect(keptPlace("files")).toBe("pages");
     expect(keptPlace("whiteboards")).toBe("home");
+    // The board left with threads on 19 December 2026: a place kept on it opens Waiting on you.
+    expect(keptPlace("board")).toBe("waiting");
     expect(keptPlace("agents")).toBe("agents");
     expect(keptPlace("nonsense")).toBeNull();
     expect(keptPlace(undefined)).toBeNull();

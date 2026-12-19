@@ -2,17 +2,17 @@ import { describe, expect, it } from "vitest";
 import { addedTabsFrom, ALL_TABS, MAIN_TABS, tabRow } from "../src/tabRow";
 
 describe("the tabs of a workspace's page", () => {
-  const offered = ["overview", "list", "board", "jobs", "goal", "pages", "context"] as const;
+  const offered = ["overview", "settled", "jobs", "goal", "pages", "context"] as const;
 
-  it("shows only Overview, Board and Pages at first, and the rest behind +", () => {
+  it("shows only Overview, Settled and Pages at first, and the rest behind +", () => {
     const { row, extra, visiting } = tabRow(offered, [], "overview");
-    expect(row).toEqual(["overview", "board", "pages"]);
-    expect(extra).toEqual(["list", "jobs", "goal", "context"]);
+    expect(row).toEqual(["overview", "settled", "pages"]);
+    expect(extra).toEqual(["jobs", "goal", "context"]);
     expect(visiting).toBeNull();
   });
 
   it("adds a tab the person chose to the row, in its usual place", () => {
-    expect(tabRow(offered, ["jobs", "list"], "overview").row).toEqual(["overview", "list", "board", "jobs", "pages"]);
+    expect(tabRow(offered, ["jobs", "goal"], "overview").row).toEqual(["overview", "settled", "jobs", "goal", "pages"]);
   });
 
   it("shows a tab opened from elsewhere while it is open, without adding it", () => {
@@ -23,13 +23,15 @@ describe("the tabs of a workspace's page", () => {
   });
 
   it("leaves out a tab this Catervas does not offer, even one the person added", () => {
-    expect(tabRow(["overview", "board", "pages"], ["jobs"], "overview").row).toEqual(MAIN_TABS);
+    expect(tabRow(["overview", "settled", "pages"], ["jobs"], "overview").row).toEqual(MAIN_TABS);
   });
 
   it("reads back only tabs that exist and are not already main", () => {
-    expect(addedTabsFrom('["jobs","board","gone","jobs"]', ALL_TABS)).toEqual(["jobs"]);
+    expect(addedTabsFrom('["jobs","settled","gone","jobs"]', ALL_TABS)).toEqual(["jobs"]);
     // The Calendar left on 29 November 2026, and the Email tab on 13 December 2026; a browser that added them keeps the rest.
-    expect(addedTabsFrom('["calendar","email","list"]', ALL_TABS)).toEqual(["list"]);
+    expect(addedTabsFrom('["calendar","email","goal"]', ALL_TABS)).toEqual(["goal"]);
+    // The board and its List left with threads on 19 December 2026; a browser that added them keeps the rest.
+    expect(addedTabsFrom('["board","list","jobs"]', ALL_TABS)).toEqual(["jobs"]);
     // Visibility left on 13 December 2026; a browser that added its tab keeps the rest.
     expect(addedTabsFrom('["visibility","jobs"]', ALL_TABS)).toEqual(["jobs"]);
     // Spreadsheets and whiteboards left in December 2026; a browser that added their tabs keeps the rest.

@@ -32,7 +32,6 @@ import { WaitingOnYou } from "./Waiting";
 import { agentsOn, spaceOn } from "./Shell";
 import { ShowSidebarButton, Sidebar } from "./Sidebar";
 import { LOOSE_SPACE } from "./space";
-import { cardsWaitingOnYou } from "./waitingCards";
 import { waitingOnYouCount } from "./threads";
 import { Library } from "./Library";
 import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
@@ -133,10 +132,6 @@ export function App() {
   // is read even before the board is opened. Kept above the early returns, as every hook must be.
   const screenSpace = spaceOn(state);
   const spaceGroupId = screenSpace !== null && screenSpace !== LOOSE_SPACE ? screenSpace : null;
-  const boardHeld = spaceGroupId !== null && state.kanban[spaceGroupId] !== undefined;
-  useEffect(() => {
-    if (spaceGroupId !== null && !boardHeld && state.phase === "ready") void store.loadKanban(spaceGroupId);
-  }, [spaceGroupId, boardHeld, state.phase]);
   // Its threads too, for the count beside Waiting on you and the requests beside a chat (threads, 19 December 2026).
   const threadsHeld = spaceGroupId !== null && state.threads[spaceGroupId] !== undefined;
   useEffect(() => {
@@ -182,10 +177,9 @@ export function App() {
   // One workspace fills the screen at a time (the owner's choice of 2026-11-22).
   const space = spaceOn(state);
   const agentsHere = agentsOn(space, state.agents, state.groups);
-  const cardsHere = spaceGroupId === null ? [] : cardsWaitingOnYou(state.kanban[spaceGroupId], state.people[spaceGroupId]?.you ?? null);
-  // The workspace's unsettled threads and its cards given to the person; for the agents in no workspace, and until the
-  // threads are read, the approvals and questions waiting as before.
-  const waitingHere = waitingOnYouCount(spaceGroupId === null ? undefined : state.threads[spaceGroupId], waitingCount(agentsHere), cardsHere.length);
+  // The workspace's unsettled threads; for the agents in no workspace, and until the threads are read, the approvals
+  // and questions waiting as before.
+  const waitingHere = waitingOnYouCount(spaceGroupId === null ? undefined : state.threads[spaceGroupId], waitingCount(agentsHere), 0);
 
   return (
     <div className="fade-in flex h-full bg-canvas">

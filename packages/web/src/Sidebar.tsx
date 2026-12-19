@@ -102,7 +102,6 @@ export function sidebarPlaces(offers: HostOffers, inWorkspace: boolean, keepsPag
     "home",
     ...(offers.agents ? (["waiting"] as const) : []),
     ...(offers.agents && inWorkspace ? (["settled"] as const) : []),
-    ...(inWorkspace ? (["board"] as const) : []),
     ...(inWorkspace && keepsPages ? (["pages"] as const) : []),
     ...(inWorkspace && offers.jobs ? (["jobs"] as const) : []),
     ...(inWorkspace && offers.designSystem ? (["design-system"] as const) : []),
@@ -280,11 +279,6 @@ function MainNav({
           {group && places.includes("settled") && (
             <li>
               <SideRow icon={<SettledSymbol size={16} />} label="Settled" active={onTab("settled")} onClick={() => go("settled")} />
-            </li>
-          )}
-          {group && places.includes("board") && (
-            <li>
-              <SideRow icon={<BoardSymbol size={16} />} label="Board" active={onTab("board") || onTab("list")} onClick={() => go("board")} />
             </li>
           )}
           {group && places.includes("pages") && (

@@ -3,7 +3,6 @@ import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, Loade
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
-import { ChatAskedCard } from "./ChatAskedCard";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, type NotedAttachment, type SlashCommand, type StoredEvent } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
@@ -705,7 +704,8 @@ function Item({
     case "questions":
       return sessionId === null ? null : <ChatQuestions item={item} agent={agent} sessionId={sessionId} shared={shared} />;
     case "asked-card":
-      return <ChatAskedCard agent={agent} groupId={item.groupId} cardId={item.cardId} shared={shared} />;
+      // A question asked on a board card, from before threads. The board left Catervas, and the page "Board archive" keeps it.
+      return <p className="text-[13px] text-ink-3">{agent.name} asked a question on a board card. The board left Catervas; the page "Board archive" keeps it.</p>;
     case "item":
       return <ChangedItemCard groupId={item.groupId} itemId={item.itemId} name={item.name} kind={item.itemKind} made={item.made} shown={item.shown === true} />;
     case "outside":

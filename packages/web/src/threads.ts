@@ -174,3 +174,11 @@ export function drawnInThreads(groups: readonly ReasonGroup[]): Set<string> {
 export function questionsLeftOver<T extends { agent: { id: string }; question: { sessionId: string } }>(questions: readonly T[], drawn: Set<string>): T[] {
   return questions.filter(({ agent, question }) => !drawn.has(`${agent.id} ${question.sessionId}`));
 }
+
+/** Approvals, newest first; two asked at the same moment keep their order. */
+export function approvalsNewestFirst<T extends { permission: { askedAt?: number } }>(list: T[]): T[] {
+  return list
+    .map((each, index) => ({ each, index }))
+    .sort((a, b) => (b.each.permission.askedAt ?? 0) - (a.each.permission.askedAt ?? 0) || a.index - b.index)
+    .map(({ each }) => each);
+}

@@ -10,8 +10,7 @@ import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
 import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
 import { store, useCatervas } from "./store";
-import { askLabel } from "./AnswerCard";
-import { approvalsNewestFirst, cardsWaitingOnYou, givenBy } from "./waitingCards";
+import { approvalsNewestFirst } from "./threads";
 import { Button, buttonClass, orderedAnswers, Seal } from "./ui";
 
 /**
@@ -174,18 +173,14 @@ export function CustomiseCards({ offered, hidden, onChange }: { offered: HomeCar
  * person can say yes without opening the agent. The full list is under Waiting on you on the rail.
  */
 export function WaitingCard({ members, groupId = null, limit = 3 }: { members: AgentView[]; groupId?: string | null; limit?: number }) {
-  const { kanban, people } = useCatervas();
   const all = approvalsNewestFirst(members.flatMap((agent) => agent.pendingPermissions.map((permission) => ({ agent, permission }))));
-  // The questions and cards given to the person count too, and fill the card after the approvals.
-  const cards = groupId === null ? [] : cardsWaitingOnYou(kanban[groupId], people[groupId]?.you ?? null);
   // Questions an agent asked inside one of its chats, which Waiting on you lists too.
   const inChats = members
     .flatMap((agent) => (agent.chatQuestions ?? []).map((question) => ({ agent, question })))
     .sort((a, b) => b.question.askedAt - a.question.askedAt);
   const shown = all.slice(0, limit);
   const chatsShown = inChats.slice(0, Math.max(0, limit - shown.length));
-  const cardsShown = cards.slice(0, Math.max(0, limit - shown.length - chatsShown.length));
-  const total = all.length + inChats.length + cards.length;
+  const total = all.length + inChats.length;
   return (
     <Panel
       title="Waiting on you"
@@ -254,22 +249,7 @@ export function WaitingCard({ members, groupId = null, limit = 3 }: { members: A
               </div>
             </li>
           ))}
-          {cardsShown.map(({ card }) => {
-            const from = givenBy(card);
-            return (
-              <li key={card.id} className="px-4 py-3">
-                <p className="text-[12px] text-ink-3">
-                  {askLabel(card)}
-                  {from ? ` · ${from}` : ""}
-                </p>
-                <p className="mt-0.5 line-clamp-2 text-[13px] font-medium [overflow-wrap:anywhere]">{card.title}</p>
-                <Button dense className="mt-2" onClick={() => store.showPage("waiting")}>
-                  Answer
-                </Button>
-              </li>
-            );
-          })}
-          {total > shown.length + chatsShown.length + cardsShown.length && (
+          {total > shown.length + chatsShown.length && (
             <li className="px-4 py-2.5">
               <button className="text-[13px] font-medium text-focus underline-offset-2 hover:underline" onClick={() => store.showPage("waiting")}>
                 See all {total} under Waiting on you

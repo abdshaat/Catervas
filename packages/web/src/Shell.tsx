@@ -35,9 +35,6 @@ export function openPlace(place: Place, space: string | null): void {
       // The Pages dashboard of the workspace: every page, with the pinned and recent ones first.
       if (group) store.showGroup(group.id, "pages");
       return;
-    case "board":
-      if (group) store.showGroup(group.id, "board");
-      return;
     case "jobs":
       if (group) store.showGroup(group.id, "jobs");
       return;

@@ -31,7 +31,6 @@ import { itemsOf, itemLabel, recentItems, type WorkspaceItemSummary } from "./wo
 import { Connectors, GitHubSection, Section, Skills } from "./Settings";
 import { WorkspaceGitHubButton } from "./WorkspaceGitHub";
 import { store, useCatervas, type State, type WorkspaceTab } from "./store";
-import { KanbanView } from "./Kanban";
 import { JobsComingUp, JobsView, useListedJobs } from "./JobsView";
 import { MonthSpending } from "./MonthSpending";
 import { ActivityView } from "./Activity";
@@ -223,7 +222,7 @@ function Workspace({
   github: State["github"];
   onBack: () => void;
 }) {
-  // The open tab is kept in the store, so that the sidebar's "Board" row can open the board.
+  // The open tab is kept in the store, so that the sidebar's rows can open each tab.
   const { workspaceTab: tab } = useCatervas();
   const setTab = (next: WorkspaceTab) => store.setWorkspaceTab(next);
   const tabPanel = useFadeOnChange<HTMLDivElement>(tab);
@@ -241,8 +240,6 @@ function Workspace({
   const offeredCards = homeCardsFor(offers, items !== null);
   const tabs: { id: WorkspaceTab; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },
-    { id: "list", label: "List" },
-    { id: "board", label: "Board" },
     ...(offers.jobs ? [{ id: "jobs" as const, label: "Schedule", count: jobCount }] : []),
     ...(offers.agents ? [{ id: "goal" as const, label: "Goal" }] : []),
     ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity" }] : []),
@@ -275,7 +272,7 @@ function Workspace({
     const next = stepWorkspace(order, group.id, step);
     return next === order ? undefined : () => void store.reorderGroups(next);
   };
-  const placeLabel = tab === "overview" ? "Home" : tab === "list" ? "Board" : tab === "settled" ? "Settled" : (tabs.find((each) => each.id === tab)?.label ?? "Home");
+  const placeLabel = tab === "overview" ? "Home" : tab === "settled" ? "Settled" : (tabs.find((each) => each.id === tab)?.label ?? "Home");
   const running = runningCount(members);
   const facts = [
     offers.agents ? `${members.length} ${members.length === 1 ? "agent" : "agents"}` : null,
@@ -303,20 +300,6 @@ function Workspace({
               {placeLabel}
             </h1>
           </nav>
-          {(tab === "board" || tab === "list") && (
-            <div role="group" aria-label="How the board shows its cards" className="ml-2 flex rounded-lg bg-sunken p-0.5 ring-1 ring-line">
-              {(["board", "list"] as const).map((each) => (
-                <button
-                  key={each}
-                  aria-pressed={tab === each}
-                  onClick={() => setTab(each)}
-                  className={`h-6 rounded-md px-2.5 text-[12.5px] ${tab === each ? "bg-raised font-medium text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink"}`}
-                >
-                  {each === "board" ? "Board" : "List"}
-                </button>
-              ))}
-            </div>
-          )}
           <span className="ml-auto flex shrink-0 items-center gap-1">
             {tab === "overview" && offers.monthSpending && offers.agents && members.length > 0 && (
               <span className="mr-1 text-[12.5px] text-ink-3 max-sm:hidden">
@@ -345,8 +328,6 @@ function Workspace({
             </Button>
           </div>
         )}
-        {tab === "board" && <KanbanView group={group} agents={agents} />}
-        {tab === "list" && <KanbanView group={group} agents={agents} layout="list" />}
         {tab === "jobs" && <JobsView group={group} agents={agents} />}
         {tab === "settled" && offers.agents && <SettledView group={group} />}
         {tab === "activity" && offers.activity && <ActivityView group={group} />}

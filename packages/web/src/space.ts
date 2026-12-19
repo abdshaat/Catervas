@@ -8,9 +8,9 @@ export const LOOSE_SPACE = "loose";
  * Whiteboards left in December 2026, with spreadsheets, whiteboards and folders. Settled, the threads of a workspace
  * that are finished, came under Waiting on you on 19 December 2026 (threads).
  */
-export type Place = "home" | "waiting" | "settled" | "agents" | "pages" | "board" | "jobs" | "design-system" | "library" | "voice" | "settings";
+export type Place = "home" | "waiting" | "settled" | "agents" | "pages" | "jobs" | "design-system" | "library" | "voice" | "settings";
 
-const PLACES: readonly string[] = ["home", "waiting", "settled", "agents", "pages", "board", "jobs", "design-system", "library", "voice", "settings"];
+const PLACES: readonly string[] = ["home", "waiting", "settled", "agents", "pages", "jobs", "design-system", "library", "voice", "settings"];
 
 /**
  * A place kept in this browser, as one of today's places, or null when it names none. A place kept before December
@@ -19,6 +19,8 @@ const PLACES: readonly string[] = ["home", "waiting", "settled", "agents", "page
 export function keptPlace(saved: unknown): Place | null {
   if (saved === "files") return "pages";
   if (saved === "whiteboards") return "home";
+  // The board left Catervas with threads (19 December 2026): its place opens Waiting on you, where unfinished work is now.
+  if (saved === "board") return "waiting";
   return typeof saved === "string" && PLACES.includes(saved) ? (saved as Place) : null;
 }
 
@@ -116,9 +118,7 @@ export function placeOf(state: PageState): Place | null {
     case "discord":
       return "settings";
     case "groups":
-      return state.workspaceTab === "board" || state.workspaceTab === "list"
-        ? "board"
-        : state.workspaceTab === "jobs"
+      return state.workspaceTab === "jobs"
           ? "jobs"
           : state.workspaceTab === "items" || state.workspaceTab === "pages"
             ? "pages"

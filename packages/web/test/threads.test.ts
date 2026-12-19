@@ -129,7 +129,7 @@ describe("the count beside Waiting on you", () => {
 
   it("is the same count on the sidebar and at the top of Waiting on you", () => {
     expect(source("App.tsx")).toMatch(/const waitingHere = waitingOnYouCount\(/);
-    expect(source("Waiting.tsx")).toMatch(/const count = waitingOnYouCount\(threads, waitingCount\(agents\), cards\.length\);/);
+    expect(source("Waiting.tsx")).toMatch(/const count = waitingOnYouCount\(threads, waitingCount\(agents\), 0\);/);
   });
 });
 

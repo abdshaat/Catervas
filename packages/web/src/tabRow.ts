@@ -2,14 +2,15 @@ import { useEffect, useState } from "react";
 import type { WorkspaceTab } from "./store";
 
 /**
- * The tabs a workspace's page always shows, the owner's wish of 2026-11-27: Overview, Board and Pages. Sheets
+ * The tabs a workspace's page always shows, the owner's wish of 2026-11-27: Overview, Board and Pages (Settled in
+ * place of Board since threads, 19 December 2026). Sheets
  * ("files") was one of them until spreadsheets left Catervas in December 2026.
  * Every other tab, such as List, Calendar or Schedule, is added to the row from its + button.
  */
-export const MAIN_TABS: WorkspaceTab[] = ["overview", "board", "pages"];
+export const MAIN_TABS: WorkspaceTab[] = ["overview", "settled", "pages"];
 
 /** Every tab a workspace's page can have. */
-export const ALL_TABS: WorkspaceTab[] = ["overview", "list", "goal", "board", "jobs", "activity", "pages", "design-system", "context", "access", "members", "settings", "settled"];
+export const ALL_TABS: WorkspaceTab[] = ["overview", "goal", "jobs", "activity", "pages", "design-system", "context", "access", "members", "settings", "settled"];
 
 export const ADDED_TABS_KEY = "catervas.workspace.tabs";
 
