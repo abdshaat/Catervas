@@ -53,7 +53,7 @@ export const PLANNED: Readonly<Record<string, { disposition: "combine" | "retire
 
 export function toolInventory(): ToolEntry[] {
   const exposed: { tool: McpTool; connection: ToolEntry["connection"] }[] = [
-    ...workspaceTools({ goal: true, threads: true, designSystem: true, factory: true }).map((tool) => ({ tool, connection: "catervas-workspace" as const })),
+    ...workspaceTools({ goal: true, threads: true, designSystem: true }).map((tool) => ({ tool, connection: "catervas-workspace" as const })),
     ...JOBS_TEXT.tools(true).map((tool) => ({ tool, connection: "catervas-jobs" as const })),
   ];
   return exposed.map(({ tool, connection }) => {

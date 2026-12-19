@@ -1,19 +1,6 @@
 import { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_HOME, contextHomeFiles, writeContextHome } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
-import type { CardMoves } from "./kanban-moves.js";
-import { BlockerVerifier, hostChecks } from "./factory/blockers.js";
-import { workspaceFactoryTools, type FactoryTools } from "./factory/tools.js";
-import { startFactoryRun, type StartReadiness } from "./factory/start.js";
-import { approveMaintenancePolicy, type MaintainedApplication } from "./factory/maintenance.js";
-import { maintenanceWithHealth, parseStopBody, setHealthStopped } from "./factory/health.js";
-import type { HealthState } from "./store-workspace.js";
-import { FactoryRunner } from "./factory/execute.js";
-import { deliver, reportWriter, type DeliveryInput } from "./factory/deliver.js";
-import { giveRepairCard, RepairTools } from "./factory/repair.js";
-import { ImprovementTools, syncAllImprovements, syncImprovements } from "./factory/improvement.js";
-import { DeploymentTools } from "./factory/deployment.js";
-import type { FactoryRun, MaintenancePolicy } from "@catervas/core";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
@@ -22,6 +9,7 @@ import type { WorkspaceExports } from "./workspace-exports.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
 import { forgetEmailSecrets, noteJobsFromEmail } from "./email-left.js";
+import { archiveBoards, noteJobsFromBoard } from "./board-left.js";
 import type { DesignSystem } from "./design-system.js";
 import { EventEmitter } from "node:events";
 import { tomlProblem, yamlProblem } from "./settings-text.js";
@@ -100,10 +88,6 @@ import {
   writesNotion,
   type ActivityPage,
   type WorkspaceActivity,
-  cardWorkState,
-  pullRequestsIn,
-  type CardWork,
-  type CardWorkState,
 } from "@catervas/core";
 import type { AgentTerminal, AgentUsage, RuntimeDriver } from "@catervas/runtimes";
 import { CatervasError } from "./errors.js";
@@ -118,17 +102,14 @@ import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
 import { WorkspaceItems, type DeletedPage, type WorkspaceItemSummary } from "./items.js";
-import { Kanban, type KanbanCardView, type KanbanComment } from "./kanban.js";
 import type { GoogleApp } from "./google.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
-import { cardPeer, proposalOrigin } from "./context/proposals.js";
-import { conversationCards } from "./context/card-progress-tools.js";
+import { proposalOrigin } from "./context/proposals.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
-import { ContextLearn, recordFailedAttempt } from "./context/learn.js";
+import { ContextLearn } from "./context/learn.js";
 import { CodemapBuilder } from "./context/codemap/builder.js";
 import { githubSource } from "./context/codemap/github-source.js";
 import { CodemapCheck, githubTree } from "./context/codemap/check.js";
-import { FixedSteps } from "./context/fixed-steps.js";
 import { timerWakeups } from "./wakeups.js";
 import { DiskProjectFolder } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
@@ -141,7 +122,7 @@ import { ConnectorGate, type GateAnswer, type GateQuestion } from "./connector-g
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
-import { workspaceNote } from "./workspace-context.js";
+import { workspaceNote, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
 import { agentChatGptFile, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
@@ -476,10 +457,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly library: Library;
   private readonly vault: Secrets;
   private readonly modelHttp: HttpFetch;
-  /** The software factory's run tools, over this computer's store. */
-  readonly factoryTools: FactoryTools;
-  /** Keeps each software factory run in line with its epic's board (card kcard_4f38e34dcf). */
-  readonly factoryRunner: FactoryRunner;
   private readonly limits: Limits;
   private readonly costs: Usage;
   private readonly signIn: ConnectorSignIn;
@@ -549,34 +526,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.baseUrl = options.baseUrl;
     this.modelCenter = new ModelCenter(this.store, this.vault);
     this.modelHttp = options.modelHttp ?? nodeHttp;
-    this.factoryRunner = new FactoryRunner(this.store, () => this.kanban, (groupId, agentId) =>
-      this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
-    );
-    this.factoryTools = workspaceFactoryTools(this.store, () => this.kanban, {
-      failedAttempt: (groupId, run, stepId) => this.factoryRunner.failAttempt(groupId, run, stepId),
-      // A failed attempt is a fault of its conversation, for the count of faults that repeat and context-learn.
-      failed: (groupId, failure) => recordFailedAttempt(this.context, groupId, failure, (agentId, conversation) => this.store.teamPeerOf(agentId, conversation)),
-      deliver: (caller, run, input) => this.deliverFactoryRun(caller, run, input),
-      // Repairs of deployed regressions (card kcard_488bb74605): the pull request is checked with the GitHub sign-in
-      // of the epic's agent, as a delivery is, and the report page is written in the workspace.
-      repairs: new RepairTools(this.store, {
-        spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
-        github: (caller, run) => this.factoryGitHub(caller, run),
-        writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),
-      }),
-      // Improvements against a policy's measurable targets (card kcard_9871f621fb), checked and reported as repairs are.
-      improvements: new ImprovementTools(this.store, {
-        spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
-        github: (caller, run) => this.factoryGitHub(caller, run),
-        writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),
-      }),
-      // Rollouts of delivered changes to the test environment, verified by Catervas itself (card kcard_37a2fcc3ec).
-      deployments: new DeploymentTools(this.store, {
-        spent: (groupId, agentId) => this.store.spending(groupId, 1200).filter((row) => row.agentId === agentId).reduce((sum, row) => sum + row.usd, 0),
-        github: (caller, run) => this.factoryGitHub(caller, run),
-        writeReport: (caller, name, markdown) => reportWriter(this.items, caller.groupId, this.store.getAgent(caller.agentId)?.spec.name ?? "Catervas")(name, markdown),
-      }),
-    });
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
@@ -628,6 +577,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         changed: (agentId) => this.changed(agentId),
       },
       agents: {
+        threadsOf: (groupId) =>
+          this.workspaceThreads(groupId).map((thread) => ({ agentName: thread.agentName, title: thread.title, createdAt: thread.createdAt, settled: thread.state.settled, requests: thread.requests })),
+        startThread: (agentId, title, text) => this.startThread(agentId, title, text),
+        runThread: (agentId, sessionId, name, moment) => this.threads.runMoment(agentId, sessionId, name, moment),
         start: (agentId) => this.start(agentId),
         stop: (agentId) => this.stop(agentId),
         restart: (agentId) => this.restart(agentId),
@@ -661,22 +614,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.loops = this.workspaces.loops;
     this.notices = this.workspaces.notices;
     this.items = this.workspaces.items;
-    this.kanban = this.workspaces.kanban;
-    // Asked last of the answer actions, so that an answer one of them took over is not written down as a decision.
     this.decisions = new DecisionsRecorder(this.items);
-    this.kanban.onAnswer(this.decisions);
-    this.kanban.setRunHooks(this.factoryRunner.hooks());
-    // A blocker the person says is done is checked, and its agent is told once (card kcard_2924ec8328).
-    new BlockerVerifier({
-      kanban: this.kanban,
-      tell: (groupId, agentId, words, shown, about) => this.notices.tellAboutCard(groupId, agentId, words, shown, about),
-      checks: hostChecks({
-        modelReady: (groupId) => this.modelCenter.read(groupId).sources.some((source) => source.capability?.usable === true),
-        githubConnected: (groupId) => this.store.listGroups().some((group) => group.spec.id === groupId && group.spec.github != null),
-      }),
-    });
     this.files = this.workspaces.files;
-    this.cardMoves = this.workspaces.cardMoves;
     this.exports = this.workspaces.exports;
     this.designSystem = this.workspaces.designSystem;
     this.context = new ContextCenter(this.store.context);
@@ -715,31 +654,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       log: (line) => console.warn(`catervas: ${line}`),
     });
     this.codemapCheck.start();
-    // The fixed steps around Cato's work on a card run in the agent's own environment (context/fixed-steps.ts).
-    this.fixedSteps = new FixedSteps(
-      {
-        groupOf: (agentId) => this.store.getAgent(agentId)?.spec.group?.groupId ?? null,
-        isCato: (agentId) => {
-          const record = this.store.getAgent(agentId);
-          return Boolean(record && getAdapter(record.spec.harness.id)?.cato);
-        },
-        members: (groupId) => this.workspaces.members(groupId).map(({ id, name }) => ({ id, name })),
-        cardsOf: (agentId, sessionId) => this.store.cardsOfConversation(agentId, sessionId),
-        lastMessage: async (agentId, sessionId) => this.store.lastUserMessage(agentId, sessionId),
-        project: (agentId) => agentPaths(agentId, this.catervasHome).workspace,
-        run: (agentId, command, args, options) => {
-          const { spec } = this.record(agentId);
-          this.writeGitIdentity(spec);
-          return this.runtime(spec).run(spec, command, args, { cwd: options.cwd, env: this.agentEnv(spec), timeoutMs: options.timeoutMs, outputLimit: 200_000 });
-        },
-        // The judge and the evaluator run as Catervas's own jobs (core second-check.ts).
-        jobs: { book: this.jobBook, going: (jobId) => this.jobs.isGoing(jobId) },
-      },
-      this.context,
-      this.kanban,
-      this.notices,
-    );
-    this.fixedSteps.guardFinish();
     // Threads: the person's requests in each conversation, and whether it is settled (design "Threads: settled and unsettled work").
     this.threads = new Threads(this.store, {
       liveFacts: (agentId, sessionId) => this.threadLiveFacts(agentId, sessionId),
@@ -756,9 +670,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       },
       get: (accountId, route) => this.github.apiGet(accountId, route),
     });
-    this.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
-    // A health check opened an incident: its repair goes to the agent of the run that built the application.
-    this.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.store, this.kanban, groupId, incident, this.jobs.membersOf(groupId)));
     this.historyTrim = new HistoryTrim(this.store);
   }
 
@@ -780,13 +691,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The pages and spreadsheets of every workspace. */
   readonly items: WorkspaceItems;
 
-  /** The board of cards of every workspace, which people see as "Board". */
-  readonly kanban: Kanban;
 
   /** The pictures of every workspace. */
   readonly files: WorkspaceFiles;
-  /** Moving board cards from one workspace to another. */
-  readonly cardMoves: CardMoves;
   /** Each workspace's export on a schedule into storage the company owns. */
   readonly exports: WorkspaceExports;
   /** Each workspace's Design System: the look and the voice of its project, under Apps. */
@@ -798,8 +705,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Builds the code map of each repository a workspace connects. */
   readonly codemap: CodemapBuilder;
   readonly codemapCheck: CodemapCheck;
-  /** The fixed steps around Cato's work on a card: verify, the finish refusal, the forgotten pull request and the repair limit. */
-  readonly fixedSteps: FixedSteps;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
   /** The person's requests in each conversation, and whether each thread is settled. */
@@ -1278,7 +1183,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!spec.group) return "";
     const reader = { groupId: spec.group.groupId, agentId: spec.id };
     try {
-      const sources = overviewSources(this.items, reader.groupId, this.kanban, this.jobBook, () => this.notices.readGoal(reader));
+      const sources = overviewSources(this.items, reader.groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(reader.groupId));
       return workspaceNote(sources, reader);
     } catch (error) {
       console.error(`Could not write the workspace note for ${spec.name}: ${(error as Error).message}`);
@@ -1592,8 +1497,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (chosen) await this.usable(chosen.harness, chosen.runtime);
     const group = this.workspaces.createGroup(input, ownerId);
     const space = input.space === undefined ? null : readyMadeSpace(input.space);
-    // The columns go in before anything opens the board, which would give it the first columns instead.
-    if (space) this.kanban.startColumns(group.id, space.columns);
     let agent: AgentView | null = null;
     if (input.firstAgent) {
       try {
@@ -1609,7 +1512,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       createKnowledgeBase(this.items, group.id, group.name);
     }
     if (space) {
-      layOutSpace(this.items, this.kanban, group.id, space);
+      layOutSpace(this.items, group.id, space);
       // Its jobs need an agent to run them, and are saved switched off, as every new workspace job is.
       if (agent) this.giveSpaceJobs(group.id, agent.id, space);
     }
@@ -2463,101 +2366,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.modelCenterView(groupId);
   }
 
-  /**
-   * Approve an epic's spec and start its software factory run (card kcard_ba550eaf53). The readiness is the chosen
-   * agent's GitHub sign-in and the workspace's Model center, as this computer has them.
-   */
-  startFactoryRun(groupId: string, epicId: string, body: unknown, person: string | null): FactoryRun {
-    this.group(groupId);
-    const agentId = (body as { agentId?: unknown } | null)?.agentId;
-    const spec = typeof agentId === "string" ? this.store.getAgent(agentId)?.spec : undefined;
-    if (!spec || spec.group?.groupId !== groupId) throw new CatervasError(404, "There is no such agent in this workspace.");
-    const github = this.uses(spec).github;
-    const center = this.modelCenter.read(groupId);
-    const ready: StartReadiness = {
-      github: { signedIn: github !== null, repositories: github?.repositories ?? null },
-      models: center.order
-        .map((id) => center.sources.find((each) => each.id === id)!)
-        .map((each) => ({ label: each.label, usable: each.capability?.usable ?? null, testable: adapterOf(each.kind, this.modelHttp) !== null })),
-      spentUsd: this.store.spending(groupId, 1200).filter((row) => row.agentId === spec.id).reduce((sum, row) => sum + row.usd, 0),
-    };
-    return startFactoryRun(this.store, this.kanban, groupId, epicId, body, person, ready);
-  }
-
-  /**
-   * Deliver a verified software factory run (card kcard_bbc1c3f50d): the pull request is checked with the GitHub
-   * sign-in of the epic's agent, and the report page is written in the workspace.
-   */
-  /** The GitHub sign-in of a run's epic agent, for reading its pull requests, or null when it has none. */
-  private factoryGitHub(caller: { groupId: string; agentId: string }, run: FactoryRun): ((route: string) => ReturnType<GitHub["apiGet"]>) | null {
-    const epic = this.store.listKanbanEpics([run.applicationId]).get(run.applicationId);
-    const spec = this.store.getAgent(epic?.agentId ?? caller.agentId)?.spec;
-    const github = spec ? this.uses(spec).github : null;
-    return github ? (route: string) => this.github.apiGet(github.accountId, route) : null;
-  }
-
-  private async deliverFactoryRun(caller: { groupId: string; agentId: string }, run: FactoryRun, input: DeliveryInput): Promise<unknown> {
-    const epic = this.store.listKanbanEpics([run.applicationId]).get(run.applicationId);
-    const spec = this.store.getAgent(epic?.agentId ?? caller.agentId)?.spec;
-    const get = this.factoryGitHub(caller, run);
-    const title = this.store.getKanbanCard(run.applicationId)?.title ?? run.applicationId;
-    const done = await deliver(this.store, caller.groupId, run, input, get, reportWriter(this.items, caller.groupId, spec?.name ?? "Catervas"), title, Date.now());
-    return {
-      message: `Delivered. The report is the page ${done.report}. Tell the person where it is, and write what a later run would need with add_knowledge.`,
-      run: done.run.id,
-      state: done.run.state,
-      pullRequest: { number: done.pullRequest.number, state: done.pullRequest.state, checks: done.pullRequest.checks },
-    };
-  }
-
-  /** Stop a software factory run for good: it is cancelled, and its epic gives out no more tasks. */
-  stopFactoryRun(groupId: string, epicId: string): FactoryRun {
-    this.group(groupId);
-    const stopped = this.factoryRunner.stop(groupId, epicId);
-    if (!stopped) throw new CatervasError(404, "This epic has no run going.");
-    return stopped;
-  }
-
-  /** A workspace's software factory runs, newest first. */
-  factoryRuns(groupId: string): FactoryRun[] {
-    this.group(groupId);
-    return this.store.factoryRuns(groupId);
-  }
-
-  /** A workspace's delivered applications and their maintenance policies (card kcard_39a2f74f2d). */
-  maintenance(groupId: string): MaintainedApplication[] {
-    this.group(groupId);
-    return maintenanceWithHealth(this.store, groupId, Date.now());
-  }
-
-  /** A person approves the maintenance policy of one delivered application; its health checks job follows it. */
-  approveMaintenancePolicy(groupId: string, body: unknown, person: string | null): MaintenancePolicy {
-    this.group(groupId);
-    const policy = approveMaintenancePolicy(this.store, groupId, body, person);
-    this.jobs.syncHealth(groupId, policy.applicationId);
-    // Each target of the policy gets its improvement and card (card kcard_9871f621fb), even while the checks pass.
-    syncImprovements(this.store, this.kanban, groupId, policy.applicationId, this.jobs.membersOf(groupId));
-    return policy;
-  }
-
-  /**
-   * Give every policy's targets their improvement and card (card kcard_9871f621fb), as when Catervas starts, also
-   * when a stop came between the two. Called once the jobs have begun, so that the agents and their work are ready.
-   */
-  syncImprovementsAtStart(): void {
-    syncAllImprovements(this.store, this.kanban, (groupId) => this.jobs.membersOf(groupId));
-  }
-
-  /** A person stops or resumes one application's health checks (card kcard_1fe3900834). */
-  stopHealthChecks(groupId: string, body: unknown, person: string | null): HealthState {
-    this.group(groupId);
-    const { applicationId, stopped } = parseStopBody(body);
-    const state = setHealthStopped(this.store, groupId, applicationId, stopped, person, this.jobs.membersOf(groupId), Date.now());
-    this.jobs.refresh();
-    if (!stopped) syncImprovements(this.store, this.kanban, groupId, applicationId, this.jobs.membersOf(groupId));
-    return state;
-  }
-
   /** Test one source of a workspace's Model center against its maker and keep what it showed. */
   async testModelSource(groupId: string, sourceId: string): Promise<ModelCenterView> {
     this.group(groupId);
@@ -3393,17 +3201,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       thread: this.currentConversation(agentId, conversation),
       inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
       run: conversation === undefined ? null : (this.store.runSessions(agentId).get(conversation)?.runId ?? null),
-      // propose_context_change: a card's conversation, or a plain one whose newest message asks to remember something.
+      // propose_context_change: a thread with a code request, or a plain one whose newest message asks to remember something.
       proposalOrigin: () =>
         proposalOrigin({
           conversation: conversation ?? null,
           inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
-          peer: cardPeer(conversationCards(conversation ?? null, false, (session) => this.store.cardsOfConversation(agentId, session), (cardId) => this.store.getKanbanCard(cardId)?.assignee === agentId)),
+          codeThread: conversation !== undefined && this.store.threadRequests(agentId, conversation).some((request) => request.code),
           lastMessage: async () => (conversation === undefined ? null : this.store.lastUserMessage(agentId, conversation)),
           contextJob: conversation === undefined ? null : this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(conversation)?.runId),
         }),
-      // The acceptance check and handover tools act on the card that opened this conversation, as the store records it.
-      conversationCards: () => conversationCards(conversation ?? null, conversation !== undefined && this.store.runSessions(agentId).has(conversation), (session) => this.store.cardsOfConversation(agentId, session), (cardId) => this.store.getKanbanCard(cardId)?.assignee === agentId),
+      unsettledThreads: () => this.unsettledThreads(groupId),
     };
   }
 
@@ -4530,8 +4337,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.jobs.onRemoved(id);
       // Its loops go with it, those kept by its workspace too.
       this.store.deleteLoopsOf(id);
-      // Cards given to the agent go back to nobody.
-      this.kanban.forgetAgent(id);
       const group = this.workspaces.groupOf(record.spec);
       this.notices.onRemoved(record.spec);
       this.emit("removed", id);
@@ -4555,6 +4360,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const noted = noteJobsFromEmail(this.store, this.jobBook);
     if (noted > 0) console.log(`Catervas switched off ${noted === 1 ? "1 job" : `${noted} jobs`} that woke when an email arrived, because email left Catervas.`);
     for (const { spec } of this.store.listGroups()) forgetEmailSecrets(this.vault, spec.id);
+    // The board, its cards and epics left Catervas with threads: each workspace keeps its board on a page, and the
+    // jobs that woke for a card or ran a health check are switched off with a note.
+    const archived = archiveBoards(this.store, this.items, (_groupId, assignee) =>
+      assignee === null ? "nobody"
+      : assignee === "owner" ? "the person"
+      : assignee.startsWith("person:") ? this.people.nameOf(assignee.slice("person:".length))
+      : (this.store.getAgent(assignee)?.spec.name ?? "an agent that is gone"),
+    );
+    if (archived > 0) console.log(`Catervas kept the board of ${archived === 1 ? "1 workspace" : `${archived} workspaces`} on a page "Board archive", because the board left Catervas.`);
+    const fromBoard = noteJobsFromBoard(this.store, this.jobBook);
+    if (fromBoard > 0) console.log(`Catervas switched off ${fromBoard === 1 ? "1 job" : `${fromBoard} jobs`} that woke for a card or ran a health check.`);
     // A new workspace whose default Cato was owed when Catervas went down gets it now, once.
     for (const { spec } of this.store.listGroups()) {
       if (spec.defaultCato !== "pending") continue;
@@ -4618,15 +4434,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         void this.start(spec.id).catch(() => undefined);
       } else if (spec.autostart && !spec.jobsOnly) {
         void this.start(spec.id).catch(() => undefined);
-      }
-    }
-    // Every running epic is taken up again: its run follows its board, and its ready tasks are given out. A task
-    // given out before Catervas went down stays with its conversation and is not given a second time.
-    for (const { spec } of this.store.listGroups()) {
-      try {
-        this.kanban.resumeEpics(spec.id);
-      } catch (error) {
-        console.error(`Could not take up the epics of "${spec.name}": ${(error as Error).message}`);
       }
     }
   }
@@ -5317,79 +5124,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** The questions each agent asked inside its chats that still wait, worked out again after each change to them. */
-  /**
-   * What the agent a card is given to does with the card now, its steps and the pull request it led to, for the card
-   * itself (card kcard_4c5aa5ade1). The card's conversation is the one Catervas opened for it when it gave the card to
-   * the agent. A card worked on from another conversation, such as a loop's, has none, so it says "not started" until
-   * it is given to the agent. Null for a card given to a person or to nobody, or to an agent that is gone.
-   */
-  cardWork(groupId: string, card: KanbanCardView, comments: KanbanComment[]): CardWork | null {
-    const assignee = card.assignee;
-    if (assignee?.kind !== "agent") return null;
-    const record = this.store.getAgent(assignee.id);
-    if (!record || record.spec.group?.groupId !== groupId) return null;
-    const agentId = record.spec.id;
-    const stored = this.store.teamConversation(agentId, `card:${card.id}`);
-    const sessionId = stored !== null && this.store.getSession(agentId, stored) ? stored : null;
-    const events = sessionId !== null ? this.store.cardWorkEvents(agentId, sessionId) : null;
-    const state = this.cardWorkStateOf(record, sessionId, events?.lastEnd ?? null, this.kanban.isFinishedColumn(groupId, card.columnId));
-    const steps = events?.steps?.event.type === "plan.update" ? events.steps.event.steps : [];
-    // The pull request: the agent's own comments on the card first, as the board's rules ask it to name it there, newest first.
-    const fromComments = [...comments].reverse().flatMap((comment) => (comment.author?.id === agentId ? pullRequestsIn(comment.body).reverse() : []));
-    const fromConversation = (events?.pullTexts ?? []).flatMap((text) => pullRequestsIn(text).reverse());
-    return {
-      state,
-      agent: { id: agentId, name: record.spec.name },
-      sessionId,
-      steps,
-      pullRequest: fromComments[0] ?? fromConversation[0] ?? null,
-      lastActive: events?.lastTs ?? null,
-    };
-  }
-
-  /**
-   * What the agent does with each card of a board that has a conversation of its agent, outside the finished column,
-   * for the small mark on the card's tile (card kcard_669f08a4a7). Only the state is worked out, from the same facts
-   * as the opened card, so that the tile and the opened card always agree. `sees` leaves out the agents whose
-   * conversations the person may not read.
-   */
-  cardWorkMarks(groupId: string, sees: (agentId: string) => boolean): Record<string, CardWorkState> {
-    const marks: Record<string, CardWorkState> = {};
-    const finished = this.kanban.finishedColumnId(groupId);
-    // The board's cards and the agents' conversations are kept apart in the store, so they are read one after the other.
-    const agents = new Map<string, { record: AgentRecord; conversations: Map<string, string> } | null>();
-    for (const { cardId, agentId } of this.store.listKanbanAgentCards(groupId, finished)) {
-      if (!agents.has(agentId)) {
-        const record = this.store.getAgent(agentId);
-        agents.set(agentId, record && record.spec.group?.groupId === groupId && sees(agentId) ? { record, conversations: this.store.cardConversations(agentId) } : null);
-      }
-      const agent = agents.get(agentId);
-      const sessionId = agent?.conversations.get(cardId);
-      if (!agent || sessionId === undefined || !this.store.getSession(agentId, sessionId)) continue;
-      marks[cardId] = this.cardWorkStateOf(agent.record, sessionId, this.store.lastTurnEnd(agentId, sessionId), false);
-    }
-    return marks;
-  }
-
-  /** The state of a card's work, from the agent, the card's conversation, how its newest reply ended and the card's column. */
-  private cardWorkStateOf(record: AgentRecord, sessionId: string | null, lastEnd: StoredEvent | null, cardDone: boolean): CardWorkState {
-    const agentId = record.spec.id;
-    const live = record.state === "running" ? this.liveState(agentId) : null;
-    const asking =
-      sessionId !== null &&
-      ((live !== null && [...live.permissions.values()].some((permission) => permission.sessionId === sessionId)) ||
-        this.chatQuestions(agentId).some((question) => question.sessionId === sessionId));
-    const busy = sessionId !== null && live !== null && (live.busy.has(sessionId) || waitingSessions(live, Date.now()).includes(sessionId));
-    return cardWorkState({
-      hasConversation: sessionId !== null,
-      asking,
-      busy,
-      agentFailed: record.state === "error",
-      lastEnd: lastEnd?.event.type === "turn.end" ? lastEnd.event.reason : null,
-      cardDone,
-    });
-  }
-
   // ---- threads (design "Threads: settled and unsettled work") ----
 
   /** What goes on in a conversation now, for the state of its thread. */
@@ -5428,6 +5162,27 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.store.getSession(agentId, sessionId)) this.threads.personMessage(agentId, sessionId);
   }
 
+  /** The workspace's threads that are not settled, for the workspace's overview, newest change first. */
+  private unsettledThreads(groupId: string): OverviewThread[] {
+    return this.workspaceThreads(groupId).flatMap((thread) =>
+      thread.state.settled
+        ? []
+        : [{ agentId: thread.agentId, agentName: thread.agentName, title: thread.title, reason: thread.state.reason, open: thread.requests.filter((request) => request.state === "open" || request.state === "merge").map((request) => request.words) }],
+    );
+  }
+
+  /**
+   * Open a new thread with an agent, named, and send it its first message as Catervas, starting a stopped agent first.
+   * Gives the thread's id. The Design System sends a person's request to the workspace's agent this way.
+   */
+  async startThread(agentId: string, title: string, text: string): Promise<string> {
+    if (this.store.getAgent(agentId)?.state !== "running") await this.start(agentId);
+    const session = await this.newSession(agentId, {});
+    this.store.setSessionTitle(agentId, session.id, shortTitle(title));
+    await this.prompt(agentId, session.id, text);
+    return session.id;
+  }
+
   /** The person closes a request of a thread that they no longer want. */
   closeRequest(agentId: string, sessionId: string, requestId: string): ThreadView["requests"][number] {
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
@@ -5458,18 +5213,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
     }
     return threads.sort((a, b) => b.lastActiveAt - a.lastActiveAt);
-  }
-
-  /** The kinds of event that change what a card's work shows: its state, its steps or its pull request. */
-  private static readonly CARD_WORK_EVENTS = new Set(["turn.start", "turn.end", "permission.request", "permission.resolved", "question.asked", "question.answered", "plan.update"]);
-
-  /** An event in a card's conversation tells open cards to read the card's work again. */
-  private tellCardWork(agentId: string, stored: StoredEvent): void {
-    if (stored.sessionId === null || !AgentManager.CARD_WORK_EVENTS.has(stored.event.type)) return;
-    const peer = this.store.teamPeerOf(agentId, stored.sessionId);
-    if (peer === null || !peer.startsWith("card:")) return;
-    const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
-    if (groupId) this.emit("cardWork", groupId, peer.slice("card:".length), agentId);
   }
 
   private openChatQuestions = new Map<string, OpenChatQuestion[]>();
@@ -5689,13 +5432,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.emit("event", agentId, stored);
     if (activityChanged) this.changed(agentId);
     this.jobs.onEvent(agentId, stored);
-    this.tellCardWork(agentId, stored);
     if (stored.sessionId !== null && AgentManager.THREAD_EVENTS.has(stored.event.type)) this.tellThreads(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "turn.end") this.threads.onTurnEnd(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "plan.update") this.threads.onProgress(agentId, stored.sessionId);
     const news = turnNews(stored);
     if (news) this.notices.onEvent(agentId, news);
-    if (news) this.fixedSteps?.onTurnNews(agentId, news);
     this.allowCatervasTool(agentId, stored);
     // A restart that was waiting for the agent's task to end can happen now.
     const waiting = this.restartWhenIdle.get(agentId);

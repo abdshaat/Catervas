@@ -258,7 +258,11 @@ export function checkWorkflow(workflow: Workflow, context: CheckContext): Workfl
   if (wakes.length === 0) say(null, "Add a Wake up step: it is where every run starts.");
   for (const extra of wakes.slice(1)) say(extra.id, "A job has only one Wake up step. Delete this one.");
   for (const wake of wakes) {
-    if (wake.card || wake.pullRequestComment) continue;
+    if (wake.card) {
+      say(wake.id, "The board left Catervas, so a job cannot wake when a card lands in a column. Give it a schedule or a pull request comment.");
+      continue;
+    }
+    if (wake.pullRequestComment) continue;
     if (!wake.schedule) say(wake.id, "Choose when the job wakes up.");
     else if (wake.schedule.days.length === 0) say(wake.id, "Choose at least one day to wake up on.");
     else if (wake.schedule.everyMinutes !== undefined && !isCodeOnly(workflow)) {

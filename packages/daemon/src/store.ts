@@ -1830,8 +1830,11 @@ const MIGRATIONS: string[] = [
      person_at INTEGER NOT NULL DEFAULT 0,
      handled_at INTEGER NOT NULL DEFAULT 0,
      nudges INTEGER NOT NULL DEFAULT 0,
+     before_threads INTEGER NOT NULL DEFAULT 0,
      PRIMARY KEY (agent_id, session_id)
-   );`,
+   );
+   -- Every conversation from before threads counts as settled until the person writes in it again (design).
+   INSERT OR IGNORE INTO thread_marks (agent_id, session_id, before_threads) SELECT agent_id, id, 1 FROM sessions;`,
 ];
 
 /** The number of the step that deleted every design, for its test. */

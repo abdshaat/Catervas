@@ -22,7 +22,7 @@ import { pullRequestIn } from "./remote.js";
  */
 
 /** What goes on in a conversation now, which only the agent's live state knows. */
-export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled">;
+export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled" | "beforeThreads">;
 
 /** The most "Continue" messages Catervas sends in a row while nothing moves in the thread. */
 export const MAX_NUDGES = 3;
@@ -76,6 +76,7 @@ export class Threads {
       requests,
       unhandledMessage: marks.personAt > marks.handledAt,
       stalled: marks.nudges >= MAX_NUDGES,
+      beforeThreads: marks.beforeThreads,
     });
   }
 
@@ -205,6 +206,24 @@ export class Threads {
     this.handled(agentId, sessionId);
     this.host.changed(agentId, sessionId);
     return next;
+  }
+
+  /**
+   * A run of a job or a loop: its conversation is a thread with one request, named after the job. The run's end
+   * settles it when it ended as done, and closes it when a person stopped the run. A failed run leaves it open.
+   */
+  runMoment(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped"): void {
+    if (moment === "opened") {
+      if (this.store.threadRequests(agentId, sessionId).length === 0) this.add(agentId, sessionId, `Run the job "${name}"`.slice(0, MAX_WORDS), false);
+      return;
+    }
+    for (const request of this.store.threadRequests(agentId, sessionId)) {
+      if (!requestIsOpen(request)) continue;
+      this.store.updateThreadRequest(
+        moment === "done" ? { ...request, state: "settled", result: request.result ?? "The run ended as done.", endedAt: this.now() } : { ...request, state: "closed", endedAt: this.now() },
+      );
+    }
+    this.host.changed(agentId, sessionId);
   }
 
   /** The person answered the question that a request stood for: the answer is its result. */

@@ -5,21 +5,19 @@
  *
  * A space gives a new workspace:
  *
- * - board columns for its kind of work, always with "To do", "Doing" and "Done", because loops, card-started jobs and
- *   the agents' own instructions name those three;
  * - two starter pages, which the workspace's agent reads and fills with the person;
  * - the core part of one ecosystem (ecosystems.ts) for the workspace's first agent, which needs no sign-in or key;
  * - one job, saved switched off, which the person switches on from Schedule. Workspace jobs are always made switched
  *   off, as the Jobs screen and the agent tools make them.
  *
- * The columns and pages are made even when the first agent cannot be made. The ecosystem and the job need that agent,
+ * Since threads (19 December 2026) a space has no board columns: the board left Catervas. The pages are made even
+ * when the first agent cannot be made. The ecosystem and the job need that agent,
  * so a workspace without one goes without them. test/ready-made-spaces.test.ts checks that every name here exists.
  */
 
 import { READY_MADE_SPACE_IDS, type ReadyMadeSpaceId } from "@catervas/core";
 import type { WorkspaceItems } from "./items.js";
 import type { JobSave } from "./job-book.js";
-import type { Kanban } from "./kanban.js";
 
 export { READY_MADE_SPACE_IDS, type ReadyMadeSpaceId };
 
@@ -34,8 +32,6 @@ export interface ReadyMadeSpace {
   title: string;
   /** What the space suits, in one line for the person. */
   line: string;
-  /** The board's columns, in order. */
-  columns: string[];
   /** The ecosystem whose core part the first agent gets. */
   ecosystem: string;
   pages: ReadyMadePage[];
@@ -51,7 +47,6 @@ export const READY_MADE_SPACES: ReadyMadeSpace[] = [
     id: "software",
     title: "Software product",
     line: "An app, website or open source project.",
-    columns: ["To do", "Doing", "In review", "Done"],
     ecosystem: "software-development",
     pages: [
       {
@@ -98,7 +93,6 @@ export const READY_MADE_SPACES: ReadyMadeSpace[] = [
     id: "finance",
     title: "Financial management",
     line: "Invoices, bills, bookkeeping and reports.",
-    columns: ["To do", "Doing", "Waiting on someone", "Done"],
     ecosystem: "accounting",
     pages: [
       {
@@ -142,7 +136,7 @@ export const READY_MADE_SPACES: ReadyMadeSpace[] = [
         steps: [
           task(
             "Check what is due",
-            "Read the page \"Money overview\". Using the services connected to you, find the invoices that are late and the bills due this week. Make one card in To do for each one that needs the person. If no service is connected, make one card that says which service to connect.",
+            "Read the page \"Money overview\". Using the services connected to you, find the invoices that are late and the bills due this week. Ask the person about each one that needs them with ask_the_person. If no service is connected, ask the person which service to connect.",
           ),
         ],
       },
@@ -152,7 +146,6 @@ export const READY_MADE_SPACES: ReadyMadeSpace[] = [
     id: "content",
     title: "Content generation",
     line: "Articles, newsletters, guides and other writing.",
-    columns: ["To do", "Doing", "Editing", "Ready to publish", "Done"],
     ecosystem: "writing",
     pages: [
       {
@@ -193,7 +186,7 @@ export const READY_MADE_SPACES: ReadyMadeSpace[] = [
         steps: [
           task(
             "Suggest ideas",
-            "Read the pages \"Content brief\" and \"Style guide\". Make five cards in To do, each one an idea for a piece, with a title and two lines on its angle and its reader.",
+            "Read the pages \"Content brief\" and \"Style guide\". Write five ideas for a piece on a page \"Content ideas\", each with a title and two lines on its angle and its reader.",
           ),
         ],
       },
@@ -203,7 +196,6 @@ export const READY_MADE_SPACES: ReadyMadeSpace[] = [
     id: "marketing",
     title: "Marketing",
     line: "Campaigns, social posts and adverts for one brand.",
-    columns: ["To do", "Doing", "Waiting for approval", "Done"],
     ecosystem: "marketing",
     pages: [
       {
@@ -257,10 +249,9 @@ export function readyMadeSpace(id: ReadyMadeSpaceId): ReadyMadeSpace {
 }
 
 /**
- * Give a new workspace a space's board columns and starter pages: the part that needs no agent, which Catervas on a
- * person's computer and the cloud both make. The pages sit at the top level, after the Welcome page.
+ * Give a new workspace a space's starter pages: the part that needs no agent. The pages sit at the top level, after
+ * the Welcome page.
  */
-export function layOutSpace(items: WorkspaceItems, kanban: Kanban, groupId: string, space: ReadyMadeSpace): void {
-  kanban.startColumns(groupId, space.columns);
+export function layOutSpace(items: WorkspaceItems, groupId: string, space: ReadyMadeSpace): void {
   for (const page of space.pages) items.createPage(groupId, page.name, null, page.markdown, null, page.emoji);
 }

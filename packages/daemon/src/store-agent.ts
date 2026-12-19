@@ -378,19 +378,19 @@ export class AgentData {
   /** The marks of one conversation; zeros when none were written yet. */
   threadMarks(agentId: string, sessionId: string): ThreadMarks {
     const row = this.db
-      .prepare(`SELECT person_at, handled_at, nudges FROM thread_marks WHERE agent_id = ? AND session_id = ?`)
-      .get(agentId, sessionId) as { person_at: number; handled_at: number; nudges: number } | undefined;
-    return { personAt: row?.person_at ?? 0, handledAt: row?.handled_at ?? 0, nudges: row?.nudges ?? 0 };
+      .prepare(`SELECT person_at, handled_at, nudges, before_threads FROM thread_marks WHERE agent_id = ? AND session_id = ?`)
+      .get(agentId, sessionId) as { person_at: number; handled_at: number; nudges: number; before_threads: number } | undefined;
+    return { personAt: row?.person_at ?? 0, handledAt: row?.handled_at ?? 0, nudges: row?.nudges ?? 0, beforeThreads: row?.before_threads === 1 };
   }
 
   setThreadMarks(agentId: string, sessionId: string, marks: Partial<ThreadMarks>): void {
     const next = { ...this.threadMarks(agentId, sessionId), ...marks };
     this.db
       .prepare(
-        `INSERT INTO thread_marks (agent_id, session_id, person_at, handled_at, nudges) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(agent_id, session_id) DO UPDATE SET person_at = excluded.person_at, handled_at = excluded.handled_at, nudges = excluded.nudges`,
+        `INSERT INTO thread_marks (agent_id, session_id, person_at, handled_at, nudges, before_threads) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(agent_id, session_id) DO UPDATE SET person_at = excluded.person_at, handled_at = excluded.handled_at, nudges = excluded.nudges, before_threads = excluded.before_threads`,
       )
-      .run(agentId, sessionId, next.personAt, next.handledAt, next.nudges);
+      .run(agentId, sessionId, next.personAt, next.handledAt, next.nudges, next.beforeThreads ? 1 : 0);
   }
 
   /**
@@ -856,6 +856,8 @@ export interface ThreadMarks {
   handledAt: number;
   /** The "Continue" messages Catervas sent in a row without progress. */
   nudges: number;
+  /** The conversation was there before threads: with no request and no new message of the person, it counts as settled. */
+  beforeThreads: boolean;
 }
 
 interface ThreadRequestRow {

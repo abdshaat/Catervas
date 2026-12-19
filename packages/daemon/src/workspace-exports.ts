@@ -1,7 +1,6 @@
 import { previousWake } from "@catervas/core";
 import { z } from "zod";
 import { CatervasError } from "./errors.js";
-import type { Kanban } from "./kanban.js";
 import { S3Bucket, type S3Place } from "./s3.js";
 import type { Store } from "./store.js";
 import type { Secrets } from "./vault.js";
@@ -85,7 +84,6 @@ export class WorkspaceExports {
   constructor(
     private readonly store: Store,
     private readonly vault: Secrets,
-    private readonly kanban: Pick<Kanban, "addCard" | "removeCard">,
     /** What a workspace's export is built from. */
     private readonly source: (groupId: string) => ExportSource,
     private readonly now: () => number = Date.now,
@@ -141,8 +139,7 @@ export class WorkspaceExports {
   }
 
   remove(groupId: string): ExportView {
-    const record = this.store.getWorkspaceExport(groupId);
-    if (record?.noticeCard) this.forgetNotice(groupId, record.noticeCard);
+
     this.store.deleteWorkspaceExport(groupId);
     this.vault.removePrefix(secretName(groupId));
     return this.view(groupId);
@@ -185,25 +182,13 @@ export class WorkspaceExports {
     const at = this.now();
     try {
       const result = await this.write(groupId, record, at);
-      if (record.noticeCard) this.forgetNotice(groupId, record.noticeCard);
       this.store.noteWorkspaceExport(groupId, { at, ok: true, error: null, folder: result.folder });
       return result;
     } catch (error) {
       const message = (error as Error).message;
       this.store.noteWorkspaceExport(groupId, { at, ok: false, error: message, folder: null });
-      const after = this.store.getWorkspaceExport(groupId);
-      if (after && after.failures >= 3 && !after.noticeCard) {
-        const card = this.kanban.addCard(
-          groupId,
-          {
-            title: "The workspace's export failed three times in a row",
-            description: `The last try said: ${message}\n\nCatervas tries again every hour. Check the storage's address, bucket and keys under the workspace's Export settings. This card goes away by itself once an export works again.`,
-            assignee: after.setBy ? `person:${after.setBy}` : "owner",
-          },
-          null,
-        );
-        this.store.setWorkspaceExportNotice(groupId, card.id);
-      }
+      // The failure shows under the workspace's Export settings. Before threads, three failures in a row also put a
+      // card on the board for the person; the board left Catervas on 19 December 2026.
       throw error;
     } finally {
       this.going.delete(groupId);
@@ -242,12 +227,5 @@ export class WorkspaceExports {
     }
   }
 
-  private forgetNotice(groupId: string, cardId: string): void {
-    try {
-      this.kanban.removeCard(groupId, cardId);
-    } catch {
-      // The person deleted it already.
-    }
-    this.store.setWorkspaceExportNotice(groupId, null);
-  }
+
 }

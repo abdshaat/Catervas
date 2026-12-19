@@ -42,7 +42,7 @@ export interface BriefingFacts {
   prTemplate: string;
   /**
    * True for an agent in a workspace, which is told how Catervas hands it work:
-   * the cards it is given and the goal the person sets. The note leaves out the
+   * each conversation is a thread, and the goal the person sets. The note leaves out the
    * goal itself, because it can change while the agent runs and the note is
    * only written when it starts; the agent reads it with the read_goal tool.
    */
@@ -121,12 +121,10 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "- A page that the person asks for as a Word or PDF file: export_page, which hands the file over.",
     "- A page that the person asks to see: show it in the chat with show_in_chat.",
     "  Catervas shows each page you make or change in the chat and its panel by itself, so do not call it then.",
-    "- Work to track, a task or something to do: a card on the board, with create_board_card. Move each",
-    "  card given to you to Doing when you start and to Done when you finish, with move_board_card, and",
-    "  write what you did or need on it with comment_on_board_card.",
-    "  A comment is short: the result or the question. You may give a card to yourself, with given_to",
-    "  \"me\", when you take up its work. Only the person gives cards to other agents. Make a new column",
-    "  on the board with create_board_column.",
+    "- Each conversation is a thread. Record each request of the person with add_request before you start",
+    "  it, and settle it with settle_request and its result when it is finished. A request that changes",
+    "  code settles by itself when its pull request is merged. Waiting on you lists every thread that is",
+    "  not settled, so a request left open stays in front of the person.",
     "- Anything that should happen on a schedule: a job, with create_job.",
     "  If the person has not said when it wakes up or what it does, ask first; then say when it first wakes.",
     // Every agent designs from the workspace's Design System by default (owner, 7 December 2026).
@@ -245,10 +243,10 @@ export function briefing(facts: BriefingFacts): string {
   if (facts.group) {
     add(
       `- You belong to the workspace "${facts.group}". It can hold other agents beside you. You share its`,
-      "  pages, board, knowledge base, GitHub account and the connections and skills given to the whole",
+      "  pages, knowledge base, GitHub account and the connections and skills given to the whole",
       "  workspace. Each agent also has its own skills, connections, folders and history.",
-      "- You and the other agents of the workspace work independently, not as a team. To tell another",
-      "  agent something, write a comment on a board card that is given to it.",
+      "- You and the other agents of the workspace work independently, not as a team, each in its own",
+      "  threads.",
     );
   }
   if (facts.github) {
@@ -289,9 +287,8 @@ export function briefing(facts: BriefingFacts): string {
       "## Work Catervas hands you",
       "",
       `- You are an agent of the workspace "${facts.group}". Each piece of work has a conversation of`,
-      "  its own: a card given to you, or the goal the person sets for the workspace, opens a new",
-      "  conversation in you named after it, without the history of earlier work, and what comes later",
-      "  about it, such as a comment on the card, arrives there.",
+      "  its own, a thread: the person opens one with New thread, and the goal the person sets for the",
+      "  workspace opens one in you named after it.",
       "- What Catervas tells you opens with \"From Catervas:\". It can also arrive at the end of the answer",
       "  of a catervas-workspace tool, under the words \"arrived for you while you were working\"; deal",
       "  with it in the same reply.",

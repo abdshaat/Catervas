@@ -70,6 +70,8 @@ export interface ThreadFacts {
   agentFailed: boolean;
   /** Catervas sent "Continue" the most times in a row it may, and nothing moved. */
   stalled?: boolean;
+  /** The conversation was there before threads, which counts it as settled while it has no request (design). */
+  beforeThreads?: boolean;
 }
 
 /** An open code request whose every linked pull request was closed without a merge. */
@@ -98,6 +100,7 @@ export function threadState(facts: ThreadFacts): ThreadState {
     : facts.lastEnd === "error" ? "The last reply ended in an error."
     : facts.lastEnd === "limit" ? "The last reply stopped at the model's usage limit."
     : null;
+  if (facts.requests.length === 0 && facts.beforeThreads && !facts.unhandledMessage) return { settled: true };
   if (facts.requests.length === 0) return { settled: false, reason: "idle", detail: trouble ?? "No request yet." };
   if (facts.unhandledMessage) return { settled: false, reason: "idle", detail: trouble ?? "A message has no request yet." };
   const open = facts.requests.filter((request) => request.state === "open");

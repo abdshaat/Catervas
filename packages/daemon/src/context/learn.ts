@@ -1,4 +1,4 @@
-import { itemLine, type ContextFile, type Evidence, type FactoryRun } from "@catervas/core";
+import { itemLine, type ContextFile } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import { parseJobSave } from "../job-book.js";
 import type { WakeupsFor, Wakeups } from "../wakeups.js";
@@ -269,37 +269,3 @@ export function refuseLearn(center: ContextCenter, groupId: string, file: Pick<C
   return null;
 }
 
-/**
- * Record a failed attempt of a software factory task as a fault of the conversation that made it, so that the count of
- * faults that repeat and context-learn see it. The same requirement failing in the same task gives the same key, so
- * that each repair in a fresh conversation counts as the fault repeating. The attempt that used the repair limit says so.
- * Nothing is recorded unless the conversation is the one the task's card is linked to.
- */
-export function recordFailedAttempt(
-  center: ContextCenter,
-  groupId: string,
-  failure: { run: FactoryRun; stepId: string; agentId: string; evidence: Pick<Evidence, "requirementId" | "attempt" | "summary">; conversation: string | null | undefined },
-  /** Whom a conversation of an agent is with, such as "card:<id>" (store.teamPeerOf). */
-  peerOf: (agentId: string, conversation: string) => string | null,
-): void {
-  const step = failure.run.steps.find((each) => each.id === failure.stepId);
-  // Only the card's own conversation: the conversation a call names is not trusted by itself.
-  if (!failure.conversation || !step?.cardId || peerOf(failure.agentId, failure.conversation) !== `card:${step.cardId}`) return;
-  const task = step.cardId;
-  const limit = failure.run.approval?.repairLimit ?? 3;
-  const outcome =
-    failure.evidence.attempt > limit
-      ? `Attempt ${failure.evidence.attempt} failed and used the repair limit, so the run stopped.`
-      : `Attempt ${failure.evidence.attempt} failed, so the task needed a repair.`;
-  try {
-    center.recordFault(groupId, {
-      fault: `task ${task}: requirement ${failure.evidence.requirementId}`,
-      conversation: failure.conversation,
-      text: `${outcome} ${failure.evidence.summary}`,
-      source: `card ${step.cardId}`,
-    });
-  } catch (error) {
-    // A fault that cannot be recorded never stops the attempt's own handling.
-    console.error(`Catervas could not record a failed attempt as a fault: ${(error as Error).message}`);
-  }
-}

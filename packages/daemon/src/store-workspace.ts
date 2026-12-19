@@ -1,19 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { FactoryPlan } from "./factory/plan.js";
 import type { ActivityKind, ActivityPage, WorkspaceActivity } from "@catervas/core";
 import fs from "node:fs";
 import {
   BoardDoc,
-  FactoryError,
-  FactoryRun,
-  HealthObservation,
-  Incident,
-  Repair,
-  RepairError,
-  Improvement,
-  ImprovementError,
-  Deployment,
-  MaintenancePolicy,
   Workflow,
   type BoardScope,
   type GoalState,
@@ -443,398 +432,49 @@ export class WorkspaceData {
 
   constructor(private readonly db: SqlDatabase) {}
 
-  // The software factory's runs and policies (card kcard_a1c469168f). A run is kept as the validated record, and
-  // every statement names the workspace, so that one never reaches another's run.
+  // The board left Catervas with threads (19 December 2026; board-left.ts). Its rows are read once, for each
+  // workspace's page "Board archive", and then its tables are dropped.
 
-  /** Keep a run, new or changed. The record is validated on the way in, and it must belong to the workspace. */
-  saveFactoryRun(groupId: string, run: FactoryRun): void {
-    const checked = FactoryRun.parse(run);
-    if (checked.workspaceId !== groupId) throw new FactoryError("The run belongs to another workspace.");
-    this.db
+  /** Whether the board's tables are still there. */
+  boardTablesLeft(): boolean {
+    return this.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kanban_cards'`).get() !== undefined;
+  }
+
+  /** Everything of a workspace's board that its archive page holds, in order. */
+  boardArchiveRows(groupId: string): BoardArchiveRows {
+    const columns = this.db.prepare(`SELECT id, name FROM kanban_columns WHERE group_id = ? ORDER BY position, created_at`).all(groupId) as BoardArchiveRows["columns"];
+    const cards = this.db
       .prepare(
-        `INSERT INTO factory_runs (id, group_id, application_id, state, spec_page, spec_revision, data, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET state = excluded.state, spec_page = excluded.spec_page, spec_revision = excluded.spec_revision,
-           data = excluded.data, updated_at = excluded.updated_at
-         WHERE factory_runs.group_id = excluded.group_id`,
+        `SELECT c.id, c.column_id AS columnId, c.title, c.description, c.assignee, c.due_date AS dueDate, c.created_at AS createdAt,
+                (SELECT parent_id FROM kanban_sub_cards s WHERE s.card_id = c.id) AS parentId,
+                (SELECT kind FROM kanban_card_asks a WHERE a.card_id = c.id) AS askKind,
+                (SELECT answered_at FROM kanban_card_asks a WHERE a.card_id = c.id) AS answeredAt
+           FROM kanban_cards c WHERE c.group_id = ? ORDER BY c.position, c.created_at`,
       )
-      .run(
-        checked.id,
-        groupId,
-        checked.applicationId,
-        checked.state,
-        checked.approval?.specPage ?? null,
-        checked.approval?.specRevision ?? null,
-        JSON.stringify(checked),
-        checked.createdAt,
-        checked.updatedAt,
-      );
+      .all(groupId) as BoardArchiveRows["cards"];
+    const comments = this.db
+      .prepare(`SELECT m.card_id AS cardId, m.author_name AS author, m.body, m.created_at AS createdAt FROM kanban_comments m JOIN kanban_cards c ON c.id = m.card_id WHERE c.group_id = ? ORDER BY m.created_at`)
+      .all(groupId) as BoardArchiveRows["comments"];
+    return { columns, cards, comments };
   }
 
-  factoryRun(groupId: string, runId: string): FactoryRun | null {
-    const row = this.db.prepare(`SELECT data FROM factory_runs WHERE group_id = ? AND id = ?`).get(groupId, runId) as { data: string } | undefined;
-    return row ? FactoryRun.parse(JSON.parse(row.data)) : null;
+  /** The workspaces whose boards hold at least one card. */
+  groupsWithCards(): string[] {
+    return (this.db.prepare(`SELECT DISTINCT group_id AS groupId FROM kanban_cards`).all() as { groupId: string }[]).map((row) => row.groupId);
   }
 
-  /** A workspace's runs, newest first, optionally of one application. */
-  factoryRuns(groupId: string, applicationId?: string): FactoryRun[] {
-    const rows = (
-      applicationId === undefined
-        ? this.db.prepare(`SELECT data FROM factory_runs WHERE group_id = ? ORDER BY updated_at DESC, id`).all(groupId)
-        : this.db.prepare(`SELECT data FROM factory_runs WHERE group_id = ? AND application_id = ? ORDER BY updated_at DESC, id`).all(groupId, applicationId)
-    ) as { data: string }[];
-    return rows.map((row) => FactoryRun.parse(JSON.parse(row.data)));
-  }
-
-  /**
-   * Change one run as a single step that nothing else can interleave: read it, let `change` return the new record,
-   * save it. A change that throws saves nothing. This is how an operation is recorded once, also across a restart.
-   */
-  changeFactoryRun(groupId: string, runId: string, change: (run: FactoryRun) => FactoryRun): FactoryRun {
-    let result!: FactoryRun;
+  /** Drop every table and trigger of the board, its epics and the software factory. Safe to run twice. */
+  dropBoardTables(): void {
+    const names = (kind: "table" | "trigger") =>
+      (this.db.prepare(`SELECT name FROM sqlite_master WHERE type = ? AND (name LIKE 'kanban%' OR name LIKE 'factory%' OR name IN ('acceptance_checks', 'card_handovers', 'card_fixed_steps'))`).all(kind) as { name: string }[]).map((row) => row.name);
     this.db.transaction(() => {
-      const run = this.factoryRun(groupId, runId);
-      if (!run) throw new FactoryError(`There is no run ${runId} in this workspace.`);
-      result = change(run);
-      if (result.id !== run.id || result.workspaceId !== run.workspaceId || result.applicationId !== run.applicationId) {
-        throw new FactoryError("A run keeps its id, workspace and application.");
+      for (const name of names("trigger")) this.db.exec(`DROP TRIGGER IF EXISTS "${name}"`);
+      // Children first, so that no reference to a dropped table is left behind.
+      const order = ["kanban_comment_people", "kanban_comments", "kanban_card_files", "kanban_card_people", "kanban_card_asks", "kanban_card_extras", "kanban_card_history", "kanban_sub_cards", "kanban_card_waits", "kanban_epics", "kanban_card_areas", "kanban_card_handovers", "kanban_moves", "acceptance_checks", "card_handovers", "card_fixed_steps", "factory_plans"];
+      const tables = names("table");
+      for (const name of [...order.filter((each) => tables.includes(each)), ...tables.filter((each) => !order.includes(each) && each !== "kanban_cards" && each !== "kanban_columns"), "kanban_cards", "kanban_columns"]) {
+        this.db.exec(`DROP TABLE IF EXISTS "${name}"`);
       }
-      this.saveFactoryRun(groupId, result);
-    });
-    return result;
-  }
-
-  /** Keep the plan of a software factory epic, validated. It belongs to the workspace the epic is in. */
-  saveFactoryPlan(groupId: string, epicId: string, plan: FactoryPlan): void {
-    const checked = FactoryPlan.parse(plan);
-    const card = this.db.prepare(`SELECT 1 FROM kanban_cards WHERE id = ? AND group_id = ?`).get(epicId, groupId);
-    if (!card) throw new FactoryError("There is no such epic in this workspace.");
-    this.db.prepare(`INSERT INTO factory_plans (card_id, data) VALUES (?, ?) ON CONFLICT(card_id) DO UPDATE SET data = excluded.data`).run(epicId, JSON.stringify(checked));
-  }
-
-  /** The plan of an epic of this workspace, or null for an epic made without requirements. */
-  factoryPlan(groupId: string, epicId: string): FactoryPlan | null {
-    const row = this.db
-      .prepare(`SELECT p.data FROM factory_plans p JOIN kanban_cards c ON c.id = p.card_id WHERE p.card_id = ? AND c.group_id = ?`)
-      .get(epicId, groupId) as { data: string } | undefined;
-    return row ? FactoryPlan.parse(JSON.parse(row.data)) : null;
-  }
-
-  /** The runs that have not reached a final state, which Catervas takes up again after a restart. */
-  unfinishedFactoryRuns(groupId: string): FactoryRun[] {
-    return this.factoryRuns(groupId).filter((run) => !["delivered", "failed", "cancelled"].includes(run.state));
-  }
-
-  saveMaintenancePolicy(groupId: string, policy: MaintenancePolicy): void {
-    const checked = MaintenancePolicy.parse(policy);
-    if (checked.workspaceId !== groupId) throw new FactoryError("The policy belongs to another workspace.");
-    this.db
-      .prepare(
-        `INSERT INTO factory_policies (group_id, application_id, data) VALUES (?, ?, ?)
-         ON CONFLICT(group_id, application_id) DO UPDATE SET data = excluded.data`,
-      )
-      .run(groupId, checked.applicationId, JSON.stringify(checked));
-  }
-
-  maintenancePolicy(groupId: string, applicationId: string): MaintenancePolicy | null {
-    const row = this.db.prepare(`SELECT data FROM factory_policies WHERE group_id = ? AND application_id = ?`).get(groupId, applicationId) as { data: string } | undefined;
-    return row ? MaintenancePolicy.parse(JSON.parse(row.data)) : null;
-  }
-
-  /** The workspace's maintenance policies, each with the time of its last successful health check. */
-  maintenancePolicies(groupId: string): { policy: MaintenancePolicy; lastCheckAt: number | null }[] {
-    const rows = this.db.prepare(`SELECT data, last_check_at FROM factory_policies WHERE group_id = ? ORDER BY application_id`).all(groupId) as { data: string; last_check_at: number | null }[];
-    return rows.map((row) => ({ policy: MaintenancePolicy.parse(JSON.parse(row.data)), lastCheckAt: row.last_check_at ?? null }));
-  }
-
-  /** When the last successful health check ran, for catching up on checks missed while Catervas was down. */
-  lastFactoryCheck(groupId: string, applicationId: string): number | null {
-    const row = this.db.prepare(`SELECT last_check_at FROM factory_policies WHERE group_id = ? AND application_id = ?`).get(groupId, applicationId) as { last_check_at: number | null } | undefined;
-    return row?.last_check_at ?? null;
-  }
-
-  setLastFactoryCheck(groupId: string, applicationId: string, at: number): void {
-    this.db.prepare(`UPDATE factory_policies SET last_check_at = ? WHERE group_id = ? AND application_id = ?`).run(at, groupId, applicationId);
-  }
-
-  /** Every maintenance policy of every workspace this store keeps, for the jobs that run their health checks. */
-  allMaintenancePolicies(): { groupId: string; policy: MaintenancePolicy }[] {
-    const rows = this.db.prepare(`SELECT group_id, data FROM factory_policies ORDER BY group_id, application_id`).all() as { group_id: string; data: string }[];
-    return rows.map((row) => ({ groupId: row.group_id, policy: MaintenancePolicy.parse(JSON.parse(row.data)) }));
-  }
-
-  // Health checks of maintained applications (factory/health.ts, card kcard_1fe3900834).
-
-  healthState(groupId: string, applicationId: string): HealthState | null {
-    const row = this.db.prepare(`SELECT * FROM factory_health WHERE group_id = ? AND application_id = ?`).get(groupId, applicationId) as HealthRow | undefined;
-    return row ? toHealthState(row) : null;
-  }
-
-  /** The application whose health checks a job runs, or null when the job runs none. */
-  healthOfJob(jobId: string): HealthState | null {
-    const row = this.db.prepare(`SELECT * FROM factory_health WHERE job_id = ?`).get(jobId) as HealthRow | undefined;
-    return row ? toHealthState(row) : null;
-  }
-
-  /** Change the health state of one application; what is left out stays as it was. */
-  saveHealthState(groupId: string, applicationId: string, change: Partial<Omit<HealthState, "groupId" | "applicationId">>): void {
-    const now = this.healthState(groupId, applicationId) ?? {
-      groupId,
-      applicationId,
-      jobId: null,
-      stoppedAt: null,
-      stoppedBy: null,
-      lastSlotAt: null,
-      lastSuccessAt: null,
-      lastRelease: null,
-    };
-    const next = { ...now, ...change };
-    this.db
-      .prepare(
-        `INSERT INTO factory_health (group_id, application_id, job_id, stopped_at, stopped_by, last_slot_at, last_success_at, last_release)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(group_id, application_id) DO UPDATE SET job_id = excluded.job_id, stopped_at = excluded.stopped_at,
-           stopped_by = excluded.stopped_by, last_slot_at = excluded.last_slot_at, last_success_at = excluded.last_success_at,
-           last_release = excluded.last_release`,
-      )
-      .run(groupId, applicationId, next.jobId, next.stoppedAt, next.stoppedBy, next.lastSlotAt, next.lastSuccessAt, next.lastRelease);
-  }
-
-  /**
-   * Keep what one health check saw, or one gap. Only the newest `keep` checks that ran are kept for an application,
-   * and the newest `keep` gaps, so that a gap stays in the record however many checks run after it.
-   */
-  addObservation(groupId: string, observation: HealthObservation, keep = 500): void {
-    const checked = HealthObservation.parse(observation);
-    if (checked.workspaceId !== groupId) throw new FactoryError("The observation belongs to another workspace.");
-    const gap = checked.outcome === "missed";
-    this.db
-      .prepare(`INSERT INTO factory_observations (id, group_id, application_id, outcome, at, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-      .run(checked.id, groupId, checked.applicationId, checked.outcome, checked.at, JSON.stringify(checked));
-    const kind = gap ? `outcome = 'missed'` : `outcome != 'missed'`;
-    this.db
-      .prepare(
-        `DELETE FROM factory_observations WHERE group_id = ? AND application_id = ? AND ${kind} AND id NOT IN
-           (SELECT id FROM factory_observations WHERE group_id = ? AND application_id = ? AND ${kind} ORDER BY at DESC, id DESC LIMIT ?)`,
-      )
-      .run(groupId, checked.applicationId, groupId, checked.applicationId, keep);
-  }
-
-  /** An application's health checks and gaps, newest first: `"checks"` only the checks that ran, `"gaps"` only the gaps. */
-  observations(groupId: string, applicationId: string, limit = 50, only?: "checks" | "gaps"): HealthObservation[] {
-    const kind = only === "gaps" ? ` AND outcome = 'missed'` : only === "checks" ? ` AND outcome != 'missed'` : "";
-    const rows = this.db
-      .prepare(`SELECT data FROM factory_observations WHERE group_id = ? AND application_id = ?${kind} ORDER BY at DESC, id DESC LIMIT ?`)
-      .all(groupId, applicationId, limit) as { data: string }[];
-    return rows.map((row) => HealthObservation.parse(JSON.parse(row.data)));
-  }
-
-  /**
-   * Join a failed check to the open incident of its application, release and symptom, or open a new incident when
-   * there is none. Says which incident it joined and whether it was new.
-   */
-  noteIncident(groupId: string, failure: { id: string; applicationId: string; release: string; symptom: string; at: number; summary: string }): { incident: Incident; opened: boolean } {
-    return this.db.transaction(() => {
-      const row = this.db
-        .prepare(`SELECT data FROM factory_incidents WHERE group_id = ? AND application_id = ? AND release = ? AND symptom = ? AND state = 'open'`)
-        .get(groupId, failure.applicationId, failure.release, failure.symptom) as { data: string } | undefined;
-      if (row) {
-        const was = Incident.parse(JSON.parse(row.data));
-        const incident = Incident.parse({ ...was, lastAt: Math.max(was.lastAt, failure.at), count: was.count + 1, summary: failure.summary });
-        this.db.prepare(`UPDATE factory_incidents SET last_at = ?, data = ? WHERE id = ?`).run(incident.lastAt, JSON.stringify(incident), incident.id);
-        return { incident, opened: false };
-      }
-      const incident = Incident.parse({
-        id: failure.id,
-        workspaceId: groupId,
-        applicationId: failure.applicationId,
-        release: failure.release,
-        symptom: failure.symptom,
-        state: "open",
-        firstAt: failure.at,
-        lastAt: failure.at,
-        count: 1,
-        summary: failure.summary,
-        recoveredAt: null,
-      });
-      this.db
-        .prepare(`INSERT INTO factory_incidents (id, group_id, application_id, release, symptom, state, last_at, data) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)`)
-        .run(incident.id, groupId, incident.applicationId, incident.release, incident.symptom, incident.lastAt, JSON.stringify(incident));
-      return { incident, opened: true };
-    });
-  }
-
-  /**
-   * Close the open incidents of an application whose symptom `recovers` accepts, as recovered, after a passed check.
-   * Says how many it closed.
-   */
-  recoverIncidents(groupId: string, applicationId: string, at: number, recovers: (symptom: string) => boolean = () => true): number {
-    return this.db.transaction(() => {
-      const rows = this.db.prepare(`SELECT data FROM factory_incidents WHERE group_id = ? AND application_id = ? AND state = 'open'`).all(groupId, applicationId) as { data: string }[];
-      let closed = 0;
-      for (const row of rows) {
-        const was = Incident.parse(JSON.parse(row.data));
-        if (!recovers(was.symptom)) continue;
-        const incident = Incident.parse({ ...was, state: "recovered", recoveredAt: at });
-        this.db.prepare(`UPDATE factory_incidents SET state = 'recovered', data = ? WHERE id = ?`).run(JSON.stringify(incident), incident.id);
-        closed += 1;
-      }
-      return closed;
-    });
-  }
-
-  /** An application's incidents, open ones first, then the newest. */
-  incidents(groupId: string, applicationId: string, limit = 20): Incident[] {
-    const rows = this.db
-      .prepare(`SELECT data FROM factory_incidents WHERE group_id = ? AND application_id = ? ORDER BY state = 'open' DESC, last_at DESC LIMIT ?`)
-      .all(groupId, applicationId, limit) as { data: string }[];
-    return rows.map((row) => Incident.parse(JSON.parse(row.data)));
-  }
-
-  /** One incident of the workspace, or null when there is none of that id. */
-  incident(groupId: string, incidentId: string): Incident | null {
-    const row = this.db.prepare(`SELECT data FROM factory_incidents WHERE group_id = ? AND id = ?`).get(groupId, incidentId) as { data: string } | undefined;
-    return row ? Incident.parse(JSON.parse(row.data)) : null;
-  }
-
-  // The repairs of deployed regressions (factory/repair.ts, card kcard_488bb74605). The service checks every rule;
-  // these keep the rows, validated, and every statement names the workspace.
-
-  /** Keep a new repair, unless the incident already has one: then that one comes back and nothing changes. */
-  addRepair(groupId: string, repair: Repair): { repair: Repair; added: boolean } {
-    const checked = Repair.parse(repair);
-    return this.db.transaction(() => {
-      const kept = this.repairOfIncident(groupId, checked.incidentId);
-      if (kept) return { repair: kept, added: false };
-      this.db
-        .prepare(`INSERT INTO factory_repairs (id, group_id, application_id, incident_id, state, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(checked.id, groupId, checked.applicationId, checked.incidentId, checked.state, checked.updatedAt, JSON.stringify(checked));
-      return { repair: checked, added: true };
-    });
-  }
-
-  repair(groupId: string, repairId: string): Repair | null {
-    const row = this.db.prepare(`SELECT data FROM factory_repairs WHERE group_id = ? AND id = ?`).get(groupId, repairId) as { data: string } | undefined;
-    return row ? Repair.parse(JSON.parse(row.data)) : null;
-  }
-
-  repairOfIncident(groupId: string, incidentId: string): Repair | null {
-    const row = this.db.prepare(`SELECT data FROM factory_repairs WHERE group_id = ? AND incident_id = ?`).get(groupId, incidentId) as { data: string } | undefined;
-    return row ? Repair.parse(JSON.parse(row.data)) : null;
-  }
-
-  /** An application's repairs, newest first. */
-  repairs(groupId: string, applicationId: string, limit = 50): Repair[] {
-    const rows = this.db
-      .prepare(`SELECT data FROM factory_repairs WHERE group_id = ? AND application_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?`)
-      .all(groupId, applicationId, limit) as { data: string }[];
-    return rows.map((row) => Repair.parse(JSON.parse(row.data)));
-  }
-
-  /** Change one repair in a single step, so that two calls at once never lose a result. */
-  changeRepair(groupId: string, repairId: string, change: (repair: Repair) => Repair): Repair {
-    return this.db.transaction(() => {
-      const was = this.repair(groupId, repairId);
-      if (!was) throw new RepairError(`There is no repair ${repairId} in this workspace.`);
-      const next = Repair.parse(change(was));
-      if (next.id !== was.id || next.workspaceId !== was.workspaceId || next.applicationId !== was.applicationId || next.incidentId !== was.incidentId) {
-        throw new RepairError("A repair keeps its id, workspace, application and incident.");
-      }
-      this.db.prepare(`UPDATE factory_repairs SET state = ?, updated_at = ?, data = ? WHERE id = ? AND group_id = ?`).run(next.state, next.updatedAt, JSON.stringify(next), next.id, groupId);
-      return next;
-    });
-  }
-
-  // The improvements against a policy's targets (factory/improvement.ts, card kcard_9871f621fb). The service checks
-  // every rule; these keep the rows, validated, and every statement names the workspace.
-
-  /** Keep a new improvement, unless its target already has one under that policy revision: then that one comes back. */
-  addImprovement(groupId: string, improvement: Improvement): { improvement: Improvement; added: boolean } {
-    const checked = Improvement.parse(improvement);
-    return this.db.transaction(() => {
-      const row = this.db
-        .prepare(`SELECT data FROM factory_improvements WHERE group_id = ? AND application_id = ? AND target_id = ? AND policy_revision = ?`)
-        .get(groupId, checked.applicationId, checked.target.id, checked.policyRevision) as { data: string } | undefined;
-      if (row) return { improvement: Improvement.parse(JSON.parse(row.data)), added: false };
-      this.db
-        .prepare(`INSERT INTO factory_improvements (id, group_id, application_id, target_id, policy_revision, state, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(checked.id, groupId, checked.applicationId, checked.target.id, checked.policyRevision, checked.state, checked.updatedAt, JSON.stringify(checked));
-      return { improvement: checked, added: true };
-    });
-  }
-
-  improvement(groupId: string, improvementId: string): Improvement | null {
-    const row = this.db.prepare(`SELECT data FROM factory_improvements WHERE group_id = ? AND id = ?`).get(groupId, improvementId) as { data: string } | undefined;
-    return row ? Improvement.parse(JSON.parse(row.data)) : null;
-  }
-
-  /** An application's improvements, newest first. */
-  improvements(groupId: string, applicationId: string, limit = 50): Improvement[] {
-    const rows = this.db
-      .prepare(`SELECT data FROM factory_improvements WHERE group_id = ? AND application_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?`)
-      .all(groupId, applicationId, limit) as { data: string }[];
-    return rows.map((row) => Improvement.parse(JSON.parse(row.data)));
-  }
-
-  /** Change one improvement in a single step, so that two calls at once never lose a result. */
-  changeImprovement(groupId: string, improvementId: string, change: (improvement: Improvement) => Improvement): Improvement {
-    return this.db.transaction(() => {
-      const was = this.improvement(groupId, improvementId);
-      if (!was) throw new ImprovementError(`There is no improvement ${improvementId} in this workspace.`);
-      const next = Improvement.parse(change(was));
-      if (next.id !== was.id || next.workspaceId !== was.workspaceId || next.applicationId !== was.applicationId || next.target.id !== was.target.id || next.policyRevision !== was.policyRevision) {
-        throw new ImprovementError("An improvement keeps its id, workspace, application, target and policy revision.");
-      }
-      this.db.prepare(`UPDATE factory_improvements SET state = ?, updated_at = ?, data = ? WHERE id = ? AND group_id = ?`).run(next.state, next.updatedAt, JSON.stringify(next), next.id, groupId);
-      return next;
-    });
-  }
-
-  // The rollouts of maintained applications to their test environment (factory/deployment.ts, card kcard_37a2fcc3ec).
-  // The service checks every rule; these keep the rows, validated, and every statement names the workspace.
-
-  /**
-   * Keep a new rollout, unless its source already has one (a delivered change rolls out once, and a failed rollout
-   * has one recovery): then that one comes back and nothing changes.
-   */
-  addDeployment(groupId: string, deployment: Deployment): { deployment: Deployment; added: boolean } {
-    const checked = Deployment.parse(deployment);
-    if (checked.workspaceId !== groupId) throw new FactoryError("The rollout belongs to another workspace.");
-    const sourceId = checked.source ? `${checked.source.kind}:${checked.source.id}` : `recovery:${checked.recovers ?? checked.id}`;
-    return this.db.transaction(() => {
-      const row = this.db.prepare(`SELECT data FROM factory_deployments WHERE group_id = ? AND source_id = ?`).get(groupId, sourceId) as { data: string } | undefined;
-      if (row) return { deployment: Deployment.parse(JSON.parse(row.data)), added: false };
-      this.db
-        .prepare(`INSERT INTO factory_deployments (id, group_id, application_id, source_id, state, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(checked.id, groupId, checked.applicationId, sourceId, checked.state, checked.updatedAt, JSON.stringify(checked));
-      return { deployment: checked, added: true };
-    });
-  }
-
-  deployment(groupId: string, deploymentId: string): Deployment | null {
-    const row = this.db.prepare(`SELECT data FROM factory_deployments WHERE group_id = ? AND id = ?`).get(groupId, deploymentId) as { data: string } | undefined;
-    return row ? Deployment.parse(JSON.parse(row.data)) : null;
-  }
-
-  /** An application's rollouts, newest first. */
-  deployments(groupId: string, applicationId: string, limit = 50): Deployment[] {
-    const rows = this.db
-      .prepare(`SELECT data FROM factory_deployments WHERE group_id = ? AND application_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?`)
-      .all(groupId, applicationId, limit) as { data: string }[];
-    return rows.map((row) => Deployment.parse(JSON.parse(row.data)));
-  }
-
-  /** Change one rollout in a single step, so that two verifications at once never lose a result. */
-  changeDeployment(groupId: string, deploymentId: string, change: (deployment: Deployment) => Deployment): Deployment {
-    return this.db.transaction(() => {
-      const was = this.deployment(groupId, deploymentId);
-      if (!was) throw new FactoryError(`There is no rollout ${deploymentId} in this workspace.`);
-      const next = Deployment.parse(change(was));
-      if (next.id !== was.id || next.workspaceId !== was.workspaceId || next.applicationId !== was.applicationId || next.commit !== was.commit || next.purpose !== was.purpose) {
-        throw new FactoryError("A rollout keeps its id, workspace, application, commit and purpose.");
-      }
-      this.db.prepare(`UPDATE factory_deployments SET state = ?, updated_at = ?, data = ? WHERE id = ? AND group_id = ?`).run(next.state, next.updatedAt, JSON.stringify(next), next.id, groupId);
-      return next;
     });
   }
 
@@ -3042,4 +2682,11 @@ function toHealthState(row: HealthRow): HealthState {
     lastSuccessAt: row.last_success_at,
     lastRelease: row.last_release,
   };
+}
+
+/** A workspace's board as its archive page reads it (board-left.ts). */
+export interface BoardArchiveRows {
+  columns: { id: string; name: string }[];
+  cards: { id: string; columnId: string; title: string; description: string; assignee: string | null; dueDate: string | null; createdAt: number; parentId: string | null; askKind: string | null; answeredAt: number | null }[];
+  comments: { cardId: string; author: string; body: string; createdAt: number }[];
 }

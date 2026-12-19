@@ -15,7 +15,7 @@ function memoryStore() {
     threadRequest: (_agentId: string, id: string) => requests.get(id) ?? null,
     insertThreadRequest: (request: ThreadRequest) => void requests.set(request.id, request),
     updateThreadRequest: (request: ThreadRequest) => void requests.set(request.id, request),
-    threadMarks: (agentId: string, sessionId: string) => marks.get(`${agentId} ${sessionId}`) ?? { personAt: 0, handledAt: 0, nudges: 0 },
+    threadMarks: (agentId: string, sessionId: string) => marks.get(`${agentId} ${sessionId}`) ?? { personAt: 0, handledAt: 0, nudges: 0, beforeThreads: false },
     setThreadMarks: (agentId: string, sessionId: string, next: Partial<ThreadMarks>) =>
       void marks.set(`${agentId} ${sessionId}`, { ...store.threadMarks(agentId, sessionId), ...next }),
   };

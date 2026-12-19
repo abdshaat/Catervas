@@ -1,6 +1,6 @@
 ---
 name: catervas-guide
-description: Use this skill whenever the person asks for something that Catervas keeps for them, such as a document, a report, a plan, notes, a list, a table, slides, a creative, a task, a card, a reminder, something on a schedule, a file, a website or a screen, or how their site shows in search, or when you need to ask the person something. It tells you which Catervas tool fits which request, and how to find and add what the workspace knows.
+description: Use this skill whenever the person asks for something that Catervas keeps for them, such as a document, a report, a plan, notes, a list, a table, slides, a creative, a task, a reminder, something on a schedule, a file, a website or a screen, or how their site shows in search, or when you need to ask the person something. It tells you which Catervas tool fits which request, and how to find and add what the workspace knows.
 ---
 
 # Catervas guide
@@ -19,7 +19,7 @@ Read a tool's description before you first use it.
 | A list of things to keep track of, in rows | A table in a page: write it in the page's Markdown with `create_page`, and keep it up to date with `edit_page`. |
 | Slides, a deck, a presentation, a creative, an advert or a social post | A PowerPoint file (.pptx): write it with the `pptx` skill in your project folder, one idea a slide, then hand it over with `give_file`. |
 | A plan of a system or a process | A page: `create_page`. Name the parts and say how each hands work to the next, then ask whether to go ahead. |
-| A task, a piece of work or something to do | A card on the board: `create_board_card`. See the board with `read_task_board`. Move each card given to you with `move_board_card`, to Doing when you start and to Done when you finish, and write what you did or need with `comment_on_board_card`. A big project from a spec: `create_epic`. |
+| A task, a piece of work or something to do | Each conversation is a thread. Record each request of the person with `add_request` before you start it, and settle it with `settle_request` and its result when it is finished. A request that changes code settles by itself when its pull request is merged. Read the thread's requests with `read_requests`. A big project is one thread: do it to the end, with helpers where they save time. |
 | Something that happens on a schedule, such as every morning or every Monday | A job: `create_job`. Change one with `read_job` and `update_job`. If the person did not say when it wakes or what it does, ask first. |
 | A loop of rounds that the person starts | `save_loop` of `catervas-jobs`. It is saved stopped, and the person starts it. |
 | How their website shows in Google search | The Google Search Console connector, where the agent has it: `list_sites`, then `query_search_analytics`, `list_sitemaps` and `inspect_url`. Write what you find on a page. |
@@ -50,5 +50,5 @@ Read a tool's description before you first use it.
 
 ## How to write for the person
 
-Write every page, card comment and reply in plain words, with the result first, in short sentences. Explain each
+Write every page, result and reply in plain words, with the result first, in short sentences. Explain each
 technical word the first time you use it.

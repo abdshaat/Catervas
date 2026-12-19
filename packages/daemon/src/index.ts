@@ -75,12 +75,8 @@ export {
 export type { SlackStatus } from "./slack-bridge.js";
 export type { ConnectedPage, DeletedPage, PageConnections, PageContent, PageVersion, ItemKind, WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 export type { PageChange, VersionInfo } from "./page-store.js";
-export type { KanbanAssignee, KanbanBoard, KanbanCardDetail, KanbanCardView, KanbanColumnView, KanbanComment, KanbanPlace } from "./kanban.js";
 export type { PageTextHit } from "./page-search.js";
-export { KANBAN_PAGE_SIZE } from "./kanban.js";
 export type { PictureType, WorkspaceFileSummary } from "./files.js";
-export type { MaintainedApplication } from "./factory/maintenance.js";
-export type { HealthStatus } from "./factory/health.js";
 export { WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
 export { type DesignComment, type DesignEntry, type DesignLibraryView, type DesignSection, type DesignSystemSummary, type DesignSystemView } from "./design-system.js";
 export { JOBS_CONNECTOR, JOB_QUESTION, JOB_LIMITS, type JobLimits, type JobRunView, type JobStatus, type EffortLevels } from "./job-runs.js";
@@ -446,10 +442,6 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
 
   // Jobs begin only now that agents can reach the daemon to report their steps.
   manager.jobs.boot();
-  // Every maintenance policy's targets have their improvement and card (factory/improvement.ts).
-  manager.syncImprovementsAtStart();
-  // Judges and evaluators that waited or ran when Catervas stopped go on (context/fixed-steps.ts).
-  manager.fixedSteps.onJobsChanged();
   // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.
   manager.exports.start(options.exportCheckMs);
   // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments (card kcard_716c18fa97).
