@@ -222,7 +222,7 @@ const BASE_TOOLS = [
   {
     name: "search_pages",
     description:
-      `Search the workspace's pages for words, in their names, paths and text, and get the best pages first, each with its id, path, how many of the words it holds, and a few lines that hold them with the heading each line sits under. Use it to find what the workspace already says about something before you write about it or ask the person, and to find the part of a long page to read with read_page and "section". A word also finds longer words that start with it, so "invoice" finds "invoices". Pages in the Deleted list are not searched. Example: {"words": "client email tone"}.`,
+      `Search the workspace's pages for words, in their names, paths and text, and get the best pages first, each with its id, path, how many of the words it holds, and a few lines that hold them with the heading each line sits under. Use it to find what the workspace already says about something before you write about it or ask the person, and to find the part of a long page to read with read_page and "section". A word also finds longer words that start with it, so "invoice" finds "invoices". It also finds the workspace's design systems, by their names, Overview, section notes and the names and descriptions of their colours, type styles, components and mockups: such a result says it is a design system, and read_design_system reads it. Pages and design systems in the Deleted list are not searched. Example: {"words": "client email tone"}.`,
     inputSchema: {
       type: "object",
       properties: { words: { type: "string", description: "The words to look for, such as \"refund policy\". Up to 12 words." } },
@@ -858,7 +858,8 @@ async function callTool(
           ...(changed && changed.seenVersion > 0 && { changedSinceYouRead: true }),
         }));
       if (args.deleted === true) {
-        for (const page of items.deletedPages(groupId)) {
+        // Pages only: a design system in the Deleted list is the person's to bring back, from the dashboard.
+        for (const page of items.deletedPages(groupId).filter((each) => each.kind === "page")) {
           listed.push({
             id: page.id,
             kind: "page",
@@ -908,13 +909,21 @@ async function callTool(
       const { words, found } = items.searchPages(groupId, asked);
       if (words.length === 0) throw new CatervasError(400, 'Say which words to look for, such as {"words": "refund policy"}.');
       const shown = found.slice(0, SEARCH_LIMITS.results);
+      const systems = shown.some((each) => each.kind === "design_system");
       return {
         words,
-        pages: shown.map(({ id, name, path, matched, lines }) => ({ id, name, path, holds: `${matched} of ${words.length} words`, lines })),
+        pages: shown.map(({ id, name, path, matched, lines, kind, open }) => ({
+          id,
+          name,
+          path,
+          ...(kind === "design_system" && { kind: "design system", open: `[Open ${name.replace(/[[\]]/g, "")} in the Design System](${open})` }),
+          holds: `${matched} of ${words.length} words`,
+          lines,
+        })),
         message:
           found.length === 0
-            ? `No page holds ${words.length === 1 ? "that word" : "any of those words"}. Try other words, or list_items to see every page.`
-            : `${found.length} ${found.length === 1 ? "page holds" : "pages hold"} some of the words${found.length > shown.length ? `; the best ${shown.length} are listed` : ""}. Read one with read_page, or one part of it with "section" and a heading shown here.`,
+            ? `No page holds ${words.length === 1 ? "that word" : "any of those words"}, and no design system does. Try other words, or list_items to see every page.`
+            : `${found.length} ${found.length === 1 ? "page or design system holds" : "pages and design systems hold"} some of the words${found.length > shown.length ? `; the best ${shown.length} are listed` : ""}. Read a page with read_page, or one part of it with "section" and a heading shown here.${systems ? ' Read a design system (kind "design system") with read_design_system, giving its id as system, and a section shown here as section.' : ""}`,
       };
     }
     case "read_page": {

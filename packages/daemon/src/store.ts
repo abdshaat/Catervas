@@ -1818,6 +1818,18 @@ const MIGRATIONS: string[] = [
      id TEXT PRIMARY KEY REFERENCES workspace_items(id) ON DELETE CASCADE,
      position REAL NOT NULL
    );`,
+  // Design systems are artifacts (owner, 18 December 2026, plan "Artifacts"): each design system also has a row in
+  // `workspace_items`, of the kind "design_system", with the same id, workspace and name, so that it can sit inside a
+  // page or hold pages (`page_parents`), take a place among the artifacts beside it (`artifact_order`), go to the
+  // Deleted list (`page_deleted`) and be found by search. Its sections, entries and comments stay where they are, and
+  // `design_systems` keeps its name too: the store writes both names together (`putDesignSystem`). The owner is
+  // DEFAULT_OWNER, as for every page. Each design system with no place yet gets one at the end of its workspace's top
+  // level in code, at every start, after the changeover of pages that standing alone may still run
+  // (`PageStore.placeDesignSystems`), so that it never takes a place a page gets from that changeover. Safe to run twice.
+  `-- Design systems are artifacts.
+   INSERT INTO workspace_items (id, owner_id, group_id, folder_id, kind, name, content, revision, updated_by, created_at, updated_at)
+     SELECT d.id, 'owner', d.group_id, NULL, 'design_system', d.name, '', 1, NULL, d.created_at, d.created_at FROM design_systems d
+     WHERE NOT EXISTS (SELECT 1 FROM workspace_items i WHERE i.id = d.id);`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -1840,6 +1852,9 @@ export const EMAIL_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("CRE
 
 /** The number of the step after which the store makes every page stand alone, once (owner, 18 December 2026). */
 export const STANDALONE_PAGES_STEP = MIGRATIONS.findIndex((step) => step.includes("-- Pages stand alone."));
+
+/** The number of the step that gave each design system its row among the workspace's artifacts, for its test. */
+export const DESIGN_SYSTEM_ITEMS_STEP = MIGRATIONS.findIndex((step) => step.includes("-- Design systems are artifacts."));
 
 /** The number of the step of the database's layout that made the people tables, for the tests of a home from before it. */
 export const PEOPLE_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS people ("));
@@ -2050,8 +2065,13 @@ export interface ItemRecord {
   groupId: string;
   /** The folder it is in, or null at the top of the workspace. */
   folderId: string | null;
-  /** Slides and creatives ("design") left on 13 December 2026, and a step of the database's layout deleted them. */
-  kind: "page" | "spreadsheet";
+  /**
+   * Slides and creatives ("design") left on 13 December 2026, and a step of the database's layout deleted them. A
+   * design system has a row of the kind "design_system" since 19 December 2026, with no content: its sections stay in
+   * the tables of the Design System. Never tell the kind by the id: some pages have ids that start with "doc_", and
+   * the first design system of a workspace has the id "dsy_" and the workspace's id.
+   */
+  kind: "page" | "spreadsheet" | "design_system";
   name: string;
   /** The content as JSON text; its shape depends on the kind. */
   content: string;
@@ -2771,6 +2791,14 @@ export class Store {
       } catch (error) {
         console.error(`Catervas could not make every page stand alone: ${(error as Error).message}`);
       }
+    }
+    // Each design system with no place among the artifacts yet, as those the step of the layout above gave a row, goes
+    // to the end of its workspace's top level, in the library's order. Should this fail, it comes after the others, by
+    // name, until the next start.
+    try {
+      this.pages.placeDesignSystems();
+    } catch (error) {
+      console.error(`Catervas could not give the design systems their places: ${(error as Error).message}`);
     }
   }
 

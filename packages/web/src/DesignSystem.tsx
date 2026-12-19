@@ -170,7 +170,7 @@ function OneDesignSystem({ group, systemId, onBack }: { group: GroupView; system
           <ArrowLeft size={14} aria-hidden />
           All design systems
         </button>
-        <ConfirmButton dense variant="quiet" aria-label={`Delete ${view.system.name}`} title="Delete" question={`Delete ${view.system.name} with everything in it?`} confirmLabel="Delete" onConfirm={() => void remove()}>
+        <ConfirmButton dense variant="quiet" aria-label={`Delete ${view.system.name}`} title="Delete" question={`Delete ${view.system.name} with everything in it? It goes to the Deleted list, where it can be brought back.`} confirmLabel="Delete" onConfirm={() => void remove()}>
           <Trash2 size={14} aria-hidden />
           Delete
         </ConfirmButton>

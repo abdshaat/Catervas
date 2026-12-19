@@ -6,14 +6,27 @@ import { newId } from "./names.js";
 import type { ItemRecord, Store } from "./store.js";
 import type { PageChange, VersionInfo } from "./page-store.js";
 import { blocksToMarkdown, INNER_PAGE_MARK, keepUnchanged, markdownToBlocks, standAlone, type PageBlock } from "./page-markdown.js";
+import { DESIGN_SYSTEMS_MAX, designSystemSearchText, openAddress, unusedDesignSystemName } from "./design-system.js";
 
 /**
- * What a workspace holds besides its board of cards: pages. Slides and creatives (kind "design") left Catervas on
- * 13 December 2026, and a step of the database's layout deleted every one, with no copy. Spreadsheets and their
- * folders left Catervas after them: the rows kept from before stay in the database until a later step removes
- * them, and nothing here gives them, so asked for by id one is not found.
+ * What a workspace holds besides its board of cards: its artifacts, pages and design systems (plan "Artifacts",
+ * 19 December 2026). Slides and creatives (kind "design") left Catervas on 13 December 2026, and a step of the
+ * database's layout deleted every one, with no copy. Spreadsheets and their folders left Catervas after them: the rows
+ * kept from before stay in the database until a later step removes them, and nothing here gives them, so asked for by
+ * id one is not found.
+ *
+ * A design system's row (kind "design_system") only places it among the artifacts: it can sit inside a page or hold
+ * pages, go to the Deleted list and be found by search. Its content stays in the Design System (design-system.ts), and
+ * every page tool, read and save here refuses it, as it is not a page. The kind is always read from the row, never
+ * from the id: some pages have ids that start with "doc_", and a workspace's first design system has "dsy_" and the
+ * workspace's id.
  */
-export type ItemKind = "page";
+export type ItemKind = "page" | "design_system";
+
+/** The kinds of row that are artifacts. */
+function isArtifact(record: Pick<ItemRecord, "kind"> | undefined): record is ItemRecord {
+  return record !== undefined && (record.kind === "page" || record.kind === "design_system");
+}
 
 /**
  * A page as the dashboard and agents see it: its Markdown and its blocks. Since 2026-11-18 a page is stored as
@@ -29,18 +42,21 @@ export interface PageContent {
   blocks: unknown[] | null;
 }
 
-/** A page as the sidebar lists it. */
+/**
+ * An artifact as the sidebar lists it: a page or a design system. `summaries` gives pages only; the workspace's view
+ * lists both (`artifacts`), each with its kind.
+ */
 export interface WorkspaceItemSummary {
   id: string;
   kind: ItemKind;
   name: string;
-  /** For a page: its emoji, or null when it has none. */
+  /** For a page: its emoji, or null when it has none. A design system has none: the dashboard draws its own symbol. */
   emoji?: string | null;
-  /** For a page: the page it sits inside, or null at the top level. */
+  /** The artifact it sits inside, a page or a design system, or null at the top level. */
   parentId?: string | null;
-  /** For a page: its name and the names of the pages it sits inside, from the top down, such as "Board/Design". */
+  /** Its name and the names of the artifacts it sits inside, from the top down, such as "Board/Design". */
   path?: string;
-  /** For a page: its place among the pages beside it (inside the same page, or at the top level), from 0. */
+  /** Its place among the artifacts beside it (inside the same one, or at the top level), from 0. */
   position?: number;
   /** For a page: its current version. */
   version?: number;
@@ -81,16 +97,18 @@ interface PageFacts {
   changed?: PageChange;
 }
 
-/** A page in a workspace's Deleted list, as the dashboard lists it (stage 4). */
+/** An artifact in a workspace's Deleted list, a page or a design system, as the dashboard lists it (stage 4). */
 export interface DeletedPage {
   id: string;
+  /** A page or a design system. A design system in the list cannot be opened: it is brought back first. */
+  kind: ItemKind;
   name: string;
   emoji: string | null;
   /** The page that was deleted, with which this one went; its own id when it is the one deleted. */
   rootId: string;
-  /** For the page deleted: the page it sat inside, by id and name, or null at the top level or when that page is gone. */
+  /** For the one deleted: the artifact it sat inside, by id and name, or null at the top level or when that one is gone. */
   wasInside: { id: string; name: string } | null;
-  /** For the page deleted: how many pages went with it. */
+  /** For the one deleted: how many artifacts went with it, pages and design systems. */
   pagesInside: number;
   deletedBy: string | null;
   deletedAt: number;
@@ -121,8 +139,8 @@ function summary(record: ItemRecord, page?: PageFacts): WorkspaceItemSummary {
 }
 
 /**
- * A page's emoji, the page it sits inside, and its path through its parents. The walk up stops at a page it has
- * seen already, so that a damaged chain cannot go round for ever.
+ * A page's emoji, the artifact it sits inside, and its path through its parents, which may be pages or design systems.
+ * The walk up stops at one it has seen already, so that a damaged chain cannot go round for ever.
  */
 function pageFacts(store: Store, record: ItemRecord): PageFacts {
   const parentId = store.pages.parentOf(record.id);
@@ -131,7 +149,7 @@ function pageFacts(store: Store, record: ItemRecord): PageFacts {
   for (let at = parentId; at !== null && !seen.has(at); at = store.pages.parentOf(at)) {
     seen.add(at);
     const parent = store.getItem(at);
-    if (!parent) break;
+    if (!isArtifact(parent)) break;
     names.unshift(parent.name);
   }
   const position = pagePositions(store, record.groupId).get(record.id) ?? 0;
@@ -140,8 +158,9 @@ function pageFacts(store: Store, record: ItemRecord): PageFacts {
 }
 
 /**
- * Each page's place among the pages beside it, from 0: by its place in `artifact_order`, and after those, by name.
- * `records` is the workspace's items, sorted by name, when the caller has them already.
+ * Each artifact's place among the artifacts beside it, pages and design systems together, from 0: by its place in
+ * `artifact_order`, and after those, by name. `records` is the workspace's items, sorted by name, when the caller has
+ * them already; only its artifacts count.
  */
 function pagePositions(
   store: Store,
@@ -150,7 +169,7 @@ function pagePositions(
   places = store.pages.placesIn(groupId),
 ): Map<string, number> {
   const known = store.pages.ordersIn(groupId);
-  const pages = records.filter((record) => record.kind === "page");
+  const pages = records.filter(isArtifact);
   const ids = new Set(pages.map((page) => page.id));
   const bySiblings = new Map<string | null, string[]>();
   for (const page of pages) {
@@ -304,6 +323,8 @@ export class WorkspaceItems extends EventEmitter<{
   item: [item: WorkspaceItem];
   /** An item was made, renamed or deleted in this workspace. */
   list: [groupId: string];
+  /** A design system of this workspace was moved, deleted, brought back or removed for good, here. */
+  designSystem: [groupId: string];
 }> {
   constructor(private readonly store: Store) {
     super();
@@ -318,9 +339,25 @@ export class WorkspaceItems extends EventEmitter<{
     return record?.kind === "page" ? record : undefined;
   }
 
-  /** A workspace's pages, as `pageRow` gives each: no spreadsheet kept from before is among them. */
+  /** A workspace's pages, as `pageRow` gives each: no spreadsheet kept from before, and no design system, is among them. */
   private pageRows(groupId: string, withDeleted = false): ItemRecord[] {
     return this.store.listItems(groupId, withDeleted).filter((record) => record.kind === "page");
+  }
+
+  /** An artifact's row, a page's or a design system's, or undefined. */
+  private artifactRow(id: string): ItemRecord | undefined {
+    const record = this.store.getItem(id);
+    return isArtifact(record) ? record : undefined;
+  }
+
+  /** A workspace's artifacts, pages and design systems, by name. */
+  private artifactRows(groupId: string, withDeleted = false): ItemRecord[] {
+    return this.store.listItems(groupId, withDeleted).filter(isArtifact);
+  }
+
+  /** The dashboard was told that the workspace's list changed, as when a design system was made or renamed. */
+  listChanged(groupId: string): void {
+    this.emit("list", groupId);
   }
 
   /**
@@ -334,9 +371,8 @@ export class WorkspaceItems extends EventEmitter<{
     return this.summaries(record.groupId).find((each) => each.id === id) ?? null;
   }
 
-  summaries(groupId: string, viewer = ""): WorkspaceItemSummary[] {
+  summaries(groupId: string, viewer = "", tree = this.pageTree(groupId)): WorkspaceItemSummary[] {
     const records = this.pageRows(groupId);
-    const tree = this.pageTree(groupId, records);
     const changes = this.store.pages.changesFor(groupId, viewer);
     return records.map((record) => {
       const facts = tree.facts(record.id);
@@ -346,12 +382,61 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
-   * The pages of a workspace as a tree: for each page its emoji, the page it sits inside and its path. Worked out
-   * once for the whole workspace, with a guard against a chain that goes round.
+   * Every artifact of a workspace, pages and design systems, each with its place in the tree: the pages first, as
+   * `summaries` gives them, then the design systems, each of the kind "design_system" with no emoji. What the
+   * workspace's view gives the dashboard, so that one tree can show both. A design system's last change is the latest
+   * change to anything in it.
    */
-  private pageTree(groupId: string, records = this.pageRows(groupId)) {
+  artifacts(groupId: string, viewer = ""): WorkspaceItemSummary[] {
+    const tree = this.pageTree(groupId);
+    const changed = new Map<string, number>();
+    for (const row of this.store.designSystemCounts(groupId)) changed.set(row.system_id, Math.max(changed.get(row.system_id) ?? 0, row.changed_at));
+    const systems = this.artifactRows(groupId)
+      .filter((record) => record.kind === "design_system")
+      .map((record): WorkspaceItemSummary => {
+        const facts = tree.facts(record.id);
+        return {
+          id: record.id,
+          kind: "design_system",
+          name: record.name,
+          emoji: null,
+          parentId: facts?.parentId ?? null,
+          path: facts?.path ?? record.name,
+          position: facts?.position ?? 0,
+          createdAt: record.createdAt,
+          updatedAt: Math.max(record.updatedAt, changed.get(record.id) ?? 0),
+          updatedBy: null,
+        };
+      });
+    return [...this.summaries(groupId, viewer, tree), ...systems];
+  }
+
+  /** The workspace of an artifact, a page or a design system, or null when there is none by that id. */
+  workspaceOf(id: string): string | null {
+    return this.artifactRow(id)?.groupId ?? null;
+  }
+
+  /** Whether an id is a page's or a design system's, as its row says, or null when it is neither. */
+  kindOf(id: string): ItemKind | null {
+    return (this.artifactRow(id)?.kind as ItemKind | undefined) ?? null;
+  }
+
+  /** One artifact's entry as `artifacts` gives it, or null when it is gone or in the Deleted list. */
+  artifactSummary(id: string): WorkspaceItemSummary | null {
+    const record = this.artifactRow(id);
+    if (!record) return null;
+    return this.artifacts(record.groupId).find((each) => each.id === id) ?? null;
+  }
+
+  /**
+   * The artifacts of a workspace as a tree, pages and design systems: for each its emoji, the artifact it sits inside,
+   * its path and its place among those beside it. Worked out once for the whole workspace, with a guard against a chain
+   * that goes round.
+   */
+  private pageTree(groupId: string) {
+    const records = this.artifactRows(groupId);
     const places = this.store.pages.placesIn(groupId);
-    const names = new Map(records.filter((record) => record.kind === "page").map((record) => [record.id, record.name]));
+    const names = new Map(records.map((record) => [record.id, record.name]));
     const paths = new Map<string, string>();
     const pathOf = (id: string): string => {
       const known = paths.get(id);
@@ -421,7 +506,7 @@ export class WorkspaceItems extends EventEmitter<{
     if (byId && byId.groupId === groupId && byId.kind === "page" && this.store.pages.isDeleted(byId.id)) throw this.inDeletedList(byId);
     const all = this.pageRows(groupId);
     let candidates = byId && byId.groupId === groupId ? [byId] : all.filter((item) => item.name === idOrName);
-    const tree = this.pageTree(groupId, all);
+    const tree = this.pageTree(groupId);
     if (candidates.length === 0 && idOrName.includes("/")) {
       // A page's path through its parents. It may start with a page's id instead of its path, such as
       // "page_1a2b3c4d5e/Design" for the page "Design" inside that page.
@@ -452,13 +537,16 @@ export class WorkspaceItems extends EventEmitter<{
    * made from the Markdown it is given, and its first version is made with it. Filing it inside a parent makes no
    * version of the parent and does not count as a change to it.
    */
-  /** The pages inside a page, or at the top level with null, in the order the sidebar shows them. */
+  /**
+   * The artifacts inside an artifact, pages and design systems, or at the top level with null, in the order the
+   * sidebar shows them.
+   */
   private siblingOrder(groupId: string, parentId: string | null): string[] {
-    const records = this.pageRows(groupId);
+    const records = this.artifactRows(groupId);
     const places = this.store.pages.placesIn(groupId);
     const positions = pagePositions(this.store, groupId, records, places);
     return records
-      .filter((each) => each.kind === "page" && (places.get(each.id)?.parentId ?? null) === parentId)
+      .filter((each) => (places.get(each.id)?.parentId ?? null) === parentId)
       .map((each) => each.id)
       .sort((a, b) => (positions.get(a) ?? 0) - (positions.get(b) ?? 0));
   }
@@ -466,7 +554,8 @@ export class WorkspaceItems extends EventEmitter<{
   createPage(groupId: string, name: string, by: string | null, markdown = "", inside: string | null = null, emoji: unknown = null): WorkspaceItem {
     const clean = cleanName(name);
     const mark = cleanEmoji(emoji);
-    const parent = inside === null ? null : this.pageRecord(inside, groupId);
+    // A page can also go inside a design system.
+    const parent = inside === null ? null : this.artifactRecord(inside, groupId);
     const id = newId("page");
     const record = this.store.inTransaction(() => {
       // A new page goes after the pages beside it, at the top level or at the end of its parent.
@@ -492,7 +581,7 @@ export class WorkspaceItems extends EventEmitter<{
     return this.get(id);
   }
 
-  /** The pages inside a page, and those inside them, to any depth. */
+  /** The artifacts inside an artifact, pages and design systems, and those inside them, to any depth. */
   private pagesInside(pageId: string): string[] {
     const found: string[] = [];
     const seen = new Set([pageId]);
@@ -509,52 +598,117 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
-   * Delete a page. It is not removed: it goes to the Deleted list with every page inside it, keeping its versions,
-   * and its line leaves the page it sat in; `inside` says how many pages went with it (stage 4).
+   * Delete a page or a design system. It is not removed: it goes to the Deleted list with every artifact inside it,
+   * keeping its versions or its sections, and leaves the artifact it sat in; `inside` says how many went with it
+   * (stage 4).
    */
   remove(id: string, by: string | null = null): { inside: number } {
-    const record = this.record(id);
+    const record = this.artifactRecord(id);
     let inside = 0;
+    let systems = record.kind === "design_system";
     this.store.inTransaction(() => {
       const within = this.pagesInside(id);
       inside = within.length;
+      systems ||= within.some((each) => this.artifactRow(each)?.kind === "design_system");
       this.store.pages.softDelete(id, within, by);
     });
     this.emit("list", record.groupId);
+    if (systems) this.emit("designSystem", record.groupId);
     return { inside };
   }
 
   /**
-   * Bring a page back from the Deleted list, with the pages that went with it, to the page it sat in, or to the top
-   * level when that page is gone. `inside` says how many came back with it.
+   * Bring a page back from the Deleted list, with the artifacts that went with it, to the artifact it sat in, or to the
+   * top level when that one is gone. `inside` says how many came back with it.
    */
   undelete(id: string, groupId?: string, by: string | null = null): { item: WorkspaceItem; inside: number } {
     const record = this.record(id, groupId, true);
     if (record.kind !== "page") throw new CatervasError(400, `"${record.name}" is not a page.`);
-    if (!this.store.pages.isDeleted(id)) throw new CatervasError(409, `The page "${record.name}" is not in the Deleted list.`);
-    const back = this.store.inTransaction(() => this.store.pages.undelete(id, by));
-    this.emit("list", record.groupId);
-    return { item: this.get(id), inside: back.pages.length - 1 };
+    const { inside } = this.bringBack(id, groupId, by);
+    return { item: this.get(id), inside };
   }
 
   /**
-   * Remove a page in the Deleted list for good, with the pages that went with it: their versions, and every stored
-   * piece of text that nothing else uses. Only the owner does this, from the dashboard; no agent tool can.
+   * Bring an artifact back from the Deleted list, a page or a design system, with those that went with it, to where it
+   * sat, or to the top level when that one is gone. A design system that comes back with a name a live one has taken
+   * gets a free name, such as "Brand 2", and none comes back when the workspace would then hold more than
+   * DESIGN_SYSTEMS_MAX of them. `inside` says how many came back with it.
+   */
+  bringBack(id: string, groupId?: string, by: string | null = null): { id: string; kind: ItemKind; inside: number } {
+    const record = this.artifactRecord(id, groupId, true);
+    const word = record.kind === "page" ? "page" : "design system";
+    const row = this.store.pages.deletedRow(id);
+    if (!row) throw new CatervasError(409, `The ${word} "${record.name}" is not in the Deleted list.`);
+    // The design systems that would come back: this one, or those inside it that went with the same deleted one.
+    const group = this.store.pages.deletedIn(record.groupId).filter((each) => each.rootId === row.rootId).map((each) => each.pageId);
+    const coming = new Set([id]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const each of group) {
+        const parent = this.store.pages.parentOf(each);
+        if (!coming.has(each) && parent !== null && coming.has(parent)) {
+          coming.add(each);
+          grew = true;
+        }
+      }
+    }
+    const systems = [...coming].map((each) => this.artifactRow(each)).filter((each): each is ItemRecord => each?.kind === "design_system");
+    if (systems.length > 0) {
+      const live = this.store.designSystems(record.groupId);
+      if (live.length + systems.length > DESIGN_SYSTEMS_MAX) {
+        throw new CatervasError(
+          400,
+          `A workspace holds at most ${DESIGN_SYSTEMS_MAX} design systems, and this one holds ${live.length}. Delete one first, then bring "${record.name}" back.`,
+        );
+      }
+    }
+    const back = this.store.inTransaction(() => {
+      const taken = this.store.designSystems(record.groupId).map((each) => each.name);
+      for (const system of systems) {
+        const kept = this.store.designSystems(record.groupId, true).find((each) => each.id === system.id);
+        if (!kept) continue;
+        const name = unusedDesignSystemName(taken, kept.name);
+        taken.push(name);
+        if (name !== kept.name) this.store.putDesignSystem(record.groupId, { ...kept, name });
+      }
+      return this.store.pages.undelete(id, by);
+    });
+    this.emit("list", record.groupId);
+    if (systems.length > 0) this.emit("designSystem", record.groupId);
+    return { id, kind: record.kind as ItemKind, inside: back.pages.length - 1 };
+  }
+
+  /**
+   * Remove an artifact in the Deleted list for good, with those that went with it: a page's versions and every stored
+   * piece of text that nothing else uses, and a design system's sections, entries and comments. Only the owner does
+   * this, from the dashboard; no agent tool can.
    */
   removeForGood(id: string, groupId?: string): { removed: number } {
-    const record = this.record(id, groupId, true);
-    const row = record.kind === "page" ? this.store.pages.deletedRow(id) : null;
-    if (!row || row.rootId !== id) throw new CatervasError(409, `"${record.name}" is not a page in the Deleted list, so it cannot be removed for good.`);
-    const pages = this.store.pages.deletedIn(record.groupId).filter((each) => each.rootId === id).map((each) => each.pageId);
+    const record = this.artifactRecord(id, groupId, true);
+    const row = this.store.pages.deletedRow(id);
+    if (!row || row.rootId !== id) {
+      throw new CatervasError(409, `"${record.name}" is not a ${record.kind === "page" ? "page" : "design system"} in the Deleted list, so it cannot be removed for good.`);
+    }
+    const gone = this.store.pages.deletedIn(record.groupId).filter((each) => each.rootId === id).map((each) => each.pageId);
+    let systems = false;
     this.store.inTransaction(() => {
-      for (const each of pages) this.store.deleteItem(each);
+      for (const each of gone) {
+        if (this.store.getItem(each)?.kind === "design_system") {
+          this.store.deleteDesignSystem(record.groupId, each);
+          systems = true;
+        } else this.store.deleteItem(each);
+      }
     });
     this.store.pages.sweep(record.groupId);
     this.emit("list", record.groupId);
-    return { removed: pages.length };
+    if (systems) this.emit("designSystem", record.groupId);
+    return { removed: gone.length };
   }
 
-  /** A workspace's Deleted list: each page deleted, newest first, and after them the pages that went with them. */
+  /**
+   * A workspace's Deleted list: each artifact deleted, newest first, and after them those that went with them. Each
+   * says whether it is a page or a design system.
+   */
   deletedPages(groupId: string): DeletedPage[] {
     const rows = this.store.pages.deletedIn(groupId);
     const seenAt = this.store.pages.deletedSeenAt(groupId);
@@ -562,14 +716,15 @@ export class WorkspaceItems extends EventEmitter<{
     const roots = rows.filter((row) => row.rootId === row.pageId);
     const ordered = [...roots, ...rows.filter((row) => row.rootId !== row.pageId)];
     for (const row of ordered) {
-      const record = this.pageRow(row.pageId);
+      const record = this.artifactRow(row.pageId);
       if (!record) continue;
       const root = row.rootId === row.pageId;
-      const parent = root && row.parentId !== null ? this.pageRow(row.parentId) : undefined;
+      const parent = root && row.parentId !== null ? this.artifactRow(row.parentId) : undefined;
       out.push({
         id: record.id,
+        kind: record.kind as ItemKind,
         name: record.name,
-        emoji: this.store.pages.info(record.id)?.emoji ?? null,
+        emoji: record.kind === "page" ? (this.store.pages.info(record.id)?.emoji ?? null) : null,
         rootId: row.rootId,
         wasInside: parent ? { id: parent.id, name: parent.name } : null,
         pagesInside: root ? rows.filter((each) => each.rootId === row.pageId).length - 1 : 0,
@@ -581,9 +736,9 @@ export class WorkspaceItems extends EventEmitter<{
     return out;
   }
 
-  /** A page in a workspace's Deleted list, by its id or its exact name, for undelete_page. */
+  /** A page in a workspace's Deleted list, by its id or its exact name, for undelete_page. A design system is not one. */
   findDeletedPage(groupId: string, ref: string): string {
-    const deleted = this.deletedPages(groupId);
+    const deleted = this.deletedPages(groupId).filter((page) => page.kind === "page");
     const byId = deleted.find((page) => page.id === ref);
     if (byId) return byId.id;
     const named = deleted.filter((page) => page.name === ref);
@@ -602,7 +757,7 @@ export class WorkspaceItems extends EventEmitter<{
     this.emit("list", groupId);
   }
 
-  /** How many pages sit inside a page, to any depth. */
+  /** How many artifacts sit inside an artifact, to any depth. */
   countInside(id: string): number {
     return this.pagesInside(id).length;
   }
@@ -616,33 +771,61 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
-   * Put a page inside another page, or at the top level with null. It moves with every page inside it. A page
-   * cannot go inside itself or inside a page that is inside it. Neither the page it leaves nor the one it joins
-   * gets a version or counts as changed, so someone typing in either is not refused.
+   * An artifact to move, delete or bring back, a page or a design system. One in the Deleted list is refused unless
+   * `deleted` allows it.
+   */
+  private artifactRecord(id: string, groupId?: string, deleted = false): ItemRecord {
+    const record = this.artifactRow(id);
+    if (!record || (groupId !== undefined && record.groupId !== groupId)) {
+      throw new CatervasError(404, `This workspace has nothing with the id "${id}".`);
+    }
+    if (!deleted && this.store.pages.isDeleted(id)) {
+      const word = record.kind === "page" ? "" : "The design system ";
+      throw new CatervasError(409, `${word}"${record.name}" is in the Deleted list, so it cannot be changed until it is brought back.`);
+    }
+    return record;
+  }
+
+  /**
+   * Put a page inside another page or a design system, or at the top level with null. It moves with every artifact
+   * inside it. Gives the page as it is then.
    */
   movePage(id: string, parentId: string | null, groupId?: string, before?: string | null, by: string | null = null): WorkspaceItem {
-    const record = this.pageRecord(id, groupId);
+    this.pageRecord(id, groupId);
+    this.move(id, parentId, groupId, before, by);
+    return this.get(id);
+  }
+
+  /**
+   * Put an artifact, a page or a design system, inside another, or at the top level with null, and with `before` just
+   * before an artifact beside it there (null for after the last). It moves with every artifact inside it. One cannot
+   * go inside itself or inside one that is inside it. Neither the artifact it leaves nor the one it joins gets a
+   * version or counts as changed, so someone typing in either is not refused. A design system holds others only in
+   * this tree: it has no text.
+   */
+  move(id: string, parentId: string | null, groupId?: string, before?: string | null, by: string | null = null): void {
+    const record = this.artifactRecord(id, groupId);
     if (parentId !== null) {
-      const parent = this.pageRecord(parentId, record.groupId);
+      const parent = this.artifactRecord(parentId, record.groupId);
       if (parent.id === id || this.pagesInside(id).includes(parent.id)) {
-        throw new CatervasError(400, `"${record.name}" cannot go inside itself or inside a page that is inside it.`);
+        throw new CatervasError(400, `"${record.name}" cannot go inside itself or inside a page or design system that is inside it.`);
       }
     }
-    // The page it is to go before must sit beside it once it has moved.
+    // The artifact it is to go before must sit beside it once it has moved.
     if (before !== undefined && before !== null && before !== id) {
-      this.pageRecord(before, record.groupId);
+      this.artifactRecord(before, record.groupId);
       if (this.store.pages.parentOf(before) !== parentId) {
-        throw new CatervasError(400, `The page to put "${record.name}" before is not in the place it is moving to.`);
+        throw new CatervasError(400, `The one to put "${record.name}" before is not in the place it is moving to.`);
       }
     }
     this.store.inTransaction(() => {
       this.store.pages.place(id, parentId, by);
       if (before === undefined) return;
-      // The pages beside it in the order the sidebar shows them, so that the order kept is the one the owner saw.
+      // The artifacts beside it in the order the sidebar shows them, so that the order kept is the one the owner saw.
       this.store.pages.reorder(id, before, this.siblingOrder(record.groupId, parentId));
     });
     this.emit("list", record.groupId);
-    return this.get(id);
+    if (record.kind === "design_system") this.emit("designSystem", record.groupId);
   }
 
   /** Set or remove a page's emoji. A version holds the emoji, so a new emoji is a new version. */
@@ -710,9 +893,12 @@ export class WorkspaceItems extends EventEmitter<{
     return lines === "" ? text : text === "" ? lines : `${text}\n\n${lines}`;
   }
 
-  /** The pages inside a page, in the order the sidebar shows them, with their names. */
+  /** The pages inside a page, in the order the sidebar shows them, with their names. A design system inside is left out. */
   private insideOf(record: ItemRecord): { id: string; name: string }[] {
-    return this.siblingOrder(record.groupId, record.id).map((id) => ({ id, name: this.pageRow(id)?.name ?? id }));
+    return this.siblingOrder(record.groupId, record.id).flatMap((id) => {
+      const page = this.pageRow(id);
+      return page ? [{ id, name: page.name }] : [];
+    });
   }
 
   /**
@@ -873,8 +1059,8 @@ export class WorkspaceItems extends EventEmitter<{
   private readonly knowledgeSizes = new Map<string, { stamp: string; characters: number; empty: boolean }>();
 
   knowledgePages(groupId: string): KnowledgePage[] {
-    const records = this.pageRows(groupId).filter((record) => record.kind === "page");
-    const tree = this.pageTree(groupId, records);
+    const records = this.pageRows(groupId);
+    const tree = this.pageTree(groupId);
     const found: KnowledgePage[] = [];
     // Only a page whose first blocks hold the words "use when" can be a knowledge page, so only those are turned into
     // Markdown; and only the first line matters.
@@ -907,11 +1093,14 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
-   * The pages of a workspace that hold some words, best first, as search_pages gives them. Pages in the Deleted list
-   * are left out. Every page's Markdown is read for it, which is quick for the hundreds of pages a workspace holds.
+   * The pages and design systems of a workspace that hold some words, best first, as search_pages gives them. Those in
+   * the Deleted list are left out. Every page's Markdown is read for it, which is quick for the hundreds of pages a
+   * workspace holds. A design system is read as the words of its sections (`designSystemSearchText`): its name, its
+   * Overview, the notes of each section and the names, descriptions and uses of its items; it is found with its kind
+   * and the address that opens it.
    */
   searchPages(groupId: string, query: string): { words: string[]; found: PageFound[] } {
-    const records = this.pageRows(groupId).filter((record) => record.kind === "page");
+    const records = this.pageRows(groupId);
     const tree = this.pageTree(groupId);
     // A page whose name and stored text hold none of the words is never turned into Markdown at all.
     const words = searchWords(query);
@@ -923,7 +1112,18 @@ export class WorkspaceItems extends EventEmitter<{
       if (!holds(path) && !holds(stored.get(record.id) ?? "")) continue;
       pages.push({ id: record.id, name: record.name, path, markdown: blocksToMarkdown(this.store.pages.blocks(record.id)) });
     }
-    return searchPages(pages, query);
+    const systems = new Set<string>();
+    for (const system of designSystemSearchText(this.store, groupId)) {
+      const path = tree.facts(system.id)?.path ?? system.name;
+      if (!holds(path) && !holds(system.markdown)) continue;
+      systems.add(system.id);
+      pages.push({ id: system.id, name: system.name, path, markdown: system.markdown });
+    }
+    const result = searchPages(pages, query);
+    return {
+      words: result.words,
+      found: result.found.map((each) => (systems.has(each.id) ? { ...each, kind: "design_system", open: openAddress(groupId, each.id) } : each)),
+    };
   }
 
   writePage(groupId: string, idOrName: string, markdown: string, by: string, revision?: number): WorkspaceItem {

@@ -146,9 +146,9 @@ To give the page more room, press the button at the top right of the sidebar. Yo
 
 ## Going anywhere, and doing common things, with Ctrl and K
 
-Press Ctrl and K together (Cmd and K on a Mac), or **Search** at the top of the sidebar, to open the command bar. Type a few letters to go to an agent, a workspace, a page or a screen such as Settings.
+Press Ctrl and K together (Cmd and K on a Mac), or **Search** at the top of the sidebar, to open the command bar. Type a few letters to go to an agent, a workspace, a page, a design system or a screen such as Settings.
 
-In a workspace, the command bar also searches inside the workspace's pages and cards together. It finds the pages whose text holds the words that you typed, and shows the line that holds them beside each page's name. It also finds the cards of the workspace's board whose title or description holds the words. Choose a page to open it, or a card to open it on the board. It also offers these actions:
+In a workspace, the command bar also searches inside the workspace's pages, design systems and cards together. It finds the pages and design systems whose text holds the words that you typed, and shows the line that holds them beside each name. It also finds the cards of the workspace's board whose title or description holds the words. Choose a page to open it, or a card to open it on the board. It also offers these actions:
 
 - **New card**, which makes a card with the words that you typed as its title, in the board's first column, and opens it.
 - **New page**, which makes a page with the words that you typed as its name, and opens it.

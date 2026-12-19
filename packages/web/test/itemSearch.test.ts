@@ -23,6 +23,12 @@ describe("the search box finding pages", () => {
     expect(hits.map((hit) => hit.section)).toEqual(["Pages", "Pages", "Pages"]);
   });
 
+  it("lists a design system under Design systems, saying it is one, and finds it by its name", () => {
+    const system: WorkspaceItemSummary = { ...base, id: "dsy_1", kind: "design_system", name: "Brand", parentId: "p1", path: "Board/Brand", emoji: null, position: 1 };
+    const found = itemHits("Catervas", [...items, system]).filter((hit) => matchesQuery(hit, "brand"));
+    expect(found).toEqual([{ itemId: "dsy_1", label: "Brand", also: "Catervas design system", where: "Catervas · Design system", section: "Design systems" }]);
+  });
+
   it("finds a page by its name, in any case, and by the pages it sits inside", () => {
     expect(find("colo")).toEqual(["Colours"]);
     expect(find("DESIGN")).toEqual(["Design", "Colours"]);

@@ -1984,6 +1984,13 @@ class Store {
     else this.set({ openDesignSystem: systemId });
   }
 
+  /** Open one design system of a workspace, from anywhere, as a search result does. */
+  showDesignSystem(groupId: string, systemId: string): void {
+    // Opening the workspace's tab forgets the design system open before, so this one is opened after it.
+    this.showGroup(groupId, "design-system");
+    this.openDesignSystem(systemId);
+  }
+
 
 
   /* ---------- The person's own apps with each service ---------- */
@@ -2587,7 +2594,9 @@ class Store {
       groups: this.state.groups.map((group) => {
         const items = itemsOf(group);
         if (group.id !== groupId || items === null || items.some((each) => each.id === item.id)) return group;
-        return { ...group, items: [...items, item].sort((a, b) => a.name.localeCompare(b.name)) } as GroupView;
+        // The workspace's design systems, listed after its pages, stay as they are.
+        const others = group.items.filter((each) => each.kind !== "page");
+        return { ...group, items: [...[...items, item].sort((a, b) => a.name.localeCompare(b.name)), ...others] } as GroupView;
       }),
     });
     this.showItem(groupId, item.id);
@@ -2665,7 +2674,8 @@ class Store {
       groups: this.state.groups.map((group) => {
         const items = itemsOf(group);
         if (group.id !== groupId || items === null || items.some((each) => each.id === made.id)) return group;
-        return { ...group, items: [...items, made] } as GroupView;
+        // The workspace's design systems, listed after its pages, stay as they are.
+        return { ...group, items: [...items, made, ...group.items.filter((each) => each.kind !== "page")] } as GroupView;
       }),
     });
     return made;

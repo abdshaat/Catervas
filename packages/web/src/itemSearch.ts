@@ -2,11 +2,11 @@ import { pageTrail } from "./pageTree";
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
 /*
- * What the search box (the command bar) offers of a workspace's pages. A page is found by its name, and also by the
- * names of the pages it sits inside.
+ * What the search box (the command bar) offers of a workspace's pages and design systems. A page is found by its name,
+ * and also by the names of the pages it sits inside. A design system is found by its name, and says that it is one.
  */
 
-export type ItemSection = "Pages";
+export type ItemSection = "Pages" | "Design systems";
 
 export interface ItemHit {
   itemId: string;
@@ -20,6 +20,9 @@ export interface ItemHit {
 
 export function itemHits(workspace: string, items: WorkspaceItemSummary[]): ItemHit[] {
   return items.map((item) => {
+    if (item.kind === "design_system") {
+      return { itemId: item.id, label: item.name, also: `${workspace} design system`, where: `${workspace} · Design system`, section: "Design systems" };
+    }
     const parents = pageTrail(items, item.id).map((page) => page.name);
     return {
       itemId: item.id,

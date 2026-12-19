@@ -159,6 +159,8 @@ An agent can change a page while you have it open. Then the page shows the new v
 
 Agents can delete pages too. The **Deleted** list has a dot when an agent did so since you last looked.
 
+A design system that you delete goes to the same list. Its row shows the Design System's symbol. The [Design System](./design-system.md) page tells how to bring one back.
+
 In **Deleted pages**, each row says where the page was, who deleted it and when. Pages that someone else deleted since you last looked keep a blue dot while you are on the list. When more than ten pages are there, a search box shows above the list. The search box finds pages by their name or by the name of the page that they were inside.
 
 **Bring back** returns a page to where it was among the pages beside it, with the pages inside it. If the page that it sat inside is gone, the page returns at the end of the top level. **Remove for good** asks first, and only you can do it.
