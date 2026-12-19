@@ -42,7 +42,7 @@ Because of these copies, two agents can use the same service with two different 
 
 You can also give a connector or skill from the agent itself, not only from the Library:
 
-- a connector in its **Connectors** tab, or in its **Settings** under **Access**
+- a connector in its **Connectors** tab. Its **Settings**, under **Access**, name its connectors, and **Open the Connectors tab** leads there.
 - a skill in its **Skills** tab.
 
 The agent's **Connectors** tab is laid out like the directory on Home. At the top, **Connected to** lists the connectors that the agent has. Each connector shows what it does, its category and whether it is ready:
@@ -162,11 +162,15 @@ To set the levels for one agent, follow these steps:
 3. In **Levels of access**, press a connector to see its categories.
 4. Press **Denied**, **Ask** or **Always allow** beside a category.
 
+Each connector's row has a sentence that says what the agent may do with it, for example "Goes ahead by itself with Read. Asks before Other." Catervas learns a connector's tools the first time the agent uses it. Until then, the connector has no row, and one line under the list names it.
+
 A change counts at once. You do not need to save it or restart the agent. **Set every category at once** changes all the categories of a connector together. Before it makes a connector looser, it asks you and names what will change.
 
 A new connector starts with its reading tools at **Always allow** and all its other tools at **Ask**. Nothing starts at **Denied**. Connectors that your agents had before this feature start in the same way. As a result, those agents now ask before they write, send or delete with a connector. To tell you about this change, a blue note appears one time. It shows on the workspace's **Home** until you close it, and on the **Access** screen the first time that you open it. Your browser remembers that you saw the note.
 
-Under each category, the number of tools opens the list of its tools. There, you can move a tool to another category of the same connector. A tool that you move stays where you put it when Catervas is updated. When a service adds a tool that Catervas does not know, the tool goes to **Other**, at **Ask**, with the mark **new**.
+Under each category, the number of tools opens the list of its tools. Each tool shows its name in words, the name that the service gives it, and what the service says it does. There, you can move a tool to another category of the same connector. A tool that you move stays where you put it when Catervas is updated.
+
+A service can say which of its tools only read and which can delete. A tool that the service does not describe goes to **Other**, at **Ask**. When a service adds a tool after Catervas first saw its list, the connector's row shows the mark **new tool** until you open the list.
 
 For a connector that the whole workspace has, set its levels in the workspace's settings. These levels apply to every agent in the workspace. An agent can also have its own level for a category, which wins over the workspace's level. In that case, the agent's screen says that its level is different from the workspace's level. **Use the workspace's level** puts it back.
 

@@ -23,9 +23,10 @@ import { DEFAULT_JOB_EFFORT, NO_JOB_EXTRAS, type JobDrawing, type JobExtras, typ
  * Jobs, kept on their own. A job belongs to a workspace, or to an agent in no
  * workspace, and needs no whiteboard: it is made, read, changed, switched,
  * run and deleted here, by the Jobs screen and by the agents' job tools alike.
- * It may also be drawn on one whiteboard, when the person or an agent asks;
- * the drawing shows the job itself, so changing either changes the job.
- * Removing the drawing, or deleting the whiteboard, leaves the job as it is.
+ * The dashboard can still draw a job on one whiteboard, until whiteboards leave
+ * it too; the agents' tools no longer draw. The drawing shows the job itself, so
+ * changing either changes the job. Removing the drawing, or deleting the
+ * whiteboard, leaves the job as it is.
  * Running is job-runs.ts's.
  */
 

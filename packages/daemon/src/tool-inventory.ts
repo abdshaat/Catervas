@@ -1,13 +1,12 @@
 /**
  * The inventory of the system tools Cato is given (MVP epic, card kcard_06a2251968): for every tool the workspace,
- * jobs and whiteboard connections expose, which part of Catervas owns it, what it is for, and whether it is kept,
+ * jobs connections expose, which part of Catervas owns it, what it is for, and whether it is kept,
  * combined into another or retired, with the replacement. It is read from the tools themselves, so a tool cannot be
  * added without an owner and a disposition, and a tool cannot be retired while a saved job, a skill or an agent's
  * instructions still call it.
  */
 import { JOBS_TEXT } from "./jobs-mcp.js";
 import type { McpTool } from "./mcp-server.js";
-import { WHITEBOARD_TEXT } from "./whiteboard-mcp.js";
 import { REMOVED_TOOLS, workspaceTools } from "./workspace-mcp.js";
 
 export type Disposition = "keep" | "combine" | "retire";
@@ -15,7 +14,7 @@ export type Disposition = "keep" | "combine" | "retire";
 export interface ToolEntry {
   name: string;
   /** The connection that offers it. */
-  connection: "catervas-workspace" | "catervas-jobs" | "catervas-whiteboard";
+  connection: "catervas-workspace" | "catervas-jobs";
   /** The part of Catervas that owns it. */
   owner: string;
   /** What it is for: the first sentence of its own description. */
@@ -32,6 +31,7 @@ const OWNERS: readonly [RegExp, string][] = [
   [/goal/, "Goal"],
   [/run_context|run_status|evidence|deliver_run|_repair|_improvement|_deployment|_recovery/, "Software factory"],
   [/job|loop|finish_step/, "Jobs"],
+  // Whiteboards and spreadsheets left Catervas; their old tools stay in the table only as retired.
   [/whiteboard|diagram/, "Whiteboard"],
   [/board_card|epic|task|column|finish_task|blocker|ask_the_person/, "Board"],
   [/table|field|records|spreadsheet/, "Spreadsheets"],
@@ -54,7 +54,6 @@ export function toolInventory(): ToolEntry[] {
   const exposed: { tool: McpTool; connection: ToolEntry["connection"] }[] = [
     ...workspaceTools({ goal: true, designSystem: true, factory: true }).map((tool) => ({ tool, connection: "catervas-workspace" as const })),
     ...JOBS_TEXT.tools(true).map((tool) => ({ tool, connection: "catervas-jobs" as const })),
-    ...WHITEBOARD_TEXT.tools().map((tool) => ({ tool, connection: "catervas-whiteboard" as const })),
   ];
   return exposed.map(({ tool, connection }) => {
     const planned = PLANNED[tool.name];

@@ -4,7 +4,7 @@ import { CatervasError } from "./errors.js";
 
 /**
  * A small MCP server over HTTP that the daemon itself answers, for the
- * connections Catervas gives agents of its own (`catervas-workspace`, `catervas-whiteboard`).
+ * connections Catervas gives agents of its own (`catervas-workspace`, `catervas-jobs`).
  * It speaks only what those need: starting, ping, listing tools and calling one.
  */
 

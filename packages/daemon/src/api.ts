@@ -61,7 +61,6 @@ import { registerContextRoutes } from "./context/context-routes.js";
 import { registerCodemapRoutes } from "./context/codemap/routes.js";
 import { registerCatoSeesRoutes } from "./context/sees.js";
 import { getAdapter } from "@catervas/adapters";
-import { registerWhiteboardMcp } from "./whiteboard-mcp.js";
 import { registerJobsMcp } from "./jobs-mcp.js";
 import { parseLoopSave, parseLoopSettings, parseLoopTemplateDetails } from "./loop-book.js";
 import { parseJobSave } from "./job-book.js";
@@ -1735,7 +1734,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.context,
     manager.fixedSteps,
   );
-  await registerWhiteboardMcp(routes, manager.whiteboards, (agentId, secret) => manager.whiteboardCaller(agentId, secret));
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
   // Who changed a connection is kept, once the change has been made. The connector is named in the path, or
   // for a new one by its id on the shelf in the body.

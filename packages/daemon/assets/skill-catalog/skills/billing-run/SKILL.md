@@ -12,7 +12,7 @@ Nothing is sent by this skill. You prepare drafts and a short report, and the pe
 
 ## 1. Know how each client is billed
 
-Read the firm's record of clients, rates and billing terms. In a Catervas workspace this is usually a spreadsheet such as "Clients and billing terms"; if none exists, offer to make one with these fields: client, contact for invoices, billing model (hourly, fixed fee, retainer, milestone, mixed), rates per role or person, retainer amount and what it covers, payment terms (for example 30 days), purchase order number if the client needs one, currency, tax or VAT treatment, and mark-up on rebilled costs.
+Read the firm's record of clients, rates and billing terms. In a Catervas workspace this is usually a table in a page such as "Clients and billing terms"; if none exists, offer to make one with these columns: client, contact for invoices, billing model (hourly, fixed fee, retainer, milestone, mixed), rates per role or person, retainer amount and what it covers, payment terms (for example 30 days), purchase order number if the client needs one, currency, tax or VAT treatment, and mark-up on rebilled costs.
 
 Ask for anything missing before you draft. A guessed rate is worse than a late invoice.
 
@@ -50,7 +50,7 @@ One draft per client (or per project when the client asks for that). Each draft 
 - tax or VAT as the client's terms say, and the payment terms and due date;
 - a note of anything unusual (a discount, a write-off, a partial milestone) so the person can see it before sending.
 
-Create them as drafts in the ledger or time app when a connector allows drafts; otherwise as a spreadsheet or document the person can copy from. Never mark an invoice as sent.
+Create them as drafts in the ledger or time app when a connector allows drafts; otherwise as a page or document the person can copy from. Never mark an invoice as sent.
 
 ## 5. Report
 
@@ -61,7 +61,7 @@ Give the person a short summary:
 - unbilled hours you held back and why (over budget, unapproved, unclear client);
 - invoices that are ready to send, and which need a decision first.
 
-Record the run (date, period, totals, exceptions) on a page or in the billing spreadsheet, so the next run can check that every held-back item was dealt with.
+Record the run (date, period, totals, exceptions) on a page, so the next run can check that every held-back item was dealt with.
 
 ## Good practice
 

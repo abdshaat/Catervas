@@ -4,8 +4,7 @@ import { type JobBook, parseJobSave, scheduleWords, type JobDetail, type JobSumm
 /**
  * Jobs, for the agents of a workspace, which an agent can list, read, make,
  * change and delete when the person asks it to in a chat. A job is kept on its
- * own and needs no whiteboard; it is drawn on one only when asked, and the same
- * checks decide whether it is ready. A job an agent sets up is switched on, so
+ * own, and checks decide whether it is ready. A job an agent sets up is switched on, so
  * it wakes up on its schedule; see job-book.ts for jobs and job-runs.ts for how
  * a run goes.
  */
@@ -35,11 +34,6 @@ const skills = {
   type: "array",
   items: { type: "string" },
   description: "Skills from the shelf, by name, that the job's runs alone are given. The list replaces what the job had.",
-};
-const drawOn = {
-  type: "string",
-  description:
-    "The name or id of a whiteboard of the workspace to draw the job on as well, so that the person sees it there. Only when the person asks for that: a job needs no whiteboard. A drawing shows the job itself, so a change to either changes the job.",
 };
 const jobSchema = {
   name: { type: "string", description: "The job's name, such as \"Morning ticket check\"." },
@@ -127,7 +121,7 @@ export const JOB_TOOLS = [
   {
     name: "list_jobs",
     description:
-      "List the jobs of the workspace, with their ids, schedules, the agent that runs each, its effort, whether each is switched on, whether each is ready to run, and the whiteboard each is drawn on, if any. Also lists the whiteboards a job can be drawn on.",
+      "List the jobs of the workspace, with their ids, schedules, the agent that runs each, its effort, whether each is switched on, and whether each is ready to run.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -139,7 +133,7 @@ export const JOB_TOOLS = [
   {
     name: "create_job",
     description:
-      `Set up a new job of the workspace, described as steps; Catervas keeps it and switches it on, so that it wakes up on its schedule. Use it whenever the person asks for something to happen on a schedule, never a scheduler of your own or of this computer, because the person sees and changes jobs in Catervas's list of jobs. If the person has not said when it should wake up or what a step should do, ask before you make it. Describe the steps and Catervas lays them out. It is saved only when it is ready to run; otherwise you are told what to fix. Its runs are at low effort unless the person asks for more. It is drawn on no whiteboard unless the person asks for that and you give draw_on. ${HOW_JOBS_RUN} For a cron job, or code that must run on a schedule by itself, write the code into a file in the project folder, try it once, and make a job of code steps that runs it. Tell the person when it will first wake up. Example: {"name": "Morning ticket check", "schedule": {"days": "weekdays", "time": "09:00"}, "steps": [{"key": "fix", "kind": "task", "instructions": "Read the tickets opened since yesterday and fix the easy ones."}]}. A code job: {"name": "Price check", "schedule": {"days": "every day", "everyMinutes": 15}, "steps": [{"key": "run", "kind": "code", "instructions": "python3 check_prices.py"}]}.`,
+      `Set up a new job of the workspace, described as steps; Catervas keeps it and switches it on, so that it wakes up on its schedule. Use it whenever the person asks for something to happen on a schedule, never a scheduler of your own or of this computer, because the person sees and changes jobs in Catervas's list of jobs. If the person has not said when it should wake up or what a step should do, ask before you make it. Describe the steps and Catervas lays them out. It is saved only when it is ready to run; otherwise you are told what to fix. Its runs are at low effort unless the person asks for more. ${HOW_JOBS_RUN} For a cron job, or code that must run on a schedule by itself, write the code into a file in the project folder, try it once, and make a job of code steps that runs it. Tell the person when it will first wake up. Example: {"name": "Morning ticket check", "schedule": {"days": "weekdays", "time": "09:00"}, "steps": [{"key": "fix", "kind": "task", "instructions": "Read the tickets opened since yesterday and fix the easy ones."}]}. A code job: {"name": "Price check", "schedule": {"days": "every day", "everyMinutes": 15}, "steps": [{"key": "run", "kind": "code", "instructions": "python3 check_prices.py"}]}.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -150,7 +144,6 @@ export const JOB_TOOLS = [
         model,
         connectors,
         skills,
-        draw_on: drawOn,
       },
       required: ["name", "steps"],
     },
@@ -158,7 +151,7 @@ export const JOB_TOOLS = [
   {
     name: "update_job",
     description:
-      "Change a job. To change its name, schedule or steps, give all three, as read_job gives them, and they replace what it had; a job that is drawn is laid out again in the same place. The other settings can be given alone: runner, on, effort, draw_on, and remove_drawing.",
+      "Change a job. To change its name, schedule or steps, give all three, as read_job gives them, and they replace what it had. The other settings can be given alone: runner, on, effort, model, connectors and skills.",
     inputSchema: {
       type: "object",
       properties: {
@@ -170,11 +163,6 @@ export const JOB_TOOLS = [
         model,
         connectors,
         skills,
-        draw_on: { ...drawOn, description: `${drawOn.description} A job drawn on another whiteboard moves there.` },
-        remove_drawing: {
-          type: "boolean",
-          description: "True to take the job's drawing off its whiteboard. The job itself is kept as it is and goes on running.",
-        },
       },
       required: ["job"],
     },
@@ -182,7 +170,7 @@ export const JOB_TOOLS = [
   {
     name: "delete_job",
     description:
-      "Delete a job for good, with its drawing if it has one. Unless the owner has given you full access, the owner is asked first and it is deleted only if they say yes.",
+      "Delete a job for good. Unless the owner has given you full access, the owner is asked first and it is deleted only if they say yes.",
     inputSchema: { type: "object", properties: { job }, required: ["job"] },
   },
 ] as const;
@@ -256,7 +244,6 @@ function summary(job: JobSummary | JobDetail, problems?: string[]) {
     skills: job.skills,
     on: job.on,
     ready: job.ready,
-    drawnOn: job.drawing?.boardName ?? null,
     ...(problems && problems.length > 0 && { toFix: problems }),
   };
 }
@@ -271,7 +258,7 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
   switch (name) {
     case "list_jobs": {
       const jobs = book.list(mine).map((each) => summary(each, each.ready ? undefined : book.detail(each.id, mine).problems));
-      return { jobs, whiteboards: caller.book.whiteboardsOf(mine).map((each) => each.name), note: HOW_JOBS_RUN };
+      return { jobs, note: HOW_JOBS_RUN };
     }
     case "read_job": {
       const found = book.detail(findJob(caller, text(args, "job")!).id, mine);
@@ -289,7 +276,6 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
           keysMissing: Object.entries(found.missingKeys).map(([name, keys]) => `${name}: ${keys.join(", ")}. The person gives these on the job's screen.`),
         }),
         shelf: found.shelf ? { connectors: found.shelf.connectors.filter((each) => !each.signIn).map((each) => each.name), skills: found.shelf.skills.map((each) => each.name) } : null,
-        drawnOn: found.drawing?.boardName ?? null,
         name: found.name,
         ...(found.card
           ? { card: found.card }
@@ -300,6 +286,7 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
       };
     }
     case "create_job": {
+      refuseDrawing(args);
       const wantedRunner = runnerArg(args);
       if (wantedRunner !== undefined) book.refuseHandOver(caller.groupId, wantedRunner, caller.agentId);
       if (wantedRunner !== undefined && hasCode(args.steps)) book.refuseCodeHandOver(caller.groupId, wantedRunner, caller.agentId);
@@ -316,15 +303,15 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
         ...extrasArgs(args),
       });
       const on = flag(args, "on") ?? true;
-      const made = book.create(mine, input, { on, drawOn: text(args, "draw_on", true) ?? null, defaultRunner: caller.agentId });
+      const made = book.create(mine, input, { on, defaultRunner: caller.agentId });
       const shown = book.summary(made);
-      const where = made.drawing ? ` It is drawn on the whiteboard "${made.drawing.boardName}".` : " It is drawn on no whiteboard.";
       return {
         ...summary(shown),
-        message: `The job "${shown.name}" was set up, at ${shown.effort} effort, and it is switched ${on ? `on: it wakes up ${shown.scheduleWords}` : "off, so it will not wake up until it is switched on"}.${where} ${HOW_JOBS_RUN}`,
+        message: `The job "${shown.name}" was set up, at ${shown.effort} effort, and it is switched ${on ? `on: it wakes up ${shown.scheduleWords}` : "off, so it will not wake up until it is switched on"}. ${HOW_JOBS_RUN}`,
       };
     }
     case "update_job": {
+      refuseDrawing(args);
       const found = findJob(caller, text(args, "job")!);
       const replacing =
         args.name !== undefined || args.schedule !== undefined || args.card !== undefined ||
@@ -360,21 +347,15 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
       if (Object.keys(extras).length > 0) book.setExtras(found.id, extras, mine);
       const wanted = flag(args, "on");
       if (wanted !== undefined) book.setOn(found.id, wanted, mine);
-      const drawTo = text(args, "draw_on", true);
-      const remove = flag(args, "remove_drawing");
-      if (drawTo !== undefined && remove) throw new CatervasError(400, 'Give either "draw_on" or "remove_drawing", not both.');
-      if (drawTo !== undefined) book.drawOn(found.id, drawTo, mine);
-      if (remove) book.removeDrawing(found.id, mine);
       const now = book.detail(found.id, mine);
-      const where = now.drawing ? ` It is drawn on the whiteboard "${now.drawing.boardName}".` : " It is drawn on no whiteboard.";
       return {
         ...summary(now, now.problems),
-        message: `The job "${now.name}" was changed. It runs at ${now.effort} effort and is switched ${now.on ? "on" : "off"}.${where} A run that is already going finishes with the steps it began with. ${HOW_JOBS_RUN}`,
+        message: `The job "${now.name}" was changed. It runs at ${now.effort} effort and is switched ${now.on ? "on" : "off"}. A run that is already going finishes with the steps it began with. ${HOW_JOBS_RUN}`,
       };
     }
     case "delete_job": {
       const found = findJob(caller, text(args, "job")!);
-      const what = `the job "${found.name}"${found.drawing ? `, drawn on the whiteboard "${found.drawing.boardName}"` : ""}`;
+      const what = `the job "${found.name}"`;
       const remove = () => {
         try {
           book.delete(found.id, mine);
@@ -410,6 +391,19 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
 }
 
 export { scheduleWords };
+
+/**
+ * Whiteboards left Catervas, so a job is drawn nowhere. A call that still asks to draw one, or to take a drawing off,
+ * is refused before anything is saved, so that the agent never believes the person sees the job on a whiteboard.
+ */
+function refuseDrawing(args: Args): void {
+  if (args.draw_on !== undefined && args.draw_on !== null && args.draw_on !== "") {
+    throw new CatervasError(400, 'Whiteboards left Catervas, so a job is drawn nowhere. Leave out "draw_on": the person sees every job in Catervas\'s list of jobs.');
+  }
+  if (args.remove_drawing === true) {
+    throw new CatervasError(400, 'Whiteboards left Catervas, so a job is drawn nowhere and has no drawing to remove. Leave out "remove_drawing".');
+  }
+}
 
 /** Whether a job's steps, as a tool call gives them, hold a Run code step. */
 function hasCode(steps: unknown): boolean {

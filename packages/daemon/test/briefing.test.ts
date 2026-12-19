@@ -108,8 +108,9 @@ describe("telling an agent it runs under Catervas", () => {
     expect(note).toContain("## Catervas's own tools for the person's work");
     expect(note).toContain("- A doc, a report, notes, a plan or a summary: a page, with create_page.");
     expect(note).toContain("a scheduler of your own or of this\n  computer, or another service, unless the person asks for that.");
-    expect(note).toContain("Pages sit inside other pages, never in folders.");
-    expect(note).toContain("a spreadsheet, with create_spreadsheet");
+    expect(note).toContain("Pages sit inside other pages.");
+    // Spreadsheets left Catervas: a list to keep track of is a table in a page.
+    expect(note).toContain("- A list of things to keep track of: a table in a page, written with create_page");
     expect(note).toContain("a card on the board, with create_board_card");
     expect(note).toContain("a job, with create_job");
     // The calendar left Catervas for its launch (owner, 29 November 2026), and email left on 16 December 2026, so the
@@ -154,21 +155,37 @@ describe("telling an agent it runs under Catervas", () => {
     expect(await systemPrompt(loner.id)).not.toContain("What the workspace knows");
   });
 
-  it("tells every agent to draw a plan on a whiteboard before building, and to wait for the go-ahead", async () => {
+  it("tells no agent to use a spreadsheet, a folder or a whiteboard, which left Catervas", async () => {
     const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "planners" });
     const member = await client.createAgent({ groupId: group.id });
-    const inWorkspace = await systemPrompt(member.id);
-    expect(inWorkspace).toContain("## Drawing a plan before you build");
-    expect(inWorkspace).toContain("You can draw on the whiteboards of the planners workspace");
-    expect(inWorkspace).toContain("Wait for the answer before you build, unless the person has said not to wait.");
-
     const loner = await client.createAgent();
+    const notes = [await systemPrompt(member.id), await systemPrompt(loner.id)];
+    // With the way of writing in the note itself too, which is where any other words could come from.
+    await client.call("PUT", `/api/agents/${member.id}/files/instructions`, { content: "Be brief.\n" });
+    await restart(member.id);
+    notes.push(await systemPrompt(member.id));
+    expect(notes[2]).toContain("### How to write to the person you work for");
+    for (const note of notes) {
+      expect(note).not.toMatch(/whiteboard|spreadsheet|draw_diagram|read_whiteboard|create_folder|in folders/i);
+      expect(note).not.toContain("## Drawing a plan before you build");
+    }
+    // A job is still set up with create_job, by an agent in a workspace.
+    expect(notes[0]).toContain("a job, with create_job");
+  });
+
+  it("still tells every agent to show a plan before a large build, and to wait for the go-ahead", async () => {
+    const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "plan-first" });
+    const member = await client.createAgent({ groupId: group.id });
+    const loner = await client.createAgent();
+    const inWorkspace = await systemPrompt(member.id);
     const own = await systemPrompt(loner.id);
-    expect(own).toContain("## Drawing a plan before you build");
-    expect(own).toContain("You have a whiteboard of your own in Catervas");
-    // Only an agent in a workspace sets up jobs, so only it is told a job is not a drawing.
-    expect(inWorkspace).toContain("is a job, set up with create_job as above, not a drawing.");
-    expect(own).not.toContain("create_job");
+    for (const note of [inWorkspace, own]) {
+      expect(note).toContain("## Writing a plan before you build");
+      expect(note).toContain("Then ask whether to go ahead, and wait for the answer before you build");
+    }
+    // An agent in a workspace writes the plan in a page; one in no workspace has no pages and writes it in its reply.
+    expect(inWorkspace).toContain("a page, made with create_page, that names each part");
+    expect(own).toContain("name each part in your reply");
   });
 
   it("tells an agent in a workspace how Catervas hands it work, and leaves out what can change while it runs", async () => {

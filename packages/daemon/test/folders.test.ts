@@ -155,93 +155,20 @@ describe("folders in the dashboard", () => {
   });
 });
 
-describe("folders through the workspace connector", () => {
-  it("are offered as tools", async () => {
-    const { tools } = await (await Mcp.of(ada)).rpc("tools/list");
-    expect(tools.map((t: { name: string }) => t.name)).toEqual(
-      expect.arrayContaining(["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"]),
-    );
-  });
-
-  it("let an agent make folders by path, make and find a spreadsheet inside one, and move it, but never a page", async () => {
+// Folders left Catervas for agents, with their tools (sheets-folders-whiteboards-left.test.ts); the dashboard still
+// keeps those made before.
+describe("an agent beside the dashboard's folders", () => {
+  it("is offered no folder tool, and finds no page by a folder path", async () => {
     const mcp = await Mcp.of(ada);
-    expect(await mcp.call("create_folder", { name: "Interviews" })).toMatchObject({ path: "Interviews" });
-    expect(await mcp.call("create_folder", { name: "March", parent: "Interviews" })).toMatchObject({ path: "Interviews/March" });
-    expect(await mcp.call("create_folder", { name: "Empty" })).toMatchObject({ path: "Empty" });
-
-    const made = await mcp.call("create_spreadsheet", { name: "Call with Dana", folder: "Interviews/March" });
-    expect(made.folder).toBe("Interviews/March");
-    // A page is refused a folder, and move_item points to move_page; a folder path never finds a page.
-    expect((await mcp.call("create_page", { name: "Call notes", folder: "Interviews/March" })).error).toMatch(/Pages do not go in folders/);
+    const { tools } = await mcp.rpc("tools/list");
+    for (const gone of ["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"]) {
+      expect(tools.map((t: { name: string }) => t.name)).not.toContain(gone);
+    }
+    await folder(research.id, "Interviews");
     const page = await mcp.call("create_page", { name: "Call notes" });
-    expect((await mcp.call("move_item", { item: page.id, folder: "Interviews" })).error).toMatch(/pages do not go in folders.*move_page/);
     expect((await mcp.call("read_page", { page: "Interviews/Call notes" })).error).toMatch(/folder path, and pages are not in folders/);
-
-    const listed = (await mcp.call("list_items")) as { id: string; folder: string | null }[];
-    expect(Array.isArray(listed)).toBe(true);
-    expect(listed.find((i) => i.id === made.id)!.folder).toBe("Interviews/March");
-    expect((await mcp.call("list_folders")).map((f: { path: string }) => f.path)).toEqual(
-      expect.arrayContaining(["Empty", "Interviews", "Interviews/March"]),
-    );
-
-    // A spreadsheet can be named by its folder path and name.
-    expect((await mcp.call("read_table", { item: "Interviews/March/Call with Dana" })).fields).toBeDefined();
-
-    expect(await mcp.call("move_item", { item: made.id, folder: "" })).toMatchObject({ folder: null });
-    expect(await mcp.call("move_item", { item: made.id, folder: "March" })).toMatchObject({ folder: "Interviews/March" });
-
-    expect(await mcp.call("rename_folder", { folder: "Interviews/March", name: "Spring" })).toMatchObject({ path: "Interviews/Spring" });
-    expect(await mcp.call("move_folder", { folder: "Interviews/Spring" })).toMatchObject({ path: "Spring" });
-  });
-
-  it("let an agent rename a page or a spreadsheet, named by id or by folder path", async () => {
-    const mcp = await Mcp.of(ada);
-    await mcp.call("create_folder", { name: "Drafts" });
-    const doc = await mcp.call("create_page", { name: "First go", markdown: "# Hello" });
-    const sheet = await mcp.call("create_spreadsheet", { name: "Costs", folder: "Drafts" });
-
-    expect(await mcp.call("rename_item", { item: doc.id, name: "Second go" })).toEqual({ id: doc.id, name: "Second go" });
-    expect(await mcp.call("rename_item", { item: "Drafts/Costs", name: "Costs 2026" })).toEqual({ id: sheet.id, name: "Costs 2026" });
-
-    // The renamed page keeps its text.
-    const read = await mcp.call("read_page", { page: "Second go" });
-    expect(read).toMatchObject({ id: doc.id, markdown: "# Hello" });
-    const listed = (await mcp.call("list_items")) as { id: string; name: string }[];
-    expect(listed.find((i) => i.id === sheet.id)!.name).toBe("Costs 2026");
-  });
-
-  it("ask for a path when two folders share a name, and keep everything when a folder is deleted", async () => {
-    const mcp = await Mcp.of(ada);
-    await mcp.call("create_folder", { name: "Team" });
-    await mcp.call("create_folder", { name: "Old", parent: "Team" });
-    await mcp.call("create_folder", { name: "Old" });
-    expect((await mcp.call("create_spreadsheet", { name: "x", folder: "Old" })).error).toMatch(/give its path/);
-
-    const doc = await mcp.call("create_spreadsheet", { name: "Roster", folder: "Team" });
-    const deleted = await mcp.call("delete_folder", { folder: "Team" });
-    expect(deleted.message).toMatch(/2 things in it moved up to the top of the workspace/);
-    const listed = (await mcp.call("list_items")) as { id: string; folder: string | null }[];
-    expect(listed.find((i) => i.id === doc.id)!.folder).toBeNull();
-  });
-
-  it("offers the folder path when two spreadsheets share a name", async () => {
-    const mcp = await Mcp.of(ada);
-    await mcp.call("create_folder", { name: "North" });
-    await mcp.call("create_folder", { name: "South" });
-    await mcp.call("create_spreadsheet", { name: "Report", folder: "North" });
-    const south = await mcp.call("create_spreadsheet", { name: "Report", folder: "South" });
-    expect((await mcp.call("read_table", { item: "Report" })).error).toMatch(/"North\/Report".*"South\/Report"/);
-    expect(await mcp.call("rename_item", { item: "South/Report", name: "Report" })).toEqual({ id: south.id, name: "Report" });
-  });
-
-  it("cannot see or use another workspace's folders", async () => {
-    const theirs = await folder(other.id, "Private");
-    const mcp = await Mcp.of(ada);
-    expect((await mcp.call("create_spreadsheet", { name: "Sneak", folder: theirs.id })).error).toMatch(/no folder/);
-    expect((await mcp.call("list_folders")).map((f: { id: string }) => f.id)).not.toContain(theirs.id);
-    // Ben, in the other workspace, sees its folders and none of the research workspace's.
-    const bens = (await (await Mcp.of(ben)).call("list_folders")).map((f: { path: string }) => f.path);
-    expect(bens).toContain("Private");
-    expect(bens).not.toContain("Interviews");
+    // A page is renamed by its id, and keeps its text.
+    expect(await mcp.call("rename_item", { item: page.id, name: "Call with Dana" })).toEqual({ id: page.id, name: "Call with Dana" });
+    expect(await mcp.call("read_page", { page: "Call with Dana" })).toMatchObject({ id: page.id });
   });
 });

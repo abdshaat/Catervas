@@ -6,8 +6,7 @@ import { skillCatalogDir, skillCatalogEntries } from "./catalog.js";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
 import type { Store } from "./store.js";
-import { WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
-import { WHITEBOARD_CONNECTOR } from "./whiteboard-mcp.js";
+import { WHITEBOARD_LEFT_CONNECTOR, WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
 import { JOBS_CONNECTOR } from "./job-runs.js";
 
 export interface LibraryConnector {
@@ -110,14 +109,16 @@ export class Library {
     if (config.name === WORKSPACE_CONNECTOR) {
       throw new CatervasError(
         409,
-        `The name "${WORKSPACE_CONNECTOR}" is kept for the connector that reaches a workspace's pages, spreadsheets, board and jobs. Choose another name.`,
+        `The name "${WORKSPACE_CONNECTOR}" is kept for the connector that reaches a workspace's pages, board and jobs. Choose another name.`,
       );
     }
     if (config.name === JOBS_CONNECTOR) {
       throw new CatervasError(409, `The name "${JOBS_CONNECTOR}" is kept for the connector through which an agent reports a step of a job. Choose another name.`);
     }
-    if (config.name === WHITEBOARD_CONNECTOR) {
-      throw new CatervasError(409, `The name "${WHITEBOARD_CONNECTOR}" is kept for the connector that reaches Catervas's whiteboards. Choose another name.`);
+    // Whiteboards left Catervas, but their connector's old name stays kept, so that a skill or job that still names
+    // it never reaches a person's own connector by mistake.
+    if (config.name === WHITEBOARD_LEFT_CONNECTOR) {
+      throw new CatervasError(409, `The name "${WHITEBOARD_LEFT_CONNECTOR}" is kept by Catervas. Choose another name.`);
     }
     if (this.listConnectors().some((connector) => connector.config.name === config.name)) {
       throw new CatervasError(409, `A connector named "${config.name}" already exists.`);

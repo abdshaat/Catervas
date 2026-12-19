@@ -116,7 +116,8 @@ describe("links between pages, written by agents", () => {
   });
 
   it("refuses a link to a spreadsheet, as pages link only to pages", async () => {
-    await mcp.call("create_spreadsheet", { name: "Budget" });
+    // Agents no longer make spreadsheets, but one made earlier in the dashboard can still be there.
+    await client.call<WorkspaceItem>("POST", `/api/groups/${group.id}/items`, { kind: "spreadsheet", name: "Budget" });
     const refused = await mcp.call("create_page", { name: "Money", markdown: "See [[Budget]]." });
     expect(refused.error).toMatch(/"Budget" is a spreadsheet, and a page links only to other pages/);
   });
