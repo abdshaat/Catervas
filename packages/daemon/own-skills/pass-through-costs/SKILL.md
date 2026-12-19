@@ -14,7 +14,7 @@ From the contract or the billing terms record: which costs are rebillable, the m
 
 ## 2. Track every cost to a client
 
-For each cost paid: date, supplier, amount, tax, client, project, type, the client's approval if one was needed, and whether it has been billed yet. A spreadsheet such as "Rebillable costs" works when the ledger cannot tag costs by client. Match card and bank transactions to receipts, and ask about any cost with no client.
+For each cost paid: date, supplier, amount, tax, client, project, type, the client's approval if one was needed, and whether it has been billed yet. A table in a page such as "Rebillable costs" works when the ledger cannot tag costs by client. Match card and bank transactions to receipts, and ask about any cost with no client.
 
 ## 3. Bill it back
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { workspaceInstructions, workspaceTools, type WorkspaceOffers } from "../src/workspace-mcp.js";
-import { WHITEBOARD_TEXT } from "../src/whiteboard-mcp.js";
 import { JOBS_TEXT } from "../src/jobs-mcp.js";
 import { CALENDAR_INSTRUCTIONS as GOOGLE_INSTRUCTIONS, CALENDAR_TOOLS as GOOGLE_TOOLS } from "../src/google-calendar.js";
 import { OUTLOOK_INSTRUCTIONS, OUTLOOK_TOOLS } from "../src/outlook-calendar.js";
@@ -36,7 +35,6 @@ const CONNECTORS: Connector[] = [
     instructions: workspaceInstructions(offers),
     tools: workspaceTools(offers) as readonly Tool[],
   })),
-  { label: "catervas-whiteboard", instructions: WHITEBOARD_TEXT.instructions(), tools: WHITEBOARD_TEXT.tools() as readonly Tool[] },
   { label: "catervas-jobs", instructions: JOBS_TEXT.instructions(false), tools: JOBS_TEXT.tools(false) as readonly Tool[] },
   { label: "catervas-jobs (loops)", instructions: JOBS_TEXT.instructions(true), tools: JOBS_TEXT.tools(true) as readonly Tool[] },
   { label: "Google Calendar", instructions: GOOGLE_INSTRUCTIONS, tools: GOOGLE_TOOLS as readonly Tool[] },
@@ -65,7 +63,7 @@ describe("what each connector Catervas serves tells an agent", () => {
   it.each(CONNECTORS.map((each) => [each.label, each] as const))("names only tools it has: %s", (_label, connector) => {
     // A word such as create_page in the instructions must be one of the connector's own tools or their arguments,
     // or a tool of another Catervas connector that the instructions name as being there.
-    const elsewhere = new Set([...knownWords(CONNECTORS.find((each) => each.label === "catervas-whiteboard")!), "finish_step", "save_loop", "list_loops"]);
+    const elsewhere = new Set(["finish_step", "save_loop", "list_loops"]);
     const known = knownWords(connector);
     const named = [...connector.instructions.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map((match) => match[0]);
     expect(named.filter((word) => !known.has(word) && !elsewhere.has(word))).toEqual([]);
@@ -73,12 +71,21 @@ describe("what each connector Catervas serves tells an agent", () => {
 
   it("send an agent in a workspace to the tools for every kind of request, even in the shortest form", () => {
     const text = workspaceInstructions({ goal: true });
-    for (const tool of ["create_page", "create_spreadsheet", "give_file", "create_board_card", "move_board_card", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
+    for (const tool of ["create_page", "edit_page", "give_file", "create_board_card", "move_board_card", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
       expect(text).toContain(tool);
     }
     // The calendar and the mailbox left Catervas (29 November and 16 December 2026), and the goal is named only where offered.
     expect(text).not.toMatch(/calendar|email|mailbox/i);
     const base = workspaceInstructions({ goal: false });
     expect(base).not.toMatch(/calendar|email|goal/i);
+  });
+
+  it("send an agent to no spreadsheet, folder or whiteboard, which left Catervas", () => {
+    // A list to keep track of goes in a table in a page instead.
+    for (const offers of OFFERS) {
+      const text = workspaceInstructions(offers);
+      expect(text).not.toMatch(/spreadsheet|whiteboard|folder path|create_folder|draw_diagram/i);
+      expect(text).toContain("a table in a page");
+    }
   });
 });

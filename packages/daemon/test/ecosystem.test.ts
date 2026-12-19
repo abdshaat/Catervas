@@ -17,8 +17,8 @@ let database: LibraryConnector;
 async function connectorsSeenBy(agentId: string): Promise<any[]> {
   const session = await client.newSession(agentId);
   const servers: any[] = JSON.parse(await client.ask(agentId, session.id, "connectors"));
-  // Every agent also gets Catervas's own whiteboard connection, tested in whiteboard-mcp.test.ts.
-  return servers.filter((server) => server.name !== "catervas-whiteboard" && server.name !== "catervas-jobs");
+  // Every agent also gets Catervas's own jobs connection, tested in jobs-mcp.test.ts.
+  return servers.filter((server) => server.name !== "catervas-jobs");
 }
 
 /**

@@ -127,9 +127,9 @@ describe("the user's existing setup of a harness", () => {
     // The connectors became the agent's own, and it is given their keys.
     expect(agent.connectors.map((connector) => connector.name)).toEqual(["my-notion", "database"]);
     const session = await client.newSession(agent.id);
-    // Every agent also gets Catervas's own whiteboard connection, tested in whiteboard-mcp.test.ts.
+    // Every agent also gets Catervas's own jobs connection, tested in jobs-mcp.test.ts.
     const seen = (JSON.parse(await client.ask(agent.id, session.id, "connectors")) as { name: string }[]).filter(
-      (server) => server.name !== "catervas-whiteboard" && server.name !== "catervas-jobs",
+      (server) => server.name !== "catervas-jobs",
     );
     // Since levels of access to connectors, the agent program is pointed at Catervas, which adds the key itself,
     // and a program connector is started through Catervas's go-between program.

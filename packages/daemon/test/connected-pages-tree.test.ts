@@ -152,7 +152,7 @@ describe("pages inside pages, through the agents' tools", () => {
 
     expect(await mcp.call("move_page", { page: b.id })).toMatchObject({ inside: null, path: "Beta" });
     expect(await markdownOf(other.id)).toBe("");
-    // A page by name is not a page in a folder: move_item says to use move_page.
+    // move_item left Catervas with folders, and an agent that still reaches for it is sent to move_page.
     expect((await mcp.call("move_item", { item: b.id, folder: "" })).error).toMatch(/move_page/);
   });
 
@@ -223,7 +223,12 @@ describe("the agents' tools, as the requirements name them", () => {
     const visibilityLeft = ["read_visibility", "save_visibility_draft", "change_visibility_settings", "ask_ai_assistants", "read_visibility_answers", "choose_visibility_fix", "start_visibility_draft", "add_visibility_fix", "publish_visibility_draft", "create_visibility_job", "give_job_to_visibility"];
     // The tools of slides and creatives left with them on 13 December 2026.
     const designsLeft = ["create_design", "read_design", "add_slide", "change_slide", "delete_slide", "add_pieces", "change_pieces", "delete_pieces", "add_picture"];
-    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft].sort());
+    // Spreadsheets, folders and whiteboards left Catervas, and their tools went with them (tested in
+    // sheets-folders-whiteboards-left.test.ts).
+    const sheetsLeft = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
+    const foldersLeft = ["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"];
+    const whiteboardsLeft = ["list_whiteboards", "read_whiteboard", "create_whiteboard", "rename_whiteboard", "draw_diagram", "redraw_diagram", "remove_diagram"];
+    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft, ...sheetsLeft, ...foldersLeft, ...whiteboardsLeft].sort());
     for (const name of designsLeft) {
       expect(names).not.toContain(name);
       const answer = (await mcp.call(name, {})).error;
@@ -296,9 +301,8 @@ describe("the agents' tools, as the requirements name them", () => {
     ]);
   });
 
-  it("refuses create_page with a folder, saying pages do not go in folders", async () => {
-    await mcp.call("create_folder", { name: "Somewhere" });
-    expect((await mcp.call("create_page", { name: "Foldered", folder: "Somewhere" })).error).toMatch(/^Pages do not go in folders/);
+  it("refuses create_page with a folder, saying Catervas has no folders", async () => {
+    expect((await mcp.call("create_page", { name: "Foldered", folder: "Somewhere" })).error).toMatch(/^Catervas has no folders/);
   });
 });
 

@@ -19,7 +19,6 @@ import { Store } from "../../daemon/src/store.js";
 import { turnNews } from "../../daemon/src/notices.js";
 import { isFinishStep, JOBS_CONNECTOR, toolNamesOf } from "../../daemon/src/job-runs.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, WORKSPACE_CONNECTOR } from "../../daemon/src/workspace-mcp.js";
-import { WHITEBOARD_CONNECTOR } from "../../daemon/src/whiteboard-mcp.js";
 import { BOX_KEY_ENV, CloudflareBox, nextSize, SIZES, START_SIZE, type AgentBox, type BoxSize } from "./agent-box.js";
 import { AgentSaves, type SaveKind } from "./agent-files.js";
 import { CloudflareDriver, IN_BOX, MEMORY_FULL_SHARE, type BoxStats } from "./cloudflare-driver.js";
@@ -2626,7 +2625,7 @@ export class AgentObject extends DurableObject<CloudEnv> {
 
   /**
    * Put a question of Catervas's own to a person, such as a job's Ask a person step or whether to delete a
-   * spreadsheet. It shows in the chat and the Inbox like an approval request, and the answer goes to the
+   * job. It shows in the chat and the Inbox like an approval request, and the answer goes to the
    * workspace's object. Without a conversation named, it goes in the one the agent is replying in now.
    */
   async askPerson(question: { id: string; sessionId: string | null | undefined; question: string; kind: ToolKind; options: PermissionOption[] }): Promise<void> {
@@ -4105,10 +4104,9 @@ export class AgentObject extends DurableObject<CloudEnv> {
    */
   private async toolServers(): Promise<McpServerSpec[]> {
     if (!this.proxy()) return [];
-    // The workspace's pages, spreadsheets, board, jobs and goal, its whiteboards, and the report of a job's step.
+    // The workspace's pages, board, jobs and goal, and the report of a job's step.
     const own: [string, string][] = [
       [WORKSPACE_CONNECTOR, "workspace"],
-      [WHITEBOARD_CONNECTOR, "whiteboard"],
       [JOBS_CONNECTOR, "jobs"],
     ];
     const catervas: McpServerSpec[] = this.get<string | null>(K.groupId)

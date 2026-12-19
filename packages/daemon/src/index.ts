@@ -86,7 +86,6 @@ export type { HealthStatus } from "./factory/health.js";
 export type { FieldInfo, RecordInfo, TableRead } from "./tables.js";
 export { WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
 export { type DesignComment, type DesignEntry, type DesignLibraryView, type DesignSection, type DesignSystemSummary, type DesignSystemView } from "./design-system.js";
-export { WHITEBOARD_CONNECTOR, setWhiteboardAskWait } from "./whiteboard-mcp.js";
 export { JOBS_CONNECTOR, JOB_QUESTION, JOB_LIMITS, type JobLimits, type JobRunView, type JobStatus, type EffortLevels } from "./job-runs.js";
 export { JobSave, RUN_RESULT_WORDS, type JobAccessNeed, type JobDetail, type JobRunEntry, type JobSummary, type RunResult } from "./job-book.js";
 export { LOOP_DEFAULTS, LOOP_MAX, type LoopRunView, type LoopSettings, type LoopState, type LoopView } from "./loop-book.js";

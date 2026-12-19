@@ -60,7 +60,6 @@ import {
   withWorkspaceNote,
   type FirstReader,
   type Role,
-  EMPTY_BOARD,
   DEFAULT_KANBAN_RULES,
   agentPaths,
   type AgentActivity,
@@ -68,7 +67,7 @@ import {
   type AgentExport,
   type AgentSpec,
   type AgentState,
-  BoardDoc,
+  type BoardDoc,
   type BoardScope,
   type ConnectorConfig,
   type CreateAgentInput,
@@ -135,7 +134,6 @@ import { CodemapCheck, githubTree } from "./context/codemap/check.js";
 import { FixedSteps } from "./context/fixed-steps.js";
 import { timerWakeups } from "./wakeups.js";
 import { DiskProjectFolder } from "./project-folder.js";
-import { WHITEBOARD_CONNECTOR, type WhiteboardCaller, type WhiteboardHost } from "./whiteboard-mcp.js";
 import type { LoopBook } from "./loop-book.js";
 import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type JobLimits, type SessionChoices } from "./job-runs.js";
 import { Notices, chatAgentOf, turnNews, type NoticeCaller, type NoticeLimits } from "./notices.js";
@@ -3642,52 +3640,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.record(agentId).spec.id;
   }
 
-  /** Who is calling the whiteboard connector, checked by the agent's own secret. */
-  whiteboardCaller(agentId: string, presentedSecret: string | undefined): WhiteboardCaller {
-    const expected = this.vault.get(proxySecretKey(agentId));
-    if (expected === undefined || presentedSecret !== expected) {
-      throw new CatervasError(401, "This request did not come from the agent it claims to be.");
-    }
-    const { spec } = this.record(agentId);
-    return {
-      agentId,
-      agentName: spec.name,
-      groupId: this.workspaces.groupOf(spec)?.id ?? null,
-      fullAccess: spec.approvals === "auto-all",
-      ask: (question, kind) => this.askOwner(agentId, question, kind),
-    };
-  }
-
-  /**
-   * What the whiteboard connector needs from Catervas. An agent's change is made to
-   * the newest version of the board and saved in one step, so it can never
-   * undo a change the owner saved a moment before.
-   */
-  readonly whiteboards: WhiteboardHost = {
-    boards: (caller) =>
-      caller.groupId === null
-        ? [{ scope: { kind: "agent", id: caller.agentId }, name: "Whiteboard" }]
-        : this.store.listBoards(caller.groupId).map((entry) => ({ scope: { kind: "board", id: entry.id }, name: entry.name })),
-    doc: (scope) => this.store.getBoard(scope)?.doc ?? EMPTY_BOARD,
-    change: (scope, change) => {
-      const { ownerId } = this.workspaces.boardOwner(scope);
-      const parsed = BoardDoc.safeParse(change(this.store.getBoard(scope)?.doc ?? EMPTY_BOARD));
-      if (!parsed.success) {
-        throw new CatervasError(400, `The whiteboard could not take this change: ${parsed.error.issues.map((issue) => issue.message).join(" ")}`);
-      }
-      this.workspaces.afterBoardSaved(this.store.saveBoard(scope, ownerId, parsed.data));
-      this.emit("board", this.workspaces.board(scope));
-    },
-    createBoard: (groupId, name) => {
-      const made = this.workspaces.createBoard(groupId, { name });
-      return { scope: made.scope, name: made.title };
-    },
-    renameBoard: (boardId, name) => {
-      const view = this.workspaces.renameBoard(boardId, { name });
-      return { scope: view.scope, name: view.title };
-    },
-  };
-
   /**
    * Ask the owner to approve something an agent wants Catervas itself to do, such
    * as deleting a workspace page. The question is an approval request like
@@ -3920,7 +3872,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** The agent's connectors in the form a harness is given, with secret values filled in. */
   private mcpServers(spec: AgentSpec): McpServerSpec[] {
-    // Every agent in a workspace can reach that workspace's pages and spreadsheets.
+    // Every agent in a workspace can reach that workspace's pages, board of cards and jobs.
     const workspace: McpServerSpec[] = spec.group
       ? [
           {
@@ -3935,13 +3887,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           },
         ]
       : [];
-    // Every agent can draw on the whiteboards it can reach: its workspace's, or its own.
-    const whiteboard: McpServerSpec = {
-      type: "http",
-      name: WHITEBOARD_CONNECTOR,
-      url: `${this.daemonUrlFor(spec)}/agent/${spec.id}/whiteboard`,
-      headers: [{ name: "Authorization", value: `Bearer ${this.proxySecret(spec.id)}` }],
-    };
     // Every agent can report a step of a job that Catervas is running with it.
     const jobs: McpServerSpec = {
       type: "http",
@@ -3949,7 +3894,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       url: `${this.daemonUrlFor(spec)}/agent/${spec.id}/jobs`,
       headers: [{ name: "Authorization", value: `Bearer ${this.proxySecret(spec.id)}` }],
     };
-    return [...this.connectorServers(spec), ...workspace, whiteboard, jobs];
+    return [...this.connectorServers(spec), ...workspace, jobs];
   }
 
   private connectorServers(spec: AgentSpec): McpServerSpec[] {

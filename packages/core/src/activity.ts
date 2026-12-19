@@ -3,6 +3,7 @@
  * suggestion 2 on "What Linear, ClickUp and Notion teach us"). The record lets a person see, and show a client, that
  * the workspace's agent worked only with the workspace's own pages, cards, services and accounts.
  */
+/** "whiteboard" stays for the entries written while agents could still draw on whiteboards; no new entry has it. */
 export type ActivityKind = "item" | "card" | "job" | "question" | "file" | "knowledge" | "whiteboard" | "service" | "github";
 
 export interface WorkspaceActivity {
@@ -74,9 +75,6 @@ export function catervasToolSentence(tool: string, input: Record<string, unknown
       return { kind: "file", what: `Gave you the file ${say("path") ?? say("name") ?? ""}`.trim() };
     case "add_knowledge":
       return { kind: "knowledge", what: "Wrote down something it learned in the Knowledge base" };
-    case "draw_diagram":
-    case "redraw_diagram":
-      return { kind: "whiteboard", what: `Drew on the whiteboard ${say("whiteboard") ?? ""}`.trim() };
     default:
       return null;
   }

@@ -111,14 +111,15 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "  computer, or another service, unless the person asks for that. Look a tool up before you first use",
     "  it: its description says how it works.",
     "- A doc, a report, notes, a plan or a summary: a page, with create_page. Anything else the person will",
-    "  read or keep goes in a page too. Pages sit inside other pages, never in folders.",
-    "- A list of things to keep track of: a spreadsheet, with create_spreadsheet.",
+    "  read or keep goes in a page too. Pages sit inside other pages.",
+    "- A list of things to keep track of: a table in a page, written with create_page and kept up to",
+    "  date with edit_page.",
     "- Slides, a deck, a presentation, a creative, an advert or a social post: a PowerPoint file, written",
     "  with the pptx skill, one idea a slide, and handed over with give_file.",
     "- A file the person asked for, or sent and asked you to change: save it in your project folder, a",
     "  changed file under a new name beside the original, and hand it over with give_file.",
-    "- A page or spreadsheet that the person asks to see: show it in the chat with show_in_chat.",
-    "  Catervas shows each item you make or change in the chat and its panel by itself, so do not call it then.",
+    "- A page that the person asks to see: show it in the chat with show_in_chat.",
+    "  Catervas shows each page you make or change in the chat and its panel by itself, so do not call it then.",
     "- Work to track, a task or something to do: a card on the board, with create_board_card. Move each",
     "  card given to you to Doing when you start and to Done when you finish, with move_board_card, and",
     "  write what you did or need on it with comment_on_board_card.",
@@ -304,8 +305,8 @@ export function briefing(facts: BriefingFacts): string {
     add("", "## Catervas's own tools for the person's work", "", ...workspaceToolGuide({ designSystem: true }));
     add(
       facts.pages.styleInInstructions
-        ? "- Write every page for the person in Catervas's way of writing, set out in the section \"How to\n  write to the person you work for\" of your instructions. Name a spreadsheet's fields and\n  choices in the same plain words."
-        : "- Write every page for the person in Catervas's way of writing, set out below. Name a\n  spreadsheet's fields and choices in the same plain words.",
+        ? "- Write every page for the person in Catervas's way of writing, set out in the section \"How to\n  write to the person you work for\" of your instructions."
+        : "- Write every page for the person in Catervas's way of writing, set out below.",
     );
     if (!facts.pages.styleInInstructions) {
       // Its own headings sit under this note's, one level down.
@@ -334,27 +335,18 @@ export function briefing(facts: BriefingFacts): string {
     "  connection; it is saved stopped, and the person starts it.",
   );
 
+  // Whiteboards left Catervas (Artifacts phase 1), but the owner's rule stays: show a plan of a large build first.
   add(
     "",
-    "## Drawing a plan before you build",
+    "## Writing a plan before you build",
     "",
-    facts.group
-      ? `- You can draw on the whiteboards of the ${facts.group} workspace, which the person sees in Catervas,`
-      : "- You have a whiteboard of your own in Catervas, which the person sees, and you can draw on it",
-    `  with the tools of the connection called catervas-whiteboard. You give boxes and arrows; Catervas arranges`,
-    "  them and places the drawing beside what is already on the board.",
     "- When the person asks you to build something with several parts that work together, such as a",
-    "  data pipeline, a system of services or a process with several steps, draw it first with",
-    "  draw_diagram, then say which whiteboard it is on and ask whether to go ahead.",
-    "  Wait for the answer before you build, unless the person has said not to wait. The connection's",
-    "  instructions say how to keep a drawing easy to read. Give each part the symbol that says what it",
-    "  is, such as a database, a queue or a container, and the logo of the technology it is built with,",
-    "  such as Node.js or PostgreSQL, when you know it. If the person says they changed the drawing,",
-    "  read it with read_whiteboard and build what it now shows. Small changes need no drawing.",
-    // A job is made with create_job, so that Catervas can check and later run it, and drawn only when asked.
-    ...(facts.pages
-      ? ["- Work that should happen on a schedule is a job, set up with create_job as above, not a drawing."]
-      : []),
+    "  data pipeline, a system of services or a process with several steps, write the plan first:",
+    facts.pages
+      ? "  a page, made with create_page, that names each part and says how it hands work to the next."
+      : "  name each part in your reply and say how it hands work to the next.",
+    "  Then ask whether to go ahead, and wait for the answer before you build, unless the person has",
+    "  said not to wait. Small changes need no plan.",
   );
 
   // Every pull request ends with Catervas's signature, whatever the template, so that a reader can see Catervas made it.
