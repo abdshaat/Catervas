@@ -195,3 +195,22 @@ describe("a thread runs until the work is finished", () => {
     expect(await continues(session.id)).toBe(before);
   });
 });
+
+describe("ask_the_person in a thread", () => {
+  it("puts the question in the thread, keeps the thread on Needs you, and settles the question's thread request when none was named", async () => {
+    const session = await client.newSession(agent.id);
+    const reply = await tool(session.id, "ask_the_person", { question: "Which colour?", kind: "choice", choices: ["Blue", "Green"], details: "The logo is blue now." });
+    expect(reply).toMatch(/Waiting on you and in this chat/);
+    const asked = (await client.events(agent.id)).filter((stored) => stored.sessionId === session.id && stored.event.type === "question.asked").at(-1)?.event as
+      | { id: string; record?: boolean; questions: { kind: string; details?: string }[] }
+      | undefined;
+    expect(asked?.record).toBe(true);
+    expect(asked?.questions[0]).toMatchObject({ kind: "choice", details: "The logo is blue now." });
+    expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "needs-you" });
+  });
+
+  it("refuses a question with a kind it does not know", async () => {
+    const session = await client.newSession(agent.id);
+    expect(await tool(session.id, "ask_the_person", { question: "Hm?", kind: "maybe" })).toMatch(/"kind" is "text", "choice", "yes-no" or "action"/);
+  });
+});
