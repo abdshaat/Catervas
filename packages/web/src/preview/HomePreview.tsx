@@ -223,7 +223,7 @@ function Sidebar({ workspace }: { workspace: SampleWorkspace }) {
 
 /* ---------------------------------------------------------------- the page */
 
-const TABS = ["Overview", "Board", "Pages", "Sheets"];
+const TABS = ["Overview", "Board", "Pages"];
 
 function Header({ workspace }: { workspace: SampleWorkspace }) {
   return (
@@ -542,13 +542,12 @@ function SchedulePanel({ workspace }: { workspace: SampleWorkspace }) {
 
 const ITEM_ICON: Record<SampleItem["kind"], { icon: typeof FileText; tone: string; word: string }> = {
   page: { icon: MAKE_ICON.page, tone: MAKE_TONE.page, word: "Page" },
-  sheet: { icon: MAKE_ICON.spreadsheet, tone: MAKE_TONE.spreadsheet, word: "Spreadsheet" },
 };
 
 function ItemsPanel({ items }: { items: SampleItem[] }) {
   return (
     <Panel
-      title="Pages and sheets"
+      title="Pages"
       icon={<PagesSymbol size={16} />}
       action={
         items.length > 0 && (
@@ -559,7 +558,7 @@ function ItemsPanel({ items }: { items: SampleItem[] }) {
       }
     >
       {items.length === 0 ? (
-        <PanelEmpty>Pages and spreadsheets that you or the agent make here show in this list, newest first.</PanelEmpty>
+        <PanelEmpty>Pages that you or the agent make here show in this list, newest first.</PanelEmpty>
       ) : (
         <ul className="py-1">
           {items.map((item) => {

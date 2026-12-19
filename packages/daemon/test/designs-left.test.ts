@@ -6,7 +6,7 @@ import { DB_NAME } from "@catervas/core";
 import type { GroupView } from "../src/index.js";
 import type { WorkspaceItem } from "../src/items.js";
 import { DESIGNS_LEFT_STEP } from "../src/store.js";
-import { Client, boot, tempHome } from "./helpers.js";
+import { Client, boot, tempHome, oldSpreadsheet } from "./helpers.js";
 
 /*
  * Slides and creatives left Catervas (owner, 13 December 2026: "Remove them completely"). A step of the database's
@@ -52,7 +52,7 @@ describe("designs, after slides and creatives left", () => {
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "Old slides" });
     const page = await client.call<WorkspaceItem>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Plan" });
     await client.call("PUT", `/api/items/${page.id}/content`, { content: { markdown: "First words.", blocks: null }, revision: page.revision });
-    const sheet = await client.call<WorkspaceItem>("POST", `/api/groups/${group.id}/items`, { kind: "spreadsheet", name: "Costs" });
+    const sheet = oldSpreadsheet(client.daemon, group.id, "Costs");
     const versionsBefore = count(home, `SELECT COUNT(*) AS n FROM page_versions`);
     await client.daemon.close();
 
@@ -68,7 +68,8 @@ describe("designs, after slides and creatives left", () => {
       // The page, its versions and the spreadsheet are as they were.
       expect(count(home, `SELECT COUNT(*) AS n FROM workspace_items`)).toBe(2);
       expect(JSON.stringify(await client.call<WorkspaceItem>("GET", `/api/items/${page.id}`))).toContain("First words.");
-      expect((await client.call<WorkspaceItem>("GET", `/api/items/${sheet.id}`)).name).toBe("Costs");
+      // The spreadsheet's row stays in the database, though Catervas no longer gives it.
+      expect(count(home, `SELECT COUNT(*) AS n FROM workspace_items WHERE id = '${sheet.id}' AND name = 'Costs'`)).toBe(1);
       expect(count(home, `SELECT COUNT(*) AS n FROM page_versions`)).toBe(versionsBefore);
     } finally {
       await client.daemon.close();

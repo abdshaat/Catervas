@@ -7,7 +7,7 @@ import { useCatervas } from "./store";
  */
 export const AGENTS_NOT_OFFERED = {
   title: "Agents are not available here yet",
-  body: "To use agents today, install Catervas on your own computer. Pages, spreadsheets and the board work here.",
+  body: "To use agents today, install Catervas on your own computer. Pages and the board work here.",
   /** Said too where this Catervas has no live connection. */
   reload: "Changes other people make appear when you reload the page.",
 };

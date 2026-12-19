@@ -99,7 +99,7 @@ describe("a line kept exactly as written", () => {
     const { store } = freshStore();
     const group = workspace(store);
     const items = new WorkspaceItems(store);
-    const doc = items.create(group, "page", "Raw", "alice", "<div>raw html</div>\n\nText.");
+    const doc = items.createPage(group, "Raw", "alice", "<div>raw html</div>\n\nText.");
     // What the editor sends back: the same blocks, without the daemon's note.
     const fromEditor = (items.get(doc.id).content as { blocks: { raw?: string }[] }).blocks.map(({ raw: _raw, ...rest }) => rest);
     const saved = items.saveFromDashboard(doc.id, { markdown: "ignored", blocks: [...fromEditor, { type: "paragraph", content: "More." }] }, 1);
@@ -177,7 +177,7 @@ describe("versions, stored the way Git stores files", () => {
     const group = workspace(store);
     const items = new WorkspaceItems(store);
     const lines = paragraphs(300);
-    const doc = items.create(group, "page", "Long", "alice", lines.join("\n\n"));
+    const doc = items.createPage(group, "Long", "alice", lines.join("\n\n"));
     const oneCopy = Buffer.byteLength(items.readPage(group, doc.id).markdown);
     for (let change = 0; change < 100; change++) {
       const at = (change * 37) % 300;
@@ -201,7 +201,7 @@ describe("versions, stored the way Git stores files", () => {
     const { store } = freshStore();
     const group = workspace(store);
     const items = new WorkspaceItems(store);
-    const doc = items.create(group, "page", "Notes", "alice", "One");
+    const doc = items.createPage(group, "Notes", "alice", "One");
     const pages = store.pages;
     const save = (text: string, by: string | null, at: number) => pages.save(doc.id, markdownToBlocks(text), "Notes", by, at);
     const start = Date.now() + 1000;
@@ -231,8 +231,8 @@ describe("versions, stored the way Git stores files", () => {
     const group = workspace(store);
     const items = new WorkspaceItems(store);
     const shared = "A paragraph both documents hold.";
-    const keep = items.create(group, "page", "Keep", "alice", `${shared}\n\nOnly in Keep.`);
-    const gone = items.create(group, "page", "Gone", "alice", `${shared}\n\nOnly in Gone.`);
+    const keep = items.createPage(group, "Keep", "alice", `${shared}\n\nOnly in Keep.`);
+    const gone = items.createPage(group, "Gone", "alice", `${shared}\n\nOnly in Gone.`);
     const count = () => (store as unknown as { db: Database.Database }).db.prepare(`SELECT COUNT(*) AS n FROM page_objects`).get() as { n: number };
     expect(count().n).toBe(3);
     // In the Deleted list, everything it used is kept, so that it can be brought back.

@@ -1,10 +1,10 @@
 import { Check, ExternalLink, Pin as PinIcon, PinOff, Plus, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { iconFor, toneFor } from "./itemIcon";
+import { toneFor } from "./itemIcon";
 import { PageMark } from "./PageTree";
 import { WaitingSymbol } from "./placeSymbols";
-import { pinLink, pinnableUrl, unpin, usePins } from "./pins";
+import { pinLink, pinnableUrl, shownPins, unpin, usePins } from "./pins";
 import { itemsOf } from "./workspaceItems";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
@@ -21,7 +21,7 @@ import { Button, buttonClass, orderedAnswers, Seal } from "./ui";
 export const HOME_CARDS = [
   { id: "waiting", label: "Waiting on you" },
   { id: "recent", label: "Recent" },
-  { id: "pages", label: "Pages and sheets" },
+  { id: "pages", label: "Pages" },
   { id: "jobs", label: "Coming up on the schedule" },
   { id: "agents", label: "Agents" },
   { id: "access", label: "Shared access" },
@@ -283,7 +283,7 @@ export function WaitingCard({ members, groupId = null, limit = 3 }: { members: A
 }
 
 /**
- * The Pinned card on a workspace's Home: pages and files the person pinned from their "⋯" menu, and links to
+ * The Pinned card on a workspace's Home: pages the person pinned from their "⋯" menu, and links to
  * anywhere, added here. Pins are kept in this browser. A pinned page that was deleted drops out of the list.
  */
 export function PinnedCard({ group }: { group: GroupView }) {
@@ -292,7 +292,7 @@ export function PinnedCard({ group }: { group: GroupView }) {
   const [adding, setAdding] = useState(false);
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
-  const shown = pins.filter((pin) => pin.kind === "link" || items.some((item) => item.id === pin.id));
+  const shown = shownPins(pins, items);
   const good = pinnableUrl(url);
   return (
     <Panel
@@ -315,12 +315,11 @@ export function PinnedCard({ group }: { group: GroupView }) {
           {shown.map((pin) => {
             if (pin.kind === "item") {
               const item = items.find((each) => each.id === pin.id)!;
-              const Icon = iconFor(item);
               return (
                 <li key={`item-${pin.id}`} className="group/pin flex items-center border-t border-line first:border-t-0">
                   <button onClick={() => store.showItem(group.id, item.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-left hover:bg-hover">
                     <span className={`inline-flex size-6 shrink-0 items-center justify-center ${toneFor(item)}`}>
-                      {item.kind === "page" ? <PageMark page={item} size={14} /> : <Icon size={14} aria-hidden />}
+                      <PageMark page={item} size={14} />
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[13px]">{item.name}</span>
                   </button>

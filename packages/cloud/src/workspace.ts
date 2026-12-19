@@ -1,15 +1,5 @@
 import { DecisionsRecorder } from "../../daemon/src/knowledge-base.js";
-import {
-  EMPTY_BOARD,
-  type AgentSpec,
-  type BoardDoc,
-  type BoardScope,
-  type CreateBoardInput,
-  type GroupSpec,
-  type RenameBoardInput,
-  type UpdateGroupInput,
-  workspaceColourOf,
-} from "@catervas/core";
+import { type AgentSpec, type GroupSpec, type UpdateGroupInput, workspaceColourOf } from "@catervas/core";
 import { CatervasError } from "../../daemon/src/errors.js";
 import { WorkspaceFiles, type FileBytes } from "../../daemon/src/files.js";
 import { WorkspaceItems } from "../../daemon/src/items.js";
@@ -18,8 +8,7 @@ import { JobRunner, type JobHost, type JobStatus } from "../../daemon/src/job-ru
 import { Kanban, type KanbanPerson } from "../../daemon/src/kanban.js";
 import { CardMoves } from "../../daemon/src/kanban-moves.js";
 import { LoopBook } from "../../daemon/src/loop-book.js";
-import type { BoardView, GroupView } from "../../daemon/src/manager-shared.js";
-import { newId } from "../../daemon/src/names.js";
+import type { GroupView } from "../../daemon/src/manager-shared.js";
 import type { Limits, Usage } from "../../daemon/src/sockets.js";
 import type { SqlDatabase } from "../../daemon/src/sql.js";
 import { Store } from "../../daemon/src/store.js";
@@ -32,7 +21,6 @@ import { cloudJobShelf } from "./ecosystems.js";
 /** What changed in a workspace, as an open dashboard is sent it: the same messages as the daemon's live stream. */
 export type WorkspaceNews =
   | { type: "groups"; groups: GroupView[] }
-  | { type: "board"; board: BoardView }
   | { type: "itemChanged"; groupId: string; id: string; revision: number }
   | { type: "kanban"; groupId: string }
   /** What an agent does with a card changed: an open card and the board's marks read it again (card kcard_0ca36d0a96). */
@@ -93,9 +81,8 @@ export interface JobExtrasHost {
 
 /**
  * One workspace, as its object keeps it: the workspace part of the store over the object's own database, and
- * over it the daemon's own pages and spreadsheets, board of cards, pictures, whiteboards, notices and goal.
- * There is one workspace in each store, so a call naming a page, a folder or a whiteboard of another workspace
- * finds nothing here.
+ * over it the daemon's own pages, board of cards, pictures, notices and goal. There is one workspace in each store,
+ * so a call naming a page of another workspace finds nothing here.
  */
 export class Workspace {
   readonly store: Store;
@@ -146,20 +133,6 @@ export class Workspace {
         },
         forgetKeys: (jobId: string) => options.jobExtras!.forget(jobId),
       }),
-      boards: (owner) =>
-        "groupId" in owner
-          ? this.store.listBoards(owner.groupId).map((entry) => ({ scope: { kind: "board" as const, id: entry.id }, boardId: entry.id, name: entry.name }))
-          : [],
-      doc: (scope) => this.store.getBoard(scope)?.doc ?? EMPTY_BOARD,
-      boardsChanged: (boardIds) => {
-        for (const id of new Set(boardIds)) {
-          try {
-            options.tell({ type: "board", board: this.board({ kind: "board", id }) });
-          } catch {
-            // That whiteboard was deleted in the meantime.
-          }
-        }
-      },
     });
     this.loops = new LoopBook(this.store, this.jobs, {
       agent: (agentId) => {
@@ -259,17 +232,10 @@ export class Workspace {
     return groupId;
   }
 
-  /** A page or spreadsheet of this workspace, by its id. */
+  /** A page of this workspace, by its id. A spreadsheet kept from before spreadsheets left Catervas is not found. */
   item(id: string): string {
     const item = this.store.workspaces.getItem(id);
-    if (!item || item.groupId !== this.specOrNull()?.id) throw new CatervasError(404, "There is no such page or spreadsheet.");
-    return id;
-  }
-
-  /** A folder of this workspace, by its id. */
-  folder(id: string): string {
-    const folder = this.store.workspaces.getFolder(id);
-    if (!folder || folder.groupId !== this.specOrNull()?.id) throw new CatervasError(404, "There is no such folder.");
+    if (!item || item.kind !== "page" || item.groupId !== this.specOrNull()?.id) throw new CatervasError(404, "There is no such page.");
     return id;
   }
 
@@ -332,9 +298,7 @@ export class Workspace {
       // A workspace here has no GitHub account yet, so it has no repositories chosen either.
       connectedRepositories: null,
       members: this.agents.members(spec.id).map((agent) => agent.id),
-      boards: this.store.listBoards(spec.id).map(({ id, name, workflows }) => ({ id, name, workflows })),
       items: this.items.summaries(spec.id),
-      folders: this.items.folders(spec.id),
       deletedPages: this.items.deletedPages(spec.id),
       createdAt: this.store.listGroups()[0]!.createdAt,
     };
@@ -344,80 +308,14 @@ export class Workspace {
   changed(): GroupView {
     const view = this.view();
     this.options.made([
-      ...this.store.listItems(view.id, true).map((item) => ({ id: item.id, kind: "item" as const })),
-      ...this.store.listFolders(view.id).map((folder) => ({ id: folder.id, kind: "folder" as const })),
-      ...view.boards.map((board) => ({ id: board.id, kind: "board" as const })),
+      // Only pages: spreadsheets, folders and whiteboards left Catervas, so the account database is no longer told of
+      // them, and a call that names one finds no workspace.
+      ...this.store
+        .listItems(view.id, true)
+        .filter((item) => item.kind === "page")
+        .map((item) => ({ id: item.id, kind: "item" as const })),
     ]);
     this.options.tell({ type: "groups", groups: [view] });
     return view;
-  }
-
-  // Whiteboards: as the daemon keeps them in manager-workspaces.ts, for a workspace's own boards.
-
-  board(scope: BoardScope): BoardView {
-    const entry = this.boardEntry(scope);
-    const saved = this.store.getBoard(scope);
-    return {
-      scope,
-      name: this.spec().name,
-      title: entry.name,
-      groupId: entry.groupId,
-      doc: saved?.doc ?? EMPTY_BOARD,
-      version: saved?.version ?? 0,
-      updatedAt: saved?.updatedAt ?? null,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    };
-  }
-
-  saveBoard(scope: BoardScope, doc: BoardDoc, version: number): BoardView {
-    this.boardEntry(scope);
-    const current = this.store.getBoard(scope)?.version ?? 0;
-    if (version !== current) {
-      throw new CatervasError(409, "This board was changed in another tab or window, so your last change was not saved. The newest version is shown now.");
-    }
-    const saved = this.store.saveBoard(scope, this.spec().ownerId, doc);
-    for (const boardId of new Set(saved.movedFrom)) {
-      try {
-        this.options.tell({ type: "board", board: this.board({ kind: "board", id: boardId }) });
-      } catch {
-        // That whiteboard was deleted in the meantime.
-      }
-    }
-    const view = this.board(scope);
-    this.options.tell({ type: "board", board: view });
-    return view;
-  }
-
-  createBoard(groupId: string, input: CreateBoardInput): BoardView {
-    const spec = this.spec();
-    const taken = new Set(this.store.listBoards(groupId).map((entry) => entry.name));
-    let name = input.name ?? "Whiteboard";
-    for (let count = 2; input.name === undefined && taken.has(name); count++) name = `Whiteboard ${count}`;
-    const id = newId("brd");
-    this.store.createBoard(id, groupId, spec.ownerId, name);
-    this.changed();
-    return this.board({ kind: "board", id });
-  }
-
-  renameBoard(id: string, input: RenameBoardInput): BoardView {
-    this.boardEntry({ kind: "board", id });
-    this.store.renameBoard(id, input.name);
-    this.changed();
-    const view = this.board({ kind: "board", id });
-    this.options.tell({ type: "board", board: view });
-    return view;
-  }
-
-  deleteBoard(id: string): void {
-    this.boardEntry({ kind: "board", id });
-    this.store.deleteBoard(id);
-    this.changed();
-  }
-
-  private boardEntry(scope: BoardScope) {
-    if (scope.kind !== "board") throw new CatervasError(404, "An agent's own whiteboard is not kept by a workspace.");
-    const entry = this.store.boardEntry(scope.id);
-    if (!entry || entry.groupId !== this.specOrNull()?.id) throw new CatervasError(404, "This whiteboard has been deleted.");
-    return entry;
   }
 }

@@ -819,12 +819,10 @@ async function callTool(
       return `The person sees a card in the chat with a button to sign in to ${title}. End your reply now. "I signed in" or "Not now" comes as their next message in this conversation.`;
     }
     case "list_items": {
-      // Only pages: a spreadsheet kept from before spreadsheets left Catervas is not the agent's to use.
       // Only a page this agent has read can be changed since it read it; a page it never read is simply new to it.
       const listed: unknown[] = items
         .summaries(groupId, agentName)
-        .filter((each) => each.kind === "page")
-        .map(({ folderId: _folder, parentId, emoji, path, changed, ...rest }) => ({
+        .map(({ parentId, emoji, path, changed, ...rest }) => ({
           ...rest,
           emoji: emoji ?? null,
           inside: parentId ?? null,

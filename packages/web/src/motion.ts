@@ -18,8 +18,8 @@ export function prefersLessMotion(): boolean {
  * Fades the element in whenever `key` changes, such as when another page or
  * tab is opened inside it. The element itself stays on the page, so nothing
  * inside it loses what it was showing. Only the opacity changes, never the
- * position: the whiteboard and the terminal measure where they sit, and must
- * not be moving while they do.
+ * position: the terminal measures where it sits, and must not be moving while
+ * it does.
  */
 export function useFadeOnChange<T extends HTMLElement>(key: unknown): RefObject<T | null> {
   const ref = useRef<T>(null);

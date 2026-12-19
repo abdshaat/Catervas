@@ -9,8 +9,6 @@ export interface DashboardPage {
   changedBy: string;
   /** Whether an agent changed it last, so that the list can be narrowed to agents' work. */
   byAgent: boolean;
-  /** For a spreadsheet: the path of the folder it is in, such as "Finance/2027". */
-  folder?: string;
 }
 
 /** Who the dashboard may show: everyone, or only what agents or people changed last. */
@@ -30,7 +28,7 @@ export function changedByWords(page: WorkspaceItemSummary, agentNames: Map<strin
 export function matchesQuery(entry: DashboardPage, query: string): boolean {
   const words = query.trim().toLowerCase();
   if (words === "") return true;
-  return `${entry.page.path ?? entry.page.name} ${entry.page.name} ${entry.folder ?? ""} ${entry.changedBy}`.toLowerCase().includes(words);
+  return `${entry.page.path ?? entry.page.name} ${entry.page.name} ${entry.changedBy}`.toLowerCase().includes(words);
 }
 
 /** What a dashboard shows: the pinned items, the ones changed most recently, every match, and how many there are in all. */
@@ -71,8 +69,8 @@ function entryOf(item: WorkspaceItemSummary, agentNames: Map<string, string>, my
 
 /**
  * What the Pages dashboard shows for a workspace: the pinned pages in the order they were pinned, the pages
- * changed most recently, and every page, newest change first. Spreadsheets are left out:
- * they have a dashboard of their own, Sheets.
+ * changed most recently, and every page, newest change first. An item of another kind, from before spreadsheets left
+ * Catervas in December 2026, is left out.
  */
 export function pagesDashboard(
   items: WorkspaceItemSummary[],
@@ -88,37 +86,10 @@ export function pagesDashboard(
     now?: number;
   },
 ): DashboardView {
-  const entries = items.filter((item) => item.kind === "page").map((page) => entryOf(page, options.agentNames, options.myPersonId));
+  const entries = items.filter((item) => (item.kind as string) === "page").map((page) => entryOf(page, options.agentNames, options.myPersonId));
   return dashboardOf(entries, {
     ...options,
     narrowed: (entry) => options.changedBy === "anyone" || (options.changedBy === "agents") === entry.byAgent,
     filtering: options.changedBy !== "anyone",
   });
-}
-
-/**
- * What the Sheets dashboard shows, laid out as the Pages dashboard is: the pinned spreadsheets, the ones changed most
- * recently, and all of them, newest change first. Pages are left out.
- */
-export function filesDashboard(
-  items: WorkspaceItemSummary[],
-  options: {
-    pins: Pin[];
-    agentNames: Map<string, string>;
-    myPersonId: string | null;
-    /** The path of each folder by its id, so that a file can say where it is and be found by it. */
-    folderPaths: Map<string, string>;
-    query: string;
-    /** The list chosen in the Sheets column; every one when left out. */
-    list?: PagesList;
-    now?: number;
-  },
-): DashboardView {
-  const entries = items
-    .filter((item) => item.kind !== "page")
-    .map((item) => {
-      const folder = item.folderId === null ? undefined : options.folderPaths.get(item.folderId);
-      return { ...entryOf(item, options.agentNames, options.myPersonId), ...(folder !== undefined && { folder }) };
-    });
-  return dashboardOf(entries, { ...options, narrowed: () => true, filtering: false });
 }

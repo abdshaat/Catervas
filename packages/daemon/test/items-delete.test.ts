@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView, type WorkspaceItem } from "../src/index.js";
 import { setDeleteWait } from "../src/workspace-mcp.js";
-import { Client, tempHome } from "./helpers.js";
+import type { Store } from "../src/store.js";
+import { Client, oldSpreadsheet, tempHome } from "./helpers.js";
 
 let client: Client;
 let billing: GroupView;
@@ -27,8 +28,9 @@ async function tool(agent: AgentView, name: string, args: Record<string, unknown
 }
 
 const pending = async (agentId: string) => (await client.agent(agentId)).pendingPermissions;
-const newItem = (group: GroupView, name: string, kind = "page") =>
-  client.call<WorkspaceItem>("POST", `/api/groups/${group.id}/items`, { kind, name });
+const newItem = (group: GroupView, name: string) => client.call<WorkspaceItem>("POST", `/api/groups/${group.id}/items`, { kind: "page", name });
+/** Whether a spreadsheet kept from before is still in the database, where Catervas no longer gives it. */
+const kept = (id: string) => (client.daemon.manager as unknown as { store: Store }).store.getItem(id) !== undefined;
 const exists = (id: string) =>
   client.call("GET", `/api/items/${id}`).then(
     () => true,
@@ -50,7 +52,8 @@ afterAll(async () => {
   await client.daemon.close();
 });
 
-// Spreadsheets left Catervas (Artifacts phase 1), and delete_item acts on pages only. A page goes to the Deleted
+// Spreadsheets left Catervas (Artifacts phase 1), and delete_item acts on pages only: a spreadsheet kept from before is
+// not found. A page goes to the Deleted
 // list, where it can be brought back, so deleting one asks nobody.
 describe("an agent deleting an item", () => {
   it("puts a page in the Deleted list at once, asking nobody", async () => {
@@ -60,16 +63,16 @@ describe("an agent deleting an item", () => {
   });
 
   it("refuses a spreadsheet made earlier, asks nobody and keeps it", async () => {
-    const sheet = await newItem(billing, "Scratch sheet", "spreadsheet");
-    expect((await tool(alice, "delete_item", { item: sheet.id })).error).toContain("is a spreadsheet, not a page");
+    const sheet = oldSpreadsheet(client.daemon, billing.id, "Scratch sheet");
+    expect((await tool(alice, "delete_item", { item: sheet.id })).error).toContain("nothing called");
     expect(await pending(alice.id)).toEqual([]);
-    expect(await exists(sheet.id)).toBe(true);
+    expect(kept(sheet.id)).toBe(true);
   });
 
   it("refuses a spreadsheet even for an agent the owner gave full access", async () => {
-    const sheet = await newItem(billing, "Another sheet", "spreadsheet");
-    expect((await tool(trusted, "delete_item", { item: sheet.id })).error).toContain("is a spreadsheet, not a page");
-    expect(await exists(sheet.id)).toBe(true);
+    const sheet = oldSpreadsheet(client.daemon, billing.id, "Another sheet");
+    expect((await tool(trusted, "delete_item", { item: "Another sheet" })).error).toContain("nothing called");
+    expect(kept(sheet.id)).toBe(true);
   });
 
   it("cannot delete another workspace's page, even with full access", async () => {

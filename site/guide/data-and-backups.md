@@ -79,9 +79,8 @@ An Owner prepares the export in the workspace's **Settings**, under **General**,
 Each export is a folder. The name of the folder is the moment that Catervas made the export. The folder holds these items:
 
 - each page as a text file in Markdown, and every earlier version in `pages/history.json`
-- each spreadsheet as an Excel file
 - the board in `board.md`, with its cards, sub-cards and comments
-- the whiteboards and the jobs
+- the jobs
 - the pictures and attached files without changes, and the people of the workspace in `people.csv`
 - `catervas.json`, a copy that Catervas can read back, and `manifest.json`, which lists every file.
 

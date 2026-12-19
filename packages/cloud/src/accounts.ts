@@ -20,8 +20,12 @@ export const INVITATION_LASTS = 7 * 24 * 60 * 60 * 1000;
  */
 export const STILL_OPEN = `COALESCE(expires_at, created_at + ${INVITATION_LASTS}) > ?`;
 
-/** The kinds of thing a call can name by its id alone, whose workspace the account database keeps. */
-export type PlaceKind = "item" | "folder" | "board" | "job" | "run";
+/**
+ * The kinds of thing a call can name by its id alone, whose workspace the account database keeps. Rows of the kinds
+ * "folder" and "board", written before folders and whiteboards left Catervas, may still be in the database, and
+ * nothing reads them.
+ */
+export type PlaceKind = "item" | "job" | "run";
 
 /** An invitation to Catervas Cloud itself, with no workspace. */
 export interface CloudInvitationView {

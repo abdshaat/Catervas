@@ -8,7 +8,6 @@ import {
 } from "lucide-react";
 import { openQuestion } from "./needsYou";
 import { useEffect, type ReactNode } from "react";
-import type { BoardScope } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { ServiceLogo } from "./Catalog";
 import { isJobQuestion, jobQuestionParts, questionAbout } from "./jobAnswers";
@@ -34,11 +33,11 @@ import { Button, Seal } from "./ui";
  * action, as DESIGN.md asks.
  */
 
-/** Fetch, in the background, the whiteboards and conversations a dashboard shows. */
-export function usePeek(scopes: BoardScope[], agentIds: string[]): void {
-  const key = `${scopes.map((scope) => `${scope.kind}:${scope.id}`).join(",")}|${agentIds.join(",")}`;
+/** Fetch, in the background, the conversations a dashboard shows. */
+export function usePeek(agentIds: string[]): void {
+  const key = agentIds.join(",");
   useEffect(() => {
-    void store.peek(scopes, agentIds);
+    void store.peek(agentIds);
     // The key holds everything the effect reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
@@ -216,7 +215,7 @@ export function WorkspaceList({
         const jobs = jobCounts[group.id] ?? 0;
         const facts = [
           `${members.length} ${members.length === 1 ? "agent" : "agents"}`,
-          group.boards.length > 0 ? `${jobs} ${jobs === 1 ? "job" : "jobs"}` : null,
+          jobs > 0 ? `${jobs} ${jobs === 1 ? "job" : "jobs"}` : null,
         ]
           .filter(Boolean)
           .join(" · ");

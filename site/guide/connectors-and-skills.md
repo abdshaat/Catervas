@@ -309,7 +309,7 @@ Catervas does not install LibreOffice for you. When a task needs LibreOffice and
 
 ### The Catervas guide, for Cato
 
-An agent on Cato also gets the skill **Catervas guide** (`catervas-guide`). It tells Cato which Catervas tool fits each request. For example, a report becomes a page, a list becomes a spreadsheet, and a task becomes a card on the board. It also tells Cato how to use the workspace's knowledge pages. Agents on other programs do not get it.
+An agent on Cato also gets the skill **Catervas guide** (`catervas-guide`). It tells Cato which Catervas tool fits each request. For example, a report becomes a page, a list becomes a table in a page, and a task becomes a card on the board. It also tells Cato how to use the workspace's knowledge pages. Agents on other programs do not get it.
 
 Cato gets the guide when it is made, and an older Cato gets it at its next start. Each start brings the guide up to date with Catervas. If you switch it off, Catervas does not add it again.
 

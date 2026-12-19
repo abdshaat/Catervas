@@ -226,7 +226,7 @@ export function holderWords(holder: Holder, youId: string | null): string {
   return holder.name;
 }
 
-/** A person who has a page or spreadsheet open, as the live stream and `GET /api/items/:id/viewers` give them. */
+/** A person who has a page open, as the live stream and `GET /api/items/:id/viewers` give them. */
 export interface PageViewer {
   personId: string;
   name: string;

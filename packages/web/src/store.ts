@@ -1,7 +1,7 @@
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
-import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type BoardDoc, type ConversationOverview, type ChatAnswer, type BoardScope, type CardWorkState, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
-import { itemsOf, type FolderSummary, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
+import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type ConversationOverview, type ChatAnswer, type CardWorkState, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
+import { itemsOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { movedWords, placeOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
 import type {
@@ -39,7 +39,6 @@ import type {
   AgentUsage,
   AgentView,
   BackupInfo,
-  BoardView,
   CatalogEntry,
   DiscordStatus,
   Finding,
@@ -142,7 +141,7 @@ export interface State {
   notices: SpendingNotice[];
   /** What each cloud agent is signed in to, by the agent's id, once read. */
   cloudConnections: Record<string, { github: CloudGitHub; connectors: CloudConnector[] }>;
-  /** Who else has each open page or spreadsheet open, by the item's id, as the live stream last said. */
+  /** Who else has each open page open, by the item's id, as the live stream last said. */
   viewers: Record<string, ItemViewers>;
   /** The group shown on the Groups page. */
   selectedGroupId: string | null;
@@ -177,27 +176,22 @@ export interface State {
   cardToOpen: { groupId: string; cardId: string } | null;
   /** The card open in its window on a board now, for the command bar's "Give this card to …"; null when none is. */
   openCard: { groupId: string; cardId: string } | null;
-  /** "board" is one of a workspace's whiteboards: `selectedBoardId`, in the selected group. */
-  page: "home" | "waiting" | "agents" | "groups" | "board" | "library" | "discord" | "voice" | "settings" | "item" | "deleted";
+  page: "home" | "waiting" | "agents" | "groups" | "library" | "discord" | "voice" | "settings" | "item" | "deleted";
   /** The tab of the open agent's page. Each agent opens on its chat, unless it was opened for another tab. */
   agentTab: AgentTab;
   /** The section the Settings page for the whole of Catervas shows. */
   globalSection: GlobalSection;
-  /** The workspace whiteboard open on the "board" page. */
-  selectedBoardId: string | null;
-  /** Whiteboards that have been opened, by `scopeKey` ("board:<id>" or "agent:<id>"). */
-  boards: Record<string, BoardView>;
   /** How every job stands: whether it is switched on, its run that is going and the last that ended. */
   jobStatuses: JobStatus[];
   /** Each workspace's goal, by the workspace's id: what it says, the agent it is handed to and that agent's last report. */
   goals: Record<string, GoalView>;
   selectedAgentId: string | null;
-  /** The page or spreadsheet open on the "item" screen, and the workspace it is in. */
+  /** The page open on the "item" screen, and the workspace it is in. */
   selectedItem: { groupId: string; itemId: string } | null;
   /**
    * The place on the rail the open item was opened from, such as an agent, Home or the board. The item stays in that
    * place, with its sidebar, instead of moving the person to Pages (owner, 9 December 2026). Null counts the item as
-   * Pages or as Sheets by its kind.
+   * Pages.
    */
   itemPlace: RailPlace | null;
   /** An agent's settings, open in a panel over the page, and the section they open on. */
@@ -385,8 +379,6 @@ class Store {
     cardWorkMarks: {},
     cardToOpen: null,
     openCard: null,
-    selectedBoardId: null,
-    boards: {},
     jobStatuses: [],
     goals: {},
     discord: { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null },
@@ -513,7 +505,7 @@ class Store {
 
   /**
    * Open a place, kept for a reload or named by the address. False when it can no longer be shown: the agent, the
-   * workspace, the page or the whiteboard is gone, or the person may no longer see it.
+   * workspace, or the page is gone, or the person may no longer see it.
    */
   private openPlace(place: Place | null): boolean {
     const back = placeToOpen(place, { agents: this.state.agents, groups: this.state.groups, offers: this.state.offers });
@@ -531,14 +523,7 @@ class Store {
     } else {
       const { askingFirstUse: _asking, ...rest } = back;
       // A page the person opens from a link, such as one in a chat, stays in the place they are in, as `showItem` does.
-      const stays =
-        this.byItself !== 0
-          ? {}
-          : place.page === "item"
-            ? { itemPlace: itemPlaceFor(this.state, place) }
-            : place.page === "deleted"
-              ? { itemPlace: itemPlaceFor(this.state) }
-              : {};
+      const stays = this.byItself === 0 && (place.page === "item" || place.page === "deleted") ? { itemPlace: itemPlaceFor(this.state) } : {};
       this.set({ ...leaving, ...(rest as Partial<State>), ...stays });
     }
     return true;
@@ -1139,8 +1124,7 @@ class Store {
       quietly<SkillInfo[]>("/api/skills", (skills) => this.set({ skills })),
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
     ]);
-    // The conversations of every agent whose list has been opened, and the open
-    // page, spreadsheet or whiteboard.
+    // The conversations of every agent whose list has been opened, and the open page.
     for (const agentId of Object.keys(this.state.sessions)) {
       if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
     }
@@ -1150,10 +1134,6 @@ class Store {
         (newest) => this.tellItem(newest),
         () => undefined,
       );
-    }
-    const boardId = this.state.selectedBoardId;
-    if (this.state.page === "board" && boardId !== null) {
-      await quietly<BoardView>(boardPath({ kind: "board", id: boardId } as BoardScope), (board) => this.keepBoard(board));
     }
     // Where each workspace has its own connection, the board of cards, the people and the notices come only on it.
     if (this.state.offers.workspaceLive) {
@@ -1229,18 +1209,8 @@ class Store {
       }
     } else if (message.type === "groups") {
       const groups = message.groups as GroupView[];
-      // A whiteboard deleted here or in another tab leaves the store, and if it
-      // was open, its workspace's own page takes its place.
-      const existing = new Set(groups.flatMap((group) => group.boards.map((board) => `board:${board.id}`)));
-      const boards = Object.fromEntries(
-        Object.entries(this.state.boards).filter(([key]) => !key.startsWith("board:") || existing.has(key)),
-      );
-      const gone = this.state.page === "board" && !existing.has(`board:${this.state.selectedBoardId}`);
-      // Leaving a whiteboard that is gone replaces its address, so that Back does not lead to it.
-      this.byItselfDo(() => this.set({ groups, boards, ...(gone && { page: "groups" as const, selectedBoardId: null }) }));
+      this.set({ groups });
       this.syncWorkspaceStreams();
-    } else if (message.type === "board") {
-      this.keepBoard(message.board as BoardView);
     } else if (message.type === "first-use") {
       this.set({ firstUse: message.firstUse as FirstUseView });
     } else if (message.type === "jobs") {
@@ -2039,45 +2009,8 @@ class Store {
     return (await this.attempt(() => call("DELETE", `/api/jobs/${jobId}`))) !== undefined;
   }
 
-  /** Draw a job on one of the workspace's whiteboards, by its id, or on a new one when the id is null. */
-  async drawJob(jobId: string, groupId: string, boardId: string | null): Promise<JobDetail | undefined> {
-    return this.attempt(async () => {
-      let board = boardId;
-      if (board === null) {
-        const made = await call<BoardView>("POST", `/api/groups/${groupId}/boards`, {});
-        this.keepBoard(made);
-        board = made.scope.id;
-      }
-      return call<JobDetail>("PUT", `/api/jobs/${jobId}/drawing`, { board });
-    });
-  }
-
-  /** Take a job's drawing off its whiteboard. The job stays as it is. */
-  async removeJobDrawing(jobId: string): Promise<JobDetail | undefined> {
-    return this.attempt(() => call<JobDetail>("DELETE", `/api/jobs/${jobId}/drawing`));
-  }
-
-  /** Switch a job on, so that it wakes up on its schedule, or off. */
-  async switchJob(scope: BoardScope, workflowId: string, on: boolean): Promise<void> {
-    await this.attempt(() => call("PUT", `${jobPath(scope, workflowId)}`, { on }));
-  }
-
-  /** Start a run of a job straight away, whatever its schedule says. */
-  async runJob(scope: BoardScope, workflowId: string): Promise<void> {
-    await this.attempt(() => call("POST", `${jobPath(scope, workflowId)}/run`));
-  }
-
   async stopRun(runId: string): Promise<void> {
     await this.attempt(() => call("POST", `/api/job-runs/${runId}/stop`));
-  }
-
-  /** The runs of one job, newest first. Fails quietly with none, for a job that has just been deleted. */
-  async jobRuns(scope: BoardScope, workflowId: string): Promise<JobRunView[]> {
-    try {
-      return await call<JobRunView[]>("GET", `${jobPath(scope, workflowId)}/runs`);
-    } catch {
-      return [];
-    }
   }
 
   /** What an agent is serving right now. Fails quietly: it is asked for again a few seconds later. */
@@ -2298,126 +2231,23 @@ class Store {
     return this.attempt(() => call<BackupInfo>("POST", "/api/backups"));
   }
 
-  /** Open one of a workspace's whiteboards. */
-  showBoard(boardId: string): void {
-    const group = this.state.groups.find((each) => each.boards.some((board) => board.id === boardId));
-    if (!group) return;
-    this.set({ page: "board", settingsPanel: null, selectedGroupId: group.id, selectedBoardId: boardId });
-  }
-
-  /** Make a new whiteboard in a workspace and open it. */
-  createBoard(groupId: string): Promise<void> {
-    // A double click makes one whiteboard, not two.
-    return this.once.run(`board:${groupId}`, () => this.makeBoard(groupId));
-  }
-
-  private async makeBoard(groupId: string): Promise<void> {
-    const board = await this.attempt(() => call<BoardView>("POST", `/api/groups/${groupId}/boards`, {}));
-    if (!board) return;
-    this.keepBoard(board);
-    // The new board is in the workspace's list once the live message about it
-    // has arrived, which may be after this answer.
-    const group = this.state.groups.find((each) => each.id === groupId);
-    if (group && !group.boards.some((each) => each.id === board.scope.id)) {
-      const listed = { id: board.scope.id, name: board.title, workflows: 0 };
-      this.set({
-        groups: this.state.groups.map((each) => (each.id === groupId ? { ...each, boards: [...each.boards, listed] } : each)),
-      });
-    }
-    this.showBoard(board.scope.id);
-  }
-
-  async renameBoard(boardId: string, name: string): Promise<void> {
-    await this.attempt(() => call("PATCH", `/api/boards/board/${encodeURIComponent(boardId)}`, { name }));
-  }
-
-  /** Delete one of a workspace's whiteboards, with everything drawn on it, for good. */
-  async deleteBoard(boardId: string): Promise<void> {
-    await this.attempt(() => call("DELETE", `/api/boards/board/${encodeURIComponent(boardId)}`));
-  }
-
-  /** Fetch a whiteboard, so it is in the store. Saves made elsewhere arrive by themselves after that. */
-  async loadBoard(scope: BoardScope): Promise<BoardView | undefined> {
-    const board = await this.attempt(() => call<BoardView>("GET", boardPath(scope)));
-    if (board) this.keepBoard(board);
-    return board;
-  }
-
   /**
-   * For the dashboards: fetch whiteboards and agents' conversations that are
-   * not in the store yet, in the background. A failure here shows no message,
-   * because the dashboard simply shows less, and nothing the person opened
-   * changes: an agent's open conversation stays as it was.
+   * For the dashboards: fetch agents' conversations, in the background. A failure here shows no message, because
+   * the dashboard simply shows less, and nothing the person opened changes: an agent's open conversation stays as it
+   * was. Conversations are fetched again each time a dashboard opens, because one can begin away from the
+   * dashboard, from Discord or Slack.
    */
-  async peek(scopes: BoardScope[], agentIds: string[]): Promise<void> {
-    const boards = scopes
-      .filter((scope) => !this.state.boards[`${scope.kind}:${scope.id}`])
-      .map(async (scope) => {
-        try {
-          this.keepBoard(await call<BoardView>("GET", boardPath(scope)));
-        } catch {
-          // The dashboard shows the jobs it could read.
-        }
-      });
-    // Conversations are fetched again each time a dashboard opens, because one
-    // can begin away from the dashboard, from Discord or Slack. Boards need no
-    // second fetch: once loaded, every save reaches the store by itself.
-    const sessions = agentIds.map(async (agentId) => {
+  async peek(agentIds: string[]): Promise<void> {
+    await Promise.all(
+      agentIds.map(async (agentId) => {
         try {
           const list = await call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
           this.set({ sessions: { ...this.state.sessions, [agentId]: list } });
         } catch {
           // The dashboard shows the conversations it could read.
         }
-      });
-    await Promise.all([...boards, ...sessions]);
-  }
-
-  /**
-   * Save a whiteboard, made on the given version. Returns the board as saved,
-   * or nothing if the save failed or was refused because another tab saved first.
-   */
-  async saveBoard(scope: BoardScope, doc: BoardDoc, version: number): Promise<BoardView | "changed" | undefined> {
-    // A save refused because someone saved since is not a problem to show: the
-    // board puts its change on top of the newer version and saves again.
-    let changed = false;
-    const board = await this.attempt(async () => {
-      try {
-        return await call<BoardView>("PUT", boardPath(scope), { doc, version });
-      } catch (error) {
-        if (error instanceof HttpError && error.status === 409) {
-          changed = true;
-          return undefined;
-        }
-        throw error;
-      }
-    });
-    if (changed) return "changed";
-    if (board) this.keepBoard(board);
-    return board;
-  }
-
-  /**
-   * Save a whiteboard as the page closes. The browser finishes sending it after
-   * the page has gone, for a board of up to 64 kB, which is the browser's limit
-   * for this; a larger board is sent the ordinary way and may not arrive.
-   */
-  saveBoardOnLeave(scope: BoardScope, doc: BoardDoc, version: number): void {
-    const body = JSON.stringify({ doc, version });
-    void fetch(boardPath(scope), {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body,
-      keepalive: body.length < 60_000,
-    }).catch(() => undefined);
-  }
-
-  /** Keep a board unless the store already has a later version of it. */
-  private keepBoard(board: BoardView): void {
-    const key = `${board.scope.kind}:${board.scope.id}`;
-    const known = this.state.boards[key];
-    if (known && known.version > board.version) return;
-    this.set({ boards: { ...this.state.boards, [key]: board } });
+      }),
+    );
   }
 
   /**
@@ -2870,11 +2700,11 @@ class Store {
     return true;
   }
 
-  /** The page or spreadsheet this dashboard shows, and whether its person is typing in it, as last told to Catervas. */
+  /** The page this dashboard shows, and whether its person is typing in it, as last told to Catervas. */
   private shownItem: { itemId: string; writing: boolean } | null = null;
 
   /**
-   * Tell Catervas which page or spreadsheet this dashboard shows, if any, and whether its person is typing in it,
+   * Tell Catervas which page this dashboard shows, if any, and whether its person is typing in it,
    * so that the others in the workspace see who is there. Only a change is sent.
    */
   showingItem(itemId: string | null, writing = false): void {
@@ -3291,20 +3121,14 @@ class Store {
     this.set({ settingsPanel: null });
   }
 
-  /** Open a page or spreadsheet of a workspace. */
+  /** Open a page of a workspace. */
   showItem(groupId: string, itemId: string): void {
-    this.set({ page: "item", selectedItem: { groupId, itemId }, itemPlace: itemPlaceFor(this.state, { groupId, itemId }), selectedGroupId: groupId, settingsPanel: null, viewingVersion: null });
+    this.set({ page: "item", selectedItem: { groupId, itemId }, itemPlace: itemPlaceFor(this.state), selectedGroupId: groupId, settingsPanel: null, viewingVersion: null });
   }
 
-  /**
-   * Make a page or spreadsheet in a workspace, at its top or inside a
-   * folder, and open it. True when it worked.
-   */
-  async createItem(groupId: string, kind: Makeable, name: string, folderId: string | null = null): Promise<boolean> {
-    // Pages do not go in folders, so a page is made at the top level.
-    const item = await this.attempt(() =>
-      call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, folderId: kind === "page" ? null : folderId }),
-    );
+  /** Make a page at the top level of a workspace, and open it. True when it worked. */
+  async createItem(groupId: string, kind: Makeable, name: string): Promise<boolean> {
+    const item = await this.attempt(() => call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name }));
     if (!item) return false;
     this.set({
       groups: this.state.groups.map((group) => {
@@ -3319,11 +3143,6 @@ class Store {
 
   async renameItem(itemId: string, name: string): Promise<void> {
     await this.attempt(() => call("PATCH", `/api/items/${itemId}`, { name }));
-  }
-
-  /** Put a spreadsheet in a folder, or at the top of its workspace with null. */
-  async moveItem(itemId: string, folderId: string | null): Promise<void> {
-    await this.attempt(() => call("PATCH", `/api/items/${itemId}`, { folderId }));
   }
 
   /**
@@ -3482,57 +3301,31 @@ class Store {
     this.set({ doneNotice: null });
   }
 
-  /**
-   * Make a folder in a workspace, at its top or inside another folder. The
-   * workspace's list of folders comes back by itself. Gives the new folder's
-   * id, or null when it could not be made.
-   */
-  async createFolder(groupId: string, name: string, parentId: string | null = null): Promise<string | null> {
-    const folder = await this.attempt(() =>
-      call<FolderSummary>("POST", `/api/groups/${groupId}/folders`, { name, parentId }),
-    );
-    return folder?.id ?? null;
-  }
-
-  async renameFolder(folderId: string, name: string): Promise<void> {
-    await this.attempt(() => call("PATCH", `/api/folders/${folderId}`, { name }));
-  }
-
-  /** Move a folder, with what is in it, into another folder or to the top with null. */
-  async moveFolder(folderId: string, parentId: string | null): Promise<void> {
-    await this.attempt(() => call("PATCH", `/api/folders/${folderId}`, { parentId }));
-  }
-
-  /** Delete a folder. What it held moves up into the folder it was in. */
-  async removeFolder(folderId: string): Promise<void> {
-    await this.attempt(() => call("DELETE", `/api/folders/${folderId}`));
-  }
-
   /** What a page is connected to: the page it sits inside, the pages inside it, and links both ways. */
   pageConnections(pageId: string): Promise<PageConnections> {
     return call<PageConnections>("GET", `/api/items/${pageId}/connections`);
   }
 
-  /** A page or spreadsheet with its content. */
+  /** A page with its content. */
   async loadItem(itemId: string): Promise<WorkspaceItem> {
     return this.noteRevision(await call<WorkspaceItem>("GET", `/api/items/${itemId}`));
   }
 
   /**
-   * Save an open page or spreadsheet. It says which revision it started
+   * Save an open page. It says which revision it started
    * from; when someone else saved since, this fails with status 409.
    */
   /**
-   * Keep a person's unsaved version of a page or spreadsheet as a new one
+   * Keep a person's unsaved version of a page as a new one
    * beside it, named "… (your version)". Used when they leave the page while an
    * agent's newer version is waiting for them to choose, so that what they typed
    * is never thrown away without a word.
    */
   async keepCopy(item: WorkspaceItem, content: unknown): Promise<void> {
-    if (item.kind !== "page" && item.kind !== "spreadsheet") return;
+    if (item.kind !== "page") return;
     const name = `${item.name.slice(0, 180)} (your version)`;
     try {
-      const made = await call<WorkspaceItemSummary>("POST", `/api/groups/${item.groupId}/items`, item.kind === "page" ? { kind: item.kind, name, parentId: item.parentId ?? null } : { kind: item.kind, name, folderId: item.folderId });
+      const made = await call<WorkspaceItemSummary>("POST", `/api/groups/${item.groupId}/items`, { kind: item.kind, name, parentId: item.parentId ?? null });
       const fresh = await call<WorkspaceItem>("GET", `/api/items/${made.id}`);
       await call<WorkspaceItem>("PUT", `/api/items/${made.id}/content`, { content, revision: fresh.revision });
       this.raise(
@@ -3559,7 +3352,7 @@ class Store {
   }
 
   /**
-   * Be told whenever the content of one open page or spreadsheet changes. While something listens, the
+   * Be told whenever the content of one open page changes. While something listens, the
    * dashboard reads the item again when Catervas says it changed. Returns a way to stop.
    */
   onItem(itemId: string, listener: (item: WorkspaceItem) => void): () => void {
@@ -3614,7 +3407,7 @@ class Store {
     return data as WorkspaceFileSummary;
   }
 
-  /** Delete a page or spreadsheet. If it was open, its workspace's page opens instead. */
+  /** Delete a page for good. If it was open, its workspace's page opens instead. */
   async removeItem(itemId: string): Promise<void> {
     const done = await this.attempt(async () => {
       await call("DELETE", `/api/items/${itemId}`);
@@ -4077,7 +3870,6 @@ const MOVES: (keyof State)[] = [
   "workspaceTab",
   "openDesignSystem",
   "selectedItem",
-  "selectedBoardId",
   "globalSection",
   "askingFirstUse",
   // The person's answer to the first-use question takes the question away. The answer can come back over the live
@@ -4086,7 +3878,7 @@ const MOVES: (keyof State)[] = [
 ];
 
 /** The tabs of a workspace's page. */
-export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "jobs" | "activity" | "pages" | "files" | "whiteboards" | "design-system" | "context" | "items" | "access" | "members" | "keys" | "settings";
+export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "jobs" | "activity" | "pages" | "design-system" | "context" | "access" | "members" | "keys" | "settings";
 
 export const store = new Store();
 
@@ -4095,11 +3887,3 @@ export function useCatervas(): State {
   return useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
 }
 
-function jobPath(scope: BoardScope, workflowId: string): string {
-  return `/api/jobs/${scope.kind}/${encodeURIComponent(scope.id)}/${encodeURIComponent(workflowId)}`;
-}
-
-/** Where a whiteboard is read and saved. An older workspace board's id holds a colon, so it is encoded. */
-function boardPath(scope: BoardScope): string {
-  return `/api/boards/${scope.kind}/${encodeURIComponent(scope.id)}`;
-}

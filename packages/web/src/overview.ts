@@ -1,6 +1,5 @@
-import { checkWorkflow, nextWake, stepLabel, type BoardScope, type StepKind, type Workflow, type WorkflowProblem } from "@catervas/core";
-import type { AgentView, BoardView, GroupView, JobRunView, JobStatus, SessionView, WorkspaceItemSummary } from "@catervas/daemon";
-import { scheduleWords } from "./board";
+import { nextWake, stepLabel, type StepKind, type Workflow, type WorkflowProblem } from "@catervas/core";
+import type { AgentView, JobRunView, JobStatus, SessionView, WorkspaceItemSummary } from "@catervas/daemon";
 
 /*
  * The plain logic behind the Home and workspace dashboards: which jobs exist,
@@ -54,41 +53,6 @@ export function runningCount(agents: Pick<AgentView, "state">[]): number {
   return agents.filter((agent) => agent.state === "running").length;
 }
 
-/** A workflow, seen as a job: what it is called, where it lives, who runs it and when it would wake. */
-export interface Job {
-  /** Unique across boards: the board's key and the workflow's id. */
-  key: string;
-  workflowId: string;
-  name: string;
-  scope: BoardScope;
-  /** The workspace whose whiteboard it is on, or null for an agent's own board. */
-  groupId: string | null;
-  /** Where it is drawn: the agent's name, or the workspace's and the whiteboard's, such as "Client A · Releases". */
-  ownerName: string;
-  /** The schedule in words, such as "Weekdays at 07:00", or "No schedule". */
-  schedule: string;
-  /** The next time it would wake up, if it has a schedule with days on it. */
-  next: Date | null;
-  /** The agent that runs it, if one is chosen and still exists. */
-  runner: Pick<AgentView, "id" | "name"> | null;
-  /** How often it wakes up, in words, such as "Five times a week". */
-  frequency: string;
-  /** The steps that do something: tasks, checks, questions to a person. */
-  steps: number;
-  /** Those steps in the order a run reaches them, each with what it says to do. */
-  outline: JobStep[];
-  /** Connectors it needs, by name. */
-  needs: string[];
-  /** What must be fixed before it could run. Empty when it is ready. */
-  problems: WorkflowProblem[];
-  /** Whether it is switched on, so that it wakes up by itself. */
-  enabled: boolean;
-  /** The run that is going now, if one is. */
-  run: JobRunView | null;
-  /** The last run that ended, if there has been one. */
-  last: JobRunView | null;
-}
-
 /** One step of a job that does something, for the card that explains the job. */
 export interface JobStep {
   id: string;
@@ -97,59 +61,6 @@ export interface JobStep {
   label: string;
   /** What the agent is told to do, the yes-or-no question, or what the person is asked. */
   instructions: string;
-}
-
-/** The key the store keeps a board under. */
-export function scopeKey(scope: BoardScope): string {
-  return `${scope.kind}:${scope.id}`;
-}
-
-/**
- * The boards a set of jobs comes from: every whiteboard of every workspace,
- * and each agent in no workspace (those agents have a whiteboard of their own).
- */
-export function jobScopes(groups: Pick<GroupView, "boards">[], agents: Pick<AgentView, "id" | "group">[]): BoardScope[] {
-  return [
-    ...groups.flatMap((group) => group.boards.map((board) => ({ kind: "board" as const, id: board.id }))),
-    ...agents.filter((agent) => agent.group === null).map((agent) => ({ kind: "agent" as const, id: agent.id })),
-  ];
-}
-
-/** The jobs on one board, in the order they were drawn. */
-export function jobsOnBoard(
-  board: Pick<BoardView, "scope" | "name" | "title" | "groupId" | "doc">,
-  agents: Pick<AgentView, "id" | "name">[],
-  members: string[] | null,
-  now: Date = new Date(),
-  statuses: JobStatus[] = [],
-): Job[] {
-  return board.doc.workflows.map((workflow) => {
-    const status = statuses.find(
-      (each) => each.workflowId === workflow.id && each.scope?.kind === board.scope.kind && each.scope?.id === board.scope.id,
-    );
-    const wake = workflow.steps.find((step) => step.kind === "wake");
-    const runnerId = board.scope.kind === "agent" ? board.scope.id : workflow.runnerId;
-    const runner = agents.find((agent) => agent.id === runnerId) ?? null;
-    return {
-      key: `${scopeKey(board.scope)}:${workflow.id}`,
-      workflowId: workflow.id,
-      name: workflow.name.trim() || "Untitled workflow",
-      scope: board.scope,
-      groupId: board.groupId,
-      ownerName: board.groupId === null ? board.name : `${board.name} · ${board.title}`,
-      schedule: scheduleWords(wake?.schedule, wake?.card, wake?.pullRequestComment),
-      next: wake?.schedule ? nextWake(wake.schedule, now) : null,
-      frequency: wake?.card ? "Each time a card lands" : wake?.pullRequestComment ? "Each pull request comment" : frequencyWords(wake?.schedule),
-      runner: runner ? { id: runner.id, name: runner.name } : null,
-      steps: workflow.steps.filter((step) => step.kind === "task" || step.kind === "check" || step.kind === "ask").length,
-      outline: jobOutline(workflow),
-      needs: workflow.needs,
-      problems: checkWorkflow(workflow as Workflow, { members }),
-      enabled: status?.enabled ?? false,
-      run: status?.run ?? null,
-      last: status?.last ?? null,
-    };
-  });
 }
 
 /**
@@ -199,7 +110,7 @@ export function wakeWords(when: Date, now: Date = new Date()): string {
 }
 
 /** How a job stands, as one or two words and the state colour that goes with them. */
-export function jobState(job: Pick<Job, "problems" | "enabled" | "run">): { words: string; tone: "fail" | "wait" | "work" | "run" | "idle" } {
+export function jobState(job: { problems: WorkflowProblem[]; enabled: boolean; run: JobRunView | null }): { words: string; tone: "fail" | "wait" | "work" | "run" | "idle" } {
   if (job.run?.state === "asking") return { words: "Waiting for you", tone: "wait" };
   if (job.run?.state === "running") return { words: "Running", tone: "work" };
   if (job.run?.state === "waiting") return { words: "About to run", tone: "work" };
@@ -234,16 +145,6 @@ export function triggerWords(run: Pick<JobRunView, "trigger">): string {
   return run.trigger === "manual" ? "Run by hand" : run.trigger === "catch-up" ? "Caught up after Catervas was off" : "On schedule";
 }
 
-/** Jobs with a next wake-up first, soonest first; then the rest, by name. */
-export function byNextWake(jobs: Job[]): Job[] {
-  return [...jobs].sort((a, b) => {
-    if (a.next && b.next) return a.next.getTime() - b.next.getTime();
-    if (a.next) return -1;
-    if (b.next) return 1;
-    return a.name.localeCompare(b.name);
-  });
-}
-
 /** A conversation with the agent it belongs to. */
 export interface RecentConversation {
   agent: Pick<AgentView, "id" | "name">;
@@ -262,14 +163,14 @@ export function recentConversations(
     .slice(0, limit);
 }
 
-/** One line of Home's Recent list: a page or spreadsheet that changed, or a conversation that was written in. */
+/** One line of Home's Recent list: a page that changed, or a conversation that was written in. */
 export type RecentEntry =
   | { kind: "item"; item: WorkspaceItemSummary; at: number }
   | { kind: "chat"; agent: Pick<AgentView, "id" | "name">; session: SessionView; at: number };
 
 /**
  * What changed lately in a workspace, newest first, as Home's Recent list shows it (redesign of 16 December 2026):
- * its pages and spreadsheets by their last change, and its conversations by when they were last written in.
+ * its pages by their last change, and its conversations by when they were last written in.
  */
 export function recentActivity(items: WorkspaceItemSummary[], conversations: RecentConversation[], limit: number): RecentEntry[] {
   const entries: RecentEntry[] = [
@@ -295,4 +196,12 @@ export function ago(time: number, now: number = Date.now()): string {
 /** How many jobs a workspace has, from what the dashboard knows of every job. */
 export function groupJobCount(statuses: Pick<JobStatus, "groupId">[], groupId: string): number {
   return statuses.filter((status) => status.groupId === groupId).length;
+}
+
+/**
+ * The time zone the jobs' wake-up times are in, as Catervas says with each job, or undefined when it has said nothing
+ * yet, as when there are no jobs. Until December 2026 it came with each whiteboard, which left Catervas.
+ */
+export function jobsTimeZone(statuses: Partial<Pick<JobStatus, "timeZone">>[]): string | undefined {
+  return statuses.find((status) => typeof status.timeZone === "string" && status.timeZone !== "")?.timeZone;
 }
