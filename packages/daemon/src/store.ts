@@ -1806,6 +1806,32 @@ const MIGRATIONS: string[] = [
    DROP TABLE IF EXISTS mail_destinations;
    DROP TABLE IF EXISTS mail_boxes;
    DROP TABLE IF EXISTS mail_receivers;`,
+  // Threads (owner, 19 December 2026; design "Threads: settled and unsettled work (design)"): each conversation keeps
+  // the person's requests, each with its state and result, and the marks Catervas needs to tell whether the thread is
+  // settled: the newest message of the person that no request tool answered yet, and the "Continue" messages in a row.
+  // Tables of their own, so that the step is safe to apply twice.
+  `CREATE TABLE IF NOT EXISTS thread_requests (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     id TEXT NOT NULL,
+     session_id TEXT NOT NULL,
+     words TEXT NOT NULL,
+     code INTEGER NOT NULL DEFAULT 0,
+     state TEXT NOT NULL DEFAULT 'open',
+     result TEXT,
+     pull_requests TEXT NOT NULL DEFAULT '[]',
+     created_at INTEGER NOT NULL,
+     ended_at INTEGER,
+     PRIMARY KEY (agent_id, id)
+   );
+   CREATE INDEX IF NOT EXISTS thread_requests_session ON thread_requests (agent_id, session_id);
+   CREATE TABLE IF NOT EXISTS thread_marks (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     session_id TEXT NOT NULL,
+     person_at INTEGER NOT NULL DEFAULT 0,
+     handled_at INTEGER NOT NULL DEFAULT 0,
+     nudges INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (agent_id, session_id)
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -1825,6 +1851,9 @@ export const VISIBILITY_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes
 
 /** The number of the step that deleted the stored mail and kept the email jobs for their note, for its test. */
 export const EMAIL_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS jobs_from_email ("));
+
+/** The number of the step that made the tables of threads' requests, for its test. */
+export const THREADS_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS thread_requests ("));
 
 /** The number of the step of the database's layout that made the people tables, for the tests of a home from before it. */
 export const PEOPLE_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS people ("));
@@ -2578,6 +2607,8 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   session_activity: "agent",
   sessions: "agent",
   team_accepted: "agent",
+  thread_marks: "agent",
+  thread_requests: "agent",
   team_conversations: "agent",
   // Workspace data.
   boards: "workspace",

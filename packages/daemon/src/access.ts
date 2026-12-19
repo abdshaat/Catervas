@@ -129,6 +129,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/agents/:id/connection-changes": at("agent", "converse"),
   "POST /api/agents/:id/permissions/:permission": at("agent", "answer"),
   "POST /api/agents/:id/sessions/:session/questions/:question": at("agent", "converse"),
+  "POST /api/agents/:id/sessions/:session/requests/:request/close": at("agent", "converse"),
   "POST /api/agents/:id/start": at("agent", "run"),
   "POST /api/agents/:id/stop": at("agent", "run"),
   "POST /api/agents/:id/restart": at("agent", "run"),
@@ -246,6 +247,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/groups/:id/kanban/cards/:card": at("group", "write"),
   // What each card's agent does with it, for the marks on the board's tiles; the route leaves out agents the person may not read (card kcard_669f08a4a7).
   "GET /api/groups/:id/kanban/work": at("group", "write"),
+  "GET /api/groups/:id/threads": at("group", "write"),
   "PATCH /api/groups/:id/kanban/cards/:card": at("group", "write"),
   "POST /api/groups/:id/kanban/cards/:card/move": at("group", "write"),
   "POST /api/groups/:id/kanban/cards/:card/epic/start": at("group", "write"),

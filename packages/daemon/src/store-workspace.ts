@@ -2458,6 +2458,11 @@ export class WorkspaceData {
     return new Map(rows.map((row) => [row.card_id, toKanbanAsk(row)]));
   }
 
+  /** Whether a question asked with ask_the_person from this conversation still waits for its answer (threads). */
+  hasOpenAskIn(conversation: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM kanban_card_asks WHERE conversation = ? AND answered_at IS NULL LIMIT 1`).get(conversation) !== undefined;
+  }
+
   getKanbanAsk(cardId: string): KanbanAskRecord | undefined {
     const row = this.db.prepare(`SELECT * FROM kanban_card_asks WHERE card_id = ?`).get(cardId) as KanbanAskRow | undefined;
     return row ? toKanbanAsk(row) : undefined;

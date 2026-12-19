@@ -164,6 +164,8 @@ import {
   type PendingPermission,
   type SessionView,
 } from "./manager-shared.js";
+import { Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
+import { isThreadToolName } from "./thread-tools.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
 import { NO_LIMITS, type CallLimits } from "./call-limits.js";
@@ -325,6 +327,8 @@ interface ManagerEvents {
   activity: [groupId: string];
   /** What the agent does with a card changed, so that an open card reads its work again (card kcard_4c5aa5ade1). */
   cardWork: [groupId: string, cardId: string, agentId: string];
+  /** A thread's requests or state may have changed (threads). */
+  threads: [groupId: string, agentId: string, sessionId: string];
 }
 
 /** What adding an ecosystem gave an agent, and what became of its instructions. */
@@ -731,6 +735,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.notices,
     );
     this.fixedSteps.guardFinish();
+    // Threads: the person's requests in each conversation, and whether it is settled (design "Threads: settled and unsettled work").
+    this.threads = new Threads(this.store, {
+      liveFacts: (agentId, sessionId) => this.threadLiveFacts(agentId, sessionId),
+      sessionPullRequest: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.pullRequest ?? null,
+      changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
+    });
     this.jobs.on("jobs", () => this.fixedSteps.onJobsChanged());
     // A health check opened an incident: its repair goes to the agent of the run that built the application.
     this.jobs.on("incident", ({ groupId, incident }) => giveRepairCard(this.store, this.kanban, groupId, incident, this.jobs.membersOf(groupId)));
@@ -777,6 +787,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly fixedSteps: FixedSteps;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
+  /** The person's requests in each conversation, and whether each thread is settled. */
+  readonly threads: Threads;
 
   /** Whether the agent is in the middle of a reply in this conversation. */
   busyIn(agentId: string, sessionId: string): boolean {
@@ -3354,6 +3366,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       fullAccess: spec.approvals === "auto-all",
       ask: (question, kind) => this.askOwner(agentId, question, kind),
       conversation: conversation ?? null,
+      thread: this.currentConversation(agentId, conversation),
       inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
       run: conversation === undefined ? null : (this.store.runSessions(agentId).get(conversation)?.runId ?? null),
       // propose_context_change: a card's conversation, or a plain one whose newest message asks to remember something.
@@ -5308,6 +5321,76 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     });
   }
 
+  // ---- threads (design "Threads: settled and unsettled work") ----
+
+  /** What goes on in a conversation now, for the state of its thread. */
+  private threadLiveFacts(agentId: string, sessionId: string): ThreadLiveFacts {
+    const record = this.store.getAgent(agentId);
+    if (!record) return { asking: false, busy: false, waitsOnStarted: false, helpersWorking: false, lastEnd: null, agentFailed: false };
+    const live = record.state === "running" ? this.liveState(agentId) : null;
+    const asking =
+      (live !== null && [...live.permissions.values()].some((permission) => permission.sessionId === sessionId)) ||
+      this.chatQuestions(agentId).some((question) => question.sessionId === sessionId) ||
+      this.store.hasOpenAskIn(sessionId);
+    const now = Date.now();
+    const waiting = live !== null && waitingSessions(live, now).includes(sessionId) ? (live.waiting.get(sessionId) ?? []) : [];
+    const lastEnd = this.store.lastTurnEnd(agentId, sessionId);
+    return {
+      asking,
+      busy: live !== null && live.busy.has(sessionId),
+      waitsOnStarted: waiting.some((item) => item.kind !== "agent"),
+      helpersWorking: waiting.some((item) => item.kind === "agent"),
+      lastEnd: lastEnd?.event.type === "turn.end" ? lastEnd.event.reason : null,
+      agentFailed: record.state === "error",
+    };
+  }
+
+  /** The kinds of event that can change whether a thread is settled. */
+  private static readonly THREAD_EVENTS = new Set(["turn.start", "turn.end", "permission.request", "permission.resolved", "question.asked", "question.answered", "waiting.update", "card.asked"]);
+
+  /** A thread's state may have changed: open dashboards of its workspace read the threads again. */
+  private tellThreads(agentId: string, sessionId: string): void {
+    const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
+    if (groupId) this.emit("threads", groupId, agentId, sessionId);
+  }
+
+  /** The person sent a message in a conversation, in the chat or through Discord or Slack. */
+  notePersonMessage(agentId: string, sessionId: string): void {
+    if (this.store.getSession(agentId, sessionId)) this.threads.personMessage(agentId, sessionId);
+  }
+
+  /** The person closes a request of a thread that they no longer want. */
+  closeRequest(agentId: string, sessionId: string, requestId: string): ThreadView["requests"][number] {
+    if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+    return this.threads.close(agentId, sessionId, requestId);
+  }
+
+  /** Every thread of a workspace's agents that the person sees, each with its state and requests, newest change first. */
+  workspaceThreads(groupId: string, sees: (agentId: string) => boolean = () => true): WorkspaceThread[] {
+    const threads: WorkspaceThread[] = [];
+    for (const record of this.store.listAgents()) {
+      if (record.spec.group?.groupId !== groupId || !sees(record.spec.id)) continue;
+      const agentId = record.spec.id;
+      const requests = this.store.threadRequests(agentId);
+      const bySession = new Map<string, ThreadView["requests"]>();
+      for (const request of requests) bySession.set(request.sessionId, [...(bySession.get(request.sessionId) ?? []), request]);
+      for (const session of this.store.listSessions(agentId)) {
+        const own = bySession.get(session.id) ?? [];
+        threads.push({
+          agentId,
+          agentName: record.spec.name,
+          sessionId: session.id,
+          title: session.title,
+          createdAt: session.createdAt,
+          lastActiveAt: session.lastActiveAt ?? session.createdAt,
+          requests: own,
+          state: this.threads.stateOf(agentId, session.id, own),
+        });
+      }
+    }
+    return threads.sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+  }
+
   /** The kinds of event that change what a card's work shows: its state, its steps or its pull request. */
   private static readonly CARD_WORK_EVENTS = new Set(["turn.start", "turn.end", "permission.request", "permission.resolved", "question.asked", "question.answered", "plan.update"]);
 
@@ -5538,6 +5621,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (activityChanged) this.changed(agentId);
     this.jobs.onEvent(agentId, stored);
     this.tellCardWork(agentId, stored);
+    if (stored.sessionId !== null && AgentManager.THREAD_EVENTS.has(stored.event.type)) this.tellThreads(agentId, stored.sessionId);
     const news = turnNews(stored);
     if (news) this.notices.onEvent(agentId, news);
     if (news) this.fixedSteps?.onTurnNews(agentId, news);
@@ -5565,7 +5649,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // Only the tool's own name counts, which the harness gives apart from the words it shows.
     // The words shown are no proof: for a shell command they are the command itself, so a
     // command that merely contained the tool's name would otherwise be allowed without the person.
-    if (!isGoalToolName(event.toolName) && !isGiveFileToolName(event.toolName) && !isAskInChatToolName(event.toolName) && !isDesignSystemToolName(event.toolName)) return;
+    if (!isGoalToolName(event.toolName) && !isGiveFileToolName(event.toolName) && !isAskInChatToolName(event.toolName) && !isDesignSystemToolName(event.toolName) && !isThreadToolName(event.toolName)) return;
     // Such a tool changes no file and runs no command, so a request of such a kind is not one.
     if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return;
     // Once only: an answer that holds for good is the person's to give.
@@ -5773,4 +5857,10 @@ export interface WorkspaceSpending {
 /** How many entries of a workspace's record one read gives. */
 const ACTIVITY_PAGE = 100;
 
-
+/** A thread as Waiting on you and Settled list it. */
+export interface WorkspaceThread extends ThreadView {
+  agentName: string;
+  title: string | null;
+  createdAt: number;
+  lastActiveAt: number;
+}

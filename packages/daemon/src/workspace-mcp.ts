@@ -1,3 +1,5 @@
+import { THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callThreadTool } from "./thread-tools.js";
+import type { Threads } from "./threads.js";
 import type { RouteTable } from "./routes.js";
 import { FACTORY_TOOL_NAMES, FACTORY_TOOLS, type FactoryTools } from "./factory/tools.js";
 import { GOAL_REPORT_LIMIT, attachmentSize, readChatQuestions, type ChatQuestion, type ToolKind } from "@catervas/core";
@@ -25,6 +27,8 @@ export const WORKSPACE_CONNECTOR = "catervas-workspace";
 /** Which of the workspace's places a host offers, and so which of them the instructions name. */
 export interface WorkspaceOffers {
   goal: boolean;
+  /** The tools of threads: the person's requests in each conversation (thread-tools.ts). */
+  threads?: boolean;
   /** The Design System under Apps, read and changed with the design system tools. */
   designSystem?: boolean;
   /** The software factory's run tools, read and written by the Cato that builds from an approved spec. */
@@ -59,6 +63,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
       : "- Something you learned that a later conversation would need, such as how the person likes things done, where something is or why something failed: write it down with add_knowledge, then say so in one short sentence. Do not ask first.",
     "- A list of things to keep track of in rows: a table in a page, made with create_page and kept up to date with edit_page.",
     "- A file the person asked for, or sent and asked you to change, slides and decks too: save it in your project folder and hand it over with give_file. Make slides as a PowerPoint file with the pptx skill.",
+    ...(offers.threads ? [`- ${THREAD_INSTRUCTIONS}`] : []),
     KANBAN_INSTRUCTIONS,
     "- Anything that should happen on a schedule, cron jobs too: a job, with create_job. Change one with update_job.",
     ...(offers.goal ? ["- The goal the person set for the workspace: read_goal, and report_goal to say how it stands."] : []),
@@ -626,6 +631,8 @@ export interface WorkspaceCaller {
   ask: (question: string, kind: ToolKind) => Promise<boolean>;
   /** The conversation the call said it came from, if any. Checked before it is used for anything. */
   conversation?: string | null;
+  /** That conversation once checked: one of this agent's, in its current run. Null when Catervas cannot tell. */
+  thread?: string | null;
   /** True when that conversation is a run of a job or a loop, which nobody reads as it goes. */
   inRun?: boolean;
   /** The run of a job that conversation belongs to, or null: the proof that a judge's or evaluator's call is its own. */
@@ -1053,8 +1060,8 @@ async function callTool(
  * person's own computer does: its instructions and its tools. Kept for the tests that check their words.
  */
 export const WORKSPACE_TEXT = {
-  instructions: () => workspaceInstructions({ goal: true, designSystem: true, factory: true, context: true, fixedSteps: true }),
-  tools: () => workspaceTools({ goal: true, designSystem: true, factory: true, context: true, fixedSteps: true }),
+  instructions: () => workspaceInstructions({ goal: true, threads: true, designSystem: true, factory: true, context: true, fixedSteps: true }),
+  tools: () => workspaceTools({ goal: true, threads: true, designSystem: true, factory: true, context: true, fixedSteps: true }),
 };
 
 /** What the workspace's overview is made from, as this connector has it. */
@@ -1075,7 +1082,7 @@ export function overviewSources(
 
 /** The tools a host offers its agents, from what it offers. */
 export function workspaceTools(offers: WorkspaceOffers): readonly McpTool[] {
-  return [...BASE_TOOLS, ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : []), ...(offers.context ? [...CONTEXT_TOOLS, ...CARD_PROGRESS_TOOLS] : []), ...(offers.fixedSteps ? [OPEN_PULL_REQUEST_TOOL, JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL] : [])];
+  return [...BASE_TOOLS, ...(offers.threads ? THREAD_TOOLS : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : []), ...(offers.context ? [...CONTEXT_TOOLS, ...CARD_PROGRESS_TOOLS] : []), ...(offers.fixedSteps ? [OPEN_PULL_REQUEST_TOOL, JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL] : [])];
 }
 
 export async function registerWorkspaceMcp(
@@ -1094,9 +1101,12 @@ export async function registerWorkspaceMcp(
   context?: ContextCenter,
   /** The fixed steps around Cato's work, where the host runs them. Without them, open_pull_request is left out. */
   fixedSteps?: FixedSteps,
+  /** The person's requests in each thread, where the host keeps them. Without them, the thread tools are left out. */
+  threads?: Threads,
 ): Promise<void> {
   const offers: WorkspaceOffers = {
     goal: notices !== undefined,
+    threads: threads !== undefined,
     designSystem: designSystem !== undefined,
     factory: factory !== undefined,
     context: context !== undefined,
@@ -1116,7 +1126,9 @@ export async function registerWorkspaceMcp(
       const unverified = fixedSteps ? await fixedSteps.unverifiedFinishRefusal(caller, name, args) : null;
       if (unverified) throw new CatervasError(409, unverified);
       const result =
-        fixedSteps && name === OPEN_PULL_REQUEST_TOOL.name
+        threads && THREAD_TOOL_NAMES.has(name)
+          ? callThreadTool(threads, caller, name, args)
+          : fixedSteps && name === OPEN_PULL_REQUEST_TOOL.name
           ? await callOpenPullRequest(fixedSteps, caller, args)
           : fixedSteps && SECOND_CHECK_TOOL_NAMES.has(name)
           ? await callSecondCheck(fixedSteps, caller, name, args, async (cardId, path) => {

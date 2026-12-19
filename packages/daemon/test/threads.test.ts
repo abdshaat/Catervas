@@ -1,0 +1,145 @@
+import fs from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { ThreadState } from "@catervas/core";
+import { startDaemon, type AgentView, type GroupView } from "../src/index.js";
+import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { isThreadToolName } from "../src/thread-tools.js";
+import { ownerOf } from "../src/tool-inventory.js";
+import { Client, tempHome } from "./helpers.js";
+
+/**
+ * Threads (design "Threads: settled and unsettled work"): the agent records each request of the person and settles
+ * it; a request that changes code waits for the merge of its pull request; the thread is settled only when every
+ * request is finished and every message of the person has an answer.
+ */
+
+let home: string;
+let client: Client;
+let launch: GroupView;
+let agent: AgentView;
+
+interface ThreadRow {
+  agentId: string;
+  sessionId: string;
+  state: ThreadState;
+  requests: { id: string; words: string; state: string; code: boolean; result: string | null; pullRequests: { url: string; state: string }[] }[];
+}
+
+const tool = (sessionId: string, name: string, args: unknown = {}) => client.ask(agent.id, sessionId, `workspace-tool ${name} ${JSON.stringify(args)}`);
+
+async function thread(sessionId: string): Promise<ThreadRow> {
+  const { threads } = await client.call<{ threads: ThreadRow[] }>("GET", `/api/groups/${launch.id}/threads`);
+  const found = threads.find((each) => each.sessionId === sessionId);
+  if (!found) throw new Error(`no thread ${sessionId}`);
+  return found;
+}
+
+const idOf = (reply: string) => /req_[a-z0-9]+/.exec(reply)?.[0] ?? "";
+
+beforeAll(async () => {
+  home = tempHome();
+  client = new Client(await startDaemon({ home, port: 0 }));
+  launch = await client.call("POST", "/api/groups", { name: "launch" });
+  agent = await client.createAgent({ name: "alice", groupId: launch.id });
+});
+
+afterAll(async () => {
+  await client.destroyAll();
+  await client.daemon.close();
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+describe("threads", () => {
+  it("offers the thread tools, explains them and lets them ask nobody first", () => {
+    const names = WORKSPACE_TEXT.tools().map((each) => each.name);
+    for (const name of ["add_request", "settle_request", "reopen_request", "close_request", "no_new_request", "read_requests", "link_pull_request"]) {
+      expect(names).toContain(name);
+      expect(ownerOf(name)).toBe("Threads");
+      expect(isThreadToolName(`mcp__catervas-workspace__${name}`)).toBe(true);
+    }
+    expect(isThreadToolName("mcp__other__add_request")).toBe(false);
+    expect(WORKSPACE_TEXT.instructions()).toMatch(/add_request/);
+    expect(WORKSPACE_TEXT.instructions().length).toBeLessThanOrEqual(4096);
+  });
+
+  it("keeps a new thread unsettled until a request is recorded", async () => {
+    const session = await client.newSession(agent.id);
+    await client.ask(agent.id, session.id, "hello");
+    const row = await thread(session.id);
+    expect(row.state).toEqual({ settled: false, reason: "idle", detail: "No request yet." });
+  });
+
+  it("settles a thread when its one request is settled with a result", async () => {
+    const session = await client.newSession(agent.id);
+    const id = idOf(await tool(session.id, "add_request", { words: "Write the pricing page" }));
+    expect(id).not.toBe("");
+    expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
+    const refused = await tool(session.id, "settle_request", { request: id, result: "  " });
+    expect(refused).toMatch(/Give/);
+    const reply = await tool(session.id, "settle_request", { request: id, result: "Page: Pricing" });
+    expect(reply).toMatch(/Settled the request/);
+    const row = await thread(session.id);
+    expect(row.state).toEqual({ settled: true });
+    expect(row.requests).toMatchObject([{ id, words: "Write the pricing page", state: "settled", result: "Page: Pricing" }]);
+  });
+
+  it("opens a settled thread again with a new message, until the agent answers it", async () => {
+    const session = await client.newSession(agent.id);
+    const id = idOf(await tool(session.id, "add_request", { words: "Answer a question" }));
+    await tool(session.id, "settle_request", { request: id, result: "Answered in the chat." });
+    expect((await thread(session.id)).state).toEqual({ settled: true });
+    await client.ask(agent.id, session.id, "thanks");
+    expect((await thread(session.id)).state).toEqual({ settled: false, reason: "idle", detail: "A message has no request yet." });
+    await tool(session.id, "no_new_request");
+    expect((await thread(session.id)).state).toEqual({ settled: true });
+  });
+
+  it("never settles a code request by a tool: with a pull request it waits for the merge", async () => {
+    const session = await client.newSession(agent.id);
+    const id = idOf(await tool(session.id, "add_request", { words: "Add a dark mode", code: true }));
+    const refused = await tool(session.id, "settle_request", { request: id, result: "Built it." });
+    expect(refused).toMatch(/settles only when its pull request is merged/);
+    const reply = await tool(session.id, "settle_request", { request: id, result: "Built it.", pull_requests: ["https://github.com/acme/site/pull/12"] });
+    expect(reply).toMatch(/waits for the merge/);
+    const row = await thread(session.id);
+    expect(row.state).toEqual({ settled: false, reason: "merge", detail: "Waiting for the merge of PR 12." });
+    expect(row.requests[0]).toMatchObject({ state: "merge", code: true, pullRequests: [{ url: "https://github.com/acme/site/pull/12", state: "open" }] });
+  });
+
+  it("makes a request with a linked pull request a code request", async () => {
+    const session = await client.newSession(agent.id);
+    const id = idOf(await tool(session.id, "add_request", { words: "Fix the footer" }));
+    await tool(session.id, "link_pull_request", { request: id, pull_request: "https://github.com/acme/site/pull/14" });
+    const row = await thread(session.id);
+    expect(row.requests[0]).toMatchObject({ code: true, state: "open" });
+    expect(row.state).toMatchObject({ settled: false, reason: "idle" });
+  });
+
+  it("lets the person close a request, and the agent open a finished one again", async () => {
+    const session = await client.newSession(agent.id);
+    const first = idOf(await tool(session.id, "add_request", { words: "Research rivals" }));
+    const second = idOf(await tool(session.id, "add_request", { words: "Write a summary" }));
+    await tool(session.id, "settle_request", { request: first, result: "Page: Rivals" });
+    expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
+    await client.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/requests/${second}/close`);
+    expect((await thread(session.id)).state).toEqual({ settled: true });
+    expect((await thread(session.id)).requests.map((each) => each.state)).toEqual(["settled", "closed"]);
+    await tool(session.id, "reopen_request", { request: first });
+    expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
+  });
+
+  it("refuses a request of another thread", async () => {
+    const one = await client.newSession(agent.id);
+    const two = await client.newSession(agent.id);
+    const id = idOf(await tool(one.id, "add_request", { words: "Only here" }));
+    expect(await tool(two.id, "settle_request", { request: id, result: "No." })).toMatch(/This thread has no request/);
+  });
+
+  it("reads the thread's requests and state", async () => {
+    const session = await client.newSession(agent.id);
+    await tool(session.id, "add_request", { words: "Plan the launch" });
+    const reply = await tool(session.id, "read_requests");
+    expect(reply).toMatch(/\[open\] Plan the launch/);
+    expect(reply).toMatch(/The thread is not settled/);
+  });
+});

@@ -1,0 +1,129 @@
+/**
+ * Threads: every conversation keeps a short list of the person's requests, and is settled when each one is finished
+ * (owner, 19 December 2026; design "Threads: settled and unsettled work (design)"). Nobody stores a "settled" mark:
+ * Catervas works it out each time from the requests and from what goes on in the conversation.
+ */
+
+/**
+ * - "open": the agent works on it, or has not finished it.
+ * - "merge": a request that changes code, finished by the agent, whose pull request is not merged yet.
+ * - "settled": finished, with a result. A request that changes code is settled only by the merge of its pull requests.
+ * - "closed": the person said that they no longer want it.
+ */
+export type RequestState = "open" | "merge" | "settled" | "closed";
+
+export type LinkedPullRequestState = "draft" | "open" | "merged" | "closed";
+
+/** A pull request linked to a request, as GitHub last said it was. */
+export interface LinkedPullRequest {
+  url: string;
+  /** "owner/name", as GitHub writes it. */
+  repo: string;
+  number: number;
+  state: LinkedPullRequestState;
+  /** Its title on GitHub, once Catervas asked for it. */
+  title: string | null;
+  /** When GitHub was last asked about it, in milliseconds; zero when it never was. */
+  checkedAt: number;
+}
+
+export interface ThreadRequest {
+  id: string;
+  agentId: string;
+  sessionId: string;
+  /** A short line in the person's own terms. */
+  words: string;
+  /** It changes code: a feature, a bug fix or another change to a codebase. It settles only when its pull requests merge. */
+  code: boolean;
+  state: RequestState;
+  /** What came of it, once settled: one or two sentences with the links. */
+  result: string | null;
+  pullRequests: LinkedPullRequest[];
+  createdAt: number;
+  /** When it was settled or closed, or null. */
+  endedAt: number | null;
+}
+
+/** Why a thread is not settled, in the order they are checked. */
+export type ThreadReason = "needs-you" | "working" | "merge" | "idle";
+
+export type ThreadState =
+  | { settled: true }
+  | { settled: false; reason: ThreadReason; detail: string | null };
+
+/** What the state of a thread is made from. */
+export interface ThreadFacts {
+  requests: readonly ThreadRequest[];
+  /** The person sent a message that the agent has not yet answered with a request tool or with no_new_request. */
+  unhandledMessage: boolean;
+  /** An approval, a chat question or a question of ask_the_person waits for the person in this thread. */
+  asking: boolean;
+  /** A reply goes on in the thread. */
+  busy: boolean;
+  /** The reply ended but waits on something it started, such as a command or a helper in the background. */
+  waitsOnStarted: boolean;
+  /** A helper agent (a sub-thread) of this thread still works. */
+  helpersWorking: boolean;
+  /** How the last reply ended, or null when none ended yet. */
+  lastEnd: "done" | "cancelled" | "error" | "limit" | null;
+  /** The agent's program stopped with a problem. */
+  agentFailed: boolean;
+}
+
+/** An open code request whose every linked pull request was closed without a merge. */
+export function closedWithoutMerge(request: ThreadRequest): LinkedPullRequest | null {
+  if (!request.code || request.state !== "open" || request.pullRequests.length === 0) return null;
+  if (request.pullRequests.some((pull) => pull.state !== "closed")) return null;
+  return request.pullRequests[request.pullRequests.length - 1] ?? null;
+}
+
+/** Whether a request still counts against its thread. */
+export function requestIsOpen(request: ThreadRequest): boolean {
+  return request.state === "open" || request.state === "merge";
+}
+
+/** The state of a thread, from its facts. */
+export function threadState(facts: ThreadFacts): ThreadState {
+  if (facts.asking) return { settled: false, reason: "needs-you", detail: null };
+  for (const request of facts.requests) {
+    const closed = closedWithoutMerge(request);
+    if (closed) return { settled: false, reason: "needs-you", detail: `PR ${closed.number} was closed without a merge.` };
+  }
+  if (facts.busy || facts.waitsOnStarted || facts.helpersWorking) return { settled: false, reason: "working", detail: null };
+  const trouble =
+    facts.agentFailed ? "The agent's program stopped with a problem."
+    : facts.lastEnd === "error" ? "The last reply ended in an error."
+    : facts.lastEnd === "limit" ? "The last reply stopped at the model's usage limit."
+    : null;
+  if (facts.requests.length === 0) return { settled: false, reason: "idle", detail: trouble ?? "No request yet." };
+  if (facts.unhandledMessage) return { settled: false, reason: "idle", detail: trouble ?? "A message has no request yet." };
+  const open = facts.requests.filter((request) => request.state === "open");
+  if (open.length > 0) {
+    const pushedOnly = open.find((request) => request.code && request.pullRequests.length === 0);
+    return { settled: false, reason: "idle", detail: trouble ?? (pushedOnly ? "No pull request found yet." : null) };
+  }
+  if (facts.requests.some((request) => request.state === "merge")) {
+    const waiting = facts.requests.flatMap((request) => (request.state === "merge" ? request.pullRequests : [])).filter((pull) => pull.state !== "merged");
+    const names = waiting.map((pull) => `PR ${pull.number}`).join(", ");
+    return { settled: false, reason: "merge", detail: names === "" ? null : `Waiting for the merge of ${names}.` };
+  }
+  return { settled: true };
+}
+
+/** A request's state after GitHub's news about its pull requests. Returns the same state when nothing changes. */
+export function stateAfterPullRequests(request: ThreadRequest): RequestState {
+  if (!request.code || request.pullRequests.length === 0) return request.state;
+  if (request.state === "closed" || request.state === "settled") return request.state;
+  const live = request.pullRequests.filter((pull) => pull.state !== "closed");
+  // Every linked pull request was closed without a merge: the work is not done.
+  if (live.length === 0) return "open";
+  if (live.every((pull) => pull.state === "merged")) return "settled";
+  // The agent said it finished, or a pull request already exists: the request waits for the merge.
+  return request.state === "merge" ? "merge" : "open";
+}
+
+/** The result of a code request that its merged pull requests settled. */
+export function mergedResult(request: ThreadRequest): string {
+  const merged = request.pullRequests.filter((pull) => pull.state === "merged");
+  return merged.map((pull) => `${pull.title ? `${pull.title}: ` : ""}${pull.url} (merged)`).join("\n");
+}

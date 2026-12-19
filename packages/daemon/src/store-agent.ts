@@ -4,7 +4,10 @@ import {
   type AgentEvent,
   type AgentState,
   type HarnessOption,
+  type LinkedPullRequest,
+  type RequestState,
   type StoredEvent,
+  type ThreadRequest,
 } from "@catervas/core";
 import type { SqlDatabase } from "./sql.js";
 import { KEEP_CHARS, shortenValue } from "./history-trim.js";
@@ -306,7 +309,88 @@ export class AgentData {
       this.db.prepare(`DELETE FROM session_activity WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_costs WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_trims WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
+      this.db.prepare(`DELETE FROM thread_requests WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
+      this.db.prepare(`DELETE FROM thread_marks WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
     });
+  }
+
+  // ---- threads: the person's requests in each conversation, and the marks of whether it is settled ----
+
+  /** The requests of one conversation, oldest first, or of every conversation of the agent when no conversation is named. */
+  threadRequests(agentId: string, sessionId?: string): ThreadRequest[] {
+    const rows = (
+      sessionId === undefined
+        ? this.db.prepare(`SELECT * FROM thread_requests WHERE agent_id = ? ORDER BY created_at, rowid`).all(agentId)
+        : this.db.prepare(`SELECT * FROM thread_requests WHERE agent_id = ? AND session_id = ? ORDER BY created_at, rowid`).all(agentId, sessionId)
+    ) as ThreadRequestRow[];
+    return rows.map(toThreadRequest);
+  }
+
+  threadRequest(agentId: string, id: string): ThreadRequest | null {
+    const row = this.db.prepare(`SELECT * FROM thread_requests WHERE agent_id = ? AND id = ?`).get(agentId, id) as ThreadRequestRow | undefined;
+    return row ? toThreadRequest(row) : null;
+  }
+
+  /** Every request of the agent with a pull request that is not merged or closed yet, for the check with GitHub. */
+  threadRequestsWithOpenPullRequests(agentId: string): ThreadRequest[] {
+    return this.threadRequests(agentId).filter(
+      (request) => request.code && request.state !== "closed" && request.state !== "settled" && request.pullRequests.some((pull) => pull.state === "open" || pull.state === "draft"),
+    );
+  }
+
+  insertThreadRequest(request: ThreadRequest): void {
+    this.db
+      .prepare(
+        `INSERT INTO thread_requests (agent_id, id, session_id, words, code, state, result, pull_requests, created_at, ended_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        request.agentId,
+        request.id,
+        request.sessionId,
+        request.words,
+        request.code ? 1 : 0,
+        request.state,
+        request.result,
+        JSON.stringify(request.pullRequests),
+        request.createdAt,
+        request.endedAt,
+      );
+  }
+
+  updateThreadRequest(request: ThreadRequest): void {
+    this.db
+      .prepare(
+        `UPDATE thread_requests SET words = ?, code = ?, state = ?, result = ?, pull_requests = ?, ended_at = ? WHERE agent_id = ? AND id = ?`,
+      )
+      .run(
+        request.words,
+        request.code ? 1 : 0,
+        request.state,
+        request.result,
+        JSON.stringify(request.pullRequests),
+        request.endedAt,
+        request.agentId,
+        request.id,
+      );
+  }
+
+  /** The marks of one conversation; zeros when none were written yet. */
+  threadMarks(agentId: string, sessionId: string): ThreadMarks {
+    const row = this.db
+      .prepare(`SELECT person_at, handled_at, nudges FROM thread_marks WHERE agent_id = ? AND session_id = ?`)
+      .get(agentId, sessionId) as { person_at: number; handled_at: number; nudges: number } | undefined;
+    return { personAt: row?.person_at ?? 0, handledAt: row?.handled_at ?? 0, nudges: row?.nudges ?? 0 };
+  }
+
+  setThreadMarks(agentId: string, sessionId: string, marks: Partial<ThreadMarks>): void {
+    const next = { ...this.threadMarks(agentId, sessionId), ...marks };
+    this.db
+      .prepare(
+        `INSERT INTO thread_marks (agent_id, session_id, person_at, handled_at, nudges) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(agent_id, session_id) DO UPDATE SET person_at = excluded.person_at, handled_at = excluded.handled_at, nudges = excluded.nudges`,
+      )
+      .run(agentId, sessionId, next.personAt, next.handledAt, next.nudges);
   }
 
   /**
@@ -762,4 +846,50 @@ export class AgentData {
       )
       .run(agentId, agentId, keep);
   }
+}
+
+/** The marks Catervas keeps for each thread. Times are in milliseconds; zero when it never happened. */
+export interface ThreadMarks {
+  /** When the person last sent a message in the thread. */
+  personAt: number;
+  /** When the agent last answered the person's message with a request tool or with no_new_request. */
+  handledAt: number;
+  /** The "Continue" messages Catervas sent in a row without progress. */
+  nudges: number;
+}
+
+interface ThreadRequestRow {
+  agent_id: string;
+  id: string;
+  session_id: string;
+  words: string;
+  code: number;
+  state: string;
+  result: string | null;
+  pull_requests: string;
+  created_at: number;
+  ended_at: number | null;
+}
+
+function toThreadRequest(row: ThreadRequestRow): ThreadRequest {
+  let pullRequests: LinkedPullRequest[] = [];
+  try {
+    const parsed = JSON.parse(row.pull_requests) as unknown;
+    if (Array.isArray(parsed)) pullRequests = parsed as LinkedPullRequest[];
+  } catch {
+    // A damaged list reads as none, so that the request still shows.
+  }
+  const state: RequestState = row.state === "merge" || row.state === "settled" || row.state === "closed" ? row.state : "open";
+  return {
+    id: row.id,
+    agentId: row.agent_id,
+    sessionId: row.session_id,
+    words: row.words,
+    code: row.code === 1,
+    state,
+    result: row.result,
+    pullRequests,
+    createdAt: row.created_at,
+    endedAt: row.ended_at,
+  };
 }

@@ -27,6 +27,7 @@ export interface ToolEntry {
 }
 
 const OWNERS: readonly [RegExp, string][] = [
+  [/_request(s)?$/, "Threads"],
   [/design_system/, "Design System"],
   [/goal/, "Goal"],
   [/run_context|run_status|evidence|deliver_run|_repair|_improvement|_deployment|_recovery/, "Software factory"],
@@ -52,7 +53,7 @@ export const PLANNED: Readonly<Record<string, { disposition: "combine" | "retire
 
 export function toolInventory(): ToolEntry[] {
   const exposed: { tool: McpTool; connection: ToolEntry["connection"] }[] = [
-    ...workspaceTools({ goal: true, designSystem: true, factory: true }).map((tool) => ({ tool, connection: "catervas-workspace" as const })),
+    ...workspaceTools({ goal: true, threads: true, designSystem: true, factory: true }).map((tool) => ({ tool, connection: "catervas-workspace" as const })),
     ...JOBS_TEXT.tools(true).map((tool) => ({ tool, connection: "catervas-jobs" as const })),
   ];
   return exposed.map(({ tool, connection }) => {

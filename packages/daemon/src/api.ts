@@ -1084,6 +1084,16 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   // What the agent does with each card of the board that it has a conversation for, for the mark on the card's tile
   // (card kcard_669f08a4a7): card id to state, only for agents whose conversations this person may read.
+  // Every thread of the workspace's agents that this person may read, each with its state and requests (threads).
+  routes.get<{ Params: Params }>("/api/groups/:id/threads", async (request) => {
+    manager.group(request.params.id);
+    return { threads: manager.workspaceThreads(request.params.id, (agentId) => seesAgent(request, agentId)) };
+  });
+  // The person closes a request they no longer want. Only the person decides this.
+  routes.post<{ Params: Params & { request?: string } }>("/api/agents/:id/sessions/:session/requests/:request/close", async (request) => {
+    const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
+    return manager.closeRequest(id, session, (request.params as { request: string }).request);
+  });
   routes.get<{ Params: Params }>("/api/groups/:id/kanban/work", async (request) => {
     manager.group(request.params.id);
     return { cards: manager.cardWorkMarks(request.params.id, (agentId) => seesAgent(request, agentId)) };
@@ -1356,6 +1366,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     async (request, reply) => {
       const body = PromptBody.parse(request.body);
       manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
+      manager.notePersonMessage(request.params.id, request.params.session!);
       await manager.prompt(request.params.id, request.params.session!, body.text, { personId: personOf(request).id }, body.uploads);
       return reply.code(202).send({ ok: true });
     },
@@ -1368,6 +1379,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     async (request, reply) => {
       const body = SteerBody.parse(request.body);
       manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
+      manager.notePersonMessage(request.params.id, request.params.session!);
       const outcome = await manager.steer(request.params.id, request.params.session!, body.text, { personId: personOf(request).id });
       return reply.code(202).send({ ok: true, outcome });
     },
@@ -1540,6 +1552,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(groupId) && seesAgentId(agentId)) send({ type: "cardWork", groupId, cardId });
     };
     manager.on("cardWork", onCardWork);
+    // A thread's requests or state may have changed: Waiting on you, Settled and the open chat read the threads again.
+    const onThreads = (groupId: string, agentId: string, sessionId: string) => {
+      if (inGroup(groupId) && seesAgentId(agentId)) send({ type: "threads", groupId, agentId, sessionId });
+    };
+    manager.on("threads", onThreads);
     // A changed page or spreadsheet: only which one and its new revision. A page can hold up to 8 MB, and
     // sending it whole to every open dashboard of the workspace cost as much at 1000 dashboards as 1000 saves; only a
     // dashboard that has it open reads it again.
@@ -1596,6 +1613,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.off("model-center", onModelCenter);
       manager.off("activity", onActivity);
       manager.off("cardWork", onCardWork);
+      manager.off("threads", onThreads);
       manager.off("event", onEvent);
       manager.off("agent", onAgent);
       manager.off("removed", onRemoved);
@@ -1653,6 +1671,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.factoryTools,
     manager.context,
     manager.fixedSteps,
+    manager.threads,
   );
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
   // Who changed a connection is kept, once the change has been made. The connector is named in the path, or

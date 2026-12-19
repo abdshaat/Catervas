@@ -13,6 +13,8 @@ export type Delivery = "sent" | "steered" | "waits";
 
 /** Send a message from Slack or Discord, into the agent's work when it is busy in the conversation and can take one. */
 export async function deliver(manager: AgentManager, agentId: string, sessionId: string, text: string, uploads: readonly string[]): Promise<Delivery> {
+  // A person wrote it: the thread is not settled until the agent answers the message with a request tool.
+  manager.notePersonMessage(agentId, sessionId);
   if (!manager.busyIn(agentId, sessionId)) {
     await manager.prompt(agentId, sessionId, text, undefined, uploads);
     return "sent";
