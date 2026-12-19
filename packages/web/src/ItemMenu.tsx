@@ -1,4 +1,4 @@
-import { ArrowUpRight, FolderInput, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { ArrowUpRight, FileDown, FileType, FolderInput, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { isPinned, pinItem, readPins, unpin } from "./pins";
 import { showCardOnHome } from "./HomeCards";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -81,7 +81,7 @@ export function NameForm({
 
 /**
  * The "⋯" on a page's row, also opened by right-clicking the row: open it, rename it, pin it, move it among the
- * pages, or delete it.
+ * pages, export it as a Word or PDF file, or delete it.
  */
 export function ItemMenu({
   groupId,
@@ -167,6 +167,13 @@ export function ItemMenu({
                 }}
               >
                 Move to…
+              </MenuItem>
+              {/* The page on its own as a file, to print or send to someone (December 2026). */}
+              <MenuItem icon={<FileType size={14} />} onSelect={() => { close(false); void store.exportPage(item.id, "docx"); }}>
+                Export as Word
+              </MenuItem>
+              <MenuItem icon={<FileDown size={14} />} onSelect={() => { close(false); void store.exportPage(item.id, "pdf"); }}>
+                Export as PDF
               </MenuItem>
               <MenuSeparator />
               {/* A page goes to the Deleted list and can be brought back, so deleting it asks nothing (stage 4). */}

@@ -262,13 +262,13 @@ export function isGoalToolName(name: string | undefined): boolean {
 }
 
 /**
- * Whether a tool's own name is give_file of the workspace connection, which asks nobody: the file only goes
- * from the agent's project folder to the person, inside Catervas.
+ * Whether a tool's own name is give_file or export_page of the workspace connection, which ask nobody: the file only
+ * goes from the agent's project folder, or from a page of the workspace, to the person, inside Catervas.
  */
 export function isGiveFileToolName(name: string | undefined): boolean {
   if (typeof name !== "string") return false;
   const match = /^(?:mcp__)?([a-z0-9-]+)(?:__|[.:/])([a-z_]+)$/.exec(name);
-  return match !== null && match[1] === WORKSPACE_CONNECTOR && match[2] === "give_file";
+  return match !== null && match[1] === WORKSPACE_CONNECTOR && (match[2] === "give_file" || match[2] === "export_page");
 }
 
 /**

@@ -73,6 +73,8 @@ export function catervasToolSentence(tool: string, input: Record<string, unknown
       return { kind: "item", what: `Showed you ${say("item") ?? "an item"}` };
     case "give_file":
       return { kind: "file", what: `Gave you the file ${say("path") ?? say("name") ?? ""}`.trim() };
+    case "export_page":
+      return { kind: "file", what: `Gave you ${say("page") ?? "a page"} as a ${input.format === "pdf" ? "PDF" : "Word"} file` };
     case "add_knowledge":
       return { kind: "knowledge", what: "Wrote down something it learned in the Knowledge base" };
     default:

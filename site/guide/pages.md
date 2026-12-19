@@ -142,6 +142,19 @@ Words from outside the workspace, such as an email or a web page, are different.
 
 The pages stay useful when they stay short. The loop template **Tidy the knowledge base** merges repeats and splits long pages. **Map the project** completes Where things are for a large project. See [Loops](/guide/loops).
 
+## Exporting a page as a Word or PDF file
+
+You can save one page as a Word file (.docx) or a PDF file. Use the file to print the page or to send it to someone who does not use Catervas.
+
+1. Open the page's **⋯** menu, in the sidebar or at the top right of the page.
+2. Choose **Export as Word** or **Export as PDF**.
+
+Your browser saves the file under the page's name. You can also ask an agent, for example: "Send me the launch plan as a PDF." The agent puts the file in the chat, with a **Download** button.
+
+The file holds the page's name, its headings, its text with bold, italic and other styles, and its lists and checklists. It also holds quotes, code, tables, formulas and links to websites. Pictures that you added to the workspace are in the file too. Other pictures show as their caption or their address. The pages inside the page are not in the file. A link to another page shows as its words only. The PDF file is US Letter size, with a page number at the bottom of each sheet.
+
+The PDF file cannot show emoji, and it leaves them out. It also cannot show Arabic, Chinese and some other scripts, and it shows each of their letters as �. If your page uses these scripts, export it as a Word file.
+
 ## When an agent changes what you have open
 
 An agent can change a page while you have it open. Then the page shows the new version, and a line names the agent. You can be in the middle of typing at that time. Then your text stays, and Catervas asks which version to keep:
