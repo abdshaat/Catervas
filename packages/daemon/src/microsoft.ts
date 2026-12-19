@@ -5,7 +5,7 @@ import { CatervasError } from "./errors.js";
  * person's Outlook mail or calendar to be registered with it. The Catervas people install themselves carries no app
  * of its own (owner, 27 November 2026): the person registers one, in Microsoft's Entra admin centre, for "Any Entra
  * ID Tenant + Personal Microsoft accounts", with a return address of the kind Microsoft calls "Mobile and desktop
- * applications", and pastes its ID into Catervas (own-apps.ts). Catervas Cloud keeps Catervas's own app instead.
+ * applications", and pastes its ID into Catervas (own-apps.ts).
  *
  * Only the app's ID is needed, and it is public. Microsoft treats a desktop app as unable to keep a secret, so it
  * protects each sign-in with the one-time code check (PKCE) instead.

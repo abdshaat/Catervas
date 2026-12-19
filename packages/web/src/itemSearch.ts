@@ -1,13 +1,12 @@
 import { pageTrail } from "./pageTree";
-import type { FolderSummary, WorkspaceItemSummary } from "./workspaceItems";
+import type { WorkspaceItemSummary } from "./workspaceItems";
 
 /*
- * What the search box (the command bar) offers of a workspace's pages and spreadsheets. A page
- * is found by its name, and also by the names of the pages it sits inside; a spreadsheet by
- * its name and its folder's path.
+ * What the search box (the command bar) offers of a workspace's pages. A page is found by its name, and also by the
+ * names of the pages it sits inside.
  */
 
-export type ItemSection = "Pages" | "Spreadsheets";
+export type ItemSection = "Pages";
 
 export interface ItemHit {
   itemId: string;
@@ -19,26 +18,15 @@ export interface ItemHit {
   section: ItemSection;
 }
 
-export function itemHits(workspace: string, items: WorkspaceItemSummary[], folders: FolderSummary[]): ItemHit[] {
-  const folderPaths = new Map(folders.map((folder) => [folder.id, folder.path]));
+export function itemHits(workspace: string, items: WorkspaceItemSummary[]): ItemHit[] {
   return items.map((item) => {
-    if (item.kind === "page") {
-      const parents = pageTrail(items, item.id).map((page) => page.name);
-      return {
-        itemId: item.id,
-        label: item.name,
-        also: [workspace, ...parents].join(" "),
-        where: [workspace, ...parents].join(" › "),
-        section: "Pages",
-      };
-    }
-    const path = item.folderId ? folderPaths.get(item.folderId) : undefined;
+    const parents = pageTrail(items, item.id).map((page) => page.name);
     return {
       itemId: item.id,
       label: item.name,
-      also: path ? `${workspace} ${path}` : workspace,
-      where: path ? `${workspace} › ${path.split("/").join(" › ")}` : workspace,
-      section: "Spreadsheets",
+      also: [workspace, ...parents].join(" "),
+      where: [workspace, ...parents].join(" › "),
+      section: "Pages",
     };
   });
 }

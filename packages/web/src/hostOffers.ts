@@ -1,9 +1,6 @@
 import type { HostOffers } from "@catervas/core";
 
-/**
- * Whether this Catervas shows the page "Connectors and skills": for its own shelf, or for the Ecosystems section
- * alone, as the cloud does, which reads the ready-made lists for the names and descriptions of each part.
- */
+/** Whether this Catervas shows the page "Connectors and skills": for its own shelf, or for the Ecosystems section alone. */
 export function offersLibrary(offers: Pick<HostOffers, "shelf" | "ecosystems">): boolean {
   return offers.shelf || offers.ecosystems;
 }

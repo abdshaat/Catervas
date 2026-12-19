@@ -216,15 +216,6 @@ export interface Status {
 /** What an agent is doing, in the words a person would use. */
 export function statusOf(agent: AgentView): Status {
   if (agent.state === "error") return { label: "Stopped with a problem", tone: "fail", pulse: false };
-  // Where agents sleep to save cost, as in the cloud, a stopped agent is asleep, not switched off: the next message
-  // wakes it, and the person is told it is waking rather than shown a stopped agent.
-  if (agent.asleep !== undefined) {
-    if (agent.state === "starting" || agent.state === "provisioning" || (agent.state === "stopped" && (agent.waiting ?? 0) > 0)) {
-      return { label: "Waking up", tone: "idle", pulse: true };
-    }
-    if (agent.state === "stopping") return { label: "Going to sleep", tone: "idle", pulse: true };
-    if (agent.state === "stopped") return { label: "Asleep", tone: "idle", pulse: false };
-  }
   if (agent.state === "starting" || agent.state === "provisioning") {
     return { label: "Starting", tone: "idle", pulse: true };
   }

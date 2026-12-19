@@ -1,8 +1,8 @@
 import type { ChatQuestion, FirstReader, ModelPicks, WorkspaceColour } from "@catervas/core";
-import type { WaitingItem, AgentSpec, BoardDoc, BoardScope, ConnectorConfig, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption, McpServerSpec } from "@catervas/core";
+import type { WaitingItem, AgentSpec, ConnectorConfig, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption, McpServerSpec } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
-import type { DeletedPage, FolderSummary, WorkspaceItemSummary } from "./items.js";
+import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
 import type { RemoteCommand, PullRequestState } from "./remote.js";
 import type { RunnerClient } from "./runner-client.js";
 
@@ -74,40 +74,11 @@ export interface GroupView {
   connectedRepositories: string[] | null;
   /** The ids of the agents in the group. */
   members: string[];
-  /** The workspace's whiteboards, oldest first. A workspace can have none. */
-  boards: GroupBoard[];
-  /** The workspace's pages and spreadsheets, by name. */
+  /** The workspace's pages, by name. */
   items: WorkspaceItemSummary[];
-  /** The workspace's folders for its spreadsheets, sorted by path. */
-  folders: FolderSummary[];
   /** The workspace's Deleted list: the pages deleted, newest first, then those that went with them (stage 4). */
   deletedPages: DeletedPage[];
   createdAt: number;
-}
-
-/** One of a workspace's whiteboards, as listed under the workspace. */
-export interface GroupBoard {
-  id: string;
-  name: string;
-  /** How many workflows are drawn on it. */
-  workflows: number;
-}
-
-/** A whiteboard as the dashboard sees it. */
-export interface BoardView {
-  scope: BoardScope;
-  /** The name of the workspace or agent it belongs to. */
-  name: string;
-  /** The board's own name. An agent's own board is called "Whiteboard". */
-  title: string;
-  /** The workspace it belongs to, or null for an agent's own board. */
-  groupId: string | null;
-  doc: BoardDoc;
-  /** 0 for a board nothing has been saved on yet. */
-  version: number;
-  updatedAt: number | null;
-  /** The time zone of the computer Catervas runs on, which a workflow's wake-up time is in. */
-  timeZone: string;
 }
 
 export interface PendingPermission {
@@ -158,8 +129,6 @@ export interface AgentView {
   inheritedSkills: string[];
   /** The ready-made ecosystems it was given, by id. Missing where a host does not say. */
   ecosystems?: string[];
-  /** How many connectors it has, where a host lists them on their own tab rather than in `connectors`, as the cloud does. */
-  connectorCount?: number;
   /** The GitHub account this agent acts as, if any: its own, or else its group's. */
   github: GitHubAccount | null;
   /** True when that account is the group's and the agent has none of its own. */
@@ -178,7 +147,7 @@ export interface AgentView {
   /**
    * For an agent that thinks with its workspace's Model center: every model of every key and subscription there that
    * its harness can use, chosen under the chat's message box in place of the harness's own model choice. Missing for
-   * any other agent, and in the cloud.
+   * any other agent.
    */
   modelPicks?: ModelPicks;
   /**
@@ -188,21 +157,15 @@ export interface AgentView {
   commands: SlashCommand[];
   /**
    * Whether a message can reach the agent in the middle of its work, which it reads at its next pause without
-   * stopping. Known while it runs; missing where a host does not offer it, as the cloud does not yet.
+   * stopping. Known while it runs.
    */
   canSteer?: boolean;
   /**
    * A setup that the harness runs itself in a terminal, as Hermes's is, offered while the agent runs. Hermes keeps its
-   * model in its own settings, because it cannot use the workspace's Model center yet. Missing in the cloud.
+   * model in its own settings, because it cannot use the workspace's Model center yet.
    */
   setup?: SignInMethod[];
   state: AgentState;
-  /** Only where agents sleep, as in the cloud: true while its container sleeps, until its next message wakes it. */
-  asleep?: boolean;
-  /** Only where agents sleep: messages saved for an agent that is still waking up. */
-  waiting?: number;
-  /** Only where agents sleep: the number of the agent's newest event, which a dashboard without a live connection reads. */
-  lastEvent?: number;
   activity: AgentActivity;
   /** True when the agent is "busy" only because a conversation waits on a result, and no reply is being written. */
   waitingForResult: boolean;

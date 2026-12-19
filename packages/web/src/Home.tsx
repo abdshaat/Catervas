@@ -1,10 +1,10 @@
-import { isChanging, wakeButtons } from "./wake";
+import { isChanging } from "./agentState";
 import { Bot, ChevronRight, Layers, LoaderCircle, MessageSquare, Play, Search, Square } from "lucide-react";
 import { useRef, useState } from "react";
 import { useSlidingPill } from "./motion";
-import type { AgentView, BoardView, GroupView, HarnessView, SessionView } from "@catervas/daemon";
+import type { AgentView, GroupView, HarnessView, SessionView } from "@catervas/daemon";
 import { JobsHowTheyRun, NeedsYou, Panel, PanelEmpty, RecentList, StateBar, WorkspaceList } from "./Dashboard";
-import { groupJobCount, recentConversations, runningCount } from "./overview";
+import { groupJobCount, jobsTimeZone, recentConversations, runningCount } from "./overview";
 import { JobsComingUp, useListedJobs } from "./JobsView";
 import { AgentContextMenu, AgentMenuButton, useContextMenu } from "./Menu";
 import { NewAgent, WorkspaceMark } from "./Rail";
@@ -15,8 +15,7 @@ import { LibrarySymbol, ScheduleSymbol } from "./placeSymbols";
 import { store, useCatervas } from "./store";
 import { Button, PageHeader, Seal, StatusDot, StatusPill, statusOf, type Status } from "./ui";
 
-// "Asleep" holds only agents that sleep when idle, as in the cloud; a computer's own Catervas never has one there.
-const STATES = ["Waiting for you", "Working", "Ready", "Asleep", "Stopped", "Stopped with a problem"] as const;
+const STATES = ["Waiting for you", "Working", "Ready", "Stopped", "Stopped with a problem"] as const;
 type StateGroup = (typeof STATES)[number];
 
 /** Which state group an agent belongs to. Agents that are starting or stopping count as working. */
@@ -25,7 +24,6 @@ export function stateOf(status: Status): StateGroup {
   if (status.tone === "work" || status.pulse) return "Working";
   if (status.tone === "run") return "Ready";
   if (status.tone === "fail") return "Stopped with a problem";
-  if (status.label === "Asleep") return "Asleep";
   return "Stopped";
 }
 
@@ -82,7 +80,6 @@ export function Home({
   harnesses,
   containers,
   groups,
-  boards,
   sessions,
   onOpen,
   onBack,
@@ -91,7 +88,6 @@ export function Home({
   agents: AgentView[];
   harnesses: HarnessView[];
   containers: boolean;
-  boards: Record<string, BoardView>;
   sessions: Record<string, SessionView[]>;
   onOpen: (agentId: string) => void;
   onBack: () => void;
@@ -115,7 +111,7 @@ export function Home({
     needs.length === 0 ? "Nothing needs you." : `${needs.join(", ")}.`.replace(/^./, (first) => first.toUpperCase())
   }`;
 
-  // Every job: each workspace's, and each loose agent's own, drawn on a whiteboard or not.
+  // Every job: each workspace's, and each loose agent's own.
   const jobs = useListedJobs(
     groups,
     agents.filter((agent) => agent.group === null),
@@ -276,7 +272,7 @@ export function Home({
               count={jobs?.length}
             >
               {/* Said first, so that the times are read as what they are. */}
-              <JobsHowTheyRun timeZone={Object.values(boards)[0]?.timeZone} />
+              <JobsHowTheyRun timeZone={jobsTimeZone(jobStatuses)} />
               {jobs !== null && jobs.length === 0 ? (
                 <PanelEmpty>
                   No jobs yet. A job is work that runs on a schedule.
@@ -330,9 +326,7 @@ export function AgentListRow({
   const status = statusOf(agent);
   const running = agent.state === "running";
   const changing = isChanging(agent);
-  // Where agents sleep, the row's button wakes the agent or puts it to sleep, in those words.
-  const words = wakeButtons(agent);
-  const action = running ? (words?.sleep ?? "Stop") : (words?.wake ?? "Start");
+  const action = running ? "Stop" : "Start";
   const context = useContextMenu();
   return (
     <li

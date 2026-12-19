@@ -13,7 +13,7 @@ In a workspace, Catervas adds a short note for the agent to the first message of
 - the cards in progress, and the cards given to the agent
 - the questions that wait on you
 - the workspace's goal
-- the workspace's [knowledge pages](/guide/pages-and-spreadsheets#pages-every-agent-knows-about)
+- the workspace's [knowledge pages](/guide/pages#pages-every-agent-knows-about)
 
 The agent can ask for the same note again later. The chat shows your message as you typed it, without the note. A run of a job or a loop gets no note, so the run follows its steps exactly.
 
@@ -42,8 +42,6 @@ To send a message into the agent's work:
 A message that already waits above the box has a **Send now** arrow beside it, too. The chat shows the message at the place where the agent received it, with the words "Sent during the work" under it. A message with attached files always waits for the end of the reply. If the agent finishes before your message reaches it, Catervas sends the message as an ordinary message.
 
 A message that you write in Discord or Slack while the agent works goes into the work in the same way, when the agent program can read it. Otherwise, the message waits for the end of the reply.
-
-An agent in Catervas Cloud reads a message during its work in the same way.
 
 ### Giving an agent a file
 
@@ -88,21 +86,13 @@ The agent can give the same kinds of file that you can attach, up to 20 MB. Cate
 
 ### Opening what the agent made or changed
 
-When an agent makes or changes a page or a spreadsheet in its workspace, a card under its reply names the item. The card also says whether the agent made the item or changed it. Press **Open** on the card to go directly to the item. Each item shows one time under a reply, however many times the agent changed it in that reply. If somebody deleted the item after that, the card says so and has no button.
+When an agent makes or changes a page in its workspace, a card under its reply names the page. The card also says whether the agent made the page or changed it. Press **Open** on the card to go directly to the page. Each page shows one time under a reply, however many times the agent changed it in that reply. If somebody deleted the page after that, the card says so and has no button.
 
 Catervas adds this card by itself, however the agent made the change. For example, an agent can change a page with a script of its own. Then the card shows in the conversation that the agent replies in at that moment. If the agent replies in no conversation at that moment, no card shows.
 
-You can also ask the agent to show you an item, for example "show me the launch plan". The agent then puts a card for the item under its reply. That card says only what the item is, because the agent did not make or change it.
+You can also ask the agent to show you a page, for example "show me the launch plan". The agent then puts a card for the page under its reply. That card says only what the page is, because the agent did not make or change it.
 
 When an agent makes or changes a page in Notion through the Notion connector, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
-
-An agent in the cloud shows these cards in the same way, for its workspace's pages and spreadsheets and for Notion.
-
-#### Files with an agent in the cloud
-
-An agent in the cloud takes and gives files in the same way. A file that you attach waits in Catervas until the agent is awake. Then Catervas puts the file in the agent's project folder, in the agent's own computer in the cloud. As a result, a message with files to a sleeping agent wakes it, as any message does.
-
-The agent's computer already has what it needs to read and change PDF, Word, Excel and PowerPoint files, and also the older Office kinds. So nobody needs to install anything during a conversation.
 
 ### Finding a conversation
 
@@ -178,7 +168,7 @@ Agent programs understand short commands at the start of a message. Examples are
 
 Catervas sends a command like any other message, and the agent program does what the command says. The program's answer shows in the chat.
 
-Each program has its own commands, so the list is different for each agent. The list also includes the skills and plugins that the agent has. The list shows after the agent opens its first conversation. In Catervas Cloud, the list stays while the agent sleeps, because your next message wakes it. Codex writes its skills with a `$` in front of the name, such as `$imagegen`. The list puts them in the box in that form.
+Each program has its own commands, so the list is different for each agent. The list also includes the skills and plugins that the agent has. The list shows after the agent opens its first conversation. Codex writes its skills with a `$` in front of the name, such as `$imagegen`. The list puts them in the box in that form.
 
 Some commands are useful only in the program's own terminal window, for example commands that change its colours. They are in the list because the program lists them. In the chat, possibly they do nothing useful.
 
@@ -195,29 +185,13 @@ Some commands are useful only in the program's own terminal window, for example 
 
 When an agent waits for a result, its conversation shows the turning circle in the conversations menu, under **Working now**. The conversation itself also says so above the message box. If you do not want the agent to continue, press **Stop** there. You can still write to the agent while it waits.
 
-### When too many agents are awake in the cloud
-
-In Catervas Cloud, an agent sleeps after 15 minutes without work, and your next message wakes it. If the agent's computer stops while the agent works, the reply ends with a line that says so, and your next message wakes the agent again. The same happens when the computer stops answering for some minutes. A program that the agent started, such as a server, can keep the agent awake for 30 minutes after the last reply. Then the agent sleeps, and a line in the chat names the program. An agent also sleeps when nobody gave it a message for 4 hours, even if a program still runs inside it. In both cases the program stops.
-
-An agent starts on a computer with half a processor and 4 GiB of memory. Catervas always keeps part of that memory and the first claim on the processor for itself, so that it can save the agent's files and put the agent to sleep. The commands that the agent runs, such as builds and tests, use the rest. When they need more, the computer moves part of their memory to a file on its disk, so they become slower but go on. A command that still needs more stops, and a line in the chat says so. The agent itself keeps running.
-
-Before an agent sleeps, Catervas pauses its commands and saves its files. If the files cannot be saved, the agent sleeps anyway, and a line in the chat says so. Its earlier saves stay, and the project is saved every 10 minutes while it changes. When Catervas's own programs fill the memory, Catervas gives the agent a larger computer, but only up to a limit. The cloud lets only a limited number of agents be awake at the same time. There is a limit for each workspace and one for the whole cloud.
-
-If the limit is reached when you send a message, the agent stays asleep, and Catervas keeps your message. The conversation says one time that your message waits. When another agent goes to sleep, its place becomes free, and your agent wakes by itself. Then it answers each message that waited. You do not have to send the message again.
-
-A message waits for up to one hour. If no place becomes free in that time, the conversation says that the message was not given, and you can send it again. If you stop the conversation while the message waits, Catervas removes the message, and the agent stays asleep.
-
-A job or a notice from Catervas waits in the same way. A run of a job that cannot wake its agent waits, and its reason says so. The run begins when the agent wakes. If the agent does not wake within one hour, the run ends as **Skipped**.
-
-If you press **Wake up** while the limit is reached, Catervas refuses at once. Nothing waits in that case, so try again in a few minutes.
-
 ### The panel beside the chat
 
 When a conversation has content, a panel on the right of the chat shows the progress of the work. To fold a part at the top of the panel, click its name. The checkpoints card stays at the bottom of the panel, where you can always see it.
 
-- **Subagents** lists each helper agent that the agent started in this conversation, when it started one. Each row shows the helper's letter, its task and its state (Working, Done, Failed or Stopped). While a helper works, the row shows what it does now. When it ends, the row shows its number of steps and how long it took. The row also shows the helper's model. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
+- **Subagents** lists each helper agent that the agent started in this conversation, when it started one. The list has two groups. **Working** comes first and holds the helpers that work now, in the order they started. **Finished** comes next and holds the helpers that are done, failed or stopped, the newest first. While a helper still works, **Finished** is folded: press it to open it. When the last helper ends, **Finished** opens by itself. Each row shows the helper's letter, its task and its state (Working, Done, Failed or Stopped). While a helper works, the row shows what it does now. When it ends, the row shows its number of steps and how long it took. The row also shows the helper's model. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
 - **To do** shows the agent's own to-do list, when it keeps one. A tick shows beside each item that is done.
-- **Outputs** lists everything that the conversation made or changed, newest first. These items are pages and spreadsheets of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
+- **Outputs** lists everything that the conversation made or changed, newest first. These items are pages of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
 - **Used in this conversation** shows the files that you attached and the connectors that the agent used, with their logos. It also shows how many web searches the agent made, how many web pages it read, and the skills that it used.
 - **Checkpoints**, the card at the bottom, is the timeline of the agent's latest reply.
 
@@ -226,8 +200,6 @@ In the checkpoints card, each row is a step, in plain words. A row shows the log
 While the agent works, the last row shows what it does now. When the agent program tells the cost of the reply, the card shows that cost too. Only the last eight steps show. To see all steps, click "earlier steps" above the card.
 
 Outputs and Used cover the whole conversation, also the earlier parts that you did not scroll to. To close the panel, press the ✕ at its top. To show it again, press the **Progress** button beside **New conversation** above the chat. Your browser remembers your choice. In a narrower window, the panel starts closed, and the **Progress** button opens it over the chat.
-
-An agent in the cloud shows the panel in the same way, and Catervas makes the panel from the whole conversation.
 
 ### Subagents
 
@@ -311,7 +283,7 @@ If the card holds one question with one answer, a press on a choice sends it at 
 
 Your answers go to the agent as your next message in the same conversation, so you see them in the chat. The card then says that you answered it. If the agent still replies when you answer, your answers wait until the agent finishes. If you write in the chat instead of on the card, the card closes. As a result, an old answer cannot reach a conversation that continued without it.
 
-Until you answer, **Waiting on you** also lists the same questions under **Asked in a chat** and counts them. So you can answer them there, and you do not need to open the conversation. An answer in either place closes the card in both places. Discord and Slack show no cards, so there the questions show as text, and you answer in words. An agent in the cloud asks in the chat in the same way. A question that it puts on **Waiting on you** shows in its chat there too.
+Until you answer, **Waiting on you** also lists the same questions under **Asked in a chat** and counts them. So you can answer them there, and you do not need to open the conversation. An answer in either place closes the card in both places. Discord and Slack show no cards, so there the questions show as text, and you answer in words.
 
 ## Modes
 
@@ -378,7 +350,7 @@ Each time an agent starts, Catervas also tells it that it works inside Catervas.
 - that you read its work in the chat, not in a terminal
 - to ask you to add a connection in Catervas, and not to ask for a password
 
-An agent in a workspace also learns that it can make [pages and spreadsheets](/guide/pages-and-spreadsheets) for you, in the same plain style. You can ask such an agent for a document, a report, notes or a spreadsheet. By default, it then makes a page or a spreadsheet in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
+An agent in a workspace also learns that it can make [pages](/guide/pages) for you, in the same plain style. You can ask such an agent for a document, a report, notes or a list. By default, it then makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
 
 Claude Code gets this note together with its own built-in instructions, so the note does not show in the instructions file. Codex and Hermes find the note at the top of their instructions file, between two marker lines. Catervas writes that part again at every start, so a change inside it does not last. Write your own instructions below it.
 
@@ -392,13 +364,7 @@ The writing rules follow ASD-STE100 Simplified Technical English. Aircraft maker
 
 Steps for you are a numbered list of commands, and a risk starts with "Warning:" or "Caution:". Code, commands, file names and quoted error text stay exact. When you ask, website text, advertisements and emails in your own voice can use another style.
 
-Every agent has the soul, in Catervas and in the cloud, for every agent program. An agent that already runs takes the soul the next time it starts. Until then, a conversation that is already open continues as before. The writing rules win over an agent's own instructions. On the length, the detail and the tone of a reply, the agent's own instructions win.
-
-### For an agent in the cloud
-
-An agent in the cloud has the same instructions file, in the same place in its Settings. An Owner of the workspace can change it, and a Member can read it. While the agent is awake, you see the file as it is in the agent's own computer, with any additions from the agent. The agent uses a change that you save from its next conversation.
-
-While the agent sleeps, you see the file as it was when the agent went to sleep. Catervas writes a change that you save into the agent's computer the next time it wakes. The instructions can be up to 100,000 characters long.
+Every agent has the soul, for every agent program. An agent that already runs takes the soul the next time it starts. Until then, a conversation that is already open continues as before. The writing rules win over an agent's own instructions. On the length, the detail and the tone of a reply, the agent's own instructions win.
 
 ## The agent program's own options
 
@@ -407,12 +373,6 @@ Each agent program has its own options, such as which mode to work in. They show
 A Cato agent on the workspace's Model center lists, at **Model**, every model of every key and subscription there, such as Claude, GPT and Gemini models. [Choose a model in the chat](./signing-in#choose-a-model-in-the-chat) explains it.
 
 The list shows Claude Code's recommended model one time, under its own name, and not also as "Default (recommended)". A choice belongs to one agent, so two agents on the same program can use two different models.
-
-### For an agent in the cloud
-
-An agent in the cloud offers the same three choices in the same places. Its agent program lists the choices itself, and the program runs only while the agent is awake. After one agent of a workspace wakes, every new agent of that workspace offers the same choices at once. As a result, you can choose its model and effort before you send it anything. Its first reply then already uses them. In a workspace where no agent woke yet, a line under the message box says that the choices come with the first conversation.
-
-Your first message wakes the agent. A choice made while the agent is awake applies at once, in the conversations that are already open. Catervas keeps a choice made while the agent sleeps, and shows it at once. The agent uses that choice when it next wakes, also after many sleeps. The models in the list are the ones that the workspace's model key can use.
 
 If the model provider still refuses the chosen model, the agent's answer says so in a plain sentence. Then do one of these steps:
 
@@ -429,7 +389,7 @@ The **Customize** tab holds everything that you can change about the agent: **De
 
 **Instructions** shows the agent program's own instructions file, such as `CLAUDE.md` for Claude Code. The agent reads this file at the start of every conversation. Below it, **Add a file** makes another instructions file beside it. Type a name such as `RULES.md` and press **Add**. The new file shows as a card of its own, where you write it, save it, or delete it. If the name has no `.md` ending, Catervas adds it.
 
-Each file belongs to this agent only, so a change to it changes nothing for any other agent. Added files work with Claude Code, which reads every file in its rules folder as more instructions. Codex, Cato and Hermes read only their one instructions file, so the tab offers no added files for them. For now, an agent in the cloud has only its one instructions file.
+Each file belongs to this agent only, so a change to it changes nothing for any other agent. Added files work with Claude Code, which reads every file in its rules folder as more instructions. Codex, Cato and Hermes read only their one instructions file, so the tab offers no added files for them.
 
 Under **Safety**, in **Approvals**, you choose when the agent must ask you before it acts. The agent program's own settings file is under **Instructions**.
 

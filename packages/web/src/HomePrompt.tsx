@@ -19,7 +19,6 @@ import { useNeedsModel } from "./ConnectCato";
 import { CONNECT_CATO_WORDS } from "./connectCato";
 import { store, useCatervas } from "./store";
 import { Button, LogoMark, Seal } from "./ui";
-import { sleepsWhenIdle } from "./wake";
 import { MAKE_TONE } from "./itemIcon";
 import { BoardSymbol, ScheduleSymbol } from "./placeSymbols";
 
@@ -294,7 +293,7 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
             {candidates.map((each) => (
               <option key={each.id} value={each.id}>
                 {each.name}
-                {each.state === "running" ? "" : sleepsWhenIdle(each) ? " (asleep)" : " (stopped)"}
+                {each.state === "running" ? "" : " (stopped)"}
               </option>
             ))}
           </select>
@@ -305,9 +304,7 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
             : sending === "sending"
               ? "Sending…"
               : problem === null && agent.state !== "running"
-                ? sleepsWhenIdle(agent)
-                  ? `${agent.name} is asleep. Your message wakes it.`
-                  : `${agent.name} is stopped. Sending starts it.`
+                ? `${agent.name} is stopped. Sending starts it.`
                 : ""}
         </p>
         <Button type="submit" variant="primary" iconOnly aria-label={`Send to ${agent.name}`} title="Send the message" disabled={!canSend}>

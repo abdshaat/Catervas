@@ -8,20 +8,15 @@ import path from "node:path";
 import {
   DEFAULT_KANBAN_RULES,
   DEFAULT_OWNER,
-  EMPTY_BOARD,
   NO_GOAL,
   nextWorkspaceColour,
   workspaceColourOf,
   daemonPaths,
   type AgentEvent,
   type AgentSpec,
-  type BoardDoc,
-  type BoardScope,
-  type CreateBoardInput,
   type ConnectRepositoriesInput,
   type CreateGroupInput,
   type GroupSpec,
-  type RenameBoardInput,
   type ReorderGroupsInput,
   type UpdateGroupInput,
   describeWorkflow,
@@ -37,11 +32,11 @@ import { JobBook, type JobAccessNeed, type JobOwner, type JobShelf } from "./job
 import { JobRunner, type CodeResult, type SessionChoices } from "./job-runs.js";
 import { Kanban } from "./kanban.js";
 import type { ManagerOptions } from "./manager.js";
-import type { BoardView, GroupView, Holder, RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
+import type { GroupView, Holder, RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 import type { ManagerViews } from "./manager-views.js";
 import { newId } from "./names.js";
 import type { ConnectorSignIn, SignInTarget } from "./oauth.js";
-import type { AgentRecord, BoardEntry, Store } from "./store.js";
+import type { AgentRecord, Store } from "./store.js";
 import { Notices, chatAgentOf } from "./notices.js";
 import { PullRequestCommentWatch } from "./pr-comment-watch.js";
 import type { Secrets } from "./vault.js";
@@ -103,7 +98,6 @@ export interface WorkspaceAgents {
 /** What the workspace part needs from the rest of the manager, besides its agents. */
 export interface WorkspaceHost {
   emit(event: "groups", views: GroupView[]): unknown;
-  emit(event: "board", view: BoardView): unknown;
   /** The agent with this id, refusing one that does not exist. */
   record(agentId: string): AgentRecord;
   /** Write an agent's git name and sign-in again, after its workspace's GitHub account changed. */
@@ -134,9 +128,9 @@ export interface WorkspaceManagerOptions {
 }
 
 /**
- * What belongs to a workspace rather than to one agent: the workspaces themselves, their whiteboards, pages and
- * files, the board of cards, jobs and their schedules, and the goal. Each agent in no workspace has its own
- * whiteboard and jobs, which are kept here too. In the cloud this is the workspace's own object.
+ * What belongs to a workspace rather than to one agent: the workspaces themselves, their pages and files, the
+ * board of cards, jobs and their schedules, and the goal. Each agent in no workspace has its own jobs, which are
+ * kept here too. In the cloud this is the workspace's own object.
  */
 export class WorkspaceManager {
   private readonly store: Store;
@@ -272,9 +266,6 @@ export class WorkspaceManager {
         members: (groupId) => this.members(groupId).map(({ id, name, jobsOnly }) => ({ id, name, jobsOnly })),
         agentName: (agentId) => this.store.getAgent(agentId)?.spec.name ?? null,
         efforts: (agentId) => agents.effortLevels(agentId),
-        boards: (owner) => this.jobBoardsOf(owner),
-        doc: (scope) => this.store.getBoard(scope)?.doc ?? EMPTY_BOARD,
-        boardsChanged: (boardIds) => this.emitBoards(boardIds),
         ...(agents.modelChoices && { models: (agentId: string) => agents.modelChoices!(agentId) }),
         ...(agents.jobShelf && { shelf: () => agents.jobShelf!() }),
         ...(agents.jobMissingKeys && { missingKeys: (jobId: string, name: string) => agents.jobMissingKeys!(jobId, name) }),
@@ -385,7 +376,6 @@ export class WorkspaceManager {
       // A first agent on the default program (no program chosen) is the workspace's one default Cato, owed until made.
       defaultCato: input.firstAgent && input.agentHarness === undefined ? "pending" : "no",
     };
-    // A new workspace starts with no whiteboard; one is made only when asked for.
     this.store.saveGroup(spec);
     return this.groupChanged(spec.id);
   }
@@ -517,83 +507,7 @@ export class WorkspaceManager {
     };
   }
 
-  // ---- whiteboards -----------------------------------------------------------
-  //
-  // A workspace can have any number of whiteboards, or none. Each is made on
-  // purpose, has a name, and can be renamed or deleted; deleting one deletes
-  // what was drawn on it, workflows included, for good. Every agent that is in
-  // no workspace has one whiteboard of its own. An agent in a workspace uses
-  // its workspace's boards. A board goes when what it belongs to is deleted.
-
-  board(scope: BoardScope): BoardView {
-    const { name, title, groupId } = this.boardOwner(scope);
-    const saved = this.store.getBoard(scope);
-    return {
-      scope,
-      name,
-      title,
-      groupId,
-      doc: saved?.doc ?? EMPTY_BOARD,
-      version: saved?.version ?? 0,
-      updatedAt: saved?.updatedAt ?? null,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    };
-  }
-
-  /**
-   * Save a board. The save names the version it was made on; if the board has
-   * been saved since, by another tab or window, the save is refused so that it
-   * cannot quietly undo that change.
-   */
-  saveBoard(scope: BoardScope, doc: BoardDoc, version: number): BoardView {
-    const { ownerId } = this.boardOwner(scope);
-    const current = this.store.getBoard(scope)?.version ?? 0;
-    if (version !== current) {
-      throw new CatervasError(
-        409,
-        "This board was changed in another tab or window, so your last change was not saved. The newest version is shown now.",
-      );
-    }
-    this.afterBoardSaved(this.store.saveBoard(scope, ownerId, doc));
-    const view = this.board(scope);
-    this.host.emit("board", view);
-    return view;
-  }
-
-  /**
-   * After a whiteboard was saved: the boards that lost a drawing to it are shown again, each job changed on it
-   * keeps an effort its agent offers, and open dashboards are told how the jobs stand.
-   */
-  afterBoardSaved(saved: { movedFrom: string[]; jobs: string[] }): void {
-    for (const jobId of saved.jobs) this.jobBook.fitEffort(jobId);
-    this.emitBoards(saved.movedFrom);
-    this.jobs.refresh();
-  }
-
-  /** Send these whiteboards, by their rows, to every open dashboard. One that is gone is left out. */
-  emitBoards(boardIds: string[]): void {
-    for (const boardId of new Set(boardIds)) {
-      const scope: BoardScope = boardId.startsWith("agent:") ? { kind: "agent", id: boardId.slice("agent:".length) } : { kind: "board", id: boardId };
-      try {
-        this.host.emit("board", this.board(scope));
-      } catch {
-        // The whiteboard or its agent was deleted, or the agent now uses its workspace's whiteboards.
-      }
-    }
-  }
-
-  /**
-   * The whiteboards a job may be drawn on: a workspace's own, or the own whiteboard of an agent in no workspace.
-   * An agent that has joined a workspace keeps its own jobs, which can no longer be drawn.
-   */
-  jobBoardsOf(owner: JobOwner): { scope: BoardScope; boardId: string; name: string }[] {
-    if ("groupId" in owner) {
-      return this.store.listBoards(owner.groupId).map((entry) => ({ scope: { kind: "board", id: entry.id }, boardId: entry.id, name: entry.name }));
-    }
-    const record = this.store.getAgent(owner.agentId);
-    if (!record || this.groupOf(record.spec)) return [];
-    return [{ scope: { kind: "agent", id: owner.agentId }, boardId: `agent:${owner.agentId}`, name: "Whiteboard" }];
-  }
+  // ---- jobs of an agent in no workspace -------------------------------------
 
   /** Who owns the jobs of an agent in no workspace, refusing an agent in a workspace, whose jobs are its workspace's. */
   ownJobsOwner(agentId: string): JobOwner {
@@ -601,62 +515,6 @@ export class WorkspaceManager {
     const group = this.groupOf(spec);
     if (group) throw new CatervasError(409, `${spec.name} is in the workspace ${group.name}, so its jobs are the workspace's.`);
     return { agentId };
-  }
-
-  /** Who owns the jobs drawn on a whiteboard. */
-  jobOwnerOfBoard(scope: BoardScope): JobOwner {
-    if (scope.kind === "agent") return { agentId: scope.id };
-    return { groupId: this.boardEntry(scope.id).groupId };
-  }
-
-  /** Make a new whiteboard in a workspace. Without a name it is "Whiteboard", or "Whiteboard 2" and so on. */
-  createBoard(groupId: string, input: CreateBoardInput): BoardView {
-    const spec = this.groupSpec(groupId);
-    const taken = new Set(this.store.listBoards(groupId).map((entry) => entry.name));
-    let name = input.name ?? "Whiteboard";
-    for (let count = 2; input.name === undefined && taken.has(name); count++) name = `Whiteboard ${count}`;
-    const id = newId("brd");
-    this.store.createBoard(id, groupId, spec.ownerId, name);
-    this.groupChanged(groupId);
-    return this.board({ kind: "board", id });
-  }
-
-  renameBoard(id: string, input: RenameBoardInput): BoardView {
-    const entry = this.boardEntry(id);
-    this.store.renameBoard(id, input.name);
-    this.groupChanged(entry.groupId);
-    const view = this.board({ kind: "board", id });
-    this.host.emit("board", view);
-    return view;
-  }
-
-  /** Delete one of a workspace's whiteboards for good. The jobs drawn on it are kept, drawn nowhere. */
-  deleteBoard(id: string): void {
-    const entry = this.boardEntry(id);
-    this.store.deleteBoard(id);
-    this.groupChanged(entry.groupId);
-    this.jobs.refresh();
-  }
-
-  private boardEntry(id: string): BoardEntry {
-    const entry = this.store.boardEntry(id);
-    if (!entry) throw new CatervasError(404, "This whiteboard has been deleted.");
-    return entry;
-  }
-
-  /** Who a board belongs to, refusing a board that does not exist. */
-  boardOwner(scope: BoardScope): { name: string; title: string; groupId: string | null; ownerId: string } {
-    if (scope.kind === "board") {
-      const entry = this.boardEntry(scope.id);
-      const spec = this.groupSpec(entry.groupId);
-      return { name: spec.name, title: entry.name, groupId: spec.id, ownerId: spec.ownerId };
-    }
-    const { spec } = this.host.record(scope.id);
-    const group = this.groupOf(spec);
-    if (group) {
-      throw new CatervasError(409, `${spec.name} uses the whiteboards of its workspace, ${group.name}.`);
-    }
-    return { name: spec.name, title: "Whiteboard", groupId: null, ownerId: spec.ownerId };
   }
 
   /** Delete a group. Only a group with no agents in it can be deleted. */

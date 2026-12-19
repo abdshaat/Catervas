@@ -1,23 +1,22 @@
 import type { WorkspaceColour } from "@catervas/core";
-import { newAgentChoices } from "./cloudWords";
-import { ArrowDown, ArrowUp, ArrowUpRight, FileText, FolderPlus, MoreHorizontal, Pencil, Plus, Presentation, Settings as SettingsIcon, Sheet, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, FileText, MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { AgentView, GroupBoard, GroupView, HarnessView } from "@catervas/daemon";
+import type { AgentView, GroupView, HarnessView } from "@catervas/daemon";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, useDismiss } from "./Menu";
 import { store, useCatervas } from "./store";
 import { addAgentRefusal } from "./people";
 import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
-import { FOLDER_TONE, MAKE_TONE, WHITEBOARD_TONE } from "./itemIcon";
+import { MAKE_TONE } from "./itemIcon";
 import { Button, Cato, FIELD } from "./ui";
 import { HarnessLogo, ImportQuestion, WhereQuestion, type Where } from "./Welcome";
 import { workspacePrograms } from "./workspaceProgram";
 import { PROGRAM_WORDS } from "./WorkspaceProgram";
-import { NameForm as RenameForm } from "./Folders";
+import { NameForm as RenameForm } from "./ItemMenu";
 import { itemsOf, MAKE_PLACEHOLDER, type Makeable } from "./workspaceItems";
 
 /*
- * What the old side list beside the dark rail shared with the rest of the dashboard: a workspace's mark, the menus of
- * a workspace and a whiteboard, and the New agent menu. The side list itself gave way to Sidebar.tsx on 16 December 2026.
+ * What the old side list beside the dark rail shared with the rest of the dashboard: a workspace's mark, the menu of
+ * a workspace, and the New agent menu. The side list itself gave way to Sidebar.tsx on 16 December 2026.
  */
 
 /** Ctrl+K on Windows and Linux, ⌘K on a Mac. */
@@ -78,106 +77,6 @@ export function WorkspaceMark({
     >
       {name.slice(0, 1).toUpperCase()}
     </span>
-  );
-}
-
-/** The menu of one of a workspace's whiteboards: rename it, or delete it for good. */
-export function BoardMenu({
-  board,
-  contextAt = null,
-  onContextClose,
-  size = "row",
-}: {
-  board: GroupBoard;
-  contextAt?: { top: number; left: number } | null;
-  onContextClose?: () => void;
-  size?: "row" | "header";
-}) {
-  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
-  const [mode, setMode] = useState<"menu" | "rename" | "delete">("menu");
-  const [name, setName] = useState(board.name);
-  const opener = useRef<HTMLButtonElement>(null);
-  const where = at ?? contextAt;
-  const close = (refocus: boolean) => {
-    setAt(null);
-    onContextClose?.();
-    setMode("menu");
-    if (refocus) opener.current?.focus();
-  };
-  useEffect(() => {
-    if (contextAt) setName(board.name);
-  }, [contextAt, board.name]);
-  const workflows = board.workflows;
-  return (
-    <>
-      <button
-        ref={opener}
-        aria-label={`More for the ${board.name} whiteboard`}
-        title="More"
-        aria-haspopup="menu"
-        aria-expanded={where !== null}
-        className={`flex items-center justify-center rounded-md text-ink-3 hover:bg-hover hover:text-ink ${
-          size === "header" ? "size-8 max-sm:size-11 pointer-coarse:size-11" : "size-6 max-sm:size-9 pointer-coarse:size-11"
-        }`}
-        onClick={() => {
-          if (where) return close(false);
-          setName(board.name);
-          setAt(anchorBelow(opener.current, 240));
-        }}
-      >
-        <MoreHorizontal size={size === "header" ? 16 : 15} aria-hidden />
-      </button>
-      {where && (
-        <FloatingMenu at={where} width={240} label={`More for the ${board.name} whiteboard`} onClose={close} opener={opener}>
-          {mode === "menu" && (
-            <>
-              <MenuItem icon={<Pencil size={14} />} onSelect={() => setMode("rename")}>
-                Rename
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem danger icon={<Trash2 size={14} />} onSelect={() => setMode("delete")}>
-                Delete…
-              </MenuItem>
-            </>
-          )}
-          {mode === "rename" && (
-            <RenameForm
-              id={`rename-${board.id}`}
-              name={name}
-              setName={setName}
-              onCancel={() => close(true)}
-              onSave={() => {
-                if (name.trim() !== "" && name.trim() !== board.name) void store.renameBoard(board.id, name.trim());
-                close(true);
-              }}
-            />
-          )}
-          {mode === "delete" && (
-            <div className="space-y-2 p-2 text-[13px]">
-              <p>
-                Delete {board.name}? Everything drawn on it goes for good
-                {workflows > 0 ? `, including ${workflows === 1 ? "its workflow" : `its ${workflows} workflows`}` : ""}.
-              </p>
-              <div className="flex justify-end gap-1.5">
-                <Button variant="quiet" dense onClick={() => close(true)}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="danger"
-                  dense
-                  onClick={() => {
-                    close(false);
-                    void store.deleteBoard(board.id);
-                  }}
-                >
-                  Delete
-                </Button>
-              </div>
-            </div>
-          )}
-        </FloatingMenu>
-      )}
-    </>
   );
 }
 
@@ -249,15 +148,6 @@ export function WorkspaceMenu({
               </MenuItem>
               <MenuItem icon={<SettingsIcon size={14} />} onSelect={() => { close(false); store.showGroup(group.id, "settings"); }}>
                 Settings
-              </MenuItem>
-              <MenuItem
-                icon={<Presentation size={14} className={WHITEBOARD_TONE} />}
-                onSelect={() => {
-                  close(false);
-                  void store.createBoard(group.id);
-                }}
-              >
-                New whiteboard
               </MenuItem>
               {(moveUp || moveDown) && <MenuSeparator />}
               {moveUp && (
@@ -339,7 +229,7 @@ export function NewAgent({
   group,
   agentOnly = false,
 }: {
-  /** Makes only an agent, as the "+" beside the sidebar's Agents heading does, never a page or a spreadsheet. */
+  /** Makes only an agent, as the "+" beside the sidebar's Agents heading does, never a page. */
   agentOnly?: boolean;
   harnesses: HarnessView[];
   containers: boolean;
@@ -357,18 +247,17 @@ export function NewAgent({
 }) {
   const [open, setOpen] = useState(false);
   const { offers, people, agents } = useCatervas();
-  // A workspace's "+" first asks what to make once Catervas keeps pages and spreadsheets.
+  // A workspace's "+" first asks what to make once Catervas keeps pages: an agent or a page.
   const offersItems = !agentOnly && variant === "row" && group !== undefined && itemsOf(group) !== null;
   const firstStep = offersItems ? "choose" : "agent";
-  const [making, setMaking] = useState<"choose" | "agent" | "folder" | Makeable>(firstStep);
+  const [making, setMaking] = useState<"choose" | "agent" | Makeable>(firstStep);
   const [workspaceName, setWorkspaceName] = useState("");
   const [fixedAt, setFixedAt] = useState({ top: 0, left: 0 });
   // An agent's group is chosen here, when it is made, and at no later time.
   const [chosenGroup, setChosenGroup] = useState("");
-  const choices = newAgentChoices(offers);
   // Where every agent must be in a workspace, the first one is chosen until the person picks another.
   const groupId =
-    group?.id ?? (groups.some((each) => each.id === chosenGroup) ? chosenGroup : choices.noWorkspace ? null : (groups[0]?.id ?? null));
+    group?.id ?? (groups.some((each) => each.id === chosenGroup) ? chosenGroup : null);
   // Only an Owner makes agents in a workspace of several people; anyone else is told so before choosing a program.
   const chosen = group ?? groups.find((each) => each.id === groupId);
   const refusedHere = chosen ? addAgentRefusal(people[chosen.id], chosen.name) : null;
@@ -475,26 +364,14 @@ export function NewAgent({
                 <FileText size={16} aria-hidden className={`mt-0.5 ${MAKE_TONE.page}`} />
                 <span className="font-medium">New page</span>
               </button>
-              <button role="menuitem" className={CHOICE} onClick={() => setMaking("spreadsheet")}>
-                <Sheet size={16} aria-hidden className={`mt-0.5 ${MAKE_TONE.spreadsheet}`} />
-                <span className="font-medium">New spreadsheet</span>
-              </button>
-              <button role="menuitem" className={CHOICE} onClick={() => setMaking("folder")}>
-                <FolderPlus size={16} aria-hidden className={`mt-0.5 ${FOLDER_TONE}`} />
-                <span className="font-medium">New folder</span>
-              </button>
             </div>
-          ) : (making === "page" || making === "spreadsheet" || making === "folder") && group ? (
+          ) : making === "page" && group ? (
             <form
               className="pop-in space-y-2 px-4 py-3"
               onSubmit={async (event) => {
                 event.preventDefault();
                 if (workspaceName.trim() === "") return;
-                const made =
-                  making === "folder"
-                    ? (await store.createFolder(group.id, workspaceName.trim())) !== null
-                    : await store.createItem(group.id, making, workspaceName.trim(), null);
-                if (made) close(false);
+                if (await store.createItem(group.id, making, workspaceName.trim())) close(false);
               }}
             >
               <label htmlFor="new-item-name" className="block text-[13px] font-medium">
@@ -553,7 +430,7 @@ export function NewAgent({
                 <button
                   key={harness.id}
                   className="flex min-h-8 py-1 pointer-coarse:min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] transition-colors hover:bg-hover"
-                  onClick={() => (choices.askWhere ? setAsking(harness) : create(harness.id, "docker", false))}
+                  onClick={() => setAsking(harness)}
                 >
                   <HarnessLogo harness={harness} size={22} />
                   <span>
@@ -582,7 +459,7 @@ export function NewAgent({
                     className={`${FIELD} mt-1 w-full`}
                     onChange={(event) => setChosenGroup(event.target.value)}
                   >
-                    {choices.noWorkspace && <option value="">None</option>}
+                    <option value="">None</option>
                     {groups.map((each) => (
                       <option key={each.id} value={each.id}>
                         {each.name}
@@ -597,7 +474,7 @@ export function NewAgent({
                   It stays in “{group.name}”.
                 </p>
               )}
-              {!group && choices.fromFile && (
+              {!group && (
               <label className="flex w-full cursor-pointer rounded-md px-3 py-2 text-[13px] text-ink-2 hover:bg-hover hover:text-ink focus-within:bg-hover">
                 <span>
                   From a saved file…

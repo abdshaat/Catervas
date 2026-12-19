@@ -10,7 +10,7 @@ import type { GitHub } from "./github.js";
 import { isGroupId, secretKey, type AgentUses, type AgentView, type ConnectorView, type GroupView, type Live, type OpenChatQuestion, type PendingPermission, type SessionView } from "./manager-shared.js";
 import type { WorkspaceManager } from "./manager-workspaces.js";
 import type { ConnectorSignIn } from "./oauth.js";
-import type { AgentRecord, BoardEntry, SessionRecord, Store } from "./store.js";
+import type { AgentRecord, SessionRecord, Store } from "./store.js";
 import type { Secrets } from "./vault.js";
 
 /** What the views read from the rest of the manager. */
@@ -64,8 +64,6 @@ export class ManagerViews {
 
   groups(): GroupView[] {
     const agents = this.store.listAgents();
-    const boards = new Map<string, BoardEntry[]>();
-    for (const entry of this.store.listBoards()) boards.set(entry.groupId, [...(boards.get(entry.groupId) ?? []), entry]);
     return this.store.listGroups().map(({ spec, createdAt }) => ({
       id: spec.id,
       name: spec.name,
@@ -83,9 +81,7 @@ export class ManagerViews {
       members: agents
         .filter((record) => record.spec.group?.groupId === spec.id)
         .map((record) => record.spec.id),
-      boards: (boards.get(spec.id) ?? []).map(({ id, name, workflows }) => ({ id, name, workflows })),
       items: this.host.workspaces.items.summaries(spec.id),
-      folders: this.host.workspaces.items.folders(spec.id),
       deletedPages: this.host.workspaces.items.deletedPages(spec.id),
       createdAt,
     }));

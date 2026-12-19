@@ -7,8 +7,7 @@ import type { Secrets } from "./vault.js";
  * The Catervas people install themselves carries no app of its own with any of these services (owner, 27 November
  * 2026). Each service asks every program that signs a person in to be registered with it, so a person who wants one
  * of those connections registers an app of their own, following the numbered steps the dashboard shows when they
- * first press its sign-in button, and pastes its ID here. Catervas Cloud keeps Catervas's own apps instead, as
- * settings of the deployment, and offers none of this.
+ * first press its sign-in button, and pastes its ID here.
  *
  * An app is kept in the vault, because Google's comes with a secret. The secret is never sent back to the
  * dashboard. An app given as a setting when Catervas starts, such as `CATERVAS_MICROSOFT_CLIENT_ID`, wins over a

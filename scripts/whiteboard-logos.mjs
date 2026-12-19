@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Makes the pictures of the whiteboard's technology logos, one SVG file for
- * each logo listed in packages/core/src/logos.ts, in
- * packages/web/public/logos/. Run it after changing that list:
+ * Makes the pictures of the technology logos, one SVG file for each logo
+ * listed in packages/core/src/logos.ts, in packages/web/public/logos/. The
+ * whiteboard they were first made for left Catervas; the connectors and the
+ * catalogue still show them. Run it after changing that list:
  *
  *   mkdir /tmp/logo-src && cd /tmp/logo-src && npm pack devicon simple-icons
  *   mkdir dv si && tar xzf devicon-*.tgz -C dv && tar xzf simple-icons-*.tgz -C si

@@ -10,12 +10,10 @@ import {
   MoreHorizontal,
   Play,
   Plus,
-  Presentation,
   Square,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { WHITEBOARD_TONE } from "./itemIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentView, GroupView, JobAccessNeed, JobDetail, JobRunEntry, JobSummary } from "@catervas/daemon";
 import { accessNeedWords } from "./connectorAccess";
@@ -55,7 +53,7 @@ import { NewJobChat } from "./NewJobChat";
 import { FloatingMenu, MenuItem, MenuSeparator, anchorBelow } from "./Menu";
 import { ago, wakeWords } from "./overview";
 import { HttpError, store, useCatervas } from "./store";
-import { Button, ConfirmButton, EmptyNote, FIELD, Seal, Switch } from "./ui";
+import { Button, EmptyNote, FIELD, Seal, Switch } from "./ui";
 
 /** What each kind of step is, in a sentence, as "Add a step" explains it. */
 const KIND_HELP: Record<EditKind, string> = {
@@ -457,7 +455,6 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
   return (
     <div className="space-y-4">
       <JobHeader owner={owner} jobId={jobId} detail={detail} draft={draft} onRename={(name) => update({ ...draft, name })} onDetail={setDetail} />
-      {detail?.drawing && <DrawingLine detail={detail} onDetail={setDetail} />}
       {jobId === null && (
         <p className="rounded-md border border-line bg-sunken px-3.5 py-2.5 text-[13px] text-ink-2">A new job starts switched off. Run now tries it once.</p>
       )}
@@ -532,7 +529,6 @@ function JobHeader({
   onDetail: (detail: JobDetail) => void;
 }) {
   const [menu, setMenu] = useState(false);
-  const [drawing, setDrawing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const going = detail?.run ?? null;
@@ -578,16 +574,6 @@ function JobHeader({
       {menu && detail && jobId !== null && (
         <FloatingMenu at={anchorBelow(opener.current, 224)} label="More for this job" opener={opener} onClose={() => setMenu(false)}>
           <MenuItem
-            icon={<Presentation size={14} className={WHITEBOARD_TONE} />}
-            onSelect={() => {
-              setMenu(false);
-              setDrawing(true);
-            }}
-          >
-            {detail.drawing ? "Draw it on another whiteboard…" : "Show on a whiteboard…"}
-          </MenuItem>
-          <MenuSeparator />
-          <MenuItem
             icon={<Trash2 size={14} />}
             danger
             onSelect={() => {
@@ -599,11 +585,10 @@ function JobHeader({
           </MenuItem>
         </FloatingMenu>
       )}
-      {drawing && detail && <DrawDialog owner={owner} detail={detail} onClose={() => setDrawing(false)} onDetail={onDetail} />}
       {deleting && detail && (
         <div role="alertdialog" aria-label="Delete this job" className="notice flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
           <span className="min-w-0 flex-1">
-            Delete "{detail.name}" for good? It stops waking up, and its drawing goes too. A run that is going finishes first.
+            Delete "{detail.name}" for good? It stops waking up. A run that is going finishes first.
           </span>
           <Button variant="quiet" onClick={() => setDeleting(false)}>
             Cancel
@@ -621,105 +606,6 @@ function JobHeader({
         </div>
       )}
     </header>
-  );
-}
-
-function DrawingLine({ detail, onDetail }: { detail: JobDetail; onDetail: (detail: JobDetail) => void }) {
-  const drawing = detail.drawing!;
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-2">
-      <Presentation size={14} aria-hidden className={WHITEBOARD_TONE} />
-      <span className="min-w-0 basis-[calc(100%-2rem)] sm:flex-1 sm:basis-auto">
-        Also drawn on the whiteboard {drawing.boardName}. Changes there and here are made to the same job.
-      </span>
-      <Button variant="quiet" dense onClick={() => store.showBoard(drawing.scope.id)}>
-        Open the drawing
-      </Button>
-      <ConfirmButton
-        dense
-        confirmLabel="Remove the drawing"
-        question={`Remove the drawing from "${drawing.boardName}"? The job keeps running. You can draw it again.`}
-        onConfirm={() => void store.removeJobDrawing(detail.id).then((read) => read && onDetail(read))}
-      >
-        Remove the drawing
-      </ConfirmButton>
-    </div>
-  );
-}
-
-function DrawDialog({
-  owner,
-  detail,
-  onClose,
-  onDetail,
-}: {
-  owner: JobsOwner;
-  detail: JobDetail;
-  onClose: () => void;
-  onDetail: (detail: JobDetail) => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const { jobs } = useOwnerJobs(owner);
-  const boards = detail.whiteboards.filter((board) => board.boardId !== detail.drawing?.boardId);
-  // An agent in no workspace has one whiteboard of its own, so it cannot be given a new one.
-  const canMakeBoard = owner.kind === "group";
-  const [chosen, setChosen] = useState<string>(boards[0]?.boardId ?? (canMakeBoard ? "new" : ""));
-  useEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-  }, []);
-  const count = (boardId: string) => jobs?.filter((job) => job.drawing?.boardId === boardId).length ?? 0;
-  const name = chosen === "new" ? "a new whiteboard" : `"${boards.find((board) => board.boardId === chosen)?.name ?? ""}"`;
-  return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="draw-title"
-      onClose={onClose}
-      className="m-auto w-[min(460px,calc(100vw-2rem))] max-w-none bg-transparent p-0 text-ink backdrop:bg-black/50"
-    >
-      <div className="pop space-y-3 p-5 text-[13px]">
-        <h2 id="draw-title" className="text-[16px] font-semibold">
-          Show "{detail.name}" on a whiteboard
-        </h2>
-        <p className="text-ink-2">A change on the drawing changes this job too.</p>
-        <fieldset className="space-y-1">
-          <legend className="sr-only">Which whiteboard</legend>
-          {boards.map((board) => (
-            <label key={board.boardId} className="flex min-h-9 items-center gap-2 rounded-md px-2 hover:bg-hover">
-              <input type="radio" name="board" checked={chosen === board.boardId} onChange={() => setChosen(board.boardId)} />
-              <span className="min-w-0 flex-1 truncate">{board.name}</span>
-              <span className="text-[12px] text-ink-3">
-                {count(board.boardId) === 1 ? "1 job" : `${count(board.boardId)} jobs`}
-              </span>
-            </label>
-          ))}
-          {canMakeBoard && (
-          <label className="flex min-h-9 items-center gap-2 rounded-md px-2 hover:bg-hover">
-            <input type="radio" name="board" checked={chosen === "new"} onChange={() => setChosen("new")} />
-            <span>A new whiteboard</span>
-          </label>
-          )}
-          {!canMakeBoard && boards.length === 0 && <p className="px-2 text-ink-3">It is already drawn on {owner.name}'s whiteboard.</p>}
-        </fieldset>
-        <div className="flex justify-end gap-2">
-          <Button variant="quiet" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            disabled={chosen === ""}
-            onClick={() =>
-              void store.drawJob(detail.id, owner.id, chosen === "new" ? null : chosen).then((read) => {
-                if (read) onDetail(read);
-                onClose();
-              })
-            }
-          >
-            Draw it on {name}
-          </Button>
-        </div>
-      </div>
-    </dialog>
   );
 }
 
@@ -765,7 +651,7 @@ function WakesUp({
             When a card lands in a column
           </label>
           {/* A comment on a pull request wakes a job since 6 December 2026, only where Catervas signs in to GitHub from
-              the computer: Catervas Cloud does not watch pull request comments yet, so it does not offer the choice (card kcard_41b154077c). */}
+              the computer (card kcard_41b154077c). */}
           {(offers.github || onComment) && (
             <label className="flex items-center gap-1.5">
               <input

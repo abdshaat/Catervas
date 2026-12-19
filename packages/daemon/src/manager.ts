@@ -67,14 +67,10 @@ import {
   type AgentExport,
   type AgentSpec,
   type AgentState,
-  type BoardDoc,
-  type BoardScope,
   type ConnectorConfig,
   type CreateAgentInput,
-  type CreateBoardInput,
   type CreateGroupInput,
   workspaceAgentName,
-  type RenameBoardInput,
   type Workflow,
   type ReorderGroupsInput,
   type GroupSpec,
@@ -120,7 +116,7 @@ import { afterCommand, readCommand, type PullRequestState, type RemoteCommand } 
 import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
-import { WorkspaceItems, type DeletedPage, type FolderSummary, type WorkspaceItemSummary } from "./items.js";
+import { WorkspaceItems, type DeletedPage, type WorkspaceItemSummary } from "./items.js";
 import { Kanban, type KanbanCardView, type KanbanComment } from "./kanban.js";
 import type { GoogleApp } from "./google.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
@@ -158,7 +154,6 @@ import {
   secretKey,
   type AgentUses,
   type AgentView,
-  type BoardView,
   type ConnectorView,
   type GroupView,
   type Holder,
@@ -169,13 +164,13 @@ import {
   type PendingPermission,
   type SessionView,
 } from "./manager-shared.js";
-import { newJobId, type AgentRecord, type BoardEntry, type InterruptSource, type SessionRecord, type Store } from "./store.js";
+import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
 import { NO_LIMITS, type CallLimits } from "./call-limits.js";
 import { LoggedUsage, noLimits, type Limits, type Usage } from "./sockets.js";
 
 export { CatervasError };
-export type { AgentView, BoardView, ConnectorView, GroupBoard, GroupView, HarnessFileView, HarnessView, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
+export type { AgentView, ConnectorView, GroupView, HarnessFileView, HarnessView, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
 
 /** The ready-made skills every agent is given, so that it can read and change the files a person attaches. */
 export const FILE_SKILLS = ["pdf", "docx", "xlsx", "pptx"] as const;
@@ -322,8 +317,6 @@ interface ManagerEvents {
   /** Sent with every group whenever a group, or who is in one, has changed. */
   groups: [views: GroupView[]];
   removed: [agentId: string];
-  /** Sent whenever a whiteboard is saved, so every open dashboard shows the latest. */
-  board: [view: BoardView];
   /** What a workspace's agents spent on model use changed (card kcard_b5862c31bc). */
   spending: [groupId: string];
   /** A workspace's Model center changed: a key added, moved or resting at its limit. */
@@ -614,7 +607,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       notices: options.notices,
       sockets: { limits: this.limits, usage: this.costs },
       host: {
-        emit: (event: "groups" | "board", view: GroupView[] | BoardView) => this.emit(event as "groups", view as GroupView[]),
+        emit: (event: "groups", views: GroupView[]) => this.emit(event, views),
         record: (agentId) => this.record(agentId),
         writeGitIdentity: (spec) => this.writeGitIdentity(spec),
         attachConnectorTo: (holder, connectorId, secrets) => this.attachConnectorTo(holder, connectorId, secrets),
@@ -1392,12 +1385,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       github: spec.github,
       prTemplate: spec.prTemplate,
     });
-    // An agent in no workspace has a whiteboard of its own, and the copy gets a
-    // copy of it. A copy in a workspace already sees the workspace's board.
-    const board = spec.group ? null : this.store.getBoard({ kind: "agent", id });
-    if (board) this.store.saveBoard({ kind: "agent", id: copy.id }, spec.ownerId, board.doc);
-    // Its jobs drawn on no whiteboard are copied too. Every copied job starts switched off.
-    if (!spec.group) this.copyOwnJobs(copy.id, spec.ownerId, this.undrawnOwnJobs(id));
+    // An agent in no workspace has jobs of its own, and the copy gets a copy of each, switched off. A copy in a
+    // workspace already sees the workspace's jobs.
+    if (!spec.group) this.copyOwnJobs(copy.id, spec.ownerId, this.ownJobs(id));
     return this.start(copy.id);
   }
 
@@ -1539,7 +1529,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.agentHolder(this.record(agentId).spec);
   }
 
-  // ---- workspaces and their whiteboards, kept in manager-workspaces.ts --------
+  // ---- workspaces, kept in manager-workspaces.ts ------------------------------
 
   groups(): GroupView[] {
     return this.views.groups();
@@ -1727,32 +1717,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.workspaces.groupSignOut(id, name);
   }
 
-  board(scope: BoardScope): BoardView {
-    return this.workspaces.board(scope);
-  }
-
-  saveBoard(scope: BoardScope, doc: BoardDoc, version: number): BoardView {
-    return this.workspaces.saveBoard(scope, doc, version);
-  }
-
-  createBoard(groupId: string, input: CreateBoardInput): BoardView {
-    return this.workspaces.createBoard(groupId, input);
-  }
-
-  renameBoard(id: string, input: RenameBoardInput): BoardView {
-    return this.workspaces.renameBoard(id, input);
-  }
-
-  deleteBoard(id: string): void {
-    this.workspaces.deleteBoard(id);
-  }
-
   ownJobsOwner(agentId: string): JobOwner {
     return this.workspaces.ownJobsOwner(agentId);
-  }
-
-  jobOwnerOfBoard(scope: BoardScope): JobOwner {
-    return this.workspaces.jobOwnerOfBoard(scope);
   }
 
   // ---- export and import ----------------------------------------------------
@@ -1760,7 +1726,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Write an agent out as a document that can make the same setup again. No keys, no sign-ins. */
   exportAgent(agentId: string): AgentExport {
     const { spec } = this.record(agentId);
-    const ownBoard = spec.group ? null : this.store.getBoard({ kind: "agent", id: agentId });
     // For an agent in a group, the file also holds the connectors and skills it
     // has from the group, so that it makes a complete agent anywhere.
     const used = this.uses(spec);
@@ -1798,18 +1763,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       skills,
       harnessFiles: this.ownHarnessFiles(agentId),
       prTemplate: spec.prTemplate,
-      // Only the agent's own whiteboard; a workspace's board stays with the workspace.
-      ...(ownBoard && { board: ownBoard.doc }),
-      ...(!spec.group && { jobs: this.undrawnOwnJobs(agentId) }),
+      // Only the agent's own jobs; a workspace's jobs stay with the workspace.
+      ...(!spec.group && { jobs: this.ownJobs(agentId) }),
     };
   }
 
-  /** The jobs of an agent in no workspace that are drawn on no whiteboard, as an export holds them. */
-  private undrawnOwnJobs(agentId: string): { workflow: Workflow; effort: string }[] {
-    return this.store
-      .jobsOf({ agentId })
-      .filter((job) => job.drawing === null)
-      .map((job) => ({ workflow: job.workflow, effort: job.effort }));
+  /** The jobs of an agent in no workspace, as an export holds them. */
+  private ownJobs(agentId: string): { workflow: Workflow; effort: string }[] {
+    return this.store.jobsOf({ agentId }).map((job) => ({ workflow: job.workflow, effort: job.effort }));
   }
 
   /** Give an agent in no workspace jobs of its own, each with a new id and switched off. */
@@ -1882,9 +1843,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       prTemplate: document.prTemplate,
     });
     this.applyHarnessFiles(created.id, document.harnessFiles);
-    // An agent made from a file is in no workspace, so the board is its own.
-    if (document.board) this.store.saveBoard({ kind: "agent", id: created.id }, ownerId, document.board);
-    if (document.jobs) this.copyOwnJobs(created.id, ownerId, document.jobs);
+    // An agent made from a file is in no workspace, so its jobs are its own. A file saved while whiteboards were in
+    // Catervas may hold the agent's whiteboard: the jobs drawn on it are copied too, and the rest of it is ignored.
+    const drawn = (document.board?.workflows ?? []).map((workflow) => ({ workflow, effort: DEFAULT_JOB_EFFORT }));
+    const jobs = [...(document.jobs ?? []), ...drawn];
+    if (jobs.length > 0) this.copyOwnJobs(created.id, ownerId, jobs);
     return this.changed(created.id);
   }
 

@@ -1,8 +1,7 @@
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
 /*
- * A workspace's pages as a tree (connected pages, stage 2b): pages sit inside pages, to any depth, and never in
- * folders. Everything here works on the summaries the daemon lists, so the sidebar, the path above a page's
+ * A workspace's pages as a tree (connected pages, stage 2b): pages sit inside pages, to any depth. Everything here works on the summaries the daemon lists, so the sidebar, the path above a page's
  * title, the "Move to…" dialog and dragging in the sidebar all agree on one tree.
  */
 

@@ -12,7 +12,7 @@ import { LOGO_ACCEPT, logoFromFile } from "./workspaceLogo";
 
 /**
  * A workspace's Settings tab: its Model center, its agents' programs, its name, colour and logo. Each setting is a section of its own, so that more can be added
- * below, such as the settings of a team in the cloud.
+ * below.
  */
 export function WorkspaceSettings({ group }: { group: GroupView }) {
   const { offers, agents } = useCatervas();

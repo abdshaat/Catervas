@@ -8,7 +8,6 @@ import {
   isCodeOnly,
   CODE_LIMITS,
   stepLabel,
-  type BoardScope,
   type Incident,
   type LinkExit,
   type PermissionOption,
@@ -36,8 +35,8 @@ import {
 
 /**
  * Running jobs. A job is kept on its own, owned by a workspace or by an agent
- * in no workspace, and may be drawn on a whiteboard or not; this file wakes
- * each one up on its schedule and takes a run through its steps.
+ * in no workspace. This file wakes each one up on its schedule and takes a run
+ * through its steps.
  *
  * In order: the scheduler notices that a job's wake-up time has come. The run
  * makes sure its agent is running, starting it if it is stopped, and waits
@@ -232,9 +231,7 @@ export interface JobStatus {
   groupId: string | null;
   /** The agent in no workspace it belongs to, or null. */
   agentId: string | null;
-  /** The whiteboard it is drawn on, or null when it is drawn on none. */
-  scope: BoardScope | null;
-  /** The id of its frame on the whiteboard, which is the job's own id. */
+  /** The job's own id, as its workflow keeps it. */
   workflowId: string;
   enabled: boolean;
   effort: string;
@@ -242,6 +239,11 @@ export interface JobStatus {
   ready: boolean;
   run: JobRunView | null;
   last: JobRunView | null;
+  /**
+   * The time zone its wake-up time is in: that of the computer Catervas runs on. The dashboard says it beside the
+   * jobs coming up. Until whiteboards left Catervas, it came with a whiteboard.
+   */
+  timeZone: string;
 }
 
 /** What is kept in memory about a run that is going. */
@@ -861,6 +863,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]]; inc
 
   /** How every job stands. */
   statuses(): JobStatus[] {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return this.store.listJobs().map((job) => {
       const recent = this.store.runsOfJob(job.id, 8);
       const going = [...this.runs.values()].find((run) => run.jobId === job.id);
@@ -869,13 +872,13 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]]; inc
         jobId: job.id,
         groupId: job.groupId,
         agentId: job.agentId,
-        scope: job.drawing?.scope ?? null,
         workflowId: job.id,
         enabled: job.enabled,
         effort: job.effort,
         ready: this.problems(job).length === 0,
         run: going ? this.view(going) : null,
         last: last ? this.view(last) : null,
+        timeZone,
       };
     });
   }
@@ -904,7 +907,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]]; inc
     if (!this.closed && this.listenerCount("jobs") > 0) this.emit("jobs", this.statuses());
   }
 
-  /** Tell open dashboards how the jobs stand, after something outside a run changed them, such as a saved whiteboard. */
+  /** Tell open dashboards how the jobs stand, after something outside a run changed them. */
   refresh(): void {
     this.changed();
   }

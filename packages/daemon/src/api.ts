@@ -10,11 +10,7 @@ import {
   AgentExport,
   ConnectorConfig,
   CreateAgentInput,
-  BoardScope,
-  CreateBoardInput,
   CreateGroupInput,
-  RenameBoardInput,
-  SaveBoardInput,
   UpdateAgentInput,
   UpdateGroupInput,
   ConnectRepositoriesInput,
@@ -22,7 +18,6 @@ import {
   Role,
   personName,
   EVERYTHING_OFFERED,
-  type HostOffers,
   type ConnectionChangeKind,
   type StoredEvent,
 } from "@catervas/core";
@@ -49,7 +44,7 @@ import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
 import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type Identity, type Person } from "./sockets.js";
 import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
-import { CatervasError, type AgentManager, type AgentView, type BoardView, type GroupView } from "./manager.js";
+import { CatervasError, type AgentManager, type AgentView, type GroupView } from "./manager.js";
 import { AccessChange, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, refusalSentence } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import type { WorkspaceItem, WorkspaceItemSummary } from "./items.js";
@@ -91,8 +86,6 @@ export interface ApiOptions {
   home: string;
   /** The key that locks the vault, written into a backup when it is kept in the keychain. */
   vaultKey: Buffer;
-  /** What this Catervas offers the dashboard. Left out, everything, as on a person's own machine. */
-  offers?: HostOffers;
   /** Whether a newer release of Catervas exists. Left out, nothing is said about updates. */
   updates?: UpdateCheck;
   /**
@@ -130,9 +123,6 @@ const PermissionBody = z.object({
   note: z.string().max(4000).optional(),
 });
 const JobSwitchBody = z.object({ on: z.boolean() });
-/** Making a job: the whole job (see JobSave), and optionally the whiteboard to draw it on. */
-const JobCreateBody = z.object({ drawOn: z.string().min(1).nullable().optional() }).passthrough();
-const JobDrawBody = z.object({ board: z.string().min(1) });
 const AuthBody = z.object({ token: z.string() });
 const InviteBody = z.object({ email: z.string().min(3).max(320), role: Role.default("member") });
 const RoleBody = z.object({ role: Role });
@@ -149,38 +139,29 @@ const AddEcosystemBody = z.object({
 const CloneBody = z.object({ fullName: z.string() });
 const KeysBody = z.object({ secrets: z.record(z.string(), z.string()) });
 const DiscordBody = z.object({ token: z.string().min(1) });
+/** A new page. Spreadsheets left Catervas, so "page" is the only kind there is. */
 const NewItemBody = z.object({
-  kind: z.enum(["page", "spreadsheet"]),
+  kind: z.literal("page", { error: "Catervas makes pages only. Spreadsheets left Catervas." }),
   name: z.string().min(1).max(200),
-  /** The folder to make a spreadsheet in; left out or null for the top of the workspace. A page is refused one. */
-  folderId: z.string().max(100).nullable().optional(),
-  /** For a page: the page to make it inside; left out or null for the top level. */
+  /** The page to make it inside; left out or null for the top level. */
   parentId: z.string().max(100).nullable().optional(),
-  /** For a page: its emoji. */
+  /** Its emoji. */
   emoji: z.string().max(40).nullable().optional(),
 });
-/**
- * A new name, another folder (null for the top of the workspace), or both. For a page: another page to sit inside
- * (null for the top level), or an emoji (null or empty to remove it).
- */
+/** A page's new name, another page to sit inside (null for the top level), or an emoji (null or empty to remove it). */
 const ChangeItemBody = z
   .object({
     name: z.string().min(1).max(200).optional(),
-    folderId: z.string().max(100).nullable().optional(),
     parentId: z.string().max(100).nullable().optional(),
     /** For a page, with parentId: the page beside it to put it just before, or null for after the last of them. */
     before: z.string().max(100).nullable().optional(),
     emoji: z.string().max(40).nullable().optional(),
   })
   .refine(
-    (body) => body.name !== undefined || body.folderId !== undefined || body.parentId !== undefined || body.emoji !== undefined,
-    "Give a new name, a folder, a page to sit inside or an emoji.",
+    (body) => body.name !== undefined || body.parentId !== undefined || body.emoji !== undefined,
+    "Give a new name, a page to sit inside or an emoji.",
   )
   .refine((body) => body.before === undefined || body.parentId !== undefined, "Give the page it sits inside with the page to put it before.");
-const NewFolderBody = z.object({ name: z.string().min(1).max(120), parentId: z.string().max(100).nullable().optional() });
-const ChangeFolderBody = z
-  .object({ name: z.string().min(1).max(120).optional(), parentId: z.string().max(100).nullable().optional() })
-  .refine((body) => body.name !== undefined || body.parentId !== undefined, "Give a new name or a folder to move it into.");
 const ItemContentBody = z.object({ content: z.unknown(), revision: z.number().int().min(1) });
 /* A workspace's board of cards. The lengths are checked again, with plainer words, in kanban.ts. */
 const KanbanColumnBody = z.object({ name: z.string().max(200) });
@@ -700,32 +681,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
 
   // Groups: agents that use one GitHub account, one set of connectors and one set of skills.
-  // Whiteboards. ":kind" is "board" for one of a workspace's whiteboards, named
-  // by its own id, or "agent" for the own board of an agent in no workspace.
-  routes.post<{ Params: Params }>("/api/groups/:id/boards", async (request, reply) =>
-    reply.code(201).send(manager.createBoard(request.params.id, CreateBoardInput.parse(request.body ?? {}))),
-  );
-  routes.patch<{ Params: { id: string } }>("/api/boards/board/:id", async (request) =>
-    manager.renameBoard(request.params.id, RenameBoardInput.parse(request.body)),
-  );
-  routes.delete<{ Params: { id: string } }>("/api/boards/board/:id", async (request, reply) => {
-    manager.deleteBoard(request.params.id);
-    return reply.code(204).send();
-  });
-  routes.get<{ Params: { kind: string; id: string } }>("/api/boards/:kind/:id", async (request) =>
-    manager.board(BoardScope.parse(request.params)),
-  );
-  routes.put<{ Params: { kind: string; id: string } }>(
-    "/api/boards/:kind/:id",
-    { bodyLimit: 8 * 1024 * 1024 },
-    async (request) => {
-      const body = SaveBoardInput.parse(request.body);
-      return manager.saveBoard(BoardScope.parse(request.params), body.doc, body.version);
-    },
-  );
 
-  // Jobs, each kept on its own and owned by a workspace, or by an agent in no workspace. A job needs no
-  // whiteboard; it may be drawn on one. The Jobs screen uses these. A save carries the whole job, as the
+  // Jobs, each kept on its own and owned by a workspace, or by an agent in no workspace. The Jobs screen uses these. A save carries the whole job, as the
   // screen saves with a button, and is refused with plain sentences when the job is not ready to run.
   routes.get("/api/jobs", async (request) =>
     manager.jobs.statuses().filter((job) => (job.groupId ? seesGroup(request, job.groupId) : job.agentId !== null && seesAgent(request, job.agentId))),
@@ -737,14 +694,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get<{ Params: Params }>("/api/agents/:id/jobs", async (request) => manager.jobBook.list(manager.ownJobsOwner(request.params.id)));
   routes.post<{ Params: Params }>("/api/groups/:id/jobs", async (request, reply) => {
     manager.groupSpec(request.params.id);
-    const body = JobCreateBody.parse(request.body ?? {});
     // A new job is made switched off: the person switches it on once it is as they want it.
-    const made = manager.jobBook.create({ groupId: request.params.id }, parseJobSave(request.body), { on: false, drawOn: body.drawOn ?? null });
+    const made = manager.jobBook.create({ groupId: request.params.id }, parseJobSave(request.body), { on: false });
     return reply.code(201).send(manager.jobBook.detail(made.id));
   });
   routes.post<{ Params: Params }>("/api/agents/:id/jobs", async (request, reply) => {
-    const body = JobCreateBody.parse(request.body ?? {});
-    const made = manager.jobBook.create(manager.ownJobsOwner(request.params.id), parseJobSave(request.body), { on: false, drawOn: body.drawOn ?? null });
+    const made = manager.jobBook.create(manager.ownJobsOwner(request.params.id), parseJobSave(request.body), { on: false });
     return reply.code(201).send(manager.jobBook.detail(made.id));
   });
   routes.get<{ Params: Params }>("/api/jobs/:id", async (request) => manager.jobBook.detail(request.params.id));
@@ -769,29 +724,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.setJobKeys(job.id, request.params.name, values);
     return manager.jobBook.detail(job.id);
   });
-  routes.put<{ Params: Params }>("/api/jobs/:id/drawing", async (request) => {
-    manager.jobBook.drawOn(request.params.id, JobDrawBody.parse(request.body).board);
-    return manager.jobBook.detail(request.params.id);
-  });
-  routes.delete<{ Params: Params }>("/api/jobs/:id/drawing", async (request) => {
-    manager.jobBook.removeDrawing(request.params.id);
-    return manager.jobBook.detail(request.params.id);
-  });
-  // The same, for a job named by the whiteboard it is drawn on, as the whiteboard's job card does.
-  // ":kind" and ":id" name the whiteboard, as above; ":workflow" is the job's own id.
-  type JobParams = { kind: string; id: string; workflow: string };
-  const drawnJob = (params: JobParams) => {
-    const owner = manager.jobOwnerOfBoard(BoardScope.parse({ kind: params.kind, id: params.id }));
-    return manager.jobBook.job(params.workflow, owner).id;
-  };
-  routes.put<{ Params: JobParams }>("/api/jobs/:kind/:id/:workflow", async (request) => {
-    manager.jobs.setEnabled(drawnJob(request.params), JobSwitchBody.parse(request.body).on);
-    return { ok: true };
-  });
-  routes.post<{ Params: JobParams }>("/api/jobs/:kind/:id/:workflow/run", async (request, reply) =>
-    reply.code(202).send(manager.jobs.runNow(drawnJob(request.params))),
-  );
-  routes.get<{ Params: JobParams }>("/api/jobs/:kind/:id/:workflow/runs", async (request) => manager.jobs.history(drawnJob(request.params)));
   routes.post<{ Params: Params }>("/api/job-runs/:id/stop", async (request) => {
     await manager.jobs.stopRun(request.params.id);
     return { ok: true };
@@ -850,7 +782,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   // The person making the call, and their role in each workspace they are in.
   // What this Catervas offers, which the dashboard reads before anything else and shows only that.
-  routes.get("/api/host", async () => options.offers ?? EVERYTHING_OFFERED);
+  routes.get("/api/host", async () => EVERYTHING_OFFERED);
   routes.get("/api/me", async (request) => {
     const person = manager.people.person(personOf(request).id);
     return {
@@ -1010,23 +942,18 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     );
   });
 
-  // A workspace's pages and spreadsheets ("items").
+  // A workspace's pages ("items"). The spreadsheets kept from before are not given: asked for, one is not found.
   routes.post<{ Params: Params }>("/api/groups/:id/items", async (request, reply) => {
     const body = NewItemBody.parse(request.body);
     manager.group(request.params.id);
-    if (body.kind === "page" && (body.folderId ?? null) === null) {
-      return reply.code(201).send(manager.items.createPage(request.params.id, body.name, null, "", body.parentId ?? null, body.emoji ?? null));
-    }
-    return reply
-      .code(201)
-      .send(manager.items.create(request.params.id, body.kind, body.name, null, "", undefined, undefined, body.folderId ?? null));
+    return reply.code(201).send(manager.items.createPage(request.params.id, body.name, null, "", body.parentId ?? null, body.emoji ?? null));
   });
   routes.get<{ Params: Params }>("/api/items/:id", async (request) => manager.items.get(request.params.id));
   // What a page is connected to, for its "Connected" area: the page it sits inside, the pages inside, links both ways.
   routes.get<{ Params: Params }>("/api/items/:id/connections", async (request) => manager.items.connections(request.params.id));
   routes.put<{ Params: Params }>(
     "/api/items/:id/content",
-    // A spreadsheet can be larger than an ordinary request.
+    // A page can be larger than an ordinary request.
     { bodyLimit: 9 * 1024 * 1024 },
     async (request) => {
       const body = ItemContentBody.parse(request.body);
@@ -1035,7 +962,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
   routes.patch<{ Params: Params }>("/api/items/:id", async (request) => {
     const body = ChangeItemBody.parse(request.body);
-    if (body.folderId !== undefined) manager.items.moveItem(request.params.id, body.folderId);
     if (body.parentId !== undefined) manager.items.movePage(request.params.id, body.parentId, undefined, body.before);
     if (body.emoji !== undefined) manager.items.setEmoji(request.params.id, body.emoji);
     return body.name !== undefined ? manager.items.rename(request.params.id, body.name) : manager.items.get(request.params.id);
@@ -1316,18 +1242,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.group(id);
     return manager.kanban.detachFile(id, card, fileId, null, personOf(request).id);
   });
-
-  // A workspace's folders, for sorting its spreadsheets. Pages do not go in folders.
-  routes.post<{ Params: Params }>("/api/groups/:id/folders", async (request, reply) => {
-    const body = NewFolderBody.parse(request.body);
-    manager.group(request.params.id);
-    return reply.code(201).send(manager.items.createFolder(request.params.id, body.name, body.parentId ?? null));
-  });
-  routes.patch<{ Params: Params }>("/api/folders/:id", async (request) =>
-    manager.items.updateFolder(request.params.id, ChangeFolderBody.parse(request.body)),
-  );
-  // Deleting a folder moves what it holds up into its parent; nothing in it is deleted.
-  routes.delete<{ Params: Params }>("/api/folders/:id", async (request) => manager.items.removeFolder(request.params.id));
 
   routes.get("/api/agents", async (request) => manager.list().filter((agent) => seesAgent(request, agent.id)));
 
@@ -1618,10 +1532,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(groupId) && seesAgentId(agentId)) send({ type: "cardWork", groupId, cardId });
     };
     manager.on("cardWork", onCardWork);
-    const onBoard = (board: BoardView) => {
-      if (board.groupId !== null ? inGroup(board.groupId) : board.scope.kind === "agent" && seesAgentId(board.scope.id)) send({ type: "board", board });
-    };
-    manager.on("board", onBoard);
     // A changed page or spreadsheet: only which one and its new revision. A page can hold up to 8 MB, and
     // sending it whole to every open dashboard of the workspace cost as much at 1000 dashboards as 1000 saves; only a
     // dashboard that has it open reads it again.
@@ -1668,7 +1578,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.people.off("changed", onPeople);
       presence.off("changed", onPresence);
       presence.close(socket);
-      manager.off("board", onBoard);
       manager.items.off("item", onItem);
       manager.kanban.off("changed", onKanban);
       manager.jobs.off("jobs", onJobs);
