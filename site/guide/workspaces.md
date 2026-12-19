@@ -85,7 +85,7 @@ The name of a stopped agent is grey. When you point at a row, or reach it with t
 - **New chat** (a pen on a square) starts a new conversation with that agent. When the agent is stopped, **New chat** starts it first.
 - **⋯** opens the agent's menu. You can also right-click the row. The menu also holds **New chat**.
 
-Under its row, the open agent lists its newest conversations, up to five. **All conversations** shows the rest. Press a conversation to open it.
+When you open an agent, its conversations show in a second sidebar, to the right of the first sidebar. The newest conversations come first, under **Today**, **Yesterday** and other days. Press a conversation to open it. The second sidebar shows only on a screen 1024 pixels wide or wider. On a narrower screen, the open agent lists its five newest conversations under its row, and **All conversations** shows the rest.
 
 ### Your own row
 
