@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AgentView } from "@catervas/daemon";
 import { conversationNote, jobsHowTheyRun, ownerOnly, startWords, terminalNote } from "../src/agentWords";
-import { isChanging } from "../src/agentState";
+import { canWrite, isChanging } from "../src/agentState";
 import { stateOf } from "../src/Home";
 import { MembersView } from "../src/Members";
 import { openQuestion } from "../src/needsYou";
@@ -61,6 +61,12 @@ describe("a stopped agent", () => {
     expect(stateOf(statusOf(agent({})))).toBe("Stopped");
     expect(isChanging({ state: "stopped" })).toBe(false);
     expect(isChanging({ state: "starting" })).toBe(true);
+  });
+
+  it("takes a message only while it runs", () => {
+    expect(canWrite({ state: "running" })).toBe(true);
+    expect(canWrite({ state: "stopped" })).toBe(false);
+    expect(canWrite({ state: "error" })).toBe(false);
   });
 });
 
