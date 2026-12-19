@@ -9,7 +9,8 @@ import { tempHome } from "./helpers.js";
 /*
  * Jobs used to be kept on whiteboards, as workflows, with their switch and runs named by the whiteboard and the
  * workflow. When Catervas starts with such a database, each becomes a job of its own: same id, same steps and
- * schedule, same switch, same runs, and its drawing stays on its whiteboard. The database is copied first.
+ * schedule, same switch, same runs. The database is copied first. Whiteboards then left Catervas (owner, 18 December
+ * 2026), so at the same start the whiteboard goes, and the job stays, drawn nowhere.
  */
 
 const homes: string[] = [];
@@ -67,7 +68,7 @@ function oldDatabase(): string {
 }
 
 describe("jobs kept on whiteboards, when Catervas starts", () => {
-  it("become jobs of their own, keeping their id, steps, schedule, switch, runs and drawing", () => {
+  it("become jobs of their own, keeping their id, steps, schedule, switch and runs, and their whiteboard goes", () => {
     const file = oldDatabase();
     const store = new Store(file);
     const job = store.getJob("wf_daily");
@@ -76,11 +77,14 @@ describe("jobs kept on whiteboards, when Catervas starts", () => {
     expect(job!.workflow.runnerId).toBe("ag_runner");
     expect(job!.workflow.steps.find((step) => step.kind === "wake")?.schedule).toEqual({ days: [1, 2, 3, 4, 5], time: "10:00" });
     expect(job!.workflow.steps.map((step) => step.id)).toEqual(workflow.steps.map((step) => step.id));
-    expect(job!.drawing).toMatchObject({ boardId: "brd_ops", boardName: "Operations" });
+    // The workflow became a job first, so its whiteboard could go with no job lost.
+    expect(job!.drawing).toBeNull();
+    expect((store as unknown as { db: Database.Database }).db.prepare(`SELECT COUNT(*) AS n FROM boards`).get()).toEqual({ n: 0 });
     expect(store.runsOfJob("wf_daily", 10).map((run) => run.id)).toEqual(["run_1"]);
     store.close();
-    // The database as it was is kept beside it.
+    // The database as it was is kept beside it, before each change.
     expect(fs.existsSync(`${file}.before-own-jobs`)).toBe(true);
+    expect(fs.existsSync(`${file}.before-sheets-left`)).toBe(true);
   });
 
   it("happens once", () => {
