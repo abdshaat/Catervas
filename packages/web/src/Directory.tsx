@@ -30,6 +30,7 @@ import type { AgentView, EcosystemOffer, GroupView } from "@catervas/daemon";
 import { ServiceLogo } from "./Catalog";
 import { AddEcosystem } from "./Ecosystems";
 import { EcosystemLogo } from "./ecosystemLogos";
+import { agentsOn, spaceOn } from "./space";
 import { WorkspaceMark } from "./Rail";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal, SymbolTile } from "./ui";
@@ -603,8 +604,10 @@ export function Modal({ label, onClose, children }: { label: string; onClose: ()
   );
 }
 
-function WorkflowDialog({ ecosystem, onClose }: { ecosystem: EcosystemOffer; onClose: () => void }) {
-  const { agents, catalog, skillCatalog } = useCatervas();
+export function WorkflowDialog({ ecosystem, onClose }: { ecosystem: EcosystemOffer; onClose: () => void }) {
+  const state = useCatervas();
+  const { catalog, skillCatalog } = state;
+  const agents = agentsOn(spaceOn(state), state.agents, state.groups);
   return (
     <Modal label={`The ${ecosystem.title} ready-made set`} onClose={onClose}>
       <div className="space-y-3 pr-8">
@@ -640,8 +643,12 @@ interface Recipient {
  * agent with whether it has it and a button to add it. Adding needs one press for each agent, because a
  * connector that signs in opens the service's page, and a browser lets one press open only one page.
  */
-function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent?: AgentView; onClose: () => void }) {
-  const { agents, groups } = useCatervas();
+export function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent?: AgentView; onClose: () => void }) {
+  const state = useCatervas();
+  const space = spaceOn(state);
+  const scoped = item.kind === "skill" && !forAgent;
+  const agents = scoped ? agentsOn(space, state.agents, state.groups) : state.agents;
+  const groups = scoped ? state.groups.filter((group) => group.id === space) : state.groups;
   const route = giveRoute(item);
   /** The agent whose keys are being typed. */
   const [asking, setAsking] = useState<string | null>(null);

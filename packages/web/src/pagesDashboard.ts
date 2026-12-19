@@ -1,11 +1,14 @@
 import type { WorkspaceItemSummary } from "@catervas/daemon";
 import type { Pin } from "./pins";
-import { RECENT_DAYS, type PagesList } from "./placeLists";
+import { RECENT_DAYS, type ArtifactKindChoice, type PagesList } from "./placeLists";
 
-/** A page as the Pages dashboard lists it: the page, and who changed it last in words. */
+/** An artifact as the Artifacts place lists it: the page or design system, and who changed it last in words. */
 export interface DashboardPage {
   page: WorkspaceItemSummary;
-  /** "You", an agent's name, a person's name, or "Someone" when it is not known. */
+  /**
+   * "You", an agent's name or a person's name. Empty for a design system, whose list does not say who changed it
+   * last.
+   */
   changedBy: string;
   /** Whether an agent changed it last, so that the list can be narrowed to agents' work. */
   byAgent: boolean;
@@ -24,11 +27,15 @@ export function changedByWords(page: WorkspaceItemSummary, agentNames: Map<strin
   return "You";
 }
 
-/** Whether a page matches what the person typed: its name, the pages it sits inside, or who changed it last. */
+/**
+ * Whether an artifact matches what the person typed: its name, the artifacts it sits inside (its path, with or
+ * without the slashes), or who changed it last.
+ */
 export function matchesQuery(entry: DashboardPage, query: string): boolean {
   const words = query.trim().toLowerCase();
   if (words === "") return true;
-  return `${entry.page.path ?? entry.page.name} ${entry.page.name} ${entry.changedBy}`.toLowerCase().includes(words);
+  const path = entry.page.path ?? entry.page.name;
+  return `${path} ${path.split("/").join(" / ")} ${path.split("/").join(" ")} ${entry.page.name} ${entry.changedBy}`.toLowerCase().includes(words);
 }
 
 /** What a dashboard shows: the pinned items, the ones changed most recently, every match, and how many there are in all. */
@@ -64,6 +71,8 @@ function dashboardOf(
 }
 
 function entryOf(item: WorkspaceItemSummary, agentNames: Map<string, string>, myPersonId: string | null): DashboardPage {
+  // The daemon does not say who changed a design system last, so the list says nothing rather than "You".
+  if (item.kind === "design_system") return { page: item, changedBy: "", byAgent: false };
   return { page: item, changedBy: changedByWords(item, agentNames, myPersonId), byAgent: item.updatedBy !== null && item.updatedBy !== undefined };
 }
 
@@ -92,4 +101,45 @@ export function pagesDashboard(
     narrowed: (entry) => options.changedBy === "anyone" || (options.changedBy === "agents") === entry.byAgent,
     filtering: options.changedBy !== "anyone",
   });
+}
+
+/** What the Artifacts place shows, and how many artifacts of each kind match what was typed, for its chips. */
+export interface ArtifactsView extends DashboardView {
+  counts: Record<ArtifactKindChoice, number>;
+}
+
+/**
+ * What the Artifacts place shows for a workspace (19 December 2026): its pages and design systems, narrowed to the
+ * kind chosen with the chips and to what was typed in "Find an artifact", which matches the name and the path. The
+ * pinned artifacts come in the order they were pinned, then the ones changed most recently, then every one, newest
+ * change first. Typing shows every match in one list, so the cards above it would only repeat it.
+ */
+export function artifactsDashboard(
+  items: WorkspaceItemSummary[],
+  options: {
+    pins: Pin[];
+    agentNames: Map<string, string>;
+    myPersonId: string | null;
+    query: string;
+    kind: ArtifactKindChoice;
+    now?: number;
+  },
+): ArtifactsView {
+  const entries = items
+    .filter((item) => item.kind === "page" || item.kind === "design_system")
+    .map((item) => entryOf(item, options.agentNames, options.myPersonId));
+  const matching = entries.filter((entry) => matchesQuery(entry, options.query));
+  const counts: Record<ArtifactKindChoice, number> = {
+    all: matching.length,
+    page: matching.filter((entry) => entry.page.kind === "page").length,
+    design_system: matching.filter((entry) => entry.page.kind === "design_system").length,
+  };
+  const view = dashboardOf(entries, {
+    pins: options.pins,
+    query: options.query,
+    now: options.now,
+    narrowed: (entry) => options.kind === "all" || entry.page.kind === options.kind,
+    filtering: false,
+  });
+  return { ...view, counts };
 }

@@ -37,8 +37,8 @@ const SIDEBAR = [
     items: [
       { text: "The board", link: "/guide/board", icon: "kanban" },
       { text: "Loops", link: "/guide/loops", icon: "repeat" },
-      { text: "Design System", link: "/guide/design-system", icon: "palette" },
-      { text: "Pages", link: "/guide/pages", icon: "page" },
+      { text: "Artifacts", link: "/guide/artifacts", icon: "page" },
+      { text: "Design systems", link: "/guide/design-system", icon: "palette" },
     ],
   },
   {

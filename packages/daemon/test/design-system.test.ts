@@ -355,6 +355,16 @@ describe("the library of design systems", () => {
     expect((await client.call<DesignLibraryView>("GET", library())).systems.map((each) => each.name)).toEqual(["Launch", "Design system", "Marketing site"]);
   });
 
+  it("gives each card the first two font families of its text styles, for the Artifacts place", async () => {
+    await client.call("POST", `${library()}/${second.id}/entries`, { section: "typography", name: "Heading", data: { family: "'Schibsted Grotesk', sans-serif", size: "32px" } });
+    await client.call("POST", `${library()}/${second.id}/entries`, { section: "typography", name: "Title", data: { family: "\"Schibsted Grotesk\"", size: "20px" } });
+    await client.call("POST", `${library()}/${second.id}/entries`, { section: "typography", name: "Body", data: { family: "Geist, system-ui", size: "15px" } });
+    await client.call("POST", `${library()}/${second.id}/entries`, { section: "typography", name: "Code", data: { family: "monospace", size: "13px" } });
+    const shown = await client.call<DesignLibraryView>("GET", library());
+    expect(shown.systems.find((each) => each.id === second.id)!.fonts).toEqual(["Schibsted Grotesk", "Geist"]);
+    expect(shown.systems.find((each) => each.id === systemId)!.fonts).toEqual(expect.any(Array));
+  });
+
   it("keeps each design system's items, values and previews apart", async () => {
     const red = await client.call<DesignEntry>("POST", `${library()}/${second.id}/entries`, { section: "colours", name: "Paper", data: { light: "#ff0000" } });
     const card = await client.call<DesignEntry>("POST", `${library()}/${second.id}/entries`, { section: "components", name: "Card", data: { html: "<div>card</div>" } });

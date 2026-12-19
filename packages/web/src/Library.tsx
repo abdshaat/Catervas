@@ -64,7 +64,7 @@ function GiveTo({
       </p>
     );
   }
-  const ready = target !== "" && !keys.some((key) => !values[key]);
+  const ready = targets.some((each) => each.id === target) && !keys.some((key) => !values[key]);
   return (
     <form
       className="space-y-2"
@@ -144,6 +144,7 @@ interface ShelfEntry {
  * Catervas has no shelf, the shelf and Add are left out.
  */
 export function Library({
+  skillTargets,
   agents,
   groups,
   connectors,
@@ -161,6 +162,7 @@ export function Library({
   connectors: LibraryConnector[];
   skills: SkillInfo[];
   /** Those a connector or a skill can be given to. */
+  skillTargets: ReadonlySet<string>;
   agents: AgentView[];
   groups: GroupView[];
   onBack: () => void;
@@ -187,8 +189,10 @@ export function Library({
       skills: group.skills,
     })),
   ];
+  const recipients = (entry: ShelfEntry) =>
+    entry.kind === "skill" ? everyone.filter((one) => skillTargets.has(one.id)) : everyone;
   const holders = (entry: ShelfEntry) =>
-    everyone.filter((one) => (entry.kind === "connector" ? one.connectors : one.skills).includes(entry.name));
+    recipients(entry).filter((one) => (entry.kind === "connector" ? one.connectors : one.skills).includes(entry.name));
 
   const yours: ShelfEntry[] = shelf
     ? [
@@ -248,7 +252,7 @@ export function Library({
                             meta={[
                               entry.kind === "connector" ? "Connector" : "Skill",
                               entry.connector ? needsOf(entry.connector) : "Written here",
-                              given.length === 0 ? "Not given to an agent yet" : `Given to ${given.map((one) => one.name).join(", ")}`,
+                              given.length === 0 ? "Not given to an agent here yet" : `Given to ${given.map((one) => one.name).join(", ")}`,
                             ]}
                             onOpen={() => setManaging(entry.key)}
                             end={
@@ -327,7 +331,7 @@ export function Library({
             {managed.connector && <li>{needsOf(managed.connector)}.</li>}
             <li>
               {holders(managed).length === 0
-                ? "No agent has this yet."
+                ? "No agent here has this yet."
                 : `Given to ${holders(managed)
                     .map((one) => one.name)
                     .join(", ")}.`}
@@ -336,7 +340,7 @@ export function Library({
           <div className="mt-4 border-t border-line pt-4">
             <GiveTo
               what={managed.title}
-              targets={everyone.filter((one) => !holders(managed).includes(one))}
+              targets={recipients(managed).filter((one) => !holders(managed).includes(one))}
               keys={managed.connector?.config.secrets}
               note={catalog.find((entry) => entry.name === managed.name)?.note}
               signsIn={managed.connector?.config.kind === "http" && managed.connector.config.signIn}

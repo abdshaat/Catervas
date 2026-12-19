@@ -63,15 +63,15 @@ The sidebar on the left holds every place of Catervas. From the top down, it has
 - **The workspace switcher**: the workspace's tile and name, with a down arrow. Its menu lists your workspaces, then **Agents in no workspace** when there are such agents. Then come **New workspace** and **Workspace settings**. When the menu holds more than six entries, it also has a search box.
 - **The button that hides the sidebar**, at the top right of the sidebar. The section "Hiding the sidebar" below describes it.
 - **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New chat** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New chat** starts it first.
-- **The places**, always in this order: **Home**, **Waiting on you**, **Board**, **Pages**, **Schedule** and **[Design System](/guide/design-system)**. **Waiting on you** shows a pink count of what waits on you. **Schedule** shows the number of jobs.
+- **The places**, always in this order: **Home**, **Waiting on you**, **Board**, **[Artifacts](/guide/artifacts)** and **Schedule**. **Waiting on you** shows a pink count of what waits on you. **Schedule** shows the number of jobs.
 - **Agents**, with a row for each agent of the workspace.
 - **At the foot**: **First steps** while the checklist is on, then **Library**, **Settings** and your own row, with your initial, your name and your email.
 
 The sidebar does not show a place that this Catervas does not offer. For agents in no workspace, only **Home** and **Waiting on you** show.
 
-### Pages in the sidebar
+### Artifacts in the sidebar
 
-The small arrow at the right end of **Pages** opens the tree of the workspace's pages inside the sidebar. **Deleted** is at the end of the tree. When you point at the **Pages** row, a **+** shows. Press it to make a new page. Press the word **Pages** to open the Pages screen, with every page. When you open a page, the tree opens by itself.
+Pages and design systems are both artifacts. The small arrow at the right end of **Artifacts** opens the tree of the workspace's artifacts inside the sidebar. A page shows its emoji or the page symbol, and a design system shows the design-system symbol. **Deleted** is at the end of the tree. When you point at the **Artifacts** row, a **+** shows. Press it to make a new page. Press the word **Artifacts** to open the Artifacts place, with every page and design system. When you open a page or a design system, the tree opens by itself.
 
 ### Agents in the sidebar
 
@@ -148,6 +148,8 @@ To give the page more room, press the button at the top right of the sidebar. Yo
 
 Press Ctrl and K together (Cmd and K on a Mac), or **Search** at the top of the sidebar, to open the command bar. Type a few letters to go to an agent, a workspace, a page, a design system or a screen such as Settings.
 
+The command bar lists pages and design systems together, in one section called **Artifacts**. Each one shows the artifacts that it sits inside. **Artifacts** under **Go to** opens the Artifacts place.
+
 In a workspace, the command bar also searches inside the workspace's pages, design systems and cards together. It finds the pages and design systems whose text holds the words that you typed, and shows the line that holds them beside each name. It also finds the cards of the workspace's board whose title or description holds the words. Choose a page to open it, or a card to open it on the board. It also offers these actions:
 
 - **New card**, which makes a card with the words that you typed as its title, in the board's first column, and opens it.
@@ -203,11 +205,11 @@ Under the box, four choices say what you want the agent to do with your words:
 At first, Home shows two cards:
 
 - **Waiting on you** shows the first three questions that the workspace's agents wait on, each with its answers. So you can say yes or no without opening the agent. **See all** opens **Waiting on you** in the sidebar, which lists every one.
-- **Recent** shows the five newest changes in the workspace, newest first: pages by their last change, and conversations by the last message. Each row shows when it changed. Press one to open it. **See all** opens the Pages screen.
+- **Recent** shows the five newest changes in the workspace, newest first: pages by their last change, and conversations by the last message. Each row shows when it changed. Press one to open it. **See all** opens the Artifacts place.
 
 The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. Five more cards are available there:
 
-- **Pages** shows the five newest pages in the workspace, newest first. Each one shows when it was made, and its own emoji when it has one. Press one to open it. **Open all** opens the Pages screen, with every page of the workspace. "Finding a page" in [Pages](/guide/pages) describes this screen.
+- **Artifacts** shows the five newest pages and design systems in the workspace, newest first. Each one shows its kind and when it was made, and a page shows its own emoji when it has one. Press one to open it. **Open all** opens the Artifacts place, with every artifact of the workspace. [Artifacts](/guide/artifacts) describes this place.
 - **Coming up on the schedule** lists the workspace's jobs, soonest wake-up first, with how each last run went. Press one to open it in **Schedule**. The section "Schedule" below describes this place.
 - **Agents** lists every agent in the workspace with what it does now, and **See all** opens the full list of agents. A workspace can have more than four agents. Then a thin bar above the list shows how many agents are in each state: waiting for you, working, ready or stopped.
 - **Shared access** summarises the GitHub account, connectors and skills that the workspace shares. **Manage** opens the full controls.
@@ -257,7 +259,7 @@ One agent can reach a service as a different account from the rest of the worksp
 
 The **Schedule** holds tasks that run on a schedule. Each one is called a job.
 
-A job is work that wakes up on a schedule and goes through steps that you set. An agent of the workspace does the job. Each workspace has its own **Schedule**, in the sidebar under **Pages**, with the number of jobs beside it.
+A job is work that wakes up on a schedule and goes through steps that you set. An agent of the workspace does the job. Each workspace has its own **Schedule**, in the sidebar under **Artifacts**, with the number of jobs beside it.
 
 **Schedule** lists every job. Each row shows these items:
 
@@ -435,9 +437,9 @@ A few things to know:
 
 Only agents in a workspace can make jobs this way.
 
-## Pages
+## Artifacts
 
-A workspace can also hold pages that you and its agent share. Pages can sit inside each other and link to each other, as in Notion. Catervas keeps every change to a page as a version. To add a page, point at **Pages** in the sidebar and press its **+**. [Pages](/guide/pages) explains how they work.
+A workspace can also hold artifacts that you and its agents share: pages and design systems. Artifacts can sit inside each other, as in Notion. Catervas keeps every change to a page as a version. To add an artifact, press **Artifacts** in the sidebar, then **New artifact**. [Artifacts](/guide/artifacts) explains how they work.
 
 ## When a change takes effect
 

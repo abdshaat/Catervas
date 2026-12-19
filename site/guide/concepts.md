@@ -10,7 +10,7 @@ Catervas is built on a few ideas. Each idea has one name, and the dashboard uses
 
 ### Workspace
 
-A **workspace** holds the work for one project. A project can be a client's work, your own product or an open source project. The workspace keeps the project's GitHub account, its connectors, its skills, its pages, its board and its agent. Nothing in one workspace reaches another workspace.
+A **workspace** holds the work for one project. A project can be a client's work, your own product or an open source project. The workspace keeps the project's GitHub account, its connectors, its skills, its artifacts (pages and design systems), its board and its agent. Nothing in one workspace reaches another workspace.
 
 Each workspace has a colour of its own. The colour shows on the workspace's tile in the sidebar and on the head of its agents' Cato. Read more in [Workspaces](/guide/workspaces).
 
@@ -48,7 +48,7 @@ The **board** of a workspace has columns, such as To do, Doing and Done. A **car
 
 ### Page
 
-A **page** is a written page in the workspace, such as notes, a plan or a report. You and the agent both read and change pages. Read more in [Pages](/guide/pages).
+A **page** is a written page in the workspace, such as notes, a plan or a report. You and the agent both read and change pages. Pages and design systems are both **artifacts**, and the **Artifacts** place in the sidebar lists them. Read more in [Artifacts](/guide/artifacts).
 
 ### Job
 

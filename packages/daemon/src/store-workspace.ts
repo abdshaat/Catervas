@@ -941,6 +941,13 @@ export class WorkspaceData {
       .all(groupId) as { system_id: string; data: string }[];
   }
 
+  /** The text styles of each design system, in their order, for the fonts on the cards of the Artifacts place. */
+  designSystemTypography(groupId: string): { system_id: string; data: string }[] {
+    return this.db
+      .prepare(`SELECT system_id, data FROM design_systems_entries WHERE group_id = ? AND section = 'typography' ORDER BY system_id, position`)
+      .all(groupId) as { system_id: string; data: string }[];
+  }
+
   designSystemOverviews(groupId: string): { system_id: string; data: string }[] {
     return this.db.prepare(`SELECT system_id, data FROM design_systems_sections WHERE group_id = ? AND section = 'overview'`).all(groupId) as { system_id: string; data: string }[];
   }

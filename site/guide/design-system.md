@@ -1,31 +1,36 @@
-# Design System
+# Design systems
 
-The Design System keeps the look and the voice of a project in one place: its colours, text styles, spacing, corners, shadows, lines, components, animations, whole screens, the way it talks to its users, and its logos and pictures. You and the workspace's agent both read and change it. Each workspace has its own Design System, so the design of one client never shows in another client's workspace.
+A design system keeps the look and the voice of a project in one place: its colours, text styles, spacing, corners, shadows, lines, components, animations, whole screens, the way it talks to its users, and its logos and pictures. You and the workspace's agent both read and change it. Each workspace has its own design systems, so the design of one client never shows in another client's workspace.
 
 A workspace can hold several design systems, such as one for a website and one for a phone app. Each design system has its own colours, components and screens, and nothing in one shows in another.
 
-The agent can make a live example of a component, an animation or a whole screen. You see it work in the Design System, in the light and the dark look, at the width of a phone, a tablet or a computer. You can comment on any part of it and send a suggestion to the agent.
+A design system is an artifact, as a page is. The **Artifacts** place in the sidebar lists both kinds. The [Artifacts](/guide/artifacts) page tells how that place works.
 
-## Opening the Design System
+The agent can make a live example of a component, an animation or a whole screen. You see it work in the design system, in the light and the dark look, at the width of a phone, a tablet or a computer. You can comment on any part of it and send a suggestion to the agent.
 
-Press **Design System** in the sidebar. It is the last of the places, under **Schedule**.
+## Opening a design system
+
+Press **Artifacts** in the sidebar, then choose the chip **Design systems**. Press the card of a design system to open it. You can also open the tree under **Artifacts** in the sidebar and press the design system's row. It shows the purple design-system symbol.
 
 You can also ask the workspace's agent, for example "Create the design system for this project". When the agent finishes, it answers with a link to the design system, which opens it in the same tab.
 
+Above the name of an open design system is its path: the workspace, then each artifact that it sits inside. Press a part of the path to open it. The header at the top shows **Artifacts**. Press it to go back to the Artifacts place.
+
 ## Your design systems
 
-The Design System opens on a card for each design system. A card shows the first colours, the name, the summary from the Overview, what the design system holds and when it last changed. A small speech bubble with a number shows open comments.
+In the Artifacts place, each design system has a card. A card shows its first five colours, and "Aa" in its first font with the names of its fonts. It also shows the name and when the design system last changed.
 
-- To open a design system, press its card. Press **All design systems** to come back to the cards.
-- To make a new design system, press **New design system**. It is empty, and it has a name such as "Design system 2" until you change it.
+- To open a design system, press its card.
+- To make a new design system, press **New artifact** at the top right of the Artifacts place, then choose **Design system**. It is empty, and it has a name such as "Design system 2" until you change it.
 - To change the name, open the design system and press the pencil beside its name. The name in the Overview is the same name.
-- To delete a design system with everything in it, open it, press **Delete** at the top, then press **Delete** again. The design system goes to the **Deleted** list in the sidebar, with everything that it holds.
+- To delete a design system with everything in it, open it, press **Delete** at the top, then press **Delete** again. The design system goes to the **Deleted** list in the sidebar, with everything that it holds. You can also choose **Delete** in its **⋯** menu in the tree.
+- To move a design system, drag its row in the tree, or choose **Move to…** in its **⋯** menu. A design system can sit inside a page, and a page can sit inside a design system.
 
 A workspace holds up to 50 design systems. A design system in the **Deleted** list does not count.
 
 ## Bringing a design system back
 
-The **Deleted** list shows a deleted design system with the Design System's symbol. You cannot open it there.
+The **Deleted** list shows a deleted design system with the design-system symbol. You cannot open it there.
 
 - To bring it back, press **Bring back**. It returns to where it was, with its sections, items and comments. If another design system took its name in the meantime, the returned design system gets a number after its name, such as "Brand 2".
 - To remove it for good, press **Remove for good**, then confirm. Only you can do this, and it cannot be undone.
@@ -34,7 +39,7 @@ While a design system is in the **Deleted** list, the agent cannot read it, chan
 
 ## Finding a design system
 
-The search of the command bar (Ctrl and K) finds a design system by its name. In a workspace, it also finds a design system by the words inside it: its summary, the notes of its sections, and the names and descriptions of its colours, text styles, components and screens. A result says that it is a design system, and opens it. When the agent searches the workspace's pages, it finds design systems in the same way.
+The **Find an artifact** box of the Artifacts place finds a design system by its name or its path. The search of the command bar (Ctrl and K) also finds a design system by its name, in the section **Artifacts**. In a workspace, it also finds a design system by the words inside it: its summary, the notes of its sections, and the names and descriptions of its colours, text styles, components and screens. A result says that it is a design system, and opens it. When the agent searches the workspace's pages, it finds design systems in the same way.
 
 Each design system has its own address, so you can keep a link to it or send the link to someone in the workspace.
 
@@ -44,7 +49,7 @@ When the workspace has more than one design system, tell the agent which one to 
 
 A new design system is empty and shows **Start the design system**.
 
-- To have the agent make it, keep or change the request in the box, then press **Send to** and the agent's name. The agent gets the request as a card on the board. Its changes show in the Design System while it works.
+- To have the agent make it, keep or change the request in the box, then press **Send to** and the agent's name. The agent gets the request as a card on the board. Its changes show in the design system while it works.
 - To make it yourself, press **fill it in yourself**. The Overview opens for you to fill.
 
 ## The sections
@@ -80,7 +85,7 @@ To change an item, press it. To delete it, press it, then press **Delete** at th
 
 To change the order of a section, drag an item to a new place. You can also select an item and press **Alt** with an arrow key.
 
-To add assets, drop files on the dashed box in **Assets**, or press **Choose files**. The Design System keeps SVG, PNG, JPEG, GIF and WebP pictures and WOFF, TTF and OTF fonts of up to 2 MB. A font that you add is used in the type samples and in every preview.
+To add assets, drop files on the dashed box in **Assets**, or press **Choose files**. A design system keeps SVG, PNG, JPEG, GIF and WebP pictures and WOFF, TTF and OTF fonts of up to 2 MB. A font that you add is used in the type samples and in every preview.
 
 ## Speeds and easings for small movements
 
@@ -142,4 +147,4 @@ Press **Comments** at the top to see every open comment of the design system in 
 
 Open the design system, then press **Ask** and the agent's name at the top. The agent's card names the design system, so it changes that one. Write what you want, or pick one of the examples, such as "Make a mockup of the main screen on a phone", then press **Send to** and the agent's name.
 
-The agent reads the Design System before it makes anything people see, and follows it.
+The agent reads the design system before it makes anything people see, and follows it.
