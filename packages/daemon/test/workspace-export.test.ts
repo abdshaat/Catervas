@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { daemonPaths } from "@catervas/core";
-import { type GroupView, type KanbanBoard, type KanbanCardDetail } from "../src/index.js";
+import { type GroupView } from "../src/index.js";
 import { signingKey } from "../src/s3.js";
 import { unlockExport, type ExportManifest } from "../src/workspace-export.js";
 import { Client, boot, oldSpreadsheet, tempHome } from "./helpers.js";
@@ -97,7 +97,7 @@ beforeAll(async () => {
   s3 = new FakeS3();
   await s3.start();
   home = tempHome();
-  client = await boot(home, undefined, { exportCheckMs: 3_600_000 });
+  client = await boot(home, undefined, { exportCheckMs: 3_600_000, threadContinueMs: 600_000 });
   group = await client.call<GroupView>("POST", "/api/groups", { name: "Acme Ltd" });
   // Content of every kind.
   const page = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Plan" });
@@ -107,17 +107,20 @@ beforeAll(async () => {
   oldSpreadsheet(client.daemon, group.id, "Prices");
   const store = (client.daemon.manager as unknown as { store: Store }).store;
   store.createBoard("brd_prices", group.id, store.listGroups().find((each) => each.spec.id === group.id)!.spec.ownerId, "Price plan");
-  const card = await client.call<KanbanCardDetail>("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Order the boxes" });
-  await client.call("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Count the old ones", parentId: card.id });
-  await client.call("POST", `/api/groups/${group.id}/kanban/cards/${card.id}/comments`, { body: "Ask two suppliers." });
-  await fetch(`${client.daemon.url}/api/groups/${group.id}/kanban/cards/${card.id}/files?name=quote.txt`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${client.daemon.token}`, "content-type": "application/octet-stream" },
-    body: "Quote: 120 boxes.",
-  });
+  // A thread with two requests, one settled with its result.
+  const agent = await client.createAgent({ name: "packer", groupId: group.id });
+  const session = await client.newSession(agent.id);
+  const tool = (name: string, args: unknown) => client.ask(agent.id, session.id, `workspace-tool ${name} ${JSON.stringify(args)}`);
+  await client.ask(agent.id, session.id, "Order the boxes");
+  await tool("add_request", { words: "Order the boxes" });
+  const counted = /req_[a-z0-9]+/.exec(await tool("add_request", { words: "Count the old ones" }))![0];
+  await tool("settle_request", { request: counted, result: "Ask two suppliers." });
+  // A file the agent gave the person (give_file); before threads a person attached it to a card.
+  await client.daemon.manager.files.give(group.id, "quote.txt", new TextEncoder().encode("Quote: 120 boxes."), agent.name);
 });
 
 afterAll(async () => {
+  await client.destroyAll();
   await client.daemon.close();
   await s3.stop();
   fs.rmSync(home, { recursive: true, force: true });
@@ -142,13 +145,14 @@ describe("the workspace export", () => {
     const files = s3.filesOf(made.folder);
     const names = [...files.keys()].sort();
     expect(names).toEqual(
-      expect.arrayContaining(["README.txt", "board.md", "catervas.json", "manifest.json", "people.csv", "pages/Plan.md", "pages/history.json", "files/quote.txt"]),
+      expect.arrayContaining(["README.txt", "threads.md", "catervas.json", "manifest.json", "people.csv", "pages/Plan.md", "pages/history.json", "files/quote.txt"]),
     );
     const textOf = (name: string) => Buffer.from(files.get(name)!).toString("utf8");
     expect(textOf("pages/Plan.md")).toContain("Open the shop in March.");
-    expect(textOf("board.md")).toContain("**Order the boxes**");
-    expect(textOf("board.md")).toContain("  - **Count the old ones**");
-    expect(textOf("board.md")).toContain("Ask two suppliers.");
+    expect(textOf("threads.md")).toContain("## Order the boxes");
+    expect(textOf("threads.md")).toContain("- **Order the boxes**: open");
+    expect(textOf("threads.md")).toContain("- **Count the old ones**: settled\n  > Ask two suppliers.");
+    expect(names).not.toContain("board.md");
     expect(textOf("files/quote.txt")).toBe("Quote: 120 boxes.");
     // The calendar left Catervas for its launch (owner, 29 November 2026), so an export holds none.
     expect(names).not.toContain("calendar.json");
@@ -157,6 +161,9 @@ describe("the workspace export", () => {
     const machine = JSON.parse(textOf("catervas.json")) as Record<string, unknown>;
     expect(machine).not.toHaveProperty("spreadsheets");
     expect(machine).not.toHaveProperty("whiteboards");
+    // The board left Catervas with threads (19 December 2026): the export holds the threads instead.
+    expect(machine).not.toHaveProperty("board");
+    expect(machine.threads).toEqual([expect.objectContaining({ title: "Order the boxes", settled: false })]);
     expect(textOf("README.txt")).not.toMatch(/spreadsheet|whiteboard/i);
     // The manifest lists every other file with its size.
     const manifest = JSON.parse(textOf("manifest.json")) as ExportManifest;
@@ -213,16 +220,15 @@ describe("the workspace export", () => {
     expect(folders.at(-1)).toBe(last.folder);
   });
 
-  it("tells the person after three failures in a row, and takes the card away once an export works", async () => {
+  it("counts the failures in a row under the Export settings, and starts again once an export works", async () => {
     s3.refuse = true;
     for (let i = 0; i < 3; i++) await expect(run()).rejects.toMatchObject({ status: 502, message: expect.stringContaining("refused the access keys") });
-    const title = "The workspace's export failed three times in a row";
-    const cards = (await client.call<KanbanBoard>("GET", `/api/groups/${group.id}/kanban`)).cards.filter((card) => card.title === title);
-    expect(cards).toHaveLength(1);
-    expect((await client.call<{ failures: number; lastError: string }>("GET", `/api/groups/${group.id}/export`)).failures).toBe(3);
+    const failed = await client.call<{ failures: number; lastError: string }>("GET", `/api/groups/${group.id}/export`);
+    expect(failed.failures).toBe(3);
+    expect(failed.lastError).toContain("refused the access keys");
     s3.refuse = false;
     await run();
-    expect((await client.call<KanbanBoard>("GET", `/api/groups/${group.id}/kanban`)).cards.filter((card) => card.title === title)).toEqual([]);
+    expect((await client.call<{ failures: number }>("GET", `/api/groups/${group.id}/export`)).failures).toBe(0);
   });
 
   it("is refused without a secret key, and with a passphrase that is too short", async () => {
