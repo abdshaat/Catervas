@@ -297,13 +297,14 @@ function PageCard({ entry, groupId, pinned, now, lines }: { entry: DashboardPage
   const inside = insideWords(page);
   return (
     <li className="group/card relative flex min-h-[11rem] flex-col rounded-xl border border-line bg-panel/60 backdrop-blur-sm transition-colors hover:border-line-mid hover:bg-panel">
-      <button onClick={() => store.showItem(groupId, page.id)} className="flex flex-1 flex-col items-start gap-2 p-3 text-left">
+      <button onClick={() => store.showItem(groupId, page.id)} className="flex min-w-0 flex-1 flex-col items-start gap-2 p-3 text-left">
         <PageMark page={page} size={22} />
         <span className="line-clamp-2 pr-6 text-[14px] font-medium text-ink">{page.name}</span>
         {lines !== "" && (
           <span className="line-clamp-4 text-[12px] leading-[1.45] text-ink-2 [mask-image:linear-gradient(to_bottom,black_55%,transparent)]">{lines}</span>
         )}
-        {inside && <span className="truncate text-[12px] text-ink-3">In {inside}</span>}
+        {/* A long path is cut at the card's edge; without a width of its own a span in this column runs past it. */}
+        {inside && <span className="block w-full truncate text-[12px] text-ink-3">In {inside}</span>}
         <span className="mt-auto flex items-center gap-1.5 text-[12px] text-ink-3">
           {page.changed && <span aria-hidden className="size-1.5 rounded-full bg-changed" />}
           {page.changed && <span className="sr-only">Changed since you last looked. </span>}

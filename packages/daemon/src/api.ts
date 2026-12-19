@@ -957,8 +957,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     for (const [name, value] of Object.entries(exportHeaders(file))) reply.header(name, value);
     return reply.send(Buffer.from(file.bytes));
   });
-  // What a page is connected to, for its "Connected" area: the page it sits inside, the pages inside, links both ways.
-  routes.get<{ Params: Params }>("/api/items/:id/connections", async (request) => manager.items.connections(request.params.id));
   routes.put<{ Params: Params }>(
     "/api/items/:id/content",
     // A page can be larger than an ordinary request.

@@ -194,23 +194,5 @@ export function movedWords(items: WorkspaceItemSummary[], pageName: string, pare
   return parent ? `Moved “${pageName}” inside “${parent.name}”.` : `Moved “${pageName}” to the top level of ${workspace}.`;
 }
 
-/**
- * The one line to move so that the inner pages shown in an editor (`shown`, in their order there) take the order
- * the workspace's list gives (`wanted`): the page, and the page to put it just before, or, when it goes last, the
- * page to put it just after. Null when the order is already the same, or when one move cannot make it so.
- */
-export function lineToMove(shown: string[], wanted: string[]): { id: string; before: string | null; after: string | null } | null {
-  const want = wanted.filter((id) => shown.includes(id));
-  if (want.length !== shown.length || want.every((id, index) => id === shown[index])) return null;
-  for (const id of shown) {
-    const rest = shown.filter((each) => each !== id);
-    const wantRest = want.filter((each) => each !== id);
-    if (!rest.every((each, index) => each === wantRest[index])) continue;
-    const at = want.indexOf(id);
-    return { id, before: want[at + 1] ?? null, after: at + 1 < want.length ? null : (want[at - 1] ?? null) };
-  }
-  return null;
-}
-
 /** The kind of data a page dragged in the sidebar carries, so that a drop of anything else is ignored. */
 export const PAGE_DRAG_TYPE = "application/x-catervas-page";

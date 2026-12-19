@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { CatervasError } from "./errors.js";
 import { downloadDisposition, type WorkspaceFiles } from "./files.js";
 import type { WorkspaceItems } from "./items.js";
-import { innerPageLine, innerPageOf, type InlineContent, type PageBlock, type TableContent } from "./page-markdown.js";
+import { innerPageOf, type InlineContent, type PageBlock, type TableContent } from "./page-markdown.js";
 
 /*
  * One page as a Word file (.docx) or a PDF file, made from the page's stored blocks (the editor's own form, see
@@ -185,7 +185,7 @@ async function partsOf(blocks: PageBlock[], readers: Readers): Promise<Part[]> {
       if (!block || typeof block !== "object") continue;
       if (block.type !== "numberedListItem") numbered = null;
       // A page inside is left out, with whatever sits under it.
-      if (block.type === "page" || innerPageOf(block) !== null || innerPageLine(block) !== null) continue;
+      if (block.type === "page" || innerPageOf(block) !== null) continue;
       const props = block.props ?? {};
       const runs = block.type === "table" || block.type === "codeBlock" ? [] : runsOf(block.content, readers);
       // A line kept exactly as written, such as a picture in Markdown, which has no block of its own.

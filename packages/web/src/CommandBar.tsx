@@ -404,8 +404,9 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
                   <span aria-hidden className="flex w-[18px] shrink-0 items-center justify-center text-ink-3">
                     {entry.icon}
                   </span>
-                  <span className="min-w-0 truncate">{entry.label}</span>
-                  {entry.where && <span className="min-w-0 truncate text-[12px] text-ink-3">{entry.where}</span>}
+                  {/* The name comes first: a long path gives way before it does. */}
+                  <span className="min-w-0 max-w-[65%] shrink-0 truncate">{entry.label}</span>
+                  {entry.where && <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{entry.where}</span>}
                   {agent && (
                     <span className="ml-auto flex items-center gap-1.5 text-[12px] text-ink-3">
                       <StatusDot status={statusOf(agent)} />

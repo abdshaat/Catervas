@@ -802,6 +802,10 @@ summary {
   padding-inline: 54px 16px;
   font-family: var(--font-sans);
 }
+/* The list of the pages inside a page, at its foot, lines up with the text: 54px in, less the room around each row. */
+.catervas-doc .catervas-pages-inside {
+  margin-inline: 50px 16px;
+}
 
 /*
  * The calm look of a Notion page, measured on a public Notion page on 2026-11-19: no frame around the text, a 78px
@@ -850,6 +854,9 @@ summary {
   }
   .catervas-doc .bn-editor.bn-default-styles {
     padding-inline: 20px 16px;
+  }
+  .catervas-doc .catervas-pages-inside {
+    margin-inline: 16px;
   }
 }
 

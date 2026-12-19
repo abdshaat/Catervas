@@ -73,7 +73,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     "",
     "For all of these tools:",
     '- Name a page by its id, by its name when only one page has it, or by its path through the pages it sits inside, such as "Board/Design", and a card or a column by its id, title or name.',
-    "- Link one page to another by writing its name between double square brackets, such as [[Cloud plan]].",
+    "- Every page stands alone, so that it exports on its own: name another page in plain words. There are no links between pages.",
     "- A page keeps every version, and a deleted page can be brought back, so pages are changed and deleted without asking anyone. Deleting a job asks the owner first.",
     "- Each tool's description says how it works. Read it before you first use the tool.",
     '- Something Catervas tells you, such as a comment on a card you hold, may come at the end of any of these tools\' answers, under the words "arrived for you while you were working". Deal with it in the same reply.',
@@ -189,7 +189,7 @@ const BASE_TOOLS = [
   {
     name: "create_page",
     description:
-      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. A page can hold other pages inside it, to any depth, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, link another page by its name between double square brackets, such as [[Cloud plan]], and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you.",
+      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. A page can hold other pages inside it, to any depth, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you.",
     inputSchema: {
       type: "object",
       properties: {
@@ -204,7 +204,7 @@ const BASE_TOOLS = [
   {
     name: "read_page",
     description:
-      `Read a page as Markdown, with its emoji, its path through the pages it sits inside, its version (the number list_page_versions and restore_page_version use) and its revision (the number write_page takes, to be refused if someone changed the page since). Each page inside it is a line such as "↳ [[Design]]", and a link to another page is its name, path or id between double square brackets, such as [[Cloud plan]], in the form write_page accepts back. With "version", it reads an earlier version instead: its text, name and emoji as they were then. With "section", it reads one part of the page, under one heading. A page longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline, its headings with their numbers and sizes, and no text: read it a part at a time with "section", or whole with "whole".`,
+      `Read a page as Markdown, with its emoji, its path through the pages it sits inside, its version (the number list_page_versions and restore_page_version use) and its revision (the number write_page takes, to be refused if someone changed the page since). The pages inside it are listed under its text, each on a line such as "↳ Design". They are not part of the text, which stands alone: write_page and edit_page leave such lines out. With "version", it reads an earlier version instead: its text, name and emoji as they were then. With "section", it reads one part of the page, under one heading. A page longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline, its headings with their numbers and sizes, and no text: read it a part at a time with "section", or whole with "whole".`,
     inputSchema: {
       type: "object",
       properties: {
@@ -268,7 +268,7 @@ const BASE_TOOLS = [
   {
     name: "restore_page_version",
     description:
-      "Bring back an earlier version of a page: its text, name and emoji together become a new version. The versions after it are kept, and no page inside is removed or moved out: those still inside go back to where that version had them, and those put inside since stay, at the end. It does not ask the owner, because nothing is lost.",
+      "Bring back an earlier version of a page: its text, name and emoji together become a new version. The versions after it are kept, and the pages inside stay where they are, as they are not part of the text. It does not ask the owner, because nothing is lost.",
     inputSchema: {
       type: "object",
       properties: { page: pageRef, version: { type: "integer", description: "The number of the version to bring back, from list_page_versions." } },
@@ -282,15 +282,9 @@ const BASE_TOOLS = [
     inputSchema: { type: "object", properties: { page: { type: "string", description: "The deleted page's id, or its exact name." } }, required: ["page"] },
   },
   {
-    name: "read_page_connections",
-    description:
-      "See what a page is connected to: the page it sits inside, the pages inside it, the pages it links to, and the pages that link to it. Each is given with its id, name, emoji and path through the pages it sits inside.",
-    inputSchema: { type: "object", properties: { page: pageRef }, required: ["page"] },
-  },
-  {
     name: "write_page",
     description:
-      'Replace a page\'s whole text with new Markdown, which makes a new version of it. Keep each "↳ [[…]]" line where its inner page should sit; one you leave out stays inside, at the end. Link to another page by writing its name between double square brackets, such as [[Cloud plan]], or its path, such as [[Board/Design]], when two pages share a name; a link that finds no page, or more than one, is refused with the closest names. Catervas keeps the link to the page itself, so it still works after the page is renamed or moved. A line for a page that is not inside cannot put it inside: use move_page. A line "- [ ] words" is a checklist item, and "- [x] words" is one ticked as done. Pass the revision you read to be refused if someone changed the page since. For a small change use edit_page or append_to_page instead, so that you do not undo what someone else changed meanwhile.',
+      'Replace a page\'s whole text with new Markdown, which makes a new version of it. Every page stands alone, so that it exports on its own: name another page in plain words. The "↳" lines read_page gives for the pages inside are left out, and the pages inside stay where they are; to put a page inside this one, use move_page. A line "- [ ] words" is a checklist item, and "- [x] words" is one ticked as done. Pass the revision you read to be refused if someone changed the page since. For a small change use edit_page or append_to_page instead, so that you do not undo what someone else changed meanwhile.',
     inputSchema: {
       type: "object",
       properties: {
@@ -304,7 +298,7 @@ const BASE_TOOLS = [
   {
     name: "edit_page",
     description:
-      "Replace one exact passage of a page with new text, which makes a new version of it. The passage must appear exactly once; include enough of the text around it. To tick a checklist item as done, replace its line as read_page gives it, such as \"- [ ] Send the invoice\", with \"- [x] Send the invoice\"; \"- [ ]\" takes the tick away. Link to another page by writing its name between double square brackets, such as [[Cloud plan]].",
+      "Replace one exact passage of a page with new text, which makes a new version of it. The passage must appear exactly once; include enough of the text around it. To tick a checklist item as done, replace its line as read_page gives it, such as \"- [ ] Send the invoice\", with \"- [x] Send the invoice\"; \"- [ ]\" takes the tick away. Name another page in plain words: every page stands alone.",
     inputSchema: {
       type: "object",
       properties: {
@@ -317,7 +311,7 @@ const BASE_TOOLS = [
   },
   {
     name: "append_to_page",
-    description: "Add Markdown to the end of a page, which makes a new version of it. The text goes after everything already there, below the lines of any pages inside it; to put it elsewhere, use edit_page. Link to another page by writing its name between double square brackets, such as [[Cloud plan]]. Lines such as \"- [ ] Send the invoice\" add a checklist, which the person ticks off on the page.",
+    description: "Add Markdown to the end of a page, which makes a new version of it. The text goes after everything already there; to put it elsewhere, use edit_page. Name another page in plain words: every page stands alone. Lines such as \"- [ ] Send the invoice\" add a checklist, which the person ticks off on the page.",
     inputSchema: {
       type: "object",
       properties: { page: pageRef, markdown: { type: "string" } },
@@ -550,6 +544,12 @@ const WHITEBOARDS_LEFT =
  * that still names it never reaches someone else's server.
  */
 export const WHITEBOARD_LEFT_CONNECTOR = "catervas-whiteboard";
+/**
+ * The tool that listed what a page was connected to, which left Catervas with links between pages (owner,
+ * 18 December 2026): every page stands alone, so that it exports on its own.
+ */
+const CONNECTIONS_LEFT =
+  "Links between pages left Catervas, and read_page_connections went with them: every page stands alone. Find a page by name with search_pages or list_items; read_page lists the pages inside a page under its text.";
 const VISIBILITY_LEFT =
   "Visibility left Catervas, and its tools went with it. To read how Google finds the site, use the Google Search Console connector (list_sites, query_search_analytics, list_sitemaps, inspect_url), which an Owner adds from the library; write drafts as pages, and make jobs with create_job.";
 
@@ -577,6 +577,7 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
     .concat(SHEETS_LEFT_TOOLS.map((old): [string, string] => [old, SHEETS_LEFT]))
     .concat(FOLDERS_LEFT_TOOLS.map((old): [string, string] => [old, FOLDERS_LEFT]))
     .concat(WHITEBOARDS_LEFT_TOOLS.map((old): [string, string] => [old, WHITEBOARDS_LEFT]))
+    .concat([["read_page_connections", CONNECTIONS_LEFT]])
 );
 
 /** Who is asking: an agent, in the workspace it belongs to. */
@@ -998,10 +999,6 @@ async function callTool(
       const where = item.parentId ? `inside "${item.path?.split("/").slice(-2, -1)[0] ?? ""}"` : "at the top level";
       const withIt = inside === 0 ? "" : `, with the ${inside === 1 ? "page" : `${inside} pages`} inside it`;
       return { ...pageAnswer(item), pagesInside: inside, message: `The page "${item.name}" was brought back ${where}${withIt}.` };
-    }
-    case "read_page_connections": {
-      const { page, ...connections } = items.connections(pageArg("page").id, groupId);
-      return { ...page, ...connections };
     }
     case "write_page": {
       const revision = args.revision;

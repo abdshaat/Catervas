@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import zlib from "node:zlib";
 import type { SqlDatabase } from "./sql.js";
-import { editorSafe, innerPageBlock, markdownToBlocks, newBlockId, pageLinksIn, unfoundLinksAsText, type PageBlock } from "./page-markdown.js";
+import { editorSafe, markdownToBlocks, newBlockId, standAlone, type NameOf, type PageBlock } from "./page-markdown.js";
 
 /*
  * Pages stored as blocks, with every version kept the way Git keeps files (connected pages, stage 1,
@@ -16,13 +16,14 @@ import { editorSafe, innerPageBlock, markdownToBlocks, newBlockId, pageLinksIn, 
  *   list of its blocks' fingerprints. The list is kept whole every LIST_EVERY versions, and in between only what
  *   changed in it since the version before, which is Git's packing idea applied to the list.
  * - `pages` holds what a page has beyond its name: its emoji and its current version.
- * - `page_parents` says which page a page sits inside (connected pages, stage 2). A page inside another is also
- *   a block of the kind "page" in its parent's blocks, with props { pageId }, which marks where it sits in the
- *   parent's text. Adding, moving or removing a page inside a parent changes that block alone: it makes no
- *   version of the parent and does not count as a change to it.
- * - `page_links` says which pages each page links to (connected pages, stage 3), kept again from the page's blocks
- *   every time they are stored, so the "Connected" lists need not read every page. A link is kept by the id of the
- *   page it opens, and only to a page of the same workspace.
+ * - `page_parents` says which page a page sits inside (connected pages, stage 2), and `artifact_order` where it sits
+ *   among the pages beside it: inside the same page, or at the top level. Adding, moving or removing a page inside a
+ *   parent makes no version of the parent and does not count as a change to it.
+ * - Every page stands alone (owner, 18 December 2026), so that it exports on its own: its text never shows another
+ *   page. Until then a page inside another was also a block of the kind "page" in its parent's text, and a page could
+ *   link to another inside a sentence, with the links kept in `page_links`. Every save now goes through
+ *   `standAlone`, and `standAloneChangeover` turned the pages stored before once. Old versions keep what they held;
+ *   reading one shows it standing alone.
  */
 
 /** A whole list of blocks is kept every this many versions, so that opening an old version stays quick. */
@@ -65,7 +66,11 @@ export interface DeletedRow {
   deletedBy: string | null;
   /** The page it sat inside when it was deleted, or null at the top level. */
   parentId: string | null;
-  /** For the page deleted: the block its line followed in that page, "" when it was first, null when not known. */
+  /**
+   * For the page deleted: where it sat among the pages beside it, as "pos:" and its place in `artifact_order`. A row
+   * kept before 18 December 2026 holds the block its line followed in that page instead, "" when it was first. Null
+   * when not known.
+   */
   afterBlock: string | null;
 }
 
@@ -106,7 +111,7 @@ interface BlockRow {
 }
 
 /** Write a value with its keys always in the same order, so that the same content always gives the same text. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object") {
     const keys = Object.keys(value as Record<string, unknown>)
@@ -128,11 +133,11 @@ function contentOf(block: PageBlock): Record<string, unknown> {
   };
 }
 
-function fingerprint(text: string): string {
+export function fingerprint(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 24);
 }
 
-function pack(text: string): Buffer {
+export function pack(text: string): Buffer {
   return zlib.deflateRawSync(Buffer.from(text), { level: 9, dictionary: DICTIONARY });
 }
 
@@ -243,8 +248,22 @@ export class PageStore {
    */
   save(pageId: string, given: PageBlock[], name: string, by: string | null, now = Date.now(), fresh = false): void {
     const group = this.groupOf(pageId);
-    // A link whose page was never found is kept as the text it was written as.
-    const blocks = unfoundLinksAsText(given);
+    // A page stands alone, whoever saves it: an old editor or agent cannot bring a link or a page inside back.
+    const entries = this.writeBlocks(pageId, group, standAlone(given, this.namesIn(group)));
+    this.record(pageId, entries, name, by, now, fresh);
+  }
+
+  /**
+   * The name of each page of a workspace as it is now, by its id, read when asked for: what a link to a page becomes.
+   * A page in the Deleted list still has its name; a page of another workspace is not found.
+   */
+  namesIn(group: string): NameOf {
+    const read = this.db.prepare(`SELECT name FROM workspace_items WHERE id = ? AND group_id = ?`);
+    return (pageId) => (read.get(pageId, group) as { name: string } | undefined)?.name ?? null;
+  }
+
+  /** Store a page's blocks as they are now, keeping their ids, and give the list of entries a version keeps. */
+  private writeBlocks(pageId: string, group: string, blocks: PageBlock[]): Entry[] {
     const rows: BlockRow[] = [];
     const entries: Entry[] = [];
     const seen = new Set<string>();
@@ -265,38 +284,8 @@ export class PageStore {
     this.db.prepare(`DELETE FROM page_blocks WHERE page_id = ?`).run(pageId);
     const insert = this.db.prepare(`INSERT INTO page_blocks (id, page_id, parent_id, position, kind, hash) VALUES (?, ?, ?, ?, ?, ?)`);
     for (const row of rows) insert.run(`${pageId}/${row.id}`, pageId, row.parent_id === null ? null : `${pageId}/${row.parent_id}`, row.position, row.kind, row.hash);
-    this.keepLinks(pageId, group, blocks);
-    this.record(pageId, entries, name, by, now, fresh);
+    return entries;
   }
-
-  // ---- Links between pages -------------------------------------------------------------------------
-
-  /** Keep the list of pages a page links to, from its blocks. A page of another workspace is never kept. */
-  private keepLinks(pageId: string, group: string, blocks: PageBlock[]): void {
-    this.db.prepare(`DELETE FROM page_links WHERE page_id = ?`).run(pageId);
-    const insert = this.db.prepare(
-      `INSERT OR IGNORE INTO page_links (page_id, target_id, position)
-       SELECT ?, id, ? FROM workspace_items WHERE id = ? AND group_id = ? AND kind = 'page'`,
-    );
-    pageLinksIn(blocks).forEach((target, position) => insert.run(pageId, position, target, group));
-  }
-
-  /** The pages a page links to, in the order their first link sits in its text. */
-  linksFrom(pageId: string): string[] {
-    return (this.db.prepare(`SELECT target_id FROM page_links WHERE page_id = ? ORDER BY position`).all(pageId) as { target_id: string }[]).map(
-      (row) => row.target_id,
-    );
-  }
-
-  /** The pages that link to a page. */
-  linksTo(pageId: string): string[] {
-    return (
-      this.db
-        .prepare(`SELECT page_id FROM page_links WHERE target_id = ? AND page_id NOT IN (SELECT page_id FROM page_deleted)`)
-        .all(pageId) as { page_id: string }[]
-    ).map((row) => row.page_id);
-  }
-
 
   /** Record a change of name, which is a version of its own, as a version holds the name. */
   renamed(pageId: string, name: string, by: string | null, now = Date.now()): void {
@@ -342,12 +331,16 @@ export class PageStore {
   }
 
   /**
-   * Put a page inside another, or at the top level with null. Its block leaves the parent it was in and is put at
-   * the end of the new one. Neither parent gets a version or counts as changed.
+   * Put a page inside another, or at the top level with null, at `position` in `artifact_order` among the pages beside
+   * it, or after them when no position is given. A page already there keeps its place unless a position is given.
+   * Neither parent gets a version or counts as changed.
    */
-  place(pageId: string, parentId: string | null, by: string | null = null, now = Date.now(), after?: string | null): void {
+  place(pageId: string, parentId: string | null, by: string | null = null, now = Date.now(), position?: number): void {
     const before = this.parentOf(pageId);
-    if (before === parentId) return;
+    if (before === parentId) {
+      if (position !== undefined) this.setPosition(pageId, position);
+      return;
+    }
     // Who put it where it now is, so that a page someone else filed inside another marks that other one as changed.
     this.db
       .prepare(
@@ -355,126 +348,87 @@ export class PageStore {
          ON CONFLICT(page_id) DO UPDATE SET parent_id = excluded.parent_id, filed_by = excluded.filed_by, filed_at = excluded.filed_at`,
       )
       .run(pageId, parentId, by, now);
-    if (before !== null) this.removeInnerBlock(before, pageId);
-    if (parentId === null) {
-      this.db.prepare(`DELETE FROM page_parents WHERE page_id = ?`).run(pageId);
-      return;
+    if (parentId === null) this.db.prepare(`DELETE FROM page_parents WHERE page_id = ?`).run(pageId);
+    else {
+      this.db
+        .prepare(`INSERT INTO page_parents (page_id, parent_id) VALUES (?, ?) ON CONFLICT(page_id) DO UPDATE SET parent_id = excluded.parent_id`)
+        .run(pageId, parentId);
     }
+    this.setPosition(pageId, position ?? this.endOf(pageId, parentId));
+  }
+
+  /** Put a page after the pages beside it, where it sits now: what a new page does. */
+  placeAtEnd(pageId: string): void {
+    this.setPosition(pageId, this.endOf(pageId, this.parentOf(pageId)));
+  }
+
+  /** A page's place in `artifact_order`, or null when it has none. */
+  positionOf(pageId: string): number | null {
+    return (this.db.prepare(`SELECT position FROM artifact_order WHERE id = ?`).get(pageId) as { position: number } | undefined)?.position ?? null;
+  }
+
+  private setPosition(pageId: string, position: number): void {
     this.db
-      .prepare(`INSERT INTO page_parents (page_id, parent_id) VALUES (?, ?) ON CONFLICT(page_id) DO UPDATE SET parent_id = excluded.parent_id`)
-      .run(pageId, parentId);
-    // Its place at the top level no longer holds.
-    this.db.prepare(`DELETE FROM page_top_order WHERE page_id = ?`).run(pageId);
-    const hash = this.keep(this.groupOf(parentId), canonical(contentOf(innerPageBlock(pageId))));
-    const id = `${parentId}/${newBlockId()}`;
-    if (after !== undefined) {
-      // Just after the block `after` and what sits inside it, or first with "", or at the end when it is gone.
-      const rows = this.db.prepare(`SELECT id, parent_id FROM page_blocks WHERE page_id = ? ORDER BY position`).all(parentId) as { id: string; parent_id: string | null }[];
-      let at = -1;
-      if (after === "") at = 0;
-      else if (after !== null) {
-        const found = rows.findIndex((row) => row.id === `${parentId}/${after}`);
-        if (found >= 0) {
-          at = found + 1;
-          while (at < rows.length && rows[at]!.parent_id !== null) at++;
-        }
-      }
-      if (at >= 0) {
-        this.db.prepare(`INSERT INTO page_blocks (id, page_id, parent_id, position, kind, hash) VALUES (?, ?, NULL, ?, 'page', ?)`).run(id, parentId, -1, hash);
-        rows.splice(at, 0, { id, parent_id: null });
-        const update = this.db.prepare(`UPDATE page_blocks SET position = ? WHERE id = ?`);
-        rows.forEach((row, index) => update.run(index, row.id));
-        return;
-      }
-    }
-    const last = this.db.prepare(`SELECT MAX(position) AS at FROM page_blocks WHERE page_id = ?`).get(parentId) as { at: number | null };
-    this.db
-      .prepare(`INSERT INTO page_blocks (id, page_id, parent_id, position, kind, hash) VALUES (?, ?, NULL, ?, 'page', ?)`)
-      .run(id, parentId, (last.at ?? -1) + 1, hash);
+      .prepare(`INSERT INTO artifact_order (id, position) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET position = excluded.position`)
+      .run(pageId, position);
+  }
+
+  /** A place after every page beside a page inside `parentId`, or at the top level of its workspace with null. */
+  private endOf(pageId: string, parentId: string | null): number {
+    const row = (
+      parentId === null
+        ? this.db
+            .prepare(
+              `SELECT MAX(o.position) AS at FROM artifact_order o JOIN workspace_items i ON i.id = o.id
+               WHERE i.group_id = ? AND i.kind = 'page' AND o.id <> ? AND o.id NOT IN (SELECT page_id FROM page_parents)`,
+            )
+            .get(this.groupOf(pageId), pageId)
+        : this.db
+            .prepare(`SELECT MAX(o.position) AS at FROM artifact_order o JOIN page_parents pp ON pp.page_id = o.id WHERE pp.parent_id = ? AND o.id <> ?`)
+            .get(parentId, pageId)
+    ) as { at: number | null };
+    return row.at === null ? 0 : Math.floor(row.at) + 1;
   }
 
   /**
-   * Where each page of a workspace sits among the pages beside it, as far as it is known: a page inside another by
-   * where its block sits in the parent's text, and a top-level page by the order the owner gave the top level.
-   * A page missing here has no known place, and comes after the others.
+   * Where each page of a workspace sits among the pages beside it, from `artifact_order`. A page missing here has no
+   * known place, and comes after the others, by name.
    */
   ordersIn(groupId: string): Map<string, number> {
-    const out = new Map<string, number>();
     const rows = this.db
-      .prepare(
-        `SELECT b.page_id, b.hash FROM page_blocks b JOIN workspace_items i ON i.id = b.page_id
-         WHERE i.group_id = ? AND b.kind = 'page' AND b.parent_id IS NULL ORDER BY b.page_id, b.position`,
-      )
-      .all(groupId) as { page_id: string; hash: string }[];
-    const contents = this.contents(groupId, [...new Set(rows.map((row) => row.hash))]);
-    const counted = new Map<string, number>();
-    for (const row of rows) {
-      const pageId = (contents.get(row.hash)?.props as { pageId?: unknown } | undefined)?.pageId;
-      if (typeof pageId !== "string" || out.has(pageId)) continue;
-      const at = counted.get(row.page_id) ?? 0;
-      counted.set(row.page_id, at + 1);
-      out.set(pageId, at);
-    }
-    const top = this.db
-      .prepare(`SELECT o.page_id, o.position FROM page_top_order o JOIN workspace_items i ON i.id = o.page_id WHERE i.group_id = ?`)
-      .all(groupId) as { page_id: string; position: number }[];
-    for (const row of top) if (this.parentOf(row.page_id) === null) out.set(row.page_id, row.position);
-    return out;
+      .prepare(`SELECT o.id, o.position FROM artifact_order o JOIN workspace_items i ON i.id = o.id WHERE i.group_id = ?`)
+      .all(groupId) as { id: string; position: number }[];
+    return new Map(rows.map((row) => [row.id, row.position]));
   }
 
   /**
-   * Put a page just before another page beside it, or after the last of them with null. Inside a parent this moves
-   * the page's block in the parent's text, without a version of the parent, as filing a page there makes none. At
-   * the top level `topLevel` is every top-level page in the order shown, and the new order is kept for all of them.
+   * Put a page just before another page beside it, or after the last of them with null. `siblings` is every page
+   * beside it in the order shown. The page gets a place between its new neighbours, and no other page moves, so that
+   * a deleted page keeps a place that still means something when it comes back. Only when no such place is left, or
+   * a page beside it has none, are they all given places again, in the order shown.
    */
-  reorder(pageId: string, before: string | null, topLevel: string[]): void {
-    const parentId = this.parentOf(pageId);
-    if (parentId === null) {
-      const rest = topLevel.filter((id) => id !== pageId);
-      const at = before === null ? rest.length : rest.indexOf(before);
-      rest.splice(at < 0 ? rest.length : at, 0, pageId);
-      const write = this.db.prepare(
-        `INSERT INTO page_top_order (page_id, position) VALUES (?, ?) ON CONFLICT(page_id) DO UPDATE SET position = excluded.position`,
-      );
-      rest.forEach((id, index) => write.run(id, index));
+  reorder(pageId: string, before: string | null, siblings: string[]): void {
+    const rest = siblings.filter((id) => id !== pageId);
+    let at = before === null ? rest.length : rest.indexOf(before);
+    if (at < 0) at = rest.length;
+    const places = rest.map((id) => this.positionOf(id));
+    const previous = at > 0 ? places[at - 1]! : null;
+    const next = at < rest.length ? places[at]! : null;
+    let position: number | null = null;
+    if (places.every((place) => place !== null)) {
+      if (previous !== null && next !== null) position = (previous + next) / 2;
+      else if (previous !== null) position = Math.floor(previous) + 1;
+      else if (next !== null) position = Math.ceil(next) - 1;
+      else position = 0;
+      if ((previous !== null && !(position > previous)) || (next !== null && !(position < next))) position = null;
+    }
+    if (position !== null) {
+      this.setPosition(pageId, position);
       return;
     }
-    const rows = this.db
-      .prepare(`SELECT id, parent_id, kind, hash FROM page_blocks WHERE page_id = ? ORDER BY position`)
-      .all(parentId) as { id: string; parent_id: string | null; kind: string; hash: string }[];
-    const contents = this.contents(this.groupOf(parentId), [...new Set(rows.filter((row) => row.kind === "page").map((row) => row.hash))]);
-    const pageOf = (row: (typeof rows)[number]): string | null => {
-      if (row.kind !== "page" || row.parent_id !== null) return null;
-      const id = (contents.get(row.hash)?.props as { pageId?: unknown } | undefined)?.pageId;
-      return typeof id === "string" ? id : null;
-    };
-    const moving = rows.findIndex((row) => pageOf(row) === pageId);
-    if (moving < 0) return;
-    const [row] = rows.splice(moving, 1);
-    let at: number;
-    if (before !== null && before !== pageId) {
-      at = rows.findIndex((each) => pageOf(each) === before);
-    } else {
-      // After the last page beside it, or where it was when there is none.
-      let last = -1;
-      rows.forEach((each, index) => {
-        if (pageOf(each) !== null) last = index;
-      });
-      at = last < 0 ? moving : last + 1;
-    }
-    rows.splice(at < 0 ? rows.length : at, 0, row!);
-    const update = this.db.prepare(`UPDATE page_blocks SET position = ? WHERE id = ?`);
-    rows.forEach((each, index) => update.run(index, each.id));
-  }
-
-  /** Take out of a parent's blocks the block that marks where a page sat in it. */
-  private removeInnerBlock(parentId: string, pageId: string): void {
-    const rows = this.db.prepare(`SELECT id, hash FROM page_blocks WHERE page_id = ? AND kind = 'page'`).all(parentId) as { id: string; hash: string }[];
-    const contents = this.contents(this.groupOf(parentId), [...new Set(rows.map((row) => row.hash))]);
-    const remove = this.db.prepare(`DELETE FROM page_blocks WHERE id = ?`);
-    for (const row of rows) {
-      if ((contents.get(row.hash)?.props as { pageId?: unknown } | undefined)?.pageId === pageId) remove.run(row.id);
-    }
+    const order = [...rest];
+    order.splice(at, 0, pageId);
+    order.forEach((id, index) => this.setPosition(id, index));
   }
 
   // ---- Versions ------------------------------------------------------------------------------------
@@ -595,28 +549,14 @@ export class PageStore {
    */
   softDelete(rootId: string, within: string[], by: string | null, now = Date.now()): void {
     const parentId = this.parentOf(rootId);
-    let after: string | null = null;
-    if (parentId !== null) {
-      const rows = this.db
-        .prepare(`SELECT id, parent_id, kind, hash FROM page_blocks WHERE page_id = ? ORDER BY position`)
-        .all(parentId) as { id: string; parent_id: string | null; kind: string; hash: string }[];
-      const contents = this.contents(this.groupOf(parentId), [...new Set(rows.filter((row) => row.kind === "page").map((row) => row.hash))]);
-      let previous = "";
-      for (const row of rows) {
-        if (row.parent_id !== null) continue;
-        if (row.kind === "page" && (contents.get(row.hash)?.props as { pageId?: unknown } | undefined)?.pageId === rootId) {
-          after = previous;
-          break;
-        }
-        previous = row.id.slice(parentId.length + 1);
-      }
-      this.removeInnerBlock(parentId, rootId);
-      this.db.prepare(`DELETE FROM page_parents WHERE page_id = ?`).run(rootId);
-    }
+    // Where it sat among the pages beside it, as "pos:" and its place in `artifact_order`. Rows kept before
+    // 18 December 2026 hold the block its line followed in its parent's text instead.
+    const position = this.positionOf(rootId);
+    if (parentId !== null) this.db.prepare(`DELETE FROM page_parents WHERE page_id = ?`).run(rootId);
     const insert = this.db.prepare(
       `INSERT OR REPLACE INTO page_deleted (page_id, root_id, deleted_at, deleted_by, parent_id, after_block) VALUES (?, ?, ?, ?, ?, ?)`,
     );
-    insert.run(rootId, rootId, now, by, parentId, after);
+    insert.run(rootId, rootId, now, by, parentId, position === null ? null : `pos:${position}`);
     for (const id of within) insert.run(id, rootId, now, by, this.parentOf(id), null);
   }
 
@@ -644,7 +584,13 @@ export class PageStore {
       if (parent && !this.isDeleted(row.parentId)) parentId = row.parentId;
     }
     if (row.rootId !== pageId) this.db.prepare(`DELETE FROM page_parents WHERE page_id = ?`).run(pageId);
-    if (parentId !== null) this.place(pageId, parentId, by, now, row.afterBlock);
+    // Back where it sat, when it goes back beside the same pages: by the place kept when it was deleted, or the one
+    // the changeover of 18 December 2026 gave a page deleted before it. Anywhere else, or when its place is not known,
+    // after the pages beside it.
+    const kept = /^pos:(-?[\d.e+-]+)$/.exec(row.afterBlock ?? "");
+    const back = row.rootId === pageId && parentId === row.parentId ? (kept ? Number(kept[1]) : this.positionOf(pageId)) : null;
+    if (parentId !== null) this.place(pageId, parentId, by, now, back ?? undefined);
+    else this.setPosition(pageId, back ?? this.endOf(pageId, null));
     return { pages, parentId };
   }
 
@@ -777,7 +723,7 @@ export class PageStore {
 
   /**
    * The blocks of a page as it is now whose content was not in an earlier version, by their ids: those a person who
-   * saw that version has not read. Pages inside are left out, as they are not text.
+   * saw that version has not read.
    */
   blocksChangedSince(pageId: string, number: number): string[] {
     if (number <= 0) return [];
@@ -793,7 +739,7 @@ export class PageStore {
     for (const row of rows) {
       const left = old.get(row.hash) ?? 0;
       if (left > 0) old.set(row.hash, left - 1);
-      else if (row.kind !== "page") out.push(row.id.slice(pageId.length + 1));
+      else out.push(row.id.slice(pageId.length + 1));
     }
     return out;
   }
@@ -812,8 +758,8 @@ export class PageStore {
   // ---- Restoring a version (stage 4) -----------------------------------------------------------------
 
   /**
-   * Make a new version with an earlier version's text, name and emoji together. `blocks` is that version's text with
-   * its inner pages already placed by the rule (the caller's). It is always a version of its own, even for the owner.
+   * Make a new version with an earlier version's text, name and emoji together. `blocks` is that version's text,
+   * which `save` makes stand alone. It is always a version of its own, even for the owner.
    */
   restore(pageId: string, blocks: PageBlock[], name: string, emoji: string | null, by: string | null, now = Date.now()): void {
     this.db.prepare(`UPDATE pages SET emoji = ? WHERE id = ?`).run(emoji, pageId);
@@ -1011,6 +957,142 @@ export class PageStore {
       }
     });
     return { converted: waiting.length, asPlainLines, copy };
+  }
+
+  // ---- Pages stand alone (18 December 2026) --------------------------------------------------------
+
+  /**
+   * Make every page stand alone, once (owner, 18 December 2026). The database is copied first, beside itself, when it
+   * is a file and holds pages. Then, all at once:
+   * - the order of the pages beside each other, which lived in the blocks of the kind "page" in each parent's text and
+   *   in `page_top_order`, is written to `artifact_order` (see `fillOrder`), so that nothing moves, and `page_links`
+   *   is emptied, together;
+   * - each page's blocks as they are now go through `standAlone`: each link to a page becomes that page's name, and
+   *   each block of the kind "page" goes. This makes no version and marks no page as changed, and the versions keep
+   *   what they held. Each page is changed on its own.
+   * `Store` runs it at the first start after the step of the database's layout that makes `artifact_order`.
+   */
+  standAloneChangeover(file: string | null): { pages: number; changed: number; copy: string | null } {
+    const pages = this.db.prepare(`SELECT p.id, i.group_id FROM pages p JOIN workspace_items i ON i.id = p.id ORDER BY p.id`).all() as { id: string; group_id: string }[];
+    if (pages.length === 0) {
+      this.db.prepare(`DELETE FROM page_links`).run();
+      return { pages: 0, changed: 0, copy: null };
+    }
+    let copy: string | null = null;
+    if (file !== null && file !== ":memory:" && fs.existsSync(file)) {
+      copy = `${file}.before-standalone-pages`;
+      if (fs.existsSync(copy)) copy = `${file}.before-standalone-pages-${Date.now()}`;
+      this.db.prepare(`VACUUM INTO ?`).run(copy);
+    }
+    // The order first, all at once, as it lives in the blocks that the next part drops.
+    this.db.transaction(() => {
+      this.fillOrder();
+      this.db.prepare(`DELETE FROM page_links`).run();
+    });
+    // Then each page on its own, so that a page that cannot be changed leaves the others changed. Such a page is still
+    // shown, standing alone, as every read of it and its next save make it stand alone.
+    let changed = 0;
+    const names = new Map<string, NameOf>();
+    for (const page of pages) {
+      try {
+        this.db.transaction(() => {
+          const blocks = this.blocks(page.id);
+          let nameOf = names.get(page.group_id);
+          if (!nameOf) names.set(page.group_id, (nameOf = this.namesIn(page.group_id)));
+          const alone = standAlone(blocks, nameOf);
+          if (JSON.stringify(alone) === JSON.stringify(blocks)) return;
+          this.writeBlocks(page.id, page.group_id, alone);
+          changed += 1;
+        });
+      } catch (error) {
+        console.error(`Catervas could not make the page ${page.id} stand alone: ${(error as Error).message}`);
+      }
+    }
+    return { pages: pages.length, changed, copy };
+  }
+
+  /**
+   * Write to `artifact_order` the order of every page beside the others as it was shown before 18 December 2026: a
+   * page inside another by where its block sat in the parent's text, a top-level page by `page_top_order`, and after
+   * those, the pages of no known place by name, as the store lists them. Each page gets its place among those beside
+   * it, from 0. Pages in the Deleted list get one too: those that went with a deleted page by their blocks, which
+   * stayed in its text, and a deleted page by the block its line followed (`after_block`), so that it comes back
+   * there. A deleted page whose place is not known gets none, and comes back after the pages beside it.
+   */
+  private fillOrder(): void {
+    // Each page's place by where its block sits in a parent's text, counted as the dashboard counted it: in each
+    // parent, the first block of each page, in the order of the blocks, the page store's whole list in one pass.
+    const rows = this.db
+      .prepare(
+        `SELECT b.page_id, b.id, b.hash, i.group_id FROM page_blocks b JOIN workspace_items i ON i.id = b.page_id
+         WHERE b.kind = 'page' AND b.parent_id IS NULL ORDER BY b.page_id, b.position`,
+      )
+      .all() as { page_id: string; id: string; hash: string; group_id: string }[];
+    const contents = new Map<string, Map<string, Record<string, unknown>>>();
+    for (const group of new Set(rows.map((row) => row.group_id))) {
+      contents.set(group, this.contents(group, [...new Set(rows.filter((row) => row.group_id === group).map((row) => row.hash))]));
+    }
+    const known = new Map<string, number>();
+    const blockPlace = new Map<string, number>();
+    const counted = new Map<string, number>();
+    for (const row of rows) {
+      const pageId = (contents.get(row.group_id)?.get(row.hash)?.props as { pageId?: unknown } | undefined)?.pageId;
+      if (typeof pageId !== "string" || known.has(pageId)) continue;
+      const at = counted.get(row.page_id) ?? 0;
+      counted.set(row.page_id, at + 1);
+      known.set(pageId, at);
+      blockPlace.set(row.id, at);
+    }
+    const parents = new Map(
+      (this.db.prepare(`SELECT page_id, parent_id FROM page_parents`).all() as { page_id: string; parent_id: string }[]).map((row) => [row.page_id, row.parent_id]),
+    );
+    for (const row of this.db.prepare(`SELECT page_id, position FROM page_top_order`).all() as { page_id: string; position: number }[]) {
+      if (!parents.has(row.page_id)) known.set(row.page_id, row.position);
+    }
+    // A deleted page goes just after the page whose block came last before the block its line followed.
+    const deleted = this.db
+      .prepare(`SELECT page_id, parent_id, after_block FROM page_deleted WHERE root_id = page_id AND parent_id IS NOT NULL`)
+      .all() as { page_id: string; parent_id: string; after_block: string | null }[];
+    const unknownDeleted = new Set<string>();
+    for (const row of deleted) {
+      parents.set(row.page_id, row.parent_id);
+      known.delete(row.page_id);
+      if (row.after_block === null) {
+        unknownDeleted.add(row.page_id);
+        continue;
+      }
+      if (row.after_block === "") {
+        known.set(row.page_id, -0.5);
+        continue;
+      }
+      const blocks = this.db
+        .prepare(`SELECT id FROM page_blocks WHERE page_id = ? AND parent_id IS NULL ORDER BY position`)
+        .all(row.parent_id) as { id: string }[];
+      const found = blocks.findIndex((block) => block.id === `${row.parent_id}/${row.after_block}`);
+      if (found < 0) {
+        unknownDeleted.add(row.page_id);
+        continue;
+      }
+      let last = -1;
+      for (const block of blocks.slice(0, found + 1)) last = blockPlace.get(block.id) ?? last;
+      known.set(row.page_id, last + 0.5);
+    }
+    // The pages beside each other, by name as the store lists them, then each by its known place.
+    const pages = this.db
+      .prepare(`SELECT p.id, i.group_id FROM pages p JOIN workspace_items i ON i.id = p.id ORDER BY i.group_id, i.name COLLATE NOCASE`)
+      .all() as { id: string; group_id: string }[];
+    const siblings = new Map<string, string[]>();
+    for (const page of pages) {
+      if (unknownDeleted.has(page.id)) continue;
+      const key = `${page.group_id}\n${parents.get(page.id) ?? ""}`;
+      siblings.set(key, [...(siblings.get(key) ?? []), page.id]);
+    }
+    const write = this.db.prepare(`INSERT INTO artifact_order (id, position) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET position = excluded.position`);
+    for (const ids of siblings.values()) {
+      // The sort is stable, so those of no known place keep the order by name.
+      const sorted = [...ids].sort((a, b) => (known.get(a) ?? Number.MAX_SAFE_INTEGER) - (known.get(b) ?? Number.MAX_SAFE_INTEGER));
+      sorted.forEach((id, index) => write.run(id, index));
+    }
   }
 }
 
