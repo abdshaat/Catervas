@@ -1,4 +1,4 @@
-import { canWrite, isChanging } from "./agentState";
+import { isChanging } from "./agentState";
 import {
   ArrowUpRight,
   Copy,
@@ -225,14 +225,10 @@ const TAB_ICONS: Record<AgentTab, ReactNode> = {
 
 /**
  * Opens a new conversation with an agent, from the sidebar's New chat buttons and from the agent's menu. A stopped
- * agent cannot begin a conversation, as the chat's own New conversation button says: its chat opens with Start
- * instead.
+ * agent is started first (owner, 19 December 2026), so one press always gives a new conversation.
  */
 export function newChatWith(agent: AgentView): void {
-  void store.selectAgent(agent.id).then(() => {
-    store.showAgentTab("chat");
-    if (canWrite(agent)) void store.newSession(agent.id);
-  });
+  void store.newChat(agent.id);
 }
 
 function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: () => void; withOpen: boolean }) {
