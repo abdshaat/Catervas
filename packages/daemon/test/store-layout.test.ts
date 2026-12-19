@@ -83,20 +83,12 @@ describe("the database layout", () => {
     brokenDatabase(file);
 
     const store = new Store(file);
-    // The workspace had a board before anything was saved on it, so it is given a row for it.
-    const scope = { kind: "board" as const, id: "workspace:grp_1" };
-    expect(store.getBoard(scope)?.version).toBe(0);
-    expect(store.listBoards("grp_1").map((entry) => entry.name)).toEqual(["Whiteboard"]);
-    store.saveBoard(scope, "owner", doc);
+    // The steps make the table and give the workspace the board it had. Whiteboards then left Catervas (owner,
+    // 18 December 2026), so the same start deletes it, and the table stays, empty.
+    const db = (store as unknown as { db: Database.Database }).db;
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM boards`).get()).toEqual({ n: 0 });
+    expect(store.listBoards("grp_1")).toEqual([]);
     store.close();
-
-    // Open it again, as a restarted daemon would, and read the board back.
-    const reopened = new Store(file);
-    const board = reopened.getBoard(scope);
-    expect(board?.version).toBe(1);
-    expect(board?.doc.items).toHaveLength(1);
-    expect(board?.doc.workflows.map((w) => w.id)).toEqual(["w1"]);
-    reopened.close();
   });
 
   it("gives each workspace of an older database the whiteboard it had, and only that", () => {
@@ -140,24 +132,16 @@ describe("the database layout", () => {
     db.close();
 
     const store = new Store(file);
-    const names = (groupId: string) => store.listBoards(groupId).map((entry) => entry.name);
-    expect(names("grp_plain")).toEqual(["Whiteboard"]);
-    expect(names("grp_drawn")).toEqual(["Whiteboard"]);
-    expect(names("grp_off")).toEqual([]);
-    // The drawing kept by the old switch is a board again, and can now be deleted.
-    expect(names("grp_off_drawn")).toEqual(["Whiteboard"]);
-    // Boards keep their ids, so their drawings and workflows stay with them.
-    const drawn = store.getBoard({ kind: "board", id: "workspace:grp_drawn" });
-    expect(drawn?.version).toBe(3);
-    expect(drawn?.doc.items).toHaveLength(1);
-    expect(drawn?.doc.workflows.map((w) => w.id)).toEqual(["w1"]);
-    expect(store.listBoards("grp_drawn")[0]!.workflows).toBe(1);
-    store.deleteBoard("workspace:grp_plain");
+    // The steps still run on such a database. Whiteboards then left Catervas (owner, 18 December 2026): the
+    // workflow on a board becomes a job of its own first, and then every board goes, so no job is lost.
+    for (const groupId of ["grp_plain", "grp_drawn", "grp_off", "grp_off_drawn"]) expect(store.listBoards(groupId)).toEqual([]);
+    expect(store.getJob("w1")).toMatchObject({ id: "w1", groupId: "grp_drawn", drawing: null });
     store.close();
 
-    // A board deleted after the step does not come back when Catervas starts again.
+    // Nothing comes back when Catervas starts again.
     const reopened = new Store(file);
     expect(reopened.listBoards("grp_plain")).toEqual([]);
+    expect(reopened.getJob("w1")).not.toBeNull();
     reopened.close();
   });
 
