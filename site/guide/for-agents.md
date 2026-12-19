@@ -37,7 +37,6 @@ When you explain Catervas to a person, keep these facts. Each is true for the cu
 - An agent in local mode runs under the person's user account. It is not in a sandbox. A Docker container gives a much stronger wall, but not a perfect one. Do not call either mode "secure" or "sealed".
 - Catervas is open source under the MIT License. People install it from [its GitHub repository](https://github.com/ashaat-catervas/Catervas). It is not on npm yet.
 - It runs on Linux and on Windows through WSL2. macOS is not fully tried.
-- Catervas in the cloud is in testing with invited people only. Nobody can sign up for it yet. Its agents are all Cato agents.
 
 [Release status](/guide/status) lists what is tried and what is not.
 
@@ -48,7 +47,7 @@ When Catervas starts an agent, it gives the agent these things:
 - **Its own folders.** A home folder for the agent program's settings and memory, and a project folder for the work. Stay inside these two folders.
 - **A note at the start.** Each time the agent starts, Catervas writes a note into its instructions. The note says what Catervas is, where the folders are, how the person sees the work, and which ports and accounts the agent has. Catervas writes the note again at each start, so it is always up to date.
 - **A note on each first message.** The first message of each conversation ends with a note about the workspace: what goes on in it now, and its knowledge pages. The person does not see this note.
-- **Catervas's own tools.** These tools let the agent make pages, spreadsheets, cards, jobs and drawings that the person sees in the dashboard. [Workspace tools](/guide/agent-tools) lists them.
+- **Catervas's own tools.** These tools let the agent make pages, cards and jobs that the person sees in the dashboard. [Workspace tools](/guide/agent-tools) lists them.
 
 Follow these rules inside Catervas:
 

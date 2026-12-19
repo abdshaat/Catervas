@@ -269,7 +269,7 @@ describe("agents in a group", () => {
       secrets: { DB_PASSWORD: "own-password" },
     });
     await start(withOwn.id);
-    expect((await connectorsSeenBy(withOwn.id)).map((each) => each.name)).toEqual(["database", "catervas-workspace", "catervas-whiteboard", "catervas-jobs"]);
+    expect((await connectorsSeenBy(withOwn.id)).map((each) => each.name)).toEqual(["database", "catervas-workspace", "catervas-jobs"]);
     expect((await connectorsSeenBy(withOwn.id))[0].env).toContainEqual({
       name: "DB_PASSWORD",
       value: "own-password",
@@ -301,7 +301,7 @@ describe("agents in a group", () => {
     });
     await client.call("POST", `/api/agents/${member.id}/skills`, { name: "code-review" });
     await start(member.id);
-    expect((await connectorsSeenBy(member.id)).map((each) => each.name).sort()).toEqual(["catervas-jobs", "catervas-whiteboard", "catervas-workspace", "database", "notes"]);
+    expect((await connectorsSeenBy(member.id)).map((each) => each.name).sort()).toEqual(["catervas-jobs", "catervas-workspace", "database", "notes"]);
     expect(await skillsSeenBy(member.id)).toBe(withFileSkills("code-review"));
     // A workspace holds one agent that the person talks to: once checked in its chat, the member only runs jobs, and
     // the other agent is the workspace's agent.
@@ -309,7 +309,7 @@ describe("agents in a group", () => {
     const other = await newMember(space.id);
     await start(other.id);
 
-    expect((await connectorsSeenBy(other.id)).map((each) => each.name)).toEqual(["notes", "catervas-workspace", "catervas-whiteboard", "catervas-jobs"]);
+    expect((await connectorsSeenBy(other.id)).map((each) => each.name)).toEqual(["notes", "catervas-workspace", "catervas-jobs"]);
     expect(JSON.stringify(await connectorsSeenBy(other.id))).not.toContain("private-password");
     expect(await skillsSeenBy(other.id)).toBe(withFileSkills());
     expect((await group(space.id)).connectors.map((each) => each.name)).toEqual(["notes"]);

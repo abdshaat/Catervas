@@ -106,7 +106,7 @@ export function WorkspaceExport({ group, people }: { group: GroupView; people: M
   return (
     <div className="space-y-4 text-[13px]">
       <p className="text-ink-2">
-        A full copy of {group.name} goes into storage your company owns: pages as text files, spreadsheets as Excel files, the board, jobs and files. It holds no passwords, keys or
+        A full copy of {group.name} goes into storage your company owns: pages as text files, the board, jobs and files. It holds no passwords, keys or
         sign-ins. Amazon S3, Cloudflare R2, Backblaze and Wasabi all work.
       </p>
       {view?.settings && (

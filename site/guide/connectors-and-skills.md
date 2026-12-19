@@ -42,7 +42,7 @@ Because of these copies, two agents can use the same service with two different 
 
 You can also give a connector or skill from the agent itself, not only from the Library:
 
-- a connector in its **Connectors** tab, or in its **Settings** under **Access**
+- a connector in its **Connectors** tab. Its **Settings**, under **Access**, name its connectors, and **Open the Connectors tab** leads there.
 - a skill in its **Skills** tab.
 
 The agent's **Connectors** tab is laid out like the directory on Home. At the top, **Connected to** lists the connectors that the agent has. Each connector shows what it does, its category and whether it is ready:
@@ -79,7 +79,7 @@ An agent can ask you to sign in to one of its connectors from the chat. It does 
 2. Approve there.
 3. Go back to the chat. The card tells the agent by itself that you signed in, and the agent continues.
 
-If the card does not change, press **I signed in**. Press **Not now** to tell the agent that you do not want to sign in yet. In the cloud, only an Owner of the workspace can sign in. Other people see the card without the button.
+If the card does not change, press **I signed in**. Press **Not now** to tell the agent that you do not want to sign in yet.
 
 The agent can only ask about a connector that it already holds. For a new service, add the connector first, as the steps above show.
 
@@ -100,7 +100,7 @@ It only reads. It cannot post, reply, react or delete anything.
 
 Slack lets this kind of app read only a few messages at a time, about one page of 15 messages a minute. So the agent searches first and then reads the threads that matter.
 
-The sign-in goes through catervas.com, or through an app of your own with Slack. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps). Catervas does not offer Slack to agents in the cloud yet. This connector is separate from a talk with an agent through Slack. That talk uses a Slack app of your own, and it has its own page in this guide, **Slack**.
+The sign-in goes through catervas.com, or through an app of your own with Slack. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps). This connector is separate from a talk with an agent through Slack. That talk uses a Slack app of your own, and it has its own page in this guide, **Slack**.
 
 ### Google Search Console
 
@@ -116,8 +116,6 @@ The agent can ask for every number that Search Console has. Catervas sets no lim
 Add the connector to the workspace, not to one agent. Then press **Connect** on the workspace's screen and sign in with your Google account. Every agent of the workspace uses this one sign-in. The sign-in goes through catervas.com, or through an app of your own with Google. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
 
 If your workspace was connected to Google Search Console for the Visibility app, which left Catervas on 13 December 2026, you do not sign in again. When Catervas starts, it gives the workspace the connector with that sign-in. The jobs that belonged to Visibility stay on the **Schedule**, switched off and given to the workspace's first agent, with a note. Check their steps before you switch one on.
-
-In the cloud, add the connector to an agent from the Library or from the agent's **Connectors** tab, and press **Connect** there. The sign-in belongs to the workspace, so it counts for every agent of the workspace that has the connector. Only an Owner of the workspace can sign in, and only an Owner can press **Sign out**, which signs out every agent of the workspace. A workspace in the cloud that was connected for Visibility keeps that sign-in too: each of its agents is given the connector, already signed in.
 
 ### Email left Catervas
 
@@ -164,24 +162,21 @@ To set the levels for one agent, follow these steps:
 3. In **Levels of access**, press a connector to see its categories.
 4. Press **Denied**, **Ask** or **Always allow** beside a category.
 
+Each connector's row has a sentence that says what the agent may do with it, for example "Goes ahead by itself with Read. Asks before Other." Catervas learns a connector's tools the first time the agent uses it. Until then, the connector has no row, and one line under the list names it.
+
 A change counts at once. You do not need to save it or restart the agent. **Set every category at once** changes all the categories of a connector together. Before it makes a connector looser, it asks you and names what will change.
 
 A new connector starts with its reading tools at **Always allow** and all its other tools at **Ask**. Nothing starts at **Denied**. Connectors that your agents had before this feature start in the same way. As a result, those agents now ask before they write, send or delete with a connector. To tell you about this change, a blue note appears one time. It shows on the workspace's **Home** until you close it, and on the **Access** screen the first time that you open it. Your browser remembers that you saw the note.
 
-Under each category, the number of tools opens the list of its tools. There, you can move a tool to another category of the same connector. A tool that you move stays where you put it when Catervas is updated. When a service adds a tool that Catervas does not know, the tool goes to **Other**, at **Ask**, with the mark **new**.
+Under each category, the number of tools opens the list of its tools. Each tool shows its name in words, the name that the service gives it, and what the service says it does. There, you can move a tool to another category of the same connector. A tool that you move stays where you put it when Catervas is updated.
+
+A service can say which of its tools only read and which can delete. A tool that the service does not describe goes to **Other**, at **Ask**. When the name of such a tool says that it only reads, for example `read_wiki_contents` or `list_files`, the tool goes to **Read by name** instead. **Read by name** also starts at **Ask**, because only the name says that the tool reads. Press **Always allow** there to let the agent use these tools with no question. If you set **Other** to **Denied** before, **Read by name** stays at **Denied** until you choose a level for it. When a service adds a tool after Catervas first saw its list, the connector's row shows the mark **new tool** until you open the list.
 
 For a connector that the whole workspace has, set its levels in the workspace's settings. These levels apply to every agent in the workspace. An agent can also have its own level for a category, which wins over the workspace's level. In that case, the agent's screen says that its level is different from the workspace's level. **Use the workspace's level** puts it back.
 
 A job can also stop at a category at **Ask**. Then its run waits on **Waiting on you** until you answer. After the first run that waits, the job's screen shows a line under **Runs as**, for example: "This job needs Send mail in Gmail, which is at Ask, so a run waits for you there." **Change the level** opens the agent's levels. The line goes away when the category is no longer at **Ask**.
 
 An agent with the Safety setting **Allow everything** never asks about connector tools. A category at **Ask** runs as if it were at **Always allow**. A category at **Denied** still refuses.
-
-### Levels of access in the cloud
-
-The levels work the same way for an agent in the cloud, with these differences:
-
-- Each connector in the cloud belongs to one agent, so you set its levels on that agent's **Settings**. The workspace has no levels of its own.
-- Some services that need no sign-in, such as Exa, refuse calls that come through Catervas. So when the agent's internet is open, it reaches such a service directly, unless Catervas knows the service's tools in advance. Catervas does not check those direct calls, and it shows no levels for that service.
 
 ## Adding your own connector
 
@@ -226,49 +221,6 @@ Before its first piece of work, it asks which country the business is in, which 
 
 It prepares invoices, reminders and payments as drafts. It never sends, pays or files anything without your approval. It is not an accountant, so it passes tax questions to yours with the figures ready. Until you connect a service such as Harvest or QuickBooks Online, it works from files that you export, such as bank statements and time reports. QuickBooks Online needs an app of your own on Intuit's developer site. So you add it from its own card with its keys.
 
-### Ready-made sets for an agent in the cloud
-
-In the cloud Catervas, the Library works the same way, but there is no shelf yet. So Catervas does not offer **Yours** and **Add**. Instead, you add a connector of your own on the agent's **Connectors** tab, as the next section says. A workspace in the cloud has no connectors that all its agents share. Its page has a button for each agent, with the connectors symbol and the agent's name. The button opens that agent's **Connectors** tab. You add a ready-made set to an agent in the cloud the same way as on your own computer, with a few differences.
-
-You cannot tick two kinds of part in the cloud. They show unticked, with a sentence that says why:
-
-- Playwright and Chrome DevTools need a web browser on the agent's computer, and the cloud's computers do not have one yet.
-- You add a connector that needs a key by itself, on the agent's **Connectors** tab, where you give the key.
-
-You can tick everything else in the set.
-
-A service that needs no sign-in, such as Exa, DeepWiki or Context7, works at once. You sign in to the others on the agent's **Connectors** tab, as on your own computer.
-
-Catervas copies the skills into the agent's computer each time the agent wakes, and the agent's **Skills** tab lists them.
-
-Catervas does not write the ready-made set's few lines about what the agent is for into an instructions file. Instead, Catervas tells the agent those lines each time it starts. If the agent is awake when you add a ready-made set, it continues as it was. It sleeps after a few minutes without work. From the next time that it wakes, it uses the ready-made set.
-
-### One connector or one skill for an agent in the cloud
-
-An Owner of the workspace can also give an agent in the cloud one connector or one skill at a time. The Owner does this from its entry in the Library or from the agent's own tabs.
-
-On the agent's **Connectors** tab, **Add a connector** lists the ready-made connectors with their logos, and a search box. Most connectors are signed in to from the browser after you add them, and their rows say nothing more. Other rows say how you use the connector:
-
-- it needs no sign-in
-- it runs as a program inside the agent's computer
-- it needs a key.
-
-For a connector that needs a key, press **Add**, paste the key and confirm. Catervas keeps such a key inside the agent's computer, where the agent can read it. The row says so before you paste the key. **Remove** removes a connector and forgets its sign-in or key.
-
-Below that list, **Add your own connector** is for a service that is not in the library. Choose what it is, and give it a short name of small letters, digits and dashes. Then complete the other fields:
-
-| What it is | What to enter |
-| --- | --- |
-| A service on the internet | The address that its makers give for its MCP server, which starts with `https://`, and how it lets the agent in. **You sign in to it from the browser**: you sign in after you add it, as for a ready-made connector. **It gives you a key**: paste the key. Also give the name of the header that the service reads it from, if its instructions name one, such as `X-Api-Key`. If you leave the name empty, Catervas sends the key as a bearer token. **It needs no sign-in**: for a service that needs no account. Catervas keeps a sign-in or a key outside the agent's computer and adds it to each call. As a result, the agent never sees it. |
-| A program that calls a service with a key | The command that starts it, the words that follow it and the key. Also the name of the setting that it reads its key from, such as `WEATHER_API_KEY`. Also the address that it calls, such as `api.weather.example`. Catervas keeps the key outside the agent's computer. The program gets a stand-in, which Catervas replaces with the real key only on calls to that address. Catervas replaces it only in the headers of a call, so the program must send its key in a header, not in the address. |
-| Another program inside the agent's computer | The command that starts it, such as `npx`, the words that follow it, such as `-y weather-mcp`, and any settings it reads, such as a key. Catervas keeps the settings inside the agent's computer, where the agent can read them. |
-
-Catervas refuses a name that the agent already uses. In that case, choose another name or remove the old connector first. Catervas keeps names that begin with `catervas` for its own tools and refuses them too.
-
-On the agent's **Skills** tab, **Add a skill** lists the ready-made skills, with a search box, and **Remove** removes one.
-
-A change applies from the next time that the agent wakes. An agent that is awake continues as it was until it sleeps. It sleeps after a few minutes without work.
-
 ## Ready-made skills
 
 Catervas comes with about three hundred ready-made skills. Most are copied from widely used open-source collections, each with its licence. A few are written for Catervas itself. The skills are grouped under headings such as these:
@@ -305,7 +257,7 @@ Catervas does not install LibreOffice for you. When a task needs LibreOffice and
 
 ### The Catervas guide, for Cato
 
-An agent on Cato also gets the skill **Catervas guide** (`catervas-guide`). It tells Cato which Catervas tool fits each request. For example, a report becomes a page, a list becomes a spreadsheet, and a task becomes a card on the board. It also tells Cato how to use the workspace's knowledge pages. Agents on other programs do not get it.
+An agent on Cato also gets the skill **Catervas guide** (`catervas-guide`). It tells Cato which Catervas tool fits each request. For example, a report becomes a page, a list becomes a table in a page, and a task becomes a card on the board. It also tells Cato how to use the workspace's knowledge pages. Agents on other programs do not get it.
 
 Cato gets the guide when it is made, and an older Cato gets it at its next start. Each start brings the guide up to date with Catervas. If you switch it off, Catervas does not add it again.
 

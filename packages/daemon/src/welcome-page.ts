@@ -27,7 +27,6 @@ An agent thinks with an AI program, such as Claude Code, and that program needs 
 ## What the workspace holds
 
 - **Pages**, like this one: writing that you and the agent can both read and change. Every change is kept, so an earlier version can always be brought back.
-- **Spreadsheets** for lists of things to keep track of.
 - **The board**, with a card for each piece of work, from To do to Done.
 - **Jobs**: work that happens on a schedule, such as a check every morning.
 - **Waiting on you**, where the agent asks before it does something that needs your yes.

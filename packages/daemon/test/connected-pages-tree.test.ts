@@ -152,7 +152,7 @@ describe("pages inside pages, through the agents' tools", () => {
 
     expect(await mcp.call("move_page", { page: b.id })).toMatchObject({ inside: null, path: "Beta" });
     expect(await markdownOf(other.id)).toBe("");
-    // A page by name is not a page in a folder: move_item says to use move_page.
+    // move_item left Catervas with folders, and an agent that still reaches for it is sent to move_page.
     expect((await mcp.call("move_item", { item: b.id, folder: "" })).error).toMatch(/move_page/);
   });
 
@@ -223,7 +223,12 @@ describe("the agents' tools, as the requirements name them", () => {
     const visibilityLeft = ["read_visibility", "save_visibility_draft", "change_visibility_settings", "ask_ai_assistants", "read_visibility_answers", "choose_visibility_fix", "start_visibility_draft", "add_visibility_fix", "publish_visibility_draft", "create_visibility_job", "give_job_to_visibility"];
     // The tools of slides and creatives left with them on 13 December 2026.
     const designsLeft = ["create_design", "read_design", "add_slide", "change_slide", "delete_slide", "add_pieces", "change_pieces", "delete_pieces", "add_picture"];
-    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft].sort());
+    // Spreadsheets, folders and whiteboards left Catervas, and their tools went with them (tested in
+    // sheets-folders-whiteboards-left.test.ts).
+    const sheetsLeft = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
+    const foldersLeft = ["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"];
+    const whiteboardsLeft = ["list_whiteboards", "read_whiteboard", "create_whiteboard", "rename_whiteboard", "draw_diagram", "redraw_diagram", "remove_diagram"];
+    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft, ...sheetsLeft, ...foldersLeft, ...whiteboardsLeft].sort());
     for (const name of designsLeft) {
       expect(names).not.toContain(name);
       const answer = (await mcp.call(name, {})).error;
@@ -296,9 +301,8 @@ describe("the agents' tools, as the requirements name them", () => {
     ]);
   });
 
-  it("refuses create_page with a folder, saying pages do not go in folders", async () => {
-    await mcp.call("create_folder", { name: "Somewhere" });
-    expect((await mcp.call("create_page", { name: "Foldered", folder: "Somewhere" })).error).toMatch(/^Pages do not go in folders/);
+  it("refuses create_page with a folder, saying Catervas has no folders", async () => {
+    expect((await mcp.call("create_page", { name: "Foldered", folder: "Somewhere" })).error).toMatch(/^Catervas has no folders/);
   });
 });
 
@@ -334,10 +338,12 @@ describe("the changeover to pages", () => {
     const items = new WorkspaceItems(store);
     const read = items.readPage("grp_old", "doc_old1");
     expect(read.markdown).toBe("# Minutes\n\nWe met.");
-    expect(read.item).toMatchObject({ id: "doc_old1", kind: "page", folderId: null, parentId: null, path: "Minutes", emoji: null });
+    expect(read.item).toMatchObject({ id: "doc_old1", kind: "page", parentId: null, path: "Minutes", emoji: null });
+    expect(store.getItem("doc_old1")?.folderId).toBeNull();
     expect(read.version).toBe(1);
-    // Folders are left as they are, even the ones that become empty.
-    expect(items.folders("grp_old").map((folder) => folder.path)).toEqual(["Notes"]);
+    // The changeover leaves folders alone; folders then left Catervas (owner, 18 December 2026), so the same start
+    // deletes them.
+    expect(store.listFolders("grp_old")).toEqual([]);
     store.close();
 
     // Opened again, nothing is converted again.
@@ -348,7 +354,7 @@ describe("the changeover to pages", () => {
     expect(fs.existsSync(`${file}.before-connected-pages`)).toBe(false);
   });
 
-  it("moves pages converted at stage 1 out of their folders, and leaves spreadsheets in theirs", () => {
+  it("moves pages converted at stage 1 out of their folders, and the spreadsheets and folders that left go", () => {
     const home = tempHome();
     homes.push(home);
     const file = path.join(home, "catervas.db");
@@ -357,7 +363,11 @@ describe("the changeover to pages", () => {
     first.insertFolder({ id: "fld_s1", groupId: "grp_s1", parentId: null, name: "Box" }, "local");
     const items = new WorkspaceItems(first);
     const page = items.createPage("grp_s1", "In a box", "alice", "Text.");
-    const sheet = items.create("grp_s1", "spreadsheet", "Sheet", "alice", "", undefined, undefined, "fld_s1");
+    // A spreadsheet, as Catervas kept them before they left it: written straight into the database.
+    const sheet = first.insertItem(
+      { id: "sht_s1", groupId: "grp_s1", folderId: "fld_s1", kind: "spreadsheet", name: "Sheet", content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: "alice" },
+      "local",
+    );
     first.close();
     // As stage 1 left it: a page stored as blocks, of the kind "document", in a folder.
     const db = new Database(file);
@@ -368,9 +378,12 @@ describe("the changeover to pages", () => {
 
     const store = new Store(file);
     const after = new WorkspaceItems(store);
-    expect(after.get(page.id)).toMatchObject({ kind: "page", folderId: null });
+    expect(after.get(page.id)).toMatchObject({ kind: "page" });
+    expect(store.getItem(page.id)?.folderId).toBeNull();
     expect(after.readPage("grp_s1", page.id)).toMatchObject({ markdown: "Text.", version: 1 });
-    expect(after.get(sheet.id).folderId).toBe("fld_s1");
+    // Spreadsheets and folders left Catervas (owner, 18 December 2026), so the same start deletes both.
+    expect(store.getItem(sheet.id)).toBeUndefined();
+    expect(store.listFolders("grp_s1")).toEqual([]);
     store.close();
   });
 });

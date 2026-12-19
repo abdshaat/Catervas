@@ -163,13 +163,11 @@
 
   /*
    * The symbol of each kind of thing a workspace keeps, as on the website:
-   * documents blue, spreadsheets green, whiteboards orange, folders amber. Green, orange and amber are a shade
-   * deeper than the website's so that each symbol reads at 3 to 1 on a light
+   * documents blue. Amber, once the colour of folders, is kept for the label of a job's check step (JobParts.tsx).
+   * Amber is a shade deeper than the website's so that it reads at 3 to 1 on a light
    * panel; the dark theme has brighter partners below.
    */
   --color-kind-page: #3d7bf5;
-  --color-kind-spreadsheet: #15925e;
-  --color-kind-whiteboard: #db6420;
   --color-kind-folder: #b87c00;
 
   /* Level 2: popovers and menus. The only shadow in the interface. */
@@ -244,8 +242,6 @@
   --color-pr-merged: oklch(0.72 0.14 300);
 
   --color-kind-page: #6fa0ff;
-  --color-kind-spreadsheet: #3dd68c;
-  --color-kind-whiteboard: #ff9a5c;
   --color-kind-folder: #f5c04a;
 
   /*
@@ -362,9 +358,8 @@ summary {
  * changes on hover stay for them, because a fade of colour is not movement.
  *
  * One rule matters more than the rest: pages and tabs only fade, they never
- * slide. The whiteboard and the terminal measure where they sit on screen,
- * and a page that is moving while they measure puts their drawing and their
- * text in the wrong place.
+ * slide. The terminal measures where it sits on screen, and a page that is
+ * moving while it measures puts its text in the wrong place.
  */
 
 /*
@@ -736,186 +731,6 @@ summary {
 }
 
 /*
- * The whiteboard (Whiteboard.tsx, built on React Flow). Everything on it is
- * drawn in the brand's greys: colour is kept for state. A box can be drawn
- * lighter or darker than plain, never coloured.
- */
-.whiteboard .react-flow {
-  --xy-background-color: var(--color-canvas);
-  --xy-background-pattern-dots-color: var(--color-line-mid);
-  --xy-edge-stroke: var(--color-line-strong);
-  --xy-edge-stroke-selected: var(--color-ink);
-  --xy-edge-stroke-width: 1.5;
-  --xy-connectionline-stroke: var(--color-ink-2);
-  --xy-handle-background-color: var(--color-ink-2);
-  --xy-handle-border-color: var(--color-canvas);
-  --xy-selection-background-color: rgb(143 163 150 / 0.08);
-  --xy-selection-border: 1px dashed var(--color-line-strong);
-  --xy-resize-background-color: var(--color-ink-2);
-  --xy-minimap-background-color: var(--color-panel);
-  --xy-minimap-mask-background-color: rgb(0 0 0 / 0.35);
-  --xy-minimap-node-background-color: var(--color-line-mid);
-  --xy-controls-button-background-color: var(--color-panel);
-  --xy-controls-button-background-color-hover: var(--color-raised);
-  --xy-controls-button-color: var(--color-ink-2);
-  --xy-controls-button-color-hover: var(--color-ink);
-  --xy-controls-button-border-color: var(--color-line);
-  --xy-controls-box-shadow: var(--shadow-pop);
-  --xy-node-boxshadow-selected: none;
-  font-family: var(--font-sans);
-}
-:root[data-theme="light"] .whiteboard .react-flow {
-  --xy-minimap-mask-background-color: rgb(12 14 16 / 0.08);
-}
-.whiteboard .react-flow__minimap {
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-.whiteboard .react-flow__controls {
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-.whiteboard .react-flow__controls-button svg {
-  fill: currentColor;
-}
-.whiteboard .react-flow__minimap {
-  bottom: 2.75rem;
-}
-
-/* The dots for drawing arrows show only on the box being pointed at or picked. */
-.whiteboard .react-flow__handle {
-  width: 9px;
-  height: 9px;
-  opacity: 0;
-  transition: opacity 120ms;
-}
-.whiteboard .react-flow__node:hover .react-flow__handle,
-.whiteboard .react-flow__node.selected .react-flow__handle,
-.whiteboard .react-flow.connecting .react-flow__handle {
-  opacity: 1;
-}
-.whiteboard-linking .react-flow__node {
-  cursor: crosshair;
-}
-.whiteboard .react-flow__resize-control.handle {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  border: 1px solid var(--color-canvas);
-}
-.whiteboard .react-flow__resize-control.line {
-  border-color: transparent;
-}
-.board-arrow-selected {
-  stroke-width: 2;
-}
-
-/* How dark a box is drawn: lighter, plain or darker, in both themes. */
-.board-tone-plain {
-  background: var(--color-raised);
-  color: var(--color-ink);
-}
-.board-tone-light {
-  background: #2a3138;
-  color: var(--color-ink);
-}
-.board-tone-dark {
-  background: var(--color-sunken);
-  color: var(--color-ink);
-}
-:root[data-theme="light"] .board-tone-plain {
-  background: #eceae5;
-}
-:root[data-theme="light"] .board-tone-light {
-  background: #f7f6f3;
-}
-:root[data-theme="light"] .board-tone-dark {
-  background: #d6d3cc;
-}
-.board-shape {
-  stroke: var(--color-line-strong);
-}
-.board-shape-plain {
-  fill: var(--color-raised);
-}
-.board-shape-light {
-  fill: #2a3138;
-}
-.board-shape-dark {
-  fill: var(--color-sunken);
-}
-:root[data-theme="light"] .board-shape-plain {
-  fill: #eceae5;
-}
-:root[data-theme="light"] .board-shape-light {
-  fill: #f7f6f3;
-}
-:root[data-theme="light"] .board-shape-dark {
-  fill: #d6d3cc;
-}
-/* A group is a faint area behind its boxes, so that they read as belonging together. */
-.board-area-plain {
-  background: rgb(255 255 255 / 0.025);
-}
-.board-area-light {
-  background: rgb(255 255 255 / 0.05);
-}
-.board-area-dark {
-  background: rgb(0 0 0 / 0.18);
-}
-:root[data-theme="light"] .board-area-plain {
-  background: rgb(0 0 0 / 0.025);
-}
-:root[data-theme="light"] .board-area-light {
-  background: rgb(255 255 255 / 0.5);
-}
-:root[data-theme="light"] .board-area-dark {
-  background: rgb(0 0 0 / 0.06);
-}
-/* A note's words use the chat's formatting, sized down to fit a box. */
-.board-markdown > * > :first-child {
-  margin-top: 0;
-}
-.board-markdown h1,
-.board-markdown h2,
-.board-markdown h3 {
-  font-size: 14px;
-}
-.whiteboard .react-flow__attribution {
-  background: transparent;
-  font-size: 10px;
-}
-.whiteboard .react-flow__attribution a {
-  color: var(--color-ink-3);
-}
-
-/* A workflow's frame: a quiet panel behind its steps, with a title bar. */
-.board-frame {
-  background: rgb(230 228 223 / 0.025);
-}
-.board-frame-head {
-  background: var(--color-panel);
-}
-:root[data-theme="light"] .board-frame {
-  background: rgb(12 14 16 / 0.025);
-}
-/* A Repeat arrow is dashed; an arrow or step with something to fix is drawn in the problem colour. */
-.board-link-repeat {
-  stroke-dasharray: 6 4;
-}
-.board-link-flagged {
-  stroke: var(--color-fail);
-}
-.board-shape-flagged {
-  stroke: var(--color-fail);
-}
-/* The words on arrows stay readable above the lines and boxes of a workflow. */
-.whiteboard .react-flow__edgelabel-renderer {
-  z-index: 1001;
-}
-
-/*
  * Documents. BlockNote's menus are drawn with the colour names of the shadcn
  * kit (popover, muted, accent and so on); here they are given Catervas's own
  * colours, so the editor follows the brand kit and both themes. The editor
@@ -1214,30 +1029,6 @@ summary {
     mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
     padding-right: 32px;
   }
-}
-
-/*
- * The whiteboard's symbols are pictures with their words under them (shapes.tsx). A paler tone draws the picture
- * faded, for a part that is planned but not built yet. A technology's logo sits on a white tile in both themes, as
- * app icons do, so that black logos such as Rust's still read on the dark board.
- */
-.board-picture-light .board-picture {
-  opacity: 0.45;
-}
-.board-logo-tile {
-  background: #ffffff;
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1);
-}
-:root[data-theme="light"] .board-logo-tile {
-  box-shadow: 0 0 0 1px var(--color-line-mid);
-}
-/* A logo on a symbol's corner is ringed in the board's colour, so it reads as set on top of the picture. */
-.board-logo-badge.board-logo-tile {
-  box-shadow: 0 0 0 2px var(--color-canvas);
-}
-.whiteboard .react-flow__handle.board-dot-hidden {
-  opacity: 0;
-  pointer-events: none;
 }
 
 /*

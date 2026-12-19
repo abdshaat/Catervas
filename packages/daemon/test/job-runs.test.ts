@@ -3,19 +3,19 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { agentPaths, buildWorkflow, daemonPaths, JobInput, type BoardScope, type StoredEvent, type Workflow } from "@catervas/core";
+import { agentPaths, daemonPaths, type StoredEvent } from "@catervas/core";
 import {
   JOBS_CONNECTOR,
   startDaemon,
   WORKSPACE_CONNECTOR,
   type AgentView,
-  type BoardView,
   type GroupView,
   type JobRunView,
   type JobStatus,
   type SessionView,
 } from "../src/index.js";
 import { Client, sleep, tempHome } from "./helpers.js";
+import type { Store } from "../src/store.js";
 import { modelRefusal } from "../src/job-runs.js";
 
 /**
@@ -42,28 +42,21 @@ const boot = async (extra: Record<string, number> = {}) => {
 };
 
 interface Made {
-  scope: BoardScope;
   id: string;
   agent: AgentView;
+  /** What the job was made from, to save it changed. */
+  input: Record<string, unknown>;
 }
 
 type Step = Record<string, unknown> & { key: string; kind: string };
 let counter = 0;
 
-/** Draw a job on the own whiteboard of a new agent in no workspace. Drawn by hand, it starts switched off. */
+/** Make a job of a new agent in no workspace, run by that agent. A new job starts switched off. */
 async function draw(steps: Step[], options: { on?: boolean; agent?: AgentView; name?: string; create?: Record<string, unknown> } = {}): Promise<Made> {
   const agent = options.agent ?? (await client.createAgent({ approvals: "auto-all", ...options.create }));
-  const scope: BoardScope = { kind: "agent", id: agent.id };
-  const board = await client.call<BoardView>("GET", `/api/boards/agent/${agent.id}`);
-  let made = 0;
-  const id = `w_test${++counter}`;
-  const workflow = buildWorkflow(
-    JobInput.parse({ name: options.name ?? `Job ${counter}`, schedule: { days: "every day", time: "12:00" }, steps }),
-    { id, x: board.doc.workflows.length * 900, y: 0, runnerId: null },
-    (prefix) => `${prefix}_${id}_${++made}`,
-  );
-  await client.call("PUT", `/api/boards/agent/${agent.id}`, { doc: { ...board.doc, workflows: [...board.doc.workflows, workflow] }, version: board.version });
-  const job = { scope, id, agent };
+  const input = { name: options.name ?? `Job ${++counter}`, schedule: { days: "every day", time: "12:00" }, steps };
+  const made = await client.call<{ id: string }>("POST", `/api/agents/${agent.id}/jobs`, input);
+  const job = { id: made.id, agent, input };
   if (options.on !== false) await switchOn(job, true);
   return job;
 }
@@ -209,10 +202,15 @@ describe("a job waking up on its schedule", () => {
 
   it("notes a wake-up of a job that is not ready, and runs nothing", async () => {
     const job = await draw([task("one", "done")]);
-    const board = await client.call<BoardView>("GET", `/api/boards/agent/${job.agent.id}`);
-    const broken = board.doc.workflows.map((workflow) => ({ ...workflow, steps: workflow.steps.map((step) => (step.kind === "task" ? { ...step, instructions: "" } : step)) }));
-    await client.call("PUT", `/api/boards/agent/${job.agent.id}`, { doc: { ...board.doc, workflows: broken }, version: board.version });
-    // Saving the whiteboard leaves the job switched on.
+    // The job tools refuse a job that is not ready, so the stored job loses its step's words directly, as when a
+    // job's way to wake left Catervas.
+    const db = new Database(daemonPaths(home).db);
+    const row = db.prepare(`SELECT spec FROM jobs WHERE id = ?`).get(job.id) as { spec: string };
+    const spec = JSON.parse(row.spec) as { steps: { kind: string; instructions?: string }[] };
+    spec.steps = spec.steps.map((step) => (step.kind === "task" ? { ...step, instructions: "" } : step));
+    db.prepare(`UPDATE jobs SET spec = ? WHERE id = ?`).run(JSON.stringify(spec), job.id);
+    db.close();
+    // The job stays switched on.
     expect(await status(job)).toMatchObject({ enabled: true, ready: false });
     await wakeUp(job);
     const run = await waitRun(job, ended);
@@ -760,8 +758,7 @@ describe("stopping a run", () => {
     const job = await draw([task("one", "slow 300"), task("two", "done kept going")]);
     await wakeUp(job);
     await waitRun(job, (run) => run.state === "running" && run.sessionIds.length === 1);
-    const board = await client.call<BoardView>("GET", `/api/boards/agent/${job.agent.id}`);
-    await client.call("PUT", `/api/boards/agent/${job.agent.id}`, { doc: { ...board.doc, workflows: [] }, version: board.version });
+    await client.call("DELETE", route(job));
     const events = await client.waitForEvents(job.agent.id, (all) =>
       all.some((stored) => stored.event.type === "message.delta" && stored.event.role === "assistant" && stored.event.text.includes("Recorded")) &&
       all.filter((stored: StoredEvent) => stored.event.type === "turn.end").length >= 2,
@@ -993,9 +990,9 @@ describe("jobs of a workspace", () => {
     const made = await tool(alice, "create_job", { ...asked, runner: "bob-runs" });
     expect(made).toMatchObject({ on: true, ready: true, runBy: "bob-runs" });
     expect(made.message).toContain("switched on: it wakes up every day at 12:00");
-    // It needs no whiteboard: none was made for it.
-    expect(made.drawnOn).toBeNull();
-    expect((await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!.boards).toEqual([]);
+    // It needs no whiteboard: none was made for it, and the answer names none.
+    expect(made).not.toHaveProperty("drawnOn");
+    expect((client.daemon.manager as unknown as { store: Store }).store.listBoards(group.id)).toEqual([]);
     const job = { id: made.id as string };
     expect(await status(job)).toMatchObject({ enabled: true, ready: true });
     expect((await tool(alice, "list_jobs")).jobs).toEqual([expect.objectContaining({ name: "Morning check", on: true })]);
@@ -1016,7 +1013,7 @@ describe("jobs of a workspace", () => {
     expect(made.message).toContain("switched off");
     const read = await tool(alice, "read_job", { job: made.id });
     expect(read.on).toBe(false);
-    const { id: _id, drawnOn: _board, runner: _runner, on: _on, effort: _effort, effortsOffered: _offered, ...description } = read;
+    const { id: _id, runner: _runner, on: _on, effort: _effort, effortsOffered: _offered, ...description } = read;
     expect(await tool(alice, "update_job", { job: made.id, ...description })).toMatchObject({ on: false });
     expect(await tool(alice, "update_job", { job: made.id, ...description, on: true })).toMatchObject({ on: true });
     expect((await tool(alice, "update_job", { job: made.id, ...description, on: "yes" })).error).toContain('"on" must be true or false');

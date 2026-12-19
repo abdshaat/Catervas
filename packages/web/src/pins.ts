@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
 /**
- * What a person pinned to a workspace's Home (the owner's design of 2026-11-22): a page or spreadsheet of the
- * workspace, or a link to anywhere. Pins are kept in this browser, one list per workspace.
+ * What a person pinned to a workspace's Home (the owner's design of 2026-11-22): a page of the workspace, or a link to
+ * anywhere. Pins are kept in this browser, one list per workspace.
  */
 export type Pin = { kind: "item"; id: string } | { kind: "link"; url: string; label: string };
 
@@ -73,6 +73,14 @@ export function unpin(groupId: string, pin: Pin): void {
     groupId,
     readPins(groupId).filter((each) => (pin.kind === "item" ? !(each.kind === "item" && each.id === pin.id) : !(each.kind === "link" && each.url === pin.url))),
   );
+}
+
+/**
+ * The pins to show: every link, and each pinned page that the workspace still lists. A page that was deleted, and a
+ * spreadsheet pinned before spreadsheets left Catervas in December 2026, are passed over without a word.
+ */
+export function shownPins(pins: Pin[], items: { id: string }[]): Pin[] {
+  return pins.filter((pin) => pin.kind === "link" || items.some((item) => item.id === pin.id));
 }
 
 /** A workspace's pins, kept up to date when a menu anywhere pins or unpins something. */

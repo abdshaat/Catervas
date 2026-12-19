@@ -5,6 +5,7 @@ import path from "node:path";
 import type { StoredEvent } from "@catervas/core";
 import { startDaemon, type AgentView, type Daemon, type SessionView } from "../src/index.js";
 import { STAND_IN_HEADER } from "../src/sockets.js";
+import type { Store } from "../src/store.js";
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -13,6 +14,17 @@ export const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64",
 );
+/**
+ * Write a spreadsheet into a daemon's database, as Catervas kept them before spreadsheets left it. Nothing in Catervas
+ * makes one any more, and the rows made before stay until a later step removes them.
+ */
+export function oldSpreadsheet(daemon: Daemon, groupId: string, name: string, id = `sht_${Math.random().toString(36).slice(2, 12)}`): { id: string; name: string } {
+  const store = (daemon.manager as unknown as { store: Store }).store;
+  const ownerId = store.listGroups().find((each) => each.spec.id === groupId)!.spec.ownerId;
+  store.insertItem({ id, groupId, folderId: null, kind: "spreadsheet", name, content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: null }, ownerId);
+  return { id, name };
+}
+
 export function tempHome(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "catervas-test-"));
 }
@@ -90,9 +102,9 @@ export class Client {
 
   /** The secret an agent proves itself with, as its harness has it in CATERVAS_AGENT_SECRET. */
   async secretOf(agentId: string): Promise<string> {
-    // Every agent is given the whiteboard connector, whose requests carry the secret.
-    const whiteboard = (await this.connectors(agentId)).find((each) => each.name === "catervas-whiteboard")!;
-    return whiteboard.headers.find((header) => header.name === "Authorization")!.value.replace(/^Bearer /, "");
+    // Every agent is given the jobs connector, whose requests carry the secret.
+    const jobs = (await this.connectors(agentId)).find((each) => each.name === "catervas-jobs")!;
+    return jobs.headers.find((header) => header.name === "Authorization")!.value.replace(/^Bearer /, "");
   }
 
   /** The connectors an agent's harness was given: asked in a new conversation, or as told to one made with `jobsAgent`. */

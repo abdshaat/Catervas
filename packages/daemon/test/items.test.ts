@@ -8,7 +8,6 @@ import {
   type GroupView,
   type WorkspaceItem,
 } from "../src/index.js";
-import type { TableBook } from "@catervas/core";
 import { Client, tempHome } from "./helpers.js";
 
 let client: Client;
@@ -178,8 +177,10 @@ describe("the workspace connector", () => {
     expect(notified.status).toBe(202);
     const { tools } = await mcp.rpc("tools/list");
     expect(tools.map((t: { name: string }) => t.name)).toEqual(
-      expect.arrayContaining(["list_items", "read_page", "edit_page", "read_table", "add_records", "update_records", "delete_records", "delete_item"]),
+      expect.arrayContaining(["list_items", "read_page", "edit_page", "delete_item"]),
     );
+    // Spreadsheets left Catervas for agents, with their tools (sheets-folders-whiteboards-left.test.ts).
+    expect(tools.map((t: { name: string }) => t.name)).not.toEqual(expect.arrayContaining(["read_table"]));
     expect(tools.map((t: { name: string }) => t.name)).toContain("delete_item");
   });
 
@@ -249,107 +250,6 @@ describe("the workspace connector", () => {
   });
 });
 
-describe("spreadsheets through the workspace connector", () => {
-  it("are made with typed fields, filled with records, read back and changed by another agent", async () => {
-    const a = await Mcp.of(alice);
-    const made = await a.call("create_spreadsheet", {
-      name: "Budget",
-      fields: [
-        { name: "Item" },
-        { name: "Cost", type: "number" },
-        { name: "Paid", type: "checkbox" },
-        { name: "Kind", type: "singleSelect", choices: ["Office", "Travel"] },
-        { name: "Due", type: "date" },
-      ],
-    });
-    const added = await a.call("add_records", {
-      item: made.id,
-      records: [
-        { Item: "Paper", Cost: "12", Paid: true, Kind: "Office", Due: "2026-11-20" },
-        { Item: "Train", Cost: 30.5, Kind: "Travel" },
-        { Item: "Hotel", Cost: 90, Kind: "Lodging" },
-      ],
-    });
-    expect(added.ids).toHaveLength(3);
-
-    // Another agent in the workspace reads the same table, with numbers turned into numbers
-    // and a choice that did not exist added to the field.
-    const b = await Mcp.of(bob);
-    const read = await b.call("read_table", { item: "Budget" });
-    expect(read.table).toBe("Table 1");
-    expect(read.total).toBe(3);
-    expect(read.fields.map((field: { name: string }) => field.name)).toEqual(["Item", "Cost", "Paid", "Kind", "Due"]);
-    expect(read.fields[3].choices).toEqual(["Office", "Travel", "Lodging"]);
-    expect(read.records[0]).toEqual({ id: added.ids[0], fields: { Item: "Paper", Cost: 12, Paid: true, Kind: "Office", Due: "2026-11-20" } });
-
-    await b.call("update_records", { item: made.id, records: [{ id: added.ids[1], fields: { Paid: "yes", Cost: null } }] });
-    const after = await a.call("read_table", { item: made.id });
-    expect(after.records[1].fields).toEqual({ Item: "Train", Paid: true, Kind: "Travel" });
-
-    // A value that does not fit its field is refused, and says why.
-    expect((await a.call("add_records", { item: made.id, records: [{ Cost: "lots" }] })).error).toMatch(/not a number/);
-    expect((await a.call("add_records", { item: made.id, records: [{ Colour: "red" }] })).error).toMatch(/no field called "Colour"/);
-
-    expect(await a.call("delete_records", { item: made.id, ids: [added.ids[2]] })).toMatchObject({ deleted: 1 });
-    expect((await a.call("read_table", { item: made.id })).total).toBe(2);
-
-    // The dashboard gets the same tables, credited to the agent that changed them last.
-    const item = await client.call<WorkspaceItem>("GET", `/api/items/${made.id}`);
-    expect((item.content as TableBook).tables[0]!.records).toHaveLength(2);
-    expect(item.updatedBy).toBe("alice");
-
-    expect(await (await Mcp.of(carol)).call("read_table", { item: made.id })).toHaveProperty("error");
-  });
-
-  it("adds and changes fields, carrying values over to a new type, and adds tables", async () => {
-    const a = await Mcp.of(alice);
-    const made = await a.call("create_spreadsheet", { name: "Scratch", tables: ["Tasks", "People"] });
-    const first = await a.call("read_table", { item: made.id });
-    // A spreadsheet made without fields starts as one made in the dashboard does.
-    expect(first.tables).toEqual(["Tasks", "People"]);
-    expect(first.fields.map((field: { name: string }) => field.name)).toEqual(["Name", "Notes", "Status"]);
-    expect(first.total).toBe(3);
-
-    await a.call("add_field", { item: made.id, name: "Hours" });
-    const ids = first.records.map((record: { id: string }) => record.id);
-    await a.call("update_records", { item: made.id, records: [{ id: ids[0], fields: { Hours: "4" } }, { id: ids[1], fields: { Hours: "soon" } }] });
-    await a.call("change_field", { item: made.id, field: "Hours", type: "number", name: "Hours spent" });
-    const changed = await a.call("read_table", { item: made.id });
-    expect(changed.fields[3]).toMatchObject({ name: "Hours spent", type: "number" });
-    expect(changed.records[0].fields["Hours spent"]).toBe(4);
-    expect(changed.records[1].fields["Hours spent"]).toBeUndefined();
-
-    await a.call("change_field", { item: made.id, field: "Status", choices: ["Todo", "Blocked", "Done"] });
-    expect((await a.call("read_table", { item: made.id })).fields[2].choices).toEqual(["Todo", "Blocked", "Done"]);
-    expect((await a.call("add_field", { item: made.id, name: "notes" })).error).toMatch(/already has a field/);
-
-    await a.call("add_table", { item: made.id, name: "Ideas" });
-    const ideas = await a.call("read_table", { item: made.id, table: "Ideas" });
-    expect(ideas).toMatchObject({ table: "Ideas", tables: ["Tasks", "People", "Ideas"], total: 0 });
-    expect((await a.call("read_table", { item: made.id, table: "Nope" })).error).toMatch(/no table called "Nope"/);
-  });
-
-  it("refuses a spreadsheet the dashboard sends that is not made of tables", async () => {
-    const made = await client.call<WorkspaceItem>("POST", `/api/groups/${billing.id}/items`, { kind: "spreadsheet", name: "Checked" });
-    await expect(
-      client.call("PUT", `/api/items/${made.id}/content`, { content: { sheets: {} }, revision: made.revision }),
-    ).rejects.toMatchObject({ status: 400 });
-    const book = made.content as TableBook;
-    expect(book.kind).toBe("tables");
-    const saved = await client.call<WorkspaceItem>("PUT", `/api/items/${made.id}/content`, { content: book, revision: made.revision });
-    expect(saved.revision).toBe(made.revision + 1);
-  });
-
-  it("says what to change when a spreadsheet the dashboard sends has a choice with no name", async () => {
-    const made = await client.call<WorkspaceItem>("POST", `/api/groups/${billing.id}/items`, { kind: "spreadsheet", name: "Named" });
-    const book = structuredClone(made.content as TableBook);
-    book.tables[0]!.fields[2]!.choices![0]!.name = "";
-    await expect(
-      client.call("PUT", `/api/items/${made.id}/content`, { content: book, revision: made.revision }),
-    ).rejects.toMatchObject({ status: 400, message: 'A choice of "Status" in "Table 1" has no name. Give it one.' });
-  });
-});
-
 describe("the name of the workspace connector", () => {
   it("cannot be taken by a connector of the owner's", async () => {
     await expect(
@@ -359,9 +259,9 @@ describe("the name of the workspace connector", () => {
 });
 
 describe("deleting a workspace", () => {
-  it("deletes its documents and spreadsheets with it", async () => {
+  it("deletes its pages with it", async () => {
     const empty = await client.call<GroupView>("POST", "/api/groups", { name: "short-lived" });
-    const doc = await client.call<WorkspaceItem>("POST", `/api/groups/${empty.id}/items`, { kind: "spreadsheet", name: "Gone" });
+    const doc = await client.call<WorkspaceItem>("POST", `/api/groups/${empty.id}/items`, { kind: "page", name: "Gone" });
     await client.call("DELETE", `/api/groups/${empty.id}`);
     await expect(client.call("GET", `/api/items/${doc.id}`)).rejects.toMatchObject({ status: 404 });
   });

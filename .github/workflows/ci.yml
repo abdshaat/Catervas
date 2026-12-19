@@ -62,8 +62,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # The cloud host's tests, inside Cloudflare's local runtime.
-      - run: pnpm --filter @catervas/cloud test
       # Builds the public website, which also fails on any broken link between its pages.
       - run: pnpm --filter @catervas/site build
       # Installs the finished package into an empty folder and runs an agent from it.

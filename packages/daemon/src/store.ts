@@ -2730,6 +2730,15 @@ export class Store {
         `Catervas turned ${jobs.converted} workflows on whiteboards into jobs of their own${jobs.copy ? `, after copying the database to ${jobs.copy}` : ""}.`,
       );
     }
+    // Spreadsheets, whiteboards and folders left Catervas (owner, 18 December 2026), and the ones people had are deleted,
+    // after the workflows above became jobs, so that no job is lost. Once they are gone this deletes nothing.
+    const left = this.workspaces.removeSheetsWhiteboardsFolders(file);
+    if (left.copy !== null || left.spreadsheets + left.whiteboards + left.folders > 0) {
+      console.log(
+        `Catervas deleted ${left.spreadsheets} spreadsheets, ${left.whiteboards} whiteboards and ${left.folders} folders, which left Catervas` +
+          `${left.copy ? `, after copying the database to ${left.copy}` : ""}.`,
+      );
+    }
   }
 
   close(): void {

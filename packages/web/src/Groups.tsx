@@ -1,15 +1,10 @@
-import { GitHubConnectPanel } from "./GitHubConnect";
 import { GitHubMark } from "./WorkspaceGitHub";
-import { Archive, ArrowLeft, ShieldCheck, Bot, Check, ChevronRight, Clock, FileText, Folder, FolderPlus, Layers, MessageSquare, Plus, Share2, Sheet, Trash2 } from "lucide-react";
+import { Archive, ShieldCheck, Bot, ChevronRight, Clock, Layers, Plus, Share2, Trash2, Menu as MenuIcon } from "lucide-react";
 import { PagesDashboard } from "./PagesDashboard";
-import { FilesDashboard } from "./FilesDashboard";
-import { WhiteboardsDashboard } from "./WhiteboardsDashboard";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useFadeOnChange, useSlidingPill } from "./motion";
-import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
 import type {
   AgentView,
-  BoardView,
   CatalogEntry,
   GroupView,
   SessionView,
@@ -27,23 +22,11 @@ import { HomeHero } from "./HomePrompt";
 import { PageMark } from "./PageTree";
 import { ConnectorsSymbol, PagesSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 import { ago, groupJobCount, recentActivity, recentConversations, runningCount, type RecentEntry } from "./overview";
-import { FolderMenu, ItemMenu } from "./Folders";
-import { FOLDER_TONE, iconFor, MAKE_TONE, toneFor } from "./itemIcon";
+import { toneFor } from "./itemIcon";
 import { NewAgent, WorkspaceMark, WorkspaceMenu } from "./Rail";
 import { SETTINGS_TABS } from "./Sidebar";
 import { stepWorkspace } from "./workspaceOrder";
-import { AgentsNotOfferedText } from "./NotOffered";
-import {
-  foldersIn,
-  foldersOf,
-  itemsIn,
-  itemsOf,
-  itemLabel,
-  type Makeable,
-  recentItems,
-  trailTo,
-  type WorkspaceItemSummary,
-} from "./workspaceItems";
+import { itemsOf, itemLabel, recentItems, type WorkspaceItemSummary } from "./workspaceItems";
 import { Connectors, GitHubSection, Section, Skills } from "./Settings";
 import { WorkspaceGitHubButton } from "./WorkspaceGitHub";
 import { store, useCatervas, type State, type WorkspaceTab } from "./store";
@@ -55,18 +38,14 @@ import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
 import { Checklist } from "./FirstUse";
 import { CustomiseCards, homeCardsFor, PinnedCard, useHiddenCards, WaitingCard } from "./HomeCards";
 import { MembersView } from "./Members";
-import { WorkspaceKeysView } from "./WorkspaceKeys";
 import { WorkspaceExport } from "./WorkspaceExport";
 import { DesignSystemApp } from "./DesignSystem";
 import { ContextCenter } from "./ContextCenter";
 import { WorkspaceNameSection, WorkspaceSettings } from "./WorkspaceSettings";
 import { WorkspaceHandover } from "./WorkspaceHandover";
-import { mayInvite, mayMakeWorkspaces, mayManagePeople, showsMembers } from "./people";
-import { CloudWorkspaceGitHubButton } from "./CloudWorkspaceGitHub";
-import { Button, FIELD, PageHeader, ROW, rowTone, Seal, StatusDot, statusOf } from "./ui";
+import { showsMembers } from "./people";
+import { Button, PageHeader, ROW, rowTone, Seal, StatusDot, statusOf } from "./ui";
 
-/** A form's button becomes the main button once there is something to send. */
-const lead = (ready: boolean) => (ready ? "primary" : "plain");
 // The GitHub button at the end of the tab row: on a phone only GitHub's mark shows, so the tabs keep their room. The
 // button keeps its name and tooltip. The ">" keeps the rule off the words in the GitHub window opened from it.
 
@@ -88,7 +67,6 @@ export function Groups({
   catalog,
   github,
   restartWaiting,
-  boards,
   sessions,
   onBack,
   alwaysBack = false,
@@ -108,8 +86,7 @@ export function Groups({
   github: State["github"];
   /** Agents with a change that takes effect only when they next start. */
   restartWaiting: Record<string, boolean>;
-  /** Whiteboards and conversations the store holds, for the workspace's overview. */
-  boards: Record<string, BoardView>;
+  /** Conversations the store holds, for the workspace's overview. */
   sessions: Record<string, SessionView[]>;
   onBack: () => void;
   /** Show the way back on wide screens too, for when there is no left column. */
@@ -133,7 +110,6 @@ export function Groups({
         skillCatalog={skillCatalog}
         catalog={catalog}
         github={github}
-        boards={group.boards.map((each) => boards[`board:${each.id}`])}
         sessions={sessions}
         onBack={onBack}
       />
@@ -230,15 +206,12 @@ function Workspace({
   skillCatalog,
   catalog,
   github,
-  boards,
   sessions,
   onBack,
 }: {
   group: GroupView;
   agents: AgentView[];
   waiting: AgentView[];
-  /** The workspace's whiteboards, in the order the workspace lists them; undefined for one still loading. */
-  boards: (BoardView | undefined)[];
   sessions: Record<string, SessionView[]>;
   harnesses: HarnessView[];
   containers: boolean;
@@ -255,11 +228,8 @@ function Workspace({
   const tabPanel = useFadeOnChange<HTMLDivElement>(tab);
   const members = agents.filter((agent) => group.members.includes(agent.id));
   const items = itemsOf(group);
-  usePeek(
-    group.boards.map((each) => ({ kind: "board" as const, id: each.id })),
-    members.map((agent) => agent.id),
-  );
-  // Every job of the workspace, drawn on a whiteboard or not.
+  usePeek(members.map((agent) => agent.id));
+  // Every job of the workspace.
   const { jobStatuses, people, me, offers } = useCatervas();
   const groupPeople = people[group.id];
   const jobs = useListedJobs([group], []);
@@ -275,17 +245,11 @@ function Workspace({
     ...(offers.jobs ? [{ id: "jobs" as const, label: "Schedule", count: jobCount }] : []),
     ...(offers.agents ? [{ id: "goal" as const, label: "Goal" }] : []),
     ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity" }] : []),
-    ...(items !== null ? [{ id: "pages" as const, label: "Pages", count: items.filter((item) => item.kind === "page").length }] : []),
-    ...(items !== null ? [{ id: "files" as const, label: "Sheets", count: items.filter((item) => item.kind !== "page").length }] : []),
-    { id: "whiteboards" as const, label: "Whiteboards", count: group.boards.length },
+    ...(items !== null ? [{ id: "pages" as const, label: "Pages", count: items.length }] : []),
     ...(offers.designSystem ? [{ id: "design-system" as const, label: "Design System" }] : []),
     // The files Cato reads in each conversation (ContextCenter.tsx); both hosts serve its routes.
     { id: "context" as const, label: "Context" },
-    ...(items !== null ? [{ id: "items" as const, label: "All files", count: items.length }] : []),
     ...(offers.shelf ? [{ id: "access" as const, label: "Shared access" }] : []),
-    // Only where the host keeps the workspace's own model key and spending limit, as in the cloud.
-    // Where the keys are in the Model center of Settings, this tab keeps only the spending.
-    ...(offers.workspaceKeys ? [{ id: "keys" as const, label: offers.modelCenter ? "Spending" : "Model and spending" }] : []),
     // Only where more than one person can be in a workspace: on one person's own machine nothing changes.
     ...(showsMembers(groupPeople, me) ? [{ id: "members" as const, label: "Members", count: groupPeople ? groupPeople.members.length + groupPeople.invitations.length : undefined }] : []),
     // Its name and logo; also opened from Settings in its "⋯" menu.
@@ -316,7 +280,7 @@ function Workspace({
     offers.agents ? `${members.length} ${members.length === 1 ? "agent" : "agents"}` : null,
     members.length > 0 ? `${running} running` : null,
     jobCount > 0 ? `${jobCount} ${jobCount === 1 ? "job" : "jobs"}` : null,
-    items !== null && items.length > 0 ? `${items.length} ${items.length === 1 ? "page or file" : "pages and files"}` : null,
+    items !== null && items.length > 0 ? `${items.length} ${items.length === 1 ? "page" : "pages"}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -326,8 +290,8 @@ function Workspace({
           The places themselves are rows of the sidebar, and the workspace's other tabs are parts of its Settings. */}
       <header className={`sticky top-0 z-10 shrink-0 bg-canvas ${tab === "overview" ? "" : "border-b border-line"}`}>
         <div className="page-bar flex h-12 items-center gap-2 pr-3 pl-4 md:pl-5">
-          <Button variant="quiet" iconOnly className="md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
-            <ArrowLeft size={16} aria-hidden />
+          <Button variant="quiet" iconOnly className="shrink-0 md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
+            <MenuIcon size={16} aria-hidden />
           </Button>
           <nav aria-label="Where you are" className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-medium">
             <button className="truncate font-normal text-ink-3 hover:text-ink" onClick={() => setTab("overview")}>
@@ -358,12 +322,7 @@ function Workspace({
                 <MonthSpending groupId={group.id} />
               </span>
             )}
-            {offers.github ? (
-              <WorkspaceGitHubButton group={group} github={github} />
-            ) : (
-              // In the cloud the workspace signs in to GitHub by itself, with a code (owner, 6 December 2026).
-              offers.hostedAgents && <CloudWorkspaceGitHubButton group={group} owner={mayManagePeople(groupPeople)} />
-            )}
+            {offers.github && <WorkspaceGitHubButton group={group} github={github} />}
             <WorkspaceMenu group={group} memberCount={members.length} size="header" moveUp={moveWorkspace(-1)} moveDown={moveWorkspace(1)} />
           </span>
         </div>
@@ -412,7 +371,7 @@ function Workspace({
             <div className="mb-3 flex items-center justify-end gap-1">
               <CustomiseCards offered={offeredCards} hidden={hiddenCards} onChange={setHiddenCards} />
             </div>
-            {/* Home's cards: Waiting on you, Pages and files, Coming up on the schedule; Customise takes one off or puts another back. */}
+            {/* Home's cards: Waiting on you, Pages, Coming up on the schedule; Customise takes one off or puts another back. */}
             <div className="stagger grid items-start gap-7">
               {offeredCards
                 .filter((card) => !hiddenCards.includes(card))
@@ -434,11 +393,7 @@ function Workspace({
                     )
                   }
                 >
-                  {members.length === 0 && !offers.agents ? (
-                    <PanelEmpty>
-                      <AgentsNotOfferedText titled />
-                    </PanelEmpty>
-                  ) : members.length === 0 ? (
+                  {members.length === 0 ? (
                     <PanelEmpty
                       action={<NewAgent variant="group" group={group} harnesses={harnesses} containers={containers} />}
                     >
@@ -478,17 +433,17 @@ function Workspace({
                     )}
                     {card === "pages" && items !== null && (
                   <Panel
-                    title="Pages and sheets"
+                    title="Pages"
                     icon={<PagesSymbol size={16} />}
                     action={
-                      <Button variant="quiet" dense onClick={() => setTab("items")}>
+                      <Button variant="quiet" dense onClick={() => setTab("pages")}>
                         {items.length > 0 ? "Open all" : "Open the list"}
                       </Button>
                     }
                   >
                     {items.length === 0 ? (
                       <PanelEmpty>
-                        No pages or sheets yet.
+                        No pages yet.
                       </PanelEmpty>
                     ) : (
                       <RecentFiles group={group} items={recentItems(items, 5)} />
@@ -550,35 +505,20 @@ function Workspace({
         {/* The goal has a tab of its own: what the person wants the workspace's agent to achieve, and how it stands. */}
         {tab === "goal" && offers.agents && <GoalPanel group={group} />}
         {tab === "pages" && items !== null && <PagesDashboard group={group} items={items} />}
-        {tab === "files" && items !== null && <FilesDashboard group={group} items={items} />}
-        {tab === "whiteboards" && <WhiteboardsDashboard group={group} />}
         {tab === "design-system" && offers.designSystem && <DesignSystemApp group={group} />}
         {tab === "context" && <ContextCenter group={group} />}
-        {tab === "items" && items !== null && <ItemList group={group} items={items} />}
         {tab === "members" && (
-          <MembersView group={group} people={groupPeople} invites={mayInvite(me)} cloudInvites={me?.mayInviteToCloud === true} startsAlone={me?.mayInviteToCloud !== undefined} />
+          <MembersView group={group} people={groupPeople} />
         )}
-        {tab === "keys" && <WorkspaceKeysView group={group} people={groupPeople} />}
         {tab === "settings" && <WorkspaceSettings group={group} />}
-        {/* Where there is no Shared access tab, as in the cloud, the handover is the last part of Settings. */}
-        {tab === "settings" && offers.handover && ownerHere && !offers.shelf && <div className="mt-4 max-w-3xl">{handover}</div>}
         {tab === "access" && (
           <div className="max-w-3xl space-y-4">
-            {offers.shelf ? (
-              <>
-                <Section title="GitHub" icon={<GitHubMark size={15} />} hint="Agents act as this account, unless one has its own.">
-                  <GitHubSection agent={group} github={github} />
-                </Section>
-                <Section title="Connectors" icon={<ConnectorsSymbol size={17} />} hint="Changes apply on the next start.">
-                  <Connectors agent={group} library={connectors} catalog={catalog} />
-                </Section>
-              </>
-            ) : (
-              // In the cloud the workspace signs in to GitHub by itself and each agent keeps its own connectors. Until
-              // 7 December 2026 this tab showed the computer's forms there, and the GitHub part said "GitHub sign-in is
-              // not set up for this installation yet" (owner, from the checklist's Connect GitHub).
-              <CloudWorkspaceAccess group={group} members={members} owner={ownerHere} />
-            )}
+            <Section title="GitHub" icon={<GitHubMark size={15} />} hint="Agents act as this account, unless one has its own.">
+              <GitHubSection agent={group} github={github} />
+            </Section>
+            <Section title="Connectors" icon={<ConnectorsSymbol size={17} />} hint="Changes apply on the next start.">
+              <Connectors agent={group} library={connectors} catalog={catalog} />
+            </Section>
             {offers.connectorAccess && (
               <Section
                 title="Levels of access"
@@ -615,7 +555,7 @@ function Workspace({
  * The newest pages and files of a workspace, each with the folder
  * it is in and when it was made. A row opens it.
  */
-/** Home's Recent list: each page, spreadsheet or conversation on one line, with when it last changed at the right. */
+/** Home's Recent list: each page or conversation on one line, with when it last changed at the right. */
 function RecentActivityList({ group, entries }: { group: GroupView; entries: RecentEntry[] }) {
   return (
     <ul aria-label="What changed lately">
@@ -632,7 +572,7 @@ function RecentActivityList({ group, entries }: { group: GroupView; entries: Rec
           >
             {entry.kind === "item" ? (
               <span className={`inline-flex size-6 shrink-0 items-center justify-center ${toneFor(entry.item)}`}>
-                {entry.item.kind === "page" ? <PageMark page={entry.item} size={14} /> : (() => { const Icon = iconFor(entry.item); return <Icon size={14} aria-hidden />; })()}
+                <PageMark page={entry.item} size={14} />
               </span>
             ) : (
               <Seal agent={entry.agent} size={20} />
@@ -654,219 +594,32 @@ function RecentActivityList({ group, entries }: { group: GroupView; entries: Rec
 }
 
 function RecentFiles({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
-  const folders = foldersOf(group);
   return (
-    <ul aria-label="Newest pages and files">
-      {items.map((item) => {
-        const Icon = iconFor(item);
-        const folder = item.folderId === null ? undefined : folders.find((each) => each.id === item.folderId);
-        return (
-          <li key={item.id} className="border-t border-line first:border-t-0">
-            <button
-              onClick={() => store.showItem(group.id, item.id)}
-              className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-hover"
-            >
-              <span className={`inline-flex size-6 shrink-0 items-center justify-center ${toneFor(item)}`}>
-                {/* A page shows its own emoji, as in the sidebar; the kind's symbol stands in when it has none. */}
-                {item.kind === "page" ? <PageMark page={item} size={14} /> : <Icon size={14} aria-hidden />}
+    <ul aria-label="Newest pages">
+      {items.map((item) => (
+        <li key={item.id} className="border-t border-line first:border-t-0">
+          <button
+            onClick={() => store.showItem(group.id, item.id)}
+            className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-hover"
+          >
+            <span className={`inline-flex size-6 shrink-0 items-center justify-center ${toneFor(item)}`}>
+              {/* A page shows its own emoji, as in the sidebar; the page symbol stands in when it has none. */}
+              <PageMark page={item} size={14} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px]">{item.name}</span>
+              <span className="block truncate text-[12px] text-ink-3">
+                {itemLabel(item)} · Made {changedWhen(item.createdAt)}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px]">{item.name}</span>
-                <span className="block truncate text-[12px] text-ink-3">
-                  {itemLabel(item)}
-                  {folder ? ` in ${folder.path}` : ""} · Made {changedWhen(item.createdAt)}
-                </span>
-              </span>
-            </button>
-          </li>
-        );
-      })}
+            </span>
+          </button>
+        </li>
+      ))}
     </ul>
   );
 }
 
-/**
- * A workspace's pages and files, one folder at a time: the way to
- * the folder at the top, then its folders, then what it holds, with ways to
- * make a folder, page or spreadsheet inside it.
- */
-function ItemList({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
-  const folders = foldersOf(group);
-  const [at, setAt] = useState<string | null>(null);
-  const [making, setMaking] = useState<Makeable | "folder" | null>(null);
-  const [name, setName] = useState("");
-  const current = at === null ? undefined : folders.find((folder) => folder.id === at);
-  // The folder being looked at can be deleted or moved away by an agent. Then
-  // the page goes to the folder it was in, or the top if that has gone too.
-  const lastParent = useRef<string | null>(null);
-  if (current) lastParent.current = current.parentId;
-  useEffect(() => {
-    if (at !== null && !current) {
-      const parent = lastParent.current;
-      setAt(parent !== null && folders.some((folder) => folder.id === parent) ? parent : null);
-    }
-  }, [at, current, folders]);
-  const here = current ? current.id : null;
-  const trail = trailTo(folders, here);
-  const shownFolders = foldersIn(folders, here);
-  const shownItems = itemsIn(items, here);
-  const start = (kind: Makeable | "folder") => {
-    setMaking(kind);
-    setName("");
-  };
-  const open = (folderId: string | null) => {
-    setAt(folderId);
-    setMaking(null);
-  };
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button icon={<FolderPlus size={14} aria-hidden className={FOLDER_TONE} />} onClick={() => start("folder")}>
-          New folder
-        </Button>
-        <Button icon={<FileText size={14} aria-hidden className={MAKE_TONE.page} />} onClick={() => start("page")}>
-          New page
-        </Button>
-        <Button icon={<Sheet size={14} aria-hidden className={MAKE_TONE.spreadsheet} />} onClick={() => start("spreadsheet")}>
-          New spreadsheet
-        </Button>
-      </div>
-      {(trail.length > 0 || folders.length > 0) && (
-        <div className="flex min-h-8 flex-wrap items-center gap-1">
-          <nav aria-label="Folders" className="flex min-w-0 flex-wrap items-center gap-1 text-[13px]">
-            <button
-              className={`rounded-md px-1.5 py-1 hover:bg-hover ${here === null ? "font-medium text-ink" : "text-ink-2 hover:text-ink"}`}
-              aria-current={here === null ? "page" : undefined}
-              onClick={() => open(null)}
-            >
-              All
-            </button>
-            {trail.map((folder) => (
-              <span key={folder.id} className="flex min-w-0 items-center gap-1">
-                <ChevronRight size={13} aria-hidden className="shrink-0 text-ink-3" />
-                <button
-                  className={`truncate rounded-md px-1.5 py-1 hover:bg-hover ${
-                    folder.id === here ? "font-medium text-ink" : "text-ink-2 hover:text-ink"
-                  }`}
-                  aria-current={folder.id === here ? "page" : undefined}
-                  onClick={() => open(folder.id)}
-                >
-                  {folder.name}
-                </button>
-              </span>
-            ))}
-          </nav>
-          {current && <FolderMenu groupId={group.id} folder={current} />}
-        </div>
-      )}
-      {making && (
-        <form
-          className="panel pop-in flex flex-wrap items-center gap-2 p-3"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (name.trim() === "") return;
-            const made =
-              making === "folder"
-                ? (await store.createFolder(group.id, name.trim(), here)) !== null
-                : await store.createItem(group.id, making, name.trim(), here);
-            if (made) setMaking(null);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setMaking(null);
-          }}
-        >
-          <label htmlFor="ws-new-item" className="sr-only">
-            Name of the new {making}
-          </label>
-          <input
-            id="ws-new-item"
-            autoFocus
-            value={name}
-            maxLength={120}
-            autoComplete="off"
-            placeholder={`Name the ${making}…`}
-            className={`${FIELD} max-w-80 min-w-0 flex-1`}
-            onChange={(event) => setName(event.target.value)}
-          />
-          <Button variant="quiet" onClick={() => setMaking(null)}>
-            Cancel
-          </Button>
-          <Button type="submit" variant={lead(name.trim() !== "")} disabled={name.trim() === ""}>
-            Make {making}
-          </Button>
-        </form>
-      )}
-      {items.length === 0 && folders.length === 0 ? (
-        <EmptyState icon={<FileText size={22} aria-hidden className={MAKE_TONE.page} />} title="No pages or files yet" />
-      ) : shownFolders.length === 0 && shownItems.length === 0 ? (
-        <p className="panel px-4 py-5 text-[13px] text-ink-2">
-          This folder is empty.
-        </p>
-      ) : (
-        <div className="panel overflow-hidden">
-          <ul>
-            {shownFolders.map((folder) => {
-              const count = foldersIn(folders, folder.id).length + itemsIn(items, folder.id).length;
-              return (
-                <li
-                  key={folder.id}
-                  className="group grid min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-3 transition-colors first:border-t-0 hover:bg-hover md:grid-cols-[minmax(0,1fr)_120px_210px_32px]"
-                  onClick={() => open(folder.id)}
-                >
-                  <button
-                    className="flex min-w-0 items-center gap-2.5 text-left"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      open(folder.id);
-                    }}
-                  >
-                    <Folder size={16} aria-hidden className={`shrink-0 ${FOLDER_TONE}`} />
-                    <span className="truncate text-[13px] font-medium">{folder.name}</span>
-                  </button>
-                  <span className="text-[13px] text-ink-2 max-md:hidden">Folder</span>
-                  <span className="text-[13px] text-ink-3 max-md:hidden">
-                    {count === 0 ? "Empty" : `${count} ${count === 1 ? "thing" : "things"} inside`}
-                  </span>
-                  <span
-                    className="flex justify-end opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <FolderMenu groupId={group.id} folder={folder} />
-                  </span>
-                </li>
-              );
-            })}
-            {shownItems.map((item) => {
-              const Icon = iconFor(item);
-              return (
-                <li
-                  key={item.id}
-                  className="group grid min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-3 transition-colors first:border-t-0 hover:bg-hover md:grid-cols-[minmax(0,1fr)_120px_210px_32px]"
-                  onClick={() => store.showItem(group.id, item.id)}
-                >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <Icon size={16} aria-hidden className={`shrink-0 ${toneFor(item)}`} />
-                    <span className="truncate text-[13px] font-medium">{item.name}</span>
-                  </span>
-                  <span className="text-[13px] text-ink-2 max-md:hidden">{itemLabel(item)}</span>
-                  <span className="truncate text-[13px] whitespace-nowrap text-ink-3 max-md:hidden">Changed {changedWhen(item.updatedAt)}</span>
-                  <span
-                    className="flex justify-end opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <ItemMenu groupId={group.id} item={item} />
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** "today at 14:05", "yesterday" or a date, for when a page or file was made or last changed. */
+/** "today at 14:05", "yesterday" or a date, for when a page was made or last changed. */
 function changedWhen(at: number): string {
   const then = new Date(at);
   const now = new Date();
@@ -876,21 +629,10 @@ function changedWhen(at: number): string {
   return then.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
-/** What a tab shows when it has nothing in it: what will appear there, and why. */
-function EmptyState({ icon, title, body }: { icon: React.ReactNode; title: string; body?: string }) {
-  return (
-    <div className="panel flex flex-col items-center px-6 py-10 text-center">
-      <span className="mb-3 text-ink-3">{icon}</span>
-      <p className="text-[14px] font-medium">{title}</p>
-      {body && <p className="mt-1 max-w-sm text-[13px] text-pretty text-ink-2">{body}</p>}
-    </div>
-  );
-}
-
-/** The jobs table's shape while the whiteboard is being read, so the page does not jump when it arrives. */
+/** The jobs table's shape while the jobs are being read, so the page does not jump when it arrives. */
 function JobsLoading() {
   return (
-    <div role="status" aria-label="Reading the whiteboard" className="fade-in-late">
+    <div role="status" aria-label="Reading the jobs" className="fade-in-late">
       {[0, 1].map((row) => (
         <div key={row} className="flex items-center gap-3 border-t border-line px-4 py-3.5 first:border-t-0">
           <span className="size-6 rounded-md bg-hover" />
@@ -902,53 +644,10 @@ function JobsLoading() {
   );
 }
 
-/** The words of a workspace's GitHub and connectors in the cloud, kept together so that the tests can read them. */
-export const CLOUD_ACCESS_PANEL_WORDS = {
-  github: "The account its agents act as on GitHub, unless one has a sign-in of its own.",
-  connectors:
-    "Here each agent has its own connectors and its own sign-ins.",
-  noAgents: "Make an agent first. Then add connectors to it.",
-};
-
-/** A workspace's GitHub and connectors in the cloud, where each agent keeps its own connectors. */
-export function CloudWorkspaceAccess({ group, members, owner }: { group: GroupView; members: AgentView[]; owner: boolean }) {
-  return (
-    <>
-      {/* The workspace's GitHub sign-in in place, with its logo, as on the start page (owner, 7 December 2026). */}
-      <div className="panel px-4 py-4 text-[13px]">
-        <GitHubConnectPanel group={group} owner={owner} way="cloud" />
-      </div>
-      <Section title="Connectors" icon={<ConnectorsSymbol size={17} />} hint={CLOUD_ACCESS_PANEL_WORDS.connectors}>
-        {members.length === 0 ? (
-          <p className="text-[13px] text-ink-3">{CLOUD_ACCESS_PANEL_WORDS.noAgents}</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {members.map((agent) => (
-              <Button
-                key={agent.id}
-                icon={<ConnectorsSymbol size={15} />}
-                aria-label={`Connectors of ${agent.name}`}
-                title={`Connectors of ${agent.name}`}
-                onClick={() => void store.selectAgent(agent.id, "connectors")}
-              >
-                {agent.name}
-              </Button>
-            ))}
-            <Button variant="quiet" onClick={() => store.showPage("library")}>
-              Open the Library
-            </Button>
-          </div>
-        )}
-      </Section>
-    </>
-  );
-}
-
 function NewGroup({ first }: { first: boolean }) {
   // The same card as "New workspace" in the workspace switcher, so that a workspace is made one way only.
   const [making, setMaking] = useState(false);
-  const { offers, me } = useCatervas();
-  if (!mayMakeWorkspaces(me)) return null;
+  const { offers } = useCatervas();
   return (
     <Section
       title={first ? "Make your first workspace" : "Make another workspace"}
@@ -991,7 +690,7 @@ function Group({
 }) {
   const [confirming, setConfirming] = useState(false);
   const members = agents.filter((agent) => group.members.includes(agent.id));
-  const { offers, people } = useCatervas();
+  const { offers } = useCatervas();
 
   return (
     <div className="space-y-4">
@@ -1032,30 +731,21 @@ function Group({
         />
       </Section>
 
-      {offers.shelf ? (
-        <>
-          <Section
-            title="GitHub"
-            icon={<GitHubMark size={15} />}
-            hint="Agents act as this account, unless one has its own."
-          >
-            <GitHubSection agent={group} github={github} />
-          </Section>
+      <Section
+        title="GitHub"
+        icon={<GitHubMark size={15} />}
+        hint="Agents act as this account, unless one has its own."
+      >
+        <GitHubSection agent={group} github={github} />
+      </Section>
 
-          <Section
-            title="Connectors"
-            icon={<ConnectorsSymbol size={17} />}
-            hint="A new connection restarts the running agents, and their tasks carry on. A removed one goes on the next start."
-          >
-            <Connectors agent={group} library={connectors} catalog={catalog} />
-          </Section>
-        </>
-      ) : (
-        // In the cloud there is no shelf of a computer to share connectors from: each agent has its own connectors and
-        // sign-ins, and the workspace signs in to GitHub by itself. Until 6 December 2026 this place showed the
-        // computer's forms, and adding a connector answered "This is not offered by Catervas in the cloud yet".
-        <CloudWorkspaceAccess group={group} members={members} owner={mayManagePeople(people[group.id])} />
-      )}
+      <Section
+        title="Connectors"
+        icon={<ConnectorsSymbol size={17} />}
+        hint="A new connection restarts the running agents, and their tasks carry on. A removed one goes on the next start."
+      >
+        <Connectors agent={group} library={connectors} catalog={catalog} />
+      </Section>
 
       {offers.connectorAccess && (
         <Section
@@ -1085,7 +775,7 @@ function Group({
           title="Delete this workspace"
           icon={<Trash2 size={15} aria-hidden />}
           tone="danger"
-          hint="Only possible once it has no agents. Its pages, spreadsheets, whiteboards, connectors, keys, sign-ins and skills go for good."
+          hint="Only possible once it has no agents. Its pages, connectors, keys, sign-ins and skills go for good."
         >
           {!confirming ? (
             <Button variant="danger" onClick={() => setConfirming(true)}>

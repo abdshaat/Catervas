@@ -53,7 +53,7 @@ On the left you can change these items:
 - its **priority**: Urgent, High, Normal or Low
 - its **labels**, short words such as "Bug" or "Website"
 - its **description**, in the same editor as pages, so lists, tables and formulas work. **Show more** hides the rest of a long description.
-- its **files**. Press **Attach file** to add a PDF, a document, a spreadsheet or a picture, up to 20 MB each.
+- its **files**. Press **Attach file** to add a PDF, a document, a spreadsheet file or a picture, up to 20 MB each.
 
 On the right is the card's **activity**. The activity shows its comments and what changed on it, such as "moved it from To do to Doing". These items are in one timeline, with a heading for each day. Write a comment in the box at the bottom and press **Comment**, or Ctrl and Enter. The button at the top of the window hides the activity, so that the card can use the whole width.
 
@@ -82,7 +82,7 @@ You can also see the state without opening the card. On the board and in the **L
 
 In the other states, the card shows the agent's own state, as before. A card in the finished column has no mark.
 
-The card shows this to the people who can read that agent's conversations. Catervas Cloud shows it too. In the cloud, a card whose reply ended but still waits for a command that the agent started shows how that reply ended, not **Working**.
+The card shows this to the people who can read that agent's conversations.
 
 To delete a card, use the bin at the top of the opened card, or **Delete card** in its **⋯** menu. Its comments go with it, and so do its sub-cards. Catervas first says how many sub-cards will go.
 
@@ -159,7 +159,7 @@ For an application, the agent lists the spec's requirements when it makes the ep
 While the run goes on, the agent works through the tasks in order, each in a new conversation, and reads the hand-over notes of the tasks before it. It records the result of each check. These rules apply to the run:
 
 - If an attempt at a task fails, Catervas gives the task to the agent again in a fresh conversation. After the number of repairs you allowed, the run stops as failed, and the agent tells you what failed.
-- If you set a budget, the run pauses when the agent's spending since the approval reaches it. This rule works only on your own computer, because Catervas Cloud does not record spending yet.
+- If you set a budget, the run pauses when the agent's spending since the approval reaches it.
 - **Pause** on the epic pauses the run, and **Start again** continues it without a new approval.
 - The plain **Start** button does not start an epic that builds an application from a spec. Use **Approve the spec and build it**.
 - If Catervas restarts, the run continues where it was, and Catervas gives no task out twice.
@@ -233,7 +233,7 @@ Catervas checks each step itself. It releases nothing in these cases:
 - The pull request holds another version than the one that passed the tests, goes into another branch, deletes a test, or lacks the new test.
 - A check of the pull request on GitHub failed or still runs.
 - Someone pressed **Stop** in the section **Maintenance**.
-- On your own computer, the agent used the policy's budget. Catervas Cloud does not measure this budget yet.
+- The agent used the policy's budget.
 
 A fix that fails its tests ends one attempt. After the last attempt that the run's approval allows, at most three, the repair ends as failed. A repair that passes ends as a tested pull request and a report page named "Repair report:". Catervas does not merge or deploy the fix, and the incident stays open until a check of the deployed fix passes. See "Rollouts to the test environment" below. Each new test stays in the code, and every later repair of the application must pass it too.
 
@@ -262,7 +262,7 @@ If the baseline already reaches the target, the improvement ends as "met", and t
 - The pull request holds another version than the one that was measured, goes into another branch, or deletes a test.
 - A check of the pull request on GitHub failed or still runs.
 - Someone pressed **Stop** in the section **Maintenance**.
-- On your own computer, the agent used the policy's budget. Catervas Cloud does not measure this budget yet.
+- The agent used the policy's budget.
 
 A failed test, a changed result or a missed target ends one attempt. After the last attempt that the run's approval allows, at most three, the improvement ends as missed. An improvement that passes ends as a tested pull request and a report page named "Improvement report:". The report shows the value before and after. Catervas does not merge or deploy the change. When you approve a new revision of the policy, each unfinished improvement stops, and each target gets a new card.
 

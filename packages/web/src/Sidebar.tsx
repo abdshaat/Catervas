@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronRight,
   KeyRound,
-  LogOut,
   Mic,
   Monitor,
   Moon,
@@ -13,16 +12,13 @@ import {
   Plus,
   Search,
   Settings as SettingsIcon,
-  Sheet,
   SquarePen,
   Sun,
   Trash2,
-  Presentation,
   Flag,
   BookOpen,
   Users,
   Activity as ActivityIcon,
-  Wallet,
   Share2,
   Palette,
   Repeat,
@@ -34,7 +30,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
 import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
-import { AgentContextMenu, AgentMenuButton, anchorBelow, FloatingMenu, MENU_ITEM, MenuSeparator, useContextMenu } from "./Menu";
+import { AgentContextMenu, AgentMenuButton, anchorBelow, newChatWith, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
 import { BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
@@ -42,18 +38,15 @@ import { PageTree, setPageOpen } from "./PageTree";
 import { pageTrail } from "./pageTree";
 import { PersonMark } from "./PersonMark";
 import { FirstStepsRow } from "./FirstUse";
-import { mayMakeWorkspaces, showsMembers } from "./people";
+import { showsMembers } from "./people";
 import { agentsOn, looseAgents, placeOf, type Place } from "./space";
 import { LOOSE_SPACE, store, useCatervas, type State, type WorkspaceTab } from "./store";
 import { openPlace } from "./Shell";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
-import { LogoMark, Seal, statusOf } from "./ui";
-import { foldersOf, itemsOf } from "./workspaceItems";
+import { Button, LogoMark, Seal, statusOf } from "./ui";
+import { itemsOf } from "./workspaceItems";
 import { changedPages, deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
-import { canWrite } from "./wake";
-import { MAKE_TONE, WHITEBOARD_TONE } from "./itemIcon";
-import { SIGN_OUT_ADDRESS } from "./cloudWords";
 import { UNTITLED } from "./conversationMenu";
 import type { GlobalSection } from "./globalSettings";
 
@@ -116,7 +109,7 @@ export function sidebarPlaces(offers: HostOffers, inWorkspace: boolean, keepsPag
 }
 
 /** The tabs of a workspace that are parts of Settings in the sidebar, not places of their own. */
-export const SETTINGS_TABS: WorkspaceTab[] = ["settings", "goal", "context", "activity", "members", "access", "keys"];
+export const SETTINGS_TABS: WorkspaceTab[] = ["settings", "goal", "context", "activity", "members", "access"];
 
 /** Whether the screen is a part of Settings, so that the sidebar lists the parts of Settings. */
 export function inSettings(state: Pick<State, "page" | "workspaceTab">): boolean {
@@ -219,7 +212,7 @@ function MainNav({
   const [pagesOpen, setPagesOpen] = usePagesOpen();
   // A page that is opened shows in the tree, so the tree opens with it.
   useEffect(() => {
-    if (openItem?.kind === "page" && !pagesOpen) setPagesOpen(true);
+    if (openItem && !pagesOpen) setPagesOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openItem?.id]);
   const members = agentsOn(space, agents, groups);
@@ -228,10 +221,8 @@ function MainNav({
     onShown();
   };
   const onTab = (tab: WorkspaceTab) => page === "groups" && state.workspaceTab === tab && state.selectedGroupId === group?.id;
-  const sheets = group ? items.filter((each) => each.kind !== "page").length + foldersOf(group).length : 0;
-  const boards = group?.boards.length ?? 0;
   const jobs = group ? groupJobCount(state.jobStatuses, group.id) : 0;
-  const pageCount = items.filter((each) => each.kind === "page").length;
+  const pageCount = items.length;
   const changed = changedPages(items);
   const places = sidebarPlaces(offers, group !== undefined, group !== undefined && itemsOf(group) !== null);
   const deleted = group ? deletedRoots(group.deletedPages ?? []) : { rows: [], anyNew: false };
@@ -261,12 +252,7 @@ function MainNav({
             title={`New chat with ${chatAgent.name}`}
             aria-label={`New chat with ${chatAgent.name}`}
             onClick={() => {
-              void store.selectAgent(chatAgent.id).then(() => {
-                store.showAgentTab("chat");
-                // A stopped agent cannot begin a conversation, as the chat's own New conversation button says: its chat
-                // opens with Start instead. An agent that sleeps wakes for the new conversation.
-                if (canWrite(chatAgent)) void store.newSession(chatAgent.id);
-              });
+              newChatWith(chatAgent);
               onShown();
             }}
           >
@@ -346,7 +332,7 @@ function MainNav({
               {pagesOpen && (
                 <ul aria-label="Pages" className="side-tree unfold">
                   {pageCount > 0 ? (
-                    <PageTree groupId={group.id} items={items} selectedItemId={openItem?.kind === "page" ? openItem.id : null} />
+                    <PageTree groupId={group.id} items={items} selectedItemId={openItem?.id ?? null} />
                   ) : (
                     <li className="px-2 py-1 text-[12px] text-ink-3">No pages yet</li>
                   )}
@@ -383,28 +369,6 @@ function MainNav({
           {group && places.includes("design-system") && (
             <li>
               <SideRow icon={<DesignSystemSymbol size={16} />} label="Design System" active={onTab("design-system")} onClick={() => go("design-system")} />
-            </li>
-          )}
-          {/* Spreadsheets and whiteboards leave Catervas (card "Remove spreadsheets, whiteboards and folders"). Until
-              then a workspace that still has some keeps a quiet row for each, so that nothing becomes unreachable. */}
-          {group && itemsOf(group) !== null && (sheets > 0 || (page === "item" && openItem && openItem.kind !== "page")) && (
-            <li>
-              <SideRow
-                icon={<Sheet size={15} aria-hidden className={MAKE_TONE.spreadsheet} />}
-                label="Sheets"
-                active={onTab("files") || (page === "item" && openItem !== undefined && openItem.kind !== "page")}
-                onClick={() => go("files")}
-              />
-            </li>
-          )}
-          {group && (boards > 0 || page === "board") && (
-            <li>
-              <SideRow
-                icon={<Presentation size={15} aria-hidden className={WHITEBOARD_TONE} />}
-                label="Whiteboards"
-                active={onTab("whiteboards") || page === "board"}
-                onClick={() => go("whiteboards")}
-              />
             </li>
           )}
         </ul>
@@ -461,7 +425,22 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
           <span className={`min-w-0 flex-1 truncate ${stopped ? "text-ink-3" : ""}`}>{agent.name}</span>
           <span className="sr-only">{status.label}</span>
         </button>
-        <span className="hidden group-focus-within/agent:flex group-hover/agent:flex [@media(hover:none)]:flex">
+        {/* New chat and the menu show while the pointer or the keyboard is on the row, and always on a touch screen. */}
+        <span className="hidden gap-0.5 group-focus-within/agent:flex group-hover/agent:flex [@media(hover:none)]:flex">
+          {!agent.jobsOnly && (
+            <button
+              type="button"
+              aria-label={`New chat with ${agent.name}`}
+              title="New chat"
+              onClick={() => {
+                newChatWith(agent);
+                onShown();
+              }}
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-hover hover:text-ink max-sm:size-9 pointer-coarse:size-11"
+            >
+              <SquarePen size={14} aria-hidden />
+            </button>
+          )}
           <AgentMenuButton agent={agent} />
         </span>
         {asks > 0 ? (
@@ -474,19 +453,13 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
       {shown.length > 0 && (
         <ul aria-label={`Conversations with ${agent.name}`} className="side-tree unfold">
           {shown.map((session) => (
-            <li key={session.id}>
-              <SideRow
-                indent
-                label={session.title ?? UNTITLED}
-                active={agentTab === "chat" && session.id === current}
-                end={session.status === "working" ? <span aria-hidden className="side-beat" /> : session.status === "waiting" ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-wait" /> : undefined}
-                onClick={() => {
-                  store.selectSession(agent.id, session.id);
-                  store.showAgentTab("chat");
-                  onShown();
-                }}
-              />
-            </li>
+            <ConversationSideRow
+              key={session.id}
+              agent={agent}
+              session={session}
+              active={agentTab === "chat" && session.id === current}
+              onShown={onShown}
+            />
           ))}
           {list.length > CONVERSATIONS_SHOWN && (
             <li>
@@ -494,6 +467,117 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
             </li>
           )}
         </ul>
+      )}
+    </li>
+  );
+}
+
+/**
+ * A conversation under its agent in the sidebar. The "⋯" button shows when the pointer or the keyboard is on the row
+ * (always on a touch screen) and opens a menu with Delete. Delete asks first, inside the menu, because the menu is drawn
+ * apart from the row and stays when the pointer leaves the row.
+ */
+function ConversationSideRow({
+  agent,
+  session,
+  active,
+  onShown,
+}: {
+  agent: AgentView;
+  session: SessionView;
+  active: boolean;
+  onShown: () => void;
+}) {
+  const title = session.title ?? UNTITLED;
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = (refocus: boolean) => {
+    setAt(null);
+    setAsking(false);
+    if (refocus) opener.current?.focus();
+  };
+  return (
+    <li>
+      <div className={`side-row side-row-sub group/conv pr-1 ${active ? "side-row-on" : ""} ${at ? "bg-hover" : ""}`}>
+        <button
+          type="button"
+          title={title}
+          aria-current={active ? "page" : undefined}
+          onClick={() => {
+            store.selectSession(agent.id, session.id);
+            store.showAgentTab("chat");
+            onShown();
+          }}
+          className="flex min-w-0 flex-1 items-center self-stretch text-left"
+        >
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+        </button>
+        <span className={`${at ? "flex" : "hidden"} group-focus-within/conv:flex group-hover/conv:flex [@media(hover:none)]:flex`}>
+          <button
+            ref={opener}
+            type="button"
+            aria-label={`More for “${title}”`}
+            title="More"
+            aria-haspopup="menu"
+            aria-expanded={at !== null}
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-active hover:text-ink"
+            onClick={(event) => {
+              event.stopPropagation();
+              if (at) return close(false);
+              setAt(anchorBelow(opener.current, 240));
+            }}
+          >
+            <MoreHorizontal size={15} aria-hidden />
+          </button>
+        </span>
+        {session.status === "working" ? (
+          <span aria-hidden className="side-beat" />
+        ) : session.status === "waiting" ? (
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-wait" />
+        ) : null}
+      </div>
+      {at && (
+        <FloatingMenu at={at} label={`More for “${title}”`} width={240} onClose={close} opener={opener}>
+          {asking ? (
+            <div
+              role="group"
+              aria-label={`Delete “${title}”`}
+              className="space-y-1.5 px-2 py-1.5"
+              onKeyDown={(event) => {
+                // Escape takes back the question first; the menu stays open.
+                if (event.key !== "Escape") return;
+                event.stopPropagation();
+                setAsking(false);
+              }}
+            >
+              <p className="text-[12px] text-ink-2">
+                Delete “<span className="break-words">{title}</span>” and everything said in it?
+              </p>
+              <div className="flex justify-end gap-1.5">
+                <Button variant="quiet" dense onClick={() => setAsking(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  dense
+                  autoFocus
+                  onClick={() => {
+                    // The row goes away with the conversation, so nothing takes the keyboard back.
+                    close(false);
+                    void store.deleteSession(agent.id, session.id);
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <MenuItem danger icon={<Trash2 size={14} />} onSelect={() => setAsking(true)}>
+              Delete…
+            </MenuItem>
+          )}
+        </FloatingMenu>
       )}
     </li>
   );
@@ -596,7 +680,7 @@ function PersonRow() {
               {theme === each.id && <Check size={14} aria-hidden />}
             </button>
           ))}
-          {(offers.voice || offers.signOut) && <MenuSeparator />}
+          {offers.voice && <MenuSeparator />}
           {offers.voice && (
             <button
               role="menuitem"
@@ -611,13 +695,6 @@ function PersonRow() {
               Voice typing
             </button>
           )}
-          {offers.signOut && (
-            // A plain link: the sign-in in front of the host ends the session at this address and shows its own page.
-            <a role="menuitem" tabIndex={-1} href={SIGN_OUT_ADDRESS} className={MENU_ITEM}>
-              <LogOut size={14} aria-hidden className="text-ink-3" />
-              Sign out
-            </a>
-          )}
         </FloatingMenu>
       )}
     </>
@@ -631,7 +708,7 @@ function asking(agents: AgentView[]): number {
 
 /** The top of the sidebar: which workspace is on screen, and its menu of the others. */
 export function WorkspaceSwitcher({ space }: { space: string | null }) {
-  const { groups, agents, offers, me } = useCatervas();
+  const { groups, agents, offers } = useCatervas();
   const opener = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const [find, setFind] = useState("");
@@ -659,7 +736,7 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
         type="button"
         aria-haspopup="menu"
         aria-expanded={at !== null}
-        aria-label={`Workspace: ${name}. Switch workspace`}
+        aria-label={`${name}. Switch workspace`}
         onClick={() => (at ? close(false) : setAt(anchorBelow(opener.current, 300)))}
         className={`relative flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-[14px] font-semibold tracking-[-0.01em] transition-colors ${at ? "bg-active" : "hover:bg-hover"}`}
       >
@@ -726,21 +803,19 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
             </button>
           )}
           {shownGroups.length === 0 && shownLoose.length === 0 && <p className="px-2.5 py-2 text-[13px] text-ink-3">Nothing has that name.</p>}
-          {(mayMakeWorkspaces(me) || group) && <MenuSeparator />}
-          {mayMakeWorkspaces(me) && (
-            <button
-              role="menuitem"
-              tabIndex={-1}
-              className={MENU_ITEM}
-              onClick={() => {
-                close(false);
-                setMaking(true);
-              }}
-            >
-              <Plus size={15} aria-hidden className="text-ink-3" />
-              New workspace
-            </button>
-          )}
+          <MenuSeparator />
+          <button
+            role="menuitem"
+            tabIndex={-1}
+            className={MENU_ITEM}
+            onClick={() => {
+              close(false);
+              setMaking(true);
+            }}
+          >
+            <Plus size={15} aria-hidden className="text-ink-3" />
+            New workspace
+          </button>
           {group && (
             <button
               role="menuitem"
@@ -797,7 +872,6 @@ function SettingsNav({ space, onShown }: { space: string | null; onShown: () => 
         { id: "context", label: "Context", icon: <BookOpen size={15} aria-hidden /> },
         ...(showsMembers(people[group.id], me) ? [{ id: "members" as const, label: "Members", icon: <Users size={15} aria-hidden /> }] : []),
         ...(offers.shelf ? [{ id: "access" as const, label: "Shared access", icon: <Share2 size={15} aria-hidden /> }] : []),
-        ...(offers.workspaceKeys ? [{ id: "keys" as const, label: offers.modelCenter ? "Spending" : "Model and spending", icon: <Wallet size={15} aria-hidden /> }] : []),
         ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity", icon: <ActivityIcon size={15} aria-hidden /> }] : []),
       ]
     : [];

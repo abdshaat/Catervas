@@ -1,7 +1,5 @@
-import { choicesNotYet, conversationNote, plainRefusal, repeatsRefusal } from "./cloudWords";
-
-/** The cloud's sentence for a message kept until a person signs the agent in to their Claude subscription again. */
-import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, KeyRound, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
+import { conversationNote } from "./agentWords";
+import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
@@ -31,12 +29,12 @@ import { historyKey } from "./history";
 import { takeSuggestion } from "./firstUse";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { store, useCatervas } from "./store";
-import { canWrite, sleepNotice } from "./wake";
+import { canWrite } from "./agentState";
+import { connectorTitle } from "./connectorNames";
 import { clock, HOLD_MS, insertSpoken, isShortcut, SHORTCUT } from "./voice";
 import { Button, Cato, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
 import { PersonMark } from "./PersonMark";
-import { answeredWords, firstReaderWords, isShared, mayManagePeople } from "./people";
-import { missingKeyNotice } from "./workspaceKeys";
+import { answeredWords, firstReaderWords, isShared } from "./people";
 import { ConnectCato, useNeedsModel } from "./ConnectCato";
 
 /** How close to the top of the messages held the reader must come for earlier ones to be fetched. */
@@ -172,8 +170,6 @@ export function Chat({
   const workspace = agent.group ? people[agent.group.id] : undefined;
   const shared = isShared(workspace);
   const youId = workspace?.you.personId ?? me?.personId ?? null;
-  // While the workspace has no model key, one notice above the message box says so, and the chat does not repeat it.
-  const keyNotice = useMissingKey(agent);
   // A Cato agent on this computer with no model shows "Connect Cato to a model" in place of the message box.
   // The panel stays while a key is connected, through the agent's new start; "I set a model another way" closes it.
   const [connecting, setConnecting] = useState<string | null>(null);
@@ -307,12 +303,12 @@ export function Chat({
           {/* A live log: a screen reader reads out what is added, such as a reply or a question. */}
           <div role="log" aria-label={`Conversation with ${agent.name}`} className="stream mx-auto flex max-w-3xl flex-col gap-3 py-1">
             {transcript.items.length === 0 && !firstPartComing && <Empty agent={agent} needsModel={needsModel} />}
-            {transcript.items.filter((item, at) => !(item.kind === "error" && repeatsRefusal(agent, item.message, lastReplyBefore(transcript.items, at)))).map((item) => {
+            {transcript.items.map((item) => {
               // Where the agent started a subagent, a card that opens its thread takes the place of the plain step.
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
-              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} keyMissing={keyNotice !== null} asker={asker} />;
+              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} asker={asker} />;
             })}
             {transcript.busy && !waitingForAnswer && (
               <p className="flex items-center gap-2 text-[13px] text-ink-2" aria-live="polite">
@@ -331,7 +327,7 @@ export function Chat({
               </p>
             )}
             {session && !session.live && transcript.items.length > 0 && (
-              <p className="border-t border-line pt-3 text-[13px] text-ink-2">{conversationNote(agent, session)}</p>
+              <p className="border-t border-line pt-3 text-[13px] text-ink-2">{conversationNote(session)}</p>
             )}
           </div>
         </div>
@@ -342,8 +338,7 @@ export function Chat({
               Newest
             </Button>
           )}
-          <MissingKeyNotice agent={agent} notice={keyNotice} onOpenSettings={onOpenSettings} />
-          <ConnectorNotices agent={agent} onOpenSettings={onOpenSettings} />
+          <ConnectorNotices agent={agent} />
           {needsModel && (
             <ConnectCato
               key={agent.id}
@@ -385,7 +380,7 @@ export function Chat({
             sessionId={sessionId}
             program={agent.harness.id}
             agentName={agent.name}
-            renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} keyMissing={keyNotice !== null} />}
+            renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} />}
             onOpen={openThread}
             onClose={closeThread}
           />
@@ -417,42 +412,6 @@ export function Chat({
   );
 }
 
-/** Catervas's refusal of a model call for a workspace with no model key (packages/cloud/src/proxy.ts). */
-const NO_MODEL_KEY = /has no model key yet/;
-
-/**
- * Whether a reply is only that refusal, with nothing else in it. While the notice above the message box says it, such
- * a reply is not shown, so that one screen does not say the same thing three times (QA, 7 December 2026).
- */
-export function onlyNoKeyRefusal(text: string): boolean {
-  return /^This workspace has no model key yet\b[^\n]*$/.test(text.trim());
-}
-
-/**
- * What a failed run's line keeps while the notice above the message box says why: its first sentence, such as
- * `The run of the job "Daily" failed.` A line that is only the refusal keeps nothing, and null is returned.
- */
-export function withoutNoKeyReason(message: string): string | null {
-  const first = /^(.*?" (?:failed|was stopped)\.)\s/.exec(message);
-  return first?.[1] ?? null;
-}
-
-/**
- * The words above the message box when the agent's workspace has no model key, in the cloud, where each workspace
- * brings its own. Without it, a person who has just made an agent learns only from a refused reply that it cannot
- * answer, and not where the key goes. Null while there is nothing to say.
- */
-function useMissingKey(agent: AgentView): ReturnType<typeof missingKeyNotice> {
-  const { offers, keys, people } = useCatervas();
-  const groupId = agent.group?.id;
-  useEffect(() => {
-    if (offers.workspaceKeys && groupId) void store.loadKeys(groupId);
-  }, [offers.workspaceKeys, groupId]);
-  // Until the workspace's people are read, whether the reader is an Owner is not known, so nothing is said yet.
-  if (!offers.workspaceKeys || !agent.group || !groupId || !people[groupId]) return null;
-  return missingKeyNotice(keys[groupId]?.key, agent.name, agent.group.name, mayManagePeople(people[groupId]), agent.harness.id === "goose");
-}
-
 /** The button that opens the Model center of the agent's workspace, where every model key of its agents is. */
 function OpenModelCenter({ agent }: { agent: AgentView }) {
   const groupId = agent.group?.id;
@@ -464,52 +423,18 @@ function OpenModelCenter({ agent }: { agent: AgentView }) {
   );
 }
 
-/** The one notice of a missing model key, with the way to fix it. */
-function MissingKeyNotice({
-  agent,
-  notice,
-  onOpenSettings,
-}: {
-  agent: AgentView;
-  notice: ReturnType<typeof missingKeyNotice>;
-  onOpenSettings: (section: "access") => void;
-}) {
-  const { offers } = useCatervas();
-  const groupId = agent.group?.id;
-  if (!notice || !groupId) return null;
-  return (
-    <div role="status" className="notice flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[13px]">
-      <KeyRound size={15} aria-hidden className="shrink-0" />
-      {/* The words keep their width: with two buttons, or on a phone, the buttons go to their own line. */}
-      <span className="min-w-0 flex-1 min-w-[14rem] max-sm:min-w-0 max-sm:basis-[calc(100%-1.75rem)]">
-        {notice.text}
-      </span>
-      {notice.action === "add" && (
-        <Button dense onClick={() => store.showGroup(groupId, offers.modelCenter ? "settings" : "keys")}>
-          Add the model key
-        </Button>
-      )}
-    </div>
-  );
-}
-
-/** Says so above the message box when a connector cannot work yet, and where to fix it. */
-function ConnectorNotices({
-  agent,
-  onOpenSettings,
-}: {
-  agent: AgentView;
-  /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access") => void;
-}) {
+/** Says so above the message box when a connector cannot work yet, and leads to the agent's Connectors tab, where it is fixed. */
+function ConnectorNotices({ agent }: { agent: AgentView }) {
+  const { catalog } = useCatervas();
   const problems = agent.connectors.flatMap((connector) => {
+    const title = connectorTitle(connector.name, catalog);
     if (connector.signedIn === false) {
       return [
         {
           name: connector.name,
           text: connector.signInLapsed
-            ? `Google ended ${connector.name}'s sign-in after seven days, as it does while a Google app is in its test state. Connect it again in Settings.`
-            : `${connector.name} is not signed in, so this agent cannot use it. Connect it in Settings.`,
+            ? `Google ended ${title}'s sign-in after seven days, as it does while a Google app is in its test state. Connect it again on the Connectors tab.`
+            : `${title} is not signed in, so ${agent.name} cannot use it. Connect it on the Connectors tab.`,
         },
       ];
     }
@@ -517,7 +442,7 @@ function ConnectorNotices({
       return [
         {
           name: connector.name,
-          text: `${connector.name} is missing a key, so this agent cannot use it. Add the key in Settings.`,
+          text: `${title} is missing a key, so ${agent.name} cannot use it. Add the key on the Connectors tab.`,
         },
       ];
     }
@@ -533,7 +458,7 @@ function ConnectorNotices({
           className="notice flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[13px]"
         >
           <span className="min-w-0 flex-1">{problem.text}</span>
-          <Button onClick={() => onOpenSettings("access")}>Open Settings</Button>
+          <Button onClick={() => void store.selectAgent(agent.id, "connectors")}>Open Connectors</Button>
         </div>
       ))}
     </div>
@@ -541,8 +466,6 @@ function ConnectorNotices({
 }
 
 function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: boolean }) {
-  // A wake asked for on this page is read out by the line under the agent's name, so it is not read out twice.
-  const toldAbove = useCatervas().wakes[agent.id] !== undefined;
   if (agent.jobsOnly) {
     // An agent that only runs jobs has no chat of its own; a run's conversation opens from the list while it goes.
     return (
@@ -567,16 +490,6 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
           {agent.name} stopped with a problem{agent.error ? `: ${agent.error}` : "."}
         </p>
         <Button onClick={() => void store.lifecycle(agent.id, "start")}>Start it again</Button>
-      </div>
-    );
-  }
-  const sleeping = sleepNotice(agent);
-  if (sleeping !== null) {
-    // Where agents sleep, a message wakes them, so no button is needed; waking is told as it happens, not as a fault.
-    return (
-      <div className="fade-in flex flex-col items-center px-4 pt-[12vh] pb-6 text-center" role={toldAbove ? undefined : "status"}>
-        <Seal agent={agent} size={64} />
-        <p className="mt-3 text-[15px] font-medium">{sleeping}</p>
       </div>
     );
   }
@@ -608,7 +521,6 @@ function Item({
   onOpenSettings,
   shared = false,
   youId = null,
-  keyMissing = false,
   asker,
 }: {
   item: ChatItem;
@@ -623,8 +535,6 @@ function Item({
   youId?: string | null;
   /** Opens this agent's Settings, on the section that holds the fix. */
   onOpenSettings: (section: "access") => void;
-  /** Whether the notice of a missing model key shows below, so that a refusal for it is not said again here. */
-  keyMissing?: boolean;
 }) {
   switch (item.kind) {
     case "user":
@@ -706,8 +616,7 @@ function Item({
         </div>
       );
     case "assistant":
-      if (keyMissing && onlyNoKeyRefusal(plainRefusal(agent, item.text))) return null;
-      return <Markdown text={plainRefusal(agent, item.text)} />;
+      return <Markdown text={item.text} />;
     case "thought":
       return (
         <details className="text-[13px] text-ink-2">
@@ -749,35 +658,7 @@ function Item({
             <span className="min-w-0 [overflow-wrap:anywhere]">
               {item.signIn
                 ? "Sign-in was needed here. The agent has been signed in since."
-                : `Something went wrong here (${plainRefusal(agent, item.message)}). The agent has replied since.`}
-            </span>
-          </p>
-        );
-      }
-      // The notice below says that the workspace has no model key, with its button, so the line here keeps only
-      // what failed, such as a run of a job, and a line that is only the refusal is not shown.
-      if (keyMissing && NO_MODEL_KEY.test(item.message)) {
-        const failed = withoutNoKeyReason(plainRefusal(agent, item.message));
-        if (failed === null) return null;
-        return (
-          <p role="alert" className="flex items-start gap-2 rounded-md bg-fail-soft px-3 py-2 text-[13px] text-fail-ink">
-            <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
-            <span className="min-w-0 [overflow-wrap:anywhere]">{failed}</span>
-          </p>
-        );
-      }
-      // In the cloud, a Cato agent whose workspace has no usable key is refused by Catervas itself, not by Goose, so
-      // the refusal is not a sign-in one. Every model goes in the workspace's Model center (owner, 13 December 2026).
-      if (agent.harness.id === "goose" && NO_MODEL_KEY.test(item.message)) {
-        return (
-          <p role="alert" className="flex items-start gap-2 rounded-md bg-fail-soft px-3 py-2 text-[13px] text-fail-ink">
-            <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
-            <span>
-              {plainRefusal(agent, item.message)}
-              <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ink-2">
-                A ChatGPT plan or an OpenRouter key in the workspace&rsquo;s Model center also works.
-                <OpenModelCenter agent={agent} />
-              </span>
+                : `Something went wrong here (${item.message}). The agent has replied since.`}
             </span>
           </p>
         );
@@ -787,7 +668,7 @@ function Item({
           <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
           <span>
             {/* The program's own words, such as "Authentication required", mean nothing to a newcomer, so a sign-in refusal is said plainly. */}
-            {item.signIn ? "Not signed in yet" : plainRefusal(agent, item.message)}
+            {item.signIn ? "Not signed in yet" : item.message}
             {item.signIn ? (
               <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ink-2">
                 {agent.name} has no AI account to think with yet, so it cannot answer. Add a key to the workspace&rsquo;s
@@ -983,11 +864,7 @@ function ConversationChoices({ agent }: { agent: AgentView }) {
   // place is the harness's own model choice, which the daemon leaves out for such an agent.
   const picks = agent.modelPicks;
   const modelAt = picks ? Math.min(shown.filter((option) => option.category === "mode" || option.id === "mode").length, shown.length) : -1;
-  if (shown.length === 0 && !picks) {
-    // In the cloud the agent program lists its choices only once it has woken, so the place says when they come.
-    const later = choicesNotYet(agent);
-    return later ? <p className="-mt-1.5 px-2.5 text-[12px] text-ink-3">{later}</p> : null;
-  }
+  if (shown.length === 0 && !picks) return null;
   const mode = shown.find((option) => option.category === "mode" || option.id === "mode");
   const modeChoice = mode?.choices.find((choice) => choice.value === mode.value);
   return (
@@ -1327,9 +1204,7 @@ function Composer({
           disabled={!running}
           placeholder={
             running
-              ? agent.state !== "running"
-                ? `Message ${agent.name}. A message wakes it up…`
-                : later
+              ? later
                 ? agent.canSteer === true
                   ? `Message ${agent.name}. Send now, or it waits for the end…`
                   : `Write your next message. It is sent when ${agent.name} has finished…`
@@ -1741,14 +1616,4 @@ function Meter({ level }: { level: number }) {
       ))}
     </span>
   );
-}
-
-/** The text of the agent's last reply before an item of the conversation, or null when there is none. */
-function lastReplyBefore(items: ChatItem[], at: number): string | null {
-  for (let index = at - 1; index >= 0; index--) {
-    const item = items[index]!;
-    if (item.kind === "assistant") return item.text;
-    if (item.kind === "user") return null;
-  }
-  return null;
 }

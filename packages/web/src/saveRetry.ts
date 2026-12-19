@@ -1,5 +1,5 @@
 /**
- * What to do after saving an open page or spreadsheet failed.
+ * What to do after saving an open page failed.
  *
  * Catervas refusing the content (it is not something that can be saved, or it is
  * too large) will be refused again however often it is sent, so it is not

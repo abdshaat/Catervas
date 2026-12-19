@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { AccessByConnector } from "./access-levels.js";
-import { BoardDoc } from "./board.js";
 import { Workflow, WORKFLOW_LIMITS } from "./workflow.js";
 import { PrTemplate } from "./pr-template.js";
 import { GOAL_LIMIT, GoalSpec, NO_GOAL } from "./goal.js";
@@ -505,13 +504,13 @@ export const AgentExport = z.object({
    */
   harnessFiles: z.array(z.object({ id: z.string(), content: z.string() })).default([]),
   /**
-   * The agent's own whiteboard. Only an agent in no workspace has one; a file
-   * saved by an older version has none.
+   * The agent's own whiteboard, in a file saved before whiteboards left Catervas. A new file never holds one. Only
+   * the jobs drawn on it are read, and they become jobs of the new agent like those in `jobs`; the rest is ignored.
    */
-  board: BoardDoc.optional(),
+  board: z.object({ workflows: z.array(Workflow).max(WORKFLOW_LIMITS.workflows).default([]) }).optional(),
   /**
-   * The agent's own jobs that are drawn on no whiteboard (those drawn are in `board`), each with its effort.
-   * Only an agent in no workspace has its own jobs; a file saved by an older version has none.
+   * The agent's own jobs, each with its effort. Only an agent in no workspace has its own jobs; a file saved by an
+   * older version has none. A file saved while whiteboards were in Catervas holds here only the jobs drawn on none.
    */
   jobs: z
     .array(z.object({ workflow: Workflow, effort: z.string().min(1).max(40).default("low") }))

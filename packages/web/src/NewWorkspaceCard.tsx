@@ -42,7 +42,7 @@ export function NewWorkspaceCard({ onClose }: { onClose: () => void }) {
   const [othersOpen, setOthersOpen] = useState(false);
   // A choice other than Cato keeps the other programs in sight.
   const showOthers = othersOpen || cato === null || program !== cato.id;
-  // A name already in use is left to Catervas to refuse: a person's own computer refuses it, and the cloud allows it.
+  // A name already in use is left to Catervas to refuse.
   const ready = name.trim() !== "" && !busy;
 
   const make = async () => {

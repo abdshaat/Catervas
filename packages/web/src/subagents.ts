@@ -44,6 +44,18 @@ export interface Subagent {
   effort: string | null;
 }
 
+/**
+ * The two groups of the Progress panel's Subagents part (owner, 19 December 2026, card kcard_ca0d0e6ec4): those at
+ * work, in the order they started, then those that finished (done, failed or stopped), the newest end first.
+ */
+export function subagentGroups(subagents: Subagent[]): { working: Subagent[]; finished: Subagent[] } {
+  const working = subagents.filter((subagent) => subagent.state === "working").sort((a, b) => a.started - b.started);
+  const finished = subagents
+    .filter((subagent) => subagent.state !== "working")
+    .sort((a, b) => (b.ended ?? b.started) - (a.ended ?? a.started));
+  return { working, finished };
+}
+
 /** A, B, … Z, then AA, AB and so on. */
 export function subagentLetter(at: number): string {
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";

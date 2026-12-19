@@ -22,10 +22,9 @@ function seen(overrides: Partial<Seen> = {}): Seen {
 }
 
 describe("the start page", () => {
-  it("signs the workspace in to GitHub on the start page, by the way this host offers", () => {
-    expect(gitHubWay({ github: true, hostedAgents: false })).toBe("computer");
-    expect(gitHubWay({ github: false, hostedAgents: true })).toBe("cloud");
-    expect(gitHubWay({ github: false, hostedAgents: false })).toBeNull();
+  it("signs the workspace in to GitHub on the start page, with one of this computer's GitHub accounts", () => {
+    expect(gitHubWay({ github: true })).toBe("computer");
+    expect(gitHubWay({ github: false })).toBeNull();
   });
 
   it("keeps the kind and the checklist when the page reloads during the GitHub part", () => {
@@ -36,7 +35,7 @@ describe("the start page", () => {
 
   it("is shown to every person with no workspace, even one who answered before", () => {
     // The question no longer waits for "not asked yet": a person who answered or skipped before still has no workspace.
-    expect(source("App.tsx")).toMatch(/\(noRail && mayMakeWorkspaces\(state\.me\)\) \|\| state\.askingFirstUse/);
+    expect(source("App.tsx")).toMatch(/\(noRail \|\| state\.askingFirstUse\)/);
   });
 });
 
@@ -53,21 +52,6 @@ describe("the checklist", () => {
     const b = { ...group("b", ["x"]), createdAt: 2 } as GroupView;
     // A newer workspace with an agent no longer takes the checklist away from the first one (QA, 7 December 2026).
     expect(checklistWorkspace({ groups: [b, a] })?.id).toBe("a");
-  });
-
-  it("can be finished in the cloud: the repository step opens the workspace's GitHub window and ticks with it", () => {
-    const g = group("g", []);
-    const before = stepsFor("software", seen({ groups: [g], workspaceGitHub: true }));
-    const repo = before.find((step) => step.id === "repository")!;
-    expect(repo.button?.action).toEqual({ kind: "github", groupId: "g" });
-    expect(repo.done).toBe(false);
-    const after = stepsFor("software", seen({ groups: [g], workspaceGitHub: true, firstUse: firstUse({ ticks: { github: 1 } }) }));
-    expect(after.find((step) => step.id === "repository")!.done).toBe(true);
-  });
-
-  it("tells a person in the cloud how an agent signs in there, not through a terminal", () => {
-    const cloud = stepsFor("software", seen({ groups: [group("g", [])], workspaceGitHub: true }));
-    expect(cloud.find((step) => step.id === "sign-in")!.explain).not.toMatch(/Terminal/);
   });
 
   it("gives the GitHub step a button that signs the workspace in where it is, in every host", () => {
@@ -95,17 +79,12 @@ describe("the start page's and the checklist's words", () => {
     expect(START_WORDS.lead.length).toBeLessThanOrEqual(100);
     for (const choice of CHOICES) expect(choice.line.length).toBeLessThanOrEqual(60);
     for (const use of CHOICES.map((choice) => choice.id))
-      for (const cloud of [true, false]) {
-        const g = group("g", []);
-        for (const step of stepsFor(use, seen({ groups: [g], workspaceGitHub: cloud }))) expect(step.explain.length, step.id).toBeLessThanOrEqual(110);
-      }
+      for (const step of stepsFor(use, seen({ groups: [group("g", [])] }))) expect(step.explain.length, step.id).toBeLessThanOrEqual(110);
   });
 
   it("still says that Catervas provides no AI model where an AI account is asked for", () => {
-    for (const cloud of [true, false]) {
-      const step = stepsFor("other", seen({ groups: [group("g", [])], workspaceGitHub: cloud })).find((each) => each.id === "sign-in")!;
-      expect(step.explain).toMatch(/Catervas provides no AI model/);
-    }
+    const step = stepsFor("other", seen({ groups: [group("g", [])] })).find((each) => each.id === "sign-in")!;
+    expect(step.explain).toMatch(/Catervas provides no AI model/);
   });
 
   it("hides the checklist with a close symbol that keeps its words as its label and tooltip", () => {

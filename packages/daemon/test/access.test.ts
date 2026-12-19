@@ -46,15 +46,13 @@ beforeAll(async () => {
   await owner.call("POST", `/api/groups/${workspace.id}/invitations`, { email: "Omar@example.com", role: "member" });
   await mallory.call("GET", "/api/health");
   const page = await owner.call<{ id: string }>("POST", `/api/groups/${workspace.id}/items`, { kind: "page", name: "Plan" });
-  const folder = await owner.call<{ id: string }>("POST", `/api/groups/${workspace.id}/folders`, { name: "Designs" });
-  const board = await owner.call<{ scope: { id: string } }>("POST", `/api/groups/${workspace.id}/boards`, {});
   const card = await owner.call<{ id: string }>("POST", `/api/groups/${workspace.id}/kanban/cards`, { title: "First card" });
   const job = daemon.manager.jobBook.create(
     { groupId: workspace.id },
     { name: "Morning check", schedule: { days: [1, 2, 3, 4, 5], time: "09:00" }, steps: [{ key: "a", kind: "task", instructions: "Look." }], runner: agent.id } as never,
-    { on: false, drawOn: null },
+    { on: false },
   );
-  Object.assign(ids, { page: page.id, folder: folder.id, board: board.scope.id, card: card.id, job: job.id });
+  Object.assign(ids, { page: page.id, card: card.id, job: job.id });
   ids.run = (await owner.call<{ id: string }>("POST", `/api/jobs/${job.id}/run`)).id;
 }, 30_000);
 
@@ -72,16 +70,11 @@ function addressOf(path: string, where: string): string {
         ? agent.id
         : where === "item"
           ? ids.page!
-          : where === "folder"
-            ? ids.folder!
-            : where === "job"
-              ? ids.job!
-              : where === "board-id" || where === "board"
-                ? ids.board!
-                : where === "run"
-                  ? ids.run!
-                  : workspace.id,
-    kind: "board",
+          : where === "job"
+            ? ids.job!
+            : where === "run"
+              ? ids.run!
+              : workspace.id,
     card: ids.card!,
     agentId: agent.id,
   };

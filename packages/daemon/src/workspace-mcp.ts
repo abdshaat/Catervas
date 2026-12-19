@@ -45,7 +45,7 @@ export interface WorkspaceOffers {
  * included. So this is only a map: how each tool works is in its own description, which is read when it is looked up.
  */
 export function workspaceInstructions(offers: WorkspaceOffers): string {
-  const listed = "its pages, spreadsheets, board of cards and jobs";
+  const listed = "its pages, board of cards and jobs";
   return [
     `This connector is your Catervas workspace: ${listed}. The people of the workspace see the same things, so what you make here is what they read. Look these tools up whenever a request touches one of them, and use them rather than files in your project folder, a scheduler of your own or another service, unless the person asks for that.`,
     "",
@@ -56,7 +56,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     offers.context
       ? "- A fact about the workspace or the person, such as where something is or how they like things done: add_knowledge, then say so in one sentence. Do not ask first."
       : "- Something you learned that a later conversation would need, such as how the person likes things done, where something is or why something failed: write it down with add_knowledge, then say so in one short sentence. Do not ask first.",
-    "- A list of things to keep track of in rows: a spreadsheet, with create_spreadsheet, read_table and add_records.",
+    "- A list of things to keep track of in rows: a table in a page, made with create_page and kept up to date with edit_page.",
     "- A file the person asked for, or sent and asked you to change, slides and decks too: save it in your project folder and hand it over with give_file. Make slides as a PowerPoint file with the pptx skill.",
     KANBAN_INSTRUCTIONS,
     "- Anything that should happen on a schedule, cron jobs too: a job, with create_job. Change one with update_job.",
@@ -71,9 +71,9 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     "- What is going on in the workspace now, before you take up a card or plan: read_workspace_overview.",
     "",
     "For all of these tools:",
-    '- Name a page by its id, by its name when only one page has it, or by its path through the pages it sits inside, such as "Board/Design". Name a spreadsheet by its id, its name or its folder path, such as "Research/Notes", and a card or a column by its id, title or name.',
+    '- Name a page by its id, by its name when only one page has it, or by its path through the pages it sits inside, such as "Board/Design", and a card or a column by its id, title or name.',
     "- Link one page to another by writing its name between double square brackets, such as [[Cloud plan]].",
-    "- A page keeps every version, and a deleted page can be brought back, so pages are changed and deleted without asking anyone. Deleting a spreadsheet or a job asks the owner first.",
+    "- A page keeps every version, and a deleted page can be brought back, so pages are changed and deleted without asking anyone. Deleting a job asks the owner first.",
     "- Each tool's description says how it works. Read it before you first use the tool.",
     '- Something Catervas tells you, such as a comment on a card you hold, may come at the end of any of these tools\' answers, under the words "arrived for you while you were working". Deal with it in the same reply.',
   ].join("\n");
@@ -82,42 +82,14 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
 const item = {
   type: "string",
   description:
-    'Its id or its exact name. A page may also be named by its path through the pages it sits inside, such as "Board/Design"; a spreadsheet by its folder path and name, such as "Research/Notes".',
-};
-const movable = {
-  type: "string",
-  description: 'The spreadsheet\'s id, its exact name, or its folder path and name, such as "Research/Notes".',
-};
-const sheet = {
-  type: "string",
-  description: 'The spreadsheet\'s id, its exact name, or its folder path and name such as "Research/Costs".',
+    'The page\'s id, its exact name when only one page has it, or its path through the pages it sits inside, such as "Board/Design".',
 };
 const pageRef = {
   type: "string",
   description: 'The page\'s id, its exact name when only one page has it, or its path through the pages it sits inside, such as "Board/Design".',
 };
 const emoji = { type: "string", description: "One emoji, such as 📘. Empty to remove it." };
-const folder = {
-  type: "string",
-  description: 'A folder\'s id, its path such as "Research/2026", or its name when only one folder has it. Empty for the top of the workspace.',
-};
-const table = { type: "string", description: "The table's name. Leave it out for the first table." };
-const fieldSpec = {
-  name: { type: "string", description: "The field's name." },
-  type: {
-    type: "string",
-    enum: ["text", "longText", "number", "checkbox", "singleSelect", "multiSelect", "date", "url", "email"],
-    description: "What the field holds. Text if left out.",
-  },
-  choices: { type: "array", items: { type: "string" }, description: "For a select field: its choices' names." },
-} as const;
-const fields = {
-  type: "array",
-  description: 'The first table\'s fields, such as [{"name": "Task"}, {"name": "Due", "type": "date"}]. The first is the primary field.',
-  items: { type: "object", properties: fieldSpec, required: ["name"] },
-} as const;
-
-/** What an agent can do with its workspace's pages and spreadsheets. */
+/** What an agent can do with its workspace's pages, and the tools of the conversation with the person. */
 const BASE_TOOLS = [
   {
     name: "give_file",
@@ -135,11 +107,11 @@ const BASE_TOOLS = [
   {
     name: "show_in_chat",
     description:
-      'Show the person a page or spreadsheet of the workspace in this chat, as a card under your reply with a button that opens it. Use it when the person asks to see or open one, or asks where it is. It changes nothing. A page or spreadsheet you make or change already shows in the chat and in the panel beside it by itself, so do not call this after a change. Example: {"item": "Launch plan"}.',
+      'Show the person a page of the workspace in this chat, as a card under your reply with a button that opens it. Use it when the person asks to see or open one, or asks where it is. It changes nothing. A page you make or change already shows in the chat and in the panel beside it by itself, so do not call this after a change. Example: {"item": "Launch plan"}.',
     inputSchema: {
       type: "object",
       properties: {
-        item: { type: "string", description: "The page or spreadsheet: its id, its name when only one item has it, or a page's path, such as \"Board/Design\"." },
+        item: { type: "string", description: "The page: its id, its name when only one page has it, or its path, such as \"Board/Design\"." },
       },
       required: ["item"],
     },
@@ -193,62 +165,16 @@ const BASE_TOOLS = [
   {
     name: "list_items",
     description:
-      'List the workspace\'s pages and spreadsheets, with their ids, and when and by whom each was last changed. Each page gives its emoji, the id of the page it sits inside (null at the top level) and its path through those pages, and "changedSinceYouRead" when someone else changed a page you have read since you last read it; the others give the folder each is in (null at the top). With "deleted", it also lists the pages in the Deleted list, each with who deleted it and when.',
+      'List the workspace\'s pages, with their ids, and when and by whom each was last changed. Each page gives its emoji, the id of the page it sits inside (null at the top level) and its path through those pages, and "changedSinceYouRead" when someone else changed a page you have read since you last read it. With "deleted", it also lists the pages in the Deleted list, each with who deleted it and when.',
     inputSchema: {
       type: "object",
       properties: { deleted: { type: "boolean", description: "Also list the pages in the Deleted list. Left out, they are not listed." } },
     },
   },
   {
-    name: "list_folders",
-    description: "List the workspace's folders, with their ids and paths, including empty ones.",
-    inputSchema: { type: "object", properties: {} },
-  },
-  {
-    name: "create_folder",
-    description: "Make a folder for spreadsheets, at the top of the workspace or inside another folder. Pages do not go in folders.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: 'The folder\'s name. It cannot contain "/".' },
-        parent: { ...folder, description: "The folder to make it in. Leave it out for the top of the workspace." },
-      },
-      required: ["name"],
-    },
-  },
-  {
-    name: "rename_folder",
-    description: "Give a folder a new name.",
-    inputSchema: { type: "object", properties: { folder, name: { type: "string" } }, required: ["folder", "name"] },
-  },
-  {
-    name: "move_folder",
-    description: "Move a folder, with everything in it, into another folder or to the top of the workspace.",
-    inputSchema: {
-      type: "object",
-      properties: { folder, parent: { ...folder, description: "Where it goes. Empty or left out for the top of the workspace." } },
-      required: ["folder"],
-    },
-  },
-  {
-    name: "delete_folder",
-    description:
-      "Delete a folder. Nothing in it is deleted: its spreadsheets and folders move up into the folder it was in.",
-    inputSchema: { type: "object", properties: { folder }, required: ["folder"] },
-  },
-  {
-    name: "move_item",
-    description: "Move a spreadsheet into a folder, or to the top of the workspace. To move a page, use move_page.",
-    inputSchema: {
-      type: "object",
-      properties: { item: movable, folder: { ...folder, description: "Where it goes. Empty or left out for the top of the workspace." } },
-      required: ["item"],
-    },
-  },
-  {
     name: "create_page",
     description:
-      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. A page can hold other pages inside it, to any depth, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Pages do not go in folders. Give it an emoji so that the person finds it at a glance. In its Markdown, link another page by its name between double square brackets, such as [[Cloud plan]], and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you.",
+      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. A page can hold other pages inside it, to any depth, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, link another page by its name between double square brackets, such as [[Cloud plan]], and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you.",
     inputSchema: {
       type: "object",
       properties: {
@@ -402,114 +328,14 @@ const BASE_TOOLS = [
     inputSchema: { type: "object", properties: { page: pageRef, emoji }, required: ["page", "emoji"] },
   },
   {
-    name: "create_spreadsheet",
-    description:
-      "Make a new spreadsheet in the workspace: a set of tables, as in Airtable, each with named fields of a set type and records. Use it when the person asks for a spreadsheet or a list of things to track. Name its fields and choices in plain words. Give its fields to start its first table with them and no records; otherwise it starts with Name, Notes and Status fields and three empty records.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        name: { type: "string" },
-        tables: { type: "array", items: { type: "string" }, description: "Names of its tables. One table named Table 1 if left out." },
-        fields,
-        folder: { ...folder, description: "The folder to make it in. Leave it out for the top of the workspace." },
-      },
-      required: ["name"],
-    },
-  },
-  {
-    name: "read_table",
-    description:
-      "Read a table: its fields with their types and choices, and its records with their ids and values by field name. Reads up to 200 records at a time; use offset for more.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        item: sheet,
-        table,
-        offset: { type: "integer", description: "How many records to skip. Optional." },
-        limit: { type: "integer", description: "How many records to read, up to 1000. Optional." },
-      },
-      required: ["item"],
-    },
-  },
-  {
-    name: "add_records",
-    description: "Add records to a table. Each record is an object of field names and values; a select field takes its choices' names, and a new name becomes a new choice. Answers with the new records' ids.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        item: sheet,
-        table,
-        records: {
-          type: "array",
-          description: 'Such as [{"Name": "Paper", "Cost": 12, "Status": "Done"}].',
-          items: { type: "object" },
-        },
-      },
-      required: ["item", "records"],
-    },
-  },
-  {
-    name: "update_records",
-    description: "Change some values of existing records. Only the fields named are changed; null empties a cell.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        item: sheet,
-        table,
-        records: {
-          type: "array",
-          description: 'Such as [{"id": "rec…", "fields": {"Status": "Done"}}].',
-          items: { type: "object", properties: { id: { type: "string" }, fields: { type: "object" } }, required: ["id", "fields"] },
-        },
-      },
-      required: ["item", "records"],
-    },
-  },
-  {
-    name: "delete_records",
-    description: "Delete records from a table, by their ids.",
-    inputSchema: {
-      type: "object",
-      properties: { item: sheet, table, ids: { type: "array", items: { type: "string" } } },
-      required: ["item", "ids"],
-    },
-  },
-  {
-    name: "add_field",
-    description: "Add a field (a column) to a table.",
-    inputSchema: { type: "object", properties: { item: sheet, table, ...fieldSpec }, required: ["item", "name"] },
-  },
-  {
-    name: "change_field",
-    description:
-      "Rename a field, change its type, or set its choices. Changing the type carries each value over as well as it goes, so a column of number-like text becomes numbers.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        item: sheet,
-        table,
-        field: { type: "string", description: "The field's current name." },
-        name: { type: "string", description: "Its new name. Optional." },
-        type: { ...fieldSpec.type, description: "Its new type. Unchanged if left out." },
-        choices: fieldSpec.choices,
-      },
-      required: ["item", "field"],
-    },
-  },
-  {
-    name: "add_table",
-    description: "Add an empty table to a spreadsheet, with Name, Notes and Status fields.",
-    inputSchema: { type: "object", properties: { item: sheet, name: { type: "string" } }, required: ["item", "name"] },
-  },
-  {
     name: "delete_item",
     description:
-      "Delete a page or spreadsheet. A page goes to the Deleted list with every page inside it, without asking anyone, and the answer says how many went with it; undelete_page brings it back. A spreadsheet is deleted for good, so unless the owner has given you full access, the owner is asked first and it is deleted only if they say yes; if they have not answered within a minute, you are told so, and it is deleted later if they say yes.",
+      "Delete a page. It goes to the Deleted list with every page inside it, without asking anyone, and the answer says how many went with it; undelete_page brings it back.",
     inputSchema: { type: "object", properties: { item }, required: ["item"] },
   },
   {
     name: "rename_item",
-    description: "Give a page or spreadsheet a new name. A page's new name makes a new version of it.",
+    description: "Give a page a new name. The new name makes a new version of the page.",
     inputSchema: { type: "object", properties: { item, name: { type: "string" } }, required: ["item", "name"] },
   },
   ...JOB_TOOLS,
@@ -689,6 +515,26 @@ const DESIGNS_LEFT_TOOLS = [
 ];
 const DESIGNS_LEFT =
   "Slides and creatives left Catervas, and their tools went with them. To make slides, a deck or a creative, write a PowerPoint file (.pptx) in your project folder with the pptx skill, then hand it to the person with give_file. If you do not have the pptx skill, ask an Owner to add it from the library.";
+/** The tools of spreadsheets, which left Catervas. A job, a skill or an agent's memory may still name one. */
+const SHEETS_LEFT_TOOLS = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
+const SHEETS_LEFT =
+  "Spreadsheets left Catervas, and their tools went with them. Keep a list as a table in a page instead: make the page with create_page, write the table in its Markdown, and change it with edit_page.";
+/** The tools of folders, which left Catervas with spreadsheets, the only things that went in them. */
+const FOLDERS_LEFT_TOOLS = ["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"];
+const FOLDERS_LEFT =
+  'Folders left Catervas, and their tools went with them. Pages sit inside other pages instead: make a page inside another with create_page and "inside", move one with move_page, and see them all with list_items.';
+/**
+ * The tools of the whiteboard connection, which left Catervas with whiteboards. That connection is gone, so these
+ * names are answered here, where an agent that still reaches for one looks next.
+ */
+const WHITEBOARDS_LEFT_TOOLS = ["list_whiteboards", "read_whiteboard", "create_whiteboard", "rename_whiteboard", "draw_diagram", "redraw_diagram", "remove_diagram"];
+const WHITEBOARDS_LEFT =
+  "Whiteboards left Catervas, and their tools went with them. Describe a plan in a page instead: write its parts and how they hand work to each other with create_page, then ask the person whether to go ahead. A job needs no whiteboard: make and change it with create_job and update_job.";
+/**
+ * The name the whiteboard connection had. It stays kept from the connectors people add, so that a skill or job
+ * that still names it never reaches someone else's server.
+ */
+export const WHITEBOARD_LEFT_CONNECTOR = "catervas-whiteboard";
 const VISIBILITY_LEFT =
   "Visibility left Catervas, and its tools went with it. To read how Google finds the site, use the Google Search Console connector (list_sites, query_search_analytics, list_sitemaps, inspect_url), which an Owner adds from the library; write drafts as pages, and make jobs with create_job.";
 
@@ -713,6 +559,9 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
     .concat(EMAIL_LEFT_TOOLS.map((old): [string, string] => [old, EMAIL_LEFT]))
     .concat(VISIBILITY_LEFT_TOOLS.map((old): [string, string] => [old, VISIBILITY_LEFT]))
     .concat(DESIGNS_LEFT_TOOLS.map((old): [string, string] => [old, DESIGNS_LEFT]))
+    .concat(SHEETS_LEFT_TOOLS.map((old): [string, string] => [old, SHEETS_LEFT]))
+    .concat(FOLDERS_LEFT_TOOLS.map((old): [string, string] => [old, FOLDERS_LEFT]))
+    .concat(WHITEBOARDS_LEFT_TOOLS.map((old): [string, string] => [old, WHITEBOARDS_LEFT]))
 );
 
 /** Who is asking: an agent, in the workspace it belongs to. */
@@ -745,12 +594,12 @@ export interface WorkspaceCaller {
   /** Show a question asked with ask_the_person in the conversation this call came from too. Left out where it cannot. */
   showAskedCard?: (groupId: string, cardId: string) => void;
   /**
-   * Show a page or spreadsheet the agent made or changed in the conversation this call came from,
+   * Show a page the agent made or changed in the conversation this call came from,
    * as a card that opens it. Left out where Catervas cannot tell that conversation; the tool works either way.
    */
   showItemChanged?: (change: ItemChange) => void;
   /**
-   * Show a page or spreadsheet in the conversation this call came from, with show_in_chat, as a card
+   * Show a page in the conversation this call came from, with show_in_chat, as a card
    * that opens it. A sentence instead, telling the agent why that cannot be done. Left out where the host cannot.
    */
   showItem?: ((item: ShownItem) => void) | string;
@@ -779,7 +628,10 @@ export interface WorkspaceCaller {
   conversationCards?: ConversationCards;
 }
 
-/** A page or spreadsheet an agent made or changed, as the chat is told of it. */
+/**
+ * A page an agent made or changed, as the chat is told of it. A chat's history may still hold a card for a
+ * spreadsheet, from before spreadsheets left Catervas.
+ */
 export interface ItemChange {
   groupId: string;
   itemId: string;
@@ -790,12 +642,12 @@ export interface ItemChange {
   versionBefore?: number;
 }
 
-/** A page or spreadsheet an agent showed the person with show_in_chat. */
+/** A page an agent showed the person with show_in_chat. */
 export type ShownItem = Omit<ItemChange, "made" | "versionBefore">;
 
 /**
- * The tools that make or change one page or spreadsheet, and so show it in the chat once they succeed.
- * Reading tools, deleting and folders are left out: there is nothing new to open.
+ * The tools that make or change one page, and so show it in the chat once they succeed.
+ * Reading tools and deleting are left out: there is nothing new to open.
  */
 const ITEM_CHANGING_TOOLS = new Set([
   "create_page",
@@ -807,14 +659,6 @@ const ITEM_CHANGING_TOOLS = new Set([
   "set_page_emoji",
   "restore_page_version",
   "undelete_page",
-  "create_spreadsheet",
-  "add_records",
-  "update_records",
-  "delete_records",
-  "add_field",
-  "change_field",
-  "add_table",
-  "move_item",
   "rename_item",
 ]);
 
@@ -882,19 +726,6 @@ function text(args: Args, name: string, optional = false): string | undefined {
   return value;
 }
 
-function list(args: Args, name: string, optional = false): unknown[] | undefined {
-  const value = args[name];
-  if (value === undefined && optional) return undefined;
-  if (!Array.isArray(value)) throw new CatervasError(400, `"${name}" must be a list.`);
-  return value;
-}
-
-function names(args: Args, name: string): string[] | undefined {
-  const value = list(args, name, true);
-  if (value !== undefined && value.some((each) => typeof each !== "string")) throw new CatervasError(400, `"${name}" must be a list of text.`);
-  return value as string[] | undefined;
-}
-
 function number(args: Args, name: string): number | undefined {
   const value = args[name];
   if (value === undefined) return undefined;
@@ -937,10 +768,6 @@ async function callTool(
   if (JOB_TOOL_NAMES.has(name)) {
     return callJobTool({ ...caller, ask: (question) => caller.ask(question, "delete"), waitMs: deleteWaitMs }, name, args);
   }
-  // A folder argument: its id, path or name, or nothing for the top of the workspace.
-  const folderArg = (key: string) => items.resolveFolder(groupId, text(args, key, true) ?? "");
-  const pathOf = (folderId: string | null) =>
-    folderId === null ? null : (items.folders(groupId).find((each) => each.id === folderId)?.path ?? null);
   // A page argument, named by id, name or path through its parents.
   const pageArg = (key: string) => items.resolve(groupId, text(args, key)!, "page");
   /** A page as an agent is told of it after a change. */
@@ -967,10 +794,9 @@ async function callTool(
     case "show_in_chat": {
       const showItem = caller.showItem ?? "A card cannot be shown in the chat here. Name the item in your reply instead.";
       if (typeof showItem === "string") throw new CatervasError(409, showItem);
-      const record = items.resolve(groupId, text(args, "item")!);
-      const kind = kindName(record) as ShownItem["kind"];
-      showItem({ groupId, itemId: record.id, name: record.name, kind });
-      return `The person sees a card for the ${kind} "${record.name}" in the chat, under your reply, with a button that opens it.`;
+      const record = items.resolve(groupId, text(args, "item")!, "page");
+      showItem({ groupId, itemId: record.id, name: record.name, kind: "page" });
+      return `The person sees a card for the page "${record.name}" in the chat, under your reply, with a button that opens it.`;
     }
     case "ask_in_chat": {
       const askInChat = caller.askInChat ?? "Questions in the chat cannot be shown here. Ask with ask_the_person instead.";
@@ -993,13 +819,16 @@ async function callTool(
       return `The person sees a card in the chat with a button to sign in to ${title}. End your reply now. "I signed in" or "Not now" comes as their next message in this conversation.`;
     }
     case "list_items": {
-      const paths = new Map(items.folders(groupId).map((each) => [each.id, each.path]));
       // Only a page this agent has read can be changed since it read it; a page it never read is simply new to it.
-      const listed: unknown[] = items.summaries(groupId, agentName).map(({ folderId, parentId, emoji, path, changed, ...rest }) =>
-        rest.kind === "page"
-          ? { ...rest, emoji: emoji ?? null, inside: parentId ?? null, path, ...(changed && changed.seenVersion > 0 && { changedSinceYouRead: true }) }
-          : { ...rest, folder: folderId === null ? null : (paths.get(folderId) ?? null) },
-      );
+      const listed: unknown[] = items
+        .summaries(groupId, agentName)
+        .map(({ parentId, emoji, path, changed, ...rest }) => ({
+          ...rest,
+          emoji: emoji ?? null,
+          inside: parentId ?? null,
+          path,
+          ...(changed && changed.seenVersion > 0 && { changedSinceYouRead: true }),
+        }));
       if (args.deleted === true) {
         for (const page of items.deletedPages(groupId)) {
           listed.push({
@@ -1018,47 +847,9 @@ async function callTool(
       }
       return listed;
     }
-    case "list_folders":
-      return items.folders(groupId).map(({ id, name, path }) => ({ id, name, path }));
-    case "create_folder": {
-      const made = items.createFolder(groupId, text(args, "name")!, folderArg("parent")?.id ?? null);
-      return { id: made.id, path: made.path };
-    }
-    case "rename_folder": {
-      const target = items.resolveFolder(groupId, text(args, "folder")!);
-      if (!target) throw new CatervasError(400, "Say which folder to rename.");
-      const renamed = items.updateFolder(target.id, { name: text(args, "name")! }, groupId);
-      return { id: renamed.id, path: renamed.path };
-    }
-    case "move_folder": {
-      const target = items.resolveFolder(groupId, text(args, "folder")!);
-      if (!target) throw new CatervasError(400, "Say which folder to move.");
-      const moved = items.updateFolder(target.id, { parentId: folderArg("parent")?.id ?? null }, groupId);
-      return { id: moved.id, path: moved.path };
-    }
-    case "delete_folder": {
-      const target = items.resolveFolder(groupId, text(args, "folder")!);
-      if (!target) throw new CatervasError(400, "Say which folder to delete.");
-      const { moved } = items.removeFolder(target.id, groupId);
-      const where = target.parentId === null ? "the top of the workspace" : `"${pathOf(target.parentId)}"`;
-      return {
-        deleted: true,
-        message: moved === 0
-          ? `The folder "${target.path}" was deleted. It was empty.`
-          : `The folder "${target.path}" was deleted, and the ${moved} ${moved === 1 ? "thing" : "things"} in it moved up to ${where}.`,
-      };
-    }
-    case "move_item": {
-      const target = items.resolve(groupId, text(args, "item")!);
-      if (target.kind === "page") {
-        throw new CatervasError(400, `"${target.name}" is a page, and pages do not go in folders. To put it inside another page or at the top level, use move_page.`);
-      }
-      const moved = items.moveItem(target.id, folderArg("folder")?.id ?? null, groupId);
-      return { id: moved.id, folder: pathOf(moved.folderId) };
-    }
     case "create_page": {
       if (args.folder !== undefined && args.folder !== null && args.folder !== "") {
-        throw new CatervasError(400, 'Pages do not go in folders. Leave out "folder": make the page at the top level, or inside another page with "inside".');
+        throw new CatervasError(400, 'Catervas has no folders. Leave out "folder": make the page at the top level, or inside another page with "inside".');
       }
       const inside = text(args, "inside", true);
       const parent = inside === undefined || inside.trim() === "" ? null : items.resolve(groupId, inside, "page");
@@ -1204,86 +995,19 @@ async function callTool(
       const target = pageArg("page");
       return pageAnswer(items.setEmoji(target.id, args.emoji ?? null, groupId, agentName));
     }
-    case "create_spreadsheet": {
-      const created = items.create(
-        groupId,
-        "spreadsheet",
-        text(args, "name")!,
-        agentName,
-        "",
-        names(args, "tables"),
-        list(args, "fields", true) as { name?: unknown; type?: unknown; choices?: unknown }[] | undefined,
-        folderArg("folder")?.id ?? null,
-      );
-      return { id: created.id, name: created.name, revision: created.revision, folder: pathOf(created.folderId) };
-    }
-    case "read_table":
-      return items.readTable(groupId, text(args, "item")!, text(args, "table", true), number(args, "offset"), number(args, "limit"));
-    case "add_records":
-      return items.addRecords(groupId, text(args, "item")!, text(args, "table", true), list(args, "records")!, agentName);
-    case "update_records": {
-      const saved = items.updateRecords(groupId, text(args, "item")!, text(args, "table", true), list(args, "records")!, agentName);
-      return { id: saved.id, revision: saved.revision };
-    }
-    case "delete_records":
-      return items.deleteRecords(groupId, text(args, "item")!, text(args, "table", true), names(args, "ids") ?? [], agentName);
-    case "add_field": {
-      const { name, type, choices } = args;
-      const saved = items.addField(groupId, text(args, "item")!, text(args, "table", true), { name, type, choices }, agentName);
-      return { id: saved.id, revision: saved.revision };
-    }
-    case "change_field": {
-      const { name, type, choices } = args;
-      const saved = items.changeField(groupId, text(args, "item")!, text(args, "table", true), text(args, "field")!, { name, type, choices }, agentName);
-      return { id: saved.id, revision: saved.revision };
-    }
-    case "add_table": {
-      const saved = items.addTable(groupId, text(args, "item")!, args.name, agentName);
-      return { id: saved.id, revision: saved.revision };
-    }
     case "delete_item": {
-      const target = items.resolve(groupId, text(args, "item")!);
-      if (target.kind === "page") {
-        // A page keeps its versions and can be brought back, so deleting it asks nobody (stage 4).
-        const { inside: went } = items.remove(target.id, agentName);
-        const withIt = went === 0 ? "" : `, with the ${went === 1 ? "page" : `${went} pages`} inside it`;
-        return {
-          deleted: true,
-          pagesInside: went,
-          message: `The page "${target.name}" was put in the Deleted list${withIt}. undelete_page brings it back.`,
-        };
-      }
-      const what = `${kindName(target)} "${target.name}"`;
-      if (caller.fullAccess) {
-        items.remove(target.id, agentName);
-        return { deleted: true, message: `The ${what} was deleted.` };
-      }
-      const answer = caller.ask(`delete the ${what} in this workspace`, "delete").then((allowed) => {
-        if (!allowed) return false;
-        // It may have been deleted or renamed meanwhile; only an item that still exists goes.
-        try {
-          items.remove(target.id, agentName);
-        } catch {
-          // Already gone.
-        }
-        return true;
-      });
-      const waited = await Promise.race([
-        answer,
-        new Promise<"waiting">((resolve) => setTimeout(() => resolve("waiting"), deleteWaitMs).unref()),
-      ]);
-      if (waited === "waiting") {
-        return {
-          deleted: false,
-          message: `The owner has been asked whether to delete the ${what} and has not answered yet. It will be deleted only if they say yes. Use list_items later to see whether it is gone.`,
-        };
-      }
-      return waited
-        ? { deleted: true, message: `The owner allowed it, and the ${what} was deleted.` }
-        : { deleted: false, message: `The owner said no, so the ${what} was kept.` };
+      // A page keeps its versions and can be brought back, so deleting it asks nobody (stage 4).
+      const target = items.resolve(groupId, text(args, "item")!, "page");
+      const { inside: went } = items.remove(target.id, agentName);
+      const withIt = went === 0 ? "" : `, with the ${went === 1 ? "page" : `${went} pages`} inside it`;
+      return {
+        deleted: true,
+        pagesInside: went,
+        message: `The page "${target.name}" was put in the Deleted list${withIt}. undelete_page brings it back.`,
+      };
     }
     case "rename_item": {
-      const target = items.resolve(groupId, text(args, "item")!);
+      const target = items.resolve(groupId, text(args, "item")!, "page");
       const renamed = items.rename(target.id, text(args, "name")!, groupId, agentName);
       return { id: renamed.id, name: renamed.name };
     }
@@ -1293,7 +1017,7 @@ async function callTool(
 }
 
 /**
- * The workspace's pages and spreadsheets, served to the agents of that
+ * The workspace's pages, board of cards and jobs, served to the agents of that
  * workspace as an MCP server over HTTP. Each request carries the agent's own
  * secret; `authorise` checks it and says which workspace the agent is in.
  */
@@ -1354,7 +1078,7 @@ export async function registerWorkspaceMcp(
   await registerMcpServer(app, {
     path: "/agent/:agentId/workspace",
     name: WORKSPACE_CONNECTOR,
-    title: "Catervas workspace pages, spreadsheets, board and jobs",
+    title: "Catervas workspace pages, board and jobs",
     instructions: workspaceInstructions(offers),
     tools: () => workspaceTools(offers),
     removed: REMOVED_TOOLS,

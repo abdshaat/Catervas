@@ -1,4 +1,4 @@
-import { isChanging, wakeButtons } from "./wake";
+import { isChanging } from "./agentState";
 import {
   ArrowUpRight,
   Copy,
@@ -9,6 +9,7 @@ import {
   RotateCw,
   Settings2,
   Square,
+  SquarePen,
   SquareTerminal,
   Trash2,
   SlidersHorizontal,
@@ -222,11 +223,17 @@ const TAB_ICONS: Record<AgentTab, ReactNode> = {
   jobs: <ScheduleSymbol size={14} />,
 };
 
+/**
+ * Opens a new conversation with an agent, from the sidebar's New chat buttons and from the agent's menu. A stopped
+ * agent is started first (owner, 19 December 2026), so one press always gives a new conversation.
+ */
+export function newChatWith(agent: AgentView): void {
+  void store.newChat(agent.id);
+}
+
 function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: () => void; withOpen: boolean }) {
   const running = agent.state === "running";
   const changing = isChanging(agent);
-  // An agent that sleeps is put to sleep and woken, not stopped and started, and has no restart.
-  const words = wakeButtons(agent);
   const act = (action: () => void) => () => {
     close();
     action();
@@ -238,6 +245,12 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
           Open
         </MenuItem>
       )}
+      {/* An agent that only runs jobs has no chat. */}
+      {!agent.jobsOnly && (
+        <MenuItem icon={<SquarePen size={14} />} onSelect={act(() => newChatWith(agent))}>
+          New chat
+        </MenuItem>
+      )}
       {running ? (
         <>
           <MenuItem
@@ -245,17 +258,15 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
             disabled={changing}
             onSelect={act(() => void store.lifecycle(agent.id, "stop"))}
           >
-            {words?.sleep ?? "Stop"}
+            Stop
           </MenuItem>
-          {!words && (
-            <MenuItem
-              icon={<RotateCw size={14} />}
-              disabled={changing}
-              onSelect={act(() => void store.lifecycle(agent.id, "restart"))}
-            >
-              Restart
-            </MenuItem>
-          )}
+          <MenuItem
+            icon={<RotateCw size={14} />}
+            disabled={changing}
+            onSelect={act(() => void store.lifecycle(agent.id, "restart"))}
+          >
+            Restart
+          </MenuItem>
         </>
       ) : (
         <MenuItem
@@ -263,7 +274,7 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
           disabled={changing}
           onSelect={act(() => void store.lifecycle(agent.id, "start"))}
         >
-          {words?.wake ?? "Start"}
+          Start
         </MenuItem>
       )}
       {/* On a phone the agent page has no room for its tab row, so its views are offered here. */}

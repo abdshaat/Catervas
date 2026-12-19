@@ -5,6 +5,7 @@ import { fakeAgentPath, getAdapter } from "@catervas/adapters";
 import { agentPaths } from "@catervas/core";
 import { startDaemon } from "../src/index.js";
 import { CATO_GUIDE_SKILL } from "../src/manager.js";
+import { REMOVED_TOOLS } from "../src/workspace-mcp.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 /**
@@ -186,14 +187,20 @@ describe("the text of catervas-guide", () => {
       .map((file) => fs.readFileSync(file, "utf8"))
       .join("\n");
     const tools = [...new Set([...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((match) => match[1]!))];
-    expect(tools.length).toBeGreaterThan(30);
+    // 30 on 18 December 2026, after the tools of spreadsheets and whiteboards left the guide.
+    expect(tools.length).toBeGreaterThan(25);
     expect(tools.filter((tool) => !sources.includes(`"${tool}"`))).toEqual([]);
   });
 
   it("covers each kind of request the Cato build names", () => {
-    for (const tool of ["create_page", "create_spreadsheet", "create_board_card", "create_job", "read_design_system", "give_file", "ask_the_person", "add_knowledge"]) {
+    for (const tool of ["create_page", "edit_page", "create_board_card", "create_job", "read_design_system", "give_file", "ask_the_person", "add_knowledge"]) {
       expect(text, tool).toContain(`\`${tool}\``);
     }
+    // Spreadsheets, folders and whiteboards left Catervas: the guide names none of their tools, nor any other tool
+    // that is gone, and no whiteboard connection. (A gone tool's name is still in the source, as its answer.)
+    const named = [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((match) => match[1]!);
+    expect(named.filter((tool) => Object.hasOwn(REMOVED_TOOLS, tool))).toEqual([]);
+    expect(text).not.toMatch(/spreadsheet|whiteboard/i);
     // Email left Catervas on 16 December 2026: the guide names no email tool, and says that there is none.
     expect(text).not.toMatch(/`(list_emails|read_email|write_email|reply_to_email|send_email)`/);
     expect(text).toContain("Catervas has no email tools");

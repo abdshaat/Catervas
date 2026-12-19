@@ -20,7 +20,7 @@ export type Exit = LinkExit;
 export type Target =
   | { kind: "next" }
   | { kind: "end" }
-  /** Another step. With repeat, it goes back to it and repeats, as the whiteboard's Repeat arrow does. */
+  /** Another step. With repeat, it goes back to it and repeats, as a Repeat arrow of the job's steps does. */
   | { kind: "step"; key: string; repeat: boolean }
   /** Nothing chosen yet. */
   | { kind: "none" };
@@ -403,11 +403,11 @@ export interface DraftProblems {
 const WAKE = "__wake__";
 
 /**
- * The rules' sentences speak of the whiteboard's arrows. On the list they are said in the list's own words:
+ * The rules' sentences speak of arrows between steps, from the time jobs were drawn on whiteboards. On the list they are said in the list's own words:
  * steps, answers, "Go back and repeat". A sentence with no list wording of its own is kept as the rules say it.
  */
 const LIST_WORDS: [RegExp, string][] = [
-  // Each sentence sits on its own step, so it needs no step's name; the whiteboard's names, such as "Check", mean nothing here.
+  // Each sentence sits on its own step, so it needs no step's name; the rules' names, such as "Check", mean nothing here.
   [/^Write what the agent should do in /, "Write what the agent should do."],
   [/^Write the yes-or-no question for /, "Write the yes-or-no question the agent answers."],
   [/^Write what the person is asked in /, "Write what you are asked."],
@@ -426,7 +426,7 @@ export function listWords(message: string): string {
 }
 
 /**
- * Check a draft with the same rules the whiteboard and the daemon use, and say each problem on the step it
+ * Check a draft with the same rules the daemon uses, and say each problem on the step it
  * concerns. `members` is the workspace's agents, or null for an agent's own job.
  */
 export function problemsOf(draft: Draft, members: string[] | null): DraftProblems {

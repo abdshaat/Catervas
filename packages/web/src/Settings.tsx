@@ -58,9 +58,8 @@ import { parseSettings, preApproves, withSetting, type FormValue } from "./setti
 import { Terminal } from "./Terminal";
 import { addedFileName, addedFileProblem } from "./addedFiles";
 import { ConnectorAccess } from "./ConnectorAccess";
+import { connectorTitle } from "./connectorNames";
 import { store, useCatervas, type SettingsSection, type State, type Toolchain } from "./store";
-import { sleepsWhenIdle } from "./wake";
-import { optionsWords } from "./cloudWords";
 import { Button, buttonClass, ConfirmButton, FIELD, ROW, rowTone, useHarnessName } from "./ui";
 
 /**
@@ -99,10 +98,6 @@ const POLICIES: { id: ApprovalPolicy; title: string; detail: string }[] = [
 
 type SectionId = SettingsSection;
 
-/** What an agent's Access settings say in the cloud, where its accounts are set from its Connectors tab. */
-export const CLOUD_ACCESS_WORDS =
-  "GitHub and connectors are on its Connectors tab. Its model comes from the workspace's Model center, in the workspace's Settings. Skills are added one at a time on its own Skills tab, or as a ready-made set from the Library.";
-
 /** Settings are split into these few sections, so only one short set of cards shows at a time. */
 const SECTIONS: { id: SectionId; label: string; icon: React.ReactNode }[] = [
   { id: "details", label: "Details", icon: <DetailsSymbol size={17} /> },
@@ -124,6 +119,9 @@ export function Settings({
   restartWaiting,
   skillCatalog,
   onOpenSkills,
+  onOpenConnectors,
+  askedAt = 0,
+  confirmDelete = false,
 }: {
   agent: AgentView;
   /** The section to open on, such as Harness when the chat sent the person to sign in. */
@@ -139,15 +137,19 @@ export function Settings({
   skillCatalog: SkillCatalogEntry[];
   /** Opens the agent's Skills tab. */
   onOpenSkills: () => void;
+  /** Opens the agent's Connectors tab, where connectors are added, signed in and removed. */
+  onOpenConnectors: () => void;
+  /** Changes each time a section is asked for, so that the same section can be asked for again. */
+  askedAt?: number;
+  /** True when "Delete…" asked, so that the delete question is already showing. */
+  confirmDelete?: boolean;
 }) {
   const [name, setName] = useState(agent.name);
   const [nameSaved, setNameSaved] = useState(false);
   const [section, setSection] = useState<SectionId>(startSection);
-  // A menu can open the panel again on another section while it is open.
-  useEffect(() => setSection(startSection), [startSection]);
+  // A menu can ask again for a section while the settings are open.
+  useEffect(() => setSection(startSection), [startSection, askedAt]);
   const show = (id: SectionId) => section === id;
-  // In the cloud, the agent's computer, its start and its accounts are decided by the cloud and the workspace.
-  const cloud = sleepsWhenIdle(agent);
   const { offers } = useCatervas();
   const sectionNav = useRef<HTMLElement>(null);
   const sectionPill = useSlidingPill(sectionNav, section);
@@ -160,12 +162,12 @@ export function Settings({
     return "settings" in parsed && preApproves(parsed.settings);
   });
   const harnessName = useHarnessName();
-  const [confirming, setConfirming] = useState(() => store.snapshot().settingsPanel?.confirmDelete === true);
+  const [confirming, setConfirming] = useState(confirmDelete);
   const { removing: removingNow } = useCatervas();
   const removing = removingNow[agent.id] === true;
   useEffect(() => setName(agent.name), [agent.id, agent.name]);
   // Opened from "Delete…" in a menu, the question is already showing; otherwise it waits to be asked.
-  useEffect(() => setConfirming(store.snapshot().settingsPanel?.confirmDelete === true), [agent.id]);
+  useEffect(() => setConfirming(confirmDelete), [agent.id, confirmDelete, askedAt]);
 
   const visible = (id: string) => agent.toolchains === null || agent.toolchains.includes(id);
   function toggleToolchain(id: string) {
@@ -294,7 +296,7 @@ export function Settings({
 
         {show("instructions") && (
           <>
-            <InstructionFiles agent={agent} files={files} onSaved={setFiles} cloud={cloud} />
+            <InstructionFiles agent={agent} files={files} onSaved={setFiles} />
             {/* The program's own settings files, which were in the Agent program section until 13 December 2026. */}
             <HarnessFiles
               agent={agent}
@@ -305,12 +307,7 @@ export function Settings({
           </>
         )}
 
-        {show("access") && cloud && (
-          <Section title="Access" icon={<ConnectorsSymbol size={17} />}>
-            <p className="text-[13px] text-ink-2">{CLOUD_ACCESS_WORDS}</p>
-          </Section>
-        )}
-        {show("access") && !cloud && <>
+        {show("access") && <>
         <Section
           title="GitHub"
           icon={<GitHubMark size={15} />}
@@ -322,18 +319,14 @@ export function Settings({
           <GitHubSection agent={agent} github={github} />
         </Section>
 
-        <Section
-          title="Connectors"
-          icon={<ConnectorsSymbol size={17} />}
-          hint="A new one restarts the agent, and its task carries on."
-          info={
-            "Outside services this agent can use. Each is this agent's own, with its own account. Changes apply the next time the agent is started." +
-            (agent.group
-              ? ` It can also use the connectors of the workspace “${agent.group.name}”, which are changed on the workspace's screen. To use a different account for one of them, add the same connector here.`
-              : "")
-          }
-        >
-          <Connectors agent={agent} library={connectors} catalog={catalog} />
+        {/* Connectors and skills are managed on the agent's own tabs. Until 18 December 2026 Access listed them a second
+            time, with their own Remove buttons, which the owner found confusing. Access now names them and leads there. */}
+        <Section title="Connectors" icon={<ConnectorsSymbol size={17} />}>
+          <OnItsTab
+            words={connectorsWords(agent, catalog)}
+            button="Open the Connectors tab"
+            onOpen={onOpenConnectors}
+          />
         </Section>
 
         {offers.connectorAccess && (
@@ -352,16 +345,8 @@ export function Settings({
           </Section>
         )}
 
-        <Section
-          title="Skills"
-          icon={<SkillsSymbol size={17} />}
-          hint="Changes apply on the next start."
-          info={
-            "Sets of instructions this agent can call on. Changes apply the next time the agent is started." +
-            (agent.group ? ` It can also call on the skills of the workspace “${agent.group.name}”.` : "")
-          }
-        >
-          <Skills agent={agent} library={skills} catalog={skillCatalog} onBrowse={onOpenSkills} />
+        <Section title="Skills" icon={<SkillsSymbol size={17} />}>
+          <OnItsTab words={skillsWords(agent)} button="Open the Skills tab" onOpen={onOpenSkills} />
         </Section>
 
         <Section
@@ -438,7 +423,7 @@ export function Settings({
         </Section>
         )}
 
-        {show("general") && !cloud && !agent.jobsOnly && (
+        {show("general") && !agent.jobsOnly && (
         <Section
           title="Start with Catervas"
           icon={<Power size={15} aria-hidden />}
@@ -457,7 +442,7 @@ export function Settings({
 
         {show("safety") && <>
 
-        {agent.runtime.type === "docker" && !cloud && (
+        {agent.runtime.type === "docker" && (
           <Section
             title="Container limits"
             icon={<Box size={15} aria-hidden />}
@@ -1189,17 +1174,14 @@ function InstructionFiles({
   agent,
   files,
   onSaved,
-  cloud,
 }: {
   agent: AgentView;
   files: HarnessFileView[];
   onSaved: (files: HarnessFileView[]) => void;
-  cloud: boolean;
 }) {
   const harness = useCatervas().harnesses.find((each) => each.id === agent.harness.id);
-  // Only a program that reads a folder of extra instructions is offered added files; in the cloud the agent's
-  // computer keeps only its instructions file for now.
-  const canAdd = !cloud && harness?.extraFiles === true;
+  // Only a program that reads a folder of extra instructions is offered added files.
+  const canAdd = harness?.extraFiles === true;
   const own = files.filter((file) => file.format === "text" && !file.extra);
   const added = files.filter((file) => file.extra);
   return (
@@ -1211,8 +1193,6 @@ function InstructionFiles({
         <InstructionsCard key={`${agent.id}-${file.id}`} agent={agent} file={file} onSaved={onSaved} removable />
       ))}
       {canAdd && <AddFileCard agent={agent} taken={added.map((file) => file.label)} onSaved={onSaved} />}
-      {/* A limit a person cannot guess is said in one line. Elsewhere the one file above is all there is. */}
-      {!canAdd && cloud && <p className="text-[12px] text-ink-3">More files, such as RULES.md, work only for an agent on your own computer.</p>}
     </>
   );
 }
@@ -2138,11 +2118,37 @@ const DETAIL_SYMBOLS: Record<string, React.ReactNode> = {
  * What there is to know about an agent at a glance: the facts that lists and
  * headers leave out, so that they show only names and states.
  */
+/** "Context7, DeepWiki and Notion (from the workspace)", or that it has none. */
+export function connectorsWords(agent: Pick<AgentView, "name" | "connectors">, catalog: Pick<CatalogEntry, "name" | "title">[]): string {
+  if (agent.connectors.length === 0) return `${agent.name} has no connectors yet.`;
+  const own = agent.connectors.filter((connector) => !connector.inherited).map((connector) => connectorTitle(connector.name, catalog));
+  const shared = agent.connectors.filter((connector) => connector.inherited).map((connector) => connectorTitle(connector.name, catalog));
+  return [own.join(", "), shared.length > 0 ? `${shared.join(", ")} (from the workspace)` : ""].filter(Boolean).join(". ");
+}
+
+/** "pdf, docx (from the workspace)", or that it has none. */
+export function skillsWords(agent: Pick<AgentView, "name" | "skills" | "inheritedSkills">): string {
+  if (agent.skills.length + agent.inheritedSkills.length === 0) return `${agent.name} has no skills yet.`;
+  return [agent.skills.join(", "), agent.inheritedSkills.length > 0 ? `${agent.inheritedSkills.join(", ")} (from the workspace)` : ""]
+    .filter(Boolean)
+    .join(". ");
+}
+
+/** One line that names what the agent has, and the button to the tab where it is changed. */
+function OnItsTab({ words, button, onOpen }: { words: string; button: string; onOpen: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p className="min-w-0 flex-1 text-[13px] text-ink-2">{words}</p>
+      <Button dense onClick={onOpen}>
+        {button}
+      </Button>
+    </div>
+  );
+}
+
 function Details({ agent }: { agent: AgentView }) {
-  const { harnesses } = useCatervas();
+  const { harnesses, catalog } = useCatervas();
   const harness = harnesses.find((each) => each.id === agent.harness.id);
-  const own = agent.connectors.filter((connector) => !connector.inherited);
-  const shared = agent.connectors.filter((connector) => connector.inherited);
   const skills = [...agent.skills, ...agent.inheritedSkills];
   const rows: [string, React.ReactNode][] = [
     [
@@ -2159,17 +2165,7 @@ function Details({ agent }: { agent: AgentView }) {
     ["Runs", agent.runtime.type === "local" ? "On this computer" : "In a container"],
     ["Model", agent.group ? "The workspace's Model center" : "None, because it is in no workspace"],
     ["GitHub", agent.github ? `${agent.github.login}${agent.githubInherited ? ", from the workspace" : ""}` : "Not connected"],
-    [
-      "Connectors",
-      agent.connectors.length === 0
-        ? "None"
-        : [
-            own.map((connector) => connector.name).join(", "),
-            shared.length > 0 ? `${shared.map((connector) => connector.name).join(", ")} (from the workspace)` : "",
-          ]
-            .filter(Boolean)
-            .join("; "),
-    ],
+    ["Connectors", agent.connectors.length === 0 ? "None" : connectorsWords(agent, catalog)],
     [
       "Skills",
       skills.length === 0
@@ -2277,7 +2273,7 @@ export function InfoTip({ label, text }: { label: string; text: string }) {
         type="button"
         aria-label={`More about ${label}`}
         aria-describedby={id}
-        className="inline-flex size-5 items-center justify-center rounded-md text-ink-3 hover:text-ink focus-visible:text-ink"
+        className="inline-flex size-6 items-center justify-center rounded-md text-ink-3 hover:text-ink focus-visible:text-ink"
       >
         <Info size={13} aria-hidden />
       </button>
@@ -2514,17 +2510,15 @@ export function AgentProgramOptions({ agent }: { agent: AgentView }) {
         title={`${agent.name} · ${harnessName(agent.harness.id)}`}
         icon={<AgentProgramSymbol size={17} />}
         info={
-          optionsWords(agent)?.info ??
           "The agent program's own options for this agent. A change applies at once, in conversations already open as well as new ones. The mode and the effort can also be chosen under the message box in the chat. The model comes from the Model center above, and is chosen under the message box."
         }
       >
         {agent.options.length === 0 ? (
           <p className="text-[13px] text-ink-3">
-            {optionsWords(agent)?.none ?? `${agent.name}'s options, such as its mode, appear here once it has had a conversation.`}
+            {`${agent.name}'s options, such as its mode, appear here once it has had a conversation.`}
           </p>
         ) : (
           <div className="space-y-3">
-            {optionsWords(agent)?.asleep && <p className="text-[13px] text-ink-3">{optionsWords(agent)!.asleep}</p>}
             {agent.options.filter((option) => option.category !== "model" && option.id !== "model").map((option) => (
               <div key={option.id}>
                 <label htmlFor={`option-${option.id}`} className="block text-[13px] font-medium">

@@ -1287,6 +1287,48 @@ export class WorkspaceData {
     return { converted: waiting.length, copy };
   }
 
+  /**
+   * Spreadsheets, whiteboards and folders left Catervas (owner, 18 December 2026, Artifacts phase 1), and the owner
+   * chose that the ones people have are deleted with no export. This deletes them, with what belongs only to them: who
+   * saved a spreadsheet last, the links to it and what agents did with it, and the drawings of jobs. Jobs themselves
+   * stay, drawn nowhere. It runs after `convertWorkflows` at every start: a whiteboard that still holds a workflow not
+   * yet turned into a job is kept, so that no job is lost, and once nothing is left it deletes nothing. The rows are
+   * deleted one table at a time, because a database given to the store may not follow ON DELETE CASCADE. A database
+   * kept in a file is copied first, as for every change of this size.
+   * The empty tables and the empty column `folder_id` stay until the code that converts old workflows is retired.
+   */
+  removeSheetsWhiteboardsFolders(file: string | null): { spreadsheets: number; whiteboards: number; folders: number; copy: string | null } {
+    const count = (sql: string) => (this.db.prepare(sql).get() as { n: number }).n;
+    const sheets = `SELECT id FROM workspace_items WHERE kind = 'spreadsheet'`;
+    const boardsLeft = `SELECT id FROM boards WHERE id NOT IN (SELECT board_id FROM workflows)`;
+    const spreadsheets = count(`SELECT COUNT(*) AS n FROM workspace_items WHERE kind = 'spreadsheet'`);
+    const whiteboards = count(`SELECT COUNT(*) AS n FROM (${boardsLeft})`);
+    const folders = count(`SELECT COUNT(*) AS n FROM workspace_folders`);
+    const drawings = count(`SELECT COUNT(*) AS n FROM job_drawings WHERE board_id IN (${boardsLeft})`);
+    const filed = count(`SELECT COUNT(*) AS n FROM workspace_items WHERE folder_id IS NOT NULL`);
+    if (spreadsheets + whiteboards + folders + drawings + filed === 0) return { spreadsheets: 0, whiteboards: 0, folders: 0, copy: null };
+    let copy: string | null = null;
+    if (file !== null && file !== ":memory:" && fs.existsSync(file)) {
+      copy = `${file}.before-sheets-left`;
+      if (fs.existsSync(copy)) copy = `${file}.before-sheets-left-${Date.now()}`;
+      this.db.prepare(`VACUUM INTO ?`).run(copy);
+    }
+    this.db.transaction(() => {
+      this.db.exec(
+        `DELETE FROM item_people WHERE item_id IN (${sheets});
+         DELETE FROM page_links WHERE target_id IN (${sheets});
+         DELETE FROM workspace_activity_versions WHERE activity_id IN (SELECT id FROM workspace_activity WHERE item_id IN (${sheets}));
+         DELETE FROM workspace_activity WHERE item_id IN (${sheets});
+         DELETE FROM workspace_items WHERE kind = 'spreadsheet';
+         UPDATE workspace_items SET folder_id = NULL WHERE folder_id IS NOT NULL;
+         DELETE FROM workspace_folders;
+         DELETE FROM job_drawings WHERE board_id IN (${boardsLeft});
+         DELETE FROM boards WHERE id IN (${boardsLeft});`,
+      );
+    });
+    return { spreadsheets, whiteboards, folders, copy };
+  }
+
   /** Note that a run of a job had to ask the person about a category of a connector. Only the first time is kept. */
   noteJobAccessAsk(jobId: string, connector: string, category: string, at: number): void {
     this.db

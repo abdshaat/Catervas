@@ -4,7 +4,7 @@ import { GOAL_LIMIT } from "@catervas/core";
 import type { GoalView, GroupView } from "@catervas/daemon";
 import { Panel } from "./Dashboard";
 import { ago } from "./overview";
-import { ownerOnly } from "./cloudWords";
+import { ownerOnly } from "./agentWords";
 import { goalWords } from "./goal";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, StatusPill, type Status } from "./ui";

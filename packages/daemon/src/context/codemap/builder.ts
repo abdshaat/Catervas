@@ -20,13 +20,8 @@ export interface CodemapHost {
   connection(groupId: string): { accountId: string; repositories: string[] | null } | null;
   /** Where the code of the workspace's repositories is read, with its account. */
   source(accountId: string): CodemapSource;
-  /** The parser, made when a build needs it. Not needed where `read` is given. */
+  /** The parser, made when a build needs it. */
   parser?(): Promise<CodeParser>;
-  /**
-   * Read the files of `commit` and parse them somewhere else, as the cloud does in a container (box-main.ts). Left
-   * out, the builder reads them from `source` and parses them with `parser`, in this program.
-   */
-  read?(accountId: string, repository: string, commit: string): Promise<RepositoryRead>;
   limits?: ContextLimits;
 }
 
@@ -134,7 +129,7 @@ export class CodemapBuilder {
     const branch = baseBranchOf(context.byName(groupId, "project", "project")?.text ?? "");
     const source = this.host.source(accountId);
     const commit = await source.commitOf(repository, branch);
-    // Both hosts give buildCodemap the same slim read: the file list, the manifests' text and the parsed names.
+    // buildCodemap gets the slim read: the file list, the manifests' text and the parsed names, checked by readFromWire.
     const { files, parsed } = readFromWire(slimRead(await this.read(accountId, repository, commit, source)));
 
     const indexBudget = this.indexBudget(groupId, repository, connectedCount);
@@ -185,9 +180,8 @@ export class CodemapBuilder {
     return { repository, branch, commit, index: { id: index.id, characters: index.text.length }, areas, left: map.left, old, counts: map.counts };
   }
 
-  /** The files of `commit` and what the parser read in them, from the host's `read` or in this program. */
+  /** The files of `commit` and what the parser read in them. */
   private async read(accountId: string, repository: string, commit: string, source: CodemapSource): Promise<RepositoryRead> {
-    if (this.host.read) return this.host.read(accountId, repository, commit);
     if (!this.host.parser) throw new CatervasError(500, "This Catervas has no parser for the code map.");
     const files = await source.files(repository, commit);
     // Parsing runs on the daemon's one thread, so other work gets a turn between every few files.

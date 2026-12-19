@@ -3,9 +3,7 @@ import { DEFAULT_OWNER } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { holdsNothing, nearestPassage, searchPages, searchWords, useWhenOf, type KnowledgePage, type PageFound, type SearchablePage } from "./page-search.js";
 import { newId } from "./names.js";
-import { blankBook, bookProblem, parseBook, type TableBook } from "@catervas/core";
-import { addField, addRecords, addTable, changeField, deleteRecords, readTable, updateRecords, type TableRead } from "./tables.js";
-import type { FolderRecord, ItemRecord, Store } from "./store.js";
+import type { ItemRecord, Store } from "./store.js";
 import type { PageChange, VersionInfo } from "./page-store.js";
 import {
   blocksToMarkdown,
@@ -22,10 +20,12 @@ import {
 } from "./page-markdown.js";
 
 /**
- * What a workspace holds besides its whiteboards and board: pages and spreadsheets. Slides and creatives (kind
- * "design") left Catervas on 13 December 2026, and a step of the database's layout deleted every one, with no copy.
+ * What a workspace holds besides its board of cards: pages. Slides and creatives (kind "design") left Catervas on
+ * 13 December 2026, and a step of the database's layout deleted every one, with no copy. Spreadsheets and their
+ * folders left Catervas after them: the rows kept from before stay in the database until a later step removes
+ * them, and nothing here gives them, so asked for by id one is not found.
  */
-export type ItemKind = "page" | "spreadsheet";
+export type ItemKind = "page";
 
 /**
  * A page as the dashboard and agents see it: its Markdown and its blocks. Since 2026-11-18 a page is stored as
@@ -41,13 +41,11 @@ export interface PageContent {
   blocks: unknown[] | null;
 }
 
-/** A page or spreadsheet as the sidebar lists it. */
+/** A page as the sidebar lists it. */
 export interface WorkspaceItemSummary {
   id: string;
   kind: ItemKind;
   name: string;
-  /** The folder it is in, or null at the top of the workspace. A page is never in a folder. */
-  folderId: string | null;
   /** For a page: its emoji, or null when it has none. */
   emoji?: string | null;
   /** For a page: the page it sits inside, or null at the top level. */
@@ -72,31 +70,17 @@ export interface WorkspaceItemSummary {
   updatedByPerson?: { id: string; name: string } | null;
 }
 
-/** A folder of a workspace, for sorting its spreadsheets. Pages do not go in folders. */
-export interface FolderSummary {
-  id: string;
-  name: string;
-  /** The folder it sits in, or null at the top of the workspace. */
-  parentId: string | null;
-  /** Its names from the top down, such as "Research/2026". */
-  path: string;
-}
-
-/** A page or spreadsheet with its content. */
+/** A page with its content. */
 export interface WorkspaceItem extends WorkspaceItemSummary {
   groupId: string;
   revision: number;
   /** For a page in the Deleted list: who deleted it and when, and the page it went with (itself when it was the one deleted). */
   deleted?: { by: string | null; at: number; rootId: string };
-  /**
-   * A page's Markdown and blocks, or a spreadsheet's tables. A spreadsheet
-   * saved in the earlier, cell-by-cell form comes back as it was kept, which
-   * the dashboard says it cannot show.
-   */
-  content: PageContent | TableBook;
+  /** The page's Markdown and blocks. */
+  content: PageContent;
 }
 
-/** The most a page or spreadsheet may hold, so one save cannot fill the disk. */
+/** The most a page may hold, so one save cannot fill the disk. */
 const MAX_CONTENT = 8 * 1024 * 1024;
 
 /** What a page has beyond what every item has. */
@@ -134,17 +118,14 @@ export interface PageVersion extends VersionInfo {
 function summary(record: ItemRecord, page?: PageFacts): WorkspaceItemSummary {
   return {
     id: record.id,
-    kind: record.kind,
+    kind: "page",
     name: record.name,
-    folderId: record.folderId,
-    ...(record.kind === "page" && {
-      emoji: page?.emoji ?? null,
-      parentId: page?.parentId ?? null,
-      path: page?.path ?? record.name,
-      position: page?.position ?? 0,
-      version: page?.version ?? 1,
-      ...(page?.changed && { changed: page.changed }),
-    }),
+    emoji: page?.emoji ?? null,
+    parentId: page?.parentId ?? null,
+    path: page?.path ?? record.name,
+    position: page?.position ?? 0,
+    version: page?.version ?? 1,
+    ...(page?.changed && { changed: page.changed }),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     updatedBy: record.updatedBy,
@@ -298,7 +279,7 @@ function full(record: ItemRecord, store: Store): WorkspaceItem {
     groupId: record.groupId,
     revision: record.revision,
     ...(deleted && { deleted: { by: deleted.deletedBy, at: deleted.deletedAt, rootId: deleted.rootId } }),
-    content: record.kind === "page" ? pageContent(record, store) : (JSON.parse(record.content) as TableBook),
+    content: pageContent(record, store),
   };
 }
 
@@ -411,29 +392,6 @@ function cleanName(name: string): string {
   return trimmed;
 }
 
-/** Said when a page is to be put in a folder. */
-const PAGES_NOT_IN_FOLDERS = "Pages do not go in folders. A page is at the top level of the workspace or inside another page.";
-
-/** How deep folders may sit inside each other, so a path stays readable. */
-const MAX_DEPTH = 8;
-
-function cleanFolderName(name: string): string {
-  const trimmed = name.trim();
-  if (trimmed === "") throw new CatervasError(400, "A folder needs a name.");
-  if (trimmed.length > 120) throw new CatervasError(400, "That name is too long; keep a folder's name under 120 characters.");
-  // A path such as "Research/2026" names folders inside each other, so a name cannot hold the mark between them.
-  if (trimmed.includes("/")) throw new CatervasError(400, 'A folder\'s name cannot contain "/".');
-  return trimmed;
-}
-
-function encode(content: PageContent | TableBook): string {
-  const text = JSON.stringify(content);
-  if (text.length > MAX_CONTENT) {
-    throw new CatervasError(413, "That is too large to save; a page or spreadsheet may hold up to 8 MB.");
-  }
-  return text;
-}
-
 function stale(record: ItemRecord): CatervasError {
   return Object.assign(
     new CatervasError(
@@ -445,7 +403,7 @@ function stale(record: ItemRecord): CatervasError {
 }
 
 /**
- * The pages and spreadsheets of every workspace. Each belongs to one
+ * The pages of every workspace. Each belongs to one
  * workspace; whoever asks for one has already been checked to be allowed into
  * that workspace, by the dashboard's secret or by the agent's own.
  */
@@ -460,18 +418,32 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
+   * A page's row, or undefined. A spreadsheet kept from before spreadsheets left Catervas is not given, so it is not
+   * found by its id, its name or anything else here.
+   */
+  private pageRow(id: string): ItemRecord | undefined {
+    const record = this.store.getItem(id);
+    return record?.kind === "page" ? record : undefined;
+  }
+
+  /** A workspace's pages, as `pageRow` gives each: no spreadsheet kept from before is among them. */
+  private pageRows(groupId: string, withDeleted = false): ItemRecord[] {
+    return this.store.listItems(groupId, withDeleted).filter((record) => record.kind === "page");
+  }
+
+  /**
    * The items of a workspace, each page with what someone other than `viewer` changed in it since `viewer` last saw it:
    * "" is the owner, as the dashboard shows it; an agent's name for that agent.
    */
   /** One item's entry in the sidebar, as `summaries` gives it, or null when it is gone. */
   summaryOne(id: string): WorkspaceItemSummary | null {
-    const record = this.store.getItem(id);
+    const record = this.pageRow(id);
     if (!record) return null;
     return this.summaries(record.groupId).find((each) => each.id === id) ?? null;
   }
 
   summaries(groupId: string, viewer = ""): WorkspaceItemSummary[] {
-    const records = this.store.listItems(groupId);
+    const records = this.pageRows(groupId);
     const tree = this.pageTree(groupId, records);
     const changes = this.store.pages.changesFor(groupId, viewer);
     return records.map((record) => {
@@ -485,7 +457,7 @@ export class WorkspaceItems extends EventEmitter<{
    * The pages of a workspace as a tree: for each page its emoji, the page it sits inside and its path. Worked out
    * once for the whole workspace, with a guard against a chain that goes round.
    */
-  private pageTree(groupId: string, records = this.store.listItems(groupId)) {
+  private pageTree(groupId: string, records = this.pageRows(groupId)) {
     const places = this.store.pages.placesIn(groupId);
     const names = new Map(records.filter((record) => record.kind === "page").map((record) => [record.id, record.name]));
     const paths = new Map<string, string>();
@@ -528,7 +500,7 @@ export class WorkspaceItems extends EventEmitter<{
 
   /** An item to read or change. A page in the Deleted list cannot be changed, so it is refused unless `deleted` allows it. */
   private record(id: string, groupId?: string, deleted = false): ItemRecord {
-    const record = this.store.getItem(id);
+    const record = this.pageRow(id);
     if (!record || (groupId !== undefined && record.groupId !== groupId)) {
       throw new CatervasError(404, `This workspace has nothing with the id "${id}".`);
     }
@@ -547,110 +519,40 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
-   * Find an item by its id, or else by its exact name, as agents sometimes know one only by what it is called.
-   * A page is also found by its path through the pages it sits inside, such as "Board/Design"; a spreadsheet
-   * by its folder path and name, such as "Research/Notes".
+   * Find a page by its id, or else by its exact name, as agents sometimes know one only by what it is called.
+   * A page is also found by its path through the pages it sits inside, such as "Board/Design".
    */
-  resolve(groupId: string, given: string, kind?: ItemKind): ItemRecord {
+  resolve(groupId: string, given: string, _kind?: ItemKind): ItemRecord {
     const idOrName = withoutInvisible(given);
-    const byId = this.store.getItem(idOrName);
+    const byId = this.pageRow(idOrName);
     // A deleted page is not found by its id, its name or its path; the agent is told where it is.
     if (byId && byId.groupId === groupId && byId.kind === "page" && this.store.pages.isDeleted(byId.id)) throw this.inDeletedList(byId);
-    const all = this.store.listItems(groupId);
+    const all = this.pageRows(groupId);
     let candidates = byId && byId.groupId === groupId ? [byId] : all.filter((item) => item.name === idOrName);
     const tree = this.pageTree(groupId, all);
-    let folderPath = false;
     if (candidates.length === 0 && idOrName.includes("/")) {
       // A page's path through its parents. It may start with a page's id instead of its path, such as
       // "page_1a2b3c4d5e/Design" for the page "Design" inside that page.
       const parts = idOrName.split("/").map((part) => part.trim());
-      const root = this.store.getItem(parts[0]!);
+      const root = this.pageRow(parts[0]!);
       if (root && root.groupId === groupId && root.kind === "page" && !this.store.pages.isDeleted(root.id)) {
         parts.splice(0, 1, tree.facts(root.id)?.path ?? root.name);
       }
       const wanted = parts.join("/");
-      candidates = all.filter((item) => item.kind === "page" && tree.facts(item.id)?.path === wanted);
-      // Failing that, a path such as "Research/Notes" names an item inside a folder.
-      if (candidates.length === 0) {
-        const cut = idOrName.lastIndexOf("/");
-        const folder = this.findFolderByPath(groupId, idOrName.slice(0, cut));
-        const name = idOrName.slice(cut + 1);
-        if (folder) {
-          folderPath = true;
-          candidates = all.filter((item) => item.folderId === folder.id && item.name === name);
-        }
-      }
+      candidates = all.filter((item) => tree.facts(item.id)?.path === wanted);
     }
-    const matching = kind ? candidates.filter((item) => item.kind === kind) : candidates;
+    const matching = candidates;
     if (matching.length === 0) {
-      if (candidates.length > 0) {
-        throw new CatervasError(400, `"${idOrName}" is a ${kindName(candidates[0]!)}, not a ${kind}.`);
-      }
-      if (folderPath || (idOrName.includes("/") && this.findFolderByPath(groupId, idOrName.slice(0, idOrName.lastIndexOf("/"))))) {
-        if (kind === "page" || kind === undefined) {
-          throw new CatervasError(
-            404,
-            `"${idOrName}" is a folder path, and pages are not in folders. Name a page by its id, by its name, or by its path through the pages it sits inside, such as "Board/Design". Use list_items to see them.`,
-          );
-        }
-      }
-      if (kind === "page" || kind === undefined) {
-        const deleted = this.store.listItems(groupId, true).find((each) => each.kind === "page" && each.name === idOrName && this.store.pages.isDeleted(each.id));
-        if (deleted) throw this.inDeletedList(deleted);
-      }
+      const deleted = this.pageRows(groupId, true).find((each) => each.name === idOrName && this.store.pages.isDeleted(each.id));
+      if (deleted) throw this.inDeletedList(deleted);
       throw new CatervasError(404, `This workspace has nothing called "${idOrName}". Use list_items to see what it has.`);
     }
     if (matching.length > 1) {
-      // Items of the same name in different places are usual, so the way to name each one is offered.
-      const paths = new Map(this.folders(groupId).map((folder) => [folder.id, folder.path]));
-      const ways = matching.map((item) => {
-        if (item.kind === "page") return `"${tree.facts(item.id)?.path ?? item.name}" (${item.id})`;
-        const path = item.folderId === null ? null : paths.get(item.folderId);
-        return path ? `"${path}/${item.name}" (${item.id})` : `${item.id} at the top of the workspace`;
-      });
-      const how = matching.every((item) => item.kind === "page") ? "by its path through the pages it sits inside" : "by its path and name";
-      throw new CatervasError(409, `More than one item is called "${idOrName}"; name it ${how}, or by its id: ${ways.join(", ")}.`);
+      // Pages of the same name in different places are usual, so the way to name each one is offered.
+      const ways = matching.map((item) => `"${tree.facts(item.id)?.path ?? item.name}" (${item.id})`);
+      throw new CatervasError(409, `More than one item is called "${idOrName}"; name it by its path through the pages it sits inside, or by its id: ${ways.join(", ")}.`);
     }
     return matching[0]!;
-  }
-
-  /**
-   * Make a page or a spreadsheet. A page is never made in a folder. A spreadsheet made with `fields` has
-   * those fields in its first table and no empty records; otherwise it starts as a new table does in the
-   * dashboard, with a name, notes and a status.
-   */
-  create(
-    groupId: string,
-    kind: ItemKind,
-    name: string,
-    by: string | null,
-    markdown = "",
-    tables?: string[],
-    fields?: { name?: unknown; type?: unknown; choices?: unknown }[],
-    folderId: string | null = null,
-  ): WorkspaceItem {
-    if (kind === "page") {
-      if (folderId !== null) throw new CatervasError(400, PAGES_NOT_IN_FOLDERS);
-      return this.createPage(groupId, name, by, markdown);
-    }
-    if (kind !== "spreadsheet") throw new CatervasError(400, "Catervas makes pages and spreadsheets.");
-    const id = newId("sht");
-    const clean = cleanName(name);
-    this.folderIn(groupId, folderId);
-    let content: TableBook = blankBook(tables && tables.length > 0 ? tables : undefined);
-    if (fields && fields.length > 0) {
-      const first = content.tables[0]!;
-      // The fields given replace the usual ones; the first of them is the primary field.
-      let shaped: TableBook = { ...content, tables: [{ ...first, fields: [], records: [] }, ...content.tables.slice(1)] };
-      for (const spec of fields) shaped = addField(shaped, undefined, spec);
-      content = shaped;
-    }
-    const record = this.store.insertItem(
-      { id, groupId, folderId, kind, name: clean, content: encode(content), updatedBy: by },
-      DEFAULT_OWNER,
-    );
-    this.emit("list", groupId);
-    return full(record, this.store);
   }
 
   /**
@@ -660,7 +562,7 @@ export class WorkspaceItems extends EventEmitter<{
    */
   /** The workspace's top-level pages in the order the sidebar shows them. */
   private topLevelOrder(groupId: string): string[] {
-    const records = this.store.listItems(groupId);
+    const records = this.pageRows(groupId);
     const places = this.store.pages.placesIn(groupId);
     const positions = pagePositions(this.store, groupId, records, places);
     return records
@@ -719,19 +621,16 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
-   * Delete an item. A page is not removed: it goes to the Deleted list with every page inside it, keeping its
-   * versions, and its line leaves the page it sat in; `inside` says how many pages went with it (stage 4). A
-   * spreadsheet is deleted for good, as it keeps no versions.
+   * Delete a page. It is not removed: it goes to the Deleted list with every page inside it, keeping its versions,
+   * and its line leaves the page it sat in; `inside` says how many pages went with it (stage 4).
    */
   remove(id: string, by: string | null = null): { inside: number } {
     const record = this.record(id);
     let inside = 0;
     this.store.inTransaction(() => {
-      if (record.kind === "page") {
-        const within = this.pagesInside(id);
-        inside = within.length;
-        this.store.pages.softDelete(id, within, by);
-      } else this.store.deleteItem(id);
+      const within = this.pagesInside(id);
+      inside = within.length;
+      this.store.pages.softDelete(id, within, by);
     });
     this.emit("list", record.groupId);
     return { inside };
@@ -775,10 +674,10 @@ export class WorkspaceItems extends EventEmitter<{
     const roots = rows.filter((row) => row.rootId === row.pageId);
     const ordered = [...roots, ...rows.filter((row) => row.rootId !== row.pageId)];
     for (const row of ordered) {
-      const record = this.store.getItem(row.pageId);
+      const record = this.pageRow(row.pageId);
       if (!record) continue;
       const root = row.rootId === row.pageId;
-      const parent = root && row.parentId !== null ? this.store.getItem(row.parentId) : undefined;
+      const parent = root && row.parentId !== null ? this.pageRow(row.parentId) : undefined;
       out.push({
         id: record.id,
         name: record.name,
@@ -804,7 +703,7 @@ export class WorkspaceItems extends EventEmitter<{
     if (named.length > 1) {
       throw new CatervasError(409, `More than one page called "${ref}" is in the Deleted list; name it by its id: ${named.map((page) => page.id).join(", ")}.`);
     }
-    const live = this.store.getItem(ref) ?? this.store.listItems(groupId).find((each) => each.name === ref);
+    const live = this.pageRow(ref) ?? this.pageRows(groupId).find((each) => each.name === ref);
     if (live && live.groupId === groupId && live.kind === "page") throw new CatervasError(409, `The page "${live.name}" is not in the Deleted list.`);
     throw new CatervasError(404, `No page called "${ref}" is in the Deleted list. Use list_items with "deleted" to see it.`);
   }
@@ -818,16 +717,6 @@ export class WorkspaceItems extends EventEmitter<{
   /** How many pages sit inside a page, to any depth. */
   countInside(id: string): number {
     return this.pagesInside(id).length;
-  }
-
-  /** Put a spreadsheet in a folder of its own workspace, or at the top with null. Pages do not go in folders. */
-  moveItem(id: string, folderId: string | null, groupId?: string): WorkspaceItem {
-    const record = this.record(id, groupId);
-    if (record.kind === "page") throw new CatervasError(400, PAGES_NOT_IN_FOLDERS);
-    this.folderIn(record.groupId, folderId);
-    this.store.moveItem(id, folderId);
-    this.emit("list", record.groupId);
-    return this.get(id);
   }
 
   // ---- Pages inside pages ----------------------------------------------------
@@ -936,7 +825,7 @@ export class WorkspaceItems extends EventEmitter<{
   private placeInnerPages(record: ItemRecord, blocks: PageBlock[], who: "agent" | "owner", before: PageBlock[]): PageBlock[] {
     const children = this.store.pages.childrenOf(record.id);
     const inside = new Set(children);
-    const names = new Map(children.map((child) => [child, this.store.getItem(child)?.name ?? child]));
+    const names = new Map(children.map((child) => [child, this.pageRow(child)?.name ?? child]));
     const find = (named: string): string | null => {
       if (inside.has(named)) return named;
       const matching = children.filter((child) => names.get(child) === named);
@@ -1016,10 +905,10 @@ export class WorkspaceItems extends EventEmitter<{
    * plain text, so a page never links into another workspace.
    */
   private findLinks(record: ItemRecord, blocks: PageBlock[], who: "agent" | "owner"): PageBlock[] {
-    const pages = this.store.listItems(record.groupId).filter((each) => each.kind === "page");
+    const pages = this.pageRows(record.groupId).filter((each) => each.kind === "page");
     const byId = new Map(pages.map((page) => [page.id, page]));
     // A link already kept to a page in the Deleted list stays a link, shown greyed, until the page is removed for good.
-    const kept = new Map(this.store.listItems(record.groupId, true).filter((each) => each.kind === "page").map((page) => [page.id, page]));
+    const kept = new Map(this.pageRows(record.groupId, true).filter((each) => each.kind === "page").map((page) => [page.id, page]));
     let tree: ReturnType<WorkspaceItems["pageTree"]> | null = null;
     const pathOf = (id: string) => (tree ??= this.pageTree(record.groupId)).facts(id)?.path ?? byId.get(id)?.name ?? id;
     const problems: string[] = [];
@@ -1035,11 +924,6 @@ export class WorkspaceItems extends EventEmitter<{
             .map((page) => `"${pathOf(page.id)}" (${page.id})`)
             .join(", ")}.`,
         );
-        return null;
-      }
-      const other = this.store.getItem(ref) ?? this.store.listItems(record.groupId).find((each) => each.name === ref);
-      if (other && other.groupId === record.groupId && other.kind !== "page") {
-        problems.push(`"${ref}" is a ${kindName(other)}, and a page links only to other pages.`);
         return null;
       }
       const near = closestNames(ref.includes("/") ? ref.slice(ref.lastIndexOf("/") + 1).trim() : ref, pages.map((page) => page.name));
@@ -1076,7 +960,7 @@ export class WorkspaceItems extends EventEmitter<{
    */
   connections(id: string, groupId?: string): PageConnections {
     const record = this.pageRecord(id, groupId);
-    const records = this.store.listItems(record.groupId);
+    const records = this.pageRows(record.groupId);
     const tree = this.pageTree(record.groupId, records);
     const names = new Map(records.filter((each) => each.kind === "page").map((each) => [each.id, each.name]));
     const entry = (pageId: string): ConnectedPage | null => {
@@ -1101,158 +985,6 @@ export class WorkspaceItems extends EventEmitter<{
     };
   }
 
-  // ---- Folders ---------------------------------------------------------------
-
-  /** A workspace's folders, each with its path, sorted by path. */
-  folders(groupId: string): FolderSummary[] {
-    const records = this.store.listFolders(groupId);
-    const byId = new Map(records.map((folder) => [folder.id, folder]));
-    const pathOf = (folder: FolderRecord): string => {
-      const names: string[] = [];
-      let at: FolderRecord | undefined = folder;
-      // The guard stops a damaged chain from going round for ever.
-      for (let step = 0; at && step <= MAX_DEPTH + 1; step++) {
-        names.unshift(at.name);
-        at = at.parentId === null ? undefined : byId.get(at.parentId);
-      }
-      return names.join("/");
-    };
-    return records
-      .map((folder) => ({ id: folder.id, name: folder.name, parentId: folder.parentId, path: pathOf(folder) }))
-      .sort((a, b) => a.path.localeCompare(b.path, undefined, { sensitivity: "base" }));
-  }
-
-  private folderRecord(id: string, groupId?: string): FolderRecord {
-    const folder = this.store.getFolder(id);
-    if (!folder || (groupId !== undefined && folder.groupId !== groupId)) {
-      throw new CatervasError(404, `There is no folder with the id "${id}" in this workspace.`);
-    }
-    return folder;
-  }
-
-  /**
-   * Check that a folder belongs to this workspace. Null, the top of the
-   * workspace, always does. A folder of another workspace is not found, so
-   * one workspace can never put things into another's.
-   */
-  private folderIn(groupId: string, folderId: string | null): void {
-    if (folderId !== null) this.folderRecord(folderId, groupId);
-  }
-
-  /** Refuse a name that a folder beside it already has, so that every path names one folder. */
-  private uniqueName(groupId: string, parentId: string | null, name: string, except?: string): void {
-    const clash = this.store
-      .listFolders(groupId)
-      .find((folder) => folder.parentId === parentId && folder.id !== except && folder.name.toLowerCase() === name.toLowerCase());
-    if (clash) throw new CatervasError(409, `A folder called "${clash.name}" is already there. Choose another name.`);
-  }
-
-  /** How many folders deep a folder sits; one at the top is at depth 1. */
-  private depth(groupId: string, folderId: string | null): number {
-    let depth = 0;
-    let at = folderId;
-    while (at !== null && depth <= MAX_DEPTH + 1) {
-      depth++;
-      at = this.folderRecord(at, groupId).parentId;
-    }
-    return depth;
-  }
-
-  /** How many levels a folder and the folders inside it take up, itself included. */
-  private height(groupId: string, folderId: string): number {
-    const children = this.store.listFolders(groupId).filter((folder) => folder.parentId === folderId);
-    return 1 + Math.max(0, ...children.map((child) => this.height(groupId, child.id)));
-  }
-
-  createFolder(groupId: string, name: string, parentId: string | null = null): FolderSummary {
-    const clean = cleanFolderName(name);
-    this.folderIn(groupId, parentId);
-    if (this.depth(groupId, parentId) + 1 > MAX_DEPTH) {
-      throw new CatervasError(400, `Folders can sit at most ${MAX_DEPTH} deep.`);
-    }
-    this.uniqueName(groupId, parentId, clean);
-    const folder = this.store.insertFolder({ id: newId("fld"), groupId, parentId, name: clean }, DEFAULT_OWNER);
-    this.emit("list", groupId);
-    return this.folders(groupId).find((each) => each.id === folder.id)!;
-  }
-
-  /**
-   * Rename a folder or move it into another folder of the same workspace, or
-   * both. A folder cannot go inside itself or a folder inside it.
-   */
-  updateFolder(id: string, change: { name?: string; parentId?: string | null }, groupId?: string): FolderSummary {
-    const folder = this.folderRecord(id, groupId);
-    const name = change.name === undefined ? folder.name : cleanFolderName(change.name);
-    const parentId = change.parentId === undefined ? folder.parentId : change.parentId;
-    if (parentId !== folder.parentId) {
-      this.folderIn(folder.groupId, parentId);
-      for (let at = parentId; at !== null; at = this.folderRecord(at, folder.groupId).parentId) {
-        if (at === id) throw new CatervasError(400, `"${folder.name}" cannot go inside itself or a folder inside it.`);
-      }
-      if (this.depth(folder.groupId, parentId) + this.height(folder.groupId, id) > MAX_DEPTH) {
-        throw new CatervasError(400, `Folders can sit at most ${MAX_DEPTH} deep.`);
-      }
-    }
-    this.uniqueName(folder.groupId, parentId, name, id);
-    this.store.updateFolder(id, name, parentId);
-    this.emit("list", folder.groupId);
-    return this.folders(folder.groupId).find((each) => each.id === id)!;
-  }
-
-  /**
-   * Delete a folder. Nothing in it is lost: its spreadsheets and
-   * folders move up into the folder it was in. A folder that moves up beside
-   * one with the same name is given a number, such as "Notes (2)".
-   */
-  removeFolder(id: string, groupId?: string): { moved: number } {
-    const folder = this.folderRecord(id, groupId);
-    const all = this.store.listFolders(folder.groupId);
-    const taken = new Set(
-      all.filter((each) => each.parentId === folder.parentId && each.id !== id).map((each) => each.name.toLowerCase()),
-    );
-    const renames = new Map<string, string>();
-    const children = all.filter((each) => each.parentId === id);
-    for (const child of children) {
-      let name = child.name;
-      for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${child.name} (${n})`;
-      taken.add(name.toLowerCase());
-      if (name !== child.name) renames.set(child.id, name);
-    }
-    const items = this.store.listItems(folder.groupId).filter((item) => item.folderId === id).length;
-    this.store.deleteFolder(id, folder.parentId, renames);
-    this.emit("list", folder.groupId);
-    return { moved: children.length + items };
-  }
-
-  private findFolderByPath(groupId: string, path: string): FolderSummary | undefined {
-    const wanted = path.split("/").map((part) => part.trim()).filter(Boolean).join("/").toLowerCase();
-    return this.folders(groupId).find((folder) => folder.path.toLowerCase() === wanted);
-  }
-
-  /**
-   * Find a folder by its id, its path such as "Research/2026", or its name
-   * when only one folder in the workspace has it. An empty reference is the
-   * top of the workspace.
-   */
-  resolveFolder(groupId: string, ref: string): FolderSummary | null {
-    const trimmed = ref.trim().replace(/^\/+|\/+$/g, "");
-    if (trimmed === "") return null;
-    const folders = this.folders(groupId);
-    const byId = folders.find((folder) => folder.id === trimmed);
-    if (byId) return byId;
-    if (trimmed.includes("/")) {
-      const byPath = this.findFolderByPath(groupId, trimmed);
-      if (byPath) return byPath;
-      throw new CatervasError(404, `This workspace has no folder at "${trimmed}". Use list_folders to see its folders.`);
-    }
-    const byName = folders.filter((folder) => folder.name.toLowerCase() === trimmed.toLowerCase());
-    if (byName.length === 1) return byName[0]!;
-    if (byName.length > 1) {
-      throw new CatervasError(409, `More than one folder is called "${trimmed}"; give its path instead: ${byName.map((folder) => folder.path).join(", ")}.`);
-    }
-    throw new CatervasError(404, `This workspace has no folder called "${trimmed}". Use list_folders to see its folders.`);
-  }
-
   /** Save content the dashboard sends. It says which revision it started from. */
   saveFromDashboard(id: string, content: unknown, baseRevision: number): WorkspaceItem {
     const record = this.record(id);
@@ -1269,9 +1001,8 @@ export class WorkspaceItems extends EventEmitter<{
       const placed = this.findLinks(record, this.placeInnerPages(record, blocks, "owner", before), "owner");
       return this.savePage(record, this.keepMovedOrder(record.id, placed), null, baseRevision);
     }
-    const book = parseBook(content);
-    if (!book) throw new CatervasError(400, bookProblem(content) ?? "That is not a spreadsheet.");
-    return this.save(record, book, null, baseRevision);
+    // Every item given out is a page (see `record`), so nothing else reaches this.
+    throw new CatervasError(400, "Catervas saves pages only.");
   }
 
   /**
@@ -1313,20 +1044,6 @@ export class WorkspaceItems extends EventEmitter<{
     return this.savePage(record, blocks, by, revision);
   }
 
-  private save(
-    record: ItemRecord,
-    content: PageContent | TableBook,
-    by: string | null,
-    baseRevision?: number,
-  ): WorkspaceItem {
-    const saved = this.store.saveItemContent(record.id, encode(content), by, baseRevision);
-    if (!saved) throw stale(this.record(record.id));
-    const item = full(saved, this.store);
-    // The sidebar shows when each item last changed: its entry goes with the note that the item changed.
-    this.emit("item", item);
-    return item;
-  }
-
   // ---- What agents do ------------------------------------------------------
 
   /**
@@ -1366,7 +1083,7 @@ export class WorkspaceItems extends EventEmitter<{
 
   /**
    * The page a name or id points to in a workspace, and its current version number, or null when it names no page
-   * (a spreadsheet, or nothing). Used to note which version a change by an agent started from.
+   * (nothing). Used to note which version a change by an agent started from.
    */
   pageVersionOf(groupId: string, idOrName: string): { id: string; version: number } | null {
     try {
@@ -1482,7 +1199,7 @@ export class WorkspaceItems extends EventEmitter<{
   private readonly knowledgeSizes = new Map<string, { stamp: string; characters: number; empty: boolean }>();
 
   knowledgePages(groupId: string): KnowledgePage[] {
-    const records = this.store.listItems(groupId).filter((record) => record.kind === "page");
+    const records = this.pageRows(groupId).filter((record) => record.kind === "page");
     const tree = this.pageTree(groupId, records);
     const found: KnowledgePage[] = [];
     // Only a page whose first blocks hold the words "use when" can be a knowledge page, so only those are turned into
@@ -1521,7 +1238,7 @@ export class WorkspaceItems extends EventEmitter<{
    * are left out. Every page's Markdown is read for it, which is quick for the hundreds of pages a workspace holds.
    */
   searchPages(groupId: string, query: string): { words: string[]; found: PageFound[] } {
-    const records = this.store.listItems(groupId).filter((record) => record.kind === "page");
+    const records = this.pageRows(groupId).filter((record) => record.kind === "page");
     const tree = this.pageTree(groupId);
     // The names links are written with are worked out once for the whole workspace, not once for each page, and a page
     // whose name and stored text hold none of the words is never turned into Markdown at all.
@@ -1573,69 +1290,6 @@ export class WorkspaceItems extends EventEmitter<{
     return this.saveMarkdown(record, joined, by, record.revision);
   }
 
-  /** A spreadsheet's tables, for an agent to change. An older spreadsheet that is not kept as tables is refused. */
-  private book(groupId: string, idOrName: string): { record: ItemRecord; book: TableBook } {
-    const record = this.resolve(groupId, idOrName, "spreadsheet");
-    const book = parseBook(JSON.parse(record.content));
-    if (!book) {
-      throw new CatervasError(409, `"${record.name}" was saved in an older form that Catervas no longer reads. Make a new spreadsheet instead.`);
-    }
-    return { record, book };
-  }
-
-  /** Change a spreadsheet and save it on the version that was read. */
-  private change(groupId: string, idOrName: string, by: string, edit: (book: TableBook) => TableBook): WorkspaceItem {
-    const { record, book } = this.book(groupId, idOrName);
-    return this.save(record, edit(book), by, record.revision);
-  }
-
-  readTable(groupId: string, idOrName: string, table?: string, offset?: number, limit?: number): TableRead & { revision: number } {
-    const { record, book } = this.book(groupId, idOrName);
-    return { ...readTable(book, table, offset, limit), revision: record.revision };
-  }
-
-  addRecords(groupId: string, idOrName: string, table: string | undefined, records: unknown[], by: string): { ids: string[]; revision: number } {
-    let ids: string[] = [];
-    const saved = this.change(groupId, idOrName, by, (book) => {
-      const result = addRecords(book, table, records);
-      ids = result.ids;
-      return result.book;
-    });
-    return { ids, revision: saved.revision };
-  }
-
-  updateRecords(groupId: string, idOrName: string, table: string | undefined, records: unknown[], by: string): WorkspaceItem {
-    return this.change(groupId, idOrName, by, (book) => updateRecords(book, table, records));
-  }
-
-  deleteRecords(groupId: string, idOrName: string, table: string | undefined, ids: string[], by: string): { deleted: number; revision: number } {
-    let deleted = 0;
-    const saved = this.change(groupId, idOrName, by, (book) => {
-      const result = deleteRecords(book, table, ids);
-      deleted = result.deleted;
-      return result.book;
-    });
-    return { deleted, revision: saved.revision };
-  }
-
-  addField(groupId: string, idOrName: string, table: string | undefined, spec: { name?: unknown; type?: unknown; choices?: unknown }, by: string): WorkspaceItem {
-    return this.change(groupId, idOrName, by, (book) => addField(book, table, spec));
-  }
-
-  changeField(
-    groupId: string,
-    idOrName: string,
-    table: string | undefined,
-    field: string,
-    spec: { name?: unknown; type?: unknown; choices?: unknown },
-    by: string,
-  ): WorkspaceItem {
-    return this.change(groupId, idOrName, by, (book) => changeField(book, table, field, spec));
-  }
-
-  addTable(groupId: string, idOrName: string, name: unknown, by: string): WorkspaceItem {
-    return this.change(groupId, idOrName, by, (book) => addTable(book, name));
-  }
 }
 
 /**
