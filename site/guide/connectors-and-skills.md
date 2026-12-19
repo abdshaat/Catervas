@@ -172,7 +172,7 @@ A new connector starts with its reading tools at **Always allow** and all its ot
 
 Under each category, the number of tools opens the list of its tools. Each tool shows its name in words, the name that the service gives it, and what the service says it does. There, you can move a tool to another category of the same connector. A tool that you move stays where you put it when Catervas is updated.
 
-A service can say which of its tools only read and which can delete. A tool that the service does not describe goes to **Other**, at **Ask**. When a service adds a tool after Catervas first saw its list, the connector's row shows the mark **new tool** until you open the list.
+A service can say which of its tools only read and which can delete. A tool that the service does not describe goes to **Other**, at **Ask**. When the name of such a tool says that it only reads, for example `read_wiki_contents` or `list_files`, the tool goes to **Read by name** instead. **Read by name** also starts at **Ask**, because only the name says that the tool reads. Press **Always allow** there to let the agent use these tools with no question. If you set **Other** to **Denied** before, **Read by name** stays at **Denied** until you choose a level for it. When a service adds a tool after Catervas first saw its list, the connector's row shows the mark **new tool** until you open the list.
 
 For a connector that the whole workspace has, set its levels in the workspace's settings. These levels apply to every agent in the workspace. An agent can also have its own level for a category, which wins over the workspace's level. In that case, the agent's screen says that its level is different from the workspace's level. **Use the workspace's level** puts it back.
 
