@@ -2,7 +2,7 @@
  * The adapters of the key providers (MVP epic, card kcard_da198436f6): Anthropic, OpenAI, OpenRouter and any
  * OpenAI-compatible custom endpoint, each behind the provider contract of model-provider.ts. An adapter proves two
  * separate things with real requests: that the key signs in, and that the model called a tool with the right
- * arguments. The HTTP client is passed in, so tests use a fixture server and Catervas Cloud uses its own fetch.
+ * arguments. The HTTP client is passed in, so tests use a fixture server.
  *
  * A key is only ever sent to the address of its own provider. A custom endpoint keeps its own key and address
  * together, and an address that is not https (other than the person's own computer) or that holds a login is refused.

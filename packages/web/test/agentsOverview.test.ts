@@ -15,10 +15,9 @@ describe("the Agents page", () => {
     expect(ecosystemLabels(undefined, offers)).toEqual([]);
   });
 
-  it("counts connectors and skills, with the cloud's own connector count where it gives one", () => {
+  it("counts connectors and skills", () => {
     const here = { connectors: [{}, {}] as never[], skills: ["bluf"], inheritedSkills: ["research"] };
     expect(connectorCount(here)).toBe(2);
-    expect(connectorCount({ ...here, connectors: [], connectorCount: 5 })).toBe(5);
     expect(skillCount(here)).toBe(2);
     expect(toolsLine(here)).toBe("2 connectors · 2 skills");
     expect(toolsLine({ connectors: [], skills: ["bluf"], inheritedSkills: [] })).toBe("No connectors · 1 skill");

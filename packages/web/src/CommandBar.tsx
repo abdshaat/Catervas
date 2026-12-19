@@ -192,8 +192,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         run: () => store.showGlobalSettings("check"),
       },
     );
-    // Places this host does not offer are not listed: the cloud has no Settings, Discord or voice typing yet, and
-    // before 7 December 2026 these entries opened a page that said so.
+    // Places this Catervas does not offer are not listed.
     const notOffered = new Set<string>([
       ...(state.offers.settings ? [] : ["settings", "settings-accounts", "settings-backups", "settings-check"]),
       ...(state.offers.discord ? [] : ["discord"]),

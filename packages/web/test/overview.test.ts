@@ -117,7 +117,7 @@ describe("the state an agent is counted under", () => {
         { state: "running", activity: "idle" },
         { state: "stopped", activity: "idle" },
       ]),
-    ).toEqual({ wait: 0, fail: 0, work: 0, run: 2, asleep: 0, idle: 1 });
+    ).toEqual({ wait: 0, fail: 0, work: 0, run: 2, idle: 1 });
   });
 });
 
@@ -289,16 +289,3 @@ describe("recent conversations and how long ago", () => {
   });
 });
 
-describe("the state tally where agents sleep, as in the cloud", () => {
-  it("counts a sleeping agent as Asleep, a waking one as Working, and a computer's stopped agent as Stopped", () => {
-    expect(stateKey({ state: "stopped", activity: "idle", asleep: true, waiting: 0 })).toBe("asleep");
-    expect(stateKey({ state: "stopped", activity: "idle", asleep: true, waiting: 1 })).toBe("work");
-    expect(stateKey({ state: "stopped", activity: "idle" })).toBe("idle");
-    const counts = countStates([
-      { state: "stopped", activity: "idle", asleep: true },
-      { state: "stopped", activity: "idle", asleep: true },
-      { state: "running", activity: "idle", asleep: false },
-    ]);
-    expect(counts).toMatchObject({ asleep: 2, run: 1, idle: 0 });
-  });
-});

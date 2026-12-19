@@ -21,7 +21,7 @@ import { buttonTitle, conversationGroups, isWorking, shownSessions, UNTITLED } f
 import { remoteMark, statusMark, type RemoteMark, type StatusMark } from "./conversationMarks";
 import { store, useCatervas } from "./store";
 import { choosePanel, usePanelChoice } from "./chatPanelChoice";
-import { canWrite, sleepsWhenIdle } from "./wake";
+import { canWrite } from "./agentState";
 import { ScheduleSymbol } from "./placeSymbols";
 import { Button, buttonClass, Cato, FIELD, ROW, rowTone } from "./ui";
 
@@ -350,7 +350,6 @@ export function ConversationBar({
     const touch = window.matchMedia("(pointer: coarse)").matches;
     requestAnimationFrame(() => (touch ? panel.current : (search.current ?? panel.current?.querySelector<HTMLElement>("[data-row]")))?.focus());
   }, [open]);
-  // An agent that sleeps can be written to while asleep: a new conversation wakes it.
   const running = canWrite(agent);
   const previews = usePreviews(agent);
   const groups = useMemo(() => conversationGroups(sessions, query, new Date(), showOlder), [sessions, query, showOlder]);
@@ -488,11 +487,7 @@ export function ConversationBar({
               )}
               {sessions.length === 0 && !agent.jobsOnly && (
                 <p className="px-2 py-1.5 text-[13px] text-ink-3">
-                  {running
-                    ? sleepsWhenIdle(agent) && agent.state !== "running"
-                      ? `No conversations yet. Begin one and ${agent.name} wakes up for it.`
-                      : "No conversations yet."
-                    : `No conversations yet. Start ${agent.name} to begin one.`}
+                  {running ? "No conversations yet." : `No conversations yet. Start ${agent.name} to begin one.`}
                 </p>
               )}
               {sessions.length > 0 && groups.working.length === 0 && groups.bands.length === 0 && (

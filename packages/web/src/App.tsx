@@ -51,20 +51,14 @@ import { setThemeChoice, useThemeChoice } from "./theme";
 import { Button, buttonClass, LogoLockup, LogoMark, PageHeader, Seal, StatusPill, statusOf, useHarnessName, type Status } from "./ui";
 import { needsSignIn } from "./chat";
 import { HarnessLogo, Welcome } from "./Welcome";
-import { AgentsNotOffered } from "./NotOffered";
-import { isChanging, sleepsWhenIdle, wakeButtons } from "./wake";
-import { CloudConnections } from "./CloudConnections";
+import { isChanging } from "./agentState";
 import { AgentsOverview } from "./AgentsOverview";
-import { WakeLine } from "./WakeLine";
-import { NOT_INVITED_WORDS, SIGN_OUT_ADDRESS, terminalRefusal } from "./cloudWords";
-import { CloudSkills } from "./CloudSkills";
 import { WorkspaceItemView } from "./WorkspaceItem";
 import { PagePath } from "./PagePath";
 import { DeletedList, DeletedPageView } from "./DeletedPages";
 import { iconFor, toneFor } from "./itemIcon";
 import { foldersOf, itemsOf, trailTo } from "./workspaceItems";
 import { FirstUseQuestion, useFirstUseTicks } from "./FirstUse";
-import { mayMakeWorkspaces } from "./people";
 import { OwnAppSetup } from "./OwnAppSetup";
 
 // The whiteboard brings its own drawing library, so it is loaded only when one is opened.
@@ -170,7 +164,6 @@ export function App() {
       </main>
     );
   }
-  if (state.phase === "not-invited") return <NotInvited waitlist={state.waitlist ?? null} />;
   if (state.phase === "signed-out" || state.phase === "offline") {
     return (
       <Notice
@@ -283,7 +276,7 @@ export function App() {
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
         {!(panelAgent && state.settingsPanel) && <ProblemNotice state={state} className="mx-4 mt-4 md:mx-6" />}
         {/* While a person has no workspace, and may make one, the start page asks for their first project. */}
-        {state.firstUse && ((noRail && mayMakeWorkspaces(state.me)) || state.askingFirstUse) ? (
+        {state.firstUse && (noRail || state.askingFirstUse) ? (
           <FirstUseQuestion again={state.askingFirstUse && state.firstUse.asked && !noRail} />
         ) : state.page === "library" ? (
           <Library
@@ -399,8 +392,6 @@ export function App() {
             onOpen={openAgent}
             onBack={() => setNarrow("list")}
           />
-        ) : !state.offers.agents ? (
-          <AgentsNotOffered />
         ) : (
           <Welcome
             harnesses={state.harnesses}
@@ -484,7 +475,7 @@ function useDocumentTitle(state: ReturnType<typeof useCatervas>) {
             ? (item?.name ?? group?.name ?? null)
             : (PAGE_TITLES[state.page] ?? null);
   // The count of waiting questions is from when the page last heard from Catervas, so it is shown only while signed in.
-  const waiting = state.phase === "ready" ? waitingCount(state.agents) + state.notices.length : 0;
+  const waiting = state.phase === "ready" ? waitingCount(state.agents) : 0;
   const title = `${waiting > 0 ? `(${waiting}) ` : ""}${page ? `${page} · ` : ""}Catervas`;
   useEffect(() => {
     document.title = title;
@@ -526,32 +517,6 @@ function Notice({ title, body }: { title: string; body: string }) {
         <Button variant="primary" className="mt-6" onClick={() => void store.start()}>
           Try again
         </Button>
-      </div>
-    </main>
-  );
-}
-
-/**
- * The page for a person who signed in to Catervas in the cloud but was not invited. Until 6 December 2026 they saw
- * "Catervas is not answering", which sent them looking for a program on their own computer.
- */
-export function NotInvited({ waitlist }: { waitlist: string | null }) {
-  return (
-    <main className="fade-in flex h-full items-center justify-center px-6">
-      <div className="max-w-md">
-        <LogoLockup size={44} className="mb-8" arrive />
-        <h1 className="text-[28px] leading-9 font-bold">{NOT_INVITED_WORDS.title}</h1>
-        <p className="mt-2 text-[15px] text-ink-2">{NOT_INVITED_WORDS.body}</p>
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          {waitlist && (
-            <a href={waitlist} className={buttonClass({ variant: "primary" })}>
-              {NOT_INVITED_WORDS.waitlist}
-            </a>
-          )}
-          <a href={SIGN_OUT_ADDRESS} className="text-[14px] font-medium text-ink underline underline-offset-2">
-            {NOT_INVITED_WORDS.other}
-          </a>
-        </div>
       </div>
     </main>
   );
@@ -855,8 +820,6 @@ function AgentPage({
 }) {
   const tabs = useRef<HTMLDivElement>(null);
   const harnessName = useHarnessName();
-  // Why this person cannot open the agent's terminal, where only an Owner may; null when they can.
-  const noTerminal = terminalRefusal(agent, useCatervas().people[agent.group?.id ?? ""]?.you.role);
   const picked = () => setTab("chat");
   const { offers } = useCatervas();
   // The Terminal tab left the header with the redesign of 16 December 2026 (the owner's decision of 28 November that
@@ -939,7 +902,7 @@ function AgentPage({
             <div className="flex shrink-0 items-center gap-1 pl-1">
               {running ? (
                 <Button dense icon={<Square size={11} fill="currentColor" aria-hidden />} disabled={changing} onClick={() => void store.lifecycle(agent.id, "stop")}>
-                  {wakeButtons(agent)?.sleep ?? "Stop"}
+                  Stop
                 </Button>
               ) : (
                 <Button
@@ -956,31 +919,19 @@ function AgentPage({
                   aria-busy={changing}
                   onClick={() => void store.lifecycle(agent.id, "start")}
                 >
-                  {changing ? (agent.state === "stopping" ? (wakeButtons(agent) ? "Going to sleep…" : "Stopping…") : wakeButtons(agent) ? "Waking up…" : "Starting…") : (wakeButtons(agent)?.wake ?? "Start")}
+                  {changing ? (agent.state === "stopping" ? "Stopping…" : "Starting…") : "Start"}
                 </Button>
               )}
               <AgentMenuButton agent={agent} withOpen={false} size="header" />
             </div>
           </div>
-          {sleepsWhenIdle(agent) && <WakeLine agent={agent} className="px-5 pb-2" />}
         </header>
 
         <div ref={tabPanel} id="agent-view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="flex min-h-0 flex-1 flex-col">
           {tab === "jobs" && !agent.group ? (
             <AgentJobsView agent={agent} agents={[agent]} />
-          ) : sleepsWhenIdle(agent) && tab === "skills" ? (
-            // An agent in the cloud has the ready-made skills, added one at a time or with an ecosystem. Its terminal is the
-            // usual one, which the cloud host answers at the same address as a computer's own Catervas.
-            <CloudSkills agent={agent} />
-          ) : sleepsWhenIdle(agent) && tab === "connectors" ? (
-            <CloudConnections agent={agent} />
-          ) : tab === "terminal" && noTerminal ? (
-            // A Member is told who may open a terminal; no connection is tried, so no "could not be started" notice.
-            <p role="status" className="mx-auto max-w-xl px-6 py-16 text-[14px] text-pretty text-ink-2">
-              {noTerminal}
-            </p>
           ) : tab === "terminal" ? (
-            <Terminal agent={agent} session={sessionId} />
+            <Terminal agent={agent} />
           ) : tab === "customize" ? (
             <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} onOpenConnectors={() => setTab("connectors")} />
           ) : tab === "connectors" ? (

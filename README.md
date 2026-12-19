@@ -29,6 +29,8 @@
 
 Catervas gives each of your projects its own workspace, with its own AI agent, on your own computer. Each workspace has its own GitHub account, connections, skills and files. Nothing crosses from one workspace to another.
 
+Catervas runs only on your own computer, and it needs no Catervas account. It is open source under the MIT License.
+
 Catervas provides no AI model. You bring your own AI keys or plans, put them in a workspace's Model center for all of its agents, and pay the model's maker directly.
 
 ## What you get

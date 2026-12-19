@@ -1,19 +1,12 @@
 import { Users, UserPlus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { GroupView } from "@catervas/daemon";
 import type { Role } from "@catervas/core";
 import { Panel } from "./Dashboard";
 import { PersonMark } from "./PersonMark";
 import { invitationEnded, isLastOwner, lastHereWords, looksLikeEmail, mayManagePeople, MEMBER_REACH, roleWord, type Members } from "./people";
-import { store, type CloudInvitation } from "./store";
+import { store } from "./store";
 import { Button, ConfirmButton, FIELD } from "./ui";
-
-/** The words of the two invitation forms, kept together so that the tests can read them. */
-export const INVITE_WORDS = {
-  cloudTitle: "Invite a new person to Catervas Cloud",
-  cloudNote: "Catervas sends no email. Send them this dashboard's address. They have seven days to sign in with this email address.",
-  knownOnly: "Only people who already signed in to Catervas Cloud. They join at once.",
-};
 
 /** A day such as "5 December", in the reader's own language. */
 function dayOf(at: number): string {
@@ -28,26 +21,17 @@ function dayOf(at: number): string {
  *
  * Adding someone sends no email in the private release: the person signs in at
  * the dashboard's address, and their invitation becomes a membership then.
- * Where the host ends invitations (the cloud, after seven days), each one says
- * when it ends, and an ended one says so and lets nobody in.
+ * Where an invitation has an end, it says when it ends, and an ended one says
+ * so and lets nobody in.
  */
 export function MembersView({
   group,
   people,
   now = Date.now(),
-  invites = true,
-  cloudInvites = false,
-  startsAlone = false,
 }: {
   group: GroupView;
   people: Members | undefined;
   now?: number;
-  /** Whether the caller may invite people to this workspace. */
-  invites?: boolean;
-  /** Whether the caller may invite a new person to Catervas Cloud itself: only its first Owners. */
-  cloudInvites?: boolean;
-  /** Whether each invited person starts alone, so that a workspace takes only people who already signed in. */
-  startsAlone?: boolean;
 }) {
   if (!people) {
     return (
@@ -59,8 +43,7 @@ export function MembersView({
   const manages = mayManagePeople(people);
   return (
     <div className="max-w-4xl space-y-4">
-      {cloudInvites && <CloudInvite now={now} />}
-      {manages && invites && <Invite group={group} startsAlone={startsAlone} />}
+      {manages && <Invite group={group} />}
       <Panel title="Members" icon={<Users size={14} aria-hidden />} count={people.members.length + people.invitations.length}>
         <ul>
           {people.members.map((member) => {
@@ -186,7 +169,7 @@ export function MembersView({
 }
 
 /** The form an Owner adds someone with: their email address and their role. */
-function Invite({ group, startsAlone = false }: { group: GroupView; startsAlone?: boolean }) {
+function Invite({ group }: { group: GroupView }) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("member");
   const [busy, setBusy] = useState(false);
@@ -231,80 +214,8 @@ function Invite({ group, startsAlone = false }: { group: GroupView; startsAlone?
         </Button>
       </form>
       <p className="border-t border-line px-4 py-2.5 text-[12px] text-ink-3">
-        {startsAlone
-          ? INVITE_WORDS.knownOnly
-          : "Catervas sends no email. Send them this dashboard's address. They join when they first sign in with this email address."}
+        Catervas sends no email. Send them this dashboard's address. They join when they first sign in with this email address.
       </p>
-    </Panel>
-  );
-}
-
-/**
- * The form a first Owner of Catervas Cloud invites a new person with: to the cloud itself, with no workspace. The
- * person signs in, sees the onboarding and makes their own first workspace (owner, 6 December 2026).
- */
-function CloudInvite({ now }: { now: number }) {
-  const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [list, setList] = useState<CloudInvitation[] | null>(null);
-  useEffect(() => {
-    void store.cloudInvitations().then((got) => setList(got ?? []));
-  }, []);
-  const ready = looksLikeEmail(email);
-  const send = async () => {
-    if (!ready || busy) return;
-    setBusy(true);
-    const got = await store.inviteToCloud(email);
-    setBusy(false);
-    if (got) {
-      setList(got);
-      setEmail("");
-    }
-  };
-  return (
-    <Panel title={INVITE_WORDS.cloudTitle} icon={<UserPlus size={14} aria-hidden />}>
-      <form
-        className="flex flex-wrap items-center gap-2 px-4 py-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send();
-        }}
-      >
-        <label htmlFor="cloud-invite-email" className="sr-only">
-          Email address
-        </label>
-        <input
-          id="cloud-invite-email"
-          type="email"
-          autoComplete="off"
-          placeholder="Email address"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          className={`${FIELD} min-w-0 flex-[1_1_16rem]`}
-        />
-        <Button type="submit" variant={ready ? "primary" : "plain"} disabled={!ready || busy}>
-          Invite
-        </Button>
-      </form>
-      {list && list.length > 0 && (
-        <ul className="border-t border-line">
-          {list.map((each) => (
-            <li key={each.email} className="flex items-center gap-3 px-4 py-2 text-[13px]">
-              <span className="min-w-0 flex-1 truncate">{each.email}</span>
-              <span className="shrink-0 text-ink-3">{each.expiresAt <= now ? "Ended" : `Ends ${dayOf(each.expiresAt)}`}</span>
-              <ConfirmButton
-                dense
-                confirmLabel="Take back"
-                question="They will not be let in when they sign in."
-                onConfirm={() => void store.cancelCloudInvitation(each.email).then((got) => got && setList(got))}
-              >
-                Take back
-              </ConfirmButton>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="border-t border-line px-4 py-2.5 text-[12px] text-ink-3">{INVITE_WORDS.cloudNote}</p>
     </Panel>
   );
 }

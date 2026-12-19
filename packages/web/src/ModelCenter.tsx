@@ -481,8 +481,6 @@ function SourcesPart({
   preset: ModelSourceKind | null;
   onPreset: (kind: ModelSourceKind | null) => void;
 }) {
-  // Catervas Cloud names the kinds it takes; a person's computer takes every kind.
-  const cloud = view.kinds !== undefined;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -490,30 +488,22 @@ function SourcesPart({
         <span className="text-[12px] text-ink-3">{view.sources.length} saved</span>
         <Tip
           label="Keys and subscriptions"
-          steps={
-            cloud
-              ? [
-                  view.kinds?.includes("claude") ? "Copy an API key from Anthropic, or make a Claude token with claude setup-token." : "Copy an API key from Anthropic.",
-                  "Paste it in the box. Catervas finds its kind by itself.",
-                  "Add as many as you like. Each new one joins the end of the order.",
-                ]
-              : [
-                  "Copy an API key from Anthropic, OpenAI, Google, xAI or OpenRouter.",
-                  "Paste it in the box. Catervas finds its maker by itself.",
-                  "Add as many as you like, of any kind. Each new one joins the end of the order.",
-                ]
-          }
+          steps={[
+            "Copy an API key from Anthropic, OpenAI, Google, xAI or OpenRouter.",
+            "Paste it in the box. Catervas finds its maker by itself.",
+            "Add as many as you like, of any kind. Each new one joins the end of the order.",
+          ]}
         />
         <span className="flex-1" />
         <span className="inline-flex items-center gap-1 text-[12px] text-ink-3">
           <Lock size={12} aria-hidden />
-          {cloud ? "Kept sealed, never shown again" : "Kept on this computer"}
+          Kept on this computer
         </span>
       </div>
       <PasteBox groupId={group.id} inputRef={pasteRef} preset={preset} onPreset={onPreset} />
-      {view.signingIn && <ChatGptSignIn groupId={group.id} page={view.signingIn.page} code={view.signingIn.code ?? null} />}
+      {view.signingIn && <ChatGptSignIn page={view.signingIn.page} />}
       <div className="grid gap-3 sm:grid-cols-2">
-        {(view.kinds ?? KINDS).map((kind) => (
+        {KINDS.map((kind) => (
           <KindCard
             key={kind}
             kind={kind}
@@ -621,37 +611,8 @@ function PasteBox({
   );
 }
 
-/** The words of the ChatGPT sign-in with a device code in Catervas Cloud, kept together so that the tests can read them. */
-export const CHATGPT_DEVICE_WORDS = {
-  // OpenAI refuses the code until the person switched this on: the owner's sign-in in production failed this way on
-  // 7 December 2026, while the words sat in small grey text under the code. So it comes first.
-  switchOn:
-    "First time only: in ChatGPT, open Settings, then Security, and switch on device code sign-in. On a ChatGPT Business or Enterprise plan, an admin of the ChatGPT workspace switches it on in its permissions.",
-  notAllowed: "If OpenAI's page says that this sign-in is not allowed, this setting is still off.",
-  waiting: "This page notices by itself when OpenAI accepts the code. Then the plan appears below, and every agent here can use it. The code works for 15 minutes.",
-};
-
 /** A ChatGPT sign-in under way: the page to open, once Goose gave it. */
-function ChatGptSignIn({ groupId, page, code }: { groupId: string; page: string | null; code: string | null }) {
-  // Catervas Cloud signs in with a device code: the person opens OpenAI's page and types the code there.
-  if (code !== null && page !== null) {
-    return (
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
-        <KindMark kind="chatgpt" size={24} />
-        <span className="min-w-0 flex-1">
-          <a href={page} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-            Open the OpenAI page
-          </a>{" "}
-          and type this code: <b className="font-mono text-[14px] tracking-wider">{code}</b>
-          <span className="block text-[12px] text-ink-2">{CHATGPT_DEVICE_WORDS.switchOn}</span>
-          <span className="block text-[12px] text-ink-3">{CHATGPT_DEVICE_WORDS.waiting} {CHATGPT_DEVICE_WORDS.notAllowed}</span>
-        </span>
-        <Button dense variant="quiet" onClick={() => void store.cancelChatGptPlan(groupId)}>
-          Cancel
-        </Button>
-      </div>
-    );
-  }
+function ChatGptSignIn({ page }: { page: string | null }) {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
       <KindMark kind="chatgpt" size={24} />

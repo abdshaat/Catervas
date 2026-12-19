@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ConnectorConfig } from "@catervas/core";
 import { CATALOG_CATEGORIES, type AgentView, type CatalogEntry, type LibraryConnector } from "../src/index.js";
 import { FakeService } from "./fakes.js";
-import { CLIENT_METADATA_URL, ConnectorSignIn, holderOfState } from "../src/oauth.js";
+import { CLIENT_METADATA_URL, ConnectorSignIn } from "../src/oauth.js";
 import { Vault } from "../src/vault.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
@@ -320,7 +320,6 @@ describe("a service that refuses to register Catervas, as Vercel does for an add
       expect(link.searchParams.get("client_id")).toBe(CLIENT_METADATA_URL);
       // On a person's own computer the return address is the usual one, which the description lists.
       expect(link.searchParams.get("redirect_uri")).toBe(`${client.daemon.url}/api/oauth/callback`);
-      expect(holderOfState(link.searchParams.get("state")!)).toBeNull();
       const approve = await fetch(`${url}&login=maria`, { redirect: "manual" });
       expect(await (await fetch(approve.headers.get("location")!)).text()).toContain("Connected");
       const answer = await useConnector(await connectorGivenTo(agent.id));
@@ -339,47 +338,6 @@ describe("a service that refuses to register Catervas, as Vercel does for an add
     } finally {
       await closed.stop();
     }
-  });
-
-  it("comes back to the description's one address with the holder in the state, for a host that gives one", async () => {
-    const vercel = new FakeService({ describedClient: CLIENT_METADATA_URL, refusesRegistration: true });
-    await vercel.start();
-    try {
-      const values = new Map<string, string>();
-      const secrets = {
-        get: (name: string) => values.get(name),
-        has: (name: string) => values.has(name),
-        set: (name: string, value: string) => void values.set(name, value),
-        removePrefix: (prefix: string) => {
-          for (const name of [...values.keys()]) if (name.startsWith(prefix)) values.delete(name);
-        },
-      };
-      const signIns = new ConnectorSignIn(secrets, () => "https://cloud.example/api/oauth/callback/ag_one", {
-        describedReturn: () => "https://cloud.example/api/oauth/return",
-      });
-      const link = new URL(await signIns.begin("ag_one", "deploys", { url: `${vercel.origin}/mcp` }));
-      expect(link.searchParams.get("redirect_uri")).toBe("https://cloud.example/api/oauth/return");
-      const state = link.searchParams.get("state")!;
-      expect(holderOfState(state)).toBe("ag_one");
-      const approve = await fetch(`${link.href}&login=olga`, { redirect: "manual" });
-      const back = new URL(approve.headers.get("location")!);
-      expect(back.origin + back.pathname).toBe("https://cloud.example/api/oauth/return");
-      expect(await signIns.complete(state, back.searchParams.get("code")!)).toMatchObject({ connector: "deploys" });
-      expect(signIns.isSignedIn("ag_one", "deploys")).toBe(true);
-      // A service that registers Catervas keeps the agent's own address and a state that names nobody.
-      const open = new URL(await signIns.begin("ag_one", "notes", { url: `${service.origin}/mcp` }));
-      expect(open.searchParams.get("redirect_uri")).toBe("https://cloud.example/api/oauth/callback/ag_one");
-      expect(holderOfState(open.searchParams.get("state")!)).toBeNull();
-    } finally {
-      await vercel.stop();
-    }
-  });
-
-  it("reads the holder only from a state that carries a plain id", () => {
-    expect(holderOfState("ag_3650d00de0.abc_DEF-123")).toBe("ag_3650d00de0");
-    expect(holderOfState("abc_DEF-123")).toBeNull();
-    expect(holderOfState(".abc")).toBeNull();
-    expect(holderOfState("ag/../x.abc")).toBeNull();
   });
 });
 

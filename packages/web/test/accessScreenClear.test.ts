@@ -36,7 +36,7 @@ describe("an Access screen that a person can read", () => {
 
   it("names connectors and skills in Access and leads to their own tabs, instead of a second list with Remove", () => {
     const settings = read("Settings.tsx");
-    const access = settings.slice(settings.indexOf('show("access") && !cloud'), settings.indexOf('show("safety")'));
+    const access = settings.slice(settings.indexOf('show("access") && <>'), settings.indexOf('show("safety")'));
     expect(access).not.toMatch(/<Connectors /);
     expect(access).not.toMatch(/<Skills /);
     expect(access).toMatch(/button="Open the Connectors tab"[\s\S]*?onOpen=\{onOpenConnectors\}/);

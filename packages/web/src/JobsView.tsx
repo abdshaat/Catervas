@@ -765,7 +765,7 @@ function WakesUp({
             When a card lands in a column
           </label>
           {/* A comment on a pull request wakes a job since 6 December 2026, only where Catervas signs in to GitHub from
-              the computer: Catervas Cloud does not watch pull request comments yet, so it does not offer the choice (card kcard_41b154077c). */}
+              the computer (card kcard_41b154077c). */}
           {(offers.github || onComment) && (
             <label className="flex items-center gap-1.5">
               <input
