@@ -91,7 +91,7 @@ Agents write and read formulas the same way, as LaTeX between dollar signs.
 
 ### What a page is connected to
 
-The line under the title begins with **Connected** and a summary, such as "inside Board · 1 inside · links to 3 · linked from 4". Click it to see four lists:
+The line under the title begins with **Connected** and a summary, such as "inside Design · 1 inside · links to 3 · linked from 4". Click it to see four lists:
 
 - the page that this one is inside
 - the pages inside it
@@ -131,7 +131,7 @@ Keep each first line short and specific. "Use when: answering anything about ref
 A new workspace starts with a page called **Knowledge base**, with three knowledge pages inside it:
 
 - **About this workspace**, with a few headings for you to complete. The headings ask what the workspace is for, how you like things done, and which words you use.
-- **Decisions**. Each time you answer a question on **Waiting on you**, Catervas writes it here by itself: the day, the question, your answer and who answered. Catervas does not write questions that only asked you to do something, such as to make an app. It also does not write the quick questions that an agent asks you inside a chat.
+- **Decisions**. Each time you answer a question of an agent, on **Waiting on you** or in its thread, Catervas writes it here by itself: the day, the question, your answer and who answered. Catervas does not write questions that only asked you to do something, such as to make an app. It also does not write the quick questions that an agent asks you inside a chat.
 - **Where things are**. Here, agents note where they found things, such as a folder, a file or an account. As a result, the next conversation goes straight there.
 
 An agent can learn something that a later conversation will need. Examples are a correction that you made, how you like something done, or why something failed. Then the agent writes it at once in one of these pages. The agent tells you in one short sentence in the chat, such as "I noted on *About this workspace* that you never email clients on Fridays." It does not ask you first, and nothing goes on Waiting on you.

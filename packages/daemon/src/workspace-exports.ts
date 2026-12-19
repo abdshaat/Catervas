@@ -12,8 +12,7 @@ import { buildExport, clientExport, fileSafe, lockExport, lockFor, type ExportLo
  * locked when a passphrase was set, and written under a folder named after the moment it was made. Its manifest is
  * written last, and the folder is then listed to check that every file arrived with its size. Only then is it done,
  * and the oldest exports beyond the number to keep are removed. An export missed while Catervas was off runs at the
- * next start. A failed export is tried again an hour later; after three failures in a row the person who set it up
- * gets a card on Waiting on you, which goes once an export works again.
+ * next start. A failed export is tried again an hour later, and the Export settings show the failure.
  *
  * The storage's secret key is kept in the vault, like every other key, and never shown again. The passphrase is
  * never kept: only the public half of the key pair it makes.

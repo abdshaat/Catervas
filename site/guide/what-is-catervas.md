@@ -41,12 +41,11 @@ Each workspace keeps these things for its own project:
 - Talk to each agent in a chat window that looks the same for every agent program.
 - Approve each file change or command before the agent does it, or let the agent work without asking.
 - Answer your agents from Discord or Slack when you are away from your computer.
-- Keep pages and a board of cards that you and the agent both read and change.
+- Keep pages that you and the agent both read and change.
 - Make jobs: work that starts by itself on a schedule and asks you where it needs an answer.
-- Give a card to an agent. The agent works on it and checks its work. A change to code ends as a pull request.
-- Build a whole application from a spec as an epic. You approve the spec, and Cato works through the tasks, proves each one and delivers a pull request.
+- Ask an agent for anything in a thread. The agent keeps a list of your requests, and Catervas follows each thread until every request is finished. A change to code is finished only when its pull request is merged.
+- See on **Waiting on you** every thread that still needs something, and on **Settled** what is finished.
 - Keep each project's context in the Context center: a project description, a memory and notes on the code. Cato reads it, and you approve each change that Cato suggests.
-- Let Cato look after an application that it delivered. You approve a maintenance policy. Then Cato checks the application's health, repairs faults and makes it better. Cato releases each change only as a tested pull request.
 - Run an agent as a normal program on your computer, or inside its own Docker container.
 
 ## What Catervas does not do
@@ -55,7 +54,7 @@ Catervas provides no AI model. It does not include, resell or charge for model u
 
 Catervas is not a hosted service. It runs on your computer, and only that computer can open the dashboard. You do not need a Catervas account. Catervas is open source under the MIT License.
 
-Catervas does not make a team of agents. A workspace can hold several agents, but each works on its own. They reach each other only through comments on board cards.
+Catervas does not make a team of agents. A workspace can hold several agents, but each works on its own. They do not send messages to each other.
 
 Warning: Do not treat an agent in local mode as sealed. It runs under your user account. Catervas does not give it the sign-ins of other agents, but a program that sets out to read your other files can read them. For a much stronger wall, run the agent in a Docker container. [Where agents run](/guide/where-agents-run) explains the two modes.
 

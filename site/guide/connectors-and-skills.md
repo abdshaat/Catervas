@@ -125,7 +125,7 @@ When Catervas starts for the first time after this change, it does these things:
 
 - It deletes the email that it kept for your own domains, the record of what agents did with the mailbox, and the emails that waited for your yes, with their cards.
 - It forgets the Microsoft sign-in of the Outlook mailbox and the Cloudflare sign-in of your domains. Your email stays in Outlook and in your other mail services.
-- It switches off each job that woke when an email arrived. Such a job keeps its steps and gets a note. It has no time to wake until you give it a schedule or a column.
+- It switches off each job that woke when an email arrived. Such a job keeps its steps and gets a note. It has no time to wake until you give it a schedule or a pull request comment.
 
 Caution: If you added a domain for email in Catervas, remove its alias rules in your own Cloudflare account. Catervas does not change your Cloudflare account, and mail to those addresses now goes back to its sender.
 
@@ -257,7 +257,7 @@ Catervas does not install LibreOffice for you. When a task needs LibreOffice and
 
 ### The Catervas guide, for Cato
 
-An agent on Cato also gets the skill **Catervas guide** (`catervas-guide`). It tells Cato which Catervas tool fits each request. For example, a report becomes a page, a list becomes a table in a page, and a task becomes a card on the board. It also tells Cato how to use the workspace's knowledge pages. Agents on other programs do not get it.
+An agent on Cato also gets the skill **Catervas guide** (`catervas-guide`). It tells Cato which Catervas tool fits each request. For example, a report becomes a page, a list becomes a table in a page, and each request of the person is recorded in the thread. It also tells Cato how to use the workspace's knowledge pages. Agents on other programs do not get it.
 
 Cato gets the guide when it is made, and an older Cato gets it at its next start. Each start brings the guide up to date with Catervas. If you switch it off, Catervas does not add it again.
 

@@ -18,6 +18,8 @@ For this, the agent needs `gh` on the computer where it runs. For an agent on yo
 
 If your app with GitHub is a **GitHub App** rather than an **OAuth App**, it also needs **Pull requests: Read and write** under its permissions on GitHub. Otherwise GitHub refuses to open the pull request.
 
+In a workspace, Catervas follows each pull request that an agent opens for a request of a thread. The request settles when the pull request is merged. [Threads](/guide/threads#requests-that-change-code) tells how.
+
 ::: warning The approval goes to the account that your browser uses
 Warning: If you connect two agents to two different GitHub accounts, switch accounts in your browser between the two sign-ins. If you do not, both agents get the same account. The dashboard shows which account each agent got, so you can easily see a mistake.
 :::

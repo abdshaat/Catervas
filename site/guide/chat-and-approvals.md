@@ -10,9 +10,9 @@ An agent can hold several conversations. Many settings take effect only when the
 
 In a workspace, Catervas adds a short note for the agent to the first message of each conversation. The note holds these items:
 
-- the cards in progress, and the cards given to the agent
-- the questions that wait on you
 - the workspace's goal
+- the threads that are not settled, with their open requests, and which of them wait on you
+- the jobs that wake up today and tomorrow
 - the workspace's [knowledge pages](/guide/pages#pages-every-agent-knows-about)
 
 The agent can ask for the same note again later. The chat shows your message as you typed it, without the note. A run of a job or a loop gets no note, so the run follows its steps exactly.
@@ -189,7 +189,7 @@ When an agent waits for a result, its conversation shows the turning circle in t
 
 When a conversation has content, a panel on the right of the chat shows the progress of the work. To fold a part at the top of the panel, click its name. The checkpoints card stays at the bottom of the panel, where you can always see it.
 
-- **Requests**, at the top, lists the requests of the conversation, each with its mark, and a **Close** button beside each open request. While the thread is not settled, a line under the list says why: **Needs you**, **Idle**, **Waiting for merge** or **Working**, with a sentence when there is one. The panel opens for a conversation as soon as it has a request. [Threads](#threads) below explains the marks.
+- **Requests**, at the top, lists the requests of the conversation, each with its mark, and a **Close** button beside each open request. While the thread is not settled, a line under the list says why: **Needs you**, **Idle**, **Waiting for merge** or **Working**, with a sentence when there is one. The panel opens for a conversation as soon as it has a request. [Threads](/guide/threads#requests) explains the marks.
 - **Subagents** lists each helper agent that the agent started in this conversation, when it started one. The list has two groups. **Working** comes first and holds the helpers that work now, in the order they started. **Finished** comes next and holds the helpers that are done, failed or stopped, the newest first. While a helper still works, **Finished** is folded: press it to open it. When the last helper ends, **Finished** opens by itself. Each row shows the helper's letter, its task and its state (Working, Done, Failed or Stopped). While a helper works, the row shows what it does now. When it ends, the row shows its number of steps and how long it took. The row also shows the helper's model. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
 - **To do** shows the agent's own to-do list, when it keeps one. A tick shows beside each item that is done.
 - **Outputs** lists everything that the conversation made or changed, newest first. These items are pages of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
@@ -222,41 +222,7 @@ Catervas shows the subagents of Cato and of Claude Code in this way.
 
 ## Threads
 
-Each conversation with an agent is a **thread**. In a thread, the agent keeps a short list of what you asked for. Each item on the list is a **request**, such as "Fix the login page" or "Write a plan for the new screen". The agent adds a request when you ask for something. It marks the request as finished when the work is done, with a short result.
-
-A thread is **settled** when every request in it is finished. Catervas decides this by itself, from the requests and from what happens in the conversation. A thread that is not settled is **unsettled**.
-
-A request that changes code, such as a new feature or a bug fix, is finished only when its pull request is merged. A pull request is a proposed change to the code. It becomes part of the project only when someone accepts it, which is called a merge. Until then, the request waits for the merge.
-
-Each request has a mark:
-
-| Mark | What it means |
-| --- | --- |
-| ○ | Open. The agent works on it, or did not finish it yet. |
-| ◐ | Waiting for merge. The agent finished the work, and its pull request is not merged yet. Words such as "PR 12 open" name the pull request. |
-| ✓ | Settled. The request is finished. |
-| ✕ | Closed by you. You said that you no longer want it. |
-
-### Unsettled threads on Waiting on you
-
-At its top, **Waiting on you** lists every unsettled thread of the workspace, in four groups, in this order:
-
-- **Needs you**: the agent waits for your answer, your approval or your decision. A question that the agent asked in the chat shows on the thread's card, and you can answer it there. This group also holds a thread whose pull request was closed without a merge, because only you can say what happens next.
-- **Idle**: nothing happens in the thread, and work is left. For example, a request is still open, or the thread has no request yet. The thread that waited longest is at the top.
-- **Waiting for merge**: the work is done, and it waits for the merge of its pull request.
-- **Working**: the agent works on the thread now.
-
-Each thread is a card. The card shows the thread's title, the agent's name and the time of the last change. Under them are the requests with their marks. When Catervas knows more, a sentence in a soft pill follows, such as "PR 344 was closed without a merge." Press the title to open the conversation. Except in **Idle**, the thread with the newest change is at the top of its group.
-
-The pink count beside **Waiting on you** in the sidebar is the number of unsettled threads in the workspace, plus the cards on the board given to you. For agents in no workspace, the count is the number of approvals and questions that wait.
-
-### Closing a request
-
-If you no longer want something that you asked for, press **Close** beside the open request. The button is on the thread's card on **Waiting on you**, and in the panel beside the chat. Only you can close a request. A closed request no longer keeps its thread unsettled.
-
-### Settled
-
-**Settled**, under **Waiting on you** in the sidebar, lists the settled threads of the workspace. The newest is at the top. The threads are in groups by the day they settled: **Today**, **Yesterday**, and then the date. Under each request, Settled shows the first line of its result, or "Closed by you" for a request that you closed. Press a thread's title to open the conversation and continue it.
+Each conversation with an agent is a **thread**. The agent keeps a short list of your requests in it, and Catervas follows the thread until every request is finished. [Threads](/guide/threads) explains requests, settled threads, **Waiting on you** and **Settled**.
 
 ## Approvals
 
@@ -284,31 +250,24 @@ The tools of connectors have their own levels, in the agent's Settings under **A
 
 When an agent needs something from you, it asks on **Waiting on you**. It does not write the question into a page, where you can miss it. The agent can ask a question, ask for a decision between a few options or a yes or no, or give you a task that only you can do. An example of such a task is to make a Discord app or a Google app.
 
-Below the groups of threads, the page sorts these questions into sections. On a wide screen, the cards of a section are side by side in two columns:
+Each question waits in the thread that the agent asked it from. On **Waiting on you**, it shows on the thread's card, in the group **Needs you**. It also shows in the chat, under the agent's reply. Below the groups of threads, the page has these sections:
 
-- **Decisions**: choose an answer, or yes or no
-- **Questions**: answer in your own words
-- **Asked in a chat**: quick questions from a conversation, as a section below tells
-- **Tasks for you**: things only you can do, and cards given to you
+- **Asked in a chat**: a quick question from a conversation that no thread card shows, as a section below tells
 - **Approvals**: an agent or a job step that waits for your yes
-- **Spending**
+- **Asked of someone else**: in a workspace that several people share, the approvals that wait first for another person
 
-In each section, the newest question is at the top and the oldest is at the bottom. The buttons at the top go to each group and section. Each question is a card that you answer on the page:
+The buttons at the top of the page go to each group and section. Each question has its answer buttons on the page:
 
 | What the agent needs | How you answer |
 | --- | --- |
 | Your own words | Write in the box and press **Send answer** |
 | One of a few choices | Press the choice. Where you can choose several, tick them and press **Send answer**. If no choice fits, write in the box **Or write your own answer** and press **Send my answer** |
 | Yes or no | Press **Yes** or **No**. Or write your own answer in the box and press **Send my answer** |
-| Something you must do | Do it, then press the button, such as **I made the Discord app**. Or write in the box and press **Send reply**, and the card stays open |
+| Something you must do | Do it, then press the button, such as **I made the Discord app**. Or write in the box and press **Send reply**, and the question stays open |
 
-The same card also shows in the chat that the agent asked from, under its reply, with the same buttons. So you can answer it in the chat or on **Waiting on you**. In both cases, Catervas marks the question as answered in both places at once. The agent gets your answer one time only.
+You can answer a question in the chat or on **Waiting on you**. In both cases, Catervas marks the question as answered in both places at once. The agent gets your answer one time only.
 
-Each card has a box for your own words. If you write in the box and then press a choice, **Yes**, **No** or the button of a task, your words go with that answer as a note. If you write in the box and press **Send my answer**, your words are the whole answer, and the agent knows that you chose none of its choices. On a task, **Send reply** sends your words to the agent, and the card stays on the page until you press the button. Your answer goes directly back to the conversation that the agent asked from, so the agent continues where it stopped. If that agent is no longer in the workspace, your answer goes to the workspace's agent instead, and the card says so. Catervas also writes the answer on the card as a comment and moves the card to the board's **Done** column.
-
-**Waiting on you** also lists the other cards on the workspace's board that someone gave to you and that are not done yet. An example is the cards in a column for your own tasks. Each of these cards has a box for a reply and a **Mark as done** button. The reply reaches the agent that made the card. If that agent left, the reply reaches the workspace's agent. **Open the card** opens the card on the board.
-
-A card given to "the person" counts for every Owner of the workspace. A card given to you by name counts for you alone. These cards are part of the count too.
+Each question has a box for your own words. If you write in the box and then press a choice, **Yes**, **No** or the button of a task, your words go with that answer as a note. If you write in the box and press **Send my answer**, your words are the whole answer, and the agent knows that you chose none of its choices. On a task, **Send reply** sends your words to the agent, and the question stays open until you press the button. Your answer goes directly back to the thread that the agent asked from, so the agent continues where it stopped. Catervas also writes your decisions and answers on the workspace's knowledge page "Decisions", so that every agent knows them. [Pages](/guide/pages#the-knowledge-base) tells which answers go there.
 
 ### Quick questions inside the chat
 

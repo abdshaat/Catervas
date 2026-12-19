@@ -44,15 +44,14 @@ function safeStorage(): Storage | null {
 }
 
 /**
- * The four choices above the message box on Home (the owner's design of 25 November 2026, "Catervas Home redesign:
- * message box first"). Each one still writes to the chosen agent; the choice only adds a first line that says what
+ * The choices above the message box on Home (the owner's design of 25 November 2026, "Catervas Home redesign:
+ * message box first"). "Add a card" left with the board on 19 December 2026. Each one still writes to the chosen agent; the choice only adds a first line that says what
  * the person wants made, so the agent makes it with its own workspace tools.
  */
 export const HOME_MODES = [
   { id: "ask", label: "Ask an agent" },
   { id: "page", label: "Write a page" },
   { id: "job", label: "Schedule a job" },
-  { id: "card", label: "Add a card" },
 ] as const;
 
 export type HomeMode = (typeof HOME_MODES)[number]["id"];
@@ -61,7 +60,6 @@ export type HomeMode = (typeof HOME_MODES)[number]["id"];
 export function placeholderFor(mode: HomeMode, agentName: string): string {
   if (mode === "page") return `Say what the page should be about, and ${agentName} writes it…`;
   if (mode === "job") return "Say what should happen, and when…";
-  if (mode === "card") return "Describe the work the card is for…";
   return `Ask ${agentName} to do something…`;
 }
 
@@ -70,7 +68,6 @@ export function messageFor(mode: HomeMode, text: string): string {
   if (mode === "page") return `Write a page in this workspace for the following, and tell me its name when it is made.\n\n${text}`;
   if (mode === "job")
     return `Set up a job in this workspace for the following. If it does not say when the job should run or what a step should do, ask me first.\n\n${text}`;
-  if (mode === "card") return `Add a card to this workspace's board for the following, and tell me which column it is in.\n\n${text}`;
   return text;
 }
 
