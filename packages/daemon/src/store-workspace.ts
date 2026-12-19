@@ -1293,8 +1293,8 @@ export class WorkspaceData {
    * saved a spreadsheet last, the links to it and what agents did with it, and the drawings of jobs. Jobs themselves
    * stay, drawn nowhere. It runs after `convertWorkflows` at every start: a whiteboard that still holds a workflow not
    * yet turned into a job is kept, so that no job is lost, and once nothing is left it deletes nothing. The rows are
-   * deleted one table at a time, because a database given to the store may not follow ON DELETE CASCADE. On this
-   * computer the database is copied first, as for every change of this size; in the cloud Cloudflare keeps 30 days.
+   * deleted one table at a time, because a database given to the store may not follow ON DELETE CASCADE. A database
+   * kept in a file is copied first, as for every change of this size.
    * The empty tables and the empty column `folder_id` stay until the code that converts old workflows is retired.
    */
   removeSheetsWhiteboardsFolders(file: string | null): { spreadsheets: number; whiteboards: number; folders: number; copy: string | null } {
