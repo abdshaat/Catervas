@@ -32,7 +32,7 @@ export const KIND_MEANINGS: Record<CategoryKind, string> = {
   send: "Something leaves for other people",
   delete: "Something is removed",
   pay: "Money moves or a paid thing is ordered",
-  other: "Tools that fit nowhere yet",
+  other: "The service does not say what these tools do",
 };
 
 /** A tool of a connector as Catervas last saw it listed. */
@@ -271,8 +271,18 @@ export function decide(level: AccessLevel, approvals: ApprovalPolicy): Decision 
 }
 
 /** The tools seen that the person has not looked at yet, which the screen marks as new. */
+/**
+ * The tools a service added after Catervas first listed the connector, which the person has not looked at yet. The
+ * tools of the first listing are not new: on 18 December 2026 the owner found every connector marked "new tools"
+ * the first time Access was opened, which said nothing. A tool counts as new only when it was first seen later than
+ * the connector's first listing.
+ */
 export function newTools(access: ConnectorAccess): string[] {
-  return access.tools.filter((tool) => !access.looked.includes(tool.name)).map((tool) => tool.name);
+  if (access.tools.length === 0) return [];
+  const firstListing = Math.min(...access.tools.map((tool) => tool.firstSeen));
+  return access.tools
+    .filter((tool) => tool.firstSeen > firstListing && !access.looked.includes(tool.name))
+    .map((tool) => tool.name);
 }
 
 /** The sentence a connector's row shows, written from its levels so that it always matches them. */

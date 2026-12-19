@@ -188,7 +188,8 @@ describe("levels of access to connectors", () => {
       ["Delete", "ask", ["delete_note"]],
       ["Other", "ask", ["mystery"]],
     ]);
-    expect(view.connectors[0]!.newTools).toBe(4);
+    // The tools of the first listing are not new: only a tool the service adds later is marked for the person to look at.
+    expect(view.connectors[0]!.newTools).toBe(0);
   });
 
   it("runs Always allow with no question, asks at Ask, and refuses and hides Denied", async () => {

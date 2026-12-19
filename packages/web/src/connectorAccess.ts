@@ -14,6 +14,34 @@ export const LEVEL_WORDS: Record<AccessLevel, string> = {
   allow: "Always allow",
 };
 
+/**
+ * A tool's name as words, for people: "read_wiki_contents" reads "Read wiki contents" and "resolve-library-id" reads
+ * "Resolve library id". The tool's own name stays beside it, because it is the name the agent and the service use.
+ */
+export function toolWords(name: string): string {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[_\-\s.]+/)
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** The connectors that show their categories, and those whose tools Catervas has not seen yet, which share one line. */
+export function splitBySeen<T extends { categories: unknown[] }>(connectors: T[]): { seen: T[]; unseen: T[] } {
+  return {
+    seen: connectors.filter((connector) => connector.categories.length > 0),
+    unseen: connectors.filter((connector) => connector.categories.length === 0),
+  };
+}
+
+/** The line for connectors whose tools are not seen yet: "Catervas shows the tools of Git and Notion after Ada first uses them." */
+export function unseenWords(titles: string[], holderName: string, forWorkspace: boolean): string {
+  const who = forWorkspace ? "an agent" : holderName;
+  return `Catervas shows the tools of ${listWords(titles)} here after ${who} first ${titles.length === 1 ? "uses it" : "uses them"}.`;
+}
+
 /** A list of names in plain English: "A", "A and B", "A, B and C". */
 export function listWords(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";

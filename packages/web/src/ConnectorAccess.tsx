@@ -19,8 +19,9 @@ import {
   markFirstDayShown,
   noteStorage,
   showsFirstDayNote,
-  countsOf,
-  countsWords,
+  splitBySeen,
+  toolWords,
+  unseenWords,
   differentWords,
   loosenedBy,
   looseningQuestion,
@@ -88,6 +89,7 @@ export function ConnectorAccess({
     );
   }
 
+  const { seen, unseen } = splitBySeen(view.connectors);
   return (
     <div className="space-y-3">
       {firstDay && <FirstDayNote />}
@@ -106,18 +108,30 @@ export function ConnectorAccess({
           )}
         </p>
       )}
-      <ul className="divide-y divide-line rounded-lg border border-line">
-        {view.connectors.map((connector) => (
-          <ConnectorRow
-            key={connector.connector}
-            connector={connector}
-            holderName={holderName}
-            forWorkspace={forWorkspace}
-            allowsEverything={view.allowsEverything}
-            onChange={(what) => change(connector.connector, what)}
-          />
-        ))}
-      </ul>
+      {seen.length > 0 && (
+        <ul className="divide-y divide-line rounded-lg border border-line">
+          {seen.map((connector) => (
+            <ConnectorRow
+              key={connector.connector}
+              connector={connector}
+              holderName={holderName}
+              forWorkspace={forWorkspace}
+              allowsEverything={view.allowsEverything}
+              onChange={(what) => change(connector.connector, what)}
+            />
+          ))}
+        </ul>
+      )}
+      {/* A connector whose tools Catervas has not seen yet has nothing to set, so it gets no row of its own. */}
+      {unseen.length > 0 && (
+        <p className="max-w-prose text-[13px] text-ink-3">
+          {unseenWords(
+            unseen.map((connector) => connector.title),
+            holderName,
+            forWorkspace,
+          )}
+        </p>
+      )}
     </div>
   );
 }
@@ -196,7 +210,6 @@ function ConnectorRow({
 }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
-  const counts = countsOf(connector);
   return (
     <li>
       <button
@@ -218,16 +231,6 @@ function ConnectorRow({
             )}
           </span>
           <span className="block text-[12px] text-ink-2">{accessSentence(connector, allowsEverything)}</span>
-        </span>
-        <span className="flex shrink-0 gap-1.5 text-[12px] text-ink-3" aria-label={countsWords(connector)}>
-          {LEVELS.slice()
-            .reverse()
-            .map((level) => (
-              <span key={level} aria-hidden className="inline-flex items-center gap-0.5" title={LEVEL_WORDS[level]}>
-                <LevelIcon level={level} />
-                {counts[level]}
-              </span>
-            ))}
         </span>
       </button>
       {open && (
@@ -397,10 +400,13 @@ function ToolList({
     <div className="mt-1.5 space-y-1 rounded-md bg-sunken p-2">
       <ul className="space-y-1">
         {category.tools.map((tool) => (
-          <li key={tool.name} className="flex flex-wrap items-center gap-2 text-[12px]">
-            <code className="text-ink" title={tool.description || undefined}>
-              {tool.name}
-            </code>
+          <li key={tool.name} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]">
+            {/* The name as words first, then the tool's own name, and what the service says it does. */}
+            <span className="min-w-0">
+              <span className="text-ink">{toolWords(tool.name)}</span>{" "}
+              <code className="font-mono text-[11px] text-ink-3">{tool.name}</code>
+              {tool.description && <span className="block max-w-prose text-ink-3 line-clamp-2">{tool.description}</span>}
+            </span>
             {tool.isNew && <span className="text-work-ink">new</span>}
             {tool.moved && <span className="text-ink-3">moved by you</span>}
             {connector.movesHere && others.length > 0 && (
