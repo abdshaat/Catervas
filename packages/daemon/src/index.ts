@@ -188,6 +188,8 @@ export interface DaemonOptions {
   exportCheckMs?: number;
   /** How often Catervas asks GitHub for new pull request comments that wake a job; once a minute unless a test asks for less. */
   pullRequestCheckMs?: number;
+  /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
+  threadContinueMs?: number;
   /** How often Catervas asks GitHub about the pull requests of threads' code requests. Two minutes when left out. */
   threadPullRequestCheckMs?: number;
   /** False to leave old tool output whole, for tests that read it; Catervas shortens it after 30 days otherwise. */
@@ -348,6 +350,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       : new CallLimits(options.callLimits ?? {});
   const manager = new AgentManager({
     callLimits,
+    ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
     catervasHome: home,

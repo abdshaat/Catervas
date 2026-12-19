@@ -22,7 +22,10 @@ import { pullRequestIn } from "./remote.js";
  */
 
 /** What goes on in a conversation now, which only the agent's live state knows. */
-export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage">;
+export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled">;
+
+/** The most "Continue" messages Catervas sends in a row while nothing moves in the thread. */
+export const MAX_NUDGES = 3;
 
 export interface ThreadsHost {
   /** What goes on in a conversation now. */
@@ -31,6 +34,10 @@ export interface ThreadsHost {
   sessionPullRequest(agentId: string, sessionId: string): { url: string; repo: string; number: number; state: LinkedPullRequest["state"] } | null;
   /** A thread's requests or marks changed. */
   changed(agentId: string, sessionId: string): void;
+  /** Send the agent a message in the thread, as Catervas. Left out where Catervas cannot, and then it never continues a thread. */
+  prompt?(agentId: string, sessionId: string, text: string): Promise<void>;
+  /** Whether a conversation is a run of a job or a loop, whose steps Catervas sends itself. */
+  isRun?(agentId: string, sessionId: string): boolean;
 }
 
 /** A thread as the dashboard and the agent read it. */
@@ -50,7 +57,11 @@ export class Threads {
     private readonly store: Store,
     private readonly host: ThreadsHost,
     private readonly now: () => number = Date.now,
+    /** How long after a reply ends Catervas looks whether to continue the thread, so that late news arrives first. */
+    private readonly continueAfterMs = 3000,
   ) {}
+
+  private readonly continuing = new Map<string, NodeJS.Timeout>();
 
   /** The thread's state and requests. */
   view(agentId: string, sessionId: string): ThreadView {
@@ -60,7 +71,57 @@ export class Threads {
 
   stateOf(agentId: string, sessionId: string, requests = this.store.threadRequests(agentId, sessionId)): ThreadState {
     const marks = this.store.threadMarks(agentId, sessionId);
-    return threadState({ ...this.host.liveFacts(agentId, sessionId), requests, unhandledMessage: marks.personAt > marks.handledAt });
+    return threadState({
+      ...this.host.liveFacts(agentId, sessionId),
+      requests,
+      unhandledMessage: marks.personAt > marks.handledAt,
+      stalled: marks.nudges >= MAX_NUDGES,
+    });
+  }
+
+  /**
+   * A reply ended in the thread. When work is left and nothing waits for the person, Catervas sends the agent
+   * "Continue", at most three times in a row with no progress (design: "A thread runs until the work is finished").
+   */
+  onTurnEnd(agentId: string, sessionId: string): void {
+    if (!this.host.prompt) return;
+    const key = `${agentId} ${sessionId}`;
+    clearTimeout(this.continuing.get(key));
+    const timer = setTimeout(() => {
+      this.continuing.delete(key);
+      void this.continueIfNeeded(agentId, sessionId).catch((error: Error) => console.warn(`catervas: could not continue thread ${sessionId}: ${error.message}`));
+    }, this.continueAfterMs);
+    timer.unref?.();
+    this.continuing.set(key, timer);
+  }
+
+  /** The agent reported new steps: that is progress, so the count of "Continue" messages starts again. */
+  onProgress(agentId: string, sessionId: string): void {
+    if (this.store.threadMarks(agentId, sessionId).nudges > 0) this.store.setThreadMarks(agentId, sessionId, { nudges: 0 });
+  }
+
+  stop(): void {
+    for (const timer of this.continuing.values()) clearTimeout(timer);
+    this.continuing.clear();
+  }
+
+  /** Send "Continue" if the thread still needs it, and say what was sent, or null. */
+  async continueIfNeeded(agentId: string, sessionId: string): Promise<string | null> {
+    if (!this.host.prompt || this.host.isRun?.(agentId, sessionId)) return null;
+    const facts = this.host.liveFacts(agentId, sessionId);
+    // A question, a reply that goes on, something it started, an error, a usage limit or the person's stop: no message.
+    if (facts.asking || facts.busy || facts.waitsOnStarted || facts.helpersWorking || facts.agentFailed || facts.lastEnd !== "done") return null;
+    const marks = this.store.threadMarks(agentId, sessionId);
+    if (marks.nudges >= MAX_NUDGES) return null;
+    const requests = this.store.threadRequests(agentId, sessionId);
+    const open = requests.filter((request) => request.state === "open");
+    // Only open requests: a message with no request yet shows on Waiting on you as Idle, and Catervas does not guess at it.
+    if (open.length === 0) return null;
+    const text = `Continue with the open requests of this thread:\n${open.map((request) => `- ${request.words} (${request.id})`).join("\n")}\nSettle each one with settle_request when it is finished. If you need the person, ask them with ask_in_chat or ask_the_person.`;
+    this.store.setThreadMarks(agentId, sessionId, { nudges: marks.nudges + 1 });
+    this.host.changed(agentId, sessionId);
+    await this.host.prompt(agentId, sessionId, text);
+    return text;
   }
 
   /** The person sent a message in the thread: it is unsettled until the agent answers it with a request tool. */

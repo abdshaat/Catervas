@@ -346,6 +346,8 @@ export interface EcosystemAdded {
 
 export interface ManagerOptions {
   catervasHome: string;
+  /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
+  threadContinueMs?: number;
   /**
    * Installs a program a kind of key needs beside the harness, such as Claude Code for Cato on a Claude token, and
    * gives the path of its program. A stand-in in the tests, so that they never run npm. Left out, `ensureBridge`.
@@ -741,7 +743,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       liveFacts: (agentId, sessionId) => this.threadLiveFacts(agentId, sessionId),
       sessionPullRequest: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.pullRequest ?? null,
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
-    });
+      prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text),
+      isRun: (agentId, sessionId) => this.store.runSessions(agentId).has(sessionId),
+    }, Date.now, options.threadContinueMs);
     this.threadPullRequests = new ThreadPullRequests(this.store, this.threads, {
       agents: () => this.store.listAgents().flatMap((record) => (record.spec.group ? [{ agentId: record.spec.id, groupId: record.spec.group.groupId }] : [])),
       account: (groupId) => {
@@ -4588,6 +4592,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.workspaces.pullRequestComments.close();
     this.historyTrim.close();
     this.threadPullRequests.close();
+    this.threads.stop();
     this.contextLearn.close();
     this.codemapCheck.close();
     this.notices.close();
@@ -5638,6 +5643,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.jobs.onEvent(agentId, stored);
     this.tellCardWork(agentId, stored);
     if (stored.sessionId !== null && AgentManager.THREAD_EVENTS.has(stored.event.type)) this.tellThreads(agentId, stored.sessionId);
+    if (stored.sessionId !== null && stored.event.type === "turn.end") this.threads.onTurnEnd(agentId, stored.sessionId);
+    if (stored.sessionId !== null && stored.event.type === "plan.update") this.threads.onProgress(agentId, stored.sessionId);
     const news = turnNews(stored);
     if (news) this.notices.onEvent(agentId, news);
     if (news) this.fixedSteps?.onTurnNews(agentId, news);

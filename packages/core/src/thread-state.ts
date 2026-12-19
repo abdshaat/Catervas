@@ -68,6 +68,8 @@ export interface ThreadFacts {
   lastEnd: "done" | "cancelled" | "error" | "limit" | null;
   /** The agent's program stopped with a problem. */
   agentFailed: boolean;
+  /** Catervas sent "Continue" the most times in a row it may, and nothing moved. */
+  stalled?: boolean;
 }
 
 /** An open code request whose every linked pull request was closed without a merge. */
@@ -92,6 +94,7 @@ export function threadState(facts: ThreadFacts): ThreadState {
   if (facts.busy || facts.waitsOnStarted || facts.helpersWorking) return { settled: false, reason: "working", detail: null };
   const trouble =
     facts.agentFailed ? "The agent's program stopped with a problem."
+    : facts.stalled ? "The agent stopped three times without progress."
     : facts.lastEnd === "error" ? "The last reply ended in an error."
     : facts.lastEnd === "limit" ? "The last reply stopped at the model's usage limit."
     : null;

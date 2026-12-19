@@ -38,7 +38,8 @@ const idOf = (reply: string) => /req_[a-z0-9]+/.exec(reply)?.[0] ?? "";
 
 beforeAll(async () => {
   home = tempHome();
-  client = new Client(await startDaemon({ home, port: 0 }));
+  // Long enough that no "Continue" arrives during these tests; the test of "Continue" has its own daemon.
+  client = new Client(await startDaemon({ home, port: 0, threadContinueMs: 600_000 }));
   launch = await client.call("POST", "/api/groups", { name: "launch" });
   agent = await client.createAgent({ name: "alice", groupId: launch.id });
 });
@@ -141,5 +142,56 @@ describe("threads", () => {
     const reply = await tool(session.id, "read_requests");
     expect(reply).toMatch(/\[open\] Plan the launch/);
     expect(reply).toMatch(/The thread is not settled/);
+  });
+});
+
+describe("a thread runs until the work is finished", () => {
+  let ownHome: string;
+  let own: Client;
+  let group: GroupView;
+  let worker: AgentView;
+
+  beforeAll(async () => {
+    ownHome = tempHome();
+    own = new Client(await startDaemon({ home: ownHome, port: 0, threadContinueMs: 50 }));
+    group = await own.call("POST", "/api/groups", { name: "build" });
+    worker = await own.createAgent({ name: "bob", groupId: group.id });
+  });
+
+  afterAll(async () => {
+    await own.destroyAll();
+    await own.daemon.close();
+    fs.rmSync(ownHome, { recursive: true, force: true });
+  });
+
+  const counted = (events: Awaited<ReturnType<Client["events"]>>, sessionId: string) =>
+    events.filter(
+      (stored) => stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "user" && stored.event.text.startsWith("Continue with the open requests"),
+    ).length;
+  const continues = async (sessionId: string) => counted(await own.events(worker.id), sessionId);
+
+  it("sends Continue while a request is open, at most three times without progress, then shows why it stopped", async () => {
+    const session = await own.newSession(worker.id);
+    await own.ask(worker.id, session.id, `workspace-tool add_request ${JSON.stringify({ words: "Build the page" })}`);
+    await own.waitForEvents(worker.id, (events) => counted(events, session.id) >= 3, 20_000);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await continues(session.id)).toBe(3);
+    const { threads } = await own.call<{ threads: ThreadRow[] }>("GET", `/api/groups/${group.id}/threads`);
+    expect(threads.find((each) => each.sessionId === session.id)?.state).toEqual({
+      settled: false,
+      reason: "idle",
+      detail: "The agent stopped three times without progress.",
+    });
+  });
+
+  it("sends nothing once every request is settled", async () => {
+    const session = await own.newSession(worker.id);
+    const id = idOf(await own.ask(worker.id, session.id, `workspace-tool add_request ${JSON.stringify({ words: "Say hello" })}`));
+    await own.ask(worker.id, session.id, `workspace-tool settle_request ${JSON.stringify({ request: id, result: "Said hello." })}`);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(await continues(session.id)).toBeLessThanOrEqual(1);
+    const before = await continues(session.id);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(await continues(session.id)).toBe(before);
   });
 });
