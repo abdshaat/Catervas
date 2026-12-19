@@ -106,6 +106,19 @@ const goal = (t: Place, hub: Notices, words: string) => {
   hub.startGoal(t.group.id);
 };
 
+/**
+ * A notice of one piece of work, written as the engine writes one, with the key that keeps the piece's notices in one
+ * conversation, and looked at at once. Since threads only the goal sends notices, each goal with a key of its own, but
+ * the engine keeps a piece's later notices in its conversation, and hands one over in a tool's answer there.
+ */
+const threaded = (t: Place, hub: Notices, thread: string, words: string) => {
+  t.store.insertTeamMessage(
+    { groupId: t.group.id, kind: "notice", fromId: null, fromName: "Catervas", toId: t.bo.id, toName: t.bo.name, taskId: null, body: words, prompt: `From Catervas:\n\n${words}`, urgent: false, fromSession: null, thread, createdAt: Date.now() },
+    t.group.ownerId,
+  );
+  hub.tick();
+};
+
 async function until(check: () => boolean, ms = 3000): Promise<void> {
   const end = Date.now() + ms;
   while (!check()) {
@@ -193,6 +206,49 @@ export function describeNoticeEngine(host: TestHost): void {
       t.hubs[0]!.tick();
       await sleep(100);
       expect(t.sent).toEqual([]);
+    });
+
+    it("hands over what waited for a conversation once the reply in it ends", async () => {
+      const t = make();
+      const made = t.hub();
+      made.boot();
+      threaded(t, made, "work:first", "First.");
+      await until(() => t.sent.length === 1);
+      const sessionId = t.sent[0]!.sessionId;
+      // Bo is replying in that conversation when a second notice of the same piece of work comes.
+      t.busy.set(t.bo.id, new Set([sessionId]));
+      threaded(t, made, "work:first", "More on it.");
+      await sleep(50);
+      expect(t.sent).toHaveLength(1);
+      t.busy.delete(t.bo.id);
+      made.onEvent(t.bo.id, news(sessionId));
+      await until(() => t.sent.length === 2);
+      expect(t.sent[1]).toMatchObject({ sessionId });
+    });
+
+    it("hands what arrived only to the conversation the tool call came from, when the agent replies in several", async () => {
+      const t = make();
+      const made = t.hub();
+      made.boot();
+      // Bo works on two pieces of work, each in a conversation of its own.
+      threaded(t, made, "work:asks", "First piece.");
+      await until(() => t.sent.length === 1);
+      threaded(t, made, "work:other", "Second piece.");
+      await until(() => t.sent.length === 2);
+      const asking = t.sent[0]!.sessionId;
+      const other = t.sent[1]!.sessionId;
+      expect(other).not.toBe(asking);
+      // The answer to a question Bo asked in the first conversation belongs there; then both conversations are busy.
+      t.store.setTeamConversation(t.bo.id, "work:question", asking);
+      t.busy.set(t.bo.id, new Set([asking, other]));
+      threaded(t, made, "work:question", "The person answered: Yes.");
+      await sleep(50);
+      expect(t.sent).toHaveLength(2);
+      // A tool call from the other conversation must not carry the answer, which belongs to the asking one.
+      expect(made.arrived({ agentId: t.bo.id, groupId: t.group.id, conversation: other })).toBe("");
+      // Nor a call that does not say where it came from, while two conversations are busy.
+      expect(made.arrived({ agentId: t.bo.id, groupId: t.group.id })).toBe("");
+      expect(made.arrived({ agentId: t.bo.id, groupId: t.group.id, conversation: asking })).toContain("The person answered: Yes.");
     });
 
     it("reads a store saved while agents wrote to each other: their waiting messages are not handed over, a team's pause is let go, and notices still go", async () => {
