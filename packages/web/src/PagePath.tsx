@@ -5,9 +5,9 @@ import { PageMark } from "./PageTree";
 import { foldPath, pageTrail } from "./pageTree";
 import { WorkspaceMark } from "./Rail";
 import { store } from "./store";
-import { itemsOf, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, type WorkspaceItemSummary } from "./workspaceItems";
 
-/** One part of the path: the workspace, or a page the open page sits inside. */
+/** One part of the path: the workspace, or a page or design system the open one sits inside. */
 type Part = { kind: "workspace" } | { kind: "page"; page: WorkspaceItemSummary };
 
 const SLASH = (
@@ -17,12 +17,13 @@ const SLASH = (
 );
 
 /**
- * The path through a page's parents, above its title, where the workspace's name sits for other things:
- * "Catervas / Board". Each part opens that page. A long path keeps its first and last parts and folds the middle
- * into "…", which opens a short list of them.
+ * The path through an artifact's parents, above its title, where the workspace's name sits for other things:
+ * "Catervas / Board". The page screen and the design system's screen both show it. Each part opens that page or
+ * design system. A long path keeps its first and last parts and folds the middle into "…", which opens a short list
+ * of them.
  */
-export function PagePath({ group, page }: { group: GroupView; page: WorkspaceItemSummary }) {
-  const items = itemsOf(group) ?? [];
+export function PagePath({ group, page }: { group: GroupView; page: Pick<WorkspaceItemSummary, "id"> }) {
+  const items = artifactsOf(group);
   const parts: Part[] = [{ kind: "workspace" }, ...pageTrail(items, page.id).map((each) => ({ kind: "page" as const, page: each }))];
   const { shown, folded } = foldPath(parts);
   return (
@@ -49,7 +50,7 @@ export function PagePath({ group, page }: { group: GroupView; page: WorkspaceIte
               title={part.page.name}
               onClick={() => store.showItem(group.id, part.page.id)}
             >
-              {part.page.emoji && <PageMark page={part.page} size={12} />}
+              {(part.page.emoji || part.page.kind === "design_system") && <PageMark page={part.page} size={12} />}
               <span className="truncate">{part.page.name}</span>
             </button>
           )}
@@ -71,7 +72,7 @@ function Folded({ parts, groupId }: { parts: Part[]; groupId: string }) {
     <>
       <button
         ref={opener}
-        aria-label={`${pages.length} more pages on the way here`}
+        aria-label={`${pages.length} more on the way here`}
         title={pages.map((each) => each.name).join(" / ")}
         aria-haspopup="menu"
         aria-expanded={at !== null}
@@ -81,7 +82,7 @@ function Folded({ parts, groupId }: { parts: Part[]; groupId: string }) {
         …
       </button>
       {at && (
-        <FloatingMenu at={at} width={240} label="The pages on the way here" onClose={close} opener={opener}>
+        <FloatingMenu at={at} width={240} label="On the way here" onClose={close} opener={opener}>
           {pages.map((each) => (
             <MenuItem
               key={each.id}

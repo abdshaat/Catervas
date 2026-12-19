@@ -4,7 +4,6 @@ import { Markdown } from "./Markdown";
 import { PresenceBar, WritingBand, useOthersHere, useShowingItem } from "./Presence";
 import { LoaderCircle } from "lucide-react";
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { ConnectedColumns, ConnectedLine, useConnectedOpen, useConnections } from "./Connected";
 import { useItemSync, type SaveStatus, type SyncNotice } from "./itemSync";
 import { store, useCatervas } from "./store";
 import { Button } from "./ui";
@@ -299,14 +298,11 @@ function ItemBody({
 }) {
   const sync = useItemSync(item.id);
   const what = "page";
-  const connections = useConnections(groupId, item.id);
-  const [connectedShown, showConnected] = useConnectedOpen();
   const since = useSinceLastLooked(item);
   const [bandShown, setBandShown] = useState(true);
   const earlier = useEarlierVersion(item.id);
   const viewing = useCatervas().viewingVersion;
   const picking = viewing?.itemId === item.id ? viewing.number : null;
-  const groupName = useCatervas().groups.find((each) => each.id === groupId)?.name ?? "the workspace";
   // In a workspace of several people a refused save shows the two texts side by side.
   const shared = isShared(useCatervas().people[groupId]);
   // The others in the workspace see that this is open here, and whether its person is typing in it.
@@ -384,9 +380,6 @@ function ItemBody({
       )}
     </>
   );
-  const connectedLine = (
-    <ConnectedLine groupId={groupId} groupName={groupName} connections={connections} open={connectedShown} onOpen={showConnected} />
-  );
   return (
     // A page as Notion lays one out: a thin bar at the top with where it is on the left and its version, who edited
     // it last and its menu on the right; under it, on a plain surface with no frame, a large emoji and title and
@@ -410,9 +403,7 @@ function ItemBody({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="catervas-doc-page mx-auto w-full px-2 md:px-6">
           {/* An earlier version shows the name and emoji it had then. */}
-          <PageHero page={earlier ? { ...item, name: earlier.name, emoji: earlier.emoji } : item} readOnly={earlier !== null} connected={connectedLine}>
-            {connectedShown && connections && <ConnectedColumns groupId={groupId} groupName={groupName} connections={connections} inline />}
-          </PageHero>
+          <PageHero page={earlier ? { ...item, name: earlier.name, emoji: earlier.emoji } : item} readOnly={earlier !== null} />
         </div>
         <Suspense fallback={<Loading what={what} />}>
           {earlier ? (

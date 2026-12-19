@@ -4,7 +4,7 @@ description: The tools that Catervas gives an agent in a workspace, grouped by t
 
 # Workspace tools
 
-Catervas gives each agent in a workspace a set of tools. With these tools, the agent makes and changes the pages, threads and jobs that the person sees in the dashboard. The tools come in two connections: `catervas-workspace` and `catervas-jobs`.
+Catervas gives each agent in a workspace a set of tools. With these tools, the agent makes and changes the documents, design systems, threads and jobs that the person sees in the dashboard. The tools come in two connections: `catervas-workspace` and `catervas-jobs`.
 
 This page lists the tools, so that a person knows what an agent can do and an agent knows which tool fits a request. Each tool's own description, which the agent reads when it looks the tool up, gives the full details.
 
@@ -12,11 +12,12 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 
 | The person asks for | The agent uses |
 | --- | --- |
-| A doc, a report, notes, a plan or a summary | A page, with `create_page` |
-| A list of things to track in rows | A table in a page, with `create_page` and `edit_page` |
+| A doc, a report, notes, a plan or a summary | A document, with `create_artifact` |
+| A list of things to track in rows | A table in a document, with `create_artifact` and `edit_artifact` |
+| A website, an app or a screen | The design system: the agent reads it with `read_artifact` first, and fills it with `edit_artifact` |
 | Slides or a deck | A PowerPoint file, made with the `pptx` skill and given with `give_file` |
 | A file, or a changed copy of a file they sent | `give_file`, with the file from the project folder |
-| A page as a Word or PDF file | `export_page`, which gives the file in the chat |
+| A document as a Word or PDF file | `export_page`, which gives the file in the chat |
 | Anything, in a conversation | A request in the thread, with `add_request`, settled with `settle_request` |
 | Work on a schedule | A job, with `create_job` |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
@@ -36,25 +37,49 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `ask_to_sign_in` | Asks the person to sign in to one of the agent's connectors, as a card with a **Sign in** button in the open chat. For a library service that the agent does not have yet, and that needs no key, the button is **Add and sign in**: it gives the agent the service, then opens the sign-in page. The agent can use the new service after its next start. |
 | `give_file` | Gives the person a file from the project folder, with a download button in the chat. |
 
-### Pages
+### Documents and design systems
+
+Documents (the pages in the sidebar) and design systems are both artifacts. One set of nine tools works for both kinds. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
 
 | Tool | What it does |
 | --- | --- |
-| `create_page` | Makes a new page. |
-| `read_page` | Reads a page as Markdown, or one part of it. |
-| `search_pages` | Finds the pages that hold given words, best first. |
-| `write_page` | Replaces the whole text of a page. |
-| `edit_page` | Replaces one exact passage of a page. |
-| `append_to_page` | Adds text to the end of a page. |
-| `move_page` | Puts a page inside another page, or at the top level. |
-| `set_page_emoji` | Sets or removes a page's emoji. |
-| `read_page_connections` | Shows which pages a page sits inside, holds and links to. |
-| `list_page_versions` | Lists a page's earlier versions. |
-| `restore_page_version` | Brings back an earlier version of a page. |
-| `undelete_page` | Brings back a deleted page. |
-| `export_page` | Makes a Word file or a PDF file of one page, and gives it to the person with a download button in the chat. |
+| `list_artifacts` | Lists the documents and design systems of the workspace, with the kind, name, path and place of each. It can list one kind only, or only those whose name holds given words. |
+| `create_artifact` | Makes a document or a design system, at the top level or inside another artifact. A new design system is empty. |
+| `read_artifact` | Reads a document as Markdown, or one part of it. Reads a design system in short, or one section or item in full. |
+| `edit_artifact` | Changes part of an artifact. In a document, it replaces one exact passage or adds text at the end. In a design system, it changes one section. |
+| `rewrite_artifact` | Replaces the whole text of a document. A design system has no whole text, so the agent changes it with `edit_artifact`. |
+| `rename_artifact` | Gives a document or a design system a new name. |
+| `move_artifact` | Puts an artifact inside another artifact, or at the top level. A document can sit inside a design system, and a design system inside a document. |
+| `delete_artifact` | Puts a document or a design system in the Deleted list, with everything inside it. With `restore`, it brings one back. |
+| `artifact_versions` | Lists, reads or brings back the earlier versions of a document. Design systems have no versions yet. |
+
+### Other tools for documents
+
+| Tool | What it does |
+| --- | --- |
+| `search_pages` | Finds the documents and design systems that hold given words, best first. |
+| `export_page` | Makes a Word file or a PDF file of one document, and gives it to the person with a download button in the chat. |
+| `show_in_chat` | Shows a document as a card in the open chat. |
 | `add_knowledge` | Writes down a fact about the workspace or its people, such as where something is, in a knowledge page. A lesson about a project's code goes to the Context center instead. |
 | `propose_context_change` | Proposes a lesson about a project's code, tests or repository for the [Context center](./context-center.md). It waits there until a person approves it. |
+
+### The older page and design system tools
+
+The tools that came before the artifact tools still work, because saved jobs, skills and agents name them. Each one does the same as an artifact tool:
+
+| Older tool | Same as |
+| --- | --- |
+| `list_items` | `list_artifacts` |
+| `create_page` | `create_artifact` |
+| `read_page`, `read_design_system` | `read_artifact` |
+| `edit_page`, `append_to_page`, `write_design_system` | `edit_artifact` |
+| `write_page` | `rewrite_artifact` |
+| `rename_item` | `rename_artifact` |
+| `move_page` | `move_artifact` |
+| `delete_item`, `undelete_page` | `delete_artifact` |
+| `list_page_versions`, `restore_page_version` | `artifact_versions` |
+
+`set_page_emoji` sets or removes a document's emoji, and `comment_on_design_system` writes a comment in a design system. These two tools have no artifact tool yet.
 
 ### Slides
 
@@ -62,15 +87,11 @@ Slides and creatives left Catervas on 13 December 2026, and their tools, such as
 
 ### Spreadsheets, folders and whiteboards
 
-Agents have no tools for spreadsheets, folders and whiteboards any more. Tools such as `create_spreadsheet`, `create_folder` and `draw_diagram` are gone, and an agent that calls one of them gets an answer that tells it what to do instead. The agent keeps a list as a table in a page, puts a page inside another page instead of in a folder, and describes a plan in a page.
+Agents have no tools for spreadsheets, folders and whiteboards any more. Tools such as `create_spreadsheet`, `create_folder` and `draw_diagram` are gone, and an agent that calls one of them gets an answer that tells it what to do instead. The agent keeps a list as a table in a document, puts a document inside another artifact instead of in a folder, and describes a plan in a document.
 
-### Listing, renaming and deleting pages
+### Links between pages
 
-| Tool | What it does |
-| --- | --- |
-| `list_items` | Lists the pages of the workspace. |
-| `rename_item` | Renames a page. |
-| `delete_item` | Puts a page in the Deleted list. `undelete_page` brings it back. |
+Every page stands alone, so a page holds no links to other pages, and the tool `read_page_connections` is gone. An agent names another page in plain words. If an agent still writes a page's name between double square brackets, such as `[[Cloud plan]]`, Catervas keeps the name as plain text. `read_artifact` lists the documents inside a document under its text, and `rewrite_artifact` and `edit_artifact` leave those lines out.
 
 ### Threads
 

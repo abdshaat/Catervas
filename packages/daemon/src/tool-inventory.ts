@@ -28,6 +28,8 @@ export interface ToolEntry {
 
 const OWNERS: readonly [RegExp, string][] = [
   [/_request(s)?$/, "Threads"],
+  // Documents and design systems, through one set of tools (plan "Artifacts", 19 December 2026).
+  [/artifact/, "Artifacts"],
   [/design_system/, "Design System"],
   [/goal/, "Goal"],
   [/run_context|run_status|evidence|deliver_run|_repair|_improvement|_deployment|_recovery/, "Software factory"],
@@ -46,10 +48,28 @@ export const ownerOf = (name: string): string => OWNERS.find(([pattern]) => patt
 const firstSentence = (text: string): string => (text.replace(/\s+/g, " ").trim().match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text).slice(0, 200);
 
 /**
- * Tools that are still offered but to be combined or retired, with what replaces them. Empty until a compatibility
- * test of each caller exists: nothing is retired on a guess. Retiring one means adding it here first.
+ * Tools that are still offered but to be combined or retired, with what replaces them. Nothing is retired on a guess:
+ * retiring one means adding it here first, and it stays offered until no saved job, skill or instructions name it.
+ * The older page and Design System tools are combined into the artifact tools (plan "Artifacts", 19 December 2026),
+ * and keep working until their callers are moved; set_page_emoji and comment_on_design_system have no artifact tool.
  */
-export const PLANNED: Readonly<Record<string, { disposition: "combine" | "retire"; replacement: string }>> = {};
+const combine = (replacement: string) => ({ disposition: "combine" as const, replacement });
+export const PLANNED: Readonly<Record<string, { disposition: "combine" | "retire"; replacement: string }>> = {
+  list_items: combine("list_artifacts"),
+  create_page: combine("create_artifact"),
+  read_page: combine("read_artifact"),
+  read_design_system: combine("read_artifact"),
+  edit_page: combine("edit_artifact"),
+  append_to_page: combine('edit_artifact with "append"'),
+  write_design_system: combine("edit_artifact, and create_artifact for a new design system"),
+  write_page: combine("rewrite_artifact"),
+  rename_item: combine("rename_artifact"),
+  move_page: combine("move_artifact"),
+  delete_item: combine("delete_artifact"),
+  undelete_page: combine('delete_artifact with "restore"'),
+  list_page_versions: combine("artifact_versions"),
+  restore_page_version: combine('artifact_versions with "restore"'),
+};
 
 export function toolInventory(): ToolEntry[] {
   const exposed: { tool: McpTool; connection: ToolEntry["connection"] }[] = [

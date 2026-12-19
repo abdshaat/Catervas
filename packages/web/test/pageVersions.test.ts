@@ -8,7 +8,6 @@ import {
   deletedWhere,
   deletedWords,
   earlierBand,
-  innerLinesChanged,
   joinNames,
   matchDeleted,
   offersSeenVersion,
@@ -163,16 +162,5 @@ describe("the words of deleting", () => {
     expect(matchDeleted(rows, "launch").map((each) => each.name)).toEqual(["Launch notes", "Design review"]);
     expect(matchDeleted(rows, "NOTES road").map((each) => each.name)).toEqual(["Launch notes"]);
     expect(matchDeleted(rows, "nothing")).toEqual([]);
-  });
-});
-
-describe("an inner page's line deleted or brought back while typing", () => {
-  it("counts only lines of pages still inside as deleted, and only deleted pages as brought back", () => {
-    const inside = new Set(["a", "b"]);
-    expect(innerLinesChanged(["a", "b"], ["b"], inside, new Set())).toEqual({ removed: ["a"], returned: [] });
-    // A line that left because its page was moved away is not the owner's doing.
-    expect(innerLinesChanged(["a", "moved"], ["a"], inside, new Set())).toEqual({ removed: [], returned: [] });
-    // Ctrl+Z brings the line of a deleted page back.
-    expect(innerLinesChanged(["b"], ["a", "b"], new Set(["b"]), new Set(["a"]))).toEqual({ removed: [], returned: ["a"] });
   });
 });

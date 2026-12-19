@@ -32,11 +32,10 @@ export interface LinkContent {
 }
 
 /**
- * A link to another page inside a sentence (connected pages, stage 3). It is kept against the page itself, by its
- * id, so renaming or moving that page never breaks it. `name` is the page's name when the link was made, shown as
- * plain text should the page no longer be there. In an agent's Markdown it is the page's name, path or id between
- * double square brackets, such as [[Cloud plan]]. Read from Markdown it holds `ref`, what was written between the
- * brackets, until Catervas has found the page; a link whose page is not found is never stored as one.
+ * A link to another page inside a sentence, as pages kept it from 18 November to 18 December 2026 (connected pages,
+ * stage 3). Links between pages left Catervas on 18 December 2026 (owner): every page stands alone, so that it can
+ * be exported on its own. Such a link is still read from old versions and old editors, and `standAlone` turns it
+ * into the plain name of the page it named.
  */
 export interface PageLinkContent {
   type: "pageLink";
@@ -82,33 +81,16 @@ export interface PageBlock {
 }
 
 /**
- * A page inside another (connected pages, stage 2) is a block of the kind "page" in its parent, marking where it
- * sits in the parent's text. In an agent's Markdown it is a line of its own: this mark, then the page's name, or
- * its id when two pages inside the same parent share the name, between double square brackets.
+ * Until 18 December 2026 a page inside another was also a block of the kind "page" in its parent's text, with props
+ * { pageId }. Pages still sit inside other pages, but only as an order (`artifact_order`): the text of a page never
+ * shows another page, and `standAlone` drops such a block. read_page lists the pages inside under the text, each on a
+ * line of its own that starts with this mark, such as "↳ Design"; Catervas leaves such lines out when they come back.
  */
 export const INNER_PAGE_MARK = "↳";
-const INNER_LINE = /^[ \t]*↳[ \t]*\[\[([^\]\n]+)\]\][ \t]*$/;
 
-/** The block that marks where a page sits inside its parent. */
-export function innerPageBlock(pageId: string, id: string = newBlockId()): PageBlock {
-  return { id, type: "page", props: { pageId } };
-}
-
-/** The page a block of the kind "page" stands for. */
+/** The page a block of the kind "page" stood for. */
 export function innerPageOf(block: PageBlock): string | null {
   return block.type === "page" && typeof block.props?.pageId === "string" ? block.props.pageId : null;
-}
-
-/**
- * What an inner page's line names, such as "Design" for the line "↳ [[Design]]", when a block is such a line
- * written as a paragraph of plain text; otherwise null.
- */
-export function innerPageLine(block: PageBlock): string | null {
-  if (block.type !== "paragraph" || !Array.isArray(block.content) || (block.children?.length ?? 0) > 0) return null;
-  const runs = block.content;
-  if (runs.length !== 1 || runs[0]!.type !== "text" || runs[0]!.styles.code === true) return null;
-  const found = INNER_LINE.exec(runs[0]!.text);
-  return found ? found[1]!.trim() : null;
 }
 
 /** A new block's id: short, because a long page has many blocks. */
@@ -187,29 +169,29 @@ function source(node: Nodes, markdown: string): string {
   return start === undefined || end === undefined ? "" : unmask(markdown.slice(start, end));
 }
 
-/** A page link as written between double square brackets: anything but brackets and line breaks. */
+/** What was written between double square brackets: anything but brackets and line breaks. */
 const LINK = /\[\[([^\[\]\n]+)\]\]/g;
 
 /**
- * The pieces of a passage of text: plain text and page links. A link counts only where the brackets were written as
- * they are in the Markdown, so text that says "[[X]]" with its brackets escaped, as Catervas writes such text, stays
- * text. The links in the text are matched in order with those written in its source.
+ * A passage of text with each name written between double square brackets, such as [[Cloud plan]], as the name
+ * alone. Until 18 December 2026 that made a link to the page of that name; links between pages left Catervas, and an
+ * agent that still writes one gets the name as plain text, with nothing looked up and nothing refused. Brackets count
+ * only where they were written as they are in the Markdown, so text that says "[[X]]" with its brackets escaped, as
+ * Catervas writes such text, keeps them. The brackets in the text are matched in order with those written in its source.
  */
-function withLinks(value: string, written: string): ({ text: string } | { ref: string })[] {
+function withoutLinks(value: string, written: string): string {
   const inSource = [...written.matchAll(/(?<!\\)\[\[([^\[\]\n]+)\]\]/g)].map((found) => found[1]!);
-  const out: ({ text: string } | { ref: string })[] = [];
+  let out = "";
   let from = 0;
   let next = 0;
   for (const found of value.matchAll(LINK)) {
     const at = inSource.indexOf(found[1]!, next);
     if (at < 0) continue;
     next = at + 1;
-    if (found.index > from) out.push({ text: value.slice(from, found.index) });
-    out.push({ ref: found[1]!.trim() });
+    out += value.slice(from, found.index) + found[1]!.trim();
     from = found.index + found[0].length;
   }
-  if (from < value.length) out.push({ text: value.slice(from) });
-  return out;
+  return out + value.slice(from);
 }
 
 function inline(nodes: PhrasingContent[], markdown: string, styles: Record<string, unknown> = {}, links = true): InlineContent[] {
@@ -231,14 +213,7 @@ function inline(nodes: PhrasingContent[], markdown: string, styles: Record<strin
   for (const node of nodes) {
     switch (node.type) {
       case "text":
-        if (!links || !node.value.includes("[[")) {
-          plain(node.value);
-          break;
-        }
-        for (const piece of withLinks(node.value, source(node, markdown))) {
-          if ("text" in piece) plain(piece.text);
-          else out.push({ type: "pageLink", props: { pageId: "", ref: unmask(piece.ref) } });
-        }
+        plain(links && node.value.includes("[[") ? withoutLinks(node.value, source(node, markdown)) : node.value);
         break;
       case "strong":
         out.push(...joinTo(out, inline(node.children, markdown, { ...styles, bold: true }, links)));
@@ -336,15 +311,6 @@ function table(node: Table, markdown: string): PageBlock {
 function blocksOf(node: RootContent, markdown: string): PageBlock[] {
   switch (node.type) {
     case "paragraph": {
-      // Lines that each mark a page inside, such as "↳ [[Design]]", are one paragraph each, written as they are.
-      const lines = source(node, markdown).split("\n");
-      if (lines.every((line) => INNER_LINE.test(line))) {
-        return lines.map((line) => ({
-          id: newBlockId(),
-          type: "paragraph",
-          content: [{ type: "text" as const, text: `${INNER_PAGE_MARK} [[${INNER_LINE.exec(line)![1]!.trim()}]]`, styles: {} }],
-        }));
-      }
       // A paragraph holding a picture, raw HTML or a footnote is kept exactly as written, all of it.
       if (hasUnshown(node.children)) return [kept(source(node, markdown))];
       return [{ id: newBlockId(), type: "paragraph", content: inline(node.children, markdown) }];
@@ -392,12 +358,6 @@ function textOf(content: PageBlock["content"]): InlineContent[] {
 }
 
 /**
- * What a link to a page is written as between the double square brackets: the page's name, path or id, whichever
- * finds that page again. Null when the page is no longer there, and the link is written as its name in plain text.
- */
-export type LinkLabel = (pageId: string) => string | null;
-
-/**
  * A block's text without the spaces at its very end, which Markdown cannot show and would write as "&#x20;". The
  * editor leaves one there after a link it puts in, so that typing can carry on.
  */
@@ -408,7 +368,7 @@ function withoutEndSpaces(content: InlineContent[]): InlineContent[] {
   return text === "" ? withoutEndSpaces(content.slice(0, -1)) : [...content.slice(0, -1), { ...last, text }];
 }
 
-function phrasing(given: InlineContent[], link: LinkLabel = (pageId) => pageId): PhrasingContent[] {
+function phrasing(given: InlineContent[]): PhrasingContent[] {
   const content = withoutEndSpaces(given);
   const out: PhrasingContent[] = [];
   const styled = (run: StyledText): PhrasingContent[] => {
@@ -432,11 +392,10 @@ function phrasing(given: InlineContent[], link: LinkLabel = (pageId) => pageId):
       if (latex !== "") out.push({ type: "html", value: `$${latex}$` });
     } else if (run.type === "link") out.push({ type: "link", url: run.href, children: run.content.flatMap(styled) });
     else if (run.type === "text") out.push(...styled(run));
+    // A link to a page kept from before links left Catervas is the page's name in plain text.
     else if (run.type === "pageLink") {
-      const label = run.props.pageId ? link(run.props.pageId) : null;
-      // Written as it is, so that the brackets are not marked as plain text.
-      if (label !== null) out.push({ type: "html", value: `[[${label}]]` });
-      else if (run.props.name) out.push({ type: "text", value: run.props.name });
+      const name = run.props.name || run.props.ref;
+      if (name) out.push(textNode(name));
     }
   }
   return out;
@@ -467,7 +426,7 @@ function stillKept(block: PageBlock): boolean {
   return runs.every((run) => run.type === "text" && Object.keys(run.styles).length === 0) && text === block.raw;
 }
 
-function toNodes(blocks: PageBlock[], label: Labels): RootContent[] {
+function toNodes(blocks: PageBlock[]): RootContent[] {
   const out: RootContent[] = [];
   let index = 0;
   while (index < blocks.length) {
@@ -486,7 +445,7 @@ function toNodes(blocks: PageBlock[], label: Labels): RootContent[] {
           type: "listItem",
           spread: false,
           checked: kind === "checkListItem" ? next.props?.checked === true : null,
-          children: [{ type: "paragraph", children: phrasing(textOf(next.content), label.link) }, ...(toNodes(next.children ?? [], label) as ListItem["children"])],
+          children: [{ type: "paragraph", children: phrasing(textOf(next.content)) }, ...(toNodes(next.children ?? []) as ListItem["children"])],
         });
         index += 1;
       }
@@ -494,29 +453,25 @@ function toNodes(blocks: PageBlock[], label: Labels): RootContent[] {
       continue;
     }
     index += 1;
-    out.push(...nodesOf(block, label));
+    out.push(...nodesOf(block));
     // What sits inside a block that is not a list item follows it.
-    if (block.children && block.children.length > 0) out.push(...toNodes(block.children, label));
+    if (block.children && block.children.length > 0) out.push(...toNodes(block.children));
   }
   return out;
 }
 
-function nodesOf(block: PageBlock, labels: Labels): RootContent[] {
-  const label = labels.inner;
-  const phrasing_ = (content: InlineContent[]) => phrasing(content, labels.link);
+function nodesOf(block: PageBlock): RootContent[] {
   if (stillKept(block)) return block.raw === "" ? [] : [{ type: "html", value: block.raw! }];
   switch (block.type) {
-    case "page": {
-      // Written as it is, so that the brackets are not marked as plain text.
-      const pageId = innerPageOf(block);
-      return pageId === null ? [] : [{ type: "html", value: `${INNER_PAGE_MARK} [[${label(pageId)}]]` }];
-    }
+    // A page inside kept in the text from before 18 December 2026 is not text, so it is not written.
+    case "page":
+      return [];
     case "heading": {
       const level = Math.min(6, Math.max(1, Number(block.props?.level ?? 1))) as 1 | 2 | 3 | 4 | 5 | 6;
-      return [{ type: "heading", depth: level, children: phrasing_(textOf(block.content)) }];
+      return [{ type: "heading", depth: level, children: phrasing(textOf(block.content)) }];
     }
     case "quote":
-      return [{ type: "blockquote", children: [{ type: "paragraph", children: phrasing_(textOf(block.content)) }] }];
+      return [{ type: "blockquote", children: [{ type: "paragraph", children: phrasing(textOf(block.content)) }] }];
     case "codeBlock": {
       const language = typeof block.props?.language === "string" && block.props.language !== "text" ? block.props.language : null;
       const value = textOf(block.content).map((run) => (run.type === "text" ? run.text : "")).join("");
@@ -538,7 +493,7 @@ function nodesOf(block: PageBlock, labels: Labels): RootContent[] {
           align,
           children: content.rows.map((row) => ({
             type: "tableRow",
-            children: cellsOf(row).map((cell) => ({ type: "tableCell", children: phrasing_(cell) })),
+            children: cellsOf(row).map((cell) => ({ type: "tableCell", children: phrasing(cell) })),
           })),
         },
       ];
@@ -553,26 +508,15 @@ function nodesOf(block: PageBlock, labels: Labels): RootContent[] {
       return url === "" ? [] : [{ type: "paragraph", children: [{ type: "link", url, children: [{ type: "text", value: name }] }] }];
     }
     default: {
-      const children = phrasing_(textOf(block.content));
+      const children = phrasing(textOf(block.content));
       return children.length === 0 ? [] : [{ type: "paragraph", children }];
     }
   }
 }
 
-/** What a page inside is called in its parent's Markdown: its name, or its id where the name would not do. */
-export type PageLabel = (pageId: string) => string;
-
-interface Labels {
-  inner: PageLabel;
-  link: LinkLabel;
-}
-
-/**
- * A page's blocks as Markdown, written in one standard way. `label` says what to call each page inside, and `link`
- * what to write for each link to a page; without them, both are called by the page's id.
- */
-export function blocksToMarkdown(blocks: PageBlock[], label: PageLabel = (pageId) => pageId, link: LinkLabel = (pageId) => pageId): string {
-  const root: Root = { type: "root", children: toNodes(blocks, { inner: label, link }) };
+/** A page's blocks as Markdown, written in one standard way. */
+export function blocksToMarkdown(blocks: PageBlock[]): string {
+  const root: Root = { type: "root", children: toNodes(blocks) };
   if (root.children.length === 0) return "";
   // Without the line break the writer puts at the end, as a document's Markdown was kept before.
   return toMarkdown(root, { extensions: [gfmToMarkdown()], bullet: "-", listItemIndent: "one", fences: true, rule: "-" }).replace(/\n+$/, "");
@@ -589,7 +533,7 @@ function shape(block: PageBlock): unknown {
       run.type === "link"
         ? { link: run.href, text: runs(run.content) }
         : run.type === "pageLink"
-          ? { pageLink: run.props.pageId }
+          ? { text: run.props.name || run.props.ref || "", styles: [] }
           : run.type === "formula"
             ? { formula: cleanLatex(run.props.latex) }
             : { text: run.text, styles: PLAIN_STYLES.filter((style) => run.styles[style] === true) },
@@ -598,7 +542,6 @@ function shape(block: PageBlock): unknown {
   if (block.type === "heading") props.level = Number(block.props?.level ?? 1);
   if (block.type === "checkListItem") props.checked = block.props?.checked === true;
   if (block.type === "codeBlock") props.language = block.props?.language ?? "text";
-  if (block.type === "page") props.pageId = innerPageOf(block);
   let content: unknown = null;
   if (block.type === "table") {
     const table = block.content as TableContent | undefined;
@@ -629,7 +572,7 @@ export function keepUnchanged(before: PageBlock[], after: PageBlock[]): PageBloc
   });
 }
 
-// ---- Links between pages -----------------------------------------------------------------------------------
+// ---- Every run of text -------------------------------------------------------------------------------------
 
 /** Each run of a block's text, its table's cells included, changed by `change`, in every block and those inside. */
 export function mapInline(blocks: PageBlock[], change: (run: InlineContent) => InlineContent[]): PageBlock[] {
@@ -673,19 +616,55 @@ export function editorSafe(blocks: PageBlock[]): PageBlock[] {
   });
 }
 
-/** The pages a page's blocks link to, each once, in the order their first link sits in the text. */
-export function pageLinksIn(blocks: PageBlock[]): string[] {
-  const found: string[] = [];
-  mapInline(blocks, (run) => {
-    if (run.type === "pageLink" && run.props.pageId && !found.includes(run.props.pageId)) found.push(run.props.pageId);
-    return [run];
-  });
-  return found;
+// ---- Pages stand alone ---------------------------------------------------------------------------------------
+
+/**
+ * The name of a page by its id, as it is now, or null when no page of that id is there any more.
+ */
+export type NameOf = (pageId: string) => string | null;
+
+/** A block's text with each link to a page as plain text, and the runs of plain text side by side joined. */
+function linksAsNames(content: InlineContent[], nameOf: NameOf): InlineContent[] {
+  if (!content.some((run) => run.type === "pageLink")) return content;
+  const out: InlineContent[] = [];
+  for (const run of content) {
+    let next: InlineContent | null = run;
+    if (run.type === "pageLink") {
+      const text = (run.props.pageId ? nameOf(run.props.pageId) : null) ?? (run.props.name || run.props.ref || "");
+      next = text === "" ? null : { type: "text", text, styles: {} };
+    }
+    if (next === null) continue;
+    const last = out[out.length - 1];
+    if (last?.type === "text" && next.type === "text" && sameStyles(last.styles, next.styles)) out[out.length - 1] = { ...last, text: last.text + next.text };
+    else out.push(next);
+  }
+  return out;
 }
 
-/** A link read from Markdown whose page was not found, written back as the text it was. */
-export function unfoundLinksAsText(blocks: PageBlock[]): PageBlock[] {
-  return mapInline(blocks, (run) =>
-    run.type === "pageLink" && !run.props.pageId ? [{ type: "text", text: `[[${run.props.ref ?? run.props.name ?? ""}]]`, styles: {} }] : [run],
-  );
+/**
+ * A page's blocks as a page that stands alone (owner, 18 December 2026): each link to another page becomes the plain
+ * name of that page as it is now, or the name the link showed when the page is gone, and each block of the kind
+ * "page", which marked where a page inside sat in the text until then, is left out. So a page holds nothing that
+ * needs another page to be read, and it exports on its own. Blocks that held neither come back as they were.
+ */
+export function standAlone(blocks: PageBlock[], nameOf: NameOf): PageBlock[] {
+  const cell = (cell: TableCellContent | InlineContent[]) => (Array.isArray(cell) ? linksAsNames(cell, nameOf) : { ...cell, content: linksAsNames(cell.content ?? [], nameOf) });
+  const walk = (list: PageBlock[]): PageBlock[] =>
+    list
+      .filter((block) => block.type !== "page")
+      .map((block) => {
+        let content = block.content;
+        if (Array.isArray(content)) content = linksAsNames(content, nameOf);
+        else if (content && typeof content === "object" && content.type === "tableContent") {
+          content = { ...content, rows: content.rows.map((row) => ({ ...row, cells: row.cells.map(cell) })) };
+        }
+        const out: PageBlock = { ...block, ...(content !== undefined && { content }) };
+        if (block.children) {
+          const children = walk(block.children);
+          if (children.length > 0) out.children = children;
+          else delete out.children;
+        }
+        return out;
+      });
+  return walk(blocks);
 }

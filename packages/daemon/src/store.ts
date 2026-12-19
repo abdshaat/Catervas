@@ -1806,6 +1806,30 @@ const MIGRATIONS: string[] = [
    DROP TABLE IF EXISTS mail_destinations;
    DROP TABLE IF EXISTS mail_boxes;
    DROP TABLE IF EXISTS mail_receivers;`,
+  // Every page stands alone (owner, 18 December 2026): a page's text never shows another page, so that each page
+  // exports on its own to Word or PDF. Pages still sit inside other pages, but only as an order: `artifact_order` holds
+  // the place of each item among those beside it (inside the same parent, or at the top level), and later other
+  // items than pages may be kept in the same order. Until then a page inside another was also a block in its parent's
+  // text, and the top level's order was in `page_top_order`, which is no longer written. The changeover itself, which
+  // fills `artifact_order` from that order, turns each link between pages into the plain name of its page and empties
+  // `page_links`, runs once in code at the first start after this step (see STANDALONE_PAGES_STEP).
+  `-- Pages stand alone.
+   CREATE TABLE IF NOT EXISTS artifact_order (
+     id TEXT PRIMARY KEY REFERENCES workspace_items(id) ON DELETE CASCADE,
+     position REAL NOT NULL
+   );`,
+  // Design systems are artifacts (owner, 18 December 2026, plan "Artifacts"): each design system also has a row in
+  // `workspace_items`, of the kind "design_system", with the same id, workspace and name, so that it can sit inside a
+  // page or hold pages (`page_parents`), take a place among the artifacts beside it (`artifact_order`), go to the
+  // Deleted list (`page_deleted`) and be found by search. Its sections, entries and comments stay where they are, and
+  // `design_systems` keeps its name too: the store writes both names together (`putDesignSystem`). The owner is
+  // DEFAULT_OWNER, as for every page. Each design system with no place yet gets one at the end of its workspace's top
+  // level in code, at every start, after the changeover of pages that standing alone may still run
+  // (`PageStore.placeDesignSystems`), so that it never takes a place a page gets from that changeover. Safe to run twice.
+  `-- Design systems are artifacts.
+   INSERT INTO workspace_items (id, owner_id, group_id, folder_id, kind, name, content, revision, updated_by, created_at, updated_at)
+     SELECT d.id, 'owner', d.group_id, NULL, 'design_system', d.name, '', 1, NULL, d.created_at, d.created_at FROM design_systems d
+     WHERE NOT EXISTS (SELECT 1 FROM workspace_items i WHERE i.id = d.id);`,
   // Threads (owner, 19 December 2026; design "Threads: settled and unsettled work (design)"): each conversation keeps
   // the person's requests, each with its state and result, and the marks Catervas needs to tell whether the thread is
   // settled: the newest message of the person that no request tool answered yet, and the "Continue" messages in a row.
@@ -1855,6 +1879,11 @@ export const VISIBILITY_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes
 /** The number of the step that deleted the stored mail and kept the email jobs for their note, for its test. */
 export const EMAIL_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS jobs_from_email ("));
 
+/** The number of the step after which the store makes every page stand alone, once (owner, 18 December 2026). */
+export const STANDALONE_PAGES_STEP = MIGRATIONS.findIndex((step) => step.includes("-- Pages stand alone."));
+
+/** The number of the step that gave each design system its row among the workspace's artifacts, for its test. */
+export const DESIGN_SYSTEM_ITEMS_STEP = MIGRATIONS.findIndex((step) => step.includes("-- Design systems are artifacts."));
 /** The number of the step that made the tables of threads' requests, for its test. */
 export const THREADS_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS thread_requests ("));
 
@@ -1918,8 +1947,13 @@ export interface ItemRecord {
   groupId: string;
   /** The folder it is in, or null at the top of the workspace. */
   folderId: string | null;
-  /** Slides and creatives ("design") left on 13 December 2026, and a step of the database's layout deleted them. */
-  kind: "page" | "spreadsheet";
+  /**
+   * Slides and creatives ("design") left on 13 December 2026, and a step of the database's layout deleted them. A
+   * design system has a row of the kind "design_system" since 19 December 2026, with no content: its sections stay in
+   * the tables of the Design System. Never tell the kind by the id: some pages have ids that start with "doc_", and
+   * the first design system of a workspace has the id "dsy_" and the workspace's id.
+   */
+  kind: "page" | "spreadsheet" | "design_system";
   name: string;
   /** The content as JSON text; its shape depends on the kind. */
   content: string;
@@ -2465,6 +2499,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   thread_requests: "agent",
   team_conversations: "agent",
   // Workspace data.
+  artifact_order: "workspace",
   boards: "workspace",
   discord_workspace_channels: "workspace",
   deleted_seen: "workspace",
@@ -2623,6 +2658,31 @@ export class Store {
         `Catervas deleted ${left.spreadsheets} spreadsheets, ${left.whiteboards} whiteboards and ${left.folders} folders, which left Catervas` +
           `${left.copy ? `, after copying the database to ${left.copy}` : ""}.`,
       );
+    }
+    // Every page stands alone (owner, 18 December 2026): once, with the database copied first, the order of pages is
+    // kept in artifact_order and each link between pages becomes the plain name of its page.
+    // Should the order fail, nothing of it is kept and the pages are ordered by name; the pages are still shown, and
+    // each page stands alone when it is read or saved.
+    if (version <= STANDALONE_PAGES_STEP) {
+      try {
+        const alone = this.pages.standAloneChangeover(file);
+        if (alone.changed > 0 || alone.copy !== null) {
+          console.log(
+            `Catervas made every page stand alone: ${alone.changed === 1 ? "1 page" : `${alone.changed} pages`} lost their links to other pages or the lines of the pages inside` +
+              `${alone.copy ? `, after copying the database to ${alone.copy}` : ""}.`,
+          );
+        }
+      } catch (error) {
+        console.error(`Catervas could not make every page stand alone: ${(error as Error).message}`);
+      }
+    }
+    // Each design system with no place among the artifacts yet, as those the step of the layout above gave a row, goes
+    // to the end of its workspace's top level, in the library's order. Should this fail, it comes after the others, by
+    // name, until the next start.
+    try {
+      this.pages.placeDesignSystems();
+    } catch (error) {
+      console.error(`Catervas could not give the design systems their places: ${(error as Error).message}`);
     }
   }
 

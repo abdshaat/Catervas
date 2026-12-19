@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
+import type { WorkspaceItems } from "./items.js";
 import type { Store } from "./store.js";
 
 /*
@@ -28,6 +29,16 @@ export const DESIGN_SECTIONS = [
   "assets",
 ] as const;
 export type DesignSection = (typeof DESIGN_SECTIONS)[number];
+
+/**
+ * The first family of a CSS font-family list, without its quotes: "'Inter', sans-serif" gives "Inter". A generic
+ * family alone, such as "serif", is given as it is. Null for anything that is not a word list.
+ */
+export function fontFamilyName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const first = value.split(",")[0]!.trim().replace(/^["']|["']$/g, "").trim();
+  return first === "" || first.length > 80 ? null : first;
+}
 
 /** The sections that hold fields of their own rather than a list of entries. */
 export const FORM_SECTIONS: readonly DesignSection[] = ["overview", "voice"];
@@ -99,7 +110,9 @@ const CODE_MAX = 120_000;
 const SVG_MAX = 300_000;
 const DATA_URL_MAX = 3_000_000;
 const ENTRIES_MAX = 300;
-const SYSTEMS_MAX = 50;
+/** The most design systems a workspace holds, not counting those in the Deleted list. */
+export const DESIGN_SYSTEMS_MAX = 50;
+const SYSTEMS_MAX = DESIGN_SYSTEMS_MAX;
 const COMMENTS_MAX = 2_000;
 const COMMENT_MAX = 4_000;
 
@@ -310,6 +323,11 @@ export interface DesignSystemSummary {
   summary: string | null;
   /** The first colours, in their light look, for the card's strip of colour. */
   colours: string[];
+  /**
+   * The first font families of its text styles, the first one first and none twice, at most two, such as
+   * ["Schibsted Grotesk", "Geist"], for the "Aa" on its card in the Artifacts place.
+   */
+  fonts: string[];
   /** How many items each section of lists holds. */
   counts: Partial<Record<DesignSection, number>>;
   /** How many of the twelve sections hold something. */
@@ -500,6 +518,76 @@ export const FRAME_POLICY = [
   "sandbox allow-scripts",
 ].join("; ");
 
+/**
+ * A free name for a design system among those `taken`, without regard to capitals: the name itself, or else the name
+ * with the first number from 2 that is free, such as "Brand 2". For a design system brought back from the Deleted
+ * list while a live one has its name.
+ */
+export function unusedDesignSystemName(taken: string[], name: string): string {
+  const used = new Set(taken.map((each) => each.toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  for (let number = 2; ; number += 1) {
+    const suffix = ` ${number}`;
+    const next = `${name.slice(0, NAME_MAX - suffix.length)}${suffix}`;
+    if (!used.has(next.toLowerCase())) return next;
+  }
+}
+
+/**
+ * The words of each live design system of a workspace, as a search reads them (items.ts, `searchPages`): Markdown with
+ * a heading for each section that holds something, under it the section's notes, and its fields or its items. An item
+ * gives its name and, where it has them, its description and its use. Colours, type styles, components and mockups
+ * are found by their names this way. Code and files are never read.
+ */
+export function designSystemSearchText(store: Store, groupId: string): { id: string; name: string; markdown: string }[] {
+  const systems = store.designSystems(groupId);
+  if (systems.length === 0) return [];
+  const { sections, entries } = store.designSystemWords(groupId);
+  return systems.map((system) => {
+    const parts: string[] = [];
+    for (const section of DESIGN_SECTIONS) {
+      const lines: string[] = [];
+      const kept = sections.find((row) => row.system_id === system.id && row.section === section);
+      if (kept) {
+        let data: Record<string, unknown> = {};
+        try {
+          data = JSON.parse(kept.data) as Record<string, unknown>;
+        } catch {
+          // A broken row adds no fields.
+        }
+        for (const [field, value] of Object.entries(data)) {
+          if (field === "name") continue;
+          if (typeof value === "string" && value.trim() !== "") lines.push(value.trim());
+          else if (Array.isArray(value)) {
+            for (const each of value) {
+              if (typeof each === "string" && each.trim() !== "") lines.push(each.trim());
+              else if (each && typeof each === "object") lines.push(Object.values(each as Record<string, unknown>).filter((part) => typeof part === "string" && part.trim() !== "").join(" — "));
+            }
+          }
+        }
+        if (kept.notes.trim() !== "") lines.push(kept.notes.trim());
+      }
+      for (const entry of entries.filter((row) => row.system_id === system.id && row.section === section)) {
+        lines.push(`- ${[entry.name, entry.description, entry.usage].filter((part): part is string => typeof part === "string" && part.trim() !== "").map((part) => part.trim().replace(/\s+/g, " ")).join(": ")}`);
+      }
+      const shown = lines.filter((line) => line.trim() !== "");
+      if (shown.length > 0) parts.push(`# ${SECTION_TITLES[section]}`, "", ...shown, "");
+    }
+    return { id: system.id, name: system.name, markdown: parts.join("\n") };
+  });
+}
+
+/**
+ * What the Design System and its tools say of a design system in the Deleted list. It is "not found", as a design
+ * system that is gone is, so that the Design System's screen returns the person to the library, showing these words.
+ */
+function inDeletedList(row: DesignSystemRow): CatervasError {
+  return new CatervasError(
+    404,
+    `The design system "${row.name}" (${row.id}) is in the Deleted list, so it cannot be read or changed. Bring it back with delete_artifact and "restore": true, or the person can from the Deleted list in the dashboard.`,
+  );
+}
+
 export class DesignSystem {
   /** A number that changes with each change, per workspace, so the screen knows when to read again. */
   private readonly stamps = new Map<string, number>();
@@ -510,8 +598,16 @@ export class DesignSystem {
     private readonly startThread: ((agentId: string, title: string, text: string) => Promise<string>) | null,
     /** The workspace's agent that people talk to, which a suggestion goes to. */
     private readonly chatAgent: (groupId: string) => { id: string; name: string } | null,
+    /**
+     * The workspace's artifacts, which a design system is one of: deleting one puts it in their Deleted list, and making
+     * or renaming one tells the dashboard's list.
+     */
+    private readonly items: WorkspaceItems,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    // A design system moved, deleted or brought back as an artifact changes what the Design System shows.
+    items.on("designSystem", (groupId) => this.changed(groupId));
+  }
 
   stamp(groupId: string): number {
     let stamp = this.stamps.get(groupId);
@@ -532,19 +628,35 @@ export class DesignSystem {
     return this.store.designSystems(groupId);
   }
 
-  /** The design system with this id in the workspace, or a plain refusal when it is gone. */
+  /** A design system of the workspace in the Deleted list, by its id or else its name, or undefined. */
+  private deletedRow(groupId: string, idOrName: string): DesignSystemRow | undefined {
+    const live = new Set(this.systemRows(groupId).map((row) => row.id));
+    const deleted = this.store.designSystems(groupId, true).filter((row) => !live.has(row.id));
+    return deleted.find((row) => row.id === idOrName) ?? deleted.find((row) => row.name.toLowerCase() === idOrName.toLowerCase());
+  }
+
+  /**
+   * The design system with this id in the workspace, or a plain refusal when it is gone. One in the Deleted list is
+   * refused with words that say so.
+   */
   private systemRow(groupId: string, systemId: string): DesignSystemRow {
     const row = this.systemRows(groupId).find((each) => each.id === systemId);
-    if (!row) throw new CatervasError(404, "That design system is no longer in this workspace. It may have been deleted.");
+    if (!row) {
+      const deleted = this.deletedRow(groupId, systemId);
+      if (deleted && deleted.id === systemId) throw inDeletedList(deleted);
+      throw new CatervasError(404, "That design system is no longer in this workspace. It may have been deleted.");
+    }
     return row;
   }
 
-  /** Find a design system by its id or its name. */
+  /** Find a design system by its id or its name. One in the Deleted list is refused with words that say so. */
   findSystem(groupId: string, idOrName: string): DesignSystemRow {
     const wanted = idOrName.trim();
     const rows = this.systemRows(groupId);
     const found = rows.find((row) => row.id === wanted) ?? rows.find((row) => row.name.toLowerCase() === wanted.toLowerCase());
     if (found) return found;
+    const deleted = this.deletedRow(groupId, wanted);
+    if (deleted) throw inDeletedList(deleted);
     throw new CatervasError(
       404,
       rows.length === 0
@@ -558,6 +670,7 @@ export class DesignSystem {
     const rows = this.systemRows(groupId);
     const counts = this.store.designSystemCounts(groupId);
     const colours = this.store.designSystemColours(groupId);
+    const typography = this.store.designSystemTypography(groupId);
     const overviews = new Map(this.store.designSystemOverviews(groupId).map((row) => [row.system_id, row.data]));
     const comments = new Map(this.store.designSystemOpenComments(groupId).map((row) => [row.system_id, row.count]));
     return rows.map((row) => {
@@ -582,11 +695,22 @@ export class DesignSystem {
             return [];
           }
         });
+      const fonts: string[] = [];
+      for (const each of typography) {
+        if (each.system_id !== row.id || fonts.length >= 2) continue;
+        try {
+          const family = fontFamilyName((JSON.parse(each.data) as Record<string, unknown>).family);
+          if (family && !fonts.includes(family)) fonts.push(family);
+        } catch {
+          // A broken row gives no font.
+        }
+      }
       return {
         id: row.id,
         name: row.name,
         summary,
         colours: strip,
+        fonts,
         counts: listed,
         filled: new Set(mine.map((each) => each.section)).size,
         openComments: comments.get(row.id) ?? 0,
@@ -610,7 +734,11 @@ export class DesignSystem {
     return words;
   }
 
-  /** A new, empty design system at the end of the library. Without a name it is "Design system", or "Design system 2" and so on. */
+  /**
+   * A new, empty design system at the end of the library, and at the end of the workspace's top level among the
+   * artifacts. Without a name it is "Design system", or "Design system 2" and so on. Those in the Deleted list do not
+   * count towards the limit.
+   */
   createSystem(groupId: string, input: { name?: unknown }, by: DesignAuthor): DesignSystemSummary {
     const rows = this.systemRows(groupId);
     if (rows.length >= SYSTEMS_MAX) throw new CatervasError(400, `A workspace holds at most ${SYSTEMS_MAX} design systems. Delete one first.`);
@@ -629,8 +757,12 @@ export class DesignSystem {
       created_at: this.now(),
       created_by: by.name,
     };
-    this.store.putDesignSystem(groupId, row);
+    this.store.inTransaction(() => {
+      this.store.putDesignSystem(groupId, row);
+      this.store.pages.placeAtEnd(row.id);
+    });
     this.changed(groupId);
+    this.items.listChanged(groupId);
     return this.systems(groupId).find((each) => each.id === row.id)!;
   }
 
@@ -638,19 +770,24 @@ export class DesignSystem {
     const row = this.systemRow(groupId, systemId);
     this.store.putDesignSystem(groupId, { ...row, name: this.checkName(groupId, name, row.id) });
     this.changed(groupId);
+    this.items.listChanged(groupId);
     return this.systems(groupId).find((each) => each.id === row.id)!;
   }
 
-  /** Delete a design system with everything in it. */
-  deleteSystem(groupId: string, systemId: string): void {
+  /**
+   * Delete a design system: it goes to the workspace's Deleted list, with the pages and design systems inside it, and
+   * keeps everything it holds until it is brought back or removed for good there. Gives how many went with it.
+   */
+  deleteSystem(groupId: string, systemId: string, by: string | null = null): { inside: number } {
     this.systemRow(groupId, systemId);
-    this.store.deleteDesignSystem(groupId, systemId);
-    this.changed(groupId);
+    return this.items.remove(systemId, by);
   }
 
   // One design system.
 
+  /** The entries of a design system. One in the Deleted list is refused, as is everything read through this. */
   entries(groupId: string, systemId: string): DesignEntry[] {
+    this.systemRow(groupId, systemId);
     return this.store.designSystemEntries(groupId, systemId).flatMap((row) => {
       if (!isSection(row.section)) return [];
       let data: Record<string, unknown> = {};
@@ -664,6 +801,7 @@ export class DesignSystem {
   }
 
   comments(groupId: string, systemId: string): DesignComment[] {
+    this.systemRow(groupId, systemId);
     return this.store.designSystemComments(groupId, systemId).map((row) => ({
       id: row.id,
       target: row.target,
@@ -748,6 +886,7 @@ export class DesignSystem {
     const at = this.now();
     this.store.putDesignSystemSection(groupId, systemId, { section, notes, data: JSON.stringify(data), changed_at: at, changed_by: by.name });
     this.changed(groupId);
+    if (rename !== null) this.items.listChanged(groupId);
     return this.sections(groupId, systemId)[section];
   }
 
@@ -1063,6 +1202,9 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     if (named !== null) {
       const found = rows.find((row) => row.id === named) ?? rows.find((row) => row.name.toLowerCase() === named.toLowerCase());
       if (found) return { row: found, created: false };
+      // A design system in the Deleted list is named as such, and never made again under its name.
+      const deleted = this.deletedRow(groupId, named);
+      if (deleted) throw inDeletedList(deleted);
       if (writing && args.create === true) {
         const made = this.createSystem(groupId, { name: named }, by);
         return { row: this.systemRow(groupId, made.id), created: true };

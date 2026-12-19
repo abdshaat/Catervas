@@ -1,7 +1,8 @@
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type ConversationOverview, type ChatAnswer, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
-import { itemsOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, itemsOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
+import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { movedWords, placeOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
 import type {
@@ -22,7 +23,6 @@ import type {
   JobStatus,
   PageTextHit,
   PageChange,
-  PageConnections,
   PageVersion,
   GoalView,
   VersionInfo,
@@ -137,7 +137,7 @@ export interface State {
   workspaceTab: WorkspaceTab;
   /** The job open on a workspace's Jobs tab: its id, "new" for a job being made in a chat, "new-steps" for one made step by step, or null for the list. */
   openJobId: string | null;
-  /** The design system open in a workspace's Design System, by its id, or null for the library of every design system. */
+  /** The design system open on the tab "design-system" of a workspace, by its id, or null when none is open. */
   openDesignSystem: string | null;
   /** The job open on the Jobs tab of an agent in no workspace, in the same way, or null for its list. */
   openAgentJob: { agentId: string; jobId: string } | null;
@@ -446,10 +446,12 @@ class Store {
       if (place.sessionId) this.set({ ...leaving, selectedSession: { ...this.state.selectedSession, [place.agentId]: place.sessionId } });
       else this.set(leaving);
       void this.selectAgent(place.agentId, back.agentTab ?? "chat");
-    } else if (place.page === "groups") {
+    } else if (back.page === "groups" && back.selectedGroupId) {
+      // A workspace's tab, or a design system, which an old address of the form /items/:id also names. One change of
+      // the state, so that Back never stops on a step between the two.
+      if (back.artifactKind) setArtifactKind(back.artifactKind);
       this.set(leaving);
-      this.showGroup(place.groupId, back.workspaceTab as WorkspaceTab);
-      if (back.openDesignSystem) this.set({ openDesignSystem: back.openDesignSystem });
+      this.showGroup(back.selectedGroupId, back.workspaceTab as WorkspaceTab, back.openDesignSystem ?? null);
     } else {
       const { askingFirstUse: _asking, ...rest } = back;
       // A page the person opens from a link, such as one in a chat, stays in the place they are in, as `showItem` does.
@@ -1881,9 +1883,14 @@ class Store {
     this.showGroup(space, "overview");
   }
 
-  /** Open a workspace's page (a group, in the code), on one workspace if it is named, and on its overview. */
-  showGroup(groupId: string | null, tab: WorkspaceTab = "overview"): void {
-    this.set({ page: "groups", settingsPanel: null, workspaceTab: tab, openJobId: null, openDesignSystem: null, ...(groupId !== null && { selectedGroupId: groupId }) });
+  /**
+   * Open a workspace's page (a group, in the code), on one workspace if it is named, and on its overview. The tab
+   * "design-system" shows the design system named with it; without one it is the Artifacts place.
+   */
+  showGroup(groupId: string | null, tab: WorkspaceTab = "overview", designSystem: string | null = null): void {
+    const system = tab === "design-system" ? designSystem : null;
+    const shown: WorkspaceTab = tab === "design-system" && system === null ? "artifacts" : tab;
+    this.set({ page: "groups", settingsPanel: null, workspaceTab: shown, openJobId: null, openDesignSystem: system, ...(groupId !== null && { selectedGroupId: groupId }) });
   }
 
   /**
@@ -1901,18 +1908,31 @@ class Store {
 
   /** Show another tab of the workspace page that is open. */
   setWorkspaceTab(tab: WorkspaceTab): void {
-    this.set({ workspaceTab: tab, openJobId: null, openDesignSystem: null });
+    this.set({ workspaceTab: tab === "design-system" ? "artifacts" : tab, openJobId: null, openDesignSystem: null });
   }
 
   /**
-   * Open one design system of the workspace's Design System, or the library of them all with null. With `replace`, as
-   * after a delete or a link to a design system that is gone, the address is replaced instead of adding a step, so
-   * that Back never returns to a design system that is no longer there.
+   * Open one design system of the workspace on screen, or with null leave it for the Artifacts place, on its chip
+   * "Design systems". With `replace`, as after a delete or a link to a design system that is gone, the address is
+   * replaced instead of adding a step, so that Back never returns to a design system that is no longer there.
    */
   openDesignSystem(systemId: string | null, replace = false): void {
     if (this.state.openDesignSystem === systemId) return;
-    if (replace) this.byItselfDo(() => this.set({ openDesignSystem: systemId }));
-    else this.set({ openDesignSystem: systemId });
+    if (systemId === null) setArtifactKind("design_system");
+    const change: Partial<State> = systemId === null ? { workspaceTab: "artifacts", openDesignSystem: null } : { workspaceTab: "design-system", openDesignSystem: systemId };
+    if (replace) this.byItselfDo(() => this.set(change));
+    else this.set(change);
+  }
+
+  /** Open one design system of a workspace, from anywhere, as a search result or its row in the sidebar does. */
+  showDesignSystem(groupId: string, systemId: string): void {
+    this.showGroup(groupId, "design-system", systemId);
+  }
+
+  /** Open the Artifacts place of a workspace, on the chip of one kind, or of every kind when none is named. */
+  showArtifacts(groupId: string, kind: ArtifactKindChoice = "all"): void {
+    setArtifactKind(kind);
+    this.showGroup(groupId, "artifacts");
   }
 
 
@@ -2234,8 +2254,13 @@ class Store {
     this.set({ settingsPanel: null });
   }
 
-  /** Open a page of a workspace. */
+  /**
+   * Open an artifact of a workspace: a page on the page screen, and a design system on its own screen, so that every
+   * link to an item opens the right screen for its kind.
+   */
   showItem(groupId: string, itemId: string): void {
+    const group = this.state.groups.find((each) => each.id === groupId);
+    if (group && artifactsOf(group).some((each) => each.id === itemId && each.kind === "design_system")) return this.showDesignSystem(groupId, itemId);
     this.set({ page: "item", selectedItem: { groupId, itemId }, itemPlace: itemPlaceFor(this.state), selectedGroupId: groupId, settingsPanel: null, viewingVersion: null });
   }
 
@@ -2247,7 +2272,9 @@ class Store {
       groups: this.state.groups.map((group) => {
         const items = itemsOf(group);
         if (group.id !== groupId || items === null || items.some((each) => each.id === item.id)) return group;
-        return { ...group, items: [...items, item].sort((a, b) => a.name.localeCompare(b.name)) } as GroupView;
+        // The workspace's design systems, listed after its pages, stay as they are.
+        const others = group.items.filter((each) => each.kind !== "page");
+        return { ...group, items: [...[...items, item].sort((a, b) => a.name.localeCompare(b.name)), ...others] } as GroupView;
       }),
     });
     this.showItem(groupId, item.id);
@@ -2287,12 +2314,13 @@ class Store {
   }
 
   /**
-   * Put a page inside another page, or at the top level with null, just before the page `before` beside it there,
-   * or after the last of them with null. A notice says where it went, with Undo, which puts it back where it was.
+   * Put a page or a design system inside another artifact, or at the top level with null, just before the artifact
+   * `before` beside it there, or after the last of them with null. A notice says where it went, with Undo, which puts
+   * it back where it was.
    */
   async movePage(groupId: string, pageId: string, parentId: string | null, before: string | null): Promise<boolean> {
     const group = this.state.groups.find((each) => each.id === groupId);
-    const items = (group && itemsOf(group)) ?? [];
+    const items = group ? artifactsOf(group) : [];
     const page = items.find((each) => each.id === pageId);
     const was = placeOf(items, pageId);
     const moved = await this.attempt(() => call<WorkspaceItemSummary>("PATCH", `/api/items/${pageId}`, { parentId, before }), "move-page");
@@ -2309,19 +2337,14 @@ class Store {
     return true;
   }
 
-  /** Put a page inside another without a notice, as pasting its line there does. */
-  async movePageQuietly(pageId: string, parentId: string): Promise<void> {
-    await this.attempt(() => call("PATCH", `/api/items/${pageId}`, { parentId }), "move-page");
-  }
-
   /** Set a page's emoji, or remove it with null. */
   async setPageEmoji(pageId: string, emoji: string | null): Promise<void> {
     await this.attempt(() => call("PATCH", `/api/items/${pageId}`, { emoji }), "page-emoji");
   }
 
   /**
-   * Make a page inside another, without opening it, for "Page inside" in the editor's "/" menu, which puts its line
-   * where the person typed. Gives the new page, or null when it could not be made.
+   * Make a page inside another, without opening it, for "Page inside" in the editor's "/" menu and in the sidebar.
+   * Gives the new page, or null when it could not be made.
    */
   async createPageInside(groupId: string, parentId: string, name: string): Promise<WorkspaceItemSummary | null> {
     const made = await this.attempt(() => call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind: "page", name, parentId }), "page-inside");
@@ -2330,7 +2353,8 @@ class Store {
       groups: this.state.groups.map((group) => {
         const items = itemsOf(group);
         if (group.id !== groupId || items === null || items.some((each) => each.id === made.id)) return group;
-        return { ...group, items: [...items, made] } as GroupView;
+        // The workspace's design systems, listed after its pages, stay as they are.
+        return { ...group, items: [...items, made, ...group.items.filter((each) => each.kind !== "page")] } as GroupView;
       }),
     });
     return made;
@@ -2405,7 +2429,9 @@ class Store {
     }, "delete-page");
     if (!done) return false;
     const open = this.state.selectedItem;
-    if (open && pageIds.includes(open.itemId)) this.byItselfDo(() => this.showGroup(open.groupId));
+    if (this.state.page === "item" && open && pageIds.includes(open.itemId)) this.byItselfDo(() => this.showGroup(open.groupId));
+    // A design system deleted from its row while it is open leaves its screen for the Artifacts place.
+    if (this.state.page === "groups" && this.state.openDesignSystem !== null && pageIds.includes(this.state.openDesignSystem)) this.openDesignSystem(null, true);
     this.tell(
       deletedWords(names, inside),
       () => {
@@ -2440,11 +2466,6 @@ class Store {
 
   dismissDone(): void {
     this.set({ doneNotice: null });
-  }
-
-  /** What a page is connected to: the page it sits inside, the pages inside it, and links both ways. */
-  pageConnections(pageId: string): Promise<PageConnections> {
-    return call<PageConnections>("GET", `/api/items/${pageId}/connections`);
   }
 
   /** A page with its content. */
@@ -3019,7 +3040,7 @@ const MOVES: (keyof State)[] = [
 ];
 
 /** The tabs of a workspace's page. */
-export type WorkspaceTab = "overview" | "goal" | "jobs" | "activity" | "pages" | "design-system" | "context" | "access" | "members" | "settings" | "settled";
+export type WorkspaceTab = "overview" | "goal" | "jobs" | "activity" | "artifacts" | "design-system" | "context" | "access" | "members" | "settings" | "settled";
 
 export const store = new Store();
 

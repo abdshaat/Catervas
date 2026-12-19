@@ -133,26 +133,6 @@ export function deletedRoots(deleted: DeletedPage[]): { rows: DeletedPage[]; any
   return { rows, anyNew: rows.some((page) => page.isNew) };
 }
 
-/**
- * The pages whose lines left a page in one change of the editor, and those whose lines came back (as Ctrl+Z brings
- * a deleted line back), given the pages inside before and after, and the pages inside as the workspace lists them.
- * A line that leaves because its page was moved away or deleted elsewhere is not the owner's doing, so it is not
- * counted: only a page still inside, by the workspace's list, can be deleted by removing its line.
- */
-export function innerLinesChanged(
-  before: string[],
-  after: string[],
-  inside: Set<string>,
-  deleted: Set<string>,
-): { removed: string[]; returned: string[] } {
-  const now = new Set(after);
-  const was = new Set(before);
-  return {
-    removed: before.filter((id) => !now.has(id) && inside.has(id)),
-    returned: after.filter((id) => !was.has(id) && deleted.has(id)),
-  };
-}
-
 /** Above this many deleted pages the list gets a search box, as Notion's Trash has. */
 export const SEARCH_DELETED_FROM = 10;
 

@@ -13,7 +13,7 @@ In a workspace, Catervas adds a short note for the agent to the first message of
 - the workspace's goal
 - the threads that are not settled, with their open requests, and which of them wait on you
 - the jobs that wake up today and tomorrow
-- the workspace's [knowledge pages](/guide/pages#pages-every-agent-knows-about)
+- the workspace's [knowledge pages](/guide/artifacts#pages-every-agent-knows-about)
 
 The agent can ask for the same note again later. The chat shows your message as you typed it, without the note. A run of a job or a loop gets no note, so the run follows its steps exactly.
 
@@ -348,7 +348,7 @@ Each time an agent starts, Catervas also tells it that it works inside Catervas.
 - that you read its work in the chat, not in a terminal
 - to ask you to add a connection in Catervas, and not to ask for a password
 
-An agent in a workspace also learns that it can make [pages](/guide/pages) for you, in the same plain style. You can ask such an agent for a document, a report, notes or a list. By default, it then makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
+An agent in a workspace also learns that it can make [pages](/guide/artifacts) for you, in the same plain style. You can ask such an agent for a document, a report, notes or a list. By default, it then makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
 
 Claude Code gets this note together with its own built-in instructions, so the note does not show in the instructions file. Codex and Hermes find the note at the top of their instructions file, between two marker lines. Catervas writes that part again at every start, so a change inside it does not last. Write your own instructions below it.
 

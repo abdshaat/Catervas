@@ -879,8 +879,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     for (const [name, value] of Object.entries(exportHeaders(file))) reply.header(name, value);
     return reply.send(Buffer.from(file.bytes));
   });
-  // What a page is connected to, for its "Connected" area: the page it sits inside, the pages inside, links both ways.
-  routes.get<{ Params: Params }>("/api/items/:id/connections", async (request) => manager.items.connections(request.params.id));
   routes.put<{ Params: Params }>(
     "/api/items/:id/content",
     // A page can be larger than an ordinary request.
@@ -890,17 +888,31 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return manager.items.saveFromDashboard(request.params.id, body.content, body.revision);
     },
   );
+  // A page is moved, renamed or given an emoji here. A design system is an artifact too, so it is moved here, inside a
+  // page or at the top level, and renamed through the Design System, which keeps its rules for names; it has no emoji.
   routes.patch<{ Params: Params }>("/api/items/:id", async (request) => {
     const body = ChangeItemBody.parse(request.body);
+    if (manager.items.kindOf(request.params.id) === "design_system") {
+      if (body.emoji !== undefined) throw new CatervasError(400, "A design system has no emoji.");
+      if (body.parentId !== undefined) manager.items.move(request.params.id, body.parentId, undefined, body.before);
+      if (body.name !== undefined) {
+        manager.designSystem.renameSystem(manager.items.workspaceOf(request.params.id)!, request.params.id, body.name);
+      }
+      return manager.items.artifactSummary(request.params.id);
+    }
     if (body.parentId !== undefined) manager.items.movePage(request.params.id, body.parentId, undefined, body.before);
     if (body.emoji !== undefined) manager.items.setEmoji(request.params.id, body.emoji);
     return body.name !== undefined ? manager.items.rename(request.params.id, body.name) : manager.items.get(request.params.id);
   });
-  // Deleting a page puts it, with the pages inside it, in the Deleted list, and says how many went with it. A
-  // spreadsheet is deleted for good.
+  // Deleting a page or a design system puts it, with what is inside it, in the Deleted list, and says how many went
+  // with it.
   routes.delete<{ Params: Params }>("/api/items/:id", async (request) => manager.items.remove(request.params.id));
-  // The Deleted list (connected pages, stage 4): bring a page back, or, for the owner only, remove it for good.
-  routes.post<{ Params: Params }>("/api/items/:id/undelete", async (request) => manager.items.undelete(request.params.id));
+  // The Deleted list (connected pages, stage 4): bring a page or a design system back, or, for the owner only, remove
+  // it for good.
+  routes.post<{ Params: Params }>("/api/items/:id/undelete", async (request) => {
+    const back = manager.items.bringBack(request.params.id);
+    return { item: back.kind === "page" ? manager.items.get(request.params.id) : manager.items.artifactSummary(request.params.id), inside: back.inside };
+  });
   routes.delete<{ Params: Params }>("/api/items/:id/for-good", async (request) => manager.items.removeForGood(request.params.id));
   routes.post<{ Params: Params }>("/api/groups/:id/deleted-pages/seen", async (request, reply) => {
     manager.group(request.params.id);

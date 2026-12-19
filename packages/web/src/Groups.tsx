@@ -1,6 +1,6 @@
 import { GitHubMark } from "./WorkspaceGitHub";
 import { Archive, ShieldCheck, Bot, ChevronRight, Clock, Layers, Plus, Share2, Trash2, Menu as MenuIcon } from "lucide-react";
-import { PagesDashboard } from "./PagesDashboard";
+import { NewArtifactButton, PagesDashboard } from "./PagesDashboard";
 import { SettledView } from "./Settled";
 import { useState } from "react";
 import { useFadeOnChange, useSlidingPill } from "./motion";
@@ -21,13 +21,13 @@ import { Panel, PanelEmpty, RecentList, SharedAccess, StateBar, usePeek } from "
 import { AgentListRow } from "./Home";
 import { HomeHero } from "./HomePrompt";
 import { PageMark } from "./PageTree";
-import { ConnectorsSymbol, PagesSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
+import { ArtifactsSymbol, ConnectorsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 import { ago, groupJobCount, recentActivity, recentConversations, runningCount, type RecentEntry } from "./overview";
 import { toneFor } from "./itemIcon";
 import { NewAgent, WorkspaceMark, WorkspaceMenu } from "./Rail";
 import { SETTINGS_TABS } from "./Sidebar";
 import { stepWorkspace } from "./workspaceOrder";
-import { itemsOf, itemLabel, recentItems, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, itemsOf, itemLabel, recentItems, type WorkspaceItemSummary } from "./workspaceItems";
 import { Connectors, GitHubSection, Section, Skills } from "./Settings";
 import { WorkspaceGitHubButton } from "./WorkspaceGitHub";
 import { store, useCatervas, type State, type WorkspaceTab } from "./store";
@@ -223,7 +223,7 @@ function Workspace({
   onBack: () => void;
 }) {
   // The open tab is kept in the store, so that the sidebar's rows can open each tab.
-  const { workspaceTab: tab } = useCatervas();
+  const { workspaceTab: tab, openDesignSystem } = useCatervas();
   const setTab = (next: WorkspaceTab) => store.setWorkspaceTab(next);
   const tabPanel = useFadeOnChange<HTMLDivElement>(tab);
   const members = agents.filter((agent) => group.members.includes(agent.id));
@@ -243,8 +243,10 @@ function Workspace({
     ...(offers.jobs ? [{ id: "jobs" as const, label: "Schedule", count: jobCount }] : []),
     ...(offers.agents ? [{ id: "goal" as const, label: "Goal" }] : []),
     ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity" }] : []),
-    ...(items !== null ? [{ id: "pages" as const, label: "Pages", count: items.length }] : []),
-    ...(offers.designSystem ? [{ id: "design-system" as const, label: "Design System" }] : []),
+    // Pages and design systems are both artifacts, in one place since 19 December 2026. The tab "design-system" shows
+    // one design system opened from it, and its header names the place, Artifacts.
+    ...(items !== null ? [{ id: "artifacts" as const, label: "Artifacts", count: artifactsOf(group).length }] : []),
+    ...(offers.designSystem ? [{ id: "design-system" as const, label: "Artifacts" }] : []),
     // The files Cato reads in each conversation (ContextCenter.tsx); both hosts serve its routes.
     { id: "context" as const, label: "Context" },
     ...(offers.shelf ? [{ id: "access" as const, label: "Shared access" }] : []),
@@ -296,11 +298,26 @@ function Workspace({
               {group.name}
             </button>
             <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3" />
-            <h1 className="truncate font-sans text-[13.5px] font-medium tracking-normal" id={`ws-tab-${tab}`}>
-              {placeLabel}
-            </h1>
+            {tab === "design-system" ? (
+              // A design system sits in the Artifacts place: the header names the place, which opens it, and then the
+              // design system. The path through the tree is above its name, on its own screen.
+              <>
+                <button className="truncate font-normal text-ink-3 hover:text-ink" onClick={() => store.showArtifacts(group.id)}>
+                  Artifacts
+                </button>
+                <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3" />
+                <h1 className="truncate font-sans text-[13.5px] font-medium tracking-normal" id={`ws-tab-${tab}`}>
+                  {artifactsOf(group).find((each) => each.id === openDesignSystem)?.name ?? "Design system"}
+                </h1>
+              </>
+            ) : (
+              <h1 className="truncate font-sans text-[13.5px] font-medium tracking-normal" id={`ws-tab-${tab}`}>
+                {placeLabel}
+              </h1>
+            )}
           </nav>
           <span className="ml-auto flex shrink-0 items-center gap-1">
+            {tab === "artifacts" && items !== null && <NewArtifactButton group={group} />}
             {tab === "overview" && offers.monthSpending && offers.agents && members.length > 0 && (
               <span className="mr-1 text-[12.5px] text-ink-3 max-sm:hidden">
                 <MonthSpending groupId={group.id} />
@@ -354,7 +371,7 @@ function Workspace({
             <div className="mb-3 flex items-center justify-end gap-1">
               <CustomiseCards offered={offeredCards} hidden={hiddenCards} onChange={setHiddenCards} />
             </div>
-            {/* Home's cards: Waiting on you, Pages, Coming up on the schedule; Customise takes one off or puts another back. */}
+            {/* Home's cards: Waiting on you, Artifacts, Coming up on the schedule; Customise takes one off or puts another back. */}
             <div className="stagger grid items-start gap-7">
               {offeredCards
                 .filter((card) => !hiddenCards.includes(card))
@@ -401,7 +418,7 @@ function Workspace({
                   icon={<Clock size={14} aria-hidden />}
                   action={
                     items !== null && items.length > 0 ? (
-                      <Button variant="quiet" dense onClick={() => setTab("pages")}>
+                      <Button variant="quiet" dense onClick={() => store.showArtifacts(group.id)}>
                         See all
                       </Button>
                     ) : undefined
@@ -414,22 +431,24 @@ function Workspace({
                   )}
                 </Panel>
                     )}
+                    {/* The card keeps the id "pages", so that a choice saved to hide it still holds; it shows the
+                        newest artifacts, pages and design systems, since 19 December 2026. */}
                     {card === "pages" && items !== null && (
                   <Panel
-                    title="Pages"
-                    icon={<PagesSymbol size={16} />}
+                    title="Artifacts"
+                    icon={<ArtifactsSymbol size={16} />}
                     action={
-                      <Button variant="quiet" dense onClick={() => setTab("pages")}>
-                        {items.length > 0 ? "Open all" : "Open the list"}
+                      <Button variant="quiet" dense onClick={() => store.showArtifacts(group.id)}>
+                        {artifactsOf(group).length > 0 ? "Open all" : "Open the list"}
                       </Button>
                     }
                   >
-                    {items.length === 0 ? (
+                    {artifactsOf(group).length === 0 ? (
                       <PanelEmpty>
-                        No pages yet.
+                        Nothing made yet.
                       </PanelEmpty>
                     ) : (
-                      <RecentFiles group={group} items={recentItems(items, 5)} />
+                      <RecentFiles group={group} items={recentItems(artifactsOf(group), 5)} />
                     )}
                   </Panel>
                     )}
@@ -487,7 +506,7 @@ function Workspace({
         )}
         {/* The goal has a tab of its own: what the person wants the workspace's agent to achieve, and how it stands. */}
         {tab === "goal" && offers.agents && <GoalPanel group={group} />}
-        {tab === "pages" && items !== null && <PagesDashboard group={group} items={items} />}
+        {tab === "artifacts" && items !== null && <PagesDashboard group={group} items={artifactsOf(group)} />}
         {tab === "design-system" && offers.designSystem && <DesignSystemApp group={group} />}
         {tab === "context" && <ContextCenter group={group} />}
         {tab === "members" && (
@@ -578,7 +597,7 @@ function RecentActivityList({ group, entries }: { group: GroupView; entries: Rec
 
 function RecentFiles({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
   return (
-    <ul aria-label="Newest pages">
+    <ul aria-label="Newest artifacts">
       {items.map((item) => (
         <li key={item.id} className="border-t border-line first:border-t-0">
           <button

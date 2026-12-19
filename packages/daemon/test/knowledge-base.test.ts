@@ -77,9 +77,9 @@ describe("a new workspace's knowledge base", () => {
     expect((await pages(group.id)).map((page) => page.name).sort()).toEqual(["About this workspace", "Decisions", "Knowledge base", "Welcome", "Where things are"]);
     const base = await tools.call("read_page", { page: "Knowledge base" });
     expect(base.markdown).toMatch(/^Use when: /);
-    expect(base.markdown).toContain("↳ [[About this workspace]]");
-    expect(base.markdown).toContain("↳ [[Decisions]]");
-    expect(base.markdown).toContain("↳ [[Where things are]]");
+    expect(base.markdown).toContain("↳ About this workspace");
+    expect(base.markdown).toContain("↳ Decisions");
+    expect(base.markdown).toContain("↳ Where things are");
     expect((await tools.call("read_page", { page: "Decisions" })).path).toBe("Knowledge base/Decisions");
     // The index names each page by its path, says how long it is, and marks the pages with nothing written yet.
     const overview = (await tools.call("read_workspace_overview")) as string;
@@ -285,10 +285,10 @@ describe("the Decisions page", () => {
 
 describe("the parts, one at a time", () => {
   it("puts a lesson under its heading, before the parts nested in it, and keeps the pages inside at the end", () => {
-    const page = "Use when: x\n\n## Rules\n\n- One\n\n### Old rules\n\n- Zero\n\n## Words\n\n*Placeholder*\n\n↳ [[Inner]]";
-    expect(withLesson(page, "- Two", "Rules").markdown).toBe("Use when: x\n\n## Rules\n\n- One\n- Two\n\n### Old rules\n\n- Zero\n\n## Words\n\n*Placeholder*\n\n↳ [[Inner]]\n");
-    expect(withLesson(page, "- Two", "words").markdown).toBe("Use when: x\n\n## Rules\n\n- One\n\n### Old rules\n\n- Zero\n\n## Words\n\n- Two\n\n↳ [[Inner]]\n");
-    expect(withLesson(page, "- Two", "New part")).toEqual({ markdown: "Use when: x\n\n## Rules\n\n- One\n\n### Old rules\n\n- Zero\n\n## Words\n\n*Placeholder*\n\n## New part\n\n- Two\n\n↳ [[Inner]]\n", section: "New part" });
+    const page = "Use when: x\n\n## Rules\n\n- One\n\n### Old rules\n\n- Zero\n\n## Words\n\n*Placeholder*\n\n↳ Inner";
+    expect(withLesson(page, "- Two", "Rules").markdown).toBe("Use when: x\n\n## Rules\n\n- One\n- Two\n\n### Old rules\n\n- Zero\n\n## Words\n\n*Placeholder*\n\n↳ Inner\n");
+    expect(withLesson(page, "- Two", "words").markdown).toBe("Use when: x\n\n## Rules\n\n- One\n\n### Old rules\n\n- Zero\n\n## Words\n\n- Two\n\n↳ Inner\n");
+    expect(withLesson(page, "- Two", "New part")).toEqual({ markdown: "Use when: x\n\n## Rules\n\n- One\n\n### Old rules\n\n- Zero\n\n## Words\n\n*Placeholder*\n\n## New part\n\n- Two\n\n↳ Inner\n", section: "New part" });
     // No heading named: the page's last part takes it.
     expect(withLesson(page, "- Two").section).toBe("Words");
     expect(withLesson("Use when: x\n\n*Nothing yet.*\n", "- Two").markdown).toBe("Use when: x\n\n- Two\n");
@@ -315,7 +315,7 @@ describe("the parts, one at a time", () => {
   });
 
   it("marks a page with nothing written yet", () => {
-    expect(holdsNothingFor("Use when: x\n\n# About\n\n## Part\n\n*Write here.*\n\n↳ [[Inner]]")).toBe(true);
+    expect(holdsNothingFor("Use when: x\n\n# About\n\n## Part\n\n*Write here.*\n\n↳ Inner")).toBe(true);
     expect(holdsNothingFor("Use when: x\n\n## Part\n\n- A lesson.")).toBe(false);
   });
 

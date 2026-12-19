@@ -193,9 +193,14 @@ describe("the text of catervas-guide", () => {
   });
 
   it("covers each kind of request the Cato build names", () => {
-    for (const tool of ["create_page", "edit_page", "add_request", "settle_request", "create_job", "read_design_system", "give_file", "ask_the_person", "add_knowledge"]) {
+    // Since the plan "Artifacts" (owner, 19 December 2026) documents and design systems go through one set of nine tools,
+    // and the older page and design system tools are named only as still working.
+    const artifactTools = ["list_artifacts", "create_artifact", "read_artifact", "edit_artifact", "rewrite_artifact", "rename_artifact", "move_artifact", "delete_artifact", "artifact_versions"];
+    for (const tool of [...artifactTools, "search_pages", "export_page", "show_in_chat", "add_request", "settle_request", "create_job", "give_file", "ask_the_person", "add_knowledge"]) {
       expect(text, tool).toContain(`\`${tool}\``);
     }
+    expect(text).toContain("The older page tools, such as `create_page`,\n`edit_page` and `read_page`, and the older design system tools, such as `read_design_system` and\n`write_design_system`, still work, but use the artifact tools.");
+    expect(text).toContain("| A website, an app, a screen or anything else people will see | A design system artifact: read it with `read_artifact` before you design");
     // Spreadsheets, folders and whiteboards left Catervas: the guide names none of their tools, nor any other tool
     // that is gone, and no whiteboard connection. (A gone tool's name is still in the source, as its answer.)
     const named = [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((match) => match[1]!);

@@ -9,9 +9,9 @@ import { WorkspaceMark } from "./Rail";
 import { store, useCatervas } from "./store";
 import { setThemeChoice, useThemeChoice } from "./theme";
 import { Seal, StatusDot, statusOf } from "./ui";
-import { itemsOf } from "./workspaceItems";
+import { artifactsOf } from "./workspaceItems";
 import { openDirectory } from "./Directory";
-import { BoardSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
+import { ArtifactsSymbol, BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
 import { commandRank, commandWorkspace, newThingTitle, PAGE_TEXT_MIN_LETTERS, pagesFoundInside } from "./commandActions";
 
 interface Entry {
@@ -30,7 +30,7 @@ interface Entry {
   run: () => void;
 }
 
-const SECTIONS: Entry["section"][] = ["Agents", "Go to", "Workspaces", "Pages", "Threads", "Actions"];
+const SECTIONS: Entry["section"][] = ["Agents", "Go to", "Workspaces", "Artifacts", "Threads", "Actions"];
 
 /** The command bar: type to go to any screen, agent, workspace or page, or to start and stop agents. */
 export function CommandBar({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -200,17 +200,18 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         section: "Workspaces",
         run: () => store.showGroup(group.id),
       });
-      // Where each is, so that two of the same name can be told apart: a page by the pages it sits inside, which find
-      // it too.
-      const items = itemsOf(group) ?? [];
+      // The workspace's artifacts, pages and design systems in one section. Where each is, so that two of the same name
+      // can be told apart: the artifacts it sits inside, which find it too. A design system says that it is one.
+      const items = artifactsOf(group);
       for (const hit of itemHits(group.name, items)) {
         const item = items.find((each) => each.id === hit.itemId)!;
+        const system = item.kind === "design_system";
         list.push({
           id: `item-${item.id}`,
           label: hit.label,
           also: hit.also,
           where: hit.where,
-          icon: <PageMark page={item} />,
+          icon: system ? <DesignSystemSymbol size={15} /> : <PageMark page={item} />,
           section: hit.section,
           run: () => store.showItem(group.id, item.id),
         });
@@ -219,21 +220,35 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
     // Pages of the workspace on screen whose text holds the words, found by Catervas, each with the line that holds
     // them. A page the list already offers because its name matches is not offered twice.
     const hereGroup = state.groups.find((group) => group.id === here);
+    // The Artifacts place of the workspace on screen, which lists its pages and design systems.
+    if (hereGroup && hereGroup.items !== undefined) {
+      list.push({
+        id: "artifacts",
+        label: "Artifacts",
+        also: "pages design systems all",
+        where: hereGroup.name,
+        icon: <ArtifactsSymbol size={15} />,
+        section: "Go to",
+        run: () => store.showArtifacts(hereGroup.id),
+      });
+    }
     const listedByName = (pageId: string) => {
       const entry = list.find((each) => each.id === `item-${pageId}`);
       return entry !== undefined && matchesQuery(entry, pageHits.words);
     };
     for (const page of pagesFoundInside(pageHits.pages, listedByName)) {
-      const item = (hereGroup ? itemsOf(hereGroup) ?? [] : []).find((each) => each.id === page.id);
+      const item = (hereGroup ? artifactsOf(hereGroup) : []).find((each) => each.id === page.id);
+      // A design system found by the words of its sections says so, and opens its own screen.
+      const system = pageHits.pages.find((each) => each.id === page.id)?.kind === "design_system";
       list.push({
         id: `pagetext-${page.id}`,
         label: page.name,
         also: pageHits.words,
-        where: `“${page.line}”`,
-        icon: item?.kind === "page" ? <PageMark page={item} /> : <FileText size={15} className={MAKE_TONE.page} />,
-        section: "Pages",
+        where: system ? `Design system · “${page.line}”` : `“${page.line}”`,
+        icon: system ? <DesignSystemSymbol size={15} /> : item?.kind === "page" ? <PageMark page={item} /> : <FileText size={15} className={MAKE_TONE.page} />,
+        section: "Artifacts",
         onlyWhenSearching: true,
-        run: () => store.showItem(here!, page.id),
+        run: () => (system ? store.showDesignSystem(here!, page.id) : store.showItem(here!, page.id)),
       });
     }
     // Threads of the workspace on screen whose title or requests hold what was typed (threads, 19 December 2026).
@@ -256,14 +271,14 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         });
       }
     }
-    // Common actions in the workspace on screen: a new page with the words typed as its name.
+    // Common actions in the workspace on screen: a new page with the words typed as its name, and the Artifacts place.
     const title = newThingTitle(query);
     if (hereGroup && title !== null) {
       list.push(
         {
           id: "new-page",
           label: `New page: ${title}`,
-          also: "make add page note",
+          also: "make add page note artifact",
           where: hereGroup.name,
           icon: <FileText size={14} className={MAKE_TONE.page} />,
           section: "Actions",
@@ -377,8 +392,9 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
                   <span aria-hidden className="flex w-[18px] shrink-0 items-center justify-center text-ink-3">
                     {entry.icon}
                   </span>
-                  <span className="min-w-0 truncate">{entry.label}</span>
-                  {entry.where && <span className="min-w-0 truncate text-[12px] text-ink-3">{entry.where}</span>}
+                  {/* The name comes first: a long path gives way before it does. */}
+                  <span className="min-w-0 max-w-[65%] shrink-0 truncate">{entry.label}</span>
+                  {entry.where && <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{entry.where}</span>}
                   {agent && (
                     <span className="ml-auto flex items-center gap-1.5 text-[12px] text-ink-3">
                       <StatusDot status={statusOf(agent)} />

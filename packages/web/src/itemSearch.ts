@@ -2,11 +2,13 @@ import { pageTrail } from "./pageTree";
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
 /*
- * What the search box (the command bar) offers of a workspace's pages. A page is found by its name, and also by the
- * names of the pages it sits inside.
+ * What the search box (the command bar) offers of a workspace's artifacts, its pages and design systems, in one
+ * section "Artifacts" (19 December 2026; until then pages and design systems had a section each). Each is found by
+ * its name, and also by the names of the artifacts it sits inside, which show as where it is. A design system also
+ * says that it is one.
  */
 
-export type ItemSection = "Pages";
+export type ItemSection = "Artifacts";
 
 export interface ItemHit {
   itemId: string;
@@ -21,12 +23,13 @@ export interface ItemHit {
 export function itemHits(workspace: string, items: WorkspaceItemSummary[]): ItemHit[] {
   return items.map((item) => {
     const parents = pageTrail(items, item.id).map((page) => page.name);
+    const system = item.kind === "design_system";
     return {
       itemId: item.id,
       label: item.name,
-      also: [workspace, ...parents].join(" "),
-      where: [workspace, ...parents].join(" › "),
-      section: "Pages",
+      also: [workspace, ...parents, ...(system ? ["design system"] : [])].join(" "),
+      where: `${[workspace, ...parents].join(" › ")}${system ? " · Design system" : ""}`,
+      section: "Artifacts",
     };
   });
 }

@@ -5,7 +5,7 @@ import { toneFor } from "./itemIcon";
 import { PageMark } from "./PageTree";
 import { WaitingSymbol } from "./placeSymbols";
 import { pinLink, pinnableUrl, shownPins, unpin, usePins } from "./pins";
-import { itemsOf } from "./workspaceItems";
+import { artifactsOf } from "./workspaceItems";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
 import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
@@ -20,7 +20,8 @@ import { Button, buttonClass, orderedAnswers, Seal } from "./ui";
 export const HOME_CARDS = [
   { id: "waiting", label: "Waiting on you" },
   { id: "recent", label: "Recent" },
-  { id: "pages", label: "Pages" },
+  // The id stays "pages", so that a choice saved before 19 December 2026 still holds; the card shows the newest artifacts.
+  { id: "pages", label: "Artifacts" },
   { id: "jobs", label: "Coming up on the schedule" },
   { id: "agents", label: "Agents" },
   { id: "access", label: "Shared access" },
@@ -31,7 +32,7 @@ export type HomeCard = (typeof HOME_CARDS)[number]["id"];
 
 /**
  * The cards this Catervas can show on a workspace's Home: a card about agents, jobs or shared access only where
- * those are offered, and Pages and files only where the workspace's items can be read.
+ * those are offered, and Artifacts and Pinned only where the workspace's items can be read.
  */
 export function homeCardsFor(offers: { agents: boolean; jobs: boolean; shelf: boolean }, hasItems: boolean): HomeCard[] {
   return HOME_CARDS.map((card) => card.id).filter(
@@ -263,12 +264,12 @@ export function WaitingCard({ members, groupId = null, limit = 3 }: { members: A
 }
 
 /**
- * The Pinned card on a workspace's Home: pages the person pinned from their "⋯" menu, and links to
- * anywhere, added here. Pins are kept in this browser. A pinned page that was deleted drops out of the list.
+ * The Pinned card on a workspace's Home: pages and design systems the person pinned from their "⋯" menu, and links to
+ * anywhere, added here. Pins are kept in this browser. A pinned one that was deleted drops out of the list.
  */
 export function PinnedCard({ group }: { group: GroupView }) {
   const pins = usePins(group.id);
-  const items = itemsOf(group) ?? [];
+  const items = artifactsOf(group);
   const [adding, setAdding] = useState(false);
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
@@ -288,7 +289,7 @@ export function PinnedCard({ group }: { group: GroupView }) {
       }
     >
       {shown.length === 0 && !adding && (
-        <PanelEmpty>Nothing pinned yet. Choose Pin to Home in a page&rsquo;s &ldquo;⋯&rdquo; menu.</PanelEmpty>
+        <PanelEmpty>Nothing pinned yet. Choose Pin to Home in the &ldquo;⋯&rdquo; menu of a page or a design system.</PanelEmpty>
       )}
       {shown.length > 0 && (
         <ul>

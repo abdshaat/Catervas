@@ -180,10 +180,15 @@ export class WorkspaceManager {
     // The sidebar lists each workspace's pages and spreadsheets.
     this.items.on("list", () => this.host.emit("groups", this.host.views.groups()));
     this.exports = new WorkspaceExports(this.store, this.vault, (groupId) => this.exportSource(groupId));
-    this.designSystem = new DesignSystem(this.store, agents.startThread ? (agentId, title, text) => agents.startThread!(agentId, title, text) : null, (groupId) => {
-      const agent = chatAgentOf(this.members(groupId));
-      return agent ? { id: agent.id, name: agent.name } : null;
-    });
+    this.designSystem = new DesignSystem(
+      this.store,
+      agents.startThread ? (agentId, title, text) => agents.startThread!(agentId, title, text) : null,
+      (groupId) => {
+        const agent = chatAgentOf(this.members(groupId));
+        return agent ? { id: agent.id, name: agent.name } : null;
+      },
+      this.items,
+    );
     this.jobs = new JobRunner(
       this.store,
       {

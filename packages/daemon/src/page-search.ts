@@ -125,6 +125,10 @@ export interface PageFound {
   /** Lines that hold the words, each with the heading of the section it sits under, if any. */
   lines: { section: string | null; text: string }[];
   score: number;
+  /** "design_system" for a design system, which a search finds too; left out for a page. */
+  kind?: "design_system";
+  /** For a design system: the dashboard's address that opens it. */
+  open?: string;
 }
 
 /** A line around the first of the words in it, short enough to quote. */
@@ -256,6 +260,8 @@ export interface PageTextHit {
   path: string;
   /** The best line that holds the words, with the heading it sits under, or null when only the name matched. */
   line: { section: string | null; text: string } | null;
+  /** "design_system" for a design system, which opens in the Design System; left out for a page. */
+  kind?: "design_system";
 }
 
 /** The most pages the command bar's search answers with (card kcard_c288074ce2). */
@@ -265,6 +271,8 @@ export const PAGE_TEXT_HITS = 8;
 export function pageTextAnswer(result: { words: string[]; found: PageFound[] }): { words: string[]; pages: PageTextHit[] } {
   return {
     words: result.words,
-    pages: result.found.slice(0, PAGE_TEXT_HITS).map((page) => ({ id: page.id, name: page.name, path: page.path, line: page.lines[0] ?? null })),
+    pages: result.found
+      .slice(0, PAGE_TEXT_HITS)
+      .map((page) => ({ id: page.id, name: page.name, path: page.path, line: page.lines[0] ?? null, ...(page.kind && { kind: page.kind }) })),
   };
 }

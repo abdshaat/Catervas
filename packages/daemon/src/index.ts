@@ -74,7 +74,7 @@ export {
   type Verdict,
 } from "./sockets.js";
 export type { SlackStatus } from "./slack-bridge.js";
-export type { ConnectedPage, DeletedPage, PageConnections, PageContent, PageVersion, ItemKind, WorkspaceItem, WorkspaceItemSummary } from "./items.js";
+export type { DeletedPage, PageContent, PageVersion, ItemKind, WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 export type { PageChange, VersionInfo } from "./page-store.js";
 export type { PageTextHit } from "./page-search.js";
 export type { PictureType, WorkspaceFileSummary } from "./files.js";

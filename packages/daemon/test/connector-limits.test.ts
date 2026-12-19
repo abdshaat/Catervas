@@ -71,13 +71,21 @@ describe("what each connector Catervas serves tells an agent", () => {
 
   it("send an agent in a workspace to the tools for every kind of request, even in the shortest form", () => {
     const text = workspaceInstructions({ goal: true, threads: true });
-    for (const tool of ["create_page", "edit_page", "give_file", "add_request", "settle_request", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
+    // The artifact tools come first (plan "Artifacts", 19 December 2026), and the older page tools are named as still working.
+    for (const tool of ["create_artifact", "read_artifact", "edit_artifact", "rewrite_artifact", "list_artifacts", "search_pages", "create_page", "edit_page", "give_file", "add_request", "settle_request", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
       expect(text).toContain(tool);
     }
     // The calendar and the mailbox left Catervas (29 November and 16 December 2026), and the goal is named only where offered.
     expect(text).not.toMatch(/calendar|email|mailbox/i);
     const base = workspaceInstructions({ goal: false });
     expect(base).not.toMatch(/calendar|email|goal/i);
+  });
+
+  it("send an agent to the artifact tools for a design system, where the Design System is offered", () => {
+    const text = workspaceInstructions({ goal: true, designSystem: true });
+    expect(text).toContain("- Before you design a site, app or screen: read its design system with read_artifact, and fill gaps with edit_artifact.");
+    // Where the host offers no Design System, the instructions name no design system at all.
+    expect(workspaceInstructions({ goal: true })).not.toMatch(/design system/i);
   });
 
   it("send an agent to no spreadsheet, folder or whiteboard, which left Catervas", () => {

@@ -600,16 +600,17 @@ async function workspaceCall(sessionId, name, args, connector = "catervas-worksp
  * connector "shell" it asks as a harness does for a shell command whose text merely holds the tool's name: the
  * name is in the words shown, and no tool's own name is given.
  */
-async function askForWorkspaceTool(sessionId, connector, tool) {
+async function askForWorkspaceTool(sessionId, connector, tool, args) {
   const shell = connector === "shell";
   const title = shell ? `rm -rf notes # catervas-workspace ${tool}` : "Use a Catervas tool";
   const _meta = shell ? undefined : { claudeCode: { toolName: `mcp__${connector}__${tool}`, mcpServer: { name: connector, source: "config" } } };
   const kind = shell ? "execute" : "other";
   const toolCallId = `call-${Date.now()}-${nextRequest}`;
-  update(sessionId, { sessionUpdate: "tool_call", toolCallId, title, kind, status: "pending" });
+  // Like Claude Code, the call's input goes with the call and with the question.
+  update(sessionId, { sessionUpdate: "tool_call", toolCallId, title, kind, status: "pending", ...(args !== undefined && { rawInput: args }) });
   const answer = await ask("session/request_permission", {
     sessionId,
-    toolCall: { toolCallId, title, kind, ...(_meta && { _meta }) },
+    toolCall: { toolCallId, title, kind, ...(args !== undefined && { rawInput: args }), ...(_meta && { _meta }) },
     options: [
       { optionId: "allow", name: "Allow", kind: "allow_once" },
       { optionId: "reject", name: "Reject", kind: "reject_once" },
@@ -664,6 +665,11 @@ async function catervasAct(sessionId, action) {
       name = "change_board_card";
       args = { card: parts[0], given_to: parts[1] ?? "" };
       break;
+    case "artifact":
+      // An artifact tool, named first, with its input as JSON after it, such as: artifact read_artifact {"artifact": "Brand"}.
+      name = words[0];
+      args = JSON.parse(words.slice(1).join(" ") || "{}");
+      break;
     case "quiet":
       say(sessionId, "noted. ");
       return "end_turn";
@@ -683,7 +689,7 @@ async function catervasAct(sessionId, action) {
       say(sessionId, `unknown action ${what}. `);
       return "end_turn";
   }
-  if (asks && !(await askForWorkspaceTool(sessionId, connector, name))) {
+  if (asks && !(await askForWorkspaceTool(sessionId, connector, name, args))) {
     say(sessionId, "not allowed to use the tool. ");
     return "end_turn";
   }

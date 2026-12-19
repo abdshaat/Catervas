@@ -78,6 +78,45 @@ describe("the tree of pages", () => {
   });
 });
 
+// Since 19 December 2026 the tree under Artifacts holds the design systems too, each kind inside the other.
+describe("the tree of artifacts", () => {
+  const system = (id: string, parentId: string | null, position: number): WorkspaceItemSummary => ({ ...page(id, parentId, position), kind: "design_system", emoji: null });
+  // plan ─ brand (design system) ─ logo rules
+  //      └ notes
+  // shop (design system) ─ checkout
+  const artifacts: WorkspaceItemSummary[] = [
+    page("notes", "plan", 1),
+    system("shop", null, 1),
+    page("checkout", "shop", 0),
+    page("plan", null, 0),
+    system("brand", "plan", 0),
+    page("logo rules", "brand", 0),
+  ];
+
+  it("builds one tree from pages and design systems, nested both ways, in the order of their places", () => {
+    expect(shape(buildPageTree(artifacts))).toEqual([{ plan: [{ brand: ["logo rules"] }, "notes"] }, { shop: ["checkout"] }]);
+    const kinds = visibleRows(buildPageTree(artifacts), () => true).map((node) => `${node.page.id}:${node.page.kind}`);
+    expect(kinds).toEqual(["plan:page", "brand:design_system", "logo rules:page", "notes:page", "shop:design_system", "checkout:page"]);
+  });
+
+  it("follows the places when they change, design systems and pages alike", () => {
+    const moved = artifacts.map((each) => (each.id === "shop" ? { ...each, position: 0 } : each.id === "plan" ? { ...each, position: 1 } : each));
+    expect(shape(buildPageTree(moved)).map((node) => Object.keys(node as object)[0])).toEqual(["shop", "plan"]);
+  });
+
+  it("gives the trail through both kinds, and keeps a design system from going inside what is inside it", () => {
+    expect(pageTrail(artifacts, "logo rules").map((each) => each.id)).toEqual(["plan", "brand"]);
+    expect([...cannotMoveInto(artifacts, "plan")].sort()).toEqual(["brand", "logo rules", "notes", "plan"]);
+    expect(dropPlace(artifacts, "shop", "brand", "inside")).toEqual({ parentId: "brand", before: null });
+    expect(dropPlace(artifacts, "brand", "logo rules", "inside")).toBeNull();
+  });
+
+  it("shows a page inside a design system at the top level of a list of pages only", () => {
+    const pagesOnly = artifacts.filter((each) => each.kind === "page");
+    expect(shape(buildPageTree(pagesOnly))).toEqual(["checkout", "logo rules", { plan: ["notes"] }]);
+  });
+});
+
 describe("folding a long path", () => {
   it("keeps a short path whole", () => {
     expect(foldPath(["Catervas", "Board"])).toEqual({ shown: ["Catervas", "Board"], folded: [] });
@@ -129,15 +168,5 @@ describe("moving a page", () => {
   it("says where the page went", () => {
     expect(movedWords(items, "Guide", "design", "Catervas")).toBe("Moved “Guide” inside “Design”.");
     expect(movedWords(items, "Guide", null, "Catervas")).toBe("Moved “Guide” to the top level of Catervas.");
-  });
-});
-
-describe("moving an inner page's line in an open editor", () => {
-  it("finds the one line to move to take the new order, and where it goes", async () => {
-    const { lineToMove } = await import("../src/pageTree");
-    expect(lineToMove(["a", "b", "c"], ["c", "a", "b"])).toEqual({ id: "c", before: "a", after: null });
-    expect(lineToMove(["a", "b", "c"], ["b", "c", "a"])).toEqual({ id: "a", before: null, after: "c" });
-    expect(lineToMove(["a", "b"], ["x", "a", "b"])).toBeNull();
-    expect(lineToMove(["a", "b", "c", "d"], ["b", "a", "d", "c"])).toBeNull();
   });
 });

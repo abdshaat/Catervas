@@ -247,7 +247,9 @@ beforeAll(async () => {
     { type: "image", props: { url: "https://example.com/elsewhere.png", caption: "A picture elsewhere" } },
     { type: "divider" },
     { type: "toggleListItem", content: [text("Toggle words")], children: [{ type: "paragraph", content: [text("Inside the toggle")] }] },
-    ...(now.content.blocks as unknown[]),
+    // Pages stand alone since the links left: a save drops an inner-page block, and the export would leave it out too.
+    { type: "page", props: { pageId: inner.id } },
+    ...(((now.content as { blocks?: unknown[] | null }).blocks ?? []) as unknown[]),
     { type: "paragraph", content: [text("The end")] },
   ];
   await owner.call("PUT", `/api/items/${page.id}/content`, { content: { markdown: "", blocks }, revision: now.revision });

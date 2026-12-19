@@ -4,20 +4,22 @@ import type { AgentView, GroupView } from "@catervas/daemon";
 export const LOOSE_SPACE = "loose";
 
 /**
- * The places on the dark rail, top to bottom, as the owner settled them on 2026-11-22. Sheets ("files") and
- * Whiteboards left in December 2026, with spreadsheets, whiteboards and folders. Settled, the threads of a workspace
- * that are finished, came under Waiting on you on 19 December 2026 (threads).
+ * The places of the sidebar. Sheets ("files") and Whiteboards left in December 2026, with spreadsheets, whiteboards and
+ * folders. Since 19 December 2026 (plan "Artifacts") one place, Artifacts, holds the pages and the design systems,
+ * which had the places Pages and Design System. Settled, the threads of a workspace that are finished, came under
+ * Waiting on you, and the Board left, on the same day (threads).
  */
-export type Place = "home" | "waiting" | "settled" | "agents" | "pages" | "jobs" | "design-system" | "library" | "voice" | "settings";
+export type Place = "home" | "waiting" | "settled" | "agents" | "artifacts" | "jobs" | "library" | "voice" | "settings";
 
-const PLACES: readonly string[] = ["home", "waiting", "settled", "agents", "pages", "jobs", "design-system", "library", "voice", "settings"];
+const PLACES: readonly string[] = ["home", "waiting", "settled", "agents", "artifacts", "jobs", "library", "voice", "settings"];
 
 /**
  * A place kept in this browser, as one of today's places, or null when it names none. A place kept before December
- * 2026 can name Sheets ("files"), which counts as Pages now, or Whiteboards, which counts as Home.
+ * 2026 can name Sheets ("files"), Pages or Design System, which count as Artifacts now, or Whiteboards, which counts
+ * as Home.
  */
 export function keptPlace(saved: unknown): Place | null {
-  if (saved === "files") return "pages";
+  if (saved === "files" || saved === "pages" || saved === "design-system") return "artifacts";
   if (saved === "whiteboards") return "home";
   // The board left Catervas with threads (19 December 2026): its place opens Waiting on you, where unfinished work is now.
   if (saved === "board") return "waiting";
@@ -85,10 +87,7 @@ export function agentsOn(space: string | null, agents: AgentView[], groups: Grou
   return group ? agents.filter((agent) => group.members.includes(agent.id)) : [];
 }
 
-/**
- * The place a page or the Deleted list opens in: the place the person is in. The place is always named, so that only
- * Pages shows its own column (owner, 10 December 2026).
- */
+/** The place a page or the Deleted list opens in: the place the person is in (owner, 10 December 2026). */
 export function itemPlaceFor(state: PageState): Place | null {
   return placeOf(state);
 }
@@ -107,8 +106,7 @@ export function placeOf(state: PageState): Place | null {
       // A page or the Deleted list opened from a list beside an agent, from a chat or from a card stays in the
       // place it was opened from, so that the agents stay in the sidebar (owner, 9 December 2026). One opened with
       // nothing remembered, such as from a bookmark or in a new tab, counts as the workspace's Home, whose sidebar
-      // also lists the agents (owner, 10 December 2026). Only the Pages place shows its own
-      // column.
+      // also lists the agents (owner, 10 December 2026).
       return state.itemPlace ?? "home";
     case "library":
       return "library";
@@ -120,13 +118,12 @@ export function placeOf(state: PageState): Place | null {
     case "groups":
       return state.workspaceTab === "jobs"
           ? "jobs"
-          : state.workspaceTab === "items" || state.workspaceTab === "pages"
-            ? "pages"
-            : state.workspaceTab === "design-system"
-              ? "design-system"
-              : state.workspaceTab === "settled"
-                ? "settled"
-                : "home";
+          : // The Artifacts place, and a design system open from it. "pages" and "items" are tabs of before December 2026.
+            ["artifacts", "design-system", "pages", "items"].includes(state.workspaceTab)
+            ? "artifacts"
+            : state.workspaceTab === "settled"
+              ? "settled"
+              : "home";
     default:
       return null;
   }

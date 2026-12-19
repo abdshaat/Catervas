@@ -3,6 +3,7 @@ import { LoaderCircle, RotateCcw, Search, Trash2, Menu as MenuIcon } from "lucid
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PageHero } from "./PageHero";
 import { PageMark } from "./PageTree";
+import { DesignSystemSymbol } from "./placeSymbols";
 import type { WorkspaceItemSummary } from "./workspaceItems";
 import { deletedByWords, deletedRoots, deletedWhere, matchDeleted, SEARCH_DELETED_FROM, who, when } from "./pageVersions";
 import { store } from "./store";
@@ -11,7 +12,8 @@ import { Button, ConfirmButton } from "./ui";
 /*
  * The Deleted list of a workspace (connected pages, stage 4), and a deleted page opened from it or from a link: read
  * only, with "Bring back". Only the owner removes a page for good, here, after a question, as other permanent
- * deletes ask one.
+ * deletes ask one. A deleted design system is listed too, with its own symbol: it cannot be opened from here, only
+ * brought back, after which it opens in the Design System, or removed for good.
  */
 
 const PageEditor = lazy(() => import("./PageEditor"));
@@ -44,7 +46,7 @@ export function DeletedList({ group, onBack }: { group: GroupView; onBack: () =>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6">
         <p className="mb-3 text-[13px] text-ink-2">
-          A deleted page stays here, with the pages that were inside it and all its versions, until it is brought back. Only you can remove one for good.
+          A deleted page or design system stays here, with what was inside it and everything it held, until it is brought back. Only you can remove one for good.
         </p>
         {searchable && (
           <div className="mb-3 flex items-center gap-2 rounded-md border border-line-mid bg-surface px-2.5 focus-within:outline-2 focus-within:outline-focus">
@@ -79,28 +81,49 @@ export function DeletedList({ group, onBack }: { group: GroupView; onBack: () =>
   );
 }
 
+/** What went with a deleted page or design system, in words, such as "2 pages" or "page and design system". */
+function insideWords(group: GroupView, page: DeletedPage): string {
+  const went = (group.deletedPages ?? []).filter((each) => each.rootId === page.id && each.id !== page.id);
+  const pages = went.filter((each) => each.kind !== "design_system").length;
+  const systems = went.length - pages;
+  const part = (count: number, one: string, many: string) => (count === 0 ? null : count === 1 ? one : `${count} ${many}`);
+  const words = [part(pages, "page", "pages"), part(systems, "design system", "design systems")].filter(Boolean).join(" and ");
+  return words === "" ? (page.pagesInside === 1 ? "page" : `${page.pagesInside} pages`) : words;
+}
+
 function DeletedRow({ group, page, isNew }: { group: GroupView; page: DeletedPage; isNew: boolean }) {
   const inside = page.pagesInside;
+  // A design system has no read-only view here: its row only names it, until it is brought back.
+  const system = page.kind === "design_system";
+  const body = (
+    <>
+      <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center">{system ? <DesignSystemSymbol size={16} /> : <PageMark page={page} size={16} />}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className={`truncate text-[14px] ${isNew ? "font-semibold" : "font-medium"}`}>{page.name}</span>
+          {isNew && <span aria-hidden className="size-2 shrink-0 rounded-full bg-changed" />}
+        </span>
+        <span className="block truncate text-[12px] text-ink-3">{system ? `Design system · ${deletedWhere(page, group.name)}` : deletedWhere(page, group.name)}</span>
+        <span className="block truncate text-[12px] text-ink-3">{deletedByWords(page)}</span>
+      </span>
+    </>
+  );
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
-      <button
-        type="button"
-        onClick={() => store.showItem(group.id, page.id)}
-        className="flex min-w-0 flex-1 items-start gap-2.5 rounded-md text-left hover:text-ink max-sm:basis-full"
-        aria-label={`${page.name}${isNew ? ", deleted since you last looked" : ""}. Open it to read it.`}
-      >
-        <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center">
-          <PageMark page={page} size={16} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
-            <span className={`truncate text-[14px] ${isNew ? "font-semibold" : "font-medium"}`}>{page.name}</span>
-            {isNew && <span aria-hidden className="size-2 shrink-0 rounded-full bg-changed" />}
-          </span>
-          <span className="block truncate text-[12px] text-ink-3">{deletedWhere(page, group.name)}</span>
-          <span className="block truncate text-[12px] text-ink-3">{deletedByWords(page)}</span>
-        </span>
-      </button>
+      {system ? (
+        <div className="flex min-w-0 flex-1 items-start gap-2.5 max-sm:basis-full" aria-label={`${page.name}, a design system${isNew ? ", deleted since you last looked" : ""}.`}>
+          {body}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => store.showItem(group.id, page.id)}
+          className="flex min-w-0 flex-1 items-start gap-2.5 rounded-md text-left hover:text-ink max-sm:basis-full"
+          aria-label={`${page.name}${isNew ? ", deleted since you last looked" : ""}. Open it to read it.`}
+        >
+          {body}
+        </button>
+      )}
       <div className="flex shrink-0 items-center gap-1.5">
         <Button dense icon={<RotateCcw size={13} aria-hidden />} onClick={() => void store.bringBack(page.id, page.name)}>
           Bring back
@@ -110,7 +133,7 @@ function DeletedRow({ group, page, isNew }: { group: GroupView; page: DeletedPag
           confirmLabel="Remove for good"
           question={
             inside > 0
-              ? `Remove ‘${page.name}’ and the ${inside === 1 ? "page" : `${inside} pages`} inside it for good? This cannot be undone.`
+              ? `Remove ‘${page.name}’ and the ${insideWords(group, page)} inside it for good? This cannot be undone.`
               : `Remove ‘${page.name}’ for good? This cannot be undone.`
           }
           onConfirm={() => void store.removeForGood(page.id, page.name)}
@@ -158,7 +181,7 @@ export function DeletedPageView({ group, page }: { group: GroupView; page: Delet
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="catervas-doc-page mx-auto w-full px-2 md:px-6">
-            <PageHero page={page as unknown as WorkspaceItemSummary} readOnly connected={null} />
+            <PageHero page={page as unknown as WorkspaceItemSummary} readOnly />
           </div>
           <Suspense fallback={null}>
             <PageEditor content={item.content} onChange={() => undefined} label={`${page.name}, deleted`} groupId={group.id} pageId={page.id} editable={false} />

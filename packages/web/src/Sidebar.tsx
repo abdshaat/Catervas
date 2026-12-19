@@ -31,7 +31,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
 import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
 import { AgentContextMenu, AgentMenuButton, anchorBelow, newChatWith, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
-import { BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, SettledSymbol, WaitingSymbol } from "./placeSymbols";
+import { ArtifactsSymbol, HomeSymbol, LibrarySymbol, ScheduleSymbol, SettledSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { PageTree, setPageOpen } from "./PageTree";
@@ -44,7 +44,7 @@ import { LOOSE_SPACE, store, useCatervas, type State, type WorkspaceTab } from "
 import { openPlace } from "./Shell";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { Button, LogoMark, Seal, statusOf } from "./ui";
-import { itemsOf } from "./workspaceItems";
+import { artifactsOf, itemsOf } from "./workspaceItems";
 import { changedPages, deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
 import { UNTITLED } from "./conversationMenu";
@@ -93,18 +93,18 @@ export function Sidebar({
 }
 
 /**
- * The places the sidebar lists, top to bottom, in the order of the design: Home, Waiting on you, Settled, Board,
- * Pages, Schedule, Design System. Settled, the workspace's finished threads, came on 19 December 2026 (threads). A place this Catervas does not offer is left out, never greyed, and the places of a
- * workspace show only while one is on screen, so the agents in no workspace keep Home and Waiting on you only.
+ * The places the sidebar lists, top to bottom, in the order of the design: Home, Waiting on you, Settled, Artifacts,
+ * Schedule. Artifacts took the place of Pages and Design System, and Settled, the workspace's finished threads, the
+ * place of the Board, on 19 December 2026. A place this Catervas does not offer is left out, never greyed, and the
+ * places of a workspace show only while one is on screen, so the agents in no workspace keep Home and Waiting on you only.
  */
 export function sidebarPlaces(offers: HostOffers, inWorkspace: boolean, keepsPages: boolean): Place[] {
   return [
     "home",
     ...(offers.agents ? (["waiting"] as const) : []),
     ...(offers.agents && inWorkspace ? (["settled"] as const) : []),
-    ...(inWorkspace && keepsPages ? (["pages"] as const) : []),
+    ...(inWorkspace && keepsPages ? (["artifacts"] as const) : []),
     ...(inWorkspace && offers.jobs ? (["jobs"] as const) : []),
-    ...(inWorkspace && offers.designSystem ? (["design-system"] as const) : []),
   ];
 }
 
@@ -166,9 +166,10 @@ function WaitCount({ count, label }: { count: number; label: string }) {
   );
 }
 
+// The key keeps its name from when the tree was the tree of pages, so that the choice saved then still holds.
 const PAGES_OPEN_KEY = "catervas.sidebar.pagesOpen";
 
-/** Whether the tree of pages under Pages is open, remembered in this browser. */
+/** Whether the tree of artifacts under Artifacts is open, remembered in this browser. */
 function usePagesOpen(): [boolean, (open: boolean) => void] {
   const [open, setOpen] = useState(() => {
     try {
@@ -207,10 +208,17 @@ function MainNav({
   const { offers, groups, agents, harnesses, containers, page, selectedAgentId } = state;
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
   const here = placeOf(state);
-  const items = group ? (itemsOf(group) ?? []) : [];
-  const openItem = page === "item" && state.selectedItem ? items.find((each) => each.id === state.selectedItem!.itemId) : undefined;
+  // The tree under Artifacts holds the pages and the design systems.
+  const items = group ? artifactsOf(group) : [];
+  const openId =
+    page === "item" && state.selectedItem
+      ? state.selectedItem.itemId
+      : page === "groups" && state.workspaceTab === "design-system" && state.selectedGroupId === group?.id
+        ? state.openDesignSystem
+        : null;
+  const openItem = openId === null ? undefined : items.find((each) => each.id === openId);
   const [pagesOpen, setPagesOpen] = usePagesOpen();
-  // A page that is opened shows in the tree, so the tree opens with it.
+  // A page or a design system that is opened shows in the tree, so the tree opens with it.
   useEffect(() => {
     if (openItem && !pagesOpen) setPagesOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -281,14 +289,14 @@ function MainNav({
               <SideRow icon={<SettledSymbol size={16} />} label="Settled" active={onTab("settled")} onClick={() => go("settled")} />
             </li>
           )}
-          {group && places.includes("pages") && (
+          {group && places.includes("artifacts") && (
             <li>
-              <div className={`side-row group/pages pr-1 ${onTab("pages") ? "side-row-on" : ""}`}>
-                <button type="button" onClick={() => go("pages")} aria-current={onTab("pages") ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left">
+              <div className={`side-row group/pages pr-1 ${onTab("artifacts") ? "side-row-on" : ""}`}>
+                <button type="button" onClick={() => go("artifacts")} aria-current={onTab("artifacts") ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left">
                   <span className="flex size-4 shrink-0 items-center justify-center">
-                    <PagesSymbol size={16} />
+                    <ArtifactsSymbol size={16} />
                   </span>
-                  <span className="min-w-0 flex-1 truncate">Pages</span>
+                  <span className="min-w-0 flex-1 truncate">Artifacts</span>
                 </button>
                 {changed.length > 0 && (
                   // Pages that someone else changed since the person last looked: pressing the dot unfolds the tree to each.
@@ -322,19 +330,19 @@ function MainNav({
                   type="button"
                   className="side-mini"
                   aria-expanded={pagesOpen}
-                  title={pagesOpen ? "Hide the pages" : "Show the pages"}
-                  aria-label={pagesOpen ? "Hide the pages" : "Show the pages"}
+                  title={pagesOpen ? "Hide the artifacts" : "Show the artifacts"}
+                  aria-label={pagesOpen ? "Hide the artifacts" : "Show the artifacts"}
                   onClick={() => setPagesOpen(!pagesOpen)}
                 >
                   <ChevronRight size={14} aria-hidden className={`transition-transform duration-200 ${pagesOpen ? "rotate-90" : ""}`} />
                 </button>
               </div>
               {pagesOpen && (
-                <ul aria-label="Pages" className="side-tree unfold">
+                <ul aria-label="Artifacts" className="side-tree unfold">
                   {pageCount > 0 ? (
                     <PageTree groupId={group.id} items={items} selectedItemId={openItem?.id ?? null} />
                   ) : (
-                    <li className="px-2 py-1 text-[12px] text-ink-3">No pages yet</li>
+                    <li className="px-2 py-1 text-[12px] text-ink-3">Nothing made yet</li>
                   )}
                   {(pageCount > 0 || deleted.rows.length > 0) && (
                     <li>
@@ -364,11 +372,6 @@ function MainNav({
                 onClick={() => go("jobs")}
                 end={jobs > 0 ? <span className="tabular text-[12px] text-ink-3">{jobs}</span> : undefined}
               />
-            </li>
-          )}
-          {group && places.includes("design-system") && (
-            <li>
-              <SideRow icon={<DesignSystemSymbol size={16} />} label="Design System" active={onTab("design-system")} onClick={() => go("design-system")} />
             </li>
           )}
         </ul>
