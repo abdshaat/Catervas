@@ -1642,6 +1642,26 @@ class Store {
   }
 
   /**
+   * New chat with an agent, from the sidebar and the agent's menu. A stopped agent is started first, as Home starts it
+   * when a message is sent (owner, 19 December 2026), so that one press gives a new conversation. An agent that sleeps
+   * wakes for the new conversation by itself.
+   */
+  async newChat(agentId: string): Promise<void> {
+    const agent = this.state.agents.find((each) => each.id === agentId);
+    if (!agent || agent.jobsOnly) return;
+    await this.selectAgent(agentId, "chat");
+    if (agent.state !== "running" && !sleepsWhenIdle(agent)) {
+      if (agent.state === "starting" || agent.state === "stopping") return;
+      const view = await this.attempt(() => call<AgentView>("POST", `/api/agents/${agentId}/start`));
+      if (!view) return;
+      this.set({ agents: this.state.agents.map((other) => (other.id === agentId ? { ...other, ...view } : other)) });
+      this.clearRestart(agentId);
+      if (view.state !== "running") return;
+    }
+    await this.newSession(agentId);
+  }
+
+  /**
    * The message box on Home (idea 13, 25 November 2026): start the agent when it is stopped, send the message in a
    * new conversation, then open that conversation. An agent that sleeps in the cloud is woken by the message itself.
    * Says what went wrong, or null once the message has reached the agent; the box then keeps what was typed.
