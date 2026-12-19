@@ -1179,11 +1179,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * What is going on in an agent's workspace, for the first message of a conversation. A fault here never stops the
    * message: the agent can read the same with read_workspace_overview.
    */
-  private workspaceNoteFor(spec: AgentSpec): string {
+  private workspaceNoteFor(spec: AgentSpec, sessionId: string): string {
     if (!spec.group) return "";
     const reader = { groupId: spec.group.groupId, agentId: spec.id };
     try {
-      const sources = overviewSources(this.items, reader.groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(reader.groupId));
+      // The conversation the note opens is left out: it has no request yet, and is not news to its own agent.
+      const sources = overviewSources(this.items, reader.groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(reader.groupId, sessionId));
       return workspaceNote(sources, reader);
     } catch (error) {
       console.error(`Could not write the workspace note for ${spec.name}: ${(error as Error).message}`);
@@ -4723,7 +4724,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // (owner, 29 November 2026): its steps say what to do, and it must go on doing exactly that.
     // A command to the agent's program, such as /compact, is left as it is too: what follows its name are its arguments.
     if (first && record.spec.group && takesWorkspaceNote(text) && !this.store.runSessions(agentId).has(sessionId)) {
-      sent = withWorkspaceNote(sent, `${this.workspaceNoteFor(record.spec)}\n\n${threadNote(sessionId)}`);
+      sent = withWorkspaceNote(sent, `${this.workspaceNoteFor(record.spec, sessionId)}\n\n${threadNote(sessionId)}`);
     }
     await this.client(agentId).request("session.prompt", {
       sessionId: session.harnessSessionId,
@@ -5161,10 +5162,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.store.getSession(agentId, sessionId)) this.threads.personMessage(agentId, sessionId);
   }
 
-  /** The workspace's threads that are not settled, for the workspace's overview, newest change first. */
-  private unsettledThreads(groupId: string): OverviewThread[] {
+  /** The workspace's threads that are not settled, for the workspace's overview, newest change first, but `except`. */
+  private unsettledThreads(groupId: string, except?: string): OverviewThread[] {
     return this.workspaceThreads(groupId).flatMap((thread) =>
-      thread.state.settled
+      thread.state.settled || thread.sessionId === except
         ? []
         : [{ agentId: thread.agentId, agentName: thread.agentName, title: thread.title, reason: thread.state.reason, open: thread.requests.filter((request) => request.state === "open" || request.state === "merge").map((request) => request.words) }],
     );
