@@ -42,6 +42,27 @@ export function usePagesList(): PagesList {
 }
 
 /**
+ * Which kind of artifact the chips of the Artifacts place show: every kind, the pages or the design
+ * systems. It is shared, so that an old address of the Design System's library can open the place on its chip.
+ */
+export type ArtifactKindChoice = "all" | "page" | "design_system";
+
+let artifactKind: ArtifactKindChoice = "all";
+
+export function setArtifactKind(kind: ArtifactKindChoice): void {
+  if (artifactKind === kind) return;
+  artifactKind = kind;
+  tell();
+}
+
+const readArtifactKind = () => artifactKind;
+
+/** The kind the chips of the Artifacts place have chosen. */
+export function useArtifactKind(): ArtifactKindChoice {
+  return useShared(readArtifactKind);
+}
+
+/**
  * The first lines of a page as plain words, for a card that lets them be read from outside: headings, list marks,
  * links, emphasis and formulas give way to their words, and pages inside it are left out.
  */

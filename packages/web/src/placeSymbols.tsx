@@ -122,6 +122,39 @@ export function PagesSymbol(props: SymbolProps) {
   );
 }
 
+/**
+ * Artifacts: a blue card in front of a pale blue one, with a dot, a square and a line cut out, for everything that
+ * people and agents make, pages and design systems alike (the approved mockup "Proposal: Artifacts place", 19
+ * December 2026). It took the place of the symbols of Pages and Design System in the sidebar, which now mark the
+ * two kinds.
+ */
+export function ArtifactsSymbol(props: SymbolProps) {
+  return (
+    <CutSymbol
+      {...props}
+      keep={
+        <>
+          <rect x="6.5" y="2.5" width="15" height="15" rx="3.6" />
+          <rect x="2.5" y="6.5" width="15" height="15" rx="3.6" />
+        </>
+      }
+      cut={
+        <>
+          <circle cx="7.4" cy="11.6" r="2.1" fill="#000" stroke="none" />
+          <rect x="10.6" y="9.6" width="4" height="4" rx="1" fill="#000" stroke="none" />
+          <path d="M5.4 17.6h9.2" strokeWidth="1.9" />
+        </>
+      }
+      body={
+        <>
+          <rect x="6.5" y="2.5" width="15" height="15" rx="3.6" fill={COLOURS.blueLight} />
+          <rect x="2.5" y="6.5" width="15" height="15" rx="3.6" fill={COLOURS.blue} />
+        </>
+      }
+    />
+  );
+}
+
 /** Library: three violet books, the last one leaning, with a band cut across the first two spines. */
 export function LibrarySymbol(props: SymbolProps) {
   return (

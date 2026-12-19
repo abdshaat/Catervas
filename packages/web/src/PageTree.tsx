@@ -14,15 +14,17 @@ import {
   type PageNode,
 } from "./pageTree";
 import { changedInside, rowLabel } from "./pageVersions";
+import { DesignSystemSymbol } from "./placeSymbols";
 import { store } from "./store";
 import { rowTone } from "./ui";
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
 /*
- * The pages of a workspace in the sidebar, as a tree of their own under the heading "Pages" (connected pages,
- * stage 2b). A page with pages inside has an arrow that unfolds it; dragging a page onto a row puts it inside that
- * page, and dragging it between rows puts it at that place. On a phone there is no dragging: "Move to…" in the
- * row's "⋯" menu is the way, because holding a finger on a row scrolls the list.
+ * The artifacts of a workspace in the sidebar, pages and design systems, as a tree of their own under the row
+ * "Artifacts" (connected pages, stage 2b; artifacts, 19 December 2026). Either kind can sit inside the other. A row
+ * with others inside has an arrow that unfolds it; dragging a row onto another puts it inside that one, and dragging
+ * it between rows puts it at that place. On a phone there is no dragging: "Move to…" in the row's "⋯" menu is the
+ * way, because holding a finger on a row scrolls the list.
  */
 
 // ---- Which pages are unfolded, remembered in this browser ---------------------------------------
@@ -64,8 +66,9 @@ function useOpenPages(): Set<string> {
 
 // ---- A page's mark ----------------------------------------------------------------------------------
 
-/** A page's emoji, or the blue page symbol when it has none. */
-export function PageMark({ page, size = 15 }: { page: Pick<WorkspaceItemSummary, "emoji">; size?: number }) {
+/** A page's emoji, or the blue page symbol when it has none; a design system's coloured symbol. */
+export function PageMark({ page, size = 15 }: { page: Pick<WorkspaceItemSummary, "emoji"> & Partial<Pick<WorkspaceItemSummary, "kind">>; size?: number }) {
+  if (page.kind === "design_system") return <DesignSystemSymbol size={size} />;
   if (page.emoji) {
     return (
       <span aria-hidden className="leading-none" style={{ fontSize: size, lineHeight: 1 }}>
@@ -120,7 +123,7 @@ export function PageTree({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedItemId]);
 
-  if (tree.length === 0) return <li className="py-1 pl-8 text-[12px] text-ink-3">No pages yet</li>;
+  if (tree.length === 0) return <li className="py-1 pl-8 text-[12px] text-ink-3">Nothing made yet</li>;
 
   const endDrag = () => {
     draggedPage = null;
@@ -275,8 +278,8 @@ function PageRow({
         {hasInside ? (
           <button
             aria-expanded={open}
-            aria-label={`${open ? "Hide" : "Show"} the pages inside ${page.name}`}
-            title={open ? "Hide the pages inside" : "Show the pages inside"}
+            aria-label={`${open ? "Hide" : "Show"} what is inside ${page.name}`}
+            title={open ? "Hide what is inside" : "Show what is inside"}
             onClick={() => setPageOpen(page.id, !open)}
             className="flex size-5 shrink-0 items-center justify-center rounded-md text-ink-3 hover:text-ink pointer-coarse:h-11 pointer-coarse:w-7"
           >
@@ -313,8 +316,9 @@ function PageRow({
 const NEW_PAGE_NAME = "New page";
 
 /**
- * The "+" beside "⋯" on a page's row, as in Notion: it makes a page inside that page, unfolds the row so the new page
- * can be seen, and opens it. Its line goes at the end of the parent's text, as a new page inside always does.
+ * The "+" beside "⋯" on a row, as in Notion: it makes a page inside that page or design system, unfolds the row so
+ * the new page can be seen, and opens it. Inside a page, its line goes at the end of the parent's text, as a new page
+ * inside always does.
  */
 function NewPageInside({ groupId, parent }: { groupId: string; parent: WorkspaceItemSummary }) {
   const [busy, setBusy] = useState(false);

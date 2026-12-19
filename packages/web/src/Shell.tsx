@@ -27,19 +27,16 @@ export function openPlace(place: Place, space: string | null): void {
       else store.showPage("home");
       return;
     }
-    case "pages":
-      // The Pages dashboard of the workspace: every page, with the pinned and recent ones first.
-      if (group) store.showGroup(group.id, "pages");
+    case "artifacts":
+      // The Artifacts place of the workspace: every page and design system, with the pinned and recent ones first,
+      // on the chip of every kind.
+      if (group) store.showArtifacts(group.id);
       return;
     case "board":
       if (group) store.showGroup(group.id, "board");
       return;
     case "jobs":
       if (group) store.showGroup(group.id, "jobs");
-      return;
-    case "design-system":
-      // The Design System: the look and the voice of the workspace's project.
-      if (group) store.showGroup(group.id, "design-system");
       return;
     case "library":
     case "voice":

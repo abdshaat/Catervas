@@ -9,9 +9,9 @@ import { WorkspaceMark } from "./Rail";
 import { store, useCatervas } from "./store";
 import { setThemeChoice, useThemeChoice } from "./theme";
 import { Seal, StatusDot, statusOf } from "./ui";
-import { artifactsOf, itemsOf } from "./workspaceItems";
+import { artifactsOf } from "./workspaceItems";
 import { openDirectory } from "./Directory";
-import { BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
+import { ArtifactsSymbol, BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
 import { commandRank, commandWorkspace, newThingTitle, PAGE_TEXT_MIN_LETTERS, pagesFoundInside } from "./commandActions";
 
 interface Entry {
@@ -30,7 +30,7 @@ interface Entry {
   run: () => void;
 }
 
-const SECTIONS: Entry["section"][] = ["Agents", "Go to", "Workspaces", "Pages", "Design systems", "Cards", "Actions"];
+const SECTIONS: Entry["section"][] = ["Agents", "Go to", "Workspaces", "Artifacts", "Cards", "Actions"];
 
 /** The command bar: type to go to any screen, agent, workspace or page, or to start and stop agents. */
 export function CommandBar({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -207,8 +207,8 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         section: "Workspaces",
         run: () => store.showGroup(group.id),
       });
-      // Where each is, so that two of the same name can be told apart: a page by the pages it sits inside, which find
-      // it too. A design system says that it is one, and opens in the Design System.
+      // The workspace's artifacts, pages and design systems in one section. Where each is, so that two of the same name
+      // can be told apart: the artifacts it sits inside, which find it too. A design system says that it is one.
       const items = artifactsOf(group);
       for (const hit of itemHits(group.name, items)) {
         const item = items.find((each) => each.id === hit.itemId)!;
@@ -220,20 +220,32 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
           where: hit.where,
           icon: system ? <DesignSystemSymbol size={15} /> : <PageMark page={item} />,
           section: hit.section,
-          run: () => (system ? store.showDesignSystem(group.id, item.id) : store.showItem(group.id, item.id)),
+          run: () => store.showItem(group.id, item.id),
         });
       }
     }
     // Pages of the workspace on screen whose text holds the words, found by Catervas, each with the line that holds
     // them. A page the list already offers because its name matches is not offered twice.
     const hereGroup = state.groups.find((group) => group.id === here);
+    // The Artifacts place of the workspace on screen, which lists its pages and design systems.
+    if (hereGroup && hereGroup.items !== undefined) {
+      list.push({
+        id: "artifacts",
+        label: "Artifacts",
+        also: "pages design systems all",
+        where: hereGroup.name,
+        icon: <ArtifactsSymbol size={15} />,
+        section: "Go to",
+        run: () => store.showArtifacts(hereGroup.id),
+      });
+    }
     const listedByName = (pageId: string) => {
       const entry = list.find((each) => each.id === `item-${pageId}`);
       return entry !== undefined && matchesQuery(entry, pageHits.words);
     };
     for (const page of pagesFoundInside(pageHits.pages, listedByName)) {
-      const item = (hereGroup ? itemsOf(hereGroup) ?? [] : []).find((each) => each.id === page.id);
-      // A design system found by the words of its sections says so, and opens in the Design System.
+      const item = (hereGroup ? artifactsOf(hereGroup) : []).find((each) => each.id === page.id);
+      // A design system found by the words of its sections says so, and opens its own screen.
       const system = pageHits.pages.find((each) => each.id === page.id)?.kind === "design_system";
       list.push({
         id: `pagetext-${page.id}`,
@@ -241,7 +253,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         also: pageHits.words,
         where: system ? `Design system · “${page.line}”` : `“${page.line}”`,
         icon: system ? <DesignSystemSymbol size={15} /> : item?.kind === "page" ? <PageMark page={item} /> : <FileText size={15} className={MAKE_TONE.page} />,
-        section: system ? "Design systems" : "Pages",
+        section: "Artifacts",
         onlyWhenSearching: true,
         run: () => (system ? store.showDesignSystem(here!, page.id) : store.showItem(here!, page.id)),
       });
@@ -260,8 +272,8 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         run: () => store.openBoardCard(here!, card.id),
       });
     }
-    // Common actions in the workspace on screen: a new card or page with the words typed as its name, and giving the
-    // card open on the board to the workspace's agent.
+    // Common actions in the workspace on screen: a new card or page with the words typed as its name, the
+    // Artifacts place, and giving the card open on the board to the workspace's agent.
     const title = newThingTitle(query);
     if (hereGroup && title !== null) {
       list.push(
@@ -279,7 +291,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         {
           id: "new-page",
           label: `New page: ${title}`,
-          also: "make add page note",
+          also: "make add page note artifact",
           where: hereGroup.name,
           icon: <FileText size={14} className={MAKE_TONE.page} />,
           section: "Actions",

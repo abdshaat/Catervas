@@ -31,6 +31,16 @@ export const DESIGN_SECTIONS = [
 ] as const;
 export type DesignSection = (typeof DESIGN_SECTIONS)[number];
 
+/**
+ * The first family of a CSS font-family list, without its quotes: "'Inter', sans-serif" gives "Inter". A generic
+ * family alone, such as "serif", is given as it is. Null for anything that is not a word list.
+ */
+export function fontFamilyName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const first = value.split(",")[0]!.trim().replace(/^["']|["']$/g, "").trim();
+  return first === "" || first.length > 80 ? null : first;
+}
+
 /** The sections that hold fields of their own rather than a list of entries. */
 export const FORM_SECTIONS: readonly DesignSection[] = ["overview", "voice"];
 /** The sections whose entries are code that runs in the closed frame. */
@@ -314,6 +324,11 @@ export interface DesignSystemSummary {
   summary: string | null;
   /** The first colours, in their light look, for the card's strip of colour. */
   colours: string[];
+  /**
+   * The first font families of its text styles, the first one first and none twice, at most two, such as
+   * ["Schibsted Grotesk", "Geist"], for the "Aa" on its card in the Artifacts place.
+   */
+  fonts: string[];
   /** How many items each section of lists holds. */
   counts: Partial<Record<DesignSection, number>>;
   /** How many of the twelve sections hold something. */
@@ -655,6 +670,7 @@ export class DesignSystem {
     const rows = this.systemRows(groupId);
     const counts = this.store.designSystemCounts(groupId);
     const colours = this.store.designSystemColours(groupId);
+    const typography = this.store.designSystemTypography(groupId);
     const overviews = new Map(this.store.designSystemOverviews(groupId).map((row) => [row.system_id, row.data]));
     const comments = new Map(this.store.designSystemOpenComments(groupId).map((row) => [row.system_id, row.count]));
     return rows.map((row) => {
@@ -679,11 +695,22 @@ export class DesignSystem {
             return [];
           }
         });
+      const fonts: string[] = [];
+      for (const each of typography) {
+        if (each.system_id !== row.id || fonts.length >= 2) continue;
+        try {
+          const family = fontFamilyName((JSON.parse(each.data) as Record<string, unknown>).family);
+          if (family && !fonts.includes(family)) fonts.push(family);
+        } catch {
+          // A broken row gives no font.
+        }
+      }
       return {
         id: row.id,
         name: row.name,
         summary,
         colours: strip,
+        fonts,
         counts: listed,
         filled: new Set(mine.map((each) => each.section)).size,
         openComments: comments.get(row.id) ?? 0,

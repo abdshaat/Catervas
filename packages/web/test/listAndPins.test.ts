@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { KanbanCardView } from "@catervas/daemon";
 import { orderCards } from "../src/KanbanList";
 import { parsePins, pinnableUrl, shownPins } from "../src/pins";
-import { itemsOf } from "../src/workspaceItems";
+import { artifactsOf, itemsOf } from "../src/workspaceItems";
 import type { GroupView } from "@catervas/daemon";
 
 const card = (id: string, position: number, extra: Partial<KanbanCardView> = {}) =>
@@ -46,6 +46,15 @@ describe("pins", () => {
     expect(shownPins(saved, itemsOf(group) ?? [])).toEqual([
       { kind: "item", id: "page_1" },
       { kind: "link", url: "https://catervas.com/", label: "Site" },
+    ]);
+  });
+
+  it("shows a pinned design system beside pinned pages, from the artifacts of the workspace (19 December 2026)", () => {
+    const group = { items: [{ id: "page_1", kind: "page", name: "Plan" }, { id: "dsy_1", kind: "design_system", name: "Brand" }, { id: "sht_1", kind: "spreadsheet", name: "Budget" }] } as unknown as GroupView;
+    const saved = parsePins('[{"kind":"item","id":"dsy_1"},{"kind":"item","id":"page_1"},{"kind":"item","id":"sht_1"}]');
+    expect(shownPins(saved, artifactsOf(group))).toEqual([
+      { kind: "item", id: "dsy_1" },
+      { kind: "item", id: "page_1" },
     ]);
   });
 });

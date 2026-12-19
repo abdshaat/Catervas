@@ -20,6 +20,9 @@ const ALLOWED = [
   // The library's own headings, used in the directory only to look up where each item goes, and never shown.
   '"Work and documents": "files"',
   '"Documents and writing": "files"',
+  // The Artifacts place names the kind of a page "Document", as the approved mockup "Proposal: Artifacts place" does
+  // (owner, 18 December 2026). Only these words in PagesDashboard.tsx; every other screen still says page.
+  'const DOCUMENT_WORDS = { one: "Document", many: "Documents" };',
 ];
 
 function sources(dir: string): string[] {
