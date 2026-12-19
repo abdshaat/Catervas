@@ -48,6 +48,7 @@ import {
 import {
   CONVERSATION_PLACEHOLDER,
   answersMessage,
+  answerWords,
   readChatAnswers,
   signInQuestion,
   type ChatAnswer,
@@ -662,7 +663,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.items = this.workspaces.items;
     this.kanban = this.workspaces.kanban;
     // Asked last of the answer actions, so that an answer one of them took over is not written down as a decision.
-    this.kanban.onAnswer(new DecisionsRecorder(this.items));
+    this.decisions = new DecisionsRecorder(this.items);
+    this.kanban.onAnswer(this.decisions);
     this.kanban.setRunHooks(this.factoryRunner.hooks());
     // A blocker the person says is done is checked, and its agent is told once (card kcard_2924ec8328).
     new BlockerVerifier({
@@ -802,6 +804,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly historyTrim: HistoryTrim;
   /** The person's requests in each conversation, and whether each thread is settled. */
   readonly threads: Threads;
+  /** Writes each answered question of ask_the_person on the workspace's Decisions page. */
+  private readonly decisions: DecisionsRecorder;
   /** Links code requests to their pull requests and settles them at the merge, by asking GitHub. */
   readonly threadPullRequests: ThreadPullRequests;
 
@@ -3376,6 +3380,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       folder: new DiskProjectFolder(agentPaths(agentId, this.catervasHome).workspace, this.runtime(spec).view(spec).workspace),
       handOver: this.handOver(agentId, conversation),
       askInChat: this.chatAsker(agentId, conversation),
+      askPerson: (question) => this.askPerson(agentId, conversation, question),
       askToSignIn: this.signInAsker(agentId, conversation),
       showAskedCard: this.askedCardShower(agentId, conversation),
       showItemChanged: this.itemChangeShower(agentId, conversation),
@@ -3595,7 +3600,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     const text = answersMessage(asked.questions, answers);
     const name = this.sharedWith(record, by.personId)?.name ?? null;
-    const answered = () => this.append(agentId, sessionId, { type: "question.answered", id: questionId, answers, personId: by.personId, name });
+    const answered = () => {
+      this.append(agentId, sessionId, { type: "question.answered", id: questionId, answers, personId: by.personId, name });
+      this.afterThreadAnswer(agentId, sessionId, questionId, asked, answers, name);
+    };
     this.answering.add(key);
     try {
       if (this.busyIn(agentId, sessionId)) {
@@ -3604,11 +3612,51 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         answered();
         return;
       }
+      // A question of ask_the_person can be answered long after the agent stopped: the answer starts it again.
+      if (asked.record && this.store.getAgent(agentId)?.state !== "running") await this.start(agentId);
       await this.prompt(agentId, sessionId, text, by);
       answered();
     } finally {
       this.answering.delete(key);
     }
+  }
+
+  /** What an answered question of ask_the_person changes besides the conversation: the Decisions page and its request. */
+  private afterThreadAnswer(
+    agentId: string,
+    sessionId: string,
+    questionId: string,
+    asked: Extract<AgentEvent, { type: "question.asked" }>,
+    answers: ChatAnswer[],
+    writer: string | null,
+  ): void {
+    const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
+    const question = asked.questions[0];
+    const answer = answers[0];
+    if (!question || !answer) return;
+    if (asked.record && groupId) {
+      this.decisions.answeredInThread(groupId, { id: questionId, question: question.question, kind: question.kind }, { choices: answer.picked, text: answer.own ?? "", writer });
+    }
+    if (asked.request) this.threads.settleByAnswer(agentId, sessionId, asked.request, answerWords(answer));
+  }
+
+  /**
+   * A question of ask_the_person (threads, 19 December 2026): it waits in the thread the call came from, on Waiting on
+   * you and in the chat, also in a run of a job. A call that names no thread of this agent opens a thread of its own,
+   * with the question as its one request, which the answer settles. Gives the question's id.
+   */
+  private async askPerson(agentId: string, conversation: string | undefined, question: ChatQuestion): Promise<{ id: string; thread: "this" | "new" }> {
+    const id = `${CHAT_QUESTION}${randomBytes(8).toString("hex")}`;
+    const sessionId = this.currentConversation(agentId, conversation);
+    if (sessionId !== null) {
+      this.append(agentId, sessionId, { type: "question.asked", id, questions: [question], record: true });
+      return { id, thread: "this" };
+    }
+    const session = await this.newSession(agentId, {});
+    this.store.setSessionTitle(agentId, session.id, shortTitle(`Question: ${question.question}`));
+    const request = this.threads.add(agentId, session.id, `Answer: ${question.question}`.slice(0, 300), false);
+    this.append(agentId, session.id, { type: "question.asked", id, questions: [question], record: true, request: request.id });
+    return { id, thread: "new" };
   }
 
   /** Send the answers that waited for the agent to finish its reply in this conversation. */

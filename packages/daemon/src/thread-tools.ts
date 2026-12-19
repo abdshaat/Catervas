@@ -1,3 +1,4 @@
+import { readPersonQuestion, type ChatQuestion } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { requestLine, stateLine, type Threads } from "./threads.js";
 
@@ -148,4 +149,44 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
     default:
       throw new CatervasError(404, `There is no thread tool "${name}".`);
   }
+}
+
+/**
+ * ask_the_person (threads, 19 December 2026). Before threads, each question became a card on the board given to the
+ * person; now it waits in the thread it was asked from, on Waiting on you and in the chat, and the answer comes back
+ * to that thread. The kinds and their words are the board's, so that agents ask as before.
+ */
+export const ASK_PERSON_TOOL = {
+  name: "ask_the_person",
+  description:
+    'Ask the person you work for a question, a decision, or something they must do. It waits in this thread on Waiting on you, and shows in this chat too, and the person answers in place: in their own words ("text"), by picking one or more of a few choices ("choice"), by yes or no ("yes-no"), or by pressing a button once they have done what you asked ("action", such as making a Discord app, signing in somewhere or paying for something). On every kind the person can also write their own answer. Their answer comes back to you in this thread as a new message, also when it comes long after, so end your reply after asking and go on when it arrives. Ask one question per call, written so it can be answered without reading anything else; put what they need to know in "details", with your recommendation and links to pages as [[Page name]]. Never write "open questions" into a page, a report or a plan instead. A quick question while the person is talking with you may instead go to ask_in_chat.',
+  inputSchema: {
+    type: "object",
+    properties: {
+      question: { type: "string", description: 'The question, in one plain sentence of at most 200 characters, such as "Should the free plan include the voice feature?"' },
+      kind: {
+        type: "string",
+        enum: ["text", "choice", "yes-no", "action"],
+        description: '"text" for an answer in their own words, "choice" to pick from "choices", "yes-no" for yes or no, and "action" for something they must do and then report done.',
+      },
+      details: { type: "string", description: "What the person needs to know to answer: the background, what each choice would mean, and your recommendation. Markdown; name pages as [[Page name]]." },
+      choices: { type: "array", items: { type: "string" }, description: 'For "choice": two to ten short choices, each at most 120 characters.' },
+      multiple: { type: "boolean", description: 'For "choice": true when several choices may be picked. Left out, one.' },
+      button: { type: "string", description: 'For "action": the words on the button they press when it is done, such as "I made the Discord app". Left out, "Done".' },
+    },
+    required: ["question", "kind"],
+  },
+};
+
+export async function callAskPerson(ask: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>, args: Args): Promise<string> {
+  let question: ChatQuestion;
+  try {
+    question = readPersonQuestion(args);
+  } catch (error) {
+    throw new CatervasError(400, (error as Error).message);
+  }
+  const asked = await ask(question);
+  return asked.thread === "this"
+    ? `The person sees the question on Waiting on you and in this chat (question ${asked.id}). Their answer comes to you in this thread as a new message, so end your reply now rather than wait for it.`
+    : `Catervas cannot tell which thread this call came from, so the question waits in a new thread of its own (question ${asked.id}), on Waiting on you. The answer goes to that thread.`;
 }

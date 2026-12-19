@@ -34,7 +34,7 @@ const OWNERS: readonly [RegExp, string][] = [
   [/job|loop|finish_step/, "Jobs"],
   // Whiteboards and spreadsheets left Catervas; their old tools stay in the table only as retired.
   [/whiteboard|diagram/, "Whiteboard"],
-  [/board_card|epic|task|column|finish_task|blocker|ask_the_person/, "Board"],
+  [/board_card|epic|task|column|finish_task|blocker/, "Board"],
   [/table|field|records|spreadsheet/, "Spreadsheets"],
   [/chat|^give_file$|^ask_|sign_in/, "Conversation with the person"],
   [/page|knowledge|folder|item|search_pages/, "Pages and knowledge"],

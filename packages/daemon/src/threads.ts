@@ -207,6 +207,14 @@ export class Threads {
     return next;
   }
 
+  /** The person answered the question that a request stood for: the answer is its result. */
+  settleByAnswer(agentId: string, sessionId: string, id: string, answer: string): void {
+    const request = this.store.threadRequest(agentId, id);
+    if (!request || request.sessionId !== sessionId || !requestIsOpen(request)) return;
+    this.store.updateThreadRequest({ ...request, state: "settled", result: `Answered: ${answer}`.slice(0, MAX_RESULT), endedAt: this.now() });
+    this.host.changed(agentId, sessionId);
+  }
+
   /** Open a finished request again, when the person says that its result is wrong. */
   reopen(agentId: string, sessionId: string, id: string): ThreadRequest {
     const request = this.own(agentId, sessionId, id);

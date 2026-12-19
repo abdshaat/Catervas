@@ -44,41 +44,6 @@ const waitsFor = {
 
 export const KANBAN_TOOLS = [
   {
-    name: "ask_the_person",
-    description:
-      'Ask the person you work for a question, a decision, or something they must do, on Waiting on you. It becomes a card given to the person, which they answer in place: in their own words ("text"), by picking one or more of a few choices ("choice"), by yes or no ("yes-no"), or by pressing a button once they have done what you asked ("action", such as making a Discord app). On every kind, the person can also write their own answer instead of a choice or the button: a "choice" or "yes-no" answer then comes back with no choice picked, in their words, and on an "action" card their words come as a reply while the card stays open. The question also shows in the chat you asked it from, answerable there too. Use it whenever you need the person to decide something, answer a question, choose, say yes or no, or do something only they can do, such as making a Discord app, signing in somewhere or paying for something. Their answer is written on the card and comes back to you in this conversation, so end your reply after asking, and go on when it arrives. Ask one question per call, written so it can be answered without reading anything else; put what they need to know in "details", with links to pages as [[Page name]]. Never write "open questions" into a page, a report or a plan instead, where nobody is told they wait: when a page needs the answer, name the page in "details" and write the answer into the page once it comes. A quick question while the person is talking with you in a chat may instead go on a card in that chat, with ask_in_chat.',
-    inputSchema: {
-      type: "object",
-      properties: {
-        question: { type: "string", description: "The question, in one plain sentence of at most 200 characters, such as \"Should the free plan include the voice feature?\"" },
-        kind: {
-          type: "string",
-          enum: ["text", "choice", "yes-no", "action"],
-          description:
-            '"text" for an answer in their own words, "choice" to pick from "choices", "yes-no" for yes or no, and "action" for something they must do and then report done.',
-        },
-        details: {
-          type: "string",
-          description: "What the person needs to know to answer: the background, what each choice would mean, and your recommendation. Markdown; name pages as [[Page name]].",
-        },
-        choices: { type: "array", items: { type: "string" }, description: 'For "choice": two to ten short choices, each at most 120 characters.' },
-        multiple: { type: "boolean", description: 'For "choice": true when several choices may be picked. Left out, one.' },
-        button: {
-          type: "string",
-          description: 'For "action": the words on the button they press when it is done, such as "I made the Discord app". Left out, "Done".',
-        },
-        ask: {
-          type: "string",
-          description: 'Whom to ask: "the person" (in a workspace of several people, its Owners), or the name of one of its people. Left out, the person.',
-        },
-        column: { ...column, description: `${column.description} Left out, the board's first column. Where the board has a column for the person's own tasks, put it there.` },
-        due,
-        labels,
-      },
-      required: ["question", "kind"],
-    },
-  },
-  {
     name: "read_task_board",
     description:
       "Read the workspace's board of cards: its columns from left to right, and in each column its cards from top to bottom, with each card's id, title, who it is given to, due day, priority, labels and number of comments. A card that holds sub-cards lists them under it, with how many are done, and a sub-card lists its own sub-cards the same way. A new board has the columns To do, Doing and Done. When the person gives you a card, Catervas tells you in a message that opens a new conversation named after the card, and what others write on the card later comes to that conversation. Make a new column with create_board_column. Only the person can delete a card or a column.",

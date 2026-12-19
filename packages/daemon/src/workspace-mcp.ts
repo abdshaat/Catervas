@@ -1,4 +1,4 @@
-import { THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callThreadTool } from "./thread-tools.js";
+import { ASK_PERSON_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callThreadTool } from "./thread-tools.js";
 import type { Threads } from "./threads.js";
 import type { RouteTable } from "./routes.js";
 import { FACTORY_TOOL_NAMES, FACTORY_TOOLS, type FactoryTools } from "./factory/tools.js";
@@ -605,6 +605,11 @@ export interface WorkspaceCaller {
    */
   askInChat?: ((questions: ChatQuestion[]) => string) | string;
   /**
+   * Put a question of ask_the_person in the thread this call came from, or in a new thread when Catervas cannot tell
+   * it (threads, 19 December 2026). Left out where the host cannot.
+   */
+  askPerson?: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>;
+  /**
    * Show a card in the conversation this call came from that asks the person to sign in to one of the agent's
    * connectors, with ask_to_sign_in, and give the connector's title. Refuses with a CatervasError that tells the agent
    * what to do when the agent holds no such connector, or it signs in with no browser page. A sentence instead when
@@ -1082,7 +1087,7 @@ export function overviewSources(
 
 /** The tools a host offers its agents, from what it offers. */
 export function workspaceTools(offers: WorkspaceOffers): readonly McpTool[] {
-  return [...BASE_TOOLS, ...(offers.threads ? THREAD_TOOLS : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : []), ...(offers.context ? [...CONTEXT_TOOLS, ...CARD_PROGRESS_TOOLS] : []), ...(offers.fixedSteps ? [OPEN_PULL_REQUEST_TOOL, JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL] : [])];
+  return [...BASE_TOOLS, ...(offers.threads ? [...THREAD_TOOLS, ASK_PERSON_TOOL] : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : []), ...(offers.context ? [...CONTEXT_TOOLS, ...CARD_PROGRESS_TOOLS] : []), ...(offers.fixedSteps ? [OPEN_PULL_REQUEST_TOOL, JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL] : [])];
 }
 
 export async function registerWorkspaceMcp(
@@ -1126,7 +1131,9 @@ export async function registerWorkspaceMcp(
       const unverified = fixedSteps ? await fixedSteps.unverifiedFinishRefusal(caller, name, args) : null;
       if (unverified) throw new CatervasError(409, unverified);
       const result =
-        threads && THREAD_TOOL_NAMES.has(name)
+        name === ASK_PERSON_TOOL.name && caller.askPerson
+          ? await callAskPerson(caller.askPerson, args)
+          : threads && THREAD_TOOL_NAMES.has(name)
           ? callThreadTool(threads, caller, name, args)
           : fixedSteps && name === OPEN_PULL_REQUEST_TOOL.name
           ? await callOpenPullRequest(fixedSteps, caller, args)

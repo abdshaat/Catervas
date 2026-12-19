@@ -93,12 +93,17 @@ function flat(words: string, most: number): string {
 }
 
 /** The line a Decisions page gets for one answered question. */
-export function decisionLine(card: Pick<KanbanCardDetail, "id" | "title">, answer: { choices: string[]; text: string; writer: string | null }, at: Date): string {
+export function decisionLine(
+  card: Pick<KanbanCardDetail, "id" | "title">,
+  answer: { choices: string[]; text: string; writer: string | null },
+  at: Date,
+  ref = `card ${card.id}`,
+): string {
   const picked = answer.choices.join(", ");
   const words = flat(answer.text, KNOWLEDGE_LESSON_LIMITS.answer);
   const said = picked !== "" && words !== "" ? `${picked}: ${words}` : picked !== "" ? picked : words;
   const day = `${at.getDate()} ${MONTHS[at.getMonth()]!.slice(0, 3)}`;
-  return `- **${day}**, ${flat(answer.writer ?? "the person", 80)}: ${flat(card.title, 200)} **${said.endsWith(".") || said.endsWith("…") ? said : `${said}.`}** (card ${card.id})`;
+  return `- **${day}**, ${flat(answer.writer ?? "the person", 80)}: ${flat(card.title, 200)} **${said.endsWith(".") || said.endsWith("…") ? said : `${said}.`}** (${ref})`;
 }
 
 /** A page's Markdown with a line added at the end of the month's heading, which is made when it is not there yet. */
@@ -123,6 +128,24 @@ export class DecisionsRecorder implements KanbanAnswerAction {
     private readonly items: WorkspaceItems,
     private readonly now: () => Date = () => new Date(),
   ) {}
+
+  /**
+   * A question of ask_the_person answered in its thread (threads, 19 December 2026). As for a card, an "action"
+   * question decides nothing for later and is not written.
+   */
+  answeredInThread(groupId: string, question: { id: string; question: string; kind: string }, answer: { choices: string[]; text: string; writer: string | null }): void {
+    if (question.kind !== "text" && question.kind !== "choice" && question.kind !== "yes-no") return;
+    try {
+      const page = decisionsPage(this.items.knowledgePages(groupId));
+      if (page === null) return;
+      const at = this.now();
+      const read = this.items.readPage(groupId, page.id);
+      const line = decisionLine({ id: question.id, title: question.question }, answer, at, "asked in a thread");
+      this.items.writePage(groupId, page.id, withDecision(read.markdown, line, at), "Catervas", read.revision);
+    } catch (error) {
+      console.error(`Could not add an answer to the Decisions page: ${(error as Error).message}`);
+    }
+  }
 
   answered(groupId: string, card: KanbanCardDetail, answer: { choices: string[]; text: string; person: string | null; writer: string | null }): boolean {
     const kind = card.ask?.kind;
