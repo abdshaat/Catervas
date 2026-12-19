@@ -27,7 +27,7 @@ interface Connector {
 const OFFERS: WorkspaceOffers[] = [];
 for (const goal of [false, true]) OFFERS.push({ goal });
 // The largest a workspace connection gets: every part offered.
-OFFERS.push({ goal: true, designSystem: true, factory: true });
+OFFERS.push({ goal: true, threads: true, designSystem: true, context: true });
 
 const CONNECTORS: Connector[] = [
   ...OFFERS.map((offers) => ({
@@ -70,8 +70,8 @@ describe("what each connector Catervas serves tells an agent", () => {
   });
 
   it("send an agent in a workspace to the tools for every kind of request, even in the shortest form", () => {
-    const text = workspaceInstructions({ goal: true });
-    for (const tool of ["create_page", "edit_page", "give_file", "create_board_card", "move_board_card", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
+    const text = workspaceInstructions({ goal: true, threads: true });
+    for (const tool of ["create_page", "edit_page", "give_file", "add_request", "settle_request", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
       expect(text).toContain(tool);
     }
     // The calendar and the mailbox left Catervas (29 November and 16 December 2026), and the goal is named only where offered.
