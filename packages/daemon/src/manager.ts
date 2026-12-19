@@ -5133,8 +5133,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const live = record.state === "running" ? this.liveState(agentId) : null;
     const asking =
       (live !== null && [...live.permissions.values()].some((permission) => permission.sessionId === sessionId)) ||
-      this.chatQuestions(agentId).some((question) => question.sessionId === sessionId) ||
-      this.store.hasOpenAskIn(sessionId);
+      this.chatQuestions(agentId).some((question) => question.sessionId === sessionId);
     const now = Date.now();
     const waiting = live !== null && waitingSessions(live, now).includes(sessionId) ? (live.waiting.get(sessionId) ?? []) : [];
     const lastEnd = this.store.lastTurnEnd(agentId, sessionId);

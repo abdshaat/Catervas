@@ -634,29 +634,6 @@ export class AgentData {
     });
   }
 
-  /**
-   * What a card's conversation says about the work, for the card itself (card kcard_4c5aa5ade1): the newest list of
-   * steps, how the newest reply ended, when the conversation last changed, and the texts that name a pull request,
-   * newest first: the agent's words, and the answers of its tools, where `gh pr create` prints the address.
-   */
-  cardWorkEvents(agentId: string, sessionId: string): { steps: StoredEvent | null; lastEnd: StoredEvent | null; lastTs: number | null; pullTexts: string[] } {
-    const newest = (type: string) =>
-      this.db
-        .prepare(`SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND type = ? ORDER BY seq DESC LIMIT 1`)
-        .get(agentId, sessionId, type) as EventRow | undefined;
-    const steps = newest("plan.update");
-    const lastEnd = newest("turn.end");
-    const last = this.db.prepare(`SELECT MAX(ts) AS ts FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ?`).get(agentId, sessionId) as { ts: number | null };
-    const pulls = this.db
-      .prepare(
-        `SELECT payload FROM events INDEXED BY events_session
-         WHERE agent_id = ? AND session_id = ? AND type IN ('message.delta', 'tool.update') AND payload LIKE '%github.com/%/pull/%'
-         ORDER BY seq DESC LIMIT 50`,
-      )
-      .all(agentId, sessionId) as { payload: string }[];
-    return { steps: steps ? toEvent(steps) : null, lastEnd: lastEnd ? toEvent(lastEnd) : null, lastTs: last.ts ?? null, pullTexts: pulls.map((row) => row.payload) };
-  }
-
   /** The most recent events of one type, newest first. */
   recentEventsOfType(agentId: string, type: AgentEvent["type"], limit: number): StoredEvent[] {
     return (
@@ -694,41 +671,12 @@ export class AgentData {
     return row?.session_id ?? null;
   }
 
-  /** The conversations an agent keeps for cards, by the card's id (card kcard_669f08a4a7). */
-  cardConversations(agentId: string): Map<string, string> {
-    const rows = this.db
-      .prepare(`SELECT peer_id, session_id FROM team_conversations WHERE agent_id = ? AND peer_id LIKE 'card:%'`)
-      .all(agentId) as { peer_id: string; session_id: string }[];
-    return new Map(rows.map((row) => [row.peer_id.slice("card:".length), row.session_id]));
-  }
-
   /** How the newest reply in a conversation ended, or null when none ended yet. */
   lastTurnEnd(agentId: string, sessionId: string): StoredEvent | null {
     const row = this.db
       .prepare(`SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND type = 'turn.end' ORDER BY seq DESC LIMIT 1`)
       .get(agentId, sessionId) as EventRow | undefined;
     return row ? toEvent(row) : null;
-  }
-
-  /** Whom a conversation of an agent is with, such as "card:<id>" for a card's conversation, or null for none. */
-  teamPeerOf(agentId: string, sessionId: string): string | null {
-    // A card's row comes first: a new agent's first conversation is opened by a card and also kept as the general one
-    // (peer ""), and the general row alone hid the card from every caller (proposals, faults, card marks).
-    const row = this.db
-      .prepare(`SELECT peer_id FROM team_conversations WHERE agent_id = ? AND session_id = ? ORDER BY peer_id LIKE 'card:%' DESC, peer_id LIMIT 1`)
-      .get(agentId, sessionId) as { peer_id: string } | undefined;
-    return row?.peer_id ?? null;
-  }
-
-  /**
-   * The cards whose conversation this is, by their ids: usually one, several when a card went on in an earlier card's
-   * conversation. Empty for a conversation that no card opened.
-   */
-  cardsOfConversation(agentId: string, sessionId: string): string[] {
-    const rows = this.db
-      .prepare(`SELECT peer_id FROM team_conversations WHERE agent_id = ? AND session_id = ? AND peer_id LIKE 'card:%' ORDER BY peer_id`)
-      .all(agentId, sessionId) as { peer_id: string }[];
-    return rows.map((row) => row.peer_id.slice("card:".length));
   }
 
   setTeamConversation(agentId: string, peerId: string, sessionId: string): void {
