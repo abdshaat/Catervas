@@ -105,11 +105,6 @@ export interface Seen {
   groups: GroupView[];
   jobStatuses: JobStatus[];
   firstUse: FirstUseView;
-  /**
-   * Whether the workspace signs in to GitHub by itself and chooses its repositories there, as in Catervas Cloud, where
-   * an agent reports no repositories of its own (`offers.hostedAgents` without `offers.github`).
-   */
-  workspaceGitHub?: boolean;
   /** The workspaces' Model centers that have been read, which say which key each agent uses. */
   modelCenters?: Record<string, ModelCenterView>;
 }
@@ -166,8 +161,6 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
       id: "github",
       title: "Connect GitHub to the workspace",
       explain: "The workspace's agents then act as this GitHub account.",
-      // In the cloud a workspace's GitHub sign-in is not part of the workspace as the dashboard reads it, so the button
-      // ticks this step when it sees the sign-in.
       done: group?.github != null,
       button: group ? { label: "Connect GitHub", action: { kind: "github", groupId: group.id } } : null,
     });
@@ -292,24 +285,13 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
     case "software": {
       const withRepo = members.find((each) => each.repositories.length > 0) ?? null;
       steps.push(
-        seen.workspaceGitHub
-          ? {
-              // In the cloud the workspace's GitHub window chooses the repositories, and an agent reports none of its
-              // own, so this step is done once the workspace is signed in to GitHub, which reaches every repository it
-              // may. Until 7 December 2026 it pointed at an agent setting the cloud does not have and never ticked.
-              id: "repository",
-              title: "Choose the repository the agent works on",
-              explain: "With none chosen, the agent may work on every repository the account reaches.",
-              done: ticks.github !== undefined || group?.github != null,
-              button: group ? { label: "Choose one", action: { kind: "github", groupId: group.id } } : null,
-            }
-          : {
-              id: "repository",
-              title: "Choose the repository the agent works on",
-              explain: "",
-              done: withRepo !== null,
-              button: agent ? { label: "Choose one", action: { kind: "agent-access", agentId: agent.id } } : null,
-            },
+        {
+          id: "repository",
+          title: "Choose the repository the agent works on",
+          explain: "",
+          done: withRepo !== null,
+          button: agent ? { label: "Choose one", action: { kind: "agent-access", agentId: agent.id } } : null,
+        },
         {
           id: "change",
           title: "Ask it for one small change",

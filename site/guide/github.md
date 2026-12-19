@@ -71,14 +71,6 @@ A workspace can have one GitHub account that all its agents act as. The account'
 
 An agent can have an account of its own, set in its own **Settings**. Such an agent acts as that account instead. The workspace's choice of repositories does not apply to that agent.
 
-In Catervas Cloud, the workspace signs in to GitHub by itself, because the cloud has no GitHub accounts of a computer to choose from. Only an Owner of the workspace can do it:
-
-1. Press **Connect** at the right end of the bar at the top.
-2. Press **Sign in to GitHub**. Catervas shows a short code.
-3. Press **Open GitHub**, type the code there, and approve Catervas.
-
-The panel then names the account. Every agent of the workspace without a GitHub sign-in of its own acts as that account. To keep the agents to a few repositories, choose each one in the list of the account's repositories, and press **Limit to this repository**. The list shows every repository that the account reaches through Catervas's GitHub app. **Give Catervas's GitHub app more repositories on GitHub** opens the page where you add more. Two workspaces can use the same GitHub account, each with its own repositories.
-
 ## Choosing the repositories the agents work on
 
 Until you choose, the agents of a workspace can work on every repository that its GitHub account can reach. To keep them to a few:

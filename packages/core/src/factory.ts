@@ -2,7 +2,7 @@
  * The records of the software factory (MVP epic, card kcard_0d1c843466): one run of Cato from an approved spec to a
  * delivered application, its steps, the evidence for each requirement, and the policy under which the delivered
  * application is maintained. They are plain data, scoped by workspace and application, and checked here so that
- * the daemon and Catervas Cloud keep and change them by the same rules. No record holds a secret.
+ * the daemon keeps and changes them by the same rules everywhere. No record holds a secret.
  */
 import { z } from "zod";
 import { EVERY_MINUTES, nextWake, previousWake } from "./workflow.js";

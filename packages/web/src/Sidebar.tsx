@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronRight,
   KeyRound,
-  LogOut,
   Mic,
   Monitor,
   Moon,
@@ -13,16 +12,13 @@ import {
   Plus,
   Search,
   Settings as SettingsIcon,
-  Sheet,
   SquarePen,
   Sun,
   Trash2,
-  Presentation,
   Flag,
   BookOpen,
   Users,
   Activity as ActivityIcon,
-  Wallet,
   Share2,
   Palette,
   Repeat,
@@ -42,17 +38,15 @@ import { PageTree, setPageOpen } from "./PageTree";
 import { pageTrail } from "./pageTree";
 import { PersonMark } from "./PersonMark";
 import { FirstStepsRow } from "./FirstUse";
-import { mayMakeWorkspaces, showsMembers } from "./people";
+import { showsMembers } from "./people";
 import { agentsOn, looseAgents, placeOf, type Place } from "./space";
 import { LOOSE_SPACE, store, useCatervas, type State, type WorkspaceTab } from "./store";
 import { openPlace } from "./Shell";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { Button, LogoMark, Seal, statusOf } from "./ui";
-import { foldersOf, itemsOf } from "./workspaceItems";
+import { itemsOf } from "./workspaceItems";
 import { changedPages, deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
-import { MAKE_TONE, WHITEBOARD_TONE } from "./itemIcon";
-import { SIGN_OUT_ADDRESS } from "./cloudWords";
 import { UNTITLED } from "./conversationMenu";
 import type { GlobalSection } from "./globalSettings";
 
@@ -115,7 +109,7 @@ export function sidebarPlaces(offers: HostOffers, inWorkspace: boolean, keepsPag
 }
 
 /** The tabs of a workspace that are parts of Settings in the sidebar, not places of their own. */
-export const SETTINGS_TABS: WorkspaceTab[] = ["settings", "goal", "context", "activity", "members", "access", "keys"];
+export const SETTINGS_TABS: WorkspaceTab[] = ["settings", "goal", "context", "activity", "members", "access"];
 
 /** Whether the screen is a part of Settings, so that the sidebar lists the parts of Settings. */
 export function inSettings(state: Pick<State, "page" | "workspaceTab">): boolean {
@@ -218,7 +212,7 @@ function MainNav({
   const [pagesOpen, setPagesOpen] = usePagesOpen();
   // A page that is opened shows in the tree, so the tree opens with it.
   useEffect(() => {
-    if (openItem?.kind === "page" && !pagesOpen) setPagesOpen(true);
+    if (openItem && !pagesOpen) setPagesOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openItem?.id]);
   const members = agentsOn(space, agents, groups);
@@ -227,10 +221,8 @@ function MainNav({
     onShown();
   };
   const onTab = (tab: WorkspaceTab) => page === "groups" && state.workspaceTab === tab && state.selectedGroupId === group?.id;
-  const sheets = group ? items.filter((each) => each.kind !== "page").length + foldersOf(group).length : 0;
-  const boards = group?.boards.length ?? 0;
   const jobs = group ? groupJobCount(state.jobStatuses, group.id) : 0;
-  const pageCount = items.filter((each) => each.kind === "page").length;
+  const pageCount = items.length;
   const changed = changedPages(items);
   const places = sidebarPlaces(offers, group !== undefined, group !== undefined && itemsOf(group) !== null);
   const deleted = group ? deletedRoots(group.deletedPages ?? []) : { rows: [], anyNew: false };
@@ -340,7 +332,7 @@ function MainNav({
               {pagesOpen && (
                 <ul aria-label="Pages" className="side-tree unfold">
                   {pageCount > 0 ? (
-                    <PageTree groupId={group.id} items={items} selectedItemId={openItem?.kind === "page" ? openItem.id : null} />
+                    <PageTree groupId={group.id} items={items} selectedItemId={openItem?.id ?? null} />
                   ) : (
                     <li className="px-2 py-1 text-[12px] text-ink-3">No pages yet</li>
                   )}
@@ -377,28 +369,6 @@ function MainNav({
           {group && places.includes("design-system") && (
             <li>
               <SideRow icon={<DesignSystemSymbol size={16} />} label="Design System" active={onTab("design-system")} onClick={() => go("design-system")} />
-            </li>
-          )}
-          {/* Spreadsheets and whiteboards leave Catervas (card "Remove spreadsheets, whiteboards and folders"). Until
-              then a workspace that still has some keeps a quiet row for each, so that nothing becomes unreachable. */}
-          {group && itemsOf(group) !== null && (sheets > 0 || (page === "item" && openItem && openItem.kind !== "page")) && (
-            <li>
-              <SideRow
-                icon={<Sheet size={15} aria-hidden className={MAKE_TONE.spreadsheet} />}
-                label="Sheets"
-                active={onTab("files") || (page === "item" && openItem !== undefined && openItem.kind !== "page")}
-                onClick={() => go("files")}
-              />
-            </li>
-          )}
-          {group && (boards > 0 || page === "board") && (
-            <li>
-              <SideRow
-                icon={<Presentation size={15} aria-hidden className={WHITEBOARD_TONE} />}
-                label="Whiteboards"
-                active={onTab("whiteboards") || page === "board"}
-                onClick={() => go("whiteboards")}
-              />
             </li>
           )}
         </ul>
@@ -710,7 +680,7 @@ function PersonRow() {
               {theme === each.id && <Check size={14} aria-hidden />}
             </button>
           ))}
-          {(offers.voice || offers.signOut) && <MenuSeparator />}
+          {offers.voice && <MenuSeparator />}
           {offers.voice && (
             <button
               role="menuitem"
@@ -725,13 +695,6 @@ function PersonRow() {
               Voice typing
             </button>
           )}
-          {offers.signOut && (
-            // A plain link: the sign-in in front of the host ends the session at this address and shows its own page.
-            <a role="menuitem" tabIndex={-1} href={SIGN_OUT_ADDRESS} className={MENU_ITEM}>
-              <LogOut size={14} aria-hidden className="text-ink-3" />
-              Sign out
-            </a>
-          )}
         </FloatingMenu>
       )}
     </>
@@ -745,7 +708,7 @@ function asking(agents: AgentView[]): number {
 
 /** The top of the sidebar: which workspace is on screen, and its menu of the others. */
 export function WorkspaceSwitcher({ space }: { space: string | null }) {
-  const { groups, agents, offers, me } = useCatervas();
+  const { groups, agents, offers } = useCatervas();
   const opener = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const [find, setFind] = useState("");
@@ -840,21 +803,19 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
             </button>
           )}
           {shownGroups.length === 0 && shownLoose.length === 0 && <p className="px-2.5 py-2 text-[13px] text-ink-3">Nothing has that name.</p>}
-          {(mayMakeWorkspaces(me) || group) && <MenuSeparator />}
-          {mayMakeWorkspaces(me) && (
-            <button
-              role="menuitem"
-              tabIndex={-1}
-              className={MENU_ITEM}
-              onClick={() => {
-                close(false);
-                setMaking(true);
-              }}
-            >
-              <Plus size={15} aria-hidden className="text-ink-3" />
-              New workspace
-            </button>
-          )}
+          <MenuSeparator />
+          <button
+            role="menuitem"
+            tabIndex={-1}
+            className={MENU_ITEM}
+            onClick={() => {
+              close(false);
+              setMaking(true);
+            }}
+          >
+            <Plus size={15} aria-hidden className="text-ink-3" />
+            New workspace
+          </button>
           {group && (
             <button
               role="menuitem"
@@ -911,7 +872,6 @@ function SettingsNav({ space, onShown }: { space: string | null; onShown: () => 
         { id: "context", label: "Context", icon: <BookOpen size={15} aria-hidden /> },
         ...(showsMembers(people[group.id], me) ? [{ id: "members" as const, label: "Members", icon: <Users size={15} aria-hidden /> }] : []),
         ...(offers.shelf ? [{ id: "access" as const, label: "Shared access", icon: <Share2 size={15} aria-hidden /> }] : []),
-        ...(offers.workspaceKeys ? [{ id: "keys" as const, label: offers.modelCenter ? "Spending" : "Model and spending", icon: <Wallet size={15} aria-hidden /> }] : []),
         ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity", icon: <ActivityIcon size={15} aria-hidden /> }] : []),
       ]
     : [];

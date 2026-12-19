@@ -41,7 +41,7 @@ Each workspace keeps these things for its own project:
 - Talk to each agent in a chat window that looks the same for every agent program.
 - Approve each file change or command before the agent does it, or let the agent work without asking.
 - Answer your agents from Discord or Slack when you are away from your computer.
-- Keep pages, spreadsheets, whiteboards and a board of cards that you and the agent both read and change.
+- Keep pages and a board of cards that you and the agent both read and change.
 - Make jobs: work that starts by itself on a schedule and asks you where it needs an answer.
 - Give a card to an agent. The agent works on it and checks its work. A change to code ends as a pull request.
 - Build a whole application from a spec as an epic. You approve the spec, and Cato works through the tasks, proves each one and delivers a pull request.
@@ -53,7 +53,7 @@ Each workspace keeps these things for its own project:
 
 Catervas provides no AI model. It does not include, resell or charge for model use. Each workspace uses your own key or plan from the company that makes the model. Examples are an Anthropic API key, a Claude subscription, a ChatGPT plan and an OpenRouter account. You keep them in the workspace's Model center, and you pay that company directly.
 
-Catervas is not a hosted service. It runs on your computer, and only that computer can open the dashboard. You do not need a Catervas account. A version of Catervas in the cloud is in testing with invited people only, and nobody can sign up for it yet.
+Catervas is not a hosted service. It runs on your computer, and only that computer can open the dashboard. You do not need a Catervas account. Catervas is open source under the MIT License.
 
 Catervas does not make a team of agents. A workspace can hold several agents, but each works on its own. They reach each other only through comments on board cards.
 

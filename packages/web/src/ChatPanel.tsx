@@ -86,9 +86,9 @@ export function ChatPanel({
       ? plan.steps.map((step, at) => ({ key: at, words: step.text, detail: step.text, state: step.status === "done" ? "done" : step.status === "in_progress" ? "running" : "waiting" }))
       : [];
   const reply = useMemo(() => replyCheckpoints(events, sessionId), [events, sessionId]);
-  // Only the agent's own connectors are named. Where the host lists them elsewhere, as the cloud does, all are.
+  // Only the agent's own connectors are named.
   const own = new Set(agent.connectors.map((connector) => connector.name));
-  const connectors = agent.connectorCount === undefined ? overview.connectors.filter((name) => own.has(name)) : overview.connectors;
+  const connectors = overview.connectors.filter((name) => own.has(name));
   const web = [
     overview.searches > 0 && `${overview.searches} ${overview.searches === 1 ? "search" : "searches"}`,
     overview.pagesRead > 0 && `${overview.pagesRead} ${overview.pagesRead === 1 ? "page" : "pages"}`,
@@ -103,7 +103,7 @@ export function ChatPanel({
         <Button dense iconOnly variant="quiet" aria-label="Close the panel" title="Close the panel" icon={<X size={15} aria-hidden />} onClick={onClose} />
       </div>
       {subagents.length > 0 && onOpenSubagent && (
-        <Section title={`Subagents · ${subagents.length}${subagents.some((subagent) => subagent.state === "working") ? ` · ${subagents.filter((subagent) => subagent.state === "working").length} working` : ""}`}>
+        <Section title={`Subagents · ${subagents.length}`}>
           <SubagentRows subagents={subagents} openId={openSubagent} onOpen={onOpenSubagent} agentName={agent.name} />
         </Section>
       )}

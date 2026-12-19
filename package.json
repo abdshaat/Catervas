@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsc -b && pnpm --filter @catervas/runner bundle && pnpm --filter @catervas/web build",
     "typecheck": "tsc -b && pnpm --filter @catervas/web exec tsc -p . --noEmit",
-    "test": "pnpm build && vitest run && pnpm --filter @catervas/cloud test",
+    "test": "pnpm build && vitest run",
     "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo",
     "package": "pnpm build && node scripts/pack.mjs",
     "check-package": "pnpm build && node scripts/check-package.mjs"
@@ -34,8 +34,7 @@
     "onlyBuiltDependencies": [
       "better-sqlite3",
       "esbuild",
-      "node-pty",
-      "workerd"
+      "node-pty"
     ]
   }
 }

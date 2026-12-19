@@ -13,7 +13,7 @@ const AGENTS_EVERY_MS = 60_000;
 const WIDTH = 264;
 
 /**
- * Tell Catervas that this page or spreadsheet is open here, and whether its person is typing in it, while it is
+ * Tell Catervas that this page is open here, and whether its person is typing in it, while it is
  * open in a workspace of several people. In a workspace of one person nothing is sent and nothing is shown.
  */
 export function useShowingItem(itemId: string, shared: boolean, typing: boolean): void {
@@ -122,7 +122,7 @@ export function PresenceBar({ others, now = Date.now() }: { others: ItemViewers;
   );
 }
 
-/** The blue band shown while another person is typing in the same page or spreadsheet. */
+/** The blue band shown while another person is typing in the same page. */
 export function WritingBand({ others, what }: { others: ItemViewers | null; what: string }) {
   const words = writingWords(others, what);
   if (!words) return null;

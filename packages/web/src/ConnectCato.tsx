@@ -10,10 +10,10 @@ import { Button, FIELD, Seal } from "./ui";
  * Model center once, because a key there also gives the agent a model.
  */
 export function useNeedsModel(agent: AgentView | null): boolean {
-  const { modelCenters, offers, firstUse } = useCatervas();
+  const { modelCenters, firstUse } = useCatervas();
   const groupId = agent?.group?.id ?? null;
   const [unread, setUnread] = useState(false);
-  const candidate = agent !== null && agent.harness.id === "goose" && groupId !== null && !offers.hostedAgents;
+  const candidate = agent !== null && agent.harness.id === "goose" && groupId !== null;
   // Read again each time the agent starts or stops, because a running agent takes a Model center key only at its
   // start, and the Model center then names the key it uses.
   useEffect(() => {

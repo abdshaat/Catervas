@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import { setDeleteWait } from "../src/workspace-mcp.js";
 import { Client, sleep, tempHome } from "./helpers.js";
+import type { Store } from "../src/store.js";
 
 /**
  * Jobs set up by typing to an agent of a workspace: the agent describes the
@@ -110,7 +111,9 @@ describe("an agent setting up a job the person asked for", () => {
 
     // The job itself, as the Jobs screen reads it.
     const job = await jobOf(made.id);
-    expect(job).toMatchObject({ id: made.id, groupId: billing.id, on: true, agent: { id: alice.id, name: "alice" }, drawing: null, ready: true });
+    expect(job).toMatchObject({ id: made.id, groupId: billing.id, on: true, agent: { id: alice.id, name: "alice" }, ready: true });
+    expect(job).not.toHaveProperty("drawing");
+    expect(job).not.toHaveProperty("whiteboards");
     expect(job.problems).toEqual([]);
     // The five steps listed, and the End Catervas added for the last task.
     expect(job.steps.map((step: { kind: string }) => step.kind)).toEqual(["task", "task", "check", "ask", "task", "end"]);
@@ -201,11 +204,13 @@ describe("an agent setting up a job the person asked for", () => {
     expect((await tool(carol, "create_job", { ...ticketJob, runner: "alice" })).error).toContain("No agent of this workspace");
   });
 
-  it("makes a job in a workspace with no whiteboard, and makes no whiteboard for it", async () => {
-    expect((await group(website.id)).boards).toEqual([]);
+  it("makes a job in a workspace, and makes no whiteboard for it", async () => {
+    const boards = () => (client.daemon.manager as unknown as { store: Store }).store.listBoards(website.id);
+    expect(boards()).toEqual([]);
     const job = { name: "Weekly release", schedule: { days: ["fri"], time: "16:00" }, steps: [{ key: "r", kind: "task", instructions: "Release." }] };
     expect(await tool(carol, "create_job", job)).toMatchObject({ ready: true });
-    expect((await group(website.id)).boards).toEqual([]);
+    expect(boards()).toEqual([]);
+    expect(await group(website.id)).not.toHaveProperty("boards");
   });
 
 });

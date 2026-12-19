@@ -29,7 +29,7 @@ import type { AgentView, GroupView, KanbanBoard, KanbanCardDetail, KanbanCardVie
 import { cardMatches, cardsIn, dropIndex, dueWords, heldWords, epicStateWords, isWaiting, pageOf, today, type ShownPlace } from "./kanbanBoard";
 import { KanbanPager } from "./KanbanPager";
 import { FloatingMenu, MenuItem, MenuSeparator, anchorBelow, useDismiss } from "./Menu";
-import { ownerOnly } from "./cloudWords";
+import { ownerOnly } from "./agentWords";
 import { cardWaitsOnYou, isFinishedColumn } from "./waitingCards";
 import { store, useCatervas } from "./store";
 import { Button, Cato, ConfirmButton, FIELD, Seal, StatusDot, StatusPill, statusOf, Switch } from "./ui";

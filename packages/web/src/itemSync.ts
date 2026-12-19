@@ -27,7 +27,7 @@ export interface Shown {
 }
 
 /**
- * Keep an open page or spreadsheet and the daemon in step.
+ * Keep an open page and the daemon in step.
  *
  * The editor reports each change by handing over a way to read its content.
  * The content is read and saved a moment after the changes stop. When an

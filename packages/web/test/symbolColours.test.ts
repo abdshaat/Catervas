@@ -22,14 +22,12 @@ function sources(dir: string): string[] {
 
 const FILES = sources(SRC).map((path) => ({ file: relative(SRC, path).replaceAll("\\", "/"), text: readFileSync(path, "utf8") }));
 
-/** Each lucide symbol of a kind of thing, with the shared colours that may stand beside it. */
+/**
+ * Each lucide symbol of a kind of thing, with the shared colours that may stand beside it. Spreadsheets, whiteboards
+ * and folders, with their symbols and colours, left Catervas in December 2026.
+ */
 const KIND_SYMBOLS: Record<string, string[]> = {
   FileText: ["MAKE_TONE.page", "toneFor("],
-  Sheet: ["MAKE_TONE.spreadsheet", "toneFor("],
-  Presentation: ["WHITEBOARD_TONE"],
-  Folder: ["FOLDER_TONE"],
-  FolderPlus: ["FOLDER_TONE"],
-  FolderOpen: ["FOLDER_TONE"],
 };
 
 /**
@@ -38,7 +36,6 @@ const KIND_SYMBOLS: Record<string, string[]> = {
  */
 const NEUTRAL: { file: string; symbol: string; uses: number; why: string }[] = [
   { file: "Settings.tsx", symbol: "FileText", uses: 1, why: "an agent's instruction files, not workspace pages" },
-  { file: "Checkpoints.tsx", symbol: "Folder", uses: 1, why: "the files a checkpoint changed, not a workspace folder" },
 ];
 
 /** Every `<Symbol … />` in a file, across lines, with the text of its attributes. */
@@ -47,7 +44,7 @@ function uses(text: string, symbol: string): string[] {
 }
 
 describe("one colour for one thing", () => {
-  it("colours every symbol of a page, spreadsheet, whiteboard or folder with its shared colour", () => {
+  it("colours every symbol of a page with its shared colour", () => {
     const grey: string[] = [];
     for (const { file, text } of FILES) {
       for (const [symbol, tones] of Object.entries(KIND_SYMBOLS)) {

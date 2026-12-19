@@ -9,16 +9,14 @@ import {
   Play,
   Search,
   Settings as SettingsIcon,
-  Sheet,
   Square,
   Sun,
   X,
-  Plus,
   Menu as MenuIcon,
 } from "lucide-react";
 import { JoiningNotice } from "./JoiningNotice";
 import { UpdateNotice } from "./UpdateNotice";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { playOut, useFadeOnChange, useSlidingPill } from "./motion";
 import type { AgentView, DeletedPage, GroupView } from "@catervas/daemon";
 import { Chat } from "./Chat";
@@ -39,8 +37,8 @@ import { Library } from "./Library";
 import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
 import { agentTabsFor, AGENT_TAB_LABELS, onAgentTabWanted, type AgentTab } from "./agentTabs";
 import { returnFocusToOpener } from "./menuKeys";
-import { ItemMenu } from "./Folders";
-import { BoardMenu, COMMAND_KEY, waitingCount, WorkspaceMark } from "./Rail";
+import { ItemMenu } from "./ItemMenu";
+import { COMMAND_KEY, waitingCount } from "./Rail";
 import { Connectors, Settings } from "./Settings";
 import { AgentJobsView } from "./JobsView";
 import { LoopsView } from "./LoopsView";
@@ -51,34 +49,14 @@ import { setThemeChoice, useThemeChoice } from "./theme";
 import { Button, buttonClass, LogoLockup, LogoMark, PageHeader, Seal, StatusPill, statusOf, useHarnessName, type Status } from "./ui";
 import { needsSignIn } from "./chat";
 import { HarnessLogo, Welcome } from "./Welcome";
-import { AgentsNotOffered } from "./NotOffered";
-import { isChanging, sleepsWhenIdle, wakeButtons } from "./wake";
-import { CloudConnections } from "./CloudConnections";
+import { isChanging } from "./agentState";
 import { AgentsOverview } from "./AgentsOverview";
-import { WakeLine } from "./WakeLine";
-import { NOT_INVITED_WORDS, SIGN_OUT_ADDRESS, terminalRefusal } from "./cloudWords";
-import { CloudSkills } from "./CloudSkills";
 import { WorkspaceItemView } from "./WorkspaceItem";
 import { PagePath } from "./PagePath";
 import { DeletedList, DeletedPageView } from "./DeletedPages";
-import { iconFor, toneFor } from "./itemIcon";
-import { foldersOf, itemsOf, trailTo } from "./workspaceItems";
+import { itemsOf } from "./workspaceItems";
 import { FirstUseQuestion, useFirstUseTicks } from "./FirstUse";
-import { mayMakeWorkspaces } from "./people";
 import { OwnAppSetup } from "./OwnAppSetup";
-
-// The whiteboard brings its own drawing library, so it is loaded only when one is opened.
-const LazyWhiteboard = lazy(() => import("./Whiteboard").then((module) => ({ default: module.Whiteboard })));
-
-function Whiteboard(props: React.ComponentProps<typeof LazyWhiteboard>) {
-  return (
-    <Suspense
-      fallback={<div className="flex flex-1 items-center justify-center text-[13px] text-ink-3">Opening the whiteboard…</div>}
-    >
-      <LazyWhiteboard {...props} />
-    </Suspense>
-  );
-}
 
 export function App() {
   const state = useCatervas();
@@ -126,13 +104,11 @@ export function App() {
     return () => document.removeEventListener("keydown", onKey);
   }, [railHidden, setRailHidden]);
 
-  // On a phone, opening a workspace, one of its whiteboards, a page or the Agents page moves on from the sidebar to it.
+  // On a phone, opening a workspace, a page or the Agents page moves on from the sidebar to it.
   const opened =
     state.page === "groups"
       ? `groups:${state.selectedGroupId}`
-      : state.page === "board"
-        ? `board:${state.selectedBoardId}`
-        : state.page === "item"
+      : state.page === "item"
           ? `item:${state.selectedItem?.itemId}`
           : state.page === "deleted"
             ? `deleted:${state.selectedGroupId}`
@@ -170,7 +146,6 @@ export function App() {
       </main>
     );
   }
-  if (state.phase === "not-invited") return <NotInvited waitlist={state.waitlist ?? null} />;
   if (state.phase === "signed-out" || state.phase === "offline") {
     return (
       <Notice
@@ -194,8 +169,6 @@ export function App() {
     setNarrow("agent");
     void store.selectAgent(agentId);
   };
-  const boardGroup = state.page === "board" ? state.groups.find((group) => group.id === state.selectedGroupId) : undefined;
-  const openBoard = boardGroup?.boards.find((board) => board.id === state.selectedBoardId);
   const itemGroup = state.selectedItem ? state.groups.find((group) => group.id === state.selectedItem!.groupId) : undefined;
   const item = itemGroup ? itemsOf(itemGroup)?.find((each) => each.id === state.selectedItem!.itemId) : undefined;
   // A page in the Deleted list, opened from the list or from a link to it, is shown read only (stage 4).
@@ -283,7 +256,7 @@ export function App() {
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
         {!(panelAgent && state.settingsPanel) && <ProblemNotice state={state} className="mx-4 mt-4 md:mx-6" />}
         {/* While a person has no workspace, and may make one, the start page asks for their first project. */}
-        {state.firstUse && ((noRail && mayMakeWorkspaces(state.me)) || state.askingFirstUse) ? (
+        {state.firstUse && (noRail || state.askingFirstUse) ? (
           <FirstUseQuestion again={state.askingFirstUse && state.firstUse.asked && !noRail} />
         ) : state.page === "library" ? (
           <Library
@@ -298,30 +271,6 @@ export function App() {
             alwaysBack={noRail}
             onBack={() => (noRail ? store.showPage("agents") : setNarrow("list"))}
           />
-        ) : state.page === "board" && boardGroup && openBoard ? (
-          <main className="flex min-h-0 flex-1 flex-col">
-            <PageHeader
-              title={openBoard.name}
-              subtitle={`A whiteboard of the ${boardGroup.name} workspace, shared by every agent in it.`}
-              onBack={() => setNarrow("list")}
-              action={
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="quiet"
-                    dense
-                    icon={<Plus size={14} aria-hidden />}
-                    onClick={() => void store.createBoard(boardGroup.id)}
-                  >
-                    New whiteboard
-                  </Button>
-                  <BoardMenu key={openBoard.id} board={openBoard} size="header" />
-                </div>
-              }
-            />
-            <div className="flex min-h-0 flex-1 flex-col border-t border-line">
-              <Whiteboard key={openBoard.id} scope={{ kind: "board", id: openBoard.id }} />
-            </div>
-          </main>
         ) : state.page === "item" && itemGroup && item ? (
           <ItemPage group={itemGroup} item={item} onBack={() => setNarrow("list")} />
         ) : state.page === "item" && itemGroup && deletedItem ? (
@@ -342,7 +291,6 @@ export function App() {
             catalog={state.catalog}
             github={state.github}
             restartWaiting={state.restartWaiting}
-            boards={state.boards}
             sessions={state.sessions}
             onBack={() => (noRail ? store.showPage("agents") : setNarrow("list"))}
           />
@@ -394,13 +342,10 @@ export function App() {
             harnesses={state.harnesses}
             containers={state.containers}
             groups={state.groups}
-            boards={state.boards}
             sessions={state.sessions}
             onOpen={openAgent}
             onBack={() => setNarrow("list")}
           />
-        ) : !state.offers.agents ? (
-          <AgentsNotOffered />
         ) : (
           <Welcome
             harnesses={state.harnesses}
@@ -478,13 +423,11 @@ function useDocumentTitle(state: ReturnType<typeof useCatervas>) {
           ? "Welcome"
         : state.page === "groups"
           ? (group?.name ?? "Workspaces")
-          : state.page === "board"
-            ? `${group?.boards.find((board) => board.id === state.selectedBoardId)?.name ?? "Whiteboard"} · ${group?.name ?? "Workspace"}`
           : state.page === "item"
             ? (item?.name ?? group?.name ?? null)
             : (PAGE_TITLES[state.page] ?? null);
   // The count of waiting questions is from when the page last heard from Catervas, so it is shown only while signed in.
-  const waiting = state.phase === "ready" ? waitingCount(state.agents) + state.notices.length : 0;
+  const waiting = state.phase === "ready" ? waitingCount(state.agents) : 0;
   const title = `${waiting > 0 ? `(${waiting}) ` : ""}${page ? `${page} · ` : ""}Catervas`;
   useEffect(() => {
     document.title = title;
@@ -532,32 +475,6 @@ function Notice({ title, body }: { title: string; body: string }) {
 }
 
 /**
- * The page for a person who signed in to Catervas in the cloud but was not invited. Until 6 December 2026 they saw
- * "Catervas is not answering", which sent them looking for a program on their own computer.
- */
-export function NotInvited({ waitlist }: { waitlist: string | null }) {
-  return (
-    <main className="fade-in flex h-full items-center justify-center px-6">
-      <div className="max-w-md">
-        <LogoLockup size={44} className="mb-8" arrive />
-        <h1 className="text-[28px] leading-9 font-bold">{NOT_INVITED_WORDS.title}</h1>
-        <p className="mt-2 text-[15px] text-ink-2">{NOT_INVITED_WORDS.body}</p>
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          {waitlist && (
-            <a href={waitlist} className={buttonClass({ variant: "primary" })}>
-              {NOT_INVITED_WORDS.waitlist}
-            </a>
-          )}
-          <a href={SIGN_OUT_ADDRESS} className="text-[14px] font-medium text-ink underline underline-offset-2">
-            {NOT_INVITED_WORDS.other}
-          </a>
-        </div>
-      </div>
-    </main>
-  );
-}
-
-/**
  * A line across the top of the page while the dashboard cannot reach Catervas,
  * or when it started without one of its parts. Without it nothing on the page
  * said that the connection was lost: agents went on showing "Ready" or
@@ -587,7 +504,7 @@ function ConnectionLine({ state }: { state: ReturnType<typeof useCatervas> }) {
   return null;
 }
 
-/** A workspace's open page or spreadsheet: where it is, its name and menu, and its body. */
+/** A workspace's open page: where it is, its name and menu, and its body. */
 function ItemPage({
   group,
   item,
@@ -597,66 +514,22 @@ function ItemPage({
   item: NonNullable<ReturnType<typeof itemsOf>>[number];
   onBack: () => void;
 }) {
-  const Icon = iconFor(item);
-  // An earlier version is shown in the page's place, and cannot be changed there.
-  const readOnly = useCatervas().viewingVersion?.itemId === item.id;
-  if (item.kind === "page") {
-    // A page lays out its own top bar and title, as Notion does, on the plain surface of a page (2026-11-19).
-    return (
-      <main className="fade-in flex min-h-0 flex-1 flex-col bg-surface">
-        <WorkspaceItemView
-          groupId={group.id}
-          item={item}
-          pageTop={
-            <>
-              <Button variant="quiet" iconOnly className="shrink-0 md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
-                <MenuIcon size={16} aria-hidden />
-              </Button>
-              <PagePath group={group as GroupView} page={item} />
-            </>
-          }
-          pageMenu={<ItemMenu groupId={group.id} item={item} size="header" />}
-        />
-      </main>
-    );
-  }
+  // A page lays out its own top bar and title, as Notion does, on the plain surface of a page (2026-11-19).
   return (
-    <main className="fade-in flex min-h-0 flex-1 flex-col">
-      <header className="page-bar shrink-0 border-b border-line px-4 pt-5 pb-3 md:px-6">
-        <div className="flex items-center gap-3">
-          <Button variant="quiet" iconOnly className="shrink-0 md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
-            <MenuIcon size={16} aria-hidden />
-          </Button>
-          <Icon size={22} aria-hidden className={`shrink-0 ${toneFor(item)}`} />
-          <div className="min-w-0 flex-1">
-            {
-              <nav aria-label="Where this is" className="flex min-w-0 items-center gap-1.5 text-[12px] text-ink-3">
-                <WorkspaceMark name={group.name} logo={group.logo} colour={group.colour} size={14} />
-                <button className="shrink-0 hover:text-ink hover:underline" onClick={() => store.showGroup(group.id)}>
-                  {group.name}
-                </button>
-                {/* The folders it sits in, from the top down. */}
-                {trailTo(foldersOf(group as GroupView), item.folderId ?? null).map((folder) => (
-                  <span key={folder.id} className="flex min-w-0 items-center gap-1.5">
-                    <ChevronRight size={12} aria-hidden className="shrink-0" />
-                    <span className="truncate">{folder.name}</span>
-                  </span>
-                ))}
-              </nav>
-            }
-            <div className="flex min-w-0 items-center gap-2">
-              <h1 className="truncate text-[20px] leading-7 font-semibold tracking-tight" title={item.name}>
-                {item.name}
-              </h1>
-              {readOnly && <ReadOnlyMark />}
-            </div>
-          </div>
-          <ItemMenu groupId={group.id} item={item} size="header" />
-        </div>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <WorkspaceItemView groupId={group.id} item={item} />
-      </div>
+    <main className="fade-in flex min-h-0 flex-1 flex-col bg-surface">
+      <WorkspaceItemView
+        groupId={group.id}
+        item={item}
+        pageTop={
+          <>
+            <Button variant="quiet" iconOnly className="shrink-0 md:hidden" aria-label="Show the sidebar" title="Show the sidebar" onClick={onBack}>
+              <MenuIcon size={16} aria-hidden />
+            </Button>
+            <PagePath group={group as GroupView} page={item} />
+          </>
+        }
+        pageMenu={<ItemMenu groupId={group.id} item={item} size="header" />}
+      />
     </main>
   );
 }
@@ -855,8 +728,6 @@ function AgentPage({
 }) {
   const tabs = useRef<HTMLDivElement>(null);
   const harnessName = useHarnessName();
-  // Why this person cannot open the agent's terminal, where only an Owner may; null when they can.
-  const noTerminal = terminalRefusal(agent, useCatervas().people[agent.group?.id ?? ""]?.you.role);
   const picked = () => setTab("chat");
   const { offers } = useCatervas();
   // The Terminal tab left the header with the redesign of 16 December 2026 (the owner's decision of 28 November that
@@ -939,7 +810,7 @@ function AgentPage({
             <div className="flex shrink-0 items-center gap-1 pl-1">
               {running ? (
                 <Button dense icon={<Square size={11} fill="currentColor" aria-hidden />} disabled={changing} onClick={() => void store.lifecycle(agent.id, "stop")}>
-                  {wakeButtons(agent)?.sleep ?? "Stop"}
+                  Stop
                 </Button>
               ) : (
                 <Button
@@ -956,31 +827,19 @@ function AgentPage({
                   aria-busy={changing}
                   onClick={() => void store.lifecycle(agent.id, "start")}
                 >
-                  {changing ? (agent.state === "stopping" ? (wakeButtons(agent) ? "Going to sleep…" : "Stopping…") : wakeButtons(agent) ? "Waking up…" : "Starting…") : (wakeButtons(agent)?.wake ?? "Start")}
+                  {changing ? (agent.state === "stopping" ? "Stopping…" : "Starting…") : "Start"}
                 </Button>
               )}
               <AgentMenuButton agent={agent} withOpen={false} size="header" />
             </div>
           </div>
-          {sleepsWhenIdle(agent) && <WakeLine agent={agent} className="px-5 pb-2" />}
         </header>
 
         <div ref={tabPanel} id="agent-view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="flex min-h-0 flex-1 flex-col">
           {tab === "jobs" && !agent.group ? (
             <AgentJobsView agent={agent} agents={[agent]} />
-          ) : sleepsWhenIdle(agent) && tab === "skills" ? (
-            // An agent in the cloud has the ready-made skills, added one at a time or with an ecosystem. Its terminal is the
-            // usual one, which the cloud host answers at the same address as a computer's own Catervas.
-            <CloudSkills agent={agent} />
-          ) : sleepsWhenIdle(agent) && tab === "connectors" ? (
-            <CloudConnections agent={agent} />
-          ) : tab === "terminal" && noTerminal ? (
-            // A Member is told who may open a terminal; no connection is tried, so no "could not be started" notice.
-            <p role="status" className="mx-auto max-w-xl px-6 py-16 text-[14px] text-pretty text-ink-2">
-              {noTerminal}
-            </p>
           ) : tab === "terminal" ? (
-            <Terminal agent={agent} session={sessionId} />
+            <Terminal agent={agent} />
           ) : tab === "customize" ? (
             <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} onOpenConnectors={() => setTab("connectors")} />
           ) : tab === "connectors" ? (

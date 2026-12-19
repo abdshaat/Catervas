@@ -1,11 +1,25 @@
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { itemsOf } from "./workspaceItems";
 
 /** The switcher's choice for the agents that belong to no workspace. */
 export const LOOSE_SPACE = "loose";
 
-/** The places on the dark rail, top to bottom, as the owner settled them on 2026-11-22; Sheets ("files") since 2026-11-25. */
-export type Place = "home" | "waiting" | "agents" | "pages" | "files" | "board" | "jobs" | "whiteboards" | "design-system" | "library" | "voice" | "settings";
+/**
+ * The places on the dark rail, top to bottom, as the owner settled them on 2026-11-22. Sheets ("files") and
+ * Whiteboards left in December 2026, with spreadsheets, whiteboards and folders.
+ */
+export type Place = "home" | "waiting" | "agents" | "pages" | "board" | "jobs" | "design-system" | "library" | "voice" | "settings";
+
+const PLACES: readonly string[] = ["home", "waiting", "agents", "pages", "board", "jobs", "design-system", "library", "voice", "settings"];
+
+/**
+ * A place kept in this browser, as one of today's places, or null when it names none. A place kept before December
+ * 2026 can name Sheets ("files"), which counts as Pages now, or Whiteboards, which counts as Home.
+ */
+export function keptPlace(saved: unknown): Place | null {
+  if (saved === "files") return "pages";
+  if (saved === "whiteboards") return "home";
+  return typeof saved === "string" && PLACES.includes(saved) ? (saved as Place) : null;
+}
 
 /** What these choices read of the dashboard's state. */
 interface SpaceState {
@@ -17,20 +31,13 @@ interface SpaceState {
 interface PageState {
   page: string;
   workspaceTab: string;
-  /** The workspaces, so that an item opened from Pages or from Sheets counts by its kind. */
+  /** The workspaces. */
   groups?: GroupView[];
   /**
-   * The place the person was in when the open page, spreadsheet, design or Deleted list was opened, which it stays in.
+   * The place the person was in when the open page or Deleted list was opened, which it stays in.
    * Null when nothing was remembered, such as for an address opened in a new tab.
    */
   itemPlace?: Place | null;
-}
-
-/** Whether an item is a spreadsheet rather than a page. */
-function isFile(groups: GroupView[] | undefined, open: { groupId: string; itemId: string }): boolean {
-  const group = groups?.find((each) => each.id === open.groupId);
-  const item = group ? itemsOf(group)?.find((each) => each.id === open.itemId) : undefined;
-  return item !== undefined && item.kind !== "page";
 }
 
 /** The agents that belong to no workspace. */
@@ -76,15 +83,11 @@ export function agentsOn(space: string | null, agents: AgentView[], groups: Grou
 }
 
 /**
- * The place a page, spreadsheet, design or Deleted list opens in: the place the person is in. In the Pages or the
- * Sheets place, an item counts by its kind, so that a spreadsheet opened from Pages is listed in Sheets, and the
- * Deleted list counts as Pages. The place is always named, so that only these two places show their
- * own column (owner, 10 December 2026).
+ * The place a page or the Deleted list opens in: the place the person is in. The place is always named, so that only
+ * Pages shows its own column (owner, 10 December 2026).
  */
-export function itemPlaceFor(state: PageState, opening?: { groupId: string; itemId: string }): Place | null {
-  const here = placeOf(state);
-  if (here !== "pages" && here !== "files") return here;
-  return opening && isFile(state.groups, opening) ? "files" : "pages";
+export function itemPlaceFor(state: PageState): Place | null {
+  return placeOf(state);
 }
 
 /** Which place on the rail the open page belongs to. */
@@ -98,14 +101,12 @@ export function placeOf(state: PageState): Place | null {
       return "agents";
     case "item":
     case "deleted":
-      // A page, a spreadsheet or the Deleted list opened from a list beside an agent, from a chat or from a card stays in the
+      // A page or the Deleted list opened from a list beside an agent, from a chat or from a card stays in the
       // place it was opened from, so that the agents stay in the sidebar (owner, 9 December 2026). One opened with
       // nothing remembered, such as from a bookmark or in a new tab, counts as the workspace's Home, whose sidebar
-      // also lists the agents (owner, 10 December 2026). Only the Pages and the Sheets places show their
-      // own column.
+      // also lists the agents (owner, 10 December 2026). Only the Pages place shows its own
+      // column.
       return state.itemPlace ?? "home";
-    case "board":
-      return "whiteboards";
     case "library":
       return "library";
     case "voice":
@@ -120,13 +121,9 @@ export function placeOf(state: PageState): Place | null {
           ? "jobs"
           : state.workspaceTab === "items" || state.workspaceTab === "pages"
             ? "pages"
-            : state.workspaceTab === "files"
-              ? "files"
-            : state.workspaceTab === "whiteboards"
-              ? "whiteboards"
-              : state.workspaceTab === "design-system"
-                ? "design-system"
-                : "home";
+            : state.workspaceTab === "design-system"
+              ? "design-system"
+              : "home";
     default:
       return null;
   }

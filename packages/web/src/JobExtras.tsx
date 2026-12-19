@@ -48,7 +48,7 @@ export function JobExtrasSettings({
     skills: librarySkills.map(({ name }) => ({ name })),
   };
   const left = offered(shelf, draft);
-  // Where the job came back with no shelf, as in the cloud for now, a job cannot be given connectors or skills.
+  // Where the job came back with no shelf, a job cannot be given connectors or skills.
   const withShelf = detail === null || detail.shelf !== null;
   const saved = detail !== null && JSON.stringify(detail.connectors) === JSON.stringify(draft.connectors);
 

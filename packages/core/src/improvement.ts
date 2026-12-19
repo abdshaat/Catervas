@@ -6,7 +6,7 @@
  * commit (the outcome), and the improvement may leave as a tested pull request only when the outcome reaches the
  * target's goal, beats the baseline, returns exactly the same results, and every required check passes at that
  * commit. A regression, a missed goal or a change outside the policy's enhancements never leads to a release.
- * These are plain data and pure rules, so that the daemon and Catervas Cloud decide alike. No record holds a secret.
+ * These are plain data and pure rules, kept apart from the daemon. No record holds a secret.
  */
 import { z } from "zod";
 import { FACTORY_SCHEMA_VERSION, sameRelease, targetReached, type MaintenancePolicy } from "./factory.js";

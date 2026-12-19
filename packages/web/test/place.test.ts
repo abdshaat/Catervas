@@ -13,10 +13,9 @@ const shown = (over: Partial<Whereabouts>): Whereabouts => ({
   selectedGroupId: null,
   workspaceTab: "overview",
   selectedItem: null,
-  selectedBoardId: null,
   ...over,
 });
-const group = { id: "grp_1", name: "Research", boards: [{ id: "brd_1" }], items: [{ id: "page_1" }] } as unknown as GroupView;
+const group = { id: "grp_1", name: "Research", items: [{ id: "page_1", kind: "page" }] } as unknown as GroupView;
 const known = { agents: [{ id: "ag_1" }], groups: [group], offers: EVERYTHING_OFFERED };
 
 /** A stand-in for the browser's storage of one tab. */
@@ -33,8 +32,8 @@ describe("a reload opens the place that was open", () => {
   });
 
   it("opens the same workspace on the same tab", () => {
-    const place = shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "keys" }));
-    expect(placeToOpen(place, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "keys" });
+    const place = shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "members" }));
+    expect(placeToOpen(place, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "members" });
   });
 
   it("opens the workspace's Home from an old address to the Visibility tab", () => {
@@ -60,11 +59,16 @@ describe("a reload opens the place that was open", () => {
     expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "goal" }, noAgents)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
-  it("opens the same page, spreadsheet or design, and the same whiteboard", () => {
+  it("opens the same page", () => {
     const item = shownPlace(shown({ page: "item", selectedItem: { groupId: "grp_1", itemId: "page_1" } }));
     expect(placeToOpen(item, known)).toEqual({ page: "item", selectedGroupId: "grp_1", selectedItem: { groupId: "grp_1", itemId: "page_1" } });
-    const board = shownPlace(shown({ page: "board", selectedBoardId: "brd_1" }));
-    expect(placeToOpen(board, known)).toEqual({ page: "board", selectedGroupId: "grp_1", selectedBoardId: "brd_1" });
+  });
+
+  it("opens Pages for a tab kept on Files or All files, and the overview for one kept on Whiteboards", () => {
+    // Spreadsheets, whiteboards and folders left Catervas in December 2026.
+    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "files" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "pages" });
+    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "items" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "pages" });
+    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "whiteboards" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
   it("opens a page of its own, such as Waiting on you", () => {
@@ -82,9 +86,15 @@ describe("a reload opens Home, without an error, when the place is gone", () => 
     expect(placeToOpen({ page: "item", groupId: "grp_gone", itemId: "page_1" }, known)).toBeNull();
   });
 
-  it("when the page or the whiteboard was deleted", () => {
+  it("when the page was deleted", () => {
     expect(placeToOpen({ page: "item", groupId: "grp_1", itemId: "page_gone" }, known)).toBeNull();
-    expect(placeToOpen({ page: "board", boardId: "brd_gone" }, known)).toBeNull();
+  });
+
+  it("when a whiteboard or a spreadsheet was kept, from before they left Catervas in December 2026", () => {
+    const storage = tabStorage();
+    storage.setItem("catervas.place", JSON.stringify({ page: "board", boardId: "brd_1" }));
+    expect(placeToOpen(readPlace(storage), known)).toBeNull();
+    expect(placeToOpen({ page: "item", groupId: "grp_1", itemId: "sht_1" }, known)).toBeNull();
   });
 
   it("when the page is one this Catervas does not offer, such as Settings in the cloud", () => {

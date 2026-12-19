@@ -183,12 +183,50 @@ export interface CategoryView {
   starts: AccessLevel;
   /** The names of its tools that Catervas has seen listed or knows in advance. */
   tools: string[];
+  /** The line under its name, where the kind's own line would mislead. */
+  meaning?: string;
+  /** A category whose Denied also holds for this one while this one has no level of its own. */
+  deniedWith?: string;
 }
 
-/** Where a tool belongs before the person moved anything: Catervas's own list first, then the tool's hints. */
-function placeOf(connector: string, tool: string, hinted: CategoryKind): { name: string; kind: CategoryKind; starts?: AccessLevel } {
+/**
+ * Tools that a service does not describe, but whose names say they only read, such as DeepWiki's
+ * "read_wiki_contents" (owner, 19 December 2026). They go to a category of their own, of the kind Read, that still
+ * starts at Ask, because only the name says it: the person allows them with one press. A tool whose name also holds a
+ * word for changing something stays in Other.
+ */
+export const READ_BY_NAME = "Read by name";
+export const READ_BY_NAME_MEANING = "The names say these tools only read, but the service does not say so. Catervas asks first.";
+const READING_WORDS = new Set(["read", "get", "list", "search", "find", "fetch", "query", "view", "show", "describe", "lookup"]);
+const CHANGING_WORDS = new Set([
+  "add", "apply", "archive", "cancel", "clear", "close", "create", "delete", "deploy", "drop", "edit", "exec", "execute", "insert", "kill",
+  "merge", "move", "patch", "post", "publish", "purge", "push", "put", "remove", "rename", "replace", "reset", "restart", "revoke", "run",
+  "save", "send", "set", "start", "stop", "submit", "trigger", "update", "upload", "upsert", "write",
+]);
+
+/** Whether a tool's name says that it only reads: its first word is a reading word, and no word is a changing word. */
+export function readsByName(tool: string): boolean {
+  const words = tool
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  if (words.length === 0 || !READING_WORDS.has(words[0]!)) return false;
+  return !words.some((word) => CHANGING_WORDS.has(word));
+}
+
+/** Where a tool belongs before the person moved anything: Catervas's own list first, then the tool's hints, then its name. */
+function placeOf(
+  connector: string,
+  tool: string,
+  hinted: CategoryKind,
+): { name: string; kind: CategoryKind; starts?: AccessLevel; meaning?: string; deniedWith?: string } {
   const known = KNOWN_CATEGORIES[connector]?.find((category) => category.tools.includes(tool));
   if (known) return known;
+  if (hinted === "other" && readsByName(tool)) {
+    // Such a tool was in Other until 19 December 2026, so a person who denied Other keeps it denied.
+    return { name: READ_BY_NAME, kind: "read", starts: "ask", meaning: READ_BY_NAME_MEANING, deniedWith: KIND_LABELS.other };
+  }
   return { name: KIND_LABELS[hinted], kind: hinted };
 }
 
@@ -198,10 +236,17 @@ function placeOf(connector: string, tool: string, hinted: CategoryKind): { name:
  */
 export function categoriesOf(connector: string, access: ConnectorAccess): CategoryView[] {
   const byName = new Map<string, CategoryView>();
-  const add = (name: string, kind: CategoryKind, starts?: AccessLevel) => {
+  const add = (name: string, kind: CategoryKind, starts?: AccessLevel, extra: { meaning?: string; deniedWith?: string } = {}) => {
     let category = byName.get(name);
     if (!category) {
-      category = { name, kind, starts: startingLevel({ kind, starts }), tools: [] };
+      category = {
+        name,
+        kind,
+        starts: startingLevel({ kind, starts }),
+        tools: [],
+        ...(extra.meaning !== undefined && { meaning: extra.meaning }),
+        ...(extra.deniedWith !== undefined && { deniedWith: extra.deniedWith }),
+      };
       byName.set(name, category);
     }
     return category;
@@ -210,7 +255,7 @@ export function categoriesOf(connector: string, access: ConnectorAccess): Catego
   for (const tool of access.tools) {
     const place = placeOf(connector, tool.name, tool.hinted);
     const moved = access.moves[tool.name];
-    const target = moved !== undefined && byName.has(moved) ? byName.get(moved)! : add(place.name, place.kind, place.starts);
+    const target = moved !== undefined && byName.has(moved) ? byName.get(moved)! : add(place.name, place.kind, place.starts, place);
     if (!target.tools.includes(tool.name)) target.tools.push(tool.name);
   }
   // Tools Catervas knows in advance belong to their categories even before they are seen.
@@ -223,7 +268,9 @@ export function categoriesOf(connector: string, access: ConnectorAccess): Catego
     }
   }
   const order = CategoryKind.options;
-  return [...byName.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  // By kind; within a kind, a category sorted only by its tools' names comes after the others.
+  const byNameOnly = (category: CategoryView) => (category.deniedWith !== undefined ? 1 : 0);
+  return [...byName.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || byNameOnly(a) - byNameOnly(b));
 }
 
 /** The category one tool is in, for this connector, once the person's moves are counted. */
@@ -245,7 +292,7 @@ export type LevelSource = "agent" | "workspace" | "start";
  * holds; otherwise the category's starting level.
  */
 export function levelFor(
-  category: { name: string; starts: AccessLevel },
+  category: { name: string; starts: AccessLevel; deniedWith?: string },
   own: ConnectorAccess | undefined,
   workspace: ConnectorAccess | undefined,
 ): { level: AccessLevel; from: LevelSource } {
@@ -253,6 +300,11 @@ export function levelFor(
   if (mine) return { level: mine, from: "agent" };
   const theirs = workspace?.levels[category.name];
   if (theirs) return { level: theirs, from: "workspace" };
+  // A category split off another keeps that one's Denied until the person sets a level for it.
+  if (category.deniedWith !== undefined) {
+    if (own?.levels[category.deniedWith] === "denied") return { level: "denied", from: "agent" };
+    if (own?.levels[category.deniedWith] === undefined && workspace?.levels[category.deniedWith] === "denied") return { level: "denied", from: "workspace" };
+  }
   return { level: category.starts, from: "start" };
 }
 
@@ -313,6 +365,8 @@ export interface AccessToolView {
 export interface AccessCategoryView {
   name: string;
   kind: CategoryKind;
+  /** The line under its name, where the kind's own line would mislead. */
+  meaning?: string;
   starts: AccessLevel;
   level: AccessLevel;
   /** Where the level comes from. On a workspace's own screen it is "workspace" or "start". */
@@ -391,6 +445,7 @@ export function connectorAccessView(input: {
     return {
       name: category.name,
       kind: category.kind,
+      ...(category.meaning !== undefined && { meaning: category.meaning }),
       starts: category.starts,
       level: resolved.level,
       from: resolved.from,

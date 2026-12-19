@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { Workflow } from "@catervas/core";
+import type { Workflow, WorkflowProblem } from "@catervas/core";
 import type { JobRunView, JobStatus } from "@catervas/daemon";
 import {
   ago,
-  byNextWake,
   countStates,
   frequencyWords,
   jobOutline,
-  jobScopes,
   jobState,
-  jobsOnBoard,
+  jobsTimeZone,
   nextWake,
   recentConversations,
   runningCount,
@@ -117,7 +115,7 @@ describe("the state an agent is counted under", () => {
         { state: "running", activity: "idle" },
         { state: "stopped", activity: "idle" },
       ]),
-    ).toEqual({ wait: 0, fail: 0, work: 0, run: 2, asleep: 0, idle: 1 });
+    ).toEqual({ wait: 0, fail: 0, work: 0, run: 2, idle: 1 });
   });
 });
 
@@ -142,127 +140,48 @@ describe("when a schedule would next wake up", () => {
   });
 });
 
-describe("the jobs on a whiteboard", () => {
-  const agents = [
-    { id: "a1", name: "Research" },
-    { id: "a2", name: "Support" },
-  ];
-  const board = (workflows: Workflow[], kind: "board" | "agent" = "board", id = "b1") => ({
-    scope: { kind, id },
-    name: kind === "board" ? "Client A" : "Support",
-    title: kind === "board" ? "Releases" : "Whiteboard",
-    groupId: kind === "board" ? "g1" : null,
-    doc: { items: [], arrows: [], workflows },
+describe("how a job stands", () => {
+  const run = (state: JobRunView["state"], more: Partial<JobRunView> = {}): JobRunView => ({
+    id: `run-${state}`, state, reason: null, trigger: "schedule", dueAt: null, createdAt: 1, startedAt: 1, endedAt: null,
+    agentId: "a1", pass: 1, step: { id: "s2", label: "Read tickets" }, sessionIds: ["ses1"], reports: [], ...more,
   });
+  const job = (more: Partial<Parameters<typeof jobState>[0]> = {}) => ({ problems: [], enabled: true, run: null, ...more });
+  const problem = { stepId: null, message: "Choose which agent of the workspace runs this job." } as unknown as WorkflowProblem;
 
-  it("describes a ready workflow: its schedule, next wake-up, runner and the steps that do something", () => {
-    const [job] = jobsOnBoard(board([workflow()]), agents, ["a1", "a2"], now);
-    expect(job).toMatchObject({
-      key: "board:b1:w1",
-      name: "Ticket triage",
-      groupId: "g1",
-      ownerName: "Client A · Releases",
-      schedule: "Weekdays at 07:00",
-      runner: { id: "a1", name: "Research" },
-      frequency: "Five times a week",
-      steps: 1,
-      outline: [{ id: "s2", kind: "task", label: "Read tickets", instructions: "Read the new tickets." }],
-      problems: [],
-    });
-    expect(job!.next).toEqual(new Date(2026, 10, 13, 7, 0));
+  it("says whether it is on, running, waiting for the person or about to run", () => {
+    expect(jobState(job({ enabled: false }))).toEqual({ words: "Off", tone: "idle" });
+    expect(jobState(job())).toEqual({ words: "On", tone: "run" });
+    expect(jobState(job({ run: run("running") }))).toEqual({ words: "Running", tone: "work" });
+    expect(jobState(job({ run: run("asking") }))).toEqual({ words: "Waiting for you", tone: "wait" });
+    expect(jobState(job({ run: run("waiting") }))).toEqual({ words: "About to run", tone: "work" });
   });
-  it("names an unnamed workflow and lists what must be fixed", () => {
-    const [job] = jobsOnBoard(board([workflow({ name: "", runnerId: null })]), agents, ["a1", "a2"], now);
-    expect(job!.name).toBe("Untitled workflow");
-    expect(job!.runner).toBeNull();
-    expect(job!.problems.map((problem) => problem.message)).toEqual(
-      expect.arrayContaining(["Give the job a name.", "Choose which agent of the workspace runs this job."]),
-    );
-  });
-  it("gives an agent's own workflow to that agent", () => {
-    const [job] = jobsOnBoard(board([workflow({ runnerId: null })], "agent", "a2"), agents, null, now);
-    expect(job!.runner).toEqual({ id: "a2", name: "Support" });
-    expect(job!.problems).toEqual([]);
-  });
-  it("has no next wake-up without a Wake up step", () => {
-    const steps = workflow().steps.filter((step) => step.kind !== "wake");
-    const [job] = jobsOnBoard(board([workflow({ steps, links: [] })]), agents, ["a1"], now);
-    expect(job!.schedule).toBe("No schedule");
-    expect(job!.next).toBeNull();
-  });
-  it("is switched off, with no runs, until the daemon says otherwise", () => {
-    const [job] = jobsOnBoard(board([workflow()]), agents, ["a1", "a2"], now);
-    expect(job).toMatchObject({ enabled: false, run: null, last: null });
-    expect(jobState(job!)).toEqual({ words: "Off", tone: "idle" });
-  });
-  it("takes whether it is switched on and its runs from the daemon, matched by whiteboard and job", () => {
-    const run = (state: JobRunView["state"], more: Partial<JobRunView> = {}): JobRunView => ({
-      id: `run-${state}`, state, reason: null, trigger: "schedule", dueAt: null, createdAt: 1, startedAt: 1, endedAt: null,
-      agentId: "a1", pass: 1, step: { id: "s2", label: "Read tickets" }, sessionIds: ["ses1"], reports: [], ...more,
-    });
-    const status = (more: Partial<JobStatus>): JobStatus => ({ scope: { kind: "board", id: "b1" }, workflowId: "w1", enabled: true, ready: true, run: null, last: null, ...more });
-    const read = (statuses: JobStatus[], flow = workflow()) => jobsOnBoard(board([flow]), agents, ["a1", "a2"], now, statuses)[0]!;
-
-    expect(jobState(read([status({})]))).toEqual({ words: "On", tone: "run" });
-    // Another whiteboard's job with the same id, and another job on this one, are not this job.
-    expect(read([status({ scope: { kind: "board", id: "b2" } }), status({ workflowId: "w2" })]).enabled).toBe(false);
-    expect(read([status({ scope: { kind: "agent", id: "b1" } })]).enabled).toBe(false);
-
-    expect(jobState(read([status({ run: run("running") })]))).toEqual({ words: "Running", tone: "work" });
-    expect(jobState(read([status({ run: run("asking") })]))).toEqual({ words: "Waiting for you", tone: "wait" });
-    expect(jobState(read([status({ run: run("waiting") })]))).toEqual({ words: "About to run", tone: "work" });
-    // A run that is going says more than what there is to fix; with none, what to fix comes before on or off.
-    const broken = workflow({ runnerId: null });
-    expect(jobState(read([status({ run: run("running") })], broken)).words).toBe("Running");
-    expect(jobState(read([status({})], broken))).toEqual({ words: "1 to fix", tone: "fail" });
-
-    const last = run("failed", { endedAt: 5, reason: "It could not." });
-    expect(read([status({ last })]).last).toEqual(last);
+  it("says a run that is going before what there is to fix, and what to fix before on or off", () => {
+    expect(jobState(job({ problems: [problem], run: run("running") })).words).toBe("Running");
+    expect(jobState(job({ problems: [problem] }))).toEqual({ words: "1 to fix", tone: "fail" });
   });
   it("says how a run stands or ended, and what started it", () => {
-    const run = (state: JobRunView["state"], step: JobRunView["step"] = null): JobRunView => ({
-      id: "r", state, reason: null, trigger: "schedule", dueAt: null, createdAt: 1, startedAt: 1, endedAt: null, agentId: "a1", pass: 1, step, sessionIds: [], reports: [],
-    });
-    expect(runWords(run("running", { id: "s2", label: "Read tickets" }))).toBe("Running: Read tickets");
-    expect(runWords(run("running"))).toBe("Running");
-    expect(runWords(run("asking", { id: "s5", label: "Review" }))).toBe("Waiting for your answer: Review");
-    expect((["waiting", "done", "failed", "stopped", "skipped", "missed"] as const).map((state) => runWords(run(state)))).toEqual([
+    const plain = (state: JobRunView["state"], step: JobRunView["step"] = null): JobRunView => run(state, { id: "r", step, sessionIds: [] });
+    expect(runWords(plain("running", { id: "s2", label: "Read tickets" }))).toBe("Running: Read tickets");
+    expect(runWords(plain("running"))).toBe("Running");
+    expect(runWords(plain("asking", { id: "s5", label: "Review" }))).toBe("Waiting for your answer: Review");
+    expect((["waiting", "done", "failed", "stopped", "skipped", "missed"] as const).map((state) => runWords(plain(state)))).toEqual([
       "About to run", "Finished", "Failed", "Stopped", "Skipped", "Missed",
     ]);
     expect((["schedule", "catch-up", "manual"] as const).map((trigger) => triggerWords({ trigger }))).toEqual([
       "On schedule", "Caught up after Catervas was off", "Run by hand",
     ]);
   });
-  it("comes from every whiteboard of every workspace and each agent in no workspace", () => {
-    expect(
-      jobScopes(
-        [
-          { boards: [{ id: "b1", name: "Whiteboard", workflows: 0 }, { id: "b2", name: "Releases", workflows: 2 }] },
-          { boards: [] },
-        ],
-        [
-          { id: "a1", group: { id: "g1", name: "Client A" } },
-          { id: "a2", group: null },
-        ],
-      ),
-    ).toEqual([
-      { kind: "board", id: "b1" },
-      { kind: "board", id: "b2" },
-      { kind: "agent", id: "a2" },
-    ]);
+});
+
+describe("the time zone of the jobs' wake-up times", () => {
+  it("comes with the jobs, as Catervas says it", () => {
+    const status = (timeZone?: string) => ({ jobId: "j1", workflowId: "j1", groupId: "g1", agentId: null, enabled: true, effort: "low", ready: true, run: null, last: null, ...(timeZone !== undefined && { timeZone }) }) as unknown as JobStatus;
+    expect(jobsTimeZone([status("Europe/Oslo"), status("Europe/Oslo")])).toBe("Europe/Oslo");
+    // A status from a Catervas that does not say one yet is passed over.
+    expect(jobsTimeZone([status(), status("America/New_York")])).toBe("America/New_York");
   });
-  it("orders the soonest wake-up first and jobs without one last", () => {
-    const jobs = [
-      ...jobsOnBoard(board([workflow({ id: "late", name: "Late" })]), agents, ["a1"], now),
-      ...jobsOnBoard(board([workflow({ id: "none", name: "None", steps: [], links: [] })]), agents, ["a1"], now),
-      ...jobsOnBoard(
-        board([workflow({ id: "soon", name: "Soon", steps: workflow().steps.map((step) => (step.kind === "wake" ? { ...step, schedule: { days: [4], time: "12:00" } } : step)) })]),
-        agents,
-        ["a1"],
-        now,
-      ),
-    ];
-    expect(byNextWake(jobs).map((job) => job.name)).toEqual(["Soon", "Late", "None"]);
+  it("is not known while there are no jobs", () => {
+    expect(jobsTimeZone([])).toBeUndefined();
   });
 });
 
@@ -289,16 +208,3 @@ describe("recent conversations and how long ago", () => {
   });
 });
 
-describe("the state tally where agents sleep, as in the cloud", () => {
-  it("counts a sleeping agent as Asleep, a waking one as Working, and a computer's stopped agent as Stopped", () => {
-    expect(stateKey({ state: "stopped", activity: "idle", asleep: true, waiting: 0 })).toBe("asleep");
-    expect(stateKey({ state: "stopped", activity: "idle", asleep: true, waiting: 1 })).toBe("work");
-    expect(stateKey({ state: "stopped", activity: "idle" })).toBe("idle");
-    const counts = countStates([
-      { state: "stopped", activity: "idle", asleep: true },
-      { state: "stopped", activity: "idle", asleep: true },
-      { state: "running", activity: "idle", asleep: false },
-    ]);
-    expect(counts).toMatchObject({ asleep: 2, run: 1, idle: 0 });
-  });
-});

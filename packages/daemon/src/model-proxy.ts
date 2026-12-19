@@ -34,8 +34,7 @@ function presentedKey(headers: Record<string, string | string[] | undefined>, qu
 }
 
 /**
- * Agents on this computer call their model through Catervas (owner, 13 December 2026), as agents in Catervas Cloud
- * do. The agent holds a stand-in key made from its own secret; Catervas checks it, puts the real Model center key in
+ * Agents on this computer call their model through Catervas (owner, 13 December 2026). The agent holds a stand-in key made from its own secret; Catervas checks it, puts the real Model center key in
  * the request and passes it on to the maker, then streams the answer back. The real key never enters the agent's
  * environment, so no command of the agent can read it.
  */

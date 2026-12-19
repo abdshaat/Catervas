@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hereWords, membersFromStream, othersHere, writingWords, type ItemViewers, heldBy, holderWords, joinedKey, workspaceToWelcome, inviterWords, answeredWords, asksYouFirst, firstReaderLabel, firstReaderWords, initialOf, isLastOwner, namesInWords, isShared, lastHereWords, looksLikeEmail, personTone, PERSON_TONES, showsMembers, type Members, addAgentRefusal, invitationEnded, mayInvite, mayMakeWorkspaces, type Me } from "../src/people";
+import { hereWords, membersFromStream, othersHere, writingWords, type ItemViewers, heldBy, holderWords, joinedKey, workspaceToWelcome, inviterWords, answeredWords, asksYouFirst, firstReaderLabel, firstReaderWords, initialOf, isLastOwner, namesInWords, isShared, lastHereWords, looksLikeEmail, personTone, PERSON_TONES, showsMembers, type Members, addAgentRefusal, invitationEnded, type Me } from "../src/people";
 
 const member = (personId: string, role: "owner" | "member") => ({
   personId,
@@ -237,13 +237,3 @@ describe("an invitation's end", () => {
   });
 });
 
-describe("who may make workspaces and invite", () => {
-  const me = (more: Partial<Me>): Me => ({ personId: "p1", email: null, name: "Ada", ownsThisCatervas: false, workspaces: [], ...more });
-  it("lets everyone where the host does not say, and nobody the host refuses", () => {
-    expect(mayMakeWorkspaces(null)).toBe(true);
-    expect(mayMakeWorkspaces(me({}))).toBe(true);
-    expect(mayInvite(me({}))).toBe(true);
-    expect(mayMakeWorkspaces(me({ mayMakeWorkspaces: false }))).toBe(false);
-    expect(mayInvite(me({ mayInvite: false }))).toBe(false);
-  });
-});

@@ -8,7 +8,6 @@ import { DAY_CHOICES, dayChoice, draftOf, jobLine, numbers, previewOf, routeSumm
 import { finishedCalls, jobMadeIn, newJobMessage, settingsFix, writerFor, type JobChatSettings } from "./newJobChat";
 import { store, useCatervas } from "./store";
 import { Button, Seal, Switch } from "./ui";
-import { sleepsWhenIdle } from "./wake";
 
 /**
  * New job on the Schedule page, as a chat (owner, 30 November 2026). Before anything is sent, the page is a message
@@ -294,7 +293,7 @@ function JobPrompt({
                 : [
                     "These settings decide when and how it runs, whatever the message says.",
                     writer.id !== runner.id ? `${writer.name} writes the job, and ${runner.name} runs it.` : "",
-                    writer.state !== "running" ? (sleepsWhenIdle(writer) ? `${writer.name} is asleep. Your message wakes it.` : `${writer.name} is stopped. Sending starts it.`) : "",
+                    writer.state !== "running" ? `${writer.name} is stopped. Sending starts it.` : "",
                     efforts && EFFORT_HELP[settings.effort] ? `Effort: ${EFFORT_HELP[settings.effort]}` : "",
                   ]
                     .filter(Boolean)

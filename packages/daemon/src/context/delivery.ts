@@ -19,8 +19,7 @@ import type { ContextCenter } from "./context-center.js";
  *   these three files are written or removed there.
  *
  * A file whose text is empty is not written, and a copy of it from an earlier start is removed, so that Cato never
- * reads a context the person emptied. Both hosts call `contextHomeFiles`: the installed version writes the answer with
- * `writeContextHome`, and the cloud sends it to the agent's container with `CONTEXT_WRITE_SCRIPT`.
+ * reads a context the person emptied. `writeContextHome` writes what `contextHomeFiles` answers.
  */
 
 /** Where each file goes, from the agent's home folder. */
@@ -314,57 +313,4 @@ export function writeContextHome(home: string, wanted: ContextHome): string[] {
     changed.push(CONTEXT_HOME.gooseSettings);
   }
   return changed;
-}
-
-/**
- * The program the cloud runs in the agent's container (`node -e`, through the box's /run) to write the context
- * files. It reads `CATERVAS_CONTEXT`, a JSON `{ write, remove, owned? }` with paths from the home folder, writes each
- * file whose text changed, removes each named file, and with `owned` removes every file under that folder that `write`
- * does not name. It prints the paths it changed, one on each line.
- */
-export const CONTEXT_WRITE_SCRIPT = `
-const fs = require("node:fs"), path = require("node:path");
-const home = process.env.HOME, job = JSON.parse(process.env.CATERVAS_CONTEXT);
-const inside = (p) => { const full = path.resolve(home, p); if (!full.startsWith(home + "/")) throw new Error("outside the home folder: " + p); return full; };
-const read = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return null; } };
-const changed = [];
-for (const file of job.write) {
-  const where = inside(file.path);
-  if (read(where) === file.content) continue;
-  fs.mkdirSync(path.dirname(where), { recursive: true });
-  fs.writeFileSync(where, file.content);
-  changed.push(file.path);
-}
-const gone = [...job.remove];
-if (job.owned) {
-  const kept = new Set(job.keep ?? job.write.map((file) => file.path));
-  const walk = (dir) => { let all = []; try { all = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; } for (const e of all) { const full = path.join(dir, e.name); if (e.isDirectory()) walk(full); else { const rel = path.relative(home, full); if (!kept.has(rel)) gone.push(rel); } } };
-  walk(inside(job.owned));
-}
-for (const each of gone) { const where = inside(each); if (fs.existsSync(where)) { fs.rmSync(where, { force: true }); changed.push(each); } }
-process.stdout.write(changed.join("\\n"));
-`;
-
-/** The most characters of file text sent in one run, below Linux's limit of 128 KiB for one environment variable. */
-export const CONTEXT_RUN_CHARACTERS = 60_000;
-
-/**
- * The runs that bring a container's home folder to `wanted`: each holds files up to `CONTEXT_RUN_CHARACTERS`, and
- * the last also removes and keeps the owned folder to the whole list, so that a note is never removed by an earlier
- * run while a later run still writes it.
- */
-export function contextRuns(wanted: ContextHome): { write: ContextHomeFile[]; remove: string[]; owned?: string; keep?: string[] }[] {
-  const batches: ContextHomeFile[][] = [[]];
-  let size = 0;
-  for (const file of wanted.write) {
-    const length = file.path.length + file.content.length;
-    if (size > 0 && size + length > CONTEXT_RUN_CHARACTERS) {
-      batches.push([]);
-      size = 0;
-    }
-    batches[batches.length - 1]!.push(file);
-    size += length;
-  }
-  const keep = wanted.write.map((file) => file.path);
-  return batches.map((write, at) => (at === batches.length - 1 ? { write, remove: wanted.remove, owned: wanted.owned, keep } : { write, remove: [] }));
 }

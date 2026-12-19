@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, scryptSync, type KeyObject } from "node:crypto";
-import { describeWorkflow, excelParts, zipFiles, zipStream, type TableBook } from "@catervas/core";
+import { describeWorkflow, zipFiles, zipStream } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import type { WorkspaceFiles } from "./files.js";
 import type { WorkspaceItems } from "./items.js";
@@ -17,14 +17,14 @@ import type { Store } from "./store.js";
  *
  * What it holds, each in a form people open without Catervas:
  *   pages/            each page as Markdown, named by its path, and history.json with every version
- *   spreadsheets/     each spreadsheet as an Excel file
  *   board.md          the board, with sub-cards and comments, as a list to read
- *   whiteboards/      each whiteboard, as JSON
  *   jobs/             each job and loop: when it wakes, its steps and settings
  *   files/            pictures and attached files, as they are
  *   people.csv        the people of the workspace and their roles
  *   catervas.json     the machine copy, which Catervas can read back later
  *   manifest.json     every file with its size and checksum, written last
+ *
+ * Spreadsheets and whiteboards left Catervas, so an export no longer holds them, even where their rows are still kept.
  *
  * An export may be locked with a passphrase. Catervas never keeps the passphrase: when it is set, a key pair is made
  * from it, and only its public half is kept. Each export is then sealed to that public half (X25519 with a key made
@@ -37,11 +37,9 @@ import type { Store } from "./store.js";
 export interface ExportSource {
   workspace: { id: string; name: string };
   pages: { id: string; name: string; path: string; emoji: string | null; parentId: string | null; markdown: string; versions: { number: number; madeAt: number; madeBy: string | null; name: string; markdown: string }[] }[];
-  spreadsheets: { id: string; name: string; book: TableBook | null }[];
   board: KanbanBoard;
   /** The board's cards with everything kept about them, packed as for a move. Null for a board with no cards. */
   pack: CardPack | null;
-  whiteboards: { id: string; name: string; doc: unknown }[];
   jobs: { id: string; name: string; on: boolean; wakes: string; runsAs: string | null; effort: string; model: string | null; connectors: string[]; skills: string[]; loop: boolean; steps: unknown[] }[];
   /** Each file with its size in bytes, as the database lists it, and a way to read its bytes when they are needed. */
   files: { id: string; name: string; type: string; size: number; bytes: () => Promise<Uint8Array> }[];
@@ -66,30 +64,21 @@ export function exportSourceOf(parts: ExportParts, groupId: string, name: string
   const { store, items, kanban, cardMoves, jobBook } = parts;
   const summaries = items.summaries(groupId);
   const markdownOf = (content: unknown) => (content && typeof (content as { markdown?: unknown }).markdown === "string" ? (content as { markdown: string }).markdown : "");
-  const pages = summaries
-    .filter((item) => item.kind === "page")
-    .map((item) => {
-      const full = items.get(item.id, groupId);
-      const versions = items.versions(item.id, groupId).map((version) => {
-        let markdown = "";
-        try {
-          markdown = items.readVersion(item.id, version.number, groupId).content.markdown;
-        } catch {
-          // A version that cannot be read is listed without its text.
-        }
-        return { number: version.number, madeAt: version.madeAt, madeBy: version.madeByPerson?.name ?? version.madeBy, name: version.name, markdown };
-      });
-      return { id: item.id, name: item.name, path: item.path ?? item.name, emoji: item.emoji ?? null, parentId: item.parentId ?? null, markdown: markdownOf(full.content), versions };
+  const pages = summaries.map((item) => {
+    const full = items.get(item.id, groupId);
+    const versions = items.versions(item.id, groupId).map((version) => {
+      let markdown = "";
+      try {
+        markdown = items.readVersion(item.id, version.number, groupId).content.markdown;
+      } catch {
+        // A version that cannot be read is listed without its text.
+      }
+      return { number: version.number, madeAt: version.madeAt, madeBy: version.madeByPerson?.name ?? version.madeBy, name: version.name, markdown };
     });
-  const spreadsheets = summaries
-    .filter((item) => item.kind === "spreadsheet")
-    .map((item) => {
-      const content = items.get(item.id, groupId).content as TableBook;
-      return { id: item.id, name: item.name, book: content && Array.isArray((content as TableBook).tables) ? content : null };
-    });
+    return { id: item.id, name: item.name, path: item.path ?? item.name, emoji: item.emoji ?? null, parentId: item.parentId ?? null, markdown: markdownOf(full.content), versions };
+  });
   const board = kanban.board(groupId);
   const pack = board.cards.length > 0 ? cardMoves.pack(groupId, name, [], true, true) : null;
-  const whiteboards = store.listBoards(groupId).map((entry) => ({ id: entry.id, name: entry.name, doc: store.getBoard({ kind: "board", id: entry.id })?.doc ?? null }));
   const jobs = store
     .listJobs()
     .filter((job) => job.groupId === groupId)
@@ -126,7 +115,7 @@ export function exportSourceOf(parts: ExportParts, groupId: string, name: string
       return new Uint8Array(Buffer.concat(chunks));
     },
   }));
-  return { workspace: { id: groupId, name }, pages, spreadsheets, board, pack, whiteboards, jobs, files, people };
+  return { workspace: { id: groupId, name }, pages, board, pack, jobs, files, people };
 }
 
 /** One file of an export, by its path inside the export's folder. */
@@ -216,9 +205,8 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
         `This is an export of the Catervas workspace "${source.workspace.name}", made ${madeAt.toISOString()}.`,
         "",
         "pages/ holds each page as a Markdown text file, named by the pages it sits inside, and history.json every version.",
-        "spreadsheets/ holds each spreadsheet as an Excel file.",
         "board.md is the board, with its cards, sub-cards and comments.",
-        "whiteboards/ and jobs/ hold the whiteboards and the jobs.",
+        "jobs/ holds the jobs.",
         "files/ holds the pictures and attached files as they are, and people.csv the people of the workspace.",
         "catervas.json is the copy Catervas can read back. manifest.json lists every file with its checksum.",
         "",
@@ -236,17 +224,8 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
   }
   put("pages/history.json", json(history));
 
-  const sheetName = uniqueNames();
-  for (const sheet of source.spreadsheets) {
-    if (!sheet.book || !Array.isArray(sheet.book.tables)) continue;
-    put(`spreadsheets/${sheetName(fileSafe(sheet.name, "Spreadsheet"))}.xlsx`, zipFiles(excelParts(sheet.book)));
-  }
-
-
   put("board.md", text(boardText(source.board, source.pack)));
 
-  const boardName = uniqueNames();
-  for (const board of source.whiteboards) put(`whiteboards/${boardName(fileSafe(board.name, "Whiteboard"))}.json`, json(board.doc));
   const jobName = uniqueNames();
   for (const job of source.jobs) put(`jobs/${jobName(fileSafe(job.name, "Job"))}.json`, json(job));
 
@@ -265,9 +244,7 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
       workspace: source.workspace,
       madeAt: madeAt.toISOString(),
       pages: source.pages.map(({ versions: _versions, ...page }) => page),
-      spreadsheets: source.spreadsheets,
       board: { columns: source.board.columns.map((column) => column.name), pack: source.pack },
-      whiteboards: source.whiteboards,
       jobs: source.jobs,
       files: source.files.map((file) => ({ id: file.id, name: file.name, type: file.type })),
       people: source.people,
@@ -298,8 +275,7 @@ function textSize(source: ExportSource): number {
     size += page.markdown.length * 2;
     for (const version of page.versions) size += version.markdown.length;
   }
-  size += JSON.stringify(source.spreadsheets).length * 2;
-  size += JSON.stringify(source.pack ?? null).length * 2 + JSON.stringify(source.whiteboards).length * 2 + JSON.stringify(source.jobs).length;
+  size += JSON.stringify(source.pack ?? null).length * 2 + JSON.stringify(source.jobs).length;
   return size;
 }
 
@@ -315,7 +291,7 @@ export async function clientExport(source: ExportSource, madeAt: Date, textLimit
     throw new CatervasError(413, "This workspace holds too much text to download as one file. Delete pages it no longer needs, and try again.");
   }
   const fileBytes = source.files.reduce((sum, file) => sum + file.size, 0);
-  if (fileBytes + textSize(source) > ZIP_MOST_BYTES || source.files.length + source.pages.length + source.spreadsheets.length > ZIP_MOST_FILES) {
+  if (fileBytes + textSize(source) > ZIP_MOST_BYTES || source.files.length + source.pages.length > ZIP_MOST_FILES) {
     throw new CatervasError(413, "This workspace holds more files than one zip file can hold. Delete files it no longer needs, and try again.");
   }
   const built = await buildExport(source, madeAt, { filesApart: true });
