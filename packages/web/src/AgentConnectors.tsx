@@ -9,8 +9,7 @@ import { Button, ConfirmButton } from "./ui";
 /**
  * The Connectors tab of an agent on a computer, drawn like the directory on Home so that both look and work the
  * same: first the connectors the agent has, as rows of the directory with what each still needs, and below them
- * the directory itself, only its connectors, adding to this agent alone. (An agent in the cloud has its own tab,
- * `CloudConnections`.) Levels of access to each connector will sit on these rows once they are built.
+ * the directory itself, only its connectors, adding to this agent alone. Levels of access to each connector will sit on these rows once they are built.
  */
 export function AgentConnectors({ agent }: { agent: AgentView }) {
   const { catalog } = useCatervas();

@@ -21,17 +21,14 @@ const GOOSE_RELEASE = "https://github.com/aaif-goose/goose/releases/download/v1.
 
 /**
  * Claude Code and its ACP helper, at the versions Catervas checked, for Cato on a Claude token: Goose's `claude-acp`
- * service runs the helper `claude-agent-acp`, which runs Claude Code. The cloud image installs the same versions.
+ * service runs the helper `claude-agent-acp`, which runs Claude Code.
  * Claude Code 2.x keeps its program in an optional package for each kind of computer and puts it in place with
  * `install.cjs`. The helper is installed without the copy of Claude Code it would bring, and is pointed at this one.
  */
 const CLAUDE_CODE_FOR_CATO = { package: "@anthropic-ai/claude-code", version: "2.1.329", optional: true, setup: "install.cjs", env: "CLAUDE_CODE_EXECUTABLE" };
 const CLAUDE_ACP_FOR_CATO = { package: "@agentclientprotocol/claude-agent-acp", version: "0.102.0" };
 
-/**
- * The instruction files Cato reads from its settings folder, in this order (Context center spec, "Shared names"). The
- * cloud gives the same list in GOOSE_IN_BOX (packages/cloud/src/agent-object.ts); a test keeps the two the same.
- */
+/** The instruction files Cato reads from its settings folder, in this order (Context center spec, "Shared names"). */
 export const GOOSE_CONTEXT_FILE_NAMES = [".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"] as const;
 
 const MANIFESTS: HarnessManifestInput[] = [
@@ -70,7 +67,7 @@ const MANIFESTS: HarnessManifestInput[] = [
       GOOSE_TELEMETRY_OFF: "1",
       // The instruction files Goose reads from its settings folder before every call to the model. PROJECT.md,
       // MEMORY.md and CODEMAP.md are the workspace's context, which Catervas writes before each conversation
-      // (daemon context/delivery.ts). CATERVAS.md is the cloud's note, and the list is the same on both hosts.
+      // (daemon context/delivery.ts).
       CONTEXT_FILE_NAMES: JSON.stringify(GOOSE_CONTEXT_FILE_NAMES),
     },
     directories: ["{{profile}}/.goose/config"],

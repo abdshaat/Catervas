@@ -15,7 +15,7 @@ Every change goes on its own branch and reaches `development` through a pull req
 - Do not merge your own pull request unless a maintainer has said you may. Never force-push a shared branch and never rewrite its history.
 - Never commit secrets: no tokens, keys, credential files or `.env` files.
 
-A release is a pull request from `development` into `main`, merged with a merge commit. An urgent fix is a `hotfix/` branch made from `origin/main`, with its pull request into `main`; after it is merged, a pull request merges `main` back into `development`. `main` is also the code the hosted service runs. When the repository variable `PUBLISH_NEXT` is `true`, each merge into `development` also publishes a test package to npm under the tag `next`.
+A release is a pull request from `development` into `main`, merged with a merge commit. An urgent fix is a `hotfix/` branch made from `origin/main`, with its pull request into `main`; after it is merged, a pull request merges `main` back into `development`. When the repository variable `PUBLISH_NEXT` is `true`, each merge into `development` also publishes a test package to npm under the tag `next`.
 
 ## Checking your work
 

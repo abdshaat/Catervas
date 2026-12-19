@@ -91,17 +91,14 @@ describe("the directory of connectors and skills on Home", () => {
     expect(holderState({ kind: "skill", name: "eli5" }, agent)).toBe("workspace");
   });
 
-  it("never uses the shelf where this Catervas has none, as in the cloud", () => {
+  it("gives every item through the shelf", () => {
     const notion = items.find((item) => item.key === "connector:notion")!;
     const skill = items.find((item) => item.key === "skill:bluf")!;
-    expect(giveRoute(notion, true)).toBe("shelf-catalog-connector");
-    expect(giveRoute(skill, true)).toBe("shelf-catalog-skill");
-    expect(giveRoute(notion, false)).toBe("cloud-connector");
-    expect(giveRoute(skill, false)).toBe("cloud-skill");
-    // What the person added by address lives on a shelf, which the cloud does not have.
-    expect(giveRoute({ kind: "connector", shelved: { id: "c", config: notion.entry!.connector } }, false)).toBe("none");
-    expect(giveRoute({ kind: "skill", readyMade: false }, false)).toBe("none");
-    expect(giveRoute({ kind: "skill", readyMade: false }, true)).toBe("shelf-own-skill");
+    expect(giveRoute(notion)).toBe("shelf-catalog-connector");
+    expect(giveRoute(skill)).toBe("shelf-catalog-skill");
+    expect(giveRoute({ kind: "connector", shelved: { id: "c", config: notion.entry!.connector } })).toBe("shelf-own-connector");
+    expect(giveRoute({ kind: "connector" })).toBe("none");
+    expect(giveRoute({ kind: "skill", readyMade: false })).toBe("shelf-own-skill");
   });
 });
 

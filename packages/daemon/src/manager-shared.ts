@@ -129,8 +129,6 @@ export interface AgentView {
   inheritedSkills: string[];
   /** The ready-made ecosystems it was given, by id. Missing where a host does not say. */
   ecosystems?: string[];
-  /** How many connectors it has, where a host lists them on their own tab rather than in `connectors`, as the cloud does. */
-  connectorCount?: number;
   /** The GitHub account this agent acts as, if any: its own, or else its group's. */
   github: GitHubAccount | null;
   /** True when that account is the group's and the agent has none of its own. */
@@ -149,7 +147,7 @@ export interface AgentView {
   /**
    * For an agent that thinks with its workspace's Model center: every model of every key and subscription there that
    * its harness can use, chosen under the chat's message box in place of the harness's own model choice. Missing for
-   * any other agent, and in the cloud.
+   * any other agent.
    */
   modelPicks?: ModelPicks;
   /**
@@ -159,21 +157,15 @@ export interface AgentView {
   commands: SlashCommand[];
   /**
    * Whether a message can reach the agent in the middle of its work, which it reads at its next pause without
-   * stopping. Known while it runs; missing where a host does not offer it, as the cloud does not yet.
+   * stopping. Known while it runs.
    */
   canSteer?: boolean;
   /**
    * A setup that the harness runs itself in a terminal, as Hermes's is, offered while the agent runs. Hermes keeps its
-   * model in its own settings, because it cannot use the workspace's Model center yet. Missing in the cloud.
+   * model in its own settings, because it cannot use the workspace's Model center yet.
    */
   setup?: SignInMethod[];
   state: AgentState;
-  /** Only where agents sleep, as in the cloud: true while its container sleeps, until its next message wakes it. */
-  asleep?: boolean;
-  /** Only where agents sleep: messages saved for an agent that is still waking up. */
-  waiting?: number;
-  /** Only where agents sleep: the number of the agent's newest event, which a dashboard without a live connection reads. */
-  lastEvent?: number;
   activity: AgentActivity;
   /** True when the agent is "busy" only because a conversation waits on a result, and no reply is being written. */
   waitingForResult: boolean;

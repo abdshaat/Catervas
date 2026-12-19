@@ -5,9 +5,9 @@ export function ecosystemLabels(ids: string[] | undefined, offers: { id: string;
   return (ids ?? []).map((id) => offers.find((offer) => offer.id === id)?.title ?? id);
 }
 
-/** How many connectors an agent can use, its own and its workspace's. The cloud gives the count by itself. */
-export function connectorCount(agent: Pick<AgentView, "connectors" | "connectorCount">): number {
-  return agent.connectorCount ?? agent.connectors.length;
+/** How many connectors an agent can use, its own and its workspace's. */
+export function connectorCount(agent: Pick<AgentView, "connectors">): number {
+  return agent.connectors.length;
 }
 
 /** How many skills an agent can use, its own and its workspace's. */
@@ -16,7 +16,7 @@ export function skillCount(agent: Pick<AgentView, "skills" | "inheritedSkills">)
 }
 
 /** The short line under an agent's name: its connectors and skills, counted in words. */
-export function toolsLine(agent: Pick<AgentView, "connectors" | "connectorCount" | "skills" | "inheritedSkills">): string {
+export function toolsLine(agent: Pick<AgentView, "connectors" | "skills" | "inheritedSkills">): string {
   const plural = (count: number, one: string) => `${count === 0 ? "No" : count} ${one}${count === 1 ? "" : "s"}`;
   return `${plural(connectorCount(agent), "connector")} · ${plural(skillCount(agent), "skill")}`;
 }

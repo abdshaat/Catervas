@@ -10,10 +10,7 @@ While you have no workspace, the dashboard opens on **Set up your first project*
 
 For **Something else**, you can describe the project in a few words. Catervas keeps those words to remember what the project is for.
 
-Above **Make the workspace**, a yellow figure shows the workspace's agent: **Cato**, Catervas's own agent, built on Goose. If Cato is not on your computer yet, Catervas installs it for you when it makes the workspace, a download of about 11 MB. To choose another agent program, press **Other agent programs**. **Make the workspace** makes the workspace and its agent. Then sign the workspace in to GitHub in the third part:
-
-- On your own computer, choose one of the GitHub accounts that this computer is signed in to.
-- In Catervas Cloud, press **Sign in**, with GitHub's logo. GitHub shows a short code. Press the copy symbol to copy the code, then press **Open**. Type the code on GitHub and confirm. The page sees by itself when you are done.
+Above **Make the workspace**, a yellow figure shows the workspace's agent: **Cato**, Catervas's own agent, built on Goose. If Cato is not on your computer yet, Catervas installs it for you when it makes the workspace, a download of about 11 MB. To choose another agent program, press **Other agent programs**. **Make the workspace** makes the workspace and its agent. Then sign the workspace in to GitHub in the third part: choose one of the GitHub accounts that this computer is signed in to.
 
 **Open the workspace** takes you to the workspace's Home. You can also connect GitHub later, from the GitHub button at the right end of the bar at the top. Each later product or client gets a new workspace, from the switcher at the top of the sidebar.
 

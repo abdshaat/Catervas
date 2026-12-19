@@ -5,15 +5,11 @@ import type { ChatAnswer } from "@catervas/core";
 import type { ChatItem } from "./chat";
 import { canSendAnswers, oneClickAnswer, answeredWords, type Draft } from "./chatQuestions";
 import { ServiceLogo } from "./Catalog";
-import { mayManagePeople } from "./people";
 import { store, useCatervas } from "./store";
 import { Button } from "./ui";
-import { sleepsWhenIdle } from "./wake";
 
-/** How often a sign-in begun on the card is looked at, until the connector says it is signed in. */
+/** How long the card waits between its tries to send its own answer after a sign-in. */
 const SIGN_IN_CHECK_MS = 3000;
-/** How long the card looks, after the Sign in button was pressed, before it leaves the person to say so. */
-const SIGN_IN_WATCH_MS = 10 * 60_000;
 /** How many times the card tries to send its own answer after a sign-in, a few seconds apart. */
 const SIGN_IN_SEND_TRIES = 10;
 
@@ -184,8 +180,7 @@ function answersOf(drafts: readonly Draft[]): ChatAnswer[] {
 /**
  * A card that asks the person to sign in to one of the agent's connectors, from ask_to_sign_in (owner, 8 December
  * 2026). Sign in opens the service's own page in a new tab, as the Connectors tab does. Once the connector says it is
- * signed in, the card answers "I signed in" by itself; the person can also answer that, or "Not now", by hand. In the
- * cloud only an Owner signs in, as on the Connectors tab.
+ * signed in, the card answers "I signed in" by itself; the person can also answer that, or "Not now", by hand.
  */
 function SignInQuestion({
   item,
@@ -205,43 +200,17 @@ function SignInQuestion({
   const [done, notNow] = [question.choices[0] ?? "I signed in", question.choices[1] ?? "Not now"];
   const state = useCatervas();
   const full = state.agents.find((each) => each.id === agent.id);
-  const cloud = full !== undefined && sleepsWhenIdle(full);
-  const people = state.people[full?.group?.id ?? ""];
-  const maySignIn = !cloud || mayManagePeople(people);
-  const signedIn = cloud
-    ? state.cloudConnections[agent.id]?.connectors.find((each) => each.name === connector.name)?.signedIn === true
-    : full?.connectors.find((each) => each.name === connector.name && each.inherited === connector.workspace)?.signedIn === true;
+  const signedIn = full?.connectors.find((each) => each.name === connector.name && each.inherited === connector.workspace)?.signedIn === true;
   // A card for a library service the agent did not hold when it asked adds it first (card kcard_8d973d82e8). What the
   // agent holds now decides, so that a second press after an add that worked only signs in.
-  const held = cloud
-    ? state.cloudConnections[agent.id]?.connectors.some((each) => each.name === connector.name)
-    : full?.connectors.some((each) => each.name === connector.name);
+  const held = full?.connectors.some((each) => each.name === connector.name);
   const adds = connector.add === true && held === false;
-  const [nextWaking, setNextWaking] = useState(false);
   const [opening, setOpening] = useState(false);
   const [watching, setWatching] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const answered = item.answers !== undefined;
   const sent = useRef(false);
-
-  // The cloud's connectors are read from the host; a person's own computer sends every change by itself.
-  useEffect(() => {
-    if (cloud && !answered && state.cloudConnections[agent.id] === undefined) void store.loadCloudConnections(agent.id);
-  }, [cloud, answered, agent.id, state.cloudConnections]);
-
-  // After Sign in, the card looks again every few seconds in the cloud, until the sign-in is done or ten minutes pass.
-  useEffect(() => {
-    if (!watching || !cloud || answered) return;
-    const began = Date.now();
-    const timer = setInterval(() => {
-      if (Date.now() - began > SIGN_IN_WATCH_MS) {
-        clearInterval(timer);
-        setWatching(false);
-      } else void store.loadCloudConnections(agent.id);
-    }, SIGN_IN_CHECK_MS);
-    return () => clearInterval(timer);
-  }, [watching, cloud, answered, agent.id]);
 
   /**
    * Send the answer. The answer that the card sends by itself after a sign-in is tried a few times: on a person's own
@@ -281,7 +250,7 @@ function SignInQuestion({
 
   async function signIn() {
     setProblem(null);
-    if (adds && !cloud) {
+    if (adds) {
       // On a person's own computer the library's entry is put on the shelf, given to the agent, and signed in to, with
       // the tab opened at once as on the Connectors tab.
       const entry = state.catalog.find((each) => each.name === connector.name);
@@ -294,28 +263,9 @@ function SignInQuestion({
       setWatching(true);
       return;
     }
-    if (cloud) {
-      // The window is opened at once, while the click still counts, and sent to the service once its address is known.
-      const opened = window.open("", "_blank");
-      setOpening(true);
-      if (adds) {
-        const added = await store.addCloudConnector(agent.id, connector.name, {});
-        if (!added) {
-          setOpening(false);
-          return void opened?.close();
-        }
-        setNextWaking(added.nextWaking);
-      }
-      const url = await store.connectorSignIn(agent.id, connector.name);
-      setOpening(false);
-      if (url && opened) opened.location.href = url;
-      else if (url) window.location.href = url;
-      else return void opened?.close();
-    } else {
-      setOpening(true);
-      await store.signIn(connector.workspace && full?.group ? full.group.id : agent.id, connector.name);
-      setOpening(false);
-    }
+    setOpening(true);
+    await store.signIn(connector.workspace && full?.group ? full.group.id : agent.id, connector.name);
+    setOpening(false);
     wasSignedIn.current = signedIn;
     setWatching(true);
   }
@@ -351,13 +301,9 @@ function SignInQuestion({
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {maySignIn ? (
-          <Button variant="primary" onClick={() => void signIn()} disabled={opening || sending} aria-busy={opening}>
-            {adds ? `Add and sign in to ${connector.title}` : signedIn ? `Sign in to ${connector.title} again` : `Sign in to ${connector.title}`}
-          </Button>
-        ) : (
-          <span className="text-ink-2">An Owner of this workspace signs in.</span>
-        )}
+        <Button variant="primary" onClick={() => void signIn()} disabled={opening || sending} aria-busy={opening}>
+          {adds ? `Add and sign in to ${connector.title}` : signedIn ? `Sign in to ${connector.title} again` : `Sign in to ${connector.title}`}
+        </Button>
         <Button variant={signedIn ? "plain" : "quiet"} onClick={() => void send(done, SIGN_IN_SEND_TRIES)} disabled={sending}>
           {done}
         </Button>
@@ -365,10 +311,9 @@ function SignInQuestion({
           {notNow}
         </Button>
       </div>
-      {(adds || nextWaking) && (
+      {adds && (
         <p className="mt-2 text-[12px] text-ink-3">
-          {adds ? `This gives ${agent.name} ${connector.title} first. ` : ""}
-          {agent.name} can use {connector.title} {nextWaking ? "from its next waking" : "after its next start"}.
+          This gives {agent.name} {connector.title} first. {agent.name} can use {connector.title} after its next start.
         </p>
       )}
       {watching && !signedIn && (

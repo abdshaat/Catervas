@@ -3,9 +3,7 @@ import { writablePath, type RepoFile } from "./tar.js";
 
 /*
  * The heavy part of a code map build: the files of one commit, and what the parser read in each code file. The
- * installed version does it in the daemon. The cloud does it in a container (box-main.ts), because a Worker may not
- * compile WebAssembly from bytes, which tree-sitter needs for each grammar, and has too little memory for a large
- * repository. Both hosts then give the same read to the same builder (builder.ts), so the map is the same.
+ * builder (builder.ts) slims the read to what the map needs and checks it with readFromWire before it builds the map.
  */
 
 /** The files of one commit and what the parser read in each code file. */
@@ -14,7 +12,7 @@ export interface RepositoryRead {
   parsed: Map<string, ParsedFile>;
 }
 
-/** A read as JSON, as the container sends it: the parsed files as pairs of path and names. */
+/** A read as JSON: the parsed files as pairs of path and names. */
 export interface RepositoryReadWire {
   files: RepoFile[];
   parsed: [string, ParsedFile][];
@@ -50,18 +48,17 @@ export function slimRead(read: RepositoryRead): RepositoryReadWire {
 
 /** A name the parser gives (tree-sitter.ts NAME), or a Go method as "Receiver.Name". */
 const PARSED_NAME = /^[A-Za-z_$][\w$]{0,59}(\.[A-Za-z_$][\w$]{0,59})?$/;
-/** The most names or imports one file may have in a read from a container, and the longest import. */
+/** The most names or imports one file may have in a read, and the longest import. */
 const MOST_PER_FILE = 20_000;
 const LONGEST_IMPORT = 1_000;
 
 const isStrings = (value: unknown, most: number): value is string[] => Array.isArray(value) && value.length <= most && value.every((each) => typeof each === "string");
-const refused = (why: string) => new Error(`The container's read of the repository ${why}.`);
+const refused = (why: string) => new Error(`The read of the repository ${why}.`);
 
 /**
- * A read from its JSON. A container is the agent's own computer, where the agent has a shell, so its answer is not
- * trusted: each path, name and text that the map can write must pass the same rules as on the installed version
- * (tar.ts `writablePath`, tree-sitter.ts names, `mapReadsText` and `needsText`), or the whole read is refused, never
- * mended, and nothing is saved.
+ * A read from its JSON. Each path, name and text that the map can write must pass the rules of the read (tar.ts
+ * `writablePath`, tree-sitter.ts names, `mapReadsText` and `needsText`), or the whole read is refused, never mended,
+ * and nothing is saved.
  */
 export function readFromWire(value: unknown): RepositoryRead {
   const wire = value as Partial<RepositoryReadWire> | null;

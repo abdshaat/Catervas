@@ -1,4 +1,4 @@
-import { newAgentChoices, startWords } from "./cloudWords";
+import { startWords } from "./agentWords";
 import { ExternalLink, Info, LoaderCircle, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { useId, useState } from "react";
 import type { HarnessView } from "@catervas/daemon";
@@ -282,9 +282,8 @@ export function Welcome({
   const firstWorkspace = groups[0] ?? null;
   const workspaceName = firstUse?.use ? choiceOf(firstUse.use).workspace : "My first workspace";
 
-  const choices = newAgentChoices(offers);
   // Where the host runs the agents, nothing is installed on the person's computer, and the words say so.
-  const words = startWords(offers, found.length + (cato ? 1 : 0), firstWorkspace?.name ?? null, workspaceName, Boolean(firstUse?.use && !firstUse.hidden));
+  const words = startWords(found.length + (cato ? 1 : 0), firstWorkspace?.name ?? null, workspaceName, Boolean(firstUse?.use && !firstUse.hidden));
 
   async function begin(harnessId: string, place: Where, importContext: boolean) {
     setAsking(null);
@@ -327,9 +326,7 @@ export function Welcome({
               aria-busy={starting === harness.id}
               onClick={() => {
                 setWhere(null);
-                // Where the host runs agents itself, there is nothing to ask: the agent is made at once.
-                if (!newAgentChoices(offers).askWhere) void begin(harness.id, "docker", false);
-                else setAsking(harness.id);
+                setAsking(harness.id);
               }}
             >
               {starting === harness.id ? "Starting…" : "Start an agent"}
@@ -437,7 +434,7 @@ export function Welcome({
             </section>
           )}
 
-          {missing.length > 0 && !offers.hostedAgents && (
+          {missing.length > 0 && (
             <section aria-labelledby="not-installed" className={found.length + unusable.length > 0 ? "border-t border-line" : ""}>
               <h3 id="not-installed" className="px-4 pt-3 pb-1 text-[12px] font-medium text-ink-3">
                 Not installed on this machine
@@ -450,32 +447,30 @@ export function Welcome({
             </section>
           )}
 
-          {choices.fromFile && (
-            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t border-line px-4 py-2">
-              <span className="flex items-center gap-1">
-                <label className="inline-flex h-8 cursor-pointer items-center rounded-md px-3 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink focus-within:outline-2 focus-within:outline-focus">
-                  Start from a saved file
-                  <input
-                    type="file"
-                    accept=".json,application/json"
-                    className="sr-only"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) void store.importAgent(file);
-                    }}
-                  />
-                </label>
-                <Button
-                  variant="quiet"
-                  iconOnly
-                  aria-label="Look for agent programs again"
-                  title="Look for agent programs again"
-                  icon={<RefreshCw size={14} aria-hidden />}
-                  onClick={() => void store.refreshHarnesses()}
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t border-line px-4 py-2">
+            <span className="flex items-center gap-1">
+              <label className="inline-flex h-8 cursor-pointer items-center rounded-md px-3 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink focus-within:outline-2 focus-within:outline-focus">
+                Start from a saved file
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void store.importAgent(file);
+                  }}
                 />
-              </span>
-            </div>
-          )}
+              </label>
+              <Button
+                variant="quiet"
+                iconOnly
+                aria-label="Look for agent programs again"
+                title="Look for agent programs again"
+                icon={<RefreshCw size={14} aria-hidden />}
+                onClick={() => void store.refreshHarnesses()}
+              />
+            </span>
+          </div>
         </div>
 
         <div className="mt-4 flex items-center gap-1">

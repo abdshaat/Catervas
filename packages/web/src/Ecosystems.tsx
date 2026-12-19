@@ -94,7 +94,7 @@ export function AddEcosystem({
 }) {
   const id = useId();
   const [agentId, setAgentId] = useState(agents.length === 1 ? agents[0]!.id : "");
-  // A part this Catervas cannot give yet, as the cloud says of a program that needs uv, is never ticked.
+  // A part this Catervas cannot give yet is never ticked.
   const notHere = ecosystem.notHere ?? { connectors: {}, skills: {} };
   const [connectors, setConnectors] = useState<string[]>(ecosystem.connectors.core.filter((name) => !notHere.connectors[name]));
   const [skills, setSkills] = useState<string[]>(ecosystem.skills.core.filter((name) => !notHere.skills[name]));

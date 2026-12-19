@@ -4,7 +4,7 @@ A **workspace** keeps the work for one project in a place of its own. It holds t
 
 ## Several agents in one workspace
 
-A workspace can hold several agents that you talk to. For example, on your own computer you can add a Cato agent beside a Claude Code agent and talk to each one in its own chat. In Catervas in the cloud, every agent is a Cato agent. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them. In Catervas in the cloud, a workspace can hold at most 10 agents of both kinds together.
+A workspace can hold several agents that you talk to. For example, on your own computer you can add a Cato agent beside a Claude Code agent and talk to each one in its own chat. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them.
 
 The agents of a workspace share its pages, board, knowledge base and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connectors, conversations and folder. The skills and connectors that you give to the whole workspace go to every agent in it.
 
@@ -37,8 +37,6 @@ A new workspace comes with two things, so that you can begin at once:
 
 - **A page called Welcome**, which says what the workspace holds and how to begin. It is an ordinary page. You can change it or delete it as you like.
 
-In the cloud Catervas, a new workspace comes with the same two things. Its agent runs Cato, Catervas's own agent, built on Goose. The cloud offers no other agent program. Cato gets the Catervas guide skill, as on your own computer. The agent runs in a computer of its own in the cloud.
-
 ### Ready-made spaces
 
 A ready-made space starts a workspace set up for one kind of work, so that it is not empty. There are four spaces:
@@ -53,8 +51,6 @@ A ready-made space starts a workspace set up for one kind of work, so that it is
 Fill in the starter pages with the agent first, because the agent reads them before it works. The workspace's agent gets the connectors and skills of one ready-made set from the **Library** that work without a sign-in. You can add the rest of the set from the **Library**.
 
 The job is switched off. It does nothing until you switch it on in **Schedule**. You can change its time and its words first. A workspace with no agent gets the columns and the pages, but no ready-made set and no job.
-
-In the cloud Catervas, a ready-made space gives the same columns, pages and switched-off job. The agent gets the parts of the ready-made set that the cloud can run.
 
 To connect GitHub, add connectors and add skills for everything inside the workspace, open **Settings** in the sidebar. Then choose **Shared access**.
 
@@ -96,8 +92,7 @@ Under its row, the open agent lists its newest conversations, up to five. **All 
 Press your own row, at the foot of the sidebar, to open your menu. The menu holds these items:
 
 - the theme: **Light**, **Dark** or **Match my computer**
-- **Voice typing**, where this Catervas offers it
-- **Sign out**, in Catervas Cloud.
+- **Voice typing**, where this Catervas offers it.
 
 ### The workspace's Settings
 
@@ -108,7 +103,6 @@ Press **Settings** at the foot of the sidebar, or **Workspace settings** in the 
 - **Context**: the [Context center](/guide/context-center)
 - **Members**: the people of the workspace, only where several people share it
 - **Shared access**: the GitHub account, connectors and skills of the whole workspace, where this Catervas offers it
-- **Spending**: what the agents spent, in Catervas Cloud
 - **Activity**: what the workspace's agents did.
 
 Under the heading **Catervas** come the parts for the whole of Catervas: **Appearance**, **Accounts**, **Loops**, **Backups**, **Setup check**, **Voice typing** and **Discord**. Each part shows only where this Catervas offers it. [Settings for all of Catervas](/guide/settings) describes them. On a phone, these parts also show as a row at the top of the page.
@@ -140,7 +134,7 @@ Open **Settings** in the sidebar, then **General**. You can also choose **Settin
 
 On the workspace's **Home**, the bar at the top shows what its agents spent on model use this month, such as "$4.12 model use this month". Press the amount to see each agent's part, and the months before. A freelancer can put this sum on the client's invoice.
 
-The amount comes from the agent programs themselves. Claude Code and Goose report what each conversation cost, and Catervas adds up each reply's part. Claude Code uses the model maker's prices. Goose uses the cost that the model service sends, or else its own list of public prices. Codex does not report a cost, so a Codex agent adds nothing. Catervas only shows the amount and never charges it, because you pay the model's maker directly. If you use a subscription, such as a ChatGPT or Claude plan, you pay the subscription instead, and the amount shows what the same use would cost. A program that does not report its cost adds nothing. Catervas counts from the day that you install this version, by the month on your computer's clock. Catervas Cloud shows its own amounts in the **Spending** part of the workspace's Settings.
+The amount comes from the agent programs themselves. Claude Code and Goose report what each conversation cost, and Catervas adds up each reply's part. Claude Code uses the model maker's prices. Goose uses the cost that the model service sends, or else its own list of public prices. Codex does not report a cost, so a Codex agent adds nothing. Catervas only shows the amount and never charges it, because you pay the model's maker directly. If you use a subscription, such as a ChatGPT or Claude plan, you pay the subscription instead, and the amount shows what the same use would cost. A program that does not report its cost adds nothing. Catervas counts from the day that you install this version, by the month on your computer's clock.
 
 ## Putting workspaces in order
 
@@ -274,9 +268,7 @@ A job is work that wakes up on a schedule and goes through steps that you set. A
 
 The switch works directly from the list. Press anywhere else on a row to open the job.
 
-If the agent's model refuses a step, the run ends at once as **Failed**. The model can refuse because the workspace has no model key, because the key was refused, or because a spending limit was reached. The run's reason says why and what to do. If something only interrupted the agent, for example a restart, the run sends the step again, a few times at most.
-
-In the cloud, an agent that asks you something during a step goes to sleep after a few quiet minutes. The run then waits for your answer, and your answer wakes the agent to continue. A run still ends after four hours of work in all.
+If the agent's model refuses a step, the run ends at once as **Failed**. The model can refuse because the workspace has no model key, or because the key was refused. The run's reason says why and what to do. If something only interrupted the agent, for example a restart, the run sends the step again, a few times at most.
 
 ### Changing a job
 
@@ -318,7 +310,7 @@ Changes wait in a bar at the bottom, **You changed this job**, until you press *
 - **Model**: which model the job's runs use. **Same as the agent** is the default. The other choices are the models that the agent's program offers. They appear after the agent's first conversation. Like the effort, the model is for the job only.
 - **Only for this job**: connectors and skills from the **Library** that the job's runs get, on top of the agent's own. Choose them from **Add a connector or skill…**. Each run gets them when it begins and loses them when it ends. So the agent's ordinary chats never see them. As a result, the cost of a paid connector, such as a search service, stays with this one job.
 
-  If a connector needs a key, it asks for the key here after you save the job. Catervas keeps the key for this job alone. You can give a connector that you sign in to through the browser only to an agent, not to a job. In Catervas Cloud, Catervas offers a job the connectors and skills of the ready-made library that agents there can use.
+  If a connector needs a key, it asks for the key here after you save the job. Catervas keeps the key for this job alone. You can give a connector that you sign in to through the browser only to an agent, not to a job.
 
 **Earlier runs** lists the job's runs, newest first, with how each one ended, when, and how long it took. Press a run to open its conversation.
 
@@ -346,7 +338,7 @@ Catervas looks for new comments once a minute. The new comments on one pull requ
 - Only a comment from the repository's owner, a member of the organisation that owns it, or a person invited to work on it wakes the job. On a public repository anyone can comment, and a stranger's comment starts no run.
 - A comment from the workspace's own GitHub account never wakes the job. The workspace's agents comment as that account, so one run cannot start the next one. If you comment as the same account, your comment starts no run either.
 
-Comments made while Catervas is off start no run. As with cards, a job starts at most 20 runs in an hour, and one run at a time. This choice works only in Catervas on your own computer for now. Catervas Cloud does not watch pull request comments yet, so it does not show this choice.
+Comments made while Catervas is off start no run. As with cards, a job starts at most 20 runs in an hour, and one run at a time.
 
 ### Jobs that woke when an email arrived
 
@@ -376,13 +368,13 @@ A job made only of code steps has these differences from other jobs:
 
 A job can also mix code steps and agent steps, for example code that prepares a file and a task that reads it. The agent's steps still need the AI model and credit. Such a job wakes only at a time of day.
 
-If Catervas stops while code runs, the run ends as **Failed** when Catervas is back, and the code does not run again. Catervas Cloud cannot run code steps yet.
+If Catervas stops while code runs, the run ends as **Failed** when Catervas is back, and the code does not run again.
 
 Warning: Read the code of a code job before you leave it switched on. The code runs on its own with the agent's sign-ins, and nobody approves each run.
 
 ### An agent that only runs jobs
 
-You can make an agent that does nothing but run its jobs. Tick **Runs jobs only** when you add the agent, or switch on **Only run jobs** in its settings. Such an agent is stopped while none of its runs is in progress, so it costs nothing between runs. Catervas starts it when one of its jobs wakes up, and stops it again when the run ends. In Catervas Cloud, the agent sleeps instead, and Catervas wakes it for each run.
+You can make an agent that does nothing but run its jobs. Tick **Runs jobs only** when you add the agent, or switch on **Only run jobs** in its settings. Such an agent is stopped while none of its runs is in progress, so it costs nothing between runs. Catervas starts it when one of its jobs wakes up, and stops it again when the run ends.
 
 The agent has no chat of its own. While a run goes, the run's conversation shows in the conversations menu above its chat. So you can approve or deny what the agent asks. The conversation leaves the list when the run ends.
 
@@ -469,11 +461,11 @@ When an agent changes a page, the entry also shows **Before the change**. This b
 
 For an outside service, the record names the account that the service gave when you signed in, such as an email address. Some services, and connectors that use a key, do not say whose account it is. Their entries name the service but no account. A sign-in made before 6 December 2026 also names no account until you sign in again.
 
-When an agent only reads, the record notes nothing. You can show the record to a client, as proof that the workspace's agent worked only with this workspace's own pages, cards and accounts. Each workspace keeps its newest 5,000 entries. Catervas Cloud keeps the same record.
+When an agent only reads, the record notes nothing. You can show the record to a client, as proof that the workspace's agent worked only with this workspace's own pages, cards and accounts. Each workspace keeps its newest 5,000 entries.
 
 ## Handing a workspace over to the client
 
-When the work for a client ends, you can give the client everything in the workspace and then close the workspace. Only an Owner of the workspace can do this, on Catervas on your computer and in Catervas Cloud. The steps are under **Hand over to the client**. On your computer, this section is in **Shared access**, in the workspace's **Settings**. In Catervas Cloud, it is at the end of **General**, in the workspace's **Settings**.
+When the work for a client ends, you can give the client everything in the workspace and then close the workspace. Only an Owner of the workspace can do this. The steps are under **Hand over to the client**, in **Shared access**, in the workspace's **Settings**.
 
 1. Press **Download for the client**. Catervas makes one zip file of the whole workspace: its pages as Markdown files, and its board, jobs and files. The zip file holds no key, password or sign-in.
 2. Give the zip file to the client.
