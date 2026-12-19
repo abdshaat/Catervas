@@ -1740,10 +1740,13 @@ async function handle(message) {
       // rate-limit error, as Goose passes on a 429. Otherwise the message is answered as any other.
       // The refusal comes from the service the conversation runs on, so a key that is only at hand for picking
       // conversations up again (see `services`) is not refused.
+      // Words after the name are the maker's own refusal, such as Claude Code's for a subscription at its limit:
+      // "limited-if NAME You've hit your 5-hour limit · resets 4pm (America/New_York)" (owner's fault of 19 December 2026).
       const limitedVar = text.startsWith("limited-if ") ? (text.split(/\s+/)[1] ?? "") : "";
       const onService = services.get(sessionId);
       if (limitedVar && process.env[limitedVar] && (onService === undefined || !SERVICE_KEYS[onService] || SERVICE_KEYS[onService] === limitedVar)) {
-        send({ id, error: { code: -32603, message: "Internal error", data: { details: "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." } } });
+        const ownWords = text.slice("limited-if ".length + limitedVar.length).trim();
+        send({ id, error: { code: -32603, message: "Internal error", data: { details: ownWords || "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." } } });
         return;
       }
       // Like Claude Code before it is signed in: the message is refused with "Authentication required".

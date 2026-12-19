@@ -81,13 +81,117 @@ export interface ModelCenterView {
 export const MODEL_LIMIT_PAUSE_MS = 60 * 60 * 1000;
 
 /**
+ * How long after the reset time a maker gives a source still rests. Claude refused once at 05:34 UTC after it had said
+ * that the limit resets at 05:30 UTC (19 December 2026), so the time it gives is not exact to the minute.
+ */
+export const MODEL_LIMIT_MARGIN_MS = 5 * 60 * 1000;
+
+/** The longest rest a maker's reset time can give: a weekly limit, and a day more. A later time is taken for a misreading. */
+const LONGEST_LIMIT_MS = 8 * 24 * 60 * 60 * 1000;
+
+/**
  * Whether a refusal from a model's maker means a limit was reached (rate, quota, credit or usage), as opposed to a
- * wrong key or another fault. Only a limit moves agents to the next source.
+ * wrong key or another fault. Only a limit moves agents to the next source. Claude Code says its own words for a
+ * subscription at its limit, such as "You've hit your 5-hour limit · resets 4pm (America/New_York)", "You've hit
+ * your weekly limit" or "You've hit your monthly spend limit" (owner's fault of 19 December 2026).
  */
 export function isLimitRefusal(text: string): boolean {
-  return /rate.?limit|too many requests|\b429\b|quota|usage limit|limit (reached|exceeded)|exceeded your|credit balance|insufficient.?(credit|funds|balance)|out of credits|resource.?exhausted|overloaded_error|hit your limit|try again (later|in)/i.test(
+  return /rate.?limit|too many requests|\b429\b|quota|usage limit|limit (reached|exceeded)|exceeded your|credit balance|insufficient.?(credit|funds|balance)|out of credits|resource.?exhausted|overloaded_error|hit your (?:[\w'-]+ ){0,3}limit|try again (later|in)/i.test(
     text,
   );
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/** The date, time of day and weekday that a moment has on the clocks of a time zone. */
+function wallClock(at: number, zone: string): { year: number; month: number; day: number; hour: number; minute: number; weekday: number } {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", weekday: "short" })
+      .formatToParts(new Date(at))
+      .map((part) => [part.type, part.value]),
+  );
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour) % 24,
+    minute: Number(parts.minute),
+    weekday: WEEKDAYS.indexOf(String(parts.weekday).slice(0, 3).toLowerCase()),
+  };
+}
+
+/** The moment at which the clocks of a time zone show this date and time. */
+function zonedMoment(year: number, month: number, day: number, hour: number, minute: number, zone: string): number {
+  const wanted = Date.UTC(year, month - 1, day, hour, minute);
+  let guess = wanted;
+  // Twice, so that a change of summer time between the guess and the answer is taken into account.
+  for (let i = 0; i < 2; i++) {
+    const shown = wallClock(guess, zone);
+    guess += wanted - Date.UTC(shown.year, shown.month - 1, shown.day, shown.hour, shown.minute);
+  }
+  return guess;
+}
+
+/**
+ * The moment a maker's refusal says that the limit resets, or null when its words give none. Two ways of saying it
+ * are read: Catervas's own "It resets at 2026-12-19 21:00 UTC." (from Claude Code's bridge, acp.ts) and Claude Code's
+ * "resets 4pm (America/New_York)", with a weekday or a month and day before the time when the reset is not today. A
+ * time with no zone is taken on this computer's clock, where Claude Code runs too. A time of day alone that has just
+ * gone by is a reset that has come; one gone by for more than an hour is tomorrow's.
+ */
+export function limitResetsAt(text: string, now: number): number | null {
+  const utc = /resets at (\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::\d{2})? ?UTC/i.exec(text);
+  if (utc) return Date.UTC(Number(utc[1]), Number(utc[2]) - 1, Number(utc[3]), Number(utc[4]), Number(utc[5]));
+  const said =
+    /resets\s+(?:at\s+|on\s+)?(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b(?:\s*\(([A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)*)\))?/i.exec(
+      text,
+    );
+  if (!said) return null;
+  let zone = said[7] ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+  } catch {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+  const hour12 = Number(said[4]);
+  const minute = said[5] === undefined ? 0 : Number(said[5]);
+  if (hour12 < 1 || hour12 > 12 || minute > 59) return null;
+  const hour = (hour12 % 12) + (said[6]!.toLowerCase() === "pm" ? 12 : 0);
+  const today = wallClock(now, zone);
+  if (said[2] !== undefined) {
+    const month = MONTHS.indexOf(said[2].toLowerCase()) + 1;
+    const day = Number(said[3]);
+    if (day < 1 || day > 31) return null;
+    const thisYear = zonedMoment(today.year, month, day, hour, minute, zone);
+    // A date more than a day gone by is next year's, as "resets Jan 2" said on 30 December.
+    return thisYear < now - 24 * 60 * 60 * 1000 ? zonedMoment(today.year + 1, month, day, hour, minute, zone) : thisYear;
+  }
+  if (said[1] !== undefined) {
+    const weekday = WEEKDAYS.indexOf(said[1].toLowerCase());
+    for (let ahead = 0; ahead <= 7; ahead++) {
+      const date = wallClock(now + ahead * 24 * 60 * 60 * 1000, zone);
+      if (date.weekday !== weekday) continue;
+      const at = zonedMoment(date.year, date.month, date.day, hour, minute, zone);
+      if (at > now - 60 * 60 * 1000) return at;
+    }
+    return null;
+  }
+  const at = zonedMoment(today.year, today.month, today.day, hour, minute, zone);
+  if (at > now - 60 * 60 * 1000) return at;
+  const tomorrow = wallClock(now + 24 * 60 * 60 * 1000, zone);
+  return zonedMoment(tomorrow.year, tomorrow.month, tomorrow.day, hour, minute, zone);
+}
+
+/**
+ * Until when a source rests after a refusal for its limit: the reset time its maker gave, with a few minutes more,
+ * or an hour when the maker gave none or a time that cannot be right. A reset time already gone by rests the source
+ * for the few minutes only, because the maker's limit is ending.
+ */
+export function limitRestsUntil(text: string, now: number): number {
+  const resets = limitResetsAt(text, now);
+  if (resets === null || resets > now + LONGEST_LIMIT_MS) return now + MODEL_LIMIT_PAUSE_MS;
+  return Math.max(resets, now) + MODEL_LIMIT_MARGIN_MS;
 }
 
 /** The parts of a Model center that decide which source is used, without the secrets. */
@@ -99,13 +203,18 @@ export interface ModelCenterOrder {
 /**
  * The source an agent uses: the first in the order whose kind it takes and that is not resting at its limit, after
  * the one given in `after` when there is one, and leaving out the ids in `skip`. Null when there is none. Both a
- * person's computer and the cloud pick this way, so that the dashboard and the agent agree.
+ * person's computer and the dashboard pick this way, so that they agree.
+ *
+ * With `orResting`, when every source it can take rests, the one whose rest ends first is given instead of none.
+ * An agent that starts then still has its key: a rest is Catervas's guess, and the maker may take calls again before
+ * it ends. Started with no key at all, Claude Code answered only "Authentication required", and the chat said that
+ * the agent had no AI account (owner's fault of 19 December 2026).
  */
 export function pickModelSource(
   center: ModelCenterOrder,
   kinds: ReadonlySet<ModelSourceKind>,
   now: number,
-  options: { after?: string; skip?: ReadonlySet<string>; prefer?: string } = {},
+  options: { after?: string; skip?: ReadonlySet<string>; prefer?: string; orResting?: boolean } = {},
 ): ModelSource | null {
   // The source the agent's person chose in the chat comes first while it is ready. At its limit the order decides.
   if (options.prefer !== undefined && options.after === undefined && !options.skip?.has(options.prefer) && center.order.includes(options.prefer)) {
@@ -117,14 +226,18 @@ export function pickModelSource(
     const at = order.indexOf(options.after);
     order = at === -1 ? order : order.slice(at + 1);
   }
+  let resting: ModelSource | null = null;
   for (const id of order) {
     if (options.skip?.has(id)) continue;
     const source = center.sources.find((each) => each.id === id);
     if (!source || !kinds.has(source.kind)) continue;
-    if (source.limitedUntil !== null && source.limitedUntil > now) continue;
+    if (source.limitedUntil !== null && source.limitedUntil > now) {
+      if (resting === null || source.limitedUntil < resting.limitedUntil!) resting = source;
+      continue;
+    }
     return source;
   }
-  return null;
+  return options.orResting ? resting : null;
 }
 
 /**
