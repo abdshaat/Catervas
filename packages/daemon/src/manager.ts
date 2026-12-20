@@ -5638,6 +5638,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const requests = this.store.threadRequests(agentId);
       const bySession = new Map<string, ThreadView["requests"]>();
       for (const request of requests) bySession.set(request.sessionId, [...(bySession.get(request.sessionId) ?? []), request]);
+      const settles = this.store.threadSettles(agentId);
       for (const session of this.store.listSessions(agentId)) {
         const own = bySession.get(session.id) ?? [];
         threads.push({
@@ -5649,6 +5650,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           lastActiveAt: session.lastActiveAt ?? session.createdAt,
           requests: own,
           state: this.threads.stateOf(agentId, session.id, own),
+          ...(settles.has(session.id) && { settledByPersonAt: settles.get(session.id) }),
         });
       }
     }
@@ -6154,6 +6156,8 @@ export interface WorkspaceThread extends ThreadView {
   title: string | null;
   createdAt: number;
   lastActiveAt: number;
+  /** When the person settled the thread by hand from Waiting on you, until their next message; left out otherwise. */
+  settledByPersonAt?: number;
 }
 
 /**

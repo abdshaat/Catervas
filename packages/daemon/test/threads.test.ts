@@ -162,6 +162,7 @@ describe("threads", () => {
     const row = await thread(session.id);
     expect(row.state).toEqual({ settled: true });
     expect(row.requests[0]).toMatchObject({ state: "settled", result: "Settled by the person before the merge." });
+    expect((row as ThreadRow & { settledByPersonAt?: number }).settledByPersonAt).toBeGreaterThan(0);
     await client.ask(agent.id, session.id, "one more thing");
     expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
     await expect(client.call("POST", `/api/agents/${agent.id}/sessions/nope/settle`)).rejects.toMatchObject({ status: 404 });

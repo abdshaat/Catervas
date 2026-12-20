@@ -150,6 +150,9 @@ describe("Settled, by day", () => {
   it("dates a settled thread by its last request's end, or its last change when no request ended", () => {
     expect(settledAt({ lastActiveAt: 5, requests: [request("a", { endedAt: 9 }), request("b", { endedAt: 7 })] })).toBe(9);
     expect(settledAt({ lastActiveAt: 5, requests: [] })).toBe(5);
+    // Settled by hand: the moment of the settle, also when it has no request or only older ones.
+    expect(settledAt({ lastActiveAt: 5, requests: [], settledByPersonAt: 20 })).toBe(20);
+    expect(settledAt({ lastActiveAt: 5, requests: [request("a", { endedAt: 9 })], settledByPersonAt: 20 })).toBe(20);
   });
 
   it("lists only settled threads, newest first, under their day", () => {

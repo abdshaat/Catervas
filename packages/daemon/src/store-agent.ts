@@ -416,12 +416,17 @@ export class AgentData {
 
   /** The marks of one conversation; zeros when none were written yet. */
   threadMarks(agentId: string, sessionId: string): ThreadMarks {
+    // One query: the marks, and the moment the person settled the thread by hand, which has a table of its own.
     const row = this.db
-      .prepare(`SELECT person_at, handled_at, nudges, before_threads, from_agent, from_session, reported FROM thread_marks WHERE agent_id = ? AND session_id = ?`)
+      .prepare(
+        `SELECT m.person_at, m.handled_at, m.nudges, m.before_threads, m.from_agent, m.from_session, m.reported, s.settled_at
+         FROM (SELECT ? AS agent_id, ? AS session_id) k
+         LEFT JOIN thread_marks m ON m.agent_id = k.agent_id AND m.session_id = k.session_id
+         LEFT JOIN thread_settles s ON s.agent_id = k.agent_id AND s.session_id = k.session_id`,
+      )
       .get(agentId, sessionId) as
-      | { person_at: number; handled_at: number; nudges: number; before_threads: number; from_agent: string | null; from_session: string | null; reported: number }
+      | { person_at: number | null; handled_at: number | null; nudges: number | null; before_threads: number | null; from_agent: string | null; from_session: string | null; reported: number | null; settled_at: number | null }
       | undefined;
-    const settle = this.db.prepare(`SELECT settled_at FROM thread_settles WHERE agent_id = ? AND session_id = ?`).get(agentId, sessionId) as { settled_at: number } | undefined;
     return {
       personAt: row?.person_at ?? 0,
       handledAt: row?.handled_at ?? 0,
@@ -429,7 +434,7 @@ export class AgentData {
       beforeThreads: row?.before_threads === 1,
       from: row?.from_agent && row.from_session ? { agentId: row.from_agent, sessionId: row.from_session } : null,
       reported: row?.reported === 1,
-      personSettledAt: settle?.settled_at ?? 0,
+      personSettledAt: row?.settled_at ?? 0,
     };
   }
 
@@ -450,6 +455,12 @@ export class AgentData {
     } else {
       this.db.prepare(`DELETE FROM thread_settles WHERE agent_id = ? AND session_id = ?`).run(agentId, sessionId);
     }
+  }
+
+  /** The threads of an agent that the person settled by hand, each with the moment they did. */
+  threadSettles(agentId: string): Map<string, number> {
+    const rows = this.db.prepare(`SELECT session_id, settled_at FROM thread_settles WHERE agent_id = ?`).all(agentId) as { session_id: string; settled_at: number }[];
+    return new Map(rows.map((row) => [row.session_id, row.settled_at]));
   }
 
   /** Every thread of these agents that another agent handed over with hand_to_agent, with its marks. */
