@@ -1,3 +1,5 @@
+import { PersonalMail, type MailScope } from "./personal-mail.js";
+import { operation, provider, type Provider } from "./mail-provider.js";
 import { codexLogin, codexPlan } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_HOME, contextHomeFiles, writeContextHome } from "./context/delivery.js";
@@ -501,6 +503,27 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly restartWhenIdle = new Map<string, string[]>();
   private readonly host: HostInfo;
   private readonly library: Library;
+  readonly mail: PersonalMail;
+
+  mailScope(agent: string, person: string, service: Provider): MailScope {
+    const { spec } = this.record(agent);
+    if (!spec.group || spec.jobsOnly) throw new CatervasError(403, "Choose a chat agent in a workspace.");
+    const group = spec.group.groupId;
+    const { members, invitations } = this.people.members(group);
+    if (members.length !== 1 || members[0]?.personId !== person || invitations.length) {
+      throw new CatervasError(403, "Email needs a workspace that only you can access, without open invitations.");
+    }
+    return { agent, person, group, provider: service };
+  }
+
+  mailAccess(s: MailScope): boolean {
+    try {
+      return this.mailScope(s.agent, s.person, s.provider).group === s.group;
+    } catch {
+      return false;
+    }
+  }
+
   private readonly vault: Secrets;
   private readonly modelHttp: HttpFetch;
   private readonly limits: Limits;
@@ -566,6 +589,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.host = options.host;
     this.library = options.library;
     this.vault = options.vault;
+    this.mail = new PersonalMail(this.vault);
     this.limits = options.limits ?? noLimits;
     this.costs = options.usage ?? new LoggedUsage(daemonPaths(options.catervasHome).logs);
     this.signIn = options.signIn;
@@ -3592,6 +3616,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       folder: new DiskProjectFolder(agentPaths(agentId, this.catervasHome).workspace, this.runtime(spec).view(spec).workspace),
       handOver: this.handOver(agentId, conversation),
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
+      personalMail: async ({ provider: name, ...input }) => {
+        const thread = this.currentConversation(agentId, conversation);
+        if (!thread || this.store.runSessions(agentId).has(thread)) throw new CatervasError(403, "Email needs a private chat.");
+        const scope = this.mailScope(agentId, spec.ownerId, provider.parse(name));
+        return this.mail.use(scope, thread, operation.parse(input), () =>
+          this.mailAccess(scope) && this.currentConversation(agentId, conversation) === thread &&
+          this.liveState(agentId).busy.has(thread) && !this.store.runSessions(agentId).has(thread));
+      },
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
       askToSignIn: this.signInAsker(agentId, conversation),
