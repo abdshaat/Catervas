@@ -139,6 +139,12 @@ export interface JobSummary {
   /** When it next wakes up, while it is switched on and ready; null otherwise. */
   nextWake: number | null;
   lastRun: { result: RunResult; words: string; at: number | null; runId: string | null };
+  /** Its last runs, at most 10, oldest first, for the bars of the Schedule list (20 December 2026). */
+  recentRuns: JobRunBrief[];
+  /** The id of the question its run asks the person now, or null. */
+  questionId: string | null;
+  /** How many steps it has, notes left out. */
+  stepCount: number;
   effort: string;
   /** Its own model, or null when its runs use the agent's. */
   model: string | null;
@@ -149,6 +155,28 @@ export interface JobSummary {
   ready: boolean;
   version: number;
 }
+
+/** One run in short, as the Schedule list draws it. */
+export interface JobRunBrief {
+  runId: string;
+  result: RunResult;
+  /** How it stands or ended, finer than result: a missed or skipped wake-up and a stopped run read as failed in result. */
+  state: JobRunState;
+  /** When it began, or was noted when it never began. */
+  at: number;
+  /** How long it took, in milliseconds; null while it goes or when it never began. */
+  durationMs: number | null;
+  /** The step it ended at, or is on, numbered from 1. */
+  atStep: { number: number; label: string } | null;
+  /** Why it ended, in words, when it did not end well. */
+  reason: string | null;
+  /** The agent that ran it, and the conversation to open for it, or null when it opened none. */
+  agentId: string | null;
+  sessionId: string | null;
+}
+
+/** How many runs the Schedule list shows for each job. */
+export const RECENT_RUNS = 10;
 
 /** A job in full, as the Jobs screen opens it and an agent reads it. */
 export interface JobDetail extends JobSummary {
@@ -324,7 +352,8 @@ export class JobBook {
     const runnerId = this.runnerOf(job);
     const runnerName = runnerId === null ? null : this.host.agentName(runnerId);
     const going = this.runner.goingRun(job.id);
-    const last = this.runner.records(job.id, 8).find((run) => run.endedAt !== null);
+    const records = this.runner.records(job.id, RECENT_RUNS);
+    const last = records.find((run) => run.endedAt !== null);
     const next = job.enabled && problems.length === 0 && wake?.schedule ? nextWake(wake.schedule, new Date(this.now())) : null;
     let lastRun: JobSummary["lastRun"];
     if (going) {
@@ -355,6 +384,14 @@ export class JobBook {
           : scheduleWords(wake?.schedule),
       nextWake: next ? next.getTime() : null,
       lastRun,
+      recentRuns: records
+        .map((record) => {
+          const entry = this.runEntry(record);
+          return { runId: entry.id, result: entry.result, state: entry.state, at: entry.at, durationMs: entry.durationMs, atStep: entry.atStep, reason: entry.result === "failed" ? entry.reason : null, agentId: entry.agentId, sessionId: entry.sessionId };
+        })
+        .reverse(),
+      questionId: (going?.state === "asking" && records.find((record) => record.id === going.id)?.progress.questionId) || null,
+      stepCount: orderedSteps(job.workflow).filter((step) => step.kind !== "note" && step.kind !== "end" && step.kind !== "wake").length,
       effort: job.effort,
       model: job.extras.model,
       connectors: job.extras.connectors,

@@ -6,6 +6,7 @@ import WebSocket from "ws";
 import { agentPaths, daemonPaths, type StoredEvent } from "@catervas/core";
 import {
   JOBS_CONNECTOR,
+  type JobSummary,
   startDaemon,
   WORKSPACE_CONNECTOR,
   type AgentView,
@@ -68,6 +69,8 @@ const runs = (job: Pick<Made, "id">) => client.call<JobRunView[]>("GET", `${rout
 const runNow = (job: Pick<Made, "id">) => client.call<JobRunView>("POST", `${route(job)}/run`);
 const statuses = () => client.call<JobStatus[]>("GET", "/api/jobs");
 const status = async (job: Pick<Made, "id">) => (await statuses()).find((each) => each.jobId === job.id)!;
+/** A job as the Schedule list reads it. */
+const listed = async (job: Made) => (await client.call<JobSummary[]>("GET", `/api/agents/${job.agent.id}/jobs`)).find((each) => each.id === job.id)!;
 
 /** Wait for the newest run of a job to satisfy a condition. */
 async function waitRun(job: Pick<Made, "id">, done: (run: JobRunView) => boolean, timeoutMs = 15_000): Promise<JobRunView> {
@@ -436,6 +439,13 @@ describe("an agent reporting its steps", () => {
     const run = await waitRun(job, ended);
     expect(run.state).toBe("failed");
     expect(run.reason).toContain("the tests would not pass");
+    // The Schedule list shows the failed run among its last runs, with the step and the reason (20 December 2026).
+    const summary = await listed(job);
+    expect(summary.stepCount).toBe(2);
+    expect(summary.questionId).toBeNull();
+    expect(summary.recentRuns).toHaveLength(1);
+    expect(summary.recentRuns[0]).toMatchObject({ runId: run.id, result: "failed", state: "failed", atStep: { number: 1, label: "one" } });
+    expect(summary.recentRuns[0]!.reason).toContain("the tests would not pass");
   });
 
   it("allows finish_step itself for an agent set to ask, and nothing that only shares its name", async () => {
@@ -488,6 +498,10 @@ describe("a job asking a person", () => {
     expect(question!.tool).toContain("wrote the post at https://example.com/post");
     expect(question!.options.map((option) => option.label)).toEqual(["Approve", "Reject"]);
     expect(question!.sessionId).toBe(asking.sessionIds[0]);
+    // The Schedule list names the question, so that it can be answered there (20 December 2026).
+    const waitingSummary = await listed(job);
+    expect(waitingSummary.questionId).toBe(question!.id);
+    expect(waitingSummary.recentRuns.at(-1)).toMatchObject({ runId: asking.id, result: "waiting-for-you", reason: null });
     // Nothing is sent to the agent while the run waits.
     await sleep(200);
     expect(await sent(job.agent.id, asking.sessionIds[0]!)).toHaveLength(1);
@@ -497,6 +511,7 @@ describe("a job asking a person", () => {
     expect(run.state).toBe("done");
     expect(run.reports.map((report) => report.result)).toEqual(["done", "approved", "done"]);
     expect((await client.agent(job.agent.id)).pendingPermissions).toEqual([]);
+    expect((await listed(job)).questionId).toBeNull();
     // The same conversation was used after the answer.
     expect(run.sessionIds).toHaveLength(1);
   });

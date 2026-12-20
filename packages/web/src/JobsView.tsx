@@ -50,6 +50,8 @@ import {
 import { JobExtrasSettings } from "./JobExtras";
 import { BackToJobs, EFFORT_HELP, everyWords, KindLabel, Label, showJob, wakesWords, type JobsOwner } from "./JobParts";
 import { NewJobChat } from "./NewJobChat";
+import { ScheduleList } from "./ScheduleList";
+import { runStats } from "./scheduleLogic";
 import { FloatingMenu, MenuItem, MenuSeparator, anchorBelow } from "./Menu";
 import { ago, wakeWords } from "./overview";
 import { HttpError, store, useCatervas } from "./store";
@@ -142,113 +144,7 @@ function useOwnerJobs(owner: JobsOwner): { jobs: JobSummary[] | null; problem: s
 
 function JobList({ owner, agents }: { owner: JobsOwner; agents: AgentView[] }) {
   const { jobs, problem } = useOwnerJobs(owner);
-  const agentOf = (id: string | undefined) => agents.find((agent) => agent.id === id);
-  const switchJob = (job: JobSummary, on: boolean) => void store.switchJobById(job.id, on);
-  return (
-    <section aria-labelledby="jobs-title" className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <h2 id="jobs-title" className="text-[15px] font-semibold">
-            Schedule
-          </h2>
-          <p className="text-[12px] text-ink-3">Tasks that run on a schedule.</p>
-        </div>
-        <Button variant="primary" className="max-sm:w-full max-sm:justify-center" icon={<Plus size={14} aria-hidden />} onClick={() => showJob(owner, "new")}>
-          New job
-        </Button>
-      </div>
-      {problem && <EmptyNote>The jobs could not be read: {problem}</EmptyNote>}
-      {!problem && jobs === null && <p className="text-[13px] text-ink-3">Reading the jobs.</p>}
-      {jobs !== null && jobs.length === 0 && (
-        <EmptyNote>
-          {owner.kind === "group" ? "This workspace" : owner.name} has no jobs yet. Press New job to make one, or ask {askWho(owner)} in chat, and it
-          sets the job up here for you to check.
-        </EmptyNote>
-      )}
-      {jobs !== null && jobs.length > 0 && (
-        <>
-          <div className="panel overflow-x-auto max-sm:hidden">
-            <table className="w-full text-left text-[13px]">
-              <thead className="text-[12px] text-ink-3">
-                <tr className="border-b border-line">
-                  <th scope="col" className="w-12 px-3 py-2 font-medium">
-                    <span className="sr-only">Switched on</span>
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">Job</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Runs as</th>
-                  <th scope="col" className="px-3 py-2 font-medium">When</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Next wake-up</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Last run</th>
-                </tr>
-              </thead>
-              <tbody>
-                {jobs.map((job) => {
-                  const agent = agentOf(job.agent?.id);
-                  return (
-                    <tr
-                      key={job.id}
-                      onClick={() => showJob(owner, job.id)}
-                      className="cursor-pointer border-b border-line last:border-b-0 hover:bg-hover"
-                    >
-                      <td className="px-3 py-2" onClick={(event) => event.stopPropagation()}>
-                        <Switch on={job.on} label={`${job.name}, ${job.on ? "switched on" : "switched off"}`} onChange={(on) => switchJob(job, on)} />
-                      </td>
-                      <td className="px-3 py-2 font-medium">
-                        <button className="text-left hover:underline" onClick={() => showJob(owner, job.id)}>
-                          {job.name}
-                        </button>
-                        {!job.ready && <span className="ml-2 text-[12px] font-normal text-fail-ink">Needs fixing before it can run</span>}
-                      </td>
-                      <td className="px-3 py-2">
-                        {job.agent ? (
-                          <span className="flex items-center gap-2">
-                            {agent && <Seal agent={agent} size={20} />}
-                            <span className="truncate">{job.agent.name}</span>
-                          </span>
-                        ) : (
-                          <span className="text-ink-3">No agent chosen</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2">{wakesWords(job.schedule, job.card, job.pullRequestComment)}</td>
-                      <td className="tabular px-3 py-2 text-ink-2">{job.nextWake ? wakeWords(new Date(job.nextWake)) : "—"}</td>
-                      <td className="px-3 py-2">
-                        <span className="flex items-center gap-2">
-                          <Label tone={RESULT_TONE[job.lastRun.result] ?? ""}>{job.lastRun.words}</Label>
-                          {job.lastRun.at && <span className="tabular text-[12px] text-ink-3">{ago(job.lastRun.at)}</span>}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <ul className="space-y-2 sm:hidden">
-            {jobs.map((job) => (
-              <li key={job.id} className="panel flex items-start gap-3 p-3">
-                <div className="pt-3">
-                  <Switch on={job.on} label={`${job.name}, ${job.on ? "switched on" : "switched off"}`} onChange={(on) => switchJob(job, on)} />
-                </div>
-                <button className="min-h-11 min-w-0 flex-1 text-left text-[13px]" onClick={() => showJob(owner, job.id)}>
-                  <span className="block font-medium">
-                    {job.name}
-                  </span>
-                  <span className="block text-ink-2">
-                    {wakesWords(job.schedule, job.card, job.pullRequestComment)} · {job.agent?.name ?? "No agent chosen"}
-                  </span>
-                  {job.nextWake && <span className="tabular block text-[12px] text-ink-3">Next: {wakeWords(new Date(job.nextWake)).replace(/^./, (first) => first.toLowerCase())}</span>}
-                  <span className="mt-1 flex items-center gap-2">
-                    <Label tone={RESULT_TONE[job.lastRun.result] ?? ""}>{job.lastRun.words}</Label>
-                    {job.lastRun.at && <span className="tabular text-[12px] text-ink-3">{ago(job.lastRun.at)}</span>}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </section>
-  );
+  return <ScheduleList owner={owner} agents={agents} jobs={jobs} problem={problem} askWho={askWho(owner)} />;
 }
 
 /** Words that a screen reader says when they change, such as where a moved step went. */
@@ -474,8 +370,9 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
       <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
         <div className={`min-w-0 ${changed ? "pb-16" : ""} ${tab === "steps" ? "" : "max-md:hidden"}`}>{stepsPanel}</div>
         <div className="min-w-0 space-y-4">
-          <div className={tab === "settings" ? "" : "max-md:hidden"}>{settingsPanel}</div>
+          {/* Runs first, then Settings, as the Schedule design of 20 December 2026 lays them out. */}
           {runsPanel && <div className={tab === "runs" ? "" : "max-md:hidden"}>{runsPanel}</div>}
+          <div className={tab === "settings" ? "" : "max-md:hidden"}>{settingsPanel}</div>
         </div>
       </div>
       <p aria-live="polite" className="sr-only">
@@ -557,7 +454,7 @@ function JobHeader({
                 Stop the run
               </Button>
             ) : (
-              <Button variant="primary" icon={<Play size={13} aria-hidden />} disabled={!detail.ready} onClick={() => void store.runJobById(jobId)}>
+              <Button icon={<Play size={13} aria-hidden />} disabled={!detail.ready} onClick={() => void store.runJobById(jobId)}>
                 Run now
               </Button>
             )}
@@ -1051,7 +948,7 @@ function StepCard({
               minutes
             </label>
             <p className="text-[12px] text-ink-3">
-              Catervas runs this code in the agent&apos;s project folder, with no AI model. Earlier runs keeps the end of what it prints.
+              Catervas runs this code in the agent&apos;s project folder, with no AI model. Runs keeps the end of what it prints.
             </p>
             </div>
           )}
@@ -1155,6 +1052,8 @@ function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
   }, [jobId, stamp]);
   // A run of code steps has no conversation to open, so it opens in place, with what each step's code printed.
   const [shown, setShown] = useState<string | null>(null);
+  // The newest five, and the rest on asking, so that Settings below stays in reach.
+  const [all, setAll] = useState(false);
   const open = (run: JobRunEntry) => {
     if (!run.agentId) return;
     if (!run.sessionId) {
@@ -1167,13 +1066,14 @@ function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
   return (
     <section aria-labelledby="job-runs" className="panel space-y-3 p-4 text-[13px]">
       <h3 id="job-runs" className="text-[14px] font-semibold">
-        Earlier runs
+        Runs
       </h3>
+      {runs !== null && runs.length > 0 && <RunsChart runs={runs} />}
       {runs === null && <p className="text-ink-3">Reading them.</p>}
       {runs !== null && runs.length === 0 && <p className="text-ink-3">It has not run yet.</p>}
       {runs !== null && runs.length > 0 && (
         <ul className="space-y-2">
-          {runs.map((run) => (
+          {(all ? runs : runs.slice(0, 5)).map((run) => (
             <li key={run.id}>
               <button
                 disabled={!run.sessionId && run.reports.length === 0}
@@ -1207,7 +1107,51 @@ function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
           ))}
         </ul>
       )}
+      {runs !== null && runs.length > 5 && (
+        <Button variant="quiet" dense onClick={() => setAll(!all)}>
+          {all ? "Show the newest five" : `Show all ${runs.length} runs`}
+        </Button>
+      )}
     </section>
+  );
+}
+
+/** How a job's runs went, at a glance: how many ended well, how long one usually takes, and a bar for each run's length. */
+function RunsChart({ runs }: { runs: JobRunEntry[] }) {
+  const stats = runStats(runs);
+  const shown = runs.slice(0, 14).reverse();
+  const longest = Math.max(1, ...shown.map((run) => run.durationMs ?? 0));
+  return (
+    <div className="space-y-1.5">
+      <div className="flex gap-5">
+        <p className="text-[12px] text-ink-3">
+          <span className="tabular block text-[18px] font-semibold tracking-tight text-ink">
+            {stats.done} of {stats.counted}
+          </span>
+          runs done
+        </p>
+        {stats.usualMs !== null && (
+          <p className="text-[12px] text-ink-3">
+            <span className="tabular block text-[18px] font-semibold tracking-tight text-ink">{durationWords(stats.usualMs)}</span>
+            usual length
+          </p>
+        )}
+      </div>
+      <div role="img" aria-label={`The length of the last ${shown.length} runs, oldest first.`} className="flex h-14 items-end gap-1 border-b border-line">
+        {shown.map((run) => (
+          <i
+            key={run.id}
+            title={`${run.words}, ${ago(run.at)}${run.durationMs !== null ? `, took ${durationWords(run.durationMs)}` : ""}`}
+            className={`min-h-[3px] flex-1 rounded-t-[3px] ${run.result === "done" ? "bg-run" : run.result === "failed" ? (run.state === "missed" || run.state === "skipped" || run.state === "stopped" ? "bg-line-strong" : "bg-fail") : run.result === "waiting-for-you" ? "bg-wait" : "bg-work"}`}
+            style={{ height: `${Math.max(6, ((run.durationMs ?? 0) / longest) * 100)}%` }}
+          />
+        ))}
+      </div>
+      <p className="flex justify-between text-[11px] text-ink-3">
+        <span>{ago(shown[0]!.at)}</span>
+        <span>{ago(shown.at(-1)!.at)}</span>
+      </p>
+    </div>
   );
 }
 

@@ -1265,3 +1265,23 @@ body.resizing-panel * {
 .kanban-card-wait {
   box-shadow: inset 3px 0 0 var(--color-wait), 0 1px 2px rgb(20 22 26 / 0.04);
 }
+
+/* The Schedule place (20 December 2026): the hatched past part of the Today strip, and the beat of a running job's
+   mark and bar. */
+.sched-past {
+  background: repeating-linear-gradient(135deg, transparent 0 5px, var(--color-hover) 5px 6px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sched-beat {
+    animation: sched-beat 1600ms var(--ease-out) infinite;
+  }
+}
+@keyframes sched-beat {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
