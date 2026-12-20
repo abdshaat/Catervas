@@ -119,11 +119,82 @@ Add the connector to the workspace, not to one agent. Then press **Connect** on 
 
 If your workspace was connected to Google Search Console for the Visibility app, which left Catervas on 13 December 2026, you do not sign in again. When Catervas starts, it gives the workspace the connector with that sign-in. The jobs that belonged to Visibility stay on the **Schedule**, switched off and given to the workspace's first agent, with a note. Check their steps before you switch one on.
 
-### Email left Catervas
+### Personal email
 
-On 16 December 2026, email left Catervas. Catervas is a software factory, so its agents do not read, write or send email. The **Email** section of the workspace's **Settings**, the Outlook mailbox, the email of your own domains and the jobs that woke when an email arrived are gone.
+Use **Library → Personal email** to connect your own Gmail or Outlook account. You can also select **Email** beside the message box. Each connection belongs to one agent in one workspace. Only a workspace without other people or open invitations can use email.
 
-When Catervas starts for the first time after this change, it does these things:
+1. Open Catervas on the computer that runs it.
+2. Choose **Gmail** or **Outlook**.
+3. Check the workspace and agent.
+4. Follow the instructions for your provider below.
+
+Warning: Keep your client secret out of chat. Enter it only in the **Client secret** field.
+
+#### Connect Gmail
+
+1. Select **Open Google Cloud**. Choose the account that owns your mailbox.
+2. Choose a personal project or create one.
+3. Select **Desktop app** and enter **Catervas**.
+4. Check **Use this client for an AI-powered agent**.
+5. Review the terms. If you agree, select **Continue**.
+6. In Catervas, select **I have my details**.
+7. Copy **Client ID** and **Client Secret** into their matching fields.
+8. Select **Check details**.
+9. Review the data notice and select **Continue with Google**.
+10. Choose the same account. If you agree to the requested permissions, select **Allow**.
+11. Return to Catervas and check the email address.
+
+[Google’s personal setup guide](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server) explains project access. If Google blocks project creation, choose an existing personal project or ask your administrator.
+
+#### Connect Outlook
+
+You need permission to register an app in a Microsoft Entra directory. An Outlook.com address alone does not give you that permission.
+
+1. Select **Open Microsoft Entra** and choose your directory.
+2. Open **Entra ID → App registrations → New registration**.
+3. Enter **Catervas Mail**.
+4. For Outlook.com, select **Personal Microsoft accounts only**. For work or school, select **Single tenant only**.
+5. Select **Register**. In Catervas, select **I registered the app**.
+6. In Microsoft Entra, open **Authentication → Add a platform → Mobile and desktop applications**.
+7. Enter `http://localhost` and select **Configure**.
+8. Open **API permissions → Add a permission → Microsoft Graph → Delegated permissions**.
+9. Select **Mail.Read** and **User.Read**. Select **Add permissions**.
+10. Open **Overview**. In Catervas, select **I have my details**.
+11. Choose your account type and copy **Application (client) ID** into Catervas.
+12. For work or school, also copy **Directory (tenant) ID**.
+13. Select **Check details**. Review the data notice.
+14. Select **Continue with Microsoft**. Choose your account and review the permissions.
+15. If you agree, select **Accept**. Return to Catervas and check the email address.
+
+If **New registration** is missing, check [Microsoft’s registration requirements](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app). Ask your administrator for access if necessary. Outlook needs no client secret.
+
+#### Read, draft and send
+
+Select **Return to chat**. Try “Find the latest email from Kim and draft a reply. Do not send it.” Keep the thread open. Catervas asks before each search and read. The draft stays in chat.
+
+1. To send, select **Email** beside the message box and choose the account.
+2. Select **Enable sending**. For Outlook, add **Mail.Send** to the delegated permissions if your organisation requires it.
+3. Grant access to the same account and return to chat.
+4. Ask the agent to send the draft.
+5. Review the sender, all recipients, the subject and the message.
+6. To change the draft, select **Cancel** and tell the agent what to change.
+7. To approve the message, select **Send**. If Google requests another check, review it before you select **Allow once**.
+
+If a provider blocks an action, check the permissions. If the send result is uncertain, check **Sent** before another attempt.
+
+#### Remove access
+
+1. Open **Library** and choose the provider and agent.
+2. Select **Disconnect**.
+3. To revoke provider access too, remove the app in your Google or Microsoft account.
+
+Catervas stores sign-in details on this computer. Your model provider can receive mail text. Disconnect does not delete past chat replies. Anyone who joins the workspace later can see its chat history. Only use this feature for mail that you can share with that model provider.
+
+### Former workspace mailbox
+
+The former Outlook mailbox, domain mail and jobs that started on receipt of email remain unavailable. Personal connections do not restore previous mail or sign-ins.
+
+When Catervas first starts after the removal of the former mailbox, it does these things:
 
 - It deletes the email that it kept for your own domains, the record of what agents did with the mailbox, and the emails that waited for your yes, with their cards.
 - It forgets the Microsoft sign-in of the Outlook mailbox and the Cloudflare sign-in of your domains. Your email stays in Outlook and in your other mail services.

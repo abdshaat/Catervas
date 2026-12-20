@@ -1,3 +1,4 @@
+import { ChatMail } from "./PersonalMail";
 import { conversationNote } from "./agentWords";
 import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
@@ -1218,6 +1219,7 @@ function Composer({
         >
           <Plus size={16} aria-hidden />
         </Button>
+        {agent.group && !agent.jobsOnly && <ChatMail key={sessionId} agent={agent} thread={sessionId} busy={busy} />}
         <label htmlFor="message" className="sr-only">
           Message to {agent.name}
         </label>

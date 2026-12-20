@@ -339,7 +339,7 @@ Comments made while Catervas is off start no run. A job starts at most 20 runs i
 
 ### Jobs that woke when an email arrived
 
-Email left Catervas on 16 December 2026, so a job cannot wake when an email arrives. Catervas switched off each job that did. Such a job keeps its steps and has a note that says why. To use it again, open it, choose a schedule or a pull request comment under **Wakes up**, and switch it on. For more, see [Email left Catervas](/guide/connectors-and-skills#email-left-catervas).
+A job cannot start when an email arrives. Catervas switched off each job that did. Such a job keeps its steps and has a note that says why. To use it again, open it, choose a schedule or a pull request comment under **Wakes up**, and switch it on. For more, see [Former workspace mailbox](/guide/connectors-and-skills#former-workspace-mailbox).
 
 ### A job that runs code
 
