@@ -258,20 +258,24 @@ The **Schedule** holds tasks that run on a schedule. Each one is called a job.
 
 A job is work that wakes up on a schedule and goes through steps that you set. An agent of the workspace does the job. Each workspace has its own **Schedule**, in the sidebar under **Artifacts**, with the number of jobs beside it.
 
-**Schedule** lists every job. Each row shows these items:
+At the top of **Schedule**, the **Today** strip shows the day as a line from 00:00 to 24:00. Each wake-up of the day is a dot on the line, and a dark line marks the time now. A dot that already came takes the colour of its run: green for done, red for failed, pink when the run asks you something and blue while it runs. A wake-up that is still to come is an empty ring. Point at a dot to see the job's name. A job that wakes every few minutes shows as a thin line of ticks under the strip, so that it does not hide the other jobs. A job that wakes on a pull request comment has no time, so it is not on the strip. The head of the strip names the next job to wake up.
 
-- its switch and its name
-- the agent that it runs as
-- when it wakes up, and its next wake-up
-- how its last run went: **Done**, **Failed**, **Waiting for you** or **Not run yet**
+Under the strip, the jobs stand in four groups:
 
-The switch works directly from the list. Press anywhere else on a row to open the job.
+- **Needs you**: a job whose run asks you a question, a job whose last run failed, and a job that cannot run. Answer the question where it is. For a failed run, the row says which step failed and why, with **Open the run** and **Run again**.
+- **Running now**: a job with a run that goes on, with the step it is on, **Watch** to open the run's conversation, and **Stop this run**.
+- **Scheduled**: the other switched-on jobs, the soonest wake-up first.
+- **Switched off**: the jobs that are off. This group is folded until you open it.
+
+Each row shows the job's name, when it wakes up and the agent that runs it. Small bars show its last 10 runs, oldest first, in the same colours as the strip. A short grey bar is a wake-up that did not run, for example because the computer was off. At the right of the row are the next wake-up, the switch and a **⋯** menu with **Open the job** and **Run now**. The switch works directly from the list. Press anywhere else on a row to open the job.
+
+**Every run**, at the top, lists the newest runs of every job together, newest first. Press a run to open its conversation.
 
 If the agent's model refuses a step, the run ends at once as **Failed**. The model can refuse because the workspace has no model key, or because the key was refused. The run's reason says why and what to do. If something only interrupted the agent, for example a restart, the run sends the step again, a few times at most.
 
 ### Changing a job
 
-An open job shows its name. Under the name, one line says when the job wakes up and which agent runs it. The line also says how its last run went and when it next wakes up. Next to the name are its switch, **Run now** and a **⋯** menu. Below are its steps on the left, and two panels on the right: **Settings** and **Earlier runs**. On a phone these are three tabs.
+An open job shows its name. Under the name, one line says when the job wakes up and which agent runs it. The line also says how its last run went and when it next wakes up. Next to the name are its switch, **Run now** and a **⋯** menu. Below are its steps on the left, and two panels on the right: **Runs** and **Settings**. On a phone these are three tabs.
 
 The steps read from top to bottom, like a recipe, from **Wakes up** to **The run ends**, with a line that joins them. Each step is a card with its number, its kind of step and a short title. A closed card also shows the first line of what the step tells the agent. In small labels, it also shows where each answer leads, such as **Yes → Step 3** and **No → End**.
 
@@ -311,7 +315,7 @@ Changes wait in a bar at the bottom, **You changed this job**, until you press *
 
   If a connector needs a key, it asks for the key here after you save the job. Catervas keeps the key for this job alone. You can give a connector that you sign in to through the browser only to an agent, not to a job.
 
-**Earlier runs** lists the job's runs, newest first, with how each one ended, when, and how long it took. Press a run to open its conversation. Each run is a thread of its own, and [Threads](/guide/threads#jobs-and-loops) tells when a run counts as settled.
+**Runs** starts with how many of the job's runs ended well and how long one run usually takes. A bar for each of the last 14 runs shows its length, red for a run that failed. Under them, the newest five runs show how each one ended, when, and how long it took. **Show all** shows the rest. Press a run to open its conversation. Each run is a thread of its own, and [Threads](/guide/threads#jobs-and-loops) tells when a run counts as settled.
 
 ### Jobs that woke when a card landed in a column
 
@@ -348,7 +352,7 @@ To add a code step yourself, choose **Run code** under **Add a step**. Then writ
 - The code runs with `sh` in the project folder of the agent that runs the job, with that agent's own settings and sign-ins. An agent in a container gets a short-lived container that sees the same folders.
 - If the code ends without an error (exit code 0), the run goes on to the next step. Any other exit code ends the run as **Failed**.
 - The code may run for 10 minutes. To change this limit, set **Stop the code after** on the step, up to 240 minutes. When the code runs longer, Catervas stops it, and the run fails.
-- **Earlier runs** keeps the end of what the code printed. A run of code steps has no conversation, so press the run to see the output below it.
+- **Runs** keeps the end of what the code printed. A run of code steps has no conversation, so press the run to see the output below it.
 - **Stop the run** also stops the code.
 - When the code ends, Catervas also stops any program that the code left running in the background.
 - An agent can set code to run only as itself. To run the code as another agent, choose that agent under **Runs as** yourself.
@@ -357,7 +361,7 @@ A job made only of code steps has these differences from other jobs:
 
 - It can wake every few minutes. Under **Wakes up**, choose how often in the drop-down beside the days, such as **Every 5 minutes**. The wake-ups count from midnight, so every 5 minutes means 10:00, 10:05, 10:10 and so on.
 - It does not wait for the agent to be free, and it does not hold up the agent's other jobs.
-- It writes nothing in the agent's chat. Look in **Earlier runs** to see how each run went.
+- It writes nothing in the agent's chat. Look in **Runs** to see how each run went.
 
 A job can also mix code steps and agent steps, for example code that prepares a file and a task that reads it. The agent's steps still need the AI model and credit. Such a job wakes only at a time of day.
 
@@ -371,7 +375,7 @@ You can make an agent that does nothing but run its jobs. Tick **Runs jobs only*
 
 The agent has no chat of its own. While a run goes, the run's conversation shows in the conversations menu above its chat. So you can approve or deny what the agent asks. The conversation leaves the list when the run ends.
 
-The agent's past runs are on its **Schedule** tab, under each job's **Earlier runs**. To chat with the agent again, switch **Only run jobs** off in its settings, or press **Chat with** on its chat page.
+The agent's past runs are on its **Schedule** tab, under each job's **Runs**. To chat with the agent again, switch **Only run jobs** off in its settings, or press **Chat with** on its chat page.
 
 A good use is an agent with paid connectors that only one job needs. An example is a "skills researcher" that searches the web once a week. Give the connectors to the job under **Only for this job**, and their cost stays with that job.
 

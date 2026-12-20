@@ -82,7 +82,7 @@ export type { PictureType, WorkspaceFileSummary } from "./files.js";
 export { WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
 export { type DesignComment, type DesignEntry, type DesignLibraryView, type DesignSection, type DesignSystemSummary, type DesignSystemView } from "./design-system.js";
 export { JOBS_CONNECTOR, JOB_QUESTION, JOB_LIMITS, type JobLimits, type JobRunView, type JobStatus, type EffortLevels } from "./job-runs.js";
-export { JobSave, RUN_RESULT_WORDS, type JobAccessNeed, type JobDetail, type JobRunEntry, type JobSummary, type RunResult } from "./job-book.js";
+export { JobSave, RUN_RESULT_WORDS, type JobAccessNeed, type JobDetail, type JobRunBrief, type JobRunEntry, type JobSummary, type RunResult } from "./job-book.js";
 export { LOOP_DEFAULTS, LOOP_MAX, type LoopRunView, type LoopSettings, type LoopState, type LoopView } from "./loop-book.js";
 export { BUILT_IN_LOOP_TEMPLATES, LOOP_SYMBOLS, type LoopSymbol, type LoopTemplateQuestion, type LoopTemplateView } from "./loop-templates.js";
 export type { JobDrawing } from "./store.js";
