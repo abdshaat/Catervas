@@ -88,9 +88,13 @@ The tools that came before the artifact tools still work, because saved jobs, sk
 
 Slides and creatives left Catervas on 13 December 2026, and their tools, such as `create_design` and `add_slide`, went with them. An agent that calls one of these tools gets an answer that tells it what to do instead. To make slides, the agent writes a PowerPoint file with the `pptx` skill and gives it to the person with `give_file`.
 
-### Spreadsheets, folders and whiteboards
+### Sheets in Artifacts
 
-Agents have no tools for spreadsheets, folders and whiteboards any more. Tools such as `create_spreadsheet`, `create_folder` and `draw_diagram` are gone, and an agent that calls one of them gets an answer that tells it what to do instead. The agent keeps a list as a table in a document, puts a document inside another artifact instead of in a folder, and describes a plan in a document.
+Use `read_artifact` for the current revision. Use `edit_artifact` on the same sheet. To change two prices, give the sheet ID, revision and `"range":"B2:B3","values":[[10],[15]]`. To clear those cells, give the range and `"clear":true`. Addresses use saved order. The first data row is row 1. New columns accept text.
+
+For structural edits, use a separate call. Use `rows` and `columns` to add or update entries by ID. Use `removeRows` or `removeColumns` to delete entries. To insert or move entries, list each final ID once in `rowOrder` or `columnOrder`. Read all pages before you reorder rows.
+
+The old spreadsheet, folder and whiteboard tools are no longer available.
 
 ### Links between pages
 

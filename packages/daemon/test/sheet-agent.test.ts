@@ -98,3 +98,47 @@ describe("a sheet through the agent's workspace connection", () => {
     expect(file.includes("xl/worksheets/sheet1.xml")).toBe(true);
   });
 });
+
+it("edits a range and inserts a row in saved order", async () => {
+  const { id: artifact, revision } = await call("create_artifact", { kind: "sheet", name: "Stock", columns, rows: rows.slice(0, 2) });
+  const edit = await call("edit_artifact", { artifact, revision, range: "A2:B2", values: [[12, "Apple"]] });
+  expect(edit.totalRows).toBe(2);
+  const moved = await call("edit_artifact", {
+    artifact,
+    revision: edit.revision,
+    rows: [{ id: "new", cells: {} }],
+    rowOrder: ["r1", "new", "r0"],
+    columnOrder: ["label", "cost"],
+  });
+  expect(moved.totalRows).toBe(3);
+  expect(await call("read_artifact", { artifact })).toMatchObject({
+    columns: [columns[1], columns[0]],
+    rows: [{ id: "r1", cells: { cost: 12, label: "Apple" } }, { id: "new" }, rows[0]],
+  });
+});
+
+it("keeps a person's edit when an agent uses an old revision or an invalid range", async () => {
+  const { id: artifact, revision } = await call("create_artifact", { kind: "sheet", name: "Inventory", columns, rows: rows.slice(0, 2) });
+  const saved = await client.call<{ revision: number }>("PUT", "/api/items/" + artifact + "/sheet", {
+    revision,
+    changes: { rows: [{ id: "r0", cells: { cost: 45 } }] },
+  });
+  expect((await call("edit_artifact", { artifact, revision, range: "A1", values: [[5]] })).error).toBeTruthy();
+  expect((await call("edit_artifact", { artifact, revision: saved.revision, range: "A1:A2", values: [[5], ["bad"]] })).error).toBeTruthy();
+  const edit = await call("edit_artifact", { artifact, revision: saved.revision, range: "B1:B2", clear: true });
+  expect(edit.totalRows).toBe(2);
+  const next = await call("edit_artifact", {
+    artifact,
+    revision: edit.revision,
+    columns: [{ ...columns[1], name: "Stock", type: "choice", options: ["Yes", "No"], width: 120 }],
+    rows: [{ id: "r0", cells: { label: "Yes" } }],
+  });
+  expect(next.totalRows).toBe(2);
+  expect(await call("read_artifact", { artifact })).toMatchObject({
+    columns: [columns[0], { name: "Stock", width: 120 }],
+    rows: [{ cells: { cost: 45, label: "Yes" } }, { cells: { cost: 1 } }],
+  });
+  const restored = await call("artifact_versions", { artifact, revision: next.revision, restore: saved.revision });
+  expect(restored.totalRows).toBe(2);
+  expect((await call("read_artifact", { artifact })).rows[0].cells).toEqual({ cost: 45, label: "Item0" });
+});

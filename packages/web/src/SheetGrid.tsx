@@ -12,9 +12,21 @@ import {
   TextCursorInput,
   Trash2,
 } from "lucide-react";
-import type { SheetChanges, SheetColumn, SheetData } from "@catervas/core";
+import { sheetGrid, columnLetter, type SheetChanges, type SheetColumn, type SheetData } from "@catervas/core";
 import { Button, ConfirmButton, FIELD } from "./ui";
-import { bounds, changeColumn, copyCells, pasteCells, valueFor, visibleRows, type Point, type Range, type Row, type Sort } from "./sheetCells";
+import {
+  gridChanges,
+  bounds,
+  changeColumn,
+  copyCells,
+  pasteCells,
+  valueFor,
+  visibleRows,
+  type Point,
+  type Range,
+  type Row,
+  type Sort,
+} from "./sheetCells";
 import "./sheetGrid.css";
 
 const types = {
@@ -26,7 +38,7 @@ const types = {
 };
 const height = 40,
   gutter = 58;
-const defaultWidths = { text: 220, number: 134, date: 164, checkbox: 130, choice: 168 };
+const defaultWidths = { text: 160, number: 134, date: 164, checkbox: 130, choice: 168 };
 const colours = ["work", "run", "wait", "idle", "fail"];
 const origin = { r: 0, c: 0 };
 const single = (point: Point): Range => ({ start: point, end: point });
@@ -47,8 +59,9 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
   const [resize, setResize] = useState<{ id: string; x: number; width: number; initial: number }>();
   const dragging = useRef(false);
   const reveal = useRef(false);
-  const { columns } = data;
-  const rows = useMemo(() => visibleRows(data, filter, sort), [data, filter, sort]);
+  const padded = useMemo(() => (readOnly ? data : sheetGrid(data, filter.trim() ? 0 : 25)), [data, readOnly, filter]);
+  const { columns } = padded;
+  const rows = useMemo(() => visibleRows(padded, filter, sort), [padded, filter, sort]);
   const valid = (p: Point) => rows[p.r] && columns[p.c];
   const selection = valid(range.start) && valid(range.end) ? range : single(origin);
   const { start, end } = selection;
@@ -99,7 +112,7 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
   function change(changes: SheetChanges) {
     if (readOnly) return;
     setError("");
-    onChange(changes);
+    onChange(gridChanges(data, padded, changes));
   }
 
   function resetView() {
@@ -154,8 +167,9 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
     if (key === "Escape") select(end);
     else if (!readOnly && (key === "Enter" || key === "F2" || key === " ")) begin(end);
     else if (!readOnly && (key === "Delete" || key === "Backspace")) {
-      const cells = Object.fromEntries(columns.slice(left, right + 1).map((col) => [col.id, null]));
-      change({ rows: rows.slice(top, bottom + 1).map((row) => ({ id: row.id, cells })) });
+      const cells = Object.fromEntries(data.columns.slice(left, right + 1).map((col) => [col.id, null]));
+      if (left < data.columns.length && top < data.rows.length)
+        change({ rows: rows.slice(top, Math.min(data.rows.length, bottom + 1)).map((row) => ({ id: row.id, cells })) });
     } else if (!readOnly && key.length === 1 && ["text", "number"].includes(columns[end.c]!.type)) begin(end, key);
     else if (!move(end, key, shiftKey)) return;
     event.preventDefault();
@@ -177,6 +191,7 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
         role="gridcell"
         aria-selected={selected}
         aria-colindex={c + 2}
+        aria-label={columnLetter(c) + (r + 1) + (text ? " " + text : "")}
         className={`sg-cell sg-${col.type}${active ? " sg-current" : ""}`}
         style={{ width: widths[c] }}
         title={text}
@@ -249,12 +264,12 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
           />
         </label>
         <span className="sg-count" aria-live="polite">
-          {rows.length}
-          {filter && ` of ${data.rows.length}`} {data.rows.length === 1 ? "row" : "rows"}
+          {filter.trim() ? rows.length : data.rows.length}
+          {filter.trim() && ` of ${data.rows.length}`} {data.rows.length === 1 ? "row" : "rows"}
         </span>
         {!readOnly && (
           <div className="sg-actions">
-            {rows.length > 0 && (
+            {bottom < Math.min(rows.length, data.rows.length) && (
               <ConfirmButton
                 key={`${top}-${bottom}-${rows[top]?.id}-${rows[bottom]?.id}`}
                 dense
@@ -347,6 +362,7 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
                     }}
                   >
                     <Icon size={14} />
+                    {col.name !== columnLetter(c) && <small className="text-ink-3">{columnLetter(c)}</small>}
                     <span>{col.name}</span>
                     {active && <Order size={14} />}
                   </button>
@@ -536,7 +552,7 @@ function ColumnDialog({ data, column, onChange, onClose }: Omit<Props, "readOnly
           </p>
         )}
         <div className="sg-buttons">
-          {column && (
+          {column && data.columns.some((c) => c.id === column.id) && (
             <ConfirmButton
               variant="danger"
               question="Remove this column and its cells?"
