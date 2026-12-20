@@ -202,6 +202,8 @@ While the agent works, the last row shows what it does now. When the agent progr
 
 Outputs and Used cover the whole conversation, also the earlier parts that you did not scroll to. To close the panel, press the ✕ at its top. To show it again, press the **Progress** button beside **New conversation** above the chat. Your browser remembers your choice. In a narrower window, the panel starts closed, and the **Progress** button opens it over the chat.
 
+To make the panel wider or narrower, drag its left edge. You can also press Tab until the edge is chosen, then use the left and right arrow keys. To go back to the first width, double-click the edge. Your browser remembers the width. The panel cannot grow so wide that the chat beside it becomes narrower than 420 pixels.
+
 ### Subagents
 
 Some agent programs can give part of a task to a helper agent, called a subagent. For example, Cato or Claude Code can send a subagent to search the code while it writes a plan. Each subagent gets a letter (A, B, C and so on), so that you can tell them apart. Catervas shows each subagent in these places:
