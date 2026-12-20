@@ -10,6 +10,11 @@ function memoryStore() {
   const requests = new Map<string, ThreadRequest>();
   const marks = new Map<string, ThreadMarks>();
   const store = {
+    unrecordedThreads: (agentId: string) => [...marks].flatMap(([key, mark]) => {
+      const [owner, sessionId] = key.split(" ");
+      if (owner !== agentId || mark.personAt <= mark.handledAt || store.threadRequests(agentId, sessionId).length) return [];
+      return [{ sessionId, personAt: mark.personAt }];
+    }),
     threadRequests: (agentId: string, sessionId?: string) =>
       [...requests.values()].filter((request) => request.agentId === agentId && (sessionId === undefined || request.sessionId === sessionId)),
     threadRequest: (_agentId: string, id: string) => requests.get(id) ?? null,
@@ -41,6 +46,57 @@ function setUp(answers: (route: string) => { status: number | null; body: unknow
 }
 
 describe("ThreadPullRequests", () => {
+  const merged = { number: 356, html_url: "https://github.com/acme/site/pull/356", title: "Fix the sidebar", state: "closed", merged_at: "2026-12-20T05:58:48Z" };
+
+  it("recovers an idle conversation with no request from its exact branch without hiding a later message", async () => {
+    for (const later of [false, true]) {
+      const { threads, watch, store } = setUp(() => ({ status: 200, body: [{ ...merged, created_at: "2026-12-20T05:53:35Z" }] }));
+      store.setThreadMarks("alice", "lost", { personAt: Date.parse(later ? "2026-12-20T06:00:00Z" : "2026-12-20T05:00:00Z") });
+      await watch.tick();
+      await watch.tick();
+      const view = threads.view("alice", "lost");
+      expect(view.requests).toMatchObject([{ state: "settled", pullRequests: [{ number: 356 }] }]);
+      expect(view.state.settled).toBe(!later);
+    }
+  });
+
+  it("recognises a sole request missing its code flag from a new PR on its branch", async () => {
+    const { threads, watch } = setUp(() => ({ status: 200, body: [{ ...merged, created_at: new Date().toISOString() }] }));
+    threads.add("alice", "s", "Fix the sidebar", false);
+    await watch.tick();
+    expect(threads.view("alice", "s").requests[0]).toMatchObject({ code: true, state: "settled" });
+  });
+
+  it("keeps a link added during a GitHub check", async () => {
+    const { threads, watch } = setUp(route => ({ status: 200, body: route.includes("?state") ? [] : merged }));
+    const request = threads.add("alice", "s", "Fix both", true);
+    threads.settle("alice", "s", request.id, "Both", [merged.html_url]);
+    const checking = watch.tick();
+    threads.linkPullRequest("alice", "s", request.id, "https://github.com/acme/site/pull/357");
+    await checking;
+    expect(threads.view("alice", "s").requests[0]).toMatchObject({ state: "merge", pullRequests: [{ number: 356 }, { number: 357 }] });
+  });
+
+  it("discovers a second PR before the first merge can settle the request", async () => {
+    const { threads, watch } = setUp(route => ({
+      status: 200,
+      body: route.includes("?state")
+        ? [{ number: 357, html_url: "https://github.com/acme/site/pull/357", state: "open" }]
+        : route.endsWith("/356") ? merged : { state: "open" },
+    }));
+    const r = threads.add("alice", "s", "Fix both", true);
+    threads.settle("alice", "s", r.id, "Both", [merged.html_url]);
+    await watch.tick();
+    expect(threads.view("alice", "s").requests[0]).toMatchObject({ state: "merge", pullRequests: [{ number: 356 }, { number: 357 }] });
+  });
+
+  it("does not settle a later request from an earlier merge on the same branch", async () => {
+    const { threads, watch } = setUp(() => ({ status: 200, body: [{ ...merged, created_at: "2020-01-01T00:00:00Z" }] }));
+    threads.add("alice", "s", "Another change", true);
+    await watch.tick();
+    expect(threads.view("alice", "s").requests[0]?.pullRequests).toEqual([]);
+  });
+
   it("finds a code request's pull request on the thread's branch, and settles the request at the merge", async () => {
     let merged = false;
     const { threads, watch, asked } = setUp((route) =>
@@ -50,10 +106,10 @@ describe("ThreadPullRequests", () => {
     );
     const request = threads.add("alice", "ses_1", "Add a dark mode", true);
     await watch.tick();
-    expect(asked[0]).toBe(`/repos/acme/site/pulls?state=all&per_page=10&head=${encodeURIComponent(`acme:${threadBranch("ses_1")}`)}`);
+    expect(asked[0]).toBe(`/repos/acme/site/pulls?state=all&per_page=100&head=${encodeURIComponent(`acme:${threadBranch("ses_1")}`)}`);
     let view = threads.view("alice", "ses_1");
-    expect(view.requests[0]).toMatchObject({ id: request.id, state: "open", pullRequests: [{ number: 5, state: "open", title: "Dark mode" }] });
-    expect(view.state).toMatchObject({ settled: false });
+    expect(view.requests[0]).toMatchObject({ id: request.id, state: "merge", pullRequests: [{ number: 5, state: "open", title: "Dark mode" }] });
+    expect(view.state).toMatchObject({ settled: false, reason: "merge" });
     merged = true;
     await watch.tick();
     view = threads.view("alice", "ses_1");

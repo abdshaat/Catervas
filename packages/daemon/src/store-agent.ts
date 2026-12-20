@@ -345,6 +345,15 @@ export class AgentData {
 
   // ---- threads: the person's requests in each conversation, and the marks of whether it is settled ----
 
+  /** A person wrote here but no request was recorded. Exclude deleted sessions and old history. */
+  unrecordedThreads(agentId: string): { sessionId: string; personAt: number }[] {
+    return this.db.prepare(`SELECT m.session_id AS sessionId, m.person_at AS personAt
+      FROM thread_marks m JOIN sessions s ON s.agent_id = m.agent_id AND s.id = m.session_id
+      WHERE m.agent_id = ? AND m.person_at > m.handled_at
+        AND NOT EXISTS (SELECT 1 FROM thread_requests r WHERE r.agent_id = m.agent_id AND r.session_id = m.session_id)
+      ORDER BY m.person_at DESC`).all(agentId) as { sessionId: string; personAt: number }[];
+  }
+
   /** The requests of one conversation, oldest first, or of every conversation of the agent when no conversation is named. */
   threadRequests(agentId: string, sessionId?: string): ThreadRequest[] {
     const rows = (
