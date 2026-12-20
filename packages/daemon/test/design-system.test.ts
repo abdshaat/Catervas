@@ -310,13 +310,13 @@ describe("people in the app", () => {
 
   it("send a suggestion to the workspace's agent in a new thread, once", async () => {
     const comment = await client.call<DesignComment>("POST", `${base()}/comments`, { target: "section:colours", kind: "suggestion", text: "Add a warning colour." });
-    const sent = await client.call<{ cardId: string; agent: string }>("POST", `${base()}/ask`, { commentId: comment.id });
+    const sent = await client.call<{ threadId: string; agent: string }>("POST", `${base()}/ask`, { commentId: comment.id });
     expect(sent.agent).toBe("alice");
-    // Since threads (19 December 2026) the request opens a thread named after it, not a card; cardId is the thread's id.
-    const thread = await threadOf(sent.cardId);
+    // Since threads (19 December 2026) the request opens a thread named after it, not a card; threadId is the thread's id.
+    const thread = await threadOf(sent.threadId);
     expect(thread.title).toBe("Design System: Add a warning colour.");
     expect(thread.first).toContain(comment.id);
-    expect((await client.call<DesignSystemView>("GET", base())).comments.find((each) => each.id === comment.id)?.cardId).toBe(sent.cardId);
+    expect((await client.call<DesignSystemView>("GET", base())).comments.find((each) => each.id === comment.id)?.threadId).toBe(sent.threadId);
     const again = await raw("POST", `${base()}/ask`, { commentId: comment.id });
     expect(again.status).toBe(409);
   });
@@ -425,8 +425,8 @@ describe("the library of design systems", () => {
   });
 
   it("sends a request about one design system to the agent, naming it", async () => {
-    const sent = await client.call<{ cardId: string }>("POST", `${library()}/${second.id}/ask`, { text: "Add a dark look." });
-    const thread = await threadOf(sent.cardId);
+    const sent = await client.call<{ threadId: string }>("POST", `${library()}/${second.id}/ask`, { text: "Add a dark look." });
+    const thread = await threadOf(sent.threadId);
     expect(thread.title).toBe("Design System: Add a dark look.");
     expect(thread.first).toContain(`system "${second.id}"`);
     expect(thread.first).toContain(`/workspaces/${launch.id}/design-system/${second.id}`);

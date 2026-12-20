@@ -1745,7 +1745,8 @@ async function handle(message) {
       const limitedVar = text.startsWith("limited-if ") ? (text.split(/\s+/)[1] ?? "") : "";
       const onService = services.get(sessionId);
       if (limitedVar && process.env[limitedVar] && (onService === undefined || !SERVICE_KEYS[onService] || SERVICE_KEYS[onService] === limitedVar)) {
-        const ownWords = text.slice("limited-if ".length + limitedVar.length).trim();
+        // Only the person's own first line: Catervas's note on a thread's first message follows it and is no refusal.
+        const ownWords = text.split("\n")[0].slice("limited-if ".length + limitedVar.length).trim();
         send({ id, error: { code: -32603, message: "Internal error", data: { details: ownWords || "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." } } });
         return;
       }
