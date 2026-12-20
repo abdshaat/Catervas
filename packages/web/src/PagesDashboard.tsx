@@ -345,7 +345,7 @@ function Preview({ page, lines, system }: { page: WorkspaceItemSummary; lines: s
   if (page.kind === "sheet") {
     return (
       <span aria-hidden className="absolute inset-x-[22px] top-3.5 bottom-0 overflow-hidden rounded-t-md bg-raised ring-1 ring-line">
-        <span className="flex h-7 items-center bg-kind-sheet/10 px-2"><PageMark page={page} size={15} /></span>
+        <span className="flex h-7 items-center bg-sunken px-2"><PageMark page={page} size={15} /></span>
         <span className="grid grid-cols-4 gap-px bg-line pt-px">
           {Array.from({ length: 20 }, (_, index) => <span key={index} className="h-5 bg-raised" />)}
         </span>

@@ -2,7 +2,6 @@ import { FileText, MessageSquare, MessagesSquare, Moon, Play, Search, Settings a
 import type { PageTextHit } from "@catervas/daemon";
 import { chatAgentsIn } from "./goal";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { MAKE_TONE } from "./itemIcon";
 import { itemHits, matchesQuery, type ItemSection } from "./itemSearch";
 import { PageMark } from "./PageMark";
 import { WorkspaceMark } from "./Rail";
@@ -263,7 +262,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         also: pageHits.words,
         // A guide of the Context center says so.
         where: system ? `Design system · “${page.line}”` : item?.kind === "sheet" ? `Sheet · “${page.line}”` : item?.guide ? `Guide · “${page.line}”` : `“${page.line}”`,
-        icon: system ? <DesignSystemSymbol size={15} /> : item ? <PageMark page={item} /> : <FileText size={15} className={MAKE_TONE.page} />,
+        icon: system ? <DesignSystemSymbol size={15} /> : item ? <PageMark page={item} /> : <FileText size={15} />,
         section: "Artifacts",
         onlyWhenSearching: true,
         run: () => (system ? store.showDesignSystem(here!, page.id) : store.showItem(here!, page.id)),
@@ -298,7 +297,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
           label: `New page: ${title}`,
           also: "make add page note artifact",
           where: hereGroup.name,
-          icon: <FileText size={14} className={MAKE_TONE.page} />,
+          icon: <FileText size={14} />,
           section: "Actions",
           onlyWhenSearching: true,
           makesNew: true,

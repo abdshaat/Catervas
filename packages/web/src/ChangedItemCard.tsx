@@ -1,7 +1,7 @@
 import { ArrowUpRight, FileX, type LucideIcon } from "lucide-react";
 import type { OutsideLink } from "@catervas/core";
 import { ServiceLogo } from "./Catalog";
-import { MAKE_ICON, MAKE_TONE } from "./itemIcon";
+import { MAKE_ICON } from "./itemIcon";
 import { store, useCatervas } from "./store";
 import { Button, buttonClass } from "./ui";
 import { itemsOf, type Makeable } from "./workspaceItems";
@@ -21,7 +21,7 @@ export function leftCatervas(kind: ItemCardKind): kind is "spreadsheet" | "slide
 
 /** A card's symbol and its colour. Spreadsheets, slides and creatives that left show a grey symbol of a file that is gone. */
 export function itemCardLook(kind: ItemCardKind): { Icon: LucideIcon; tone: string } {
-  return leftCatervas(kind) ? { Icon: FileX, tone: "text-ink-3" } : { Icon: MAKE_ICON[kind], tone: MAKE_TONE[kind] };
+  return leftCatervas(kind) ? { Icon: FileX, tone: "text-ink-3" } : { Icon: MAKE_ICON[kind], tone: "text-ink-2" };
 }
 
 /** What a card says of an item that is no longer there. */

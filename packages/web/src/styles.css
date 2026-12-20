@@ -162,13 +162,11 @@
   --color-tuft-clay: var(--color-ws-clay);
 
   /*
-   * The symbol of each kind of thing a workspace keeps, as on the website:
-   * documents blue. Amber, once the colour of folders, is kept for the label of a job's check step (JobParts.tsx).
+   * Symbols have no colour of their own since 20 December 2026 (owner: all plain grey), so pages lost their blue.
+   * Amber, once the colour of folders, is kept for the label of a job's check step (JobParts.tsx).
    * Amber is a shade deeper than the website's so that it reads at 3 to 1 on a light
    * panel; the dark theme has brighter partners below.
    */
-  --color-kind-page: #3d7bf5;
-  --color-kind-sheet: #10805a;
   --color-kind-folder: #b87c00;
 
   /* Level 2: popovers and menus. The only shadow in the interface. */
@@ -242,8 +240,6 @@
   --color-pr-open: oklch(0.74 0.17 150);
   --color-pr-merged: oklch(0.72 0.14 300);
 
-  --color-kind-page: #6fa0ff;
-  --color-kind-sheet: #55cf9e;
   --color-kind-folder: #f5c04a;
 
   /*

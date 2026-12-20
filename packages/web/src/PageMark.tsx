@@ -1,5 +1,5 @@
 import { FileText } from "lucide-react";
-import { MAKE_ICON, MAKE_TONE } from "./itemIcon";
+import { MAKE_ICON } from "./itemIcon";
 import { DesignSystemSymbol } from "./placeSymbols";
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
@@ -11,7 +11,7 @@ import type { WorkspaceItemSummary } from "./workspaceItems";
 /** A page's emoji, or the blue page symbol when it has none; a design system's coloured symbol. */
 export function PageMark({ page, size = 15 }: { page: Pick<WorkspaceItemSummary, "emoji"> & Partial<Pick<WorkspaceItemSummary, "kind">>; size?: number }) {
   if (page.kind === "design_system") return <DesignSystemSymbol size={size} />;
-  if (page.kind === "sheet") return <MAKE_ICON.sheet size={size} aria-hidden className={MAKE_TONE.sheet} />;
+  if (page.kind === "sheet") return <MAKE_ICON.sheet size={size} aria-hidden />;
   if (page.emoji) {
     return (
       <span aria-hidden className="leading-none" style={{ fontSize: size, lineHeight: 1 }}>
@@ -19,5 +19,5 @@ export function PageMark({ page, size = 15 }: { page: Pick<WorkspaceItemSummary,
       </span>
     );
   }
-  return <FileText size={size} aria-hidden className={MAKE_TONE.page} />;
+  return <FileText size={size} aria-hidden />;
 }
