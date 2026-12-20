@@ -131,7 +131,7 @@ describe("ask_in_chat", () => {
 
   it("takes the person's own words instead of a choice", async () => {
     const session = await client.newSession(agent.id);
-    const { card } = await ask(session.id, [{ question: "Which supplier?", kind: "choice", choices: ["Acme", "Globex"] }]);
+    const { card } = await ask(session.id, [{ question: "Which supplier?", kind: "choice", choices: ["Catervas", "Globex"] }]);
     expect((await answer(session.id, card!.id, [{ picked: [], own: "  Neither, find a third  " }])).status).toBe(200);
     const events = await client.waitForEvents(agent.id, (all) => ofType(all, session.id, "question.answered").length > 0);
     expect(userWords(events, session.id).at(-1)).toBe("Which supplier?\nNeither, find a third");

@@ -55,7 +55,7 @@ function asBeforeEmailLeft(home: string, groupId: string, emailJobId: string, se
   const spec = JSON.parse(row.spec) as { steps: Array<Record<string, unknown>> };
   const wake = spec.steps.find((step) => step.kind === "wake")!;
   delete wake.schedule;
-  wake.email = { address: "support@acme.com", folder: "inbox", from: [], subject: [], perHour: 20 };
+  wake.email = { address: "support@catervas.com", folder: "inbox", from: [], subject: [], perHour: 20 };
   db.prepare(`UPDATE jobs SET spec = ? WHERE id = ?`).run(JSON.stringify(spec), emailJobId);
   db.pragma(`user_version = ${EMAIL_LEFT_STEP}`);
   db.close();
@@ -91,7 +91,7 @@ describe("Catervas after email left it", () => {
       expect(noted.steps.find((step) => step.kind === "note")?.instructions).toBe(EMAIL_LEFT_NOTE);
       expect(noted.steps.find((step) => step.kind === "task")?.instructions).toBe(steps[0]!.instructions);
       // The email is gone from its wake-up, which now has no day to wake on.
-      expect(JSON.stringify(noted)).not.toContain("support@acme.com");
+      expect(JSON.stringify(noted)).not.toContain("support@catervas.com");
       expect(noted.schedule?.days).toEqual([]);
       expect(noted.nextWake).toBeNull();
       // It is not ready to run until a person gives it a day or a column, and it says so.
@@ -148,7 +148,7 @@ describe("Catervas after email left it", () => {
       const refused = await client
         .call("POST", `/api/groups/${group.id}/jobs`, {
           name: "Mail",
-          email: { address: "support@acme.com" },
+          email: { address: "support@catervas.com" },
           runner: agent.id,
           steps: [{ key: "a", kind: "task", instructions: "Do it." }],
         })

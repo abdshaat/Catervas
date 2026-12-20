@@ -70,10 +70,10 @@ Change one page at a time and record the baseline CTR, so a gain is attributable
 
 | Problem | Before | After |
 |---------|--------|-------|
-| Says nothing | `Home` | `Invoicing Software for Freelancers \| Acme` |
+| Says nothing | `Home` | `Invoicing Software for Freelancers \| Example Co` |
 | Bloated | `The Ultimate Complete Guide to Everything About Email Deliverability` | `Email Deliverability: 12 Fixes for Inbox Placement` |
-| Wrong page type | `Plans That Grow With You` | `Acme Pricing: Plans and Costs` |
-| Brand first on an unknown brand | `Acme \| Project Management for Agencies` | `Project Management for Agencies \| Acme` |
+| Wrong page type | `Plans That Grow With You` | `Example Co Pricing: Plans and Costs` |
+| Brand first on an unknown brand | `Example Co \| Project Management for Agencies` | `Project Management for Agencies \| Example Co` |
 | Promise the page breaks | `Free CRM Templates` (one paid template) | `CRM Template for Small Teams (Google Sheets)` |
 
 ## Bulk audits
@@ -83,7 +83,7 @@ Work from a crawl export (URL, title, H1, length, indexable status) and, if avai
 ```markdown
 | Page | Current title | Proposed title | Reason |
 |------|---------------|----------------|--------|
-| /pricing | Plans That Grow With You | Acme Pricing: Plans and Costs | Matches the "acme pricing" query |
+| /pricing | Plans That Grow With You | Example Co Pricing: Plans and Costs | Matches the "example co pricing" query |
 ```
 
 Give 2–3 options only for the pages that matter most (top revenue pages, top-5 rankings with weak CTR). For the long tail, one proposal per page keeps the review fast.

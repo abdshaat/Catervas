@@ -61,7 +61,7 @@
   },
 
   "budget_variance": {
-    "company": "Acme Corp",
+    "company": "Example Co",
     "period": "Q4 2025",
     "line_items": [
       {

@@ -3,7 +3,7 @@
  * of the whiteboards, which left Catervas.
  */
 
-/** How a job that wakes for pull request comments reads: "When someone comments on a pull request in acme/website". */
+/** How a job that wakes for pull request comments reads: "When someone comments on a pull request in catervas/website". */
 export function pullRequestCommentWords(wake: { repository?: string | null }): string {
   return `When someone comments on a pull request${wake.repository ? ` in ${wake.repository}` : ""}`;
 }

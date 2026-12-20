@@ -60,7 +60,7 @@ afterAll(async () => {
 
 let made = 0;
 /** A new workspace made as the dashboard makes one, with its starter pages, and an agent in it. */
-async function fresh(name = `Acme ${++made}`): Promise<{ group: GroupView; agent: AgentView; tools: Mcp }> {
+async function fresh(name = `Catervas ${++made}`): Promise<{ group: GroupView; agent: AgentView; tools: Mcp }> {
   const group = await client.call<GroupView>("POST", "/api/groups", { name, welcomePage: true });
   const agent = await client.createAgent({ name: `helper-${made}`, groupId: group.id, approvals: "auto-all" });
   return { group, agent, tools: await Mcp.of(client, agent) };
@@ -130,12 +130,12 @@ describe("add_knowledge", () => {
   it("adds a second lesson under the first, finds a repeat, and says what is close", async () => {
     const { tools } = await fresh();
     await tools.call("add_knowledge", { lesson: "Invoices go out on the first Monday of each month.", page: "About this workspace", section: "How we like things done", source: "person" });
-    const second = await tools.call("add_knowledge", { lesson: "Invoices for the Acme client go out on the second Monday of each month.", page: "About this workspace", section: "How we like things done", source: "work" });
+    const second = await tools.call("add_knowledge", { lesson: "Invoices for the Catervas client go out on the second Monday of each month.", page: "About this workspace", section: "How we like things done", source: "work" });
     expect(second.added).toBe(true);
     expect(second.similar).toEqual([expect.objectContaining({ page: "Knowledge base/About this workspace", line: "- Invoices go out on the first Monday of each month." })]);
     expect(second.message).toContain("If one says otherwise");
     const page = (await tools.call("read_page", { page: "About this workspace" })).markdown as string;
-    expect(page).toContain("- Invoices go out on the first Monday of each month.\n- Invoices for the Acme client go out on the second Monday of each month.");
+    expect(page).toContain("- Invoices go out on the first Monday of each month.\n- Invoices for the Catervas client go out on the second Monday of each month.");
     // The same words again add nothing.
     const again = await tools.call("add_knowledge", { lesson: "Invoices go out on the first Monday of each month.", page: "About this workspace", source: "person" });
     expect(again).toMatchObject({ added: false });
@@ -258,7 +258,7 @@ describe("the Decisions page", () => {
   it("gets each answered question by itself, under the month, and leaves out actions and other answers", async () => {
     const { agent, tools } = await fresh();
     await askAndAnswer(agent, { question: "Should the free plan include voice?", kind: "yes-no" }, { picked: ["No"], own: "Not this year" });
-    await askAndAnswer(agent, { question: "Which client comes first?", kind: "choice", choices: ["Acme", "Globex"] }, { picked: ["Globex"] });
+    await askAndAnswer(agent, { question: "Which client comes first?", kind: "choice", choices: ["Catervas", "Globex"] }, { picked: ["Globex"] });
     await askAndAnswer(agent, { question: "How should invoices be signed?", kind: "text" }, { own: "With the company's name,\nnever a person's." });
     await askAndAnswer(agent, { question: "Could you make the Discord app?", kind: "action" }, { picked: ["Done"] });
     const page = (await tools.call("read_page", { page: "Decisions" })).markdown as string;

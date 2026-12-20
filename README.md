@@ -22,7 +22,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/dashboard-dark.svg">
-  <img src="docs/pictures/dashboard-light.svg" width="100%" alt="A drawing of the Catervas dashboard with a made-up workspace called Acme Corp website. On the left, the bar of places. Beside it, the workspace's board, schedule, agent and pages. On the right, the workspace's Home: a greeting, a box to ask the agent to do something, two questions waiting on you and the newest changes, a page and a card.">
+  <img src="docs/pictures/dashboard-light.svg" width="100%" alt="A drawing of the Catervas dashboard with a workspace called Catervas website, which has the Catervas logo. On the left, one sidebar with the places Home, Waiting on you, Settled, Artifacts and Schedule, and the workspace's agents. On the right, the workspace's Home: a greeting, a box to ask the agent to do something, two questions waiting on you and the newest changes, a document and a settled thread.">
 </picture>
 
 ---

@@ -19,7 +19,7 @@ if (!CATERVAS_DAEMON_URL || !CATERVAS_AGENT_ID || !CATERVAS_AGENT_SECRET) proces
 
 try {
   const response = await fetch(
-    // The path names the repository, such as "acme/billing.git", because the agent's git setup asks git to give it.
+    // The path names the repository, such as "catervas/billing.git", because the agent's git setup asks git to give it.
     `${CATERVAS_DAEMON_URL}/agent/${CATERVAS_AGENT_ID}/git-credential?host=${encodeURIComponent(wanted.host ?? "")}&path=${encodeURIComponent(wanted.path ?? "")}`,
     { headers: { authorization: `Bearer ${CATERVAS_AGENT_SECRET}` } },
   );

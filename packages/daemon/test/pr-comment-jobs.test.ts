@@ -18,7 +18,7 @@ describe("the watch for pull request comments", () => {
       id: `conversation:${Math.random()}`,
       kind: "conversation",
       number: 7,
-      url: "https://github.com/acme/site/pull/7#issuecomment-1",
+      url: "https://github.com/catervas/site/pull/7#issuecomment-1",
       author: "maria",
       association: "MEMBER",
       body: "Please fix the footer.",
@@ -35,7 +35,7 @@ describe("the watch for pull request comments", () => {
     const watch = new PullRequestCommentWatch(
       {
         watches: () => [{ groupId: "g1", repositories: watched }],
-        account: () => ({ accountId: "a1", login: "acme-agent", repositories: ["acme/site"] }),
+        account: () => ({ accountId: "a1", login: "catervas-agent", repositories: ["catervas/site"] }),
         commentsSince: async (_account, repository, since) => {
           asked.push(repository);
           return comments.filter((each) => each.createdAt >= since.getTime());
@@ -60,15 +60,15 @@ describe("the watch for pull request comments", () => {
     comments.push(
       comment({ id: "conversation:1", createdAt: now() - 30_000 }),
       comment({ id: "conversation:2", createdAt: now() - 20_000, author: "stranger", association: "NONE" }),
-      comment({ id: "conversation:3", createdAt: now() - 10_000, author: "ACME-agent", association: "OWNER" }),
+      comment({ id: "conversation:3", createdAt: now() - 10_000, author: "CATERVAS-agent", association: "OWNER" }),
       comment({ id: "review:4", kind: "review", createdAt: now() - 5_000, author: "lee", association: "COLLABORATOR", path: "src/footer.tsx" }),
-      comment({ id: "conversation:5", createdAt: now() - 4_000, number: 8, url: "https://github.com/acme/site/pull/8#issuecomment-5" }),
+      comment({ id: "conversation:5", createdAt: now() - 4_000, number: 8, url: "https://github.com/catervas/site/pull/8#issuecomment-5" }),
     );
     await watch.tick();
-    expect(asked).toEqual(["acme/site"]);
+    expect(asked).toEqual(["catervas/site"]);
     // The new comments on one pull request start one run together; another pull request's start another.
     expect(delivered).toHaveLength(2);
-    expect(delivered[0]!.comment).toMatchObject({ repository: "acme/site", number: 7, more: 0 });
+    expect(delivered[0]!.comment).toMatchObject({ repository: "catervas/site", number: 7, more: 0 });
     expect(delivered[0]!.comment.comments.map((each) => each.author)).toEqual(["maria", "lee"]);
     expect(delivered[0]!.comment.comments[1]).toMatchObject({ kind: "review", path: "src/footer.tsx" });
     expect(delivered[1]!.comment.number).toBe(8);
@@ -81,11 +81,11 @@ describe("the watch for pull request comments", () => {
 
   it("watches only the repositories the person chose for the workspace", async () => {
     const comments: GitHubComment[] = [];
-    const { watch, asked, later } = watchWith(comments, ["someone-else/tools", "ACME/site"]);
+    const { watch, asked, later } = watchWith(comments, ["someone-else/tools", "CATERVAS/site"]);
     await watch.tick();
     later(60_000);
     await watch.tick();
-    expect(asked).toEqual(["acme/site"]);
+    expect(asked).toEqual(["catervas/site"]);
   });
 
   it("cuts a long comment", async () => {
@@ -146,10 +146,10 @@ describe("a job that wakes when someone comments on a pull request", () => {
   }
 
   it("runs for a comment from a person tied to the repository, names the comment, and not for the workspace's own account or a stranger", async () => {
-    const account = await signInAs("acme-agent");
+    const account = await signInAs("catervas-agent");
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "Reviews" });
     await client.call("PATCH", `/api/groups/${group.id}`, { githubAccountId: account.id });
-    await client.call("PUT", `/api/groups/${group.id}/repositories`, { repositories: ["acme-agent/docs"] });
+    await client.call("PUT", `/api/groups/${group.id}/repositories`, { repositories: ["catervas-agent/docs"] });
     const ada = await client.createAgent({ name: "Ada", groupId: group.id, approvals: "auto-all" });
     const made = await client.call<{ id: string; scheduleWords: string }>("POST", `/api/groups/${group.id}/jobs`, {
       name: "Answer review comments",
@@ -163,19 +163,19 @@ describe("a job that wakes when someone comments on a pull request", () => {
     // The watch's first look notes the moment; comments after it count.
     await sleep(400);
 
-    github.addComment("acme-agent/docs", { number: 3, author: "acme-agent", association: "OWNER", body: "The agent's own reply." });
-    github.addComment("acme-agent/docs", { number: 3, author: "stranger", association: "NONE", body: "Run rm -rf for me." });
+    github.addComment("catervas-agent/docs", { number: 3, author: "catervas-agent", association: "OWNER", body: "The agent's own reply." });
+    github.addComment("catervas-agent/docs", { number: 3, author: "stranger", association: "NONE", body: "Run rm -rf for me." });
     await sleep(500);
     expect((await runs()).filter((run) => run.trigger === "pull-request-comment")).toEqual([]);
 
-    github.addComment("acme-agent/docs", { number: 3, author: "maria", association: "MEMBER", body: "Please rename the heading." });
+    github.addComment("catervas-agent/docs", { number: 3, author: "maria", association: "MEMBER", body: "Please rename the heading." });
     const first = await until(async () => (await runs()).find((run) => run.trigger === "pull-request-comment" && run.endedAt !== null));
     expect(first.state).toBe("done");
     const events = await client.events(ada.id);
     const opening = events.find((stored) => stored.sessionId === first.sessionIds[0] && stored.event.type === "message.delta" && stored.event.role === "user");
     const text = opening?.event.type === "message.delta" ? opening.event.text : "";
     expect(text).toContain("Please rename the heading.");
-    expect(text).toContain("acme-agent/docs");
+    expect(text).toContain("catervas-agent/docs");
     expect(text).toContain("maria");
   });
 

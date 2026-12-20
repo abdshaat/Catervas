@@ -13,7 +13,7 @@ describe("the guide for adding a harness", () => {
     const example = /```json\n([\s\S]*?)```/.exec(guide)?.[1];
     expect(example).toBeDefined();
     const manifest = HarnessManifest.parse(JSON.parse(example!));
-    expect(manifest.id).toBe("acme");
+    expect(manifest.id).toBe("sample");
   });
 
   it("describes every part a manifest can have", () => {

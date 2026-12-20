@@ -20,9 +20,9 @@ const SHOP: Record<string, string> = {
   "tools/report.py": "import os\nfrom tools.helpers import fmt\n\ndef build():\n    return fmt()\n\nclass Report:\n    pass\n",
   "tools/helpers.py": "def fmt():\n    return 'x'\n",
 };
-const REPOSITORY = "acme/shop";
+const REPOSITORY = "catervas/shop";
 const COMMIT = "5".repeat(40);
-const TARBALL = tarGz(`acme-shop-${COMMIT.slice(0, 7)}`, SHOP);
+const TARBALL = tarGz(`catervas-shop-${COMMIT.slice(0, 7)}`, SHOP);
 
 describe("the slim read of a repository for the code map", () => {
   it("makes the same map as the full read, because the map reads no code file's text", async () => {

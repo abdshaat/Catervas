@@ -20,10 +20,10 @@ export const AgentName = z
   .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]*$/u, "Use letters, digits, spaces, dots and dashes.");
 
 /**
- * The name of the agent Catervas makes with a new workspace: the workspace's name followed by "-agent", as "Acme-agent".
+ * The name of the agent Catervas makes with a new workspace: the workspace's name followed by "-agent", as "Catervas-agent".
  * A workspace's name may hold punctuation an agent's name may not (& ' ( ) ,), so those are left out ("R&D" gives
  * "RD-agent"), and a long name is shortened so that the whole stays within 64 characters. When the name is taken, a
- * number is added: "Acme-agent-2".
+ * number is added: "Catervas-agent-2".
  */
 export function workspaceAgentName(workspaceName: string, taken: ReadonlySet<string> = new Set()): string {
   const words = workspaceName
@@ -389,7 +389,7 @@ export const CreateGroupInput = z.object({
   /** Also give the new workspace a page called "Welcome", which says what a workspace holds and how to begin. */
   welcomePage: z.boolean().optional(),
   /**
-   * Also make the workspace's first agent, named after it ("Acme-agent"), with the same program, place and saved
+   * Also make the workspace's first agent, named after it ("Catervas-agent"), with the same program, place and saved
    * sign-in as the person's most recent agent. When it cannot be made, the workspace is made all the same.
    */
   firstAgent: z.boolean().optional(),

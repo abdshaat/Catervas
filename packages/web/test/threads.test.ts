@@ -242,9 +242,9 @@ describe("the threads in the store", () => {
 });
 
 it("combines the conversation mark and distinct thread links, including merged ones", () => {
-  const mark = { url: "https://github.com/acme/site/pull/1", number: 1, state: "open" as const };
-  const merged = { ...mark, repo: "acme/site", title: null, state: "merged" as const, checkedAt: 5 };
-  const second = { ...merged, repo: "acme/docs", url: "https://github.com/acme/docs/pull/1" };
+  const mark = { url: "https://github.com/catervas/site/pull/1", number: 1, state: "open" as const };
+  const merged = { ...mark, repo: "catervas/site", title: null, state: "merged" as const, checkedAt: 5 };
+  const second = { ...merged, repo: "catervas/docs", url: "https://github.com/catervas/docs/pull/1" };
   const requests = [request("a", { pullRequests: [merged] }), request("b", { pullRequests: [merged, second] })];
   expect(conversationPulls(null, null)).toEqual([]);
   expect(conversationPulls(null, mark)).toEqual([mark]);

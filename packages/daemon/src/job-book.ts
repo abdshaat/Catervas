@@ -225,7 +225,7 @@ export function cardWakeWords(card: { column: string }): string {
   return `when a card lands in ${card.column}`;
 }
 
-/** When a job wakes for pull request comments, in words: "when someone comments on a pull request in acme/website". */
+/** When a job wakes for pull request comments, in words: "when someone comments on a pull request in catervas/website". */
 export function pullRequestCommentWords(wake: { repository?: string | null }): string {
   return `when someone comments on a pull request${wake.repository ? ` in ${wake.repository}` : ""}`;
 }

@@ -4,7 +4,7 @@
 
 While you have no workspace, the dashboard opens on **Set up your first project**. Every project gets its own workspace and its own agent, so give each product or client a project of its own. The page has three parts:
 
-1. **What is the project called?** Type the name of one product or one client, such as "Acme Studio". The workspace takes this name, and you can rename it later.
+1. **What is the project called?** Type the name of one product or one client, such as "Catervas website". The workspace takes this name, and you can rename it later.
 2. **What kind of project is it?** Choose one of six kinds: **Software product**, **Financial management**, **Content generation**, **Marketing**, **Client work** or **Something else**. The first four are [ready-made spaces](/guide/workspaces#ready-made-spaces): the workspace starts with starter pages, a ready-made set of skills and connectors, and a job for that kind of work.
 3. **Connect**, with GitHub's logo. After you press **Make the workspace**, this part signs the new workspace in to GitHub on the same page. GitHub is where code is kept. The workspace's agents then work as your GitHub account.
 

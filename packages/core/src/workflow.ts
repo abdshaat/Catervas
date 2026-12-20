@@ -69,7 +69,7 @@ export const PullRequestCommentWake = z.object({
   repository: z
     .string()
     .trim()
-    .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'A repository is written as "owner/name", such as "acme/website".')
+    .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'A repository is written as "owner/name", such as "catervas/website".')
     .optional(),
   perHour: z.number().int().min(1).max(200).default(20),
 });

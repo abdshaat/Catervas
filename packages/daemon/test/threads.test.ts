@@ -79,9 +79,9 @@ describe("threads", () => {
     const store = (manager as unknown as { store: Store }).store;
     const watch = new ThreadPullRequests(store, manager.threads, {
       agents: () => [{ agentId: agent.id, groupId: launch.id }],
-      account: () => ({ accountId: "test", repositories: ["acme/site"] }),
+      account: () => ({ accountId: "test", repositories: ["catervas/site"] }),
       get: async (_, route) => ({ status: 200, body: route.endsWith(session.id) ? [{
-        number: 356, html_url: "https://github.com/acme/site/pull/356", state: "closed",
+        number: 356, html_url: "https://github.com/catervas/site/pull/356", state: "closed",
         created_at: new Date().toISOString(), merged_at: new Date().toISOString(),
       }] : [] }),
     });
@@ -122,17 +122,17 @@ describe("threads", () => {
     const id = idOf(await tool(session.id, "add_request", { words: "Add a dark mode", code: true }));
     const refused = await tool(session.id, "settle_request", { request: id, result: "Built it." });
     expect(refused).toMatch(/settles only when its pull request is merged/);
-    const reply = await tool(session.id, "settle_request", { request: id, result: "Built it.", pull_requests: ["https://github.com/acme/site/pull/12"] });
+    const reply = await tool(session.id, "settle_request", { request: id, result: "Built it.", pull_requests: ["https://github.com/catervas/site/pull/12"] });
     expect(reply).toMatch(/waits for the merge/);
     const row = await thread(session.id);
     expect(row.state).toEqual({ settled: false, reason: "merge", detail: "Waiting for the merge of PR 12." });
-    expect(row.requests[0]).toMatchObject({ state: "merge", code: true, pullRequests: [{ url: "https://github.com/acme/site/pull/12", state: "open" }] });
+    expect(row.requests[0]).toMatchObject({ state: "merge", code: true, pullRequests: [{ url: "https://github.com/catervas/site/pull/12", state: "open" }] });
   });
 
   it("makes a request with a linked pull request a code request", async () => {
     const session = await client.newSession(agent.id);
     const id = idOf(await tool(session.id, "add_request", { words: "Fix the footer" }));
-    await tool(session.id, "link_pull_request", { request: id, pull_request: "https://github.com/acme/site/pull/14" });
+    await tool(session.id, "link_pull_request", { request: id, pull_request: "https://github.com/catervas/site/pull/14" });
     const row = await thread(session.id);
     expect(row.requests[0]).toMatchObject({ code: true, state: "merge" });
     expect(row.state).toMatchObject({ settled: false, reason: "merge" });
@@ -155,7 +155,7 @@ describe("threads", () => {
     const session = await client.newSession(agent.id);
     await client.ask(agent.id, session.id, "hello");
     const id = idOf(await tool(session.id, "add_request", { words: "Fix the header" }));
-    await tool(session.id, "link_pull_request", { request: id, pull_request: "https://github.com/acme/site/pull/15" });
+    await tool(session.id, "link_pull_request", { request: id, pull_request: "https://github.com/catervas/site/pull/15" });
     expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "merge" });
     const view = await client.call<{ state: ThreadState }>("POST", `/api/agents/${agent.id}/sessions/${session.id}/settle`);
     expect(view.state).toEqual({ settled: true });

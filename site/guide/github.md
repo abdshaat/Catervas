@@ -78,7 +78,7 @@ An agent can have an account of its own, set in its own **Settings**. Such an ag
 Until you choose, the agents of a workspace can work on every repository that its GitHub account can reach. To keep them to a few:
 
 1. Press the GitHub button at the right end of the bar at the top.
-2. Press **Choose repositories**, and tick the repositories for the agents. The search box finds a repository by name. To try one that is not in the list, type it as owner/name, such as `acme/website`.
+2. Press **Choose repositories**, and tick the repositories for the agents. The search box finds a repository by name. To try one that is not in the list, type it as owner/name, such as `catervas/website`.
 3. Press **Connect**.
 
 Catervas asks GitHub about each repository before it connects it. Catervas marks a repository **Connected** when the account can see it and push to it. Any other repository is not connected, and the panel says why. For example:

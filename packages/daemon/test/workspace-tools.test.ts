@@ -298,11 +298,11 @@ describe("the workspace's knowledge pages", () => {
   });
 
   it("start in a new workspace with the page About this workspace, which the Welcome page explains", async () => {
-    const fresh = await client.call<GroupView & { items?: { name: string }[] }>("POST", "/api/groups", { name: "Acme", welcomePage: true });
+    const fresh = await client.call<GroupView & { items?: { name: string }[] }>("POST", "/api/groups", { name: "Catervas", welcomePage: true });
     const groups = await client.call<{ id: string; items: { kind: string; name: string }[] }[]>("GET", "/api/groups");
     const names = groups.find((each) => each.id === fresh.id)!.items.filter((item) => item.kind === "page").map((item) => item.name);
     expect(names).toEqual(expect.arrayContaining(["Welcome", "About this workspace"]));
-    const agent = await client.createAgent({ name: "acme-helper", groupId: fresh.id });
+    const agent = await client.createAgent({ name: "catervas-helper", groupId: fresh.id });
     const tools = await Mcp.of(client, agent);
     expect((await tools.call("read_workspace_overview")) as string).toContain("About this workspace (page_");
     expect((await tools.call("read_page", { page: "Welcome" })).markdown).toContain('first line starts with "Use when:"');

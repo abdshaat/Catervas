@@ -272,12 +272,12 @@ test.describe('Material components', () => {
     await page.getByRole('button', { name: 'Next' }).click();
 
     await expect(page.getByText('Step 2 of 3')).toBeVisible();
-    await page.getByLabel('Organization').fill('Acme');
+    await page.getByLabel('Organization').fill('Example Co');
     await page.getByRole('button', { name: 'Next' }).click();
 
     await expect(page.getByText('Step 3 of 3')).toBeVisible();
     await expect(page.getByText('Bob')).toBeVisible();
-    await expect(page.getByText('Acme')).toBeVisible();
+    await expect(page.getByText('Example Co')).toBeVisible();
   });
 });
 ```

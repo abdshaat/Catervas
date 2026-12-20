@@ -328,7 +328,7 @@ export class Threads {
   linkPullRequest(agentId: string, sessionId: string, id: string, url: string): ThreadRequest {
     const request = this.own(agentId, sessionId, id);
     if (request.state === "closed") throw new CatervasError(409, `The request "${request.words}" is closed.`);
-    if (!pullRequestIn(url)) throw new CatervasError(400, "Give the pull request's address on GitHub, such as https://github.com/acme/site/pull/12.");
+    if (!pullRequestIn(url)) throw new CatervasError(400, "Give the pull request's address on GitHub, such as https://github.com/catervas/site/pull/12.");
     const pullRequests = withPullRequests(request.pullRequests, [url]);
     const next: ThreadRequest = { ...request, code: true, pullRequests, state: "merge", endedAt: null };
     this.store.updateThreadRequest(next);

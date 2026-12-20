@@ -1597,7 +1597,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Make a workspace, and with it, when asked, its first agent and its Welcome page. The agent is named after the
-   * workspace ("Acme-agent") and copies the program, place and saved sign-in of the person's most recent agent, or
+   * workspace ("Catervas-agent") and copies the program, place and saved sign-in of the person's most recent agent, or
    * is Claude Code on this computer when they have none (owner's decision, 2026-11-26). An agent that cannot be
    * made, because its program is not installed or its place cannot be reached, is only logged: the workspace and its
    * page are made all the same, and its Home asks the person to add an agent as it does for any empty workspace.
@@ -3368,7 +3368,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         "  exit 127",
         "fi",
         // The repository gh works on is the one named after -R or --repo, or after "gh repo clone", "view" or
-        // "fork", such as "gh repo clone acme/site" run in a folder that is no checkout yet. Otherwise it is the
+        // "fork", such as "gh repo clone catervas/site" run in a folder that is no checkout yet. Otherwise it is the
         // one gh is run in, as its remote "origin" names it. Catervas hands the sign-in only when that repository
         // is one the workspace chose, or when the workspace has not chosen.
         "repo=",
@@ -3384,8 +3384,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         'if [ -z "$repo" ]; then',
         "  repo=$(git remote get-url origin 2>/dev/null)",
         "fi",
-        // An address such as https://github.com/acme/site or git@github.com:acme/site.git, or HOST/OWNER/REPO as gh
-        // also accepts it, leaves only acme/site.
+        // An address such as https://github.com/catervas/site or git@github.com:catervas/site.git, or HOST/OWNER/REPO as gh
+        // also accepts it, leaves only catervas/site.
         `repo=$(printf '%s' "$repo" | sed 's#^[a-z+]*://[^/]*/##; s#^[^@/]*@[^:/]*:##; s#^[^/]*/\\([^/][^/]*/[^/][^/]*\\)$#\\1#')`,
         `answer=$(printf 'protocol=https\\nhost=%s\\npath=%s\\n\\n' ${quote(host)} "$repo" | ${node} ${quote(this.credentialHelper)} get 2>&1)`,
         `token=$(printf '%s\\n' "$answer" | sed -n 's/^password=//p')`,
@@ -6368,7 +6368,7 @@ async function anyInUse(start: number, count: number): Promise<boolean> {
 }
 
 /**
- * The repository, as "owner/name", in the path git gives a credential helper, such as "acme/billing.git". Nothing for
+ * The repository, as "owner/name", in the path git gives a credential helper, such as "catervas/billing.git". Nothing for
  * a path that names no repository.
  */
 export function repositoryFromPath(repoPath: string): string | null {

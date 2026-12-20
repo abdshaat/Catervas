@@ -557,7 +557,7 @@ function WakesUp({
           <input
             aria-label="Which repository"
             className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`}
-            placeholder="Every chosen repository, or one, such as acme/website"
+            placeholder="Every chosen repository, or one, such as catervas/website"
             value={draft.pullRequestComment?.repository ?? ""}
             onChange={(event) =>
               onChange({ ...draft, pullRequestComment: { perHour: draft.pullRequestComment?.perHour ?? 20, repository: event.target.value === "" ? null : event.target.value } })

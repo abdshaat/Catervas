@@ -56,9 +56,9 @@ describe("shownPullState", () => {
 
 describe("conversationPulls keeps a merge that GitHub reported", () => {
   it("never lets an older open or draft link hide a merged or closed state", () => {
-    const url = "https://github.com/acme/site/pull/1";
+    const url = "https://github.com/catervas/site/pull/1";
     const merged = { url, number: 1, state: "merged" as const };
-    const stale = { url, repo: "acme/site", number: 1, state: "open" as const, title: null, checkedAt: 5 };
+    const stale = { url, repo: "catervas/site", number: 1, state: "open" as const, title: null, checkedAt: 5 };
     const base = { agentId: "a", sessionId: "s", words: "w", code: true, state: "closed" as const, result: null, createdAt: 1, endedAt: 2 };
     const requests = [{ ...base, id: "r", pullRequests: [stale] }];
     expect(conversationPulls({ requests } as never, merged)).toEqual([merged]);
