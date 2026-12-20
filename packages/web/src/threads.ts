@@ -1,5 +1,5 @@
 import type { ThreadReason, ThreadRequest } from "@catervas/core";
-import type { WorkspaceThread } from "@catervas/daemon";
+import type { SessionView, WorkspaceThread } from "@catervas/daemon";
 
 /**
  * Threads in the dashboard (owner, 19 December 2026; design "Threads: settled and unsettled work"). Every conversation
@@ -181,4 +181,17 @@ export function approvalsNewestFirst<T extends { permission: { askedAt?: number 
     .map((each, index) => ({ each, index }))
     .sort((a, b) => (b.each.permission.askedAt ?? 0) - (a.each.permission.askedAt ?? 0) || a.index - b.index)
     .map(({ each }) => each);
+}
+
+/** Include older conversations that only recorded a command. Prefer the checked request over a stale command mark. */
+export function conversationPulls(thread: Pick<WorkspaceThread, "requests"> | null, mark: SessionView["pullRequest"]) {
+  const pulls = new Map<string, NonNullable<SessionView["pullRequest"]>>();
+  if (mark) pulls.set(mark.url.toLowerCase(), mark);
+  for (const request of thread?.requests ?? []) {
+    for (const pull of request.pullRequests) {
+      const key = pull.url.toLowerCase();
+      if (!pulls.has(key) || pull.checkedAt > 0) pulls.set(key, pull);
+    }
+  }
+  return [...pulls.values()];
 }
