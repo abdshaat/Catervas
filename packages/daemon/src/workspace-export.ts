@@ -4,8 +4,7 @@ import { CatervasError } from "./errors.js";
 import type { WorkspaceFiles } from "./files.js";
 import type { WorkspaceItems } from "./items.js";
 import type { JobBook } from "./job-book.js";
-import type { CardMoves, CardPack } from "./kanban-moves.js";
-import type { Kanban, KanbanBoard } from "./kanban.js";
+import type { ThreadRequest } from "@catervas/core";
 import type { Store } from "./store.js";
 
 /*
@@ -17,7 +16,7 @@ import type { Store } from "./store.js";
  *
  * What it holds, each in a form people open without Catervas:
  *   pages/            each page as Markdown, named by its path, and history.json with every version
- *   board.md          the board, with sub-cards and comments, as a list to read
+ *   threads.md        every thread with its requests, their states and results, as a list to read
  *   jobs/             each job and loop: when it wakes, its steps and settings
  *   files/            pictures and attached files, as they are
  *   people.csv        the people of the workspace and their roles
@@ -37,9 +36,8 @@ import type { Store } from "./store.js";
 export interface ExportSource {
   workspace: { id: string; name: string };
   pages: { id: string; name: string; path: string; emoji: string | null; parentId: string | null; markdown: string; versions: { number: number; madeAt: number; madeBy: string | null; name: string; markdown: string }[] }[];
-  board: KanbanBoard;
-  /** The board's cards with everything kept about them, packed as for a move. Null for a board with no cards. */
-  pack: CardPack | null;
+  /** Every thread of the workspace's agents with its requests (threads, 19 December 2026; before, the board). */
+  threads: ExportThread[];
   jobs: { id: string; name: string; on: boolean; wakes: string; runsAs: string | null; effort: string; model: string | null; connectors: string[]; skills: string[]; loop: boolean; steps: unknown[] }[];
   /** Each file with its size in bytes, as the database lists it, and a way to read its bytes when they are needed. */
   files: { id: string; name: string; type: string; size: number; bytes: () => Promise<Uint8Array> }[];
@@ -47,11 +45,20 @@ export interface ExportSource {
 }
 
 /** The parts of a workspace an export reads, which the daemon's manager and the cloud's workspace object both hold. */
+/** A thread as an export holds it. */
+export interface ExportThread {
+  agentName: string;
+  title: string | null;
+  createdAt: number;
+  settled: boolean;
+  requests: Pick<ThreadRequest, "words" | "state" | "code" | "result" | "pullRequests" | "createdAt" | "endedAt">[];
+}
+
 export interface ExportParts {
   store: Store;
   items: WorkspaceItems;
-  kanban: Kanban;
-  cardMoves: CardMoves;
+  /** Every thread of the workspace's agents with its requests. */
+  threads: (groupId: string) => ExportThread[];
   jobBook: JobBook;
   files: WorkspaceFiles;
 }
@@ -61,7 +68,7 @@ export interface ExportParts {
  * the host, which keeps them: the daemon in its account tables, the cloud in its account database.
  */
 export function exportSourceOf(parts: ExportParts, groupId: string, name: string, people: ExportSource["people"]): ExportSource {
-  const { store, items, kanban, cardMoves, jobBook } = parts;
+  const { store, items, jobBook } = parts;
   const summaries = items.summaries(groupId);
   const markdownOf = (content: unknown) => (content && typeof (content as { markdown?: unknown }).markdown === "string" ? (content as { markdown: string }).markdown : "");
   const pages = summaries.map((item) => {
@@ -77,8 +84,7 @@ export function exportSourceOf(parts: ExportParts, groupId: string, name: string
     });
     return { id: item.id, name: item.name, path: item.path ?? item.name, emoji: item.emoji ?? null, parentId: item.parentId ?? null, markdown: markdownOf(full.content), versions };
   });
-  const board = kanban.board(groupId);
-  const pack = board.cards.length > 0 ? cardMoves.pack(groupId, name, [], true, true) : null;
+  const threads = parts.threads(groupId);
   const jobs = store
     .listJobs()
     .filter((job) => job.groupId === groupId)
@@ -115,7 +121,7 @@ export function exportSourceOf(parts: ExportParts, groupId: string, name: string
       return new Uint8Array(Buffer.concat(chunks));
     },
   }));
-  return { workspace: { id: groupId, name }, pages, board, pack, jobs, files, people };
+  return { workspace: { id: groupId, name }, pages, threads, jobs, files, people };
 }
 
 /** One file of an export, by its path inside the export's folder. */
@@ -158,33 +164,18 @@ function uniqueNames(): (name: string) => string {
   };
 }
 
-/** The board as a list to read: each column, its cards with their details, sub-cards under them, and comments. */
-export function boardText(board: KanbanBoard, pack: CardPack | null): string {
-  const lines: string[] = [`# Board`, ""];
-  const comments = new Map<string, { by: string; body: string; at: number }[]>();
-  for (const row of pack?.rows.comments ?? []) {
-    const list = comments.get(row.card_id as string) ?? [];
-    list.push({ by: (row.author_name as string) ?? "", body: (row.body as string) ?? "", at: (row.created_at as number) ?? 0 });
-    comments.set(row.card_id as string, list);
-  }
-  const who = (card: KanbanBoard["cards"][number]) => (card.assignee === null ? "nobody" : card.assignee.kind === "owner" ? "the Owners" : card.assignee.name);
-  const describe = (card: KanbanBoard["cards"][number], depth: number) => {
-    const pad = "  ".repeat(depth);
-    const facts = [`given to ${who(card)}`, card.dueDate ? `due ${card.dueDate}` : null, card.startDate ? `starts ${card.startDate}` : null, card.priority ? `priority ${card.priority}` : null, card.labels.length > 0 ? `labels ${card.labels.join(", ")}` : null].filter(Boolean);
-    lines.push(`${pad}- **${card.title}** (${card.id}): ${facts.join(", ")}`);
-    if (card.description.trim()) for (const line of card.description.trim().split("\n")) lines.push(`${pad}  > ${line}`);
-    for (const comment of comments.get(card.id) ?? []) lines.push(`${pad}  - ${comment.by}, ${new Date(comment.at).toISOString()}: ${comment.body.replace(/\n/g, " ")}`);
-  };
-  for (const column of board.columns) {
-    lines.push(`## ${column.name}`, "");
-    const top = board.cards.filter((card) => card.columnId === column.id && card.parentId === null);
-    if (top.length === 0) lines.push("No cards.");
-    // Each card with the cards under it, every level one step further in.
-    const withSubs = (card: KanbanBoard["cards"][number], depth: number) => {
-      describe(card, depth);
-      if (depth < 8) for (const sub of board.cards.filter((each) => each.parentId === card.id)) withSubs(sub, depth + 1);
-    };
-    for (const card of top) withSubs(card, 0);
+/** The threads as a list to read: each thread with its state, then its requests with their results. */
+export function threadsText(threads: readonly ExportThread[]): string {
+  const lines: string[] = ["# Threads", ""];
+  if (threads.length === 0) lines.push("No threads.");
+  for (const thread of threads) {
+    lines.push(`## ${thread.title ?? "New thread"}`, "", `${thread.agentName}, opened ${new Date(thread.createdAt).toISOString()}, ${thread.settled ? "settled" : "not settled"}.`, "");
+    if (thread.requests.length === 0) lines.push("- No requests.");
+    for (const request of thread.requests) {
+      const pulls = request.pullRequests.map((pull) => `${pull.url} (${pull.state})`).join(", ");
+      lines.push(`- **${request.words}**: ${request.state}${request.code ? ", changes code" : ""}${pulls ? `, ${pulls}` : ""}`);
+      if (request.result) for (const line of request.result.trim().split("\n")) lines.push(`  > ${line}`);
+    }
     lines.push("");
   }
   return lines.join("\n");
@@ -205,7 +196,7 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
         `This is an export of the Catervas workspace "${source.workspace.name}", made ${madeAt.toISOString()}.`,
         "",
         "pages/ holds each page as a Markdown text file, named by the pages it sits inside, and history.json every version.",
-        "board.md is the board, with its cards, sub-cards and comments.",
+        "threads.md lists every thread with its requests, their states and results.",
         "jobs/ holds the jobs.",
         "files/ holds the pictures and attached files as they are, and people.csv the people of the workspace.",
         "catervas.json is the copy Catervas can read back. manifest.json lists every file with its checksum.",
@@ -224,7 +215,7 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
   }
   put("pages/history.json", json(history));
 
-  put("board.md", text(boardText(source.board, source.pack)));
+  put("threads.md", text(threadsText(source.threads)));
 
   const jobName = uniqueNames();
   for (const job of source.jobs) put(`jobs/${jobName(fileSafe(job.name, "Job"))}.json`, json(job));
@@ -244,7 +235,7 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
       workspace: source.workspace,
       madeAt: madeAt.toISOString(),
       pages: source.pages.map(({ versions: _versions, ...page }) => page),
-      board: { columns: source.board.columns.map((column) => column.name), pack: source.pack },
+      threads: source.threads,
       jobs: source.jobs,
       files: source.files.map((file) => ({ id: file.id, name: file.name, type: file.type })),
       people: source.people,
@@ -261,7 +252,7 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
   return { files, manifest };
 }
 
-/** The most text a handover export holds before its files, as pages, their versions, the board and the rest. */
+/** The most text a handover export holds before its files, as pages, their versions, the threads and the rest. */
 export const CLIENT_EXPORT_TEXT_LIMIT = 48 * 1024 * 1024;
 
 /** The most a zip file without zip64 holds: under 4 GB in all, and 65,535 files. A little is kept free for headers. */
@@ -275,7 +266,7 @@ function textSize(source: ExportSource): number {
     size += page.markdown.length * 2;
     for (const version of page.versions) size += version.markdown.length;
   }
-  size += JSON.stringify(source.pack ?? null).length * 2 + JSON.stringify(source.jobs).length;
+  size += JSON.stringify(source.threads).length * 2 + JSON.stringify(source.jobs).length;
   return size;
 }
 

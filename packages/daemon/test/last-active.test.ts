@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionView } from "../src/index.js";
 import { SESSION_ACTIVITY_STEP } from "../src/store.js";
 import { daemonPaths } from "@catervas/core";
-import { Client, boot, sleep, tempHome } from "./helpers.js";
+import { Client, boot, restoreBoardTables, sleep, tempHome } from "./helpers.js";
 
 let home: string;
 let client: Client;
@@ -59,6 +59,8 @@ describe("when a conversation was last written in", () => {
     // Put the database back as an older Catervas left it: without the table, and its layout from before the step that made it.
     const db = new Database(daemonPaths(home).db);
     db.exec("DROP TABLE session_activity");
+    // The daemon dropped the board's tables at its start; the old steps replayed here need them.
+    restoreBoardTables(db);
     db.pragma(`user_version = ${SESSION_ACTIVITY_STEP}`);
     db.close();
 

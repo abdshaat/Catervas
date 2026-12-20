@@ -1,7 +1,7 @@
 import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
 import { Bot, Box, Check, ChevronDown, Circle, Download, FileText, Globe, LoaderCircle, Paperclip, Pencil, Sparkles, SquareTerminal, X } from "lucide-react";
 import { attachmentKind, attachmentSize, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
-import type { AgentView } from "@catervas/daemon";
+import type { AgentView, WorkspaceThread } from "@catervas/daemon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ChatItem } from "./chat";
 import { mergedOverview, replyCheckpoints, type CheckpointStep, type Step } from "./chatSteps";
@@ -12,6 +12,8 @@ import { ServiceLogo } from "./Catalog";
 import { store } from "./store";
 import { SubagentRows } from "./SubagentThread";
 import type { Subagent } from "./subagents";
+import { DetailPill, RequestRow } from "./Threads";
+import { REASON_WORDS } from "./threads";
 import { Button } from "./ui";
 import { clampPanelWidth, KEY_STEP, PANEL_DEFAULT, PANEL_MIN, rememberedPanelWidth, roomForPanel, savePanelWidth } from "./chatPanelWidth";
 
@@ -189,6 +191,7 @@ export function ChatPanel({
   sessionId,
   overview,
   subagents = [],
+  thread = null,
   openSubagent = null,
   onOpenSubagent,
   onClose,
@@ -200,6 +203,11 @@ export function ChatPanel({
   overview: ConversationOverview;
   /** The subagents the conversation's agent started, listed at the top (owner, 15 December 2026). */
   subagents?: Subagent[];
+  /**
+   * The conversation's thread, with the person's requests and whether it is settled (threads, owner, 19 December
+   * 2026), or null while it is not known, as for an agent in no workspace.
+   */
+  thread?: WorkspaceThread | null;
   /** The one whose thread is open beside the chat. */
   openSubagent?: string | null;
   onOpenSubagent?: (id: string) => void;
@@ -235,6 +243,26 @@ export function ChatPanel({
         <h2 className="flex-1 text-[14px] font-semibold text-ink">Progress</h2>
         <Button dense iconOnly variant="quiet" aria-label="Close the panel" title="Close the panel" icon={<X size={15} aria-hidden />} onClick={onClose} />
       </div>
+      {thread && (
+        <Section title={`Requests · ${thread.requests.length}`}>
+          {thread.requests.length > 0 ? (
+            <ul aria-label="Requests" className="space-y-1">
+              {thread.requests.map((request) => (
+                <RequestRow key={request.id} request={request} />
+              ))}
+            </ul>
+          ) : thread.state.settled || !thread.state.detail ? (
+            // An idle thread with no request already says so in its sentence below.
+            <p className="text-ink-3">No request yet.</p>
+          ) : null}
+          {!thread.state.settled && (
+            <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
+              <span className={`font-medium ${thread.state.reason === "needs-you" ? "text-wait-ink" : "text-ink-2"}`}>{REASON_WORDS[thread.state.reason]}</span>
+              {thread.state.detail && <DetailPill detail={thread.state.detail} needsYou={thread.state.reason === "needs-you"} />}
+            </p>
+          )}
+        </Section>
+      )}
       {subagents.length > 0 && onOpenSubagent && (
         <Section title={`Subagents · ${subagents.length}`}>
           <SubagentRows subagents={subagents} openId={openSubagent} onOpen={onOpenSubagent} agentName={agent.name} />

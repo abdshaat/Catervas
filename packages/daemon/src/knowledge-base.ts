@@ -1,6 +1,5 @@
 import { CatervasError } from "./errors.js";
 import type { WorkspaceItems } from "./items.js";
-import type { KanbanAnswerAction, KanbanCardDetail } from "./kanban.js";
 import { sectionsOf, useWhenOf, type KnowledgePage } from "./page-search.js";
 import { ABOUT_PAGE_EMOJI, ABOUT_PAGE_NAME, aboutPageMarkdown } from "./welcome-page.js";
 
@@ -93,12 +92,17 @@ function flat(words: string, most: number): string {
 }
 
 /** The line a Decisions page gets for one answered question. */
-export function decisionLine(card: Pick<KanbanCardDetail, "id" | "title">, answer: { choices: string[]; text: string; writer: string | null }, at: Date): string {
+export function decisionLine(
+  card: { id: string; title: string },
+  answer: { choices: string[]; text: string; writer: string | null },
+  at: Date,
+  ref: string,
+): string {
   const picked = answer.choices.join(", ");
   const words = flat(answer.text, KNOWLEDGE_LESSON_LIMITS.answer);
   const said = picked !== "" && words !== "" ? `${picked}: ${words}` : picked !== "" ? picked : words;
   const day = `${at.getDate()} ${MONTHS[at.getMonth()]!.slice(0, 3)}`;
-  return `- **${day}**, ${flat(answer.writer ?? "the person", 80)}: ${flat(card.title, 200)} **${said.endsWith(".") || said.endsWith("…") ? said : `${said}.`}** (card ${card.id})`;
+  return `- **${day}**, ${flat(answer.writer ?? "the person", 80)}: ${flat(card.title, 200)} **${said.endsWith(".") || said.endsWith("…") ? said : `${said}.`}** (${ref})`;
 }
 
 /** A page's Markdown with a line added at the end of the month's heading, which is made when it is not there yet. */
@@ -112,33 +116,33 @@ export function withDecision(markdown: string, line: string, at: Date): string {
 }
 
 /**
- * Catervas writes each question answered on Waiting on you on the workspace's Decisions page. It is asked last of
- * the board's answer actions, so a card whose answer something else took over, such as a yes to a change to an
- * Outlook calendar, is not written: that answer allowed one action and decides nothing for later. A card with a
- * button ("I made the Discord app") and a card marked done decide nothing either. It never takes the answer over,
- * so the agent that asked is told as before.
+ * Catervas writes each question of ask_the_person answered on Waiting on you or in its thread on the workspace's
+ * Decisions page. An "action" question decides nothing for later and is not written. It never changes the answer.
  */
-export class DecisionsRecorder implements KanbanAnswerAction {
+export class DecisionsRecorder {
   constructor(
     private readonly items: WorkspaceItems,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  answered(groupId: string, card: KanbanCardDetail, answer: { choices: string[]; text: string; person: string | null; writer: string | null }): boolean {
-    const kind = card.ask?.kind;
-    if (kind !== "text" && kind !== "choice" && kind !== "yes-no") return false;
+  /**
+   * A question of ask_the_person answered in its thread (threads, 19 December 2026). As for a card, an "action"
+   * question decides nothing for later and is not written.
+   */
+  answeredInThread(groupId: string, question: { id: string; question: string; kind: string }, answer: { choices: string[]; text: string; writer: string | null }): void {
+    if (question.kind !== "text" && question.kind !== "choice" && question.kind !== "yes-no") return;
     try {
       const page = decisionsPage(this.items.knowledgePages(groupId));
-      if (page === null) return false;
+      if (page === null) return;
       const at = this.now();
       const read = this.items.readPage(groupId, page.id);
-      this.items.writePage(groupId, page.id, withDecision(read.markdown, decisionLine(card, answer, at), at), "Catervas", read.revision);
+      const line = decisionLine({ id: question.id, title: question.question }, answer, at, "asked in a thread");
+      this.items.writePage(groupId, page.id, withDecision(read.markdown, line, at), "Catervas", read.revision);
     } catch (error) {
-      // The answer is kept on the card either way; a page that could not be written never stops it.
       console.error(`Could not add an answer to the Decisions page: ${(error as Error).message}`);
     }
-    return false;
   }
+
 }
 
 /* ---------- add_knowledge ---------- */

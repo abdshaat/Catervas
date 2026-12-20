@@ -27,6 +27,7 @@ export interface ToolEntry {
 }
 
 const OWNERS: readonly [RegExp, string][] = [
+  [/_request(s)?$|^hand_to_agent$/, "Threads"],
   // Documents and design systems, through one set of tools (plan "Artifacts", 19 December 2026).
   [/artifact/, "Artifacts"],
   [/design_system/, "Design System"],
@@ -35,7 +36,7 @@ const OWNERS: readonly [RegExp, string][] = [
   [/job|loop|finish_step/, "Jobs"],
   // Whiteboards and spreadsheets left Catervas; their old tools stay in the table only as retired.
   [/whiteboard|diagram/, "Whiteboard"],
-  [/board_card|epic|task|column|finish_task|blocker|ask_the_person/, "Board"],
+  [/board_card|epic|task|column|finish_task|blocker/, "Board"],
   [/table|field|records|spreadsheet/, "Spreadsheets"],
   [/chat|^give_file$|^ask_|sign_in/, "Conversation with the person"],
   [/page|knowledge|folder|item|search_pages/, "Pages and knowledge"],
@@ -72,7 +73,7 @@ export const PLANNED: Readonly<Record<string, { disposition: "combine" | "retire
 
 export function toolInventory(): ToolEntry[] {
   const exposed: { tool: McpTool; connection: ToolEntry["connection"] }[] = [
-    ...workspaceTools({ goal: true, designSystem: true, factory: true }).map((tool) => ({ tool, connection: "catervas-workspace" as const })),
+    ...workspaceTools({ goal: true, threads: true, designSystem: true }).map((tool) => ({ tool, connection: "catervas-workspace" as const })),
     ...JOBS_TEXT.tools(true).map((tool) => ({ tool, connection: "catervas-jobs" as const })),
   ];
   return exposed.map(({ tool, connection }) => {

@@ -24,7 +24,7 @@ describe("the second sidebar with the open agent's conversations", () => {
     const column = read("ConversationSidebar.tsx");
     expect(column).toContain("conversationGroups(all, query, new Date(), showOlder)");
     expect(column).toContain('aria-label={`Conversations with ${agent.name}`}');
-    expect(column).toMatch(/aria-label=\{`New chat with \$\{agent\.name\}`\}[\s\S]*?newChatWith\(agent\)/);
+    expect(column).toMatch(/aria-label=\{`New thread with \$\{agent\.name\}`\}[\s\S]*?newChatWith\(agent\)/);
     expect(column).toMatch(/aria-label="Hide the conversations" onClick=\{\(\) => chooseHistory\(false\)\}/);
     expect(column).toContain("Show older ({groups.older})");
     // Each row keeps the sidebar's Delete menu and its working and waiting dots.

@@ -97,6 +97,13 @@ function QuestionsCard({
           return (
             <fieldset key={index} disabled={sending} className="min-w-0">
               <legend className="mb-2 text-pretty whitespace-pre-wrap font-medium [overflow-wrap:anywhere]">{question.question}</legend>
+              {question.details && (
+                // What the person needs to know to answer a question of ask_the_person, with the agent's recommendation.
+                <details className="mb-2 text-ink-2">
+                  <summary className="cursor-pointer text-[12.5px] text-ink-3 hover:text-ink">Details</summary>
+                  <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{question.details}</p>
+                </details>
+              )}
               <div role={question.multiple ? "group" : "radiogroup"} aria-label={question.question} className="flex flex-wrap gap-1.5">
                 {question.choices.map((choice) => {
                   const chosen = draft.picked.includes(choice);
@@ -143,7 +150,7 @@ function QuestionsCard({
                 value={draft.own}
                 maxLength={2000}
                 autoComplete="off"
-                placeholder="Or write your own answer"
+                placeholder={question.kind === "text" ? "Write your answer" : "Or write your own answer"}
                 className="field mt-2 w-full"
                 onChange={(event) => set(index, { ...draft, own: event.target.value })}
                 onKeyDown={(event) => {

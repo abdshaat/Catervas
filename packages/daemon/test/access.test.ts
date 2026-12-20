@@ -46,13 +46,12 @@ beforeAll(async () => {
   await owner.call("POST", `/api/groups/${workspace.id}/invitations`, { email: "Omar@example.com", role: "member" });
   await mallory.call("GET", "/api/health");
   const page = await owner.call<{ id: string }>("POST", `/api/groups/${workspace.id}/items`, { kind: "page", name: "Plan" });
-  const card = await owner.call<{ id: string }>("POST", `/api/groups/${workspace.id}/kanban/cards`, { title: "First card" });
   const job = daemon.manager.jobBook.create(
     { groupId: workspace.id },
     { name: "Morning check", schedule: { days: [1, 2, 3, 4, 5], time: "09:00" }, steps: [{ key: "a", kind: "task", instructions: "Look." }], runner: agent.id } as never,
     { on: false },
   );
-  Object.assign(ids, { page: page.id, card: card.id, job: job.id });
+  Object.assign(ids, { page: page.id, job: job.id });
   ids.run = (await owner.call<{ id: string }>("POST", `/api/jobs/${job.id}/run`)).id;
 }, 30_000);
 
@@ -75,7 +74,6 @@ function addressOf(path: string, where: string): string {
             : where === "run"
               ? ids.run!
               : workspace.id,
-    card: ids.card!,
     agentId: agent.id,
   };
   return path.replace(/:([a-zA-Z]+)/g, (_match, name: string) => encodeURIComponent(fill[name] ?? "nothing-here"));
@@ -145,11 +143,13 @@ describe("what each person sees", () => {
     await Promise.all([forOmar.open, forMallory.open]);
     forMallory.socket.send(JSON.stringify({ type: "subscribe", agentId: agent.id }));
     forOmar.socket.send(JSON.stringify({ type: "subscribe", agentId: agent.id }));
-    await owner.call("POST", `/api/groups/${workspace.id}/kanban/cards`, { title: "Seen by members only" });
+    await owner.call("POST", `/api/groups/${workspace.id}/items`, { kind: "page", name: "Seen by members only" });
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(forOmar.heard.some((each) => each.type === "kanban")).toBe(true);
+    const holdsPage = (each: { type: string; [key: string]: unknown }) =>
+      each.type === "groups" && (each.groups as { id: string; items?: { name: string }[] }[]).some((group) => group.id === workspace.id && group.items?.some((item) => item.name === "Seen by members only"));
+    expect(forOmar.heard.some(holdsPage)).toBe(true);
     expect(forOmar.heard.some((each) => each.type === "subscribed")).toBe(true);
-    expect(forMallory.heard.some((each) => each.type === "kanban")).toBe(false);
+    expect(forMallory.heard.some(holdsPage)).toBe(false);
     expect(forMallory.heard.find((each) => each.type === "error")).toMatchObject({ error: "You are not in this workspace." });
     forOmar.socket.close();
     forMallory.socket.close();

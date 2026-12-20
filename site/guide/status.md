@@ -17,7 +17,6 @@ These parts ran only against stand-ins. A stand-in behaves the way the service's
 - **GitHub sign-in** did not run against GitHub itself yet.
 - **Discord** and **Slack** ran against stand-ins, not against the real services.
 - **Voice typing** ran in a real browser with stand-ins for the speech services, but not with a real voice.
-- **Maintenance of a delivered application**, with its health checks, repairs, improvements and rollouts, ran in tests with stand-in models. It did not run from start to finish with a real model yet.
 - **macOS** is not fully tried. All tests so far ran on Linux.
 - **Hermes** follows its documentation, but it did not run through Catervas yet. **OpenClaw** is in the list, but it cannot run yet, because it runs as a background service that needs a connection of its own.
 

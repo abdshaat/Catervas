@@ -1,5 +1,5 @@
 ---
-description: The few ideas that Catervas is built on, such as workspace, agent, agent program, board, job and connector, and how they fit together.
+description: The few ideas that Catervas is built on, such as workspace, agent, agent program, thread, job and connector, and how they fit together.
 ---
 
 # Concepts
@@ -10,7 +10,7 @@ Catervas is built on a few ideas. Each idea has one name, and the dashboard uses
 
 ### Workspace
 
-A **workspace** holds the work for one project. A project can be a client's work, your own product or an open source project. The workspace keeps the project's GitHub account, its connectors, its skills, its artifacts (pages and design systems), its board and its agent. Nothing in one workspace reaches another workspace.
+A **workspace** holds the work for one project. A project can be a client's work, your own product or an open source project. The workspace keeps the project's GitHub account, its connectors, its skills, its artifacts (pages and design systems), its threads and its agents. Nothing in one workspace reaches another workspace.
 
 Each workspace has a colour of its own. The colour shows on the workspace's tile in the sidebar and on the head of its agents' Cato. Read more in [Workspaces](/guide/workspaces).
 
@@ -36,15 +36,15 @@ An agent needs an AI key or plan of your own, from the company that makes the mo
 
 You give an agent work in a **chat**, which is a conversation with that agent. Each agent can have many chats. Read more in [Chat, approvals and previews](/guide/chat-and-approvals).
 
+### Thread
+
+Each chat is a **thread**. You start one with **New thread** in the sidebar. In a thread, the agent keeps a short list of what you asked for, and each item on the list is a **request**. A thread is **settled** when every request in it is finished and nothing waits or runs. A thread that is not settled is **unsettled**. Catervas decides this by itself. Read more in [Threads](/guide/threads).
+
 ### Waiting on you
 
-**Waiting on you** is the one place for everything that needs your answer. Examples are a question from an agent, a request to run a command and a decision for a job. Its pink count in the sidebar on the left shows how many items wait.
+**Waiting on you** is the one place for everything that needs your answer. Examples are a question from an agent, a request to run a command and a decision for a job. At its top, it lists every unsettled thread of the workspace. Its pink count in the sidebar on the left shows how many threads are unsettled. **Settled**, under it in the sidebar, lists the threads that are finished.
 
 ## Planning work
-
-### Board and card
-
-The **board** of a workspace has columns, such as To do, Doing and Done. A **card** is one piece of work on the board. You can give a card to the workspace's agent, and the agent starts on it in a new chat. Read more in [The board](/guide/board).
 
 ### Page
 
@@ -89,7 +89,7 @@ Read more in [Where agents run](/guide/where-agents-run).
 
 - You have one Catervas on your computer, with one dashboard.
 - The dashboard holds your workspaces, one for each project.
-- Each workspace has its own agents, GitHub account, connectors, skills, pages and board.
-- You give the agent work in a chat, on a card, as a job, as a loop or as a goal.
+- Each workspace has its own agents, GitHub account, connectors, skills, pages and threads.
+- You give the agent work in a thread, as a job, as a loop or as a goal.
 - When the agent needs you, the question goes to Waiting on you.
 - The agent uses an agent program, and the agent program uses your own AI account or key.

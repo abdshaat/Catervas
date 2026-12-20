@@ -2,15 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { READY_MADE_SPACE_IDS } from "@catervas/core";
 import { ECOSYSTEMS, READY_MADE_SPACES, startDaemon, type GroupView } from "../src/index.js";
 import { parseJobSave } from "../src/job-book.js";
-import { KANBAN_FIRST_COLUMNS } from "../src/kanban.js";
 import { DECISIONS_NAME, KNOWLEDGE_BASE_NAME, WHERE_NAME } from "../src/knowledge-base.js";
 import { ABOUT_PAGE_NAME, WELCOME_PAGE_NAME } from "../src/welcome-page.js";
 import { Client, tempHome } from "./helpers.js";
 
 /**
  * A ready-made space starts a new workspace set up for one kind of work (card kcard_f85a081cd1; the owner chose the
- * four kinds on 8 December 2026): board columns, starter pages, an ecosystem for its first agent and a job saved
- * switched off.
+ * four kinds on 8 December 2026): starter pages, an ecosystem for its first agent and a job saved switched off. Since
+ * threads (19 December 2026) a space has no board columns.
  */
 
 describe("the ready-made spaces", () => {
@@ -20,9 +19,6 @@ describe("the ready-made spaces", () => {
     const taken = new Set([WELCOME_PAGE_NAME, KNOWLEDGE_BASE_NAME, ABOUT_PAGE_NAME, DECISIONS_NAME, WHERE_NAME]);
     for (const space of READY_MADE_SPACES) {
       expect(ECOSYSTEMS.some((ecosystem) => ecosystem.id === space.ecosystem), space.id).toBe(true);
-      // Loops, card-started jobs and the agents' instructions name these three, so every space keeps them.
-      for (const name of KANBAN_FIRST_COLUMNS) expect(space.columns, space.id).toContain(name);
-      expect(new Set(space.columns).size, space.id).toBe(space.columns.length);
       // A page name the workspace already has would make lookups by name ambiguous.
       for (const page of space.pages) expect(taken.has(page.name), `${space.id}: ${page.name}`).toBe(false);
       for (const job of space.jobs) expect(() => parseJobSave(job), `${space.id}: ${job.name}`).not.toThrow();
@@ -43,8 +39,6 @@ describe("a workspace made as a ready-made space", () => {
     await client.daemon.close();
   });
 
-  const columnsOf = async (group: GroupView) =>
-    (await client.call<{ columns: { name: string }[] }>("GET", `/api/groups/${group.id}/kanban`)).columns.map((column) => column.name);
   const pagesOf = async (group: GroupView) =>
     (await client.call<GroupView[]>("GET", "/api/groups"))
       .find((each) => each.id === group.id)!
@@ -52,11 +46,10 @@ describe("a workspace made as a ready-made space", () => {
       .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
       .map((item) => item.name);
 
-  it("gets the space's columns, pages, ecosystem and a job that is switched off", async () => {
+  it("gets the space's pages, ecosystem and a job that is switched off", async () => {
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "Books", welcomePage: true, firstAgent: true, agentHarness: "fake", space: "finance" });
     const space = READY_MADE_SPACES.find((each) => each.id === "finance")!;
 
-    expect(await columnsOf(group)).toEqual(space.columns);
     const pages = await pagesOf(group);
     expect(pages).toEqual(expect.arrayContaining([WELCOME_PAGE_NAME, ...space.pages.map((page) => page.name)]));
     // The Welcome page stays first.
@@ -72,10 +65,9 @@ describe("a workspace made as a ready-made space", () => {
     expect(jobs.map((job) => [job.name, job.on])).toEqual([["Monday money check", false]]);
   });
 
-  it("works for every space: its columns, pages, ecosystem and switched-off job", async () => {
+  it("works for every space: its pages, ecosystem and switched-off job", async () => {
     for (const space of READY_MADE_SPACES) {
       const group = await client.call<GroupView>("POST", "/api/groups", { name: `Every ${space.id}`, welcomePage: true, firstAgent: true, agentHarness: "fake", space: space.id });
-      expect(await columnsOf(group), space.id).toEqual(space.columns);
       expect(await pagesOf(group), space.id).toEqual(expect.arrayContaining(space.pages.map((page) => page.name)));
       const agent = await client.agent(group.members[0]!);
       expect(agent.state, space.id).toBe("running");
@@ -85,18 +77,19 @@ describe("a workspace made as a ready-made space", () => {
     }
   });
 
-  it("still gets its columns and pages when it has no agent", async () => {
+  it("still gets its pages when it has no agent", async () => {
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "Words", welcomePage: true, space: "content" });
     const space = READY_MADE_SPACES.find((each) => each.id === "content")!;
     expect(group.members).toEqual([]);
-    expect(await columnsOf(group)).toEqual(space.columns);
     expect(await pagesOf(group)).toEqual(expect.arrayContaining(space.pages.map((page) => page.name)));
     expect(await client.call<unknown[]>("GET", `/api/groups/${group.id}/jobs`)).toEqual([]);
   });
 
   it("starts empty, as before, without a space", async () => {
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "Plain", welcomePage: true });
-    expect(await columnsOf(group)).toEqual([...KANBAN_FIRST_COLUMNS]);
+    const spacePages = READY_MADE_SPACES.flatMap((space) => space.pages.map((page) => page.name));
+    expect((await pagesOf(group)).filter((name) => spacePages.includes(name))).toEqual([]);
+    expect(await client.call<unknown[]>("GET", `/api/groups/${group.id}/jobs`)).toEqual([]);
   });
 
   it("refuses a space it does not know", async () => {

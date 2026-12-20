@@ -54,7 +54,7 @@ describe("the command bar's sections", () => {
   it("has one section Artifacts for pages and design systems, where it had Pages and Design systems", () => {
     const bar = readFileSync(new URL("../src/CommandBar.tsx", import.meta.url), "utf8");
     const sections = /const SECTIONS: Entry\["section"\]\[\] = \[([^\]]*)\]/.exec(bar)![1]!;
-    expect(sections).toBe('"Agents", "Go to", "Workspaces", "Artifacts", "Cards", "Actions"');
+    expect(sections).toBe('"Agents", "Go to", "Workspaces", "Artifacts", "Threads", "Actions"');
     // Every artifact the bar finds, by its name or by its text, goes in that section.
     expect(bar).not.toMatch(/section: (system \? )?"(Pages|Design systems)"/);
   });

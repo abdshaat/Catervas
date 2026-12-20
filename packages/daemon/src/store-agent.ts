@@ -4,7 +4,10 @@ import {
   type AgentEvent,
   type AgentState,
   type HarnessOption,
+  type LinkedPullRequest,
+  type RequestState,
   type StoredEvent,
+  type ThreadRequest,
 } from "@catervas/core";
 import type { SqlDatabase } from "./sql.js";
 import { KEEP_CHARS, shortenValue } from "./history-trim.js";
@@ -306,7 +309,108 @@ export class AgentData {
       this.db.prepare(`DELETE FROM session_activity WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_costs WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_trims WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
+      this.db.prepare(`DELETE FROM thread_requests WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
+      this.db.prepare(`DELETE FROM thread_marks WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
     });
+  }
+
+  // ---- threads: the person's requests in each conversation, and the marks of whether it is settled ----
+
+  /** The requests of one conversation, oldest first, or of every conversation of the agent when no conversation is named. */
+  threadRequests(agentId: string, sessionId?: string): ThreadRequest[] {
+    const rows = (
+      sessionId === undefined
+        ? this.db.prepare(`SELECT * FROM thread_requests WHERE agent_id = ? ORDER BY created_at, rowid`).all(agentId)
+        : this.db.prepare(`SELECT * FROM thread_requests WHERE agent_id = ? AND session_id = ? ORDER BY created_at, rowid`).all(agentId, sessionId)
+    ) as ThreadRequestRow[];
+    return rows.map(toThreadRequest);
+  }
+
+  threadRequest(agentId: string, id: string): ThreadRequest | null {
+    const row = this.db.prepare(`SELECT * FROM thread_requests WHERE agent_id = ? AND id = ?`).get(agentId, id) as ThreadRequestRow | undefined;
+    return row ? toThreadRequest(row) : null;
+  }
+
+  /** Every request of the agent with a pull request that is not merged or closed yet, for the check with GitHub. */
+  threadRequestsWithOpenPullRequests(agentId: string): ThreadRequest[] {
+    return this.threadRequests(agentId).filter(
+      (request) => request.code && request.state !== "closed" && request.state !== "settled" && request.pullRequests.some((pull) => pull.state === "open" || pull.state === "draft"),
+    );
+  }
+
+  insertThreadRequest(request: ThreadRequest): void {
+    this.db
+      .prepare(
+        `INSERT INTO thread_requests (agent_id, id, session_id, words, code, state, result, pull_requests, created_at, ended_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        request.agentId,
+        request.id,
+        request.sessionId,
+        request.words,
+        request.code ? 1 : 0,
+        request.state,
+        request.result,
+        JSON.stringify(request.pullRequests),
+        request.createdAt,
+        request.endedAt,
+      );
+  }
+
+  updateThreadRequest(request: ThreadRequest): void {
+    this.db
+      .prepare(
+        `UPDATE thread_requests SET words = ?, code = ?, state = ?, result = ?, pull_requests = ?, ended_at = ? WHERE agent_id = ? AND id = ?`,
+      )
+      .run(
+        request.words,
+        request.code ? 1 : 0,
+        request.state,
+        request.result,
+        JSON.stringify(request.pullRequests),
+        request.endedAt,
+        request.agentId,
+        request.id,
+      );
+  }
+
+  /** The marks of one conversation; zeros when none were written yet. */
+  threadMarks(agentId: string, sessionId: string): ThreadMarks {
+    const row = this.db
+      .prepare(`SELECT person_at, handled_at, nudges, before_threads, from_agent, from_session, reported FROM thread_marks WHERE agent_id = ? AND session_id = ?`)
+      .get(agentId, sessionId) as
+      | { person_at: number; handled_at: number; nudges: number; before_threads: number; from_agent: string | null; from_session: string | null; reported: number }
+      | undefined;
+    return {
+      personAt: row?.person_at ?? 0,
+      handledAt: row?.handled_at ?? 0,
+      nudges: row?.nudges ?? 0,
+      beforeThreads: row?.before_threads === 1,
+      from: row?.from_agent && row.from_session ? { agentId: row.from_agent, sessionId: row.from_session } : null,
+      reported: row?.reported === 1,
+    };
+  }
+
+  setThreadMarks(agentId: string, sessionId: string, marks: Partial<ThreadMarks>): void {
+    const next = { ...this.threadMarks(agentId, sessionId), ...marks };
+    this.db
+      .prepare(
+        `INSERT INTO thread_marks (agent_id, session_id, person_at, handled_at, nudges, before_threads, from_agent, from_session, reported) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(agent_id, session_id) DO UPDATE SET person_at = excluded.person_at, handled_at = excluded.handled_at, nudges = excluded.nudges,
+           before_threads = excluded.before_threads, from_agent = excluded.from_agent, from_session = excluded.from_session, reported = excluded.reported`,
+      )
+      .run(agentId, sessionId, next.personAt, next.handledAt, next.nudges, next.beforeThreads ? 1 : 0, next.from?.agentId ?? null, next.from?.sessionId ?? null, next.reported ? 1 : 0);
+  }
+
+  /** Every thread of these agents that another agent handed over with hand_to_agent, with its marks. */
+  handedThreads(agentIds: readonly string[]): { agentId: string; sessionId: string; reported: boolean }[] {
+    if (agentIds.length === 0) return [];
+    return (
+      this.db
+        .prepare(`SELECT agent_id, session_id, reported FROM thread_marks WHERE from_agent IS NOT NULL AND agent_id IN (${agentIds.map(() => "?").join(", ")})`)
+        .all(...agentIds) as { agent_id: string; session_id: string; reported: number }[]
+    ).map((row) => ({ agentId: row.agent_id, sessionId: row.session_id, reported: row.reported === 1 }));
   }
 
   /**
@@ -550,29 +654,6 @@ export class AgentData {
     });
   }
 
-  /**
-   * What a card's conversation says about the work, for the card itself (card kcard_4c5aa5ade1): the newest list of
-   * steps, how the newest reply ended, when the conversation last changed, and the texts that name a pull request,
-   * newest first: the agent's words, and the answers of its tools, where `gh pr create` prints the address.
-   */
-  cardWorkEvents(agentId: string, sessionId: string): { steps: StoredEvent | null; lastEnd: StoredEvent | null; lastTs: number | null; pullTexts: string[] } {
-    const newest = (type: string) =>
-      this.db
-        .prepare(`SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND type = ? ORDER BY seq DESC LIMIT 1`)
-        .get(agentId, sessionId, type) as EventRow | undefined;
-    const steps = newest("plan.update");
-    const lastEnd = newest("turn.end");
-    const last = this.db.prepare(`SELECT MAX(ts) AS ts FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ?`).get(agentId, sessionId) as { ts: number | null };
-    const pulls = this.db
-      .prepare(
-        `SELECT payload FROM events INDEXED BY events_session
-         WHERE agent_id = ? AND session_id = ? AND type IN ('message.delta', 'tool.update') AND payload LIKE '%github.com/%/pull/%'
-         ORDER BY seq DESC LIMIT 50`,
-      )
-      .all(agentId, sessionId) as { payload: string }[];
-    return { steps: steps ? toEvent(steps) : null, lastEnd: lastEnd ? toEvent(lastEnd) : null, lastTs: last.ts ?? null, pullTexts: pulls.map((row) => row.payload) };
-  }
-
   /** The most recent events of one type, newest first. */
   recentEventsOfType(agentId: string, type: AgentEvent["type"], limit: number): StoredEvent[] {
     return (
@@ -610,41 +691,12 @@ export class AgentData {
     return row?.session_id ?? null;
   }
 
-  /** The conversations an agent keeps for cards, by the card's id (card kcard_669f08a4a7). */
-  cardConversations(agentId: string): Map<string, string> {
-    const rows = this.db
-      .prepare(`SELECT peer_id, session_id FROM team_conversations WHERE agent_id = ? AND peer_id LIKE 'card:%'`)
-      .all(agentId) as { peer_id: string; session_id: string }[];
-    return new Map(rows.map((row) => [row.peer_id.slice("card:".length), row.session_id]));
-  }
-
   /** How the newest reply in a conversation ended, or null when none ended yet. */
   lastTurnEnd(agentId: string, sessionId: string): StoredEvent | null {
     const row = this.db
       .prepare(`SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND type = 'turn.end' ORDER BY seq DESC LIMIT 1`)
       .get(agentId, sessionId) as EventRow | undefined;
     return row ? toEvent(row) : null;
-  }
-
-  /** Whom a conversation of an agent is with, such as "card:<id>" for a card's conversation, or null for none. */
-  teamPeerOf(agentId: string, sessionId: string): string | null {
-    // A card's row comes first: a new agent's first conversation is opened by a card and also kept as the general one
-    // (peer ""), and the general row alone hid the card from every caller (proposals, faults, card marks).
-    const row = this.db
-      .prepare(`SELECT peer_id FROM team_conversations WHERE agent_id = ? AND session_id = ? ORDER BY peer_id LIKE 'card:%' DESC, peer_id LIMIT 1`)
-      .get(agentId, sessionId) as { peer_id: string } | undefined;
-    return row?.peer_id ?? null;
-  }
-
-  /**
-   * The cards whose conversation this is, by their ids: usually one, several when a card went on in an earlier card's
-   * conversation. Empty for a conversation that no card opened.
-   */
-  cardsOfConversation(agentId: string, sessionId: string): string[] {
-    const rows = this.db
-      .prepare(`SELECT peer_id FROM team_conversations WHERE agent_id = ? AND session_id = ? AND peer_id LIKE 'card:%' ORDER BY peer_id`)
-      .all(agentId, sessionId) as { peer_id: string }[];
-    return rows.map((row) => row.peer_id.slice("card:".length));
   }
 
   setTeamConversation(agentId: string, peerId: string, sessionId: string): void {
@@ -762,4 +814,56 @@ export class AgentData {
       )
       .run(agentId, agentId, keep);
   }
+}
+
+/** The marks Catervas keeps for each thread. Times are in milliseconds; zero when it never happened. */
+export interface ThreadMarks {
+  /** When the person last sent a message in the thread. */
+  personAt: number;
+  /** When the agent last answered the person's message with a request tool or with no_new_request. */
+  handledAt: number;
+  /** The "Continue" messages Catervas sent in a row without progress. */
+  nudges: number;
+  /** The conversation was there before threads: with no request and no new message of the person, it counts as settled. */
+  beforeThreads: boolean;
+  /** The thread of another agent that handed this thread over with hand_to_agent, or null. */
+  from: { agentId: string; sessionId: string } | null;
+  /** Catervas already told that thread the result of this one. */
+  reported: boolean;
+}
+
+interface ThreadRequestRow {
+  agent_id: string;
+  id: string;
+  session_id: string;
+  words: string;
+  code: number;
+  state: string;
+  result: string | null;
+  pull_requests: string;
+  created_at: number;
+  ended_at: number | null;
+}
+
+function toThreadRequest(row: ThreadRequestRow): ThreadRequest {
+  let pullRequests: LinkedPullRequest[] = [];
+  try {
+    const parsed = JSON.parse(row.pull_requests) as unknown;
+    if (Array.isArray(parsed)) pullRequests = parsed as LinkedPullRequest[];
+  } catch {
+    // A damaged list reads as none, so that the request still shows.
+  }
+  const state: RequestState = row.state === "merge" || row.state === "settled" || row.state === "closed" ? row.state : "open";
+  return {
+    id: row.id,
+    agentId: row.agent_id,
+    sessionId: row.session_id,
+    words: row.words,
+    code: row.code === 1,
+    state,
+    result: row.result,
+    pullRequests,
+    createdAt: row.created_at,
+    endedAt: row.ended_at,
+  };
 }

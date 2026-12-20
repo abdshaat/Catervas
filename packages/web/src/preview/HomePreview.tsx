@@ -350,7 +350,7 @@ function AgentDesk({ workspace }: { workspace: SampleWorkspace }) {
               <Paperclip size={15} aria-hidden />
             </Button>
             <span className="text-[12px] text-ink-3">
-              Opens a new chat with {agent.name}.
+              Opens a new thread with {agent.name}.
             </span>
             <Button variant="primary" iconOnly disabled={text.trim() === ""} aria-label="Send" title="Send" className="ml-auto">
               <ArrowUp size={16} aria-hidden />

@@ -1,18 +1,18 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { approveRun, FactoryError, moveRun, moveStep, newRun, type Approval, type ContextFile, type ContextProposal, type FactoryRun } from "@catervas/core";
+import type { ContextFile, ContextProposal } from "@catervas/core";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import type { ContextFaults, ContextList } from "../src/context/context-center.js";
-import { ContextLearn, LEARN_EVERY_MS, LEARN_JOB, LEARN_SOURCE, learnRuns, learnStep, recordFailedAttempt, type LearnRun } from "../src/context/learn.js";
-import { FactoryTools, type RunStore } from "../src/factory/tools.js";
+import { ContextLearn, LEARN_EVERY_MS, LEARN_JOB, LEARN_SOURCE, learnRuns, learnStep, type LearnRun } from "../src/context/learn.js";
 import type { Wakeups, WakeupsFor } from "../src/wakeups.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
  * The job context-learn (card kcard_9939e3533c, spec "Context center: each project's context for Cato", "How the
  * context improves itself", 6, and finished check 13): a week after the first fault, Catervas starts a run that reads
- * the conversations that failed, and the run proposes one trap item with both runs as evidence. The faults here come
- * from the software factory's record_evidence, as a card's agent records a failed attempt, and the proposals go through
+ * the conversations that failed, and the run proposes one trap item with both runs as evidence. The faults here are
+ * recorded in the Context center directly (the factory's record_evidence, their first source, left with the factory),
+ * and the proposals go through
  * the workspace connector with the run's conversation in the header, as the run's agent sends them.
  */
 
@@ -88,41 +88,15 @@ describe("context-learn on the installed version", () => {
     throw new Error("The learning run opened no conversation.");
   }
 
-  /** A software factory run whose one task, card kcard_login, is given to the agent, with record_evidence as the hosts wire it. */
-  function factory() {
-    const approval: Approval = {
-      approvedBy: "p1", approvedAt: 1, specPage: "page_spec", specRevision: 1, repository: "acme/shop", branch: "main",
-      tests: ["pnpm test"], repairLimit: 1, budgetCents: null, operations: [],
-    };
-    let run: FactoryRun = approveRun(newRun({ id: "run1", workspaceId: group.id, applicationId: "app1", now: 1, requirements: [{ id: "R1", text: "Sign in" }] }), approval, 2);
-    run = { ...run, steps: [{ id: "s1", runId: "run1", title: "Sign in", cardId: "kcard_login", after: [], covers: ["R1"], state: "waiting", attempt: 0, handover: null }] };
-    run = moveRun(moveRun(run, "planning", 3), "executing", 4);
-    const store: RunStore = {
-      factoryRun: (g, id) => (g === run.workspaceId && id === run.id ? run : null),
-      unfinishedFactoryRuns: (g) => (g === run.workspaceId ? [run] : []),
-      changeFactoryRun: (g, id, change) => {
-        if (g !== run.workspaceId || id !== run.id) throw new FactoryError("There is no such run.");
-        run = change(run);
-        return run;
-      },
-    };
-    const tools = new FactoryTools(store, {
-      cardHolder: () => agent.id,
-      failed: (groupId, failure) => recordFailedAttempt(client.daemon.manager.context, groupId, failure, (agentId, conversation) => client.daemon.manager.store.teamPeerOf(agentId, conversation)),
-      // As FactoryRunner.failAttempt does: the step fails, and is given out again in a fresh conversation.
-      failedAttempt: (_groupId, _run, stepId) => {
-        run = moveStep(run, stepId, "failed", 6);
-        return { message: "failed" };
-      },
-    });
+  /**
+   * A fault that repeats across conversations, recorded in the Context center as a failed run records it. The
+   * software factory's failed attempts were the first source of faults and left Catervas with it (19 December 2026);
+   * the Context center's faults, their count and the learning job stay.
+   */
+  function faults() {
     return {
-      tools,
-      /** An attempt in a fresh conversation, which Catervas links to the card as it gives the task out again. */
-      attempt: (conversation: string, summary: string, commit: string, linked = true) => {
-        if (linked) client.daemon.manager.store.setTeamConversation(agent.id, "card:kcard_login", conversation);
-        run = moveStep(run, "s1", "running", 5);
-        return tools.record({ groupId: group.id, agentId: agent.id, conversation }, { step: "s1", requirement: "R1", kind: "unit", result: "failed", summary, commit, spec_revision: 1 });
-      },
+      attempt: (conversation: string, text: string) =>
+        client.daemon.manager.context.recordFault(group.id, { fault: "test: login", conversation, text, source: "job Nightly tests" }),
     };
   }
 
@@ -172,29 +146,28 @@ describe("context-learn on the installed version", () => {
     fs.rmSync(home, { recursive: true, force: true });
   });
 
-  it("records each failed attempt of a task as a fault of its conversation, and the repair as a repeat", async () => {
+  it("counts a fault that a second conversation hits as a repeat, and each conversation only once", async () => {
     group = await client.call<GroupView>("POST", "/api/groups", { name: "Faults" });
     agent = await client.createAgent({ name: "cato-faults", groupId: group.id });
-    const run = factory();
-    run.attempt("sess_faults_1", "pnpm test failed: the login test needs the TEST_DB variable.", "aaa1111");
-    run.attempt("sess_faults_2", "pnpm test failed again: TEST_DB is not set in the worktree.", "bbb2222");
-    const faults = await client.call<ContextFaults>("GET", context("/faults"));
-    expect(faults.repeats).toBe(1);
-    expect(faults.faults).toMatchObject([{ fault: "task kcard_login: requirement R1", conversations: 2 }]);
+    const run = faults();
+    expect(run.attempt("sess_faults_1", "pnpm test failed: the login test needs the TEST_DB variable.")).toBe(true);
+    expect(run.attempt("sess_faults_2", "pnpm test failed again: TEST_DB is not set in the worktree.")).toBe(true);
+    // The same conversation hitting the same fault again counts once.
+    expect(run.attempt("sess_faults_2", "pnpm test failed a third time.")).toBe(false);
+    const counted = await client.call<ContextFaults>("GET", context("/faults"));
+    expect(counted.repeats).toBe(1);
+    expect(counted.faults).toMatchObject([{ fault: "test: login", conversations: 2 }]);
     const records = client.daemon.manager.context.faultRecords(group.id, 0);
     expect(records.map((record) => [record.conversation, record.source])).toEqual([
-      ["sess_faults_1", "card kcard_login"],
-      ["sess_faults_2", "card kcard_login"],
+      ["sess_faults_1", "job Nightly tests"],
+      ["sess_faults_2", "job Nightly tests"],
     ]);
-    expect(records[0]!.text).toMatch(/^Attempt 1 failed, so the task needed a repair\. pnpm test failed/);
-    // The repair limit of this approval is 1, so the second attempt used it.
-    expect(records[1]!.text).toMatch(/^Attempt 2 failed and used the repair limit, so the run stopped\./);
-    // A conversation that is not the card's records nothing, and neither does a call whose conversation is unknown.
-    factory().attempt("sess_faults_other", "pnpm test failed.", "ccc3333", false);
-    expect(() =>
-      recordFailedAttempt(client.daemon.manager.context, group.id, { run: { steps: [] } as unknown as FactoryRun, stepId: "s1", agentId: agent.id, evidence: { requirementId: "R1", attempt: 1, summary: "x" }, conversation: null }, () => null),
-    ).not.toThrow();
+    expect(records[0]!.text).toMatch(/^pnpm test failed: the login test/);
+    // A fault needs its key and its conversation.
+    expect(() => client.daemon.manager.context.recordFault(group.id, { fault: " ", conversation: "sess_x" })).toThrow();
     expect(client.daemon.manager.context.faultRecords(group.id, 0)).toHaveLength(2);
+    // The first fault set the weekly look of the daemon's own learning job.
+    expect(client.daemon.manager.contextLearn.armed(group.id)).toBe(true);
   });
 
   it("finished check 13: after a week with two failed runs of the same fault, it proposes one trap item with both runs as evidence", async () => {
@@ -202,13 +175,13 @@ describe("context-learn on the installed version", () => {
     agent = await client.createAgent({ name: "cato-learn", groupId: group.id });
     const start = Date.now();
     const clock = learnWithClock(start);
-    const run = factory();
+    const run = faults();
 
     // The first failed run sets a look a week later. The second leaves it where it is.
-    run.attempt("sess_learn_a", "pnpm test failed: the login test needs the TEST_DB variable.", "aaa1111");
+    run.attempt("sess_learn_a", "pnpm test failed: the login test needs the TEST_DB variable.");
     expect(clock.kept.get(group.id)).toBe(start + LEARN_EVERY_MS);
     clock.passTo(start + 2 * DAY);
-    run.attempt("sess_learn_b", "pnpm test failed again: TEST_DB is not set in the worktree.", "bbb2222");
+    run.attempt("sess_learn_b", "pnpm test failed again: TEST_DB is not set in the worktree.");
     expect(clock.kept.get(group.id)).toBe(start + LEARN_EVERY_MS);
     // Nothing starts before the week is over.
     clock.passTo(start + 6 * DAY);
@@ -223,8 +196,8 @@ describe("context-learn on the installed version", () => {
     expect(job.name).toBe(LEARN_JOB);
     expect(job.on).toBe(false);
     const step = job.steps.find((each) => each.kind === "task")!;
-    expect(step.instructions).toMatch(/Run \d: conversation sess_learn_a \(card kcard_login\)/);
-    expect(step.instructions).toMatch(/Run \d: conversation sess_learn_b \(card kcard_login\)/);
+    expect(step.instructions).toMatch(/Run \d: conversation sess_learn_a \(job Nightly tests\)/);
+    expect(step.instructions).toMatch(/Run \d: conversation sess_learn_b \(job Nightly tests\)/);
     expect(step.instructions).toContain("TEST_DB is not set in the worktree");
     expect(step.instructions).toMatch(/fewer than two of the runs/);
 
@@ -235,7 +208,7 @@ describe("context-learn on the installed version", () => {
       kind: "trap",
       text: "The login tests need TEST_DB. Set it in the worktree before pnpm test.",
       reason: "Two runs of the login task failed on the same missing variable.",
-      evidence: "conversation sess_learn_a (card kcard_login): pnpm test failed, TEST_DB missing; conversation sess_learn_b (card kcard_login): the same.",
+      evidence: "conversation sess_learn_a (job Nightly tests): pnpm test failed, TEST_DB missing; conversation sess_learn_b (job Nightly tests): the same.",
     };
     // A trap needs two of the run's conversations, and the job only adds traps, in the memory or a code map note.
     const one = await callTool(conversation, "propose_context_change", { ...trap, evidence: "conversation sess_learn_a: TEST_DB missing." });
@@ -271,37 +244,12 @@ describe("context-learn on the installed version", () => {
     expect(clock.learn.check(group.id, startedAt + 3 * DAY)).toEqual({ skipped: "The learning job ran less than a week ago." });
   });
 
-  it("records a failed attempt saved through the workspace connector in the card's conversation, as the daemon wires record_evidence", async () => {
-    group = await client.call<GroupView>("POST", "/api/groups", { name: "Wired" });
-    agent = await client.createAgent({ name: "cato-wired", groupId: group.id });
-    const manager = client.daemon.manager;
-    const card = manager.kanban.addCard(group.id, { title: "Sign in", assignee: agent.id }, null);
-    const approval: Approval = {
-      approvedBy: "p1", approvedAt: 1, specPage: "page_spec", specRevision: 1, repository: "acme/shop", branch: "main",
-      tests: ["pnpm test"], repairLimit: 3, budgetCents: null, operations: [],
-    };
-    let run: FactoryRun = approveRun(newRun({ id: "run_wired", workspaceId: group.id, applicationId: "app_wired", now: 1, requirements: [{ id: "R1", text: "Sign in" }] }), approval, 2);
-    run = { ...run, steps: [{ id: "s1", runId: "run_wired", title: "Sign in", cardId: card.id, after: [], covers: ["R1"], state: "running", attempt: 1, handover: null }] };
-    manager.store.saveFactoryRun(group.id, moveRun(moveRun(run, "planning", 3), "executing", 4));
-    const session = await client.newSession(agent.id);
-    manager.store.setTeamConversation(agent.id, `card:${card.id}`, session.id);
-
-    const answer = await callTool(session.id, "record_evidence", { run: "run_wired", step: "s1", requirement: "R1", kind: "unit", result: "failed", summary: "pnpm test failed: TEST_DB is missing.", commit: "abc1234", spec_revision: 1 });
-    expect(answer.isError).toBeFalsy();
-    expect(answer.text).toMatch(/Evidence saved/);
-    expect(manager.context.faultRecords(group.id, 0)).toMatchObject([
-      { fault: `task ${card.id}: requirement R1`, conversation: session.id, source: `card ${card.id}`, text: expect.stringMatching(/^Attempt 1 failed, so the task needed a repair\. pnpm test failed: TEST_DB is missing\./) },
-    ]);
-    // The first fault set the weekly look of the daemon's own learning job.
-    expect(manager.contextLearn.armed(group.id)).toBe(true);
-  });
-
   it("starts no run when only one conversation failed", async () => {
     group = await client.call<GroupView>("POST", "/api/groups", { name: "Once" });
     agent = await client.createAgent({ name: "cato-once", groupId: group.id });
     const start = Date.now();
     const clock = learnWithClock(start);
-    factory().attempt("sess_once", "pnpm test failed: a typing mistake.", "ccc3333");
+    faults().attempt("sess_once", "pnpm test failed: a typing mistake.");
     clock.passTo(start + LEARN_EVERY_MS);
     expect(client.daemon.manager.context.contextJob(group.id, LEARN_JOB)).toBeNull();
     expect(clock.learn.check(group.id, start + LEARN_EVERY_MS)).toEqual({ skipped: "Only one conversation failed, so no fault can repeat yet." });

@@ -1,0 +1,100 @@
+---
+description: How each conversation with an agent is a thread, how Catervas knows that a thread is settled, and where Waiting on you and Settled show the threads.
+---
+
+# Threads
+
+Each conversation with an agent is a **thread**. You ask for what you want in plain words, and the agent keeps a short list of your requests. Catervas then follows each thread until every request in it is finished. So you do not need to remember what you asked for, or check each conversation.
+
+## Starting a thread
+
+Press **New thread** in the sidebar (a pen on a square), then write to the agent. You can ask for anything: a question, a page, a bug fix or a whole new feature. You can also start a thread from the message box on the workspace's **Home**.
+
+You can ask for several things in one thread. You can also add a new request to an old thread at any time, also to a thread that is settled.
+
+## Requests
+
+When you ask for something, the agent adds a **request** to the thread's list, such as "Fix the login page" or "Write a plan for the new screen". When the work is finished, the agent marks the request as finished and writes a short result, with links to what it made.
+
+The list shows at the top of the **Progress** panel beside the chat, under **Requests**. Each request has a mark:
+
+| Mark | What it means |
+| --- | --- |
+| ○ | Open. The agent works on it, or did not finish it yet. |
+| ◐ | Waiting for merge. The agent finished the work, and its pull request is not merged yet. Words such as "PR 12 open" name the pull request. |
+| ✓ | Settled. The request is finished. |
+| ✕ | Closed by you. You said that you no longer want it. |
+
+If a result is wrong or not finished, tell the agent in the same thread. The agent then opens the request again.
+
+## Settled and unsettled threads
+
+A thread is **settled** when all of these are true:
+
+- Every request in it is finished or closed.
+- Every message that you wrote has an answer.
+- No question or approval waits for you.
+- Nothing runs in the thread.
+
+A thread that is not settled is **unsettled**. Catervas decides this by itself, each time something changes in the thread. Nobody marks a thread as settled by hand.
+
+## Requests that change code
+
+Some requests change the code of a project, such as a new feature or a bug fix. Such a request is finished only when its pull request is merged. A pull request is a proposed change to the code on GitHub. The change becomes part of the project only when someone accepts it, which is called a merge. The merge can go into any branch.
+
+Each thread has its own branch on GitHub, named `catervas/` and then the thread's id. Every two minutes, Catervas asks GitHub about the thread's pull requests. It finds a new pull request by itself and links it to the request, also when the agent made it with the `gh` command. When the pull request is merged, Catervas settles the request, with a link to the merged change as its result.
+
+If someone closes the pull request without a merge, the request is open again. The thread then shows **Needs you**, because only you can say what happens next. For example, you can ask the agent for a new pull request, or close the request.
+
+## When the agent stops too early
+
+Sometimes an agent ends its reply while a request is still open, and nothing waits for you. Catervas then sends the agent the message "Continue", with the list of the open requests. The agent then goes on with the work.
+
+Catervas sends "Continue" at most three times in a row while nothing moves forward. If the agent still makes no progress, Catervas stops. The thread then shows **Idle**, with the reason, such as "The agent stopped three times without progress." Open the thread and tell the agent what to do next.
+
+## Waiting on you
+
+**Waiting on you**, in the sidebar, lists every unsettled thread of the workspace. Its pink count is the number of unsettled threads. The threads are in four groups, in this order:
+
+- **Needs you**: the agent waits for your answer, your approval or your decision. This group also holds a thread whose pull request was closed without a merge.
+- **Idle**: nothing happens in the thread, and work is left. For example, a request is still open, a message has no request yet, or the agent stopped with a problem. The thread that waited longest is at the top.
+- **Waiting for merge**: the work is done, and it waits for the merge of its pull request.
+- **Working**: the agent works on the thread now.
+
+Each thread shows as a card with its title, the agent's name and the time of the last change. Under them are the requests with their marks. When Catervas knows more, a short sentence follows, such as "PR 344 was closed without a merge." Press the title to open the thread. Except in **Idle**, the thread with the newest change is at the top of its group.
+
+When the agent asks you a question, the question shows on the thread's card, with its answer buttons. You answer it there, and you do not need to open the thread. The same question also shows in the chat, and an answer in either place closes it in both. If Catervas cannot tell which thread a question came from, the question gets a new thread of its own. Approvals also wait on **Waiting on you**. [Chat, approvals and previews](/guide/chat-and-approvals#questions-and-decisions-for-you) tells how to answer each kind.
+
+## Closing a request
+
+If you no longer want something that you asked for, press **Close** beside the open request. The button is on the thread's card on **Waiting on you**, and under **Requests** in the panel beside the chat. You can also tell the agent that you no longer want it, and the agent closes it for you. The agent never closes a request by its own choice. A closed request no longer keeps its thread unsettled.
+
+## Settled: what is finished
+
+**Settled**, under **Waiting on you** in the sidebar, lists the settled threads of the workspace. It shows what the agents finished, day by day. The threads are in groups by the day they settled: **Today**, **Yesterday**, and then the date. The newest is at the top.
+
+Under each request, **Settled** shows the first line of its result, with its links, such as the merged pull request. A request that you closed shows "Closed by you". Press a thread's title to open it and continue.
+
+## Helper agents in a thread
+
+An agent can give part of the work to a helper agent, called a subagent. A subagent works inside the same thread, as a small thread of its own. You follow it under **Subagents** in the panel beside the chat. [Subagents](/guide/chat-and-approvals#subagents) tells more.
+
+## Work that one agent gives another
+
+A workspace can hold several agents, each set up for its own kind of work. An agent can give a piece of work to another agent of the workspace. Catervas then opens a new thread in that agent, named "From" and the first agent's name, with the work as its request. When the new thread is settled, Catervas gives its result back to the first thread, and the first agent goes on.
+
+Both threads show on Waiting on you while they are not settled, so you see the whole chain. A thread that came from another agent cannot pass the work on again, and at most five such threads can be open in a workspace at the same time.
+
+## Jobs and loops
+
+The conversation of each run of a [job](/guide/workspaces#schedule) or a [loop](/guide/loops) is a thread too. Catervas gives it one request, named after the job or the loop. The request settles when the run ends as done. If you stop the run, the request is closed. If the run fails, the request stays open, so that the thread shows on **Waiting on you**.
+
+## The board before threads
+
+Before threads, Catervas had a board of cards in columns. The board, its cards and its epics left Catervas, and threads replaced them.
+
+At the first start after the update, Catervas keeps each workspace's board on a page named **Board archive**. The page holds every column, card and comment. The cards that were not finished come first, as a checklist, so that you can ask an agent for each one in a new thread.
+
+Catervas also switched off each job that woke up when a card landed in a column, or that checked the health of an application. Such a job keeps its other steps and has a note that says why. To use it again, open it under **Schedule**, give it a new way to wake up, and switch it on.
+
+The conversations from before the update count as settled. So they do not fill **Waiting on you**. If you write in such a conversation, it becomes an ordinary thread again.

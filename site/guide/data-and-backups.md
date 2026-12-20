@@ -79,12 +79,12 @@ An Owner prepares the export in the workspace's **Settings**, under **General**,
 Each export is a folder. The name of the folder is the moment that Catervas made the export. The folder holds these items:
 
 - each page as a text file in Markdown, and every earlier version in `pages/history.json`
-- the board in `board.md`, with its cards, sub-cards and comments
+- the threads in `threads.md`, with their requests, the state of each request and its results
 - the jobs
 - the pictures and attached files without changes, and the people of the workspace in `people.csv`
 - `catervas.json`, a copy that Catervas can read back, and `manifest.json`, which lists every file.
 
-Catervas checks that every file arrived before it counts an export as done. If an export fails, Catervas tries it again an hour later. After three failures in a row, the person who prepared the export gets a card on **Waiting on you**. The card disappears by itself when an export works again. If Catervas misses an export because the computer was off, it makes the export at the next start.
+Catervas checks that every file arrived before it counts an export as done. If an export fails, Catervas tries it again an hour later. The failure and its reason show in the section **Export** of the workspace's **Settings**. If Catervas misses an export because the computer was off, it makes the export at the next start.
 
 **A passphrase** locks the exports. Nobody can open them without the passphrase, and that includes Catervas. Catervas does not keep the passphrase. So if you lose the passphrase, nobody can open the exports. To open a locked export:
 

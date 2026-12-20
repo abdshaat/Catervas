@@ -3,7 +3,6 @@ import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, Loade
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
-import { ChatAskedCard } from "./ChatAskedCard";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, type NotedAttachment, type SlashCommand, type StoredEvent } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
@@ -12,6 +11,7 @@ import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
 import { subagentsOf, type Subagent } from "./subagents";
+import { threadOf as findThread } from "./threads";
 import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
@@ -68,7 +68,11 @@ export function Chat({
   const session = sessions.find((candidate) => candidate.id === sessionId);
   // The panel beside the chat: what the conversation made and used, and the steps of the latest reply.
   const overview = useConversationOverview(agent.id, sessionId, transcript.busy, events);
-  const showPanel = !embedded && sessionId !== null && panelHasContent(transcript.items, overview);
+  // The conversation's thread, once the threads of the agent's workspace were read: its requests head the panel.
+  const threadLists = useCatervas().threads;
+  const requestThread = findThread(agent.group ? threadLists[agent.group.id] : undefined, agent.id, sessionId);
+  // A conversation with a request opens the panel even before a step; an empty one keeps the width for its welcome.
+  const showPanel = !embedded && sessionId !== null && (panelHasContent(transcript.items, overview) || (requestThread?.requests.length ?? 0) > 0);
   const panel = usePanelChoice();
   // The subagents the agent started, and the one whose thread is open beside the chat (owner, 15 December 2026).
   const subagents = useMemo(
@@ -398,6 +402,7 @@ export function Chat({
             sessionId={sessionId!}
             overview={overview}
             subagents={subagents}
+            thread={requestThread}
             openSubagent={thread?.id ?? null}
             onOpenSubagent={(id) => {
               openThread(id);
@@ -700,7 +705,8 @@ function Item({
     case "questions":
       return sessionId === null ? null : <ChatQuestions item={item} agent={agent} sessionId={sessionId} shared={shared} />;
     case "asked-card":
-      return <ChatAskedCard agent={agent} groupId={item.groupId} cardId={item.cardId} shared={shared} />;
+      // A question asked on a board card, from before threads. The board left Catervas, and the page "Board archive" keeps it.
+      return <p className="text-[13px] text-ink-3">{agent.name} asked a question on a board card. The board left Catervas; the page "Board archive" keeps it.</p>;
     case "item":
       return <ChangedItemCard groupId={item.groupId} itemId={item.itemId} name={item.name} kind={item.itemKind} made={item.made} shown={item.shown === true} />;
     case "outside":

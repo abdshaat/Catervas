@@ -1,6 +1,6 @@
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
-import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type ConversationOverview, type ChatAnswer, type CardWorkState, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
+import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type ConversationOverview, type ChatAnswer, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { artifactsOf, itemsOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { movedWords, placeOf } from "./pageTree";
@@ -21,10 +21,7 @@ import type {
   LoopView,
   JobRunView,
   JobStatus,
-  KanbanBoard,
-  KanbanCardView,
   PageTextHit,
-  KanbanCardDetail,
   PageChange,
   PageVersion,
   GoalView,
@@ -32,8 +29,9 @@ import type {
   WorkspaceFileSummary,
   WorkspaceItem,
   WorkspaceSpending,
+  WorkspaceThread,
+  WorkspaceNotice,
 } from "@catervas/daemon";
-import { moveCardLocally, placeToSend, type ShownPlace } from "./kanbanBoard";
 import { membersFromStream, type ItemViewers, type Me, type Members } from "./people";
 import type {
   AgentUsage,
@@ -47,7 +45,6 @@ import type {
   HarnessFileView,
   HarnessView,
   LibraryConnector,
-  MaintainedApplication,
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
@@ -62,7 +59,7 @@ import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waiting";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
-import type { FactoryRun, MaintenancePolicy, ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/core";
+import type { ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
@@ -145,24 +142,18 @@ export interface State {
   openDesignSystem: string | null;
   /** The job open on the Jobs tab of an agent in no workspace, in the same way, or null for its list. */
   openAgentJob: { agentId: string; jobId: string } | null;
-  /** Each workspace's board of cards ("Board"), by the workspace's id, once it has been opened. */
-  kanban: Record<string, KanbanBoard>;
   /** How many times each workspace's spending changed, so that the amount beside its name reads it again. */
   spendingChanges: Record<string, number>;
   /** How many times each workspace's record of its agents' actions changed, so that an open Activity tab reads it again. */
   activityChanges: Record<string, number>;
-  /** How many times the work of each card changed, by the card's id, so that an open card reads it again. */
-  cardWorkChanges: Record<string, number>;
   /**
-   * What the agent does with each card of a workspace's board, by the workspace's id and then the card's id, for the
-   * mark on the card's tile (card kcard_669f08a4a7). Only cards with a conversation of their agent, outside the
-   * finished column, are listed.
+   * Every thread of a workspace's agents, by the workspace's id, once read: each conversation with the person's
+   * requests and whether it is settled (threads, owner, 19 December 2026). Waiting on you, Settled and the panel
+   * beside the chat read it.
    */
-  cardWorkMarks: Record<string, Record<string, CardWorkState>>;
-  /** A card to open on its board as soon as the board is shown, as Waiting on you asks; null when none. */
-  cardToOpen: { groupId: string; cardId: string } | null;
-  /** The card open in its window on a board now, for the command bar's "Give this card to …"; null when none is. */
-  openCard: { groupId: string; cardId: string } | null;
+  threads: Record<string, WorkspaceThread[]>;
+  /** Each workspace's notices from Catervas, which Waiting on you lists under "From Catervas", read with its threads. */
+  notices: Record<string, WorkspaceNotice[]>;
   page: "home" | "waiting" | "agents" | "groups" | "library" | "discord" | "voice" | "settings" | "item" | "deleted";
   /** The tab of the open agent's page. Each agent opens on its chat, unless it was opened for another tab. */
   agentTab: AgentTab;
@@ -342,14 +333,11 @@ class Store {
     openJobId: null,
     openDesignSystem: null,
     openAgentJob: null,
-    kanban: {},
     spendingChanges: {},
     modelCenters: {},
     activityChanges: {},
-    cardWorkChanges: {},
-    cardWorkMarks: {},
-    cardToOpen: null,
-    openCard: null,
+    threads: {},
+    notices: {},
     jobStatuses: [],
     goals: {},
     discord: { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null },
@@ -810,6 +798,8 @@ class Store {
       quietly<SkillInfo[]>("/api/skills", (skills) => this.set({ skills })),
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
     ]);
+    // The threads of every workspace read so far: a change missed while the connection was down is not lost.
+    for (const groupId of Object.keys(this.state.threads)) void this.loadThreads(groupId, true);
     // The conversations of every agent whose list has been opened, and the open page.
     for (const agentId of Object.keys(this.state.sessions)) {
       if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
@@ -896,24 +886,12 @@ class Store {
       this.set({ jobStatuses: message.jobs as JobStatus[] });
     } else if (message.type === "goal") {
       this.keepGoal(message.goal as GoalView);
-    } else if (message.type === "kanban") {
-      // The change comes with the board's first page of each column. A board this page holds keeps those when it
-      // shows them; one that shows another page or a search reads its pages again.
-      const groupId = message.groupId as string;
-      const board = message.board as KanbanBoard | null | undefined;
-      if (this.state.kanban[groupId]) {
-        if (board && this.kanbanAsFirstRead(groupId)) {
-          // A read asked for before the change would answer the board as it was, so it is no longer kept.
-          this.kanbanReads.set(groupId, (this.kanbanReads.get(groupId) ?? 0) + 1);
-          this.keepKanban(board);
-        } else void this.loadKanban(groupId, true);
-      }
-    } else if (message.type === "cardWork") {
-      // What an agent does with a card changed: an open card reads its work again; nothing else is read.
-      const cardId = message.cardId as string;
-      this.set({ cardWorkChanges: { ...this.state.cardWorkChanges, [cardId]: (this.state.cardWorkChanges[cardId] ?? 0) + 1 } });
-      // The marks on the board's tiles are read again too, a moment later, so that a burst of changes reads them once.
-      this.cardWorkMarksSoon(message.groupId as string);
+    } else if (message.type === "notices") {
+      void this.loadNotices(message.groupId as string);
+    } else if (message.type === "threads") {
+      // A thread's requests or state may have changed: the threads of its workspace are read again a moment later,
+      // once for a burst of changes, and only where they were read already.
+      this.threadsSoon(message.groupId as string);
     } else if (message.type === "modelCenter") {
       const groupId = message.groupId as string;
       if (this.state.modelCenters[groupId]) void this.loadModelCenter(groupId);
@@ -1919,42 +1897,6 @@ class Store {
     const system = tab === "design-system" ? designSystem : null;
     const shown: WorkspaceTab = tab === "design-system" && system === null ? "artifacts" : tab;
     this.set({ page: "groups", settingsPanel: null, workspaceTab: shown, openJobId: null, openDesignSystem: system, ...(groupId !== null && { selectedGroupId: groupId }) });
-    if ((tab === "board" || tab === "list") && groupId !== null) void this.loadKanban(groupId);
-  }
-
-  /** Open one card of a workspace's board, from outside the board, such as from Waiting on you. */
-  openBoardCard(groupId: string, cardId: string): void {
-    this.set({ cardToOpen: { groupId, cardId } });
-    this.showGroup(groupId, "board");
-  }
-
-  /** Make a card in the first column of a workspace's board and open it, as the command bar's "New card" does. */
-  async addCardAndOpen(groupId: string, title: string): Promise<void> {
-    if (!this.state.kanban[groupId]) await this.loadKanban(groupId);
-    const first = this.state.kanban[groupId]?.columns[0];
-    if (!first) return;
-    const made = await this.addKanbanCard(groupId, { title, columnId: first.id });
-    if (made) this.openBoardCard(groupId, made.id);
-  }
-
-  /** A board opened a card in its window, or closed it with null. */
-  noteOpenCard(card: { groupId: string; cardId: string } | null): void {
-    const now = this.state.openCard;
-    if (now?.groupId === card?.groupId && now?.cardId === card?.cardId) return;
-    this.set({ openCard: card });
-  }
-
-  /**
-   * The top-level cards of a workspace's board whose title or description holds the words, for the command bar. The
-   * board the dashboard shows is left as it is.
-   */
-  async searchCards(groupId: string, words: string): Promise<KanbanCardView[]> {
-    try {
-      const board = await call<KanbanBoard>("GET", `/api/groups/${groupId}/kanban?${new URLSearchParams({ search: words.slice(0, 200) })}`);
-      return board.cards.filter((card) => card.parentId === null);
-    } catch {
-      return [];
-    }
   }
 
   /**
@@ -1970,15 +1912,9 @@ class Store {
     }
   }
 
-  /** The board has opened the card it was asked to open. */
-  cardOpened(): void {
-    if (this.state.cardToOpen !== null) this.set({ cardToOpen: null });
-  }
-
   /** Show another tab of the workspace page that is open. */
   setWorkspaceTab(tab: WorkspaceTab): void {
     this.set({ workspaceTab: tab === "design-system" ? "artifacts" : tab, openJobId: null, openDesignSystem: null });
-    if ((tab === "board" || tab === "list") && this.state.selectedGroupId !== null) void this.loadKanban(this.state.selectedGroupId);
   }
 
   /**
@@ -2250,144 +2186,63 @@ class Store {
       this.byItselfDo(() => this.set({ people, groups, agents, ...(this.state.selectedGroupId === groupId && { selectedGroupId: null, page: "home" as const }) }));
       return done;
     }
-    if (done && this.state.kanban[groupId]) await this.loadKanban(groupId);
     return done;
   }
 
-  /**
-   * Which page of each column of a board this page shows, and the search and "whose cards" choice it reads with,
-   * by workspace. Catervas answers only those pages, newest cards first, so that the rest of the board stays on the
-   * disk and is never held here.
-   */
-  private readonly kanbanViews = new Map<string, { offsets: Record<string, number>; search: string; held: string | null }>();
-  /** The last read of each board asked for, so that an answer overtaken by a later read is not kept. */
-  private readonly kanbanReads = new Map<string, number>();
+  private threadTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private threadReads = new Map<string, number>();
 
   /**
-   * Read a board again, as the pages it shows. `quiet` is for a read nobody asked for, after a change elsewhere:
-   * a board that can no longer be read, as when its workspace was just deleted, is then let go without a word.
+   * Read every thread of a workspace's agents, with their requests and states. `quiet` is for a read nobody asked for,
+   * after a change elsewhere: a failure then shows no problem and leaves the threads as they were. An answer that a
+   * later read overtook is not kept.
    */
-  async loadKanban(groupId: string, quiet = false): Promise<void> {
-    const view = this.kanbanViews.get(groupId);
-    const query = new URLSearchParams();
-    if (view) {
-      const offsets = Object.entries(view.offsets).filter(([, offset]) => offset > 0);
-      if (offsets.length > 0) query.set("offsets", offsets.map(([column, offset]) => `${column}:${offset}`).join(","));
-      if (view.search.trim() !== "") query.set("search", view.search.trim());
-      if (view.held !== null) query.set("held", view.held);
+  async loadThreads(groupId: string, quiet = false): Promise<void> {
+    if (!this.state.offers.agents) return;
+    const asked = (this.threadReads.get(groupId) ?? 0) + 1;
+    this.threadReads.set(groupId, asked);
+    const read = () => call<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`);
+    const answer = quiet ? await read().catch(() => undefined) : await this.attempt(read, "loadThreads");
+    const notices = await call<{ notices: WorkspaceNotice[] }>("GET", `/api/groups/${groupId}/notices`).catch(() => undefined);
+    if (answer && this.threadReads.get(groupId) === asked) {
+      this.set({ threads: { ...this.state.threads, [groupId]: answer.threads }, ...(notices && { notices: { ...this.state.notices, [groupId]: notices.notices } }) });
     }
-    const asked = (this.kanbanReads.get(groupId) ?? 0) + 1;
-    this.kanbanReads.set(groupId, asked);
-    const words = query.toString();
-    const read = () => call<KanbanBoard>("GET", `/api/groups/${groupId}/kanban${words === "" ? "" : `?${words}`}`);
-    const board = quiet ? await read().catch(() => undefined) : await this.attempt(read, "loadKanban");
-    if (board && this.kanbanReads.get(groupId) === asked) this.keepKanban(board);
   }
 
-  /** Show another page of one column of a board: `offset` cards from its newest. */
-  showKanbanPage(groupId: string, columnId: string, offset: number): Promise<void> {
-    const view = this.kanbanViews.get(groupId) ?? { offsets: {}, search: "", held: null };
-    this.kanbanViews.set(groupId, { ...view, offsets: { ...view.offsets, [columnId]: Math.max(0, offset) } });
-    return this.loadKanban(groupId);
+  /** Read a workspace's notices from Catervas again, as when one came or went. */
+  async loadNotices(groupId: string): Promise<void> {
+    const answer = await call<{ notices: WorkspaceNotice[] }>("GET", `/api/groups/${groupId}/notices`).catch(() => undefined);
+    if (answer) this.set({ notices: { ...this.state.notices, [groupId]: answer.notices } });
   }
 
-  /**
-   * Narrow a board by its search and its "whose cards" choice: `held` is "agents", or how cards keep the holders
-   * wanted joined by commas, or null for everyone's. Every column goes back to its first page.
-   */
-  filterKanban(groupId: string, search: string, held: string | null): Promise<void> {
-    const view = this.kanbanViews.get(groupId);
-    if (view && view.search === search && view.held === held) return Promise.resolve();
-    if (!view && search.trim() === "" && held === null) return Promise.resolve();
-    this.kanbanViews.set(groupId, { offsets: {}, search, held });
-    return this.loadKanban(groupId);
+  /** The person dismisses a notice from Catervas. */
+  async dismissNotice(groupId: string, noticeId: string): Promise<void> {
+    await this.attempt(() => call("POST", `/api/groups/${groupId}/notices/${encodeURIComponent(noticeId)}/dismiss`), "dismissNotice");
+    await this.loadNotices(groupId);
   }
 
-  private cardWorkMarkTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private cardWorkMarkReads = new Map<string, number>();
-
-  /**
-   * Read what the agent does with each card of a board, for the marks on its tiles (card kcard_669f08a4a7). A host that
-   * does not offer the marks is not asked. A read that fails leaves the marks as they were.
-   */
-  async loadCardWorkMarks(groupId: string): Promise<void> {
-    if (!this.state.offers.cardWorkMarks) return;
-    const asked = (this.cardWorkMarkReads.get(groupId) ?? 0) + 1;
-    this.cardWorkMarkReads.set(groupId, asked);
-    const answer = await call<{ cards: Record<string, CardWorkState> }>("GET", `/api/groups/${groupId}/kanban/work`).catch(() => undefined);
-    if (answer && this.cardWorkMarkReads.get(groupId) === asked) this.set({ cardWorkMarks: { ...this.state.cardWorkMarks, [groupId]: answer.cards } });
-  }
-
-  /** Read a board's marks again a moment from now, once, however many changes come before then; only for a board read already. */
-  cardWorkMarksSoon(groupId: string): void {
-    if (!this.state.cardWorkMarks[groupId] || this.cardWorkMarkTimers.has(groupId)) return;
-    this.cardWorkMarkTimers.set(
+  /** Read a workspace's threads again about 300 ms from now, once, however many changes come before then; only for threads read already. */
+  threadsSoon(groupId: string): void {
+    if (!this.state.threads[groupId] || this.threadTimers.has(groupId)) return;
+    this.threadTimers.set(
       groupId,
       setTimeout(() => {
-        this.cardWorkMarkTimers.delete(groupId);
-        void this.loadCardWorkMarks(groupId);
+        this.threadTimers.delete(groupId);
+        void this.loadThreads(groupId, true);
       }, 300),
     );
   }
 
-  private keepKanban(board: KanbanBoard): void {
-    this.set({ kanban: { ...this.state.kanban, [board.groupId]: board } });
-  }
-
-  /** Whether this page shows a board as Catervas answers a change to it: each column's first page, unnarrowed. */
-  private kanbanAsFirstRead(groupId: string): boolean {
-    const view = this.kanbanViews.get(groupId);
-    return !view || (view.search.trim() === "" && view.held === null && Object.values(view.offsets).every((offset) => offset === 0));
-  }
-
   /**
-   * A change that answers with the board's first pages. They are kept straight away when this page shows those;
-   * otherwise the pages it shows are read again.
+   * Close a request of a thread: the person no longer wants it. Only the person decides this. The threads of the
+   * agent's workspace are read again at once, so that the request shows as closed without waiting for the live note.
    */
-  private async kanbanChange(action: () => Promise<KanbanBoard>): Promise<boolean> {
-    const board = await this.attempt(action);
-    if (board && this.kanbanAsFirstRead(board.groupId)) {
-      // A read asked for before the change would answer the board as it was, so it is no longer kept.
-      this.kanbanReads.set(board.groupId, (this.kanbanReads.get(board.groupId) ?? 0) + 1);
-      this.keepKanban(board);
-    } else if (board) await this.loadKanban(board.groupId);
-    return board !== undefined;
-  }
-
-  addKanbanColumn(groupId: string, name: string): Promise<boolean> {
-    return this.kanbanChange(() => call<KanbanBoard>("POST", `/api/groups/${groupId}/kanban/columns`, { name }));
-  }
-
-  renameKanbanColumn(groupId: string, columnId: string, name: string): Promise<boolean> {
-    return this.kanbanChange(() => call<KanbanBoard>("PATCH", `/api/groups/${groupId}/kanban/columns/${columnId}`, { name }));
-  }
-
-  moveKanbanColumn(groupId: string, columnId: string, index: number): Promise<boolean> {
-    return this.kanbanChange(() => call<KanbanBoard>("PATCH", `/api/groups/${groupId}/kanban/columns/${columnId}`, { index }));
-  }
-
-  deleteKanbanColumn(groupId: string, columnId: string): Promise<boolean> {
-    return this.kanbanChange(() => call<KanbanBoard>("DELETE", `/api/groups/${groupId}/kanban/columns/${columnId}`));
-  }
-
-  /** Make a card; answers with it, so that the page can open it. */
-  async addKanbanCard(
-    groupId: string,
-    card: { title: string; columnId: string; index?: number; parentId?: string },
-  ): Promise<KanbanCardDetail | undefined> {
-    const made = await this.attempt(() => call<KanbanCardDetail>("POST", `/api/groups/${groupId}/kanban/cards`, card));
-    if (made) await this.loadKanban(groupId);
-    return made;
-  }
-
-  /** One card with its comments. */
-  /** A card read on its own, or undefined when Catervas no longer has it. Nothing is said when it is not found. */
-  async findKanbanCard(groupId: string, cardId: string): Promise<KanbanCardDetail | undefined> {
-    try {
-      return await call<KanbanCardDetail>("GET", `/api/groups/${groupId}/kanban/cards/${cardId}`);
-    } catch {
-      return undefined;
-    }
+  async closeRequest(agentId: string, sessionId: string, requestId: string): Promise<void> {
+    const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/requests/${encodeURIComponent(requestId)}/close`;
+    const done = await this.attempt(() => call("POST", route).then(() => true), "closeRequest");
+    if (!done) return;
+    const groupId = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
+    if (groupId) await this.loadThreads(groupId, true);
   }
 
   /** What a workspace's agents spent on model use this month and the months before, where this Catervas counts it. */
@@ -2401,184 +2256,9 @@ class Store {
     return this.attempt(() => call<ActivityPage>("GET", `/api/groups/${groupId}/activity${before !== null ? `?before=${before}` : ""}`));
   }
 
-  loadKanbanCard(groupId: string, cardId: string): Promise<KanbanCardDetail | undefined> {
-    return this.attempt(() => call<KanbanCardDetail>("GET", `/api/groups/${groupId}/kanban/cards/${cardId}`));
-  }
-
-  async changeKanbanCard(
-    groupId: string,
-    cardId: string,
-    change: {
-      title?: string;
-      description?: string;
-      assignee?: string | null;
-      dueDate?: string | null;
-      labels?: string[];
-      startDate?: string | null;
-      priority?: "urgent" | "high" | "normal" | "low" | null;
-      /** The card to put it inside, or null to make a sub-card a card of the board. */
-      parentId?: string | null;
-      /** The cards it waits for, by id; the list replaces the old one. */
-      waitsFor?: string[];
-    },
-  ): Promise<KanbanCardDetail | undefined> {
-    const changed = await this.attempt(() => call<KanbanCardDetail>("PATCH", `/api/groups/${groupId}/kanban/cards/${cardId}`, change));
-    if (changed) await this.loadKanban(groupId);
-    return changed;
-  }
-
-  /**
-   * Move a card: to the top or the bottom of a column, or to a place among the cards the column shows. The page
-   * shows it in its new place at once, and the board Catervas answers with replaces that guess a moment later.
-   * Catervas is told the place beside a card shown, because the column on the disk holds cards this page never read.
-   */
-  /** Start an epic, or start it again after a pause, with the one agent that does all its work. */
-  async startEpic(groupId: string, cardId: string, agentId: string): Promise<KanbanCardDetail | undefined> {
-    const started = await this.attempt(() => call<KanbanCardDetail>("POST", `/api/groups/${groupId}/kanban/cards/${cardId}/epic/start`, { agentId }));
-    if (started) await this.loadKanban(groupId);
-    return started;
-  }
-
-  /** Approve an epic's spec and start its software factory run. The answer is the epic as it is after it. */
-  async startFactoryRun(groupId: string, cardId: string, body: Record<string, unknown>): Promise<{ detail: KanbanCardDetail } | { error: string }> {
-    try {
-      await call<unknown>("POST", `/api/groups/${groupId}/kanban/cards/${cardId}/factory-run`, body);
-    } catch (error) {
-      // Shown in the form itself: the banner of the page sits behind the card's window.
-      return { error: (error as Error).message };
-    }
-    await this.loadKanban(groupId);
-    return { detail: await call<KanbanCardDetail>("GET", `/api/groups/${groupId}/kanban/cards/${cardId}`) };
-  }
-
-  /** The workspace's delivered applications and their maintenance policies, or none when they cannot be read. */
-  async maintenance(groupId: string): Promise<MaintainedApplication[]> {
-    return call<MaintainedApplication[]>("GET", `/api/groups/${groupId}/factory/maintenance`).catch(() => [] as MaintainedApplication[]);
-  }
-
-  /** Approve a maintenance policy. The answer is the approved policy, or why Catervas refused, for the form to show. */
-  async approveMaintenancePolicy(groupId: string, body: Record<string, unknown>): Promise<{ policy: MaintenancePolicy } | { error: string }> {
-    try {
-      return { policy: await call<MaintenancePolicy>("PUT", `/api/groups/${groupId}/factory/maintenance`, body) };
-    } catch (error) {
-      return { error: (error as Error).message };
-    }
-  }
-
-  /** Stop or resume one application's health checks. The answer is nothing, or why Catervas refused. */
-  async stopHealthChecks(groupId: string, applicationId: string, stopped: boolean): Promise<{ error: string } | null> {
-    try {
-      await call("POST", `/api/groups/${groupId}/factory/maintenance/stop`, { applicationId, stopped });
-      return null;
-    } catch (error) {
-      return { error: (error as Error).message };
-    }
-  }
-
-  /** The newest software factory run of an epic, or null when it has none or it cannot be read. */
-  async factoryRunOf(groupId: string, epicId: string): Promise<FactoryRun | null> {
-    const runs = await call<FactoryRun[]>("GET", `/api/groups/${groupId}/factory/runs`).catch(() => [] as FactoryRun[]);
-    return runs.find((run) => run.applicationId === epicId) ?? null;
-  }
-
-  /** Stop an epic's run for good. The answer is the stopped run, or why Catervas refused. */
-  async stopFactoryRun(groupId: string, epicId: string): Promise<{ run: FactoryRun } | { error: string }> {
-    try {
-      const run = await call<FactoryRun>("POST", `/api/groups/${groupId}/kanban/cards/${epicId}/factory-run/stop`, {});
-      await this.loadKanban(groupId);
-      return { run };
-    } catch (error) {
-      return { error: (error as Error).message };
-    }
-  }
-
   /** A page's revision now, which an approval of a spec binds. Null when it cannot be read. */
   async pageRevision(pageId: string): Promise<number | null> {
     return call<{ revision: number }>("GET", `/api/items/${encodeURIComponent(pageId)}`).then((item) => item.revision, () => null);
-  }
-
-  /** Pause an epic: the tasks that run finish, and no new task starts. */
-  async pauseEpic(groupId: string, cardId: string): Promise<KanbanCardDetail | undefined> {
-    const paused = await this.attempt(() => call<KanbanCardDetail>("POST", `/api/groups/${groupId}/kanban/cards/${cardId}/epic/pause`, {}));
-    if (paused) await this.loadKanban(groupId);
-    return paused;
-  }
-
-  async moveKanbanCard(groupId: string, cardId: string, columnId: string, place: ShownPlace): Promise<KanbanCardDetail | undefined> {
-    const board = this.state.kanban[groupId];
-    const where = board ? placeToSend(board, cardId, columnId, place) : place === "top" ? { index: 0 } : {};
-    if (board) this.keepKanban(moveCardLocally(board, cardId, columnId, place === "top" ? 0 : place === "bottom" ? Number.MAX_SAFE_INTEGER : place));
-    const moved = await this.attempt(() =>
-      call<KanbanCardDetail>("POST", `/api/groups/${groupId}/kanban/cards/${cardId}/move`, { columnId, ...where }),
-    );
-    // A refused move puts the board back as Catervas has it.
-    await this.loadKanban(groupId);
-    return moved;
-  }
-
-  /**
-   * Move cards, with their sub-cards, or the whole board, to another workspace. Only someone who is an Owner of both
-   * workspaces may. Both boards are read again afterwards. Answers how many cards moved, or undefined when refused.
-   */
-  async moveKanbanCardsTo(groupId: string, toGroupId: string, cards: { cardIds: string[] } | { wholeBoard: true }): Promise<number | undefined> {
-    const moved = await this.attempt(() => call<{ moved: number }>("POST", `/api/groups/${groupId}/kanban/move-to-workspace`, { toGroupId, ...cards }));
-    await this.loadKanban(groupId);
-    if (this.state.kanban[toGroupId]) await this.loadKanban(toGroupId);
-    return moved?.moved;
-  }
-
-  /** Attach a file to a card, sent as it is. Catervas checks that it is a kind a card can hold. */
-  async attachKanbanFile(groupId: string, cardId: string, file: File): Promise<KanbanCardDetail | undefined> {
-    const card = await this.attempt(async () => {
-      const response = await fetch(`/api/groups/${groupId}/kanban/cards/${cardId}/files?name=${encodeURIComponent(file.name)}`, {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream" },
-        body: file,
-      }).catch(() => {
-        throw new HttpError(0, NOT_ANSWERING);
-      });
-      const data = await response.json().catch(() => undefined);
-      if (!response.ok) throw new HttpError(response.status, data?.error ?? "The file could not be attached.");
-      return data as KanbanCardDetail;
-    });
-    if (card) await this.loadKanban(groupId);
-    return card;
-  }
-
-  /** Take a file off a card. The file stays in the workspace. */
-  async detachKanbanFile(groupId: string, cardId: string, fileId: string): Promise<KanbanCardDetail | undefined> {
-    const card = await this.attempt(() => call<KanbanCardDetail>("DELETE", `/api/groups/${groupId}/kanban/cards/${cardId}/files/${encodeURIComponent(fileId)}`));
-    if (card) await this.loadKanban(groupId);
-    return card;
-  }
-
-  async commentOnKanbanCard(groupId: string, cardId: string, body: string): Promise<KanbanCardDetail | undefined> {
-    const card = await this.attempt(() => call<KanbanCardDetail>("POST", `/api/groups/${groupId}/kanban/cards/${cardId}/comments`, { body }));
-    // The comment shows as soon as it is saved; the board's comment counts follow when it has been read again.
-    if (card) void this.loadKanban(groupId);
-    return card;
-  }
-
-  /**
-   * Answer a card's question on Waiting on you, or mark an ordinary card given to the person done, with a note if
-   * one was written. The card then leaves Waiting on you, and the agent that asked is told.
-   */
-  async answerKanbanCard(groupId: string, cardId: string, answer: { choices?: string[]; text?: string }): Promise<KanbanCardDetail | undefined> {
-    const card = await this.attempt(() => call<KanbanCardDetail>("POST", `/api/groups/${groupId}/kanban/cards/${cardId}/answer`, answer));
-    await this.loadKanban(groupId);
-    return card;
-  }
-
-  /** Change how a workspace's board tells its agents about cards. The board comes back with the new rules through the stream. */
-  async setKanbanRules(groupId: string, rules: Partial<KanbanBoard["rules"]>): Promise<void> {
-    const board = this.state.kanban[groupId];
-    if (board) this.keepKanban({ ...board, rules: { ...board.rules, ...rules } });
-    await this.attempt(() => call("PATCH", `/api/groups/${groupId}`, { kanban: rules }));
-    await this.loadKanban(groupId);
-  }
-
-  deleteKanbanCard(groupId: string, cardId: string): Promise<boolean> {
-    return this.kanbanChange(() => call<KanbanBoard>("DELETE", `/api/groups/${groupId}/kanban/cards/${cardId}`));
   }
 
   /**
@@ -3381,7 +3061,7 @@ const MOVES: (keyof State)[] = [
 ];
 
 /** The tabs of a workspace's page. */
-export type WorkspaceTab = "overview" | "list" | "goal" | "board" | "jobs" | "activity" | "artifacts" | "design-system" | "context" | "access" | "members" | "settings";
+export type WorkspaceTab = "overview" | "goal" | "jobs" | "activity" | "artifacts" | "design-system" | "context" | "access" | "members" | "settings" | "settled";
 
 export const store = new Store();
 

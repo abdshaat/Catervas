@@ -1,4 +1,4 @@
-import { EVALUATOR_JOB, JUDGE_JOB, PEOPLE_NOTE_START, withoutWorkspaceNote, type ContextFile, type ContextProposal } from "@catervas/core";
+import { PEOPLE_NOTE_START, withoutWorkspaceNote, type ContextFile, type ContextProposal } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import type { McpTool } from "../mcp-server.js";
 import { cleanupWaits, CLEANUP_SOURCE, refuseCleanup } from "./cleanup.js";
@@ -10,7 +10,7 @@ import { CATERVAS_AUTHOR, type ContextCenter } from "./context-center.js";
  * the tool propose_context_change, who may call it, and when Catervas approves a proposal without a person. Both
  * hosts use this module, so that the same calls are refused and the same proposals wait.
  *
- * - Who may propose. A conversation that a board card opened. A conversation the person opened with a plain message
+ * - Who may propose. A thread with a request that changes code (before threads: a conversation that a board card opened). A conversation the person opened with a plain message
  *   may propose only when the person's newest message there asks the agent to remember something, and the proposal
  *   then records the person's words as its evidence. Catervas reads those words from the conversation itself, never
  *   from the tool's arguments. A run of a job or a loop is refused, except the run Catervas itself started last of a job
@@ -24,7 +24,7 @@ import { CATERVAS_AUTHOR, type ContextCenter } from "./context-center.js";
 
 /** Where a call to propose_context_change came from, as the host found it. */
 export type ProposalOrigin =
-  | { from: "card"; cardId: string; conversation: string }
+  | { from: "thread"; conversation: string }
   | { from: "person"; words: string; conversation: string }
   | { from: "job"; job: string; conversation: string | null }
   | { refused: string };
@@ -35,8 +35,8 @@ export interface ProposalFacts {
   conversation: string | null;
   /** True when that conversation belongs to a run of a job or a loop. */
   inRun: boolean;
-  /** Whom the conversation is with, as the store keeps it: "card:<id>" for a card's conversation, else null. */
-  peer: string | null;
+  /** True when the thread holds a request that changes code (threads, 19 December 2026), which replaced a card's conversation. */
+  codeThread: boolean;
   /** The newest message written to the agent in that conversation, as the store keeps it, or null when none. */
   lastMessage: () => Promise<string | null>;
   /**
@@ -48,25 +48,16 @@ export interface ProposalFacts {
 
 const NO_CONVERSATION =
   "Catervas cannot tell which conversation this call came from, so it cannot propose a context change. Name what the next conversation must know in your reply instead.";
-const IN_RUN = "A run of a job or a loop cannot propose a context change. Only a conversation that a card opened can, or one in which the person asks you to remember something.";
+const IN_RUN = "A run of a job or a loop cannot propose a context change. Only a thread with a request that changes code can, or one in which the person asks you to remember something.";
 const NOT_ASKED =
-  "Only a conversation that a card opened can propose a context change, or one in which the person's newest message asks you to remember something. " +
+  "Only a thread with a request that changes code can propose a context change, or one in which the person's newest message asks you to remember something. " +
   "The person did not ask that here, so nothing was proposed. Questions, research and evaluations stay out of the project's context.";
 
 /** Decide where a call came from. */
-/**
- * The peer of a conversation for ProposalFacts, from conversationCards: "card:<id>" when a card opened it, the card
- * given to the caller first, else null. Never the store's teamPeerOf alone: a new agent's first conversation is also
- * kept as its general one (peer ""), and teamPeerOf can give that row, which refused every proposal of the card.
- */
-export function cardPeer(cards: readonly string[] | string): string | null {
-  return Array.isArray(cards) && cards.length > 0 ? `card:${cards[0]}` : null;
-}
-
 export async function proposalOrigin(facts: ProposalFacts): Promise<ProposalOrigin> {
   if (facts.conversation === null) return { refused: NO_CONVERSATION };
   if (facts.inRun) return facts.contextJob ? { from: "job", job: facts.contextJob, conversation: facts.conversation } : { refused: IN_RUN };
-  if (facts.peer?.startsWith("card:")) return { from: "card", cardId: facts.peer.slice("card:".length), conversation: facts.conversation };
+  if (facts.codeThread) return { from: "thread", conversation: facts.conversation };
   const message = await facts.lastMessage();
   const words = message === null ? null : personWordsOf(message);
   if (words === null || !asksToRemember(words)) return { refused: NOT_ASKED };
@@ -117,10 +108,10 @@ export const PROPOSE_CONTEXT_TOOL: McpTool = {
   description:
     "Propose one change to the project's context, which Catervas gives every later conversation: one item of the memory or of a code map note, or one section of the project description. " +
     "It waits in the Context center until a person approves it, unless the workspace accepts lessons by themselves. " +
-    "Use it at the end of real work on a card, for what the next conversation must know and the code does not show: a trap and how to avoid it, a rule the person gave, a fact about the project, or a note on an area of the code. " +
+    "Use it at the end of real work on a code request, for what the next conversation must know and the code does not show: a trap and how to avoid it, a rule the person gave, a fact about the project, or a note on an area of the code. " +
     "Such lessons about the code, tests or repository go here, not to add_knowledge, which keeps facts about the workspace and the person. " +
     "Never propose short-term things, such as how a task stands, research results or answers to questions. " +
-    "In a conversation that no card opened, use it only when the person asks you to remember something: Catervas then records their words as the evidence. " +
+    "In a thread with no code request, use it only when the person asks you to remember something: Catervas then records their words as the evidence. " +
     'file: "project", "memory", or a code map note as repository/area, such as "acme/shop/billing". ' +
     "kind: trap (memory or note), person-rule (memory or project), project-fact (project) or codemap (note). " +
     'action: add, change or remove. For change and remove, item is the item\'s id, such as ctx_1a2b3c4d, from its line "- [id · kind · date] text", or the heading of a section of the project. ' +
@@ -218,11 +209,9 @@ function personEvidence(words: string, given: string | undefined): string {
 /** propose_context_change, for an agent of a workspace, from the origin the host found. */
 export function proposeContextChange(center: ContextCenter, groupId: string, origin: ProposalOrigin, args: Record<string, unknown>): unknown {
   if ("refused" in origin) throw new CatervasError(403, origin.refused);
-  // The judge and the evaluator only check a card's change: what later conversations must know comes from the card's own.
-  if (origin.from === "job" && (origin.job === JUDGE_JOB || origin.job === EVALUATOR_JOB)) throw new CatervasError(403, "Catervas's judge and evaluator do not propose context changes. Only check the change, and report the step with finish_step.");
   const file = proposalFile(center, groupId, textArg(args, "file") ?? "");
   const evidence = textArg(args, "evidence");
-  const source = origin.from === "card" ? `card ${origin.cardId}` : origin.from === "person" ? "person" : `job ${origin.job}`;
+  const source = origin.from === "thread" ? `thread ${origin.conversation}` : origin.from === "person" ? "person" : `job ${origin.job}`;
   if (source === CLEANUP_SOURCE) {
     const refused = refuseCleanup(center, groupId, file, args.action);
     if (refused !== null) throw new CatervasError(400, refused);

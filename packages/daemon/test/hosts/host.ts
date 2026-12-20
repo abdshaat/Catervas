@@ -2,7 +2,6 @@ import type { FileBytes } from "../../src/files.js";
 import type { SqlDatabase } from "../../src/sql.js";
 import type { Call, Identity, Limits, Usage } from "../../src/sockets.js";
 import type { Secrets } from "../../src/vault.js";
-import { describeBoard } from "./board.js";
 import { describeFileBytes } from "./file-bytes.js";
 import { describePages } from "./pages.js";
 import { describeSecrets } from "./secrets.js";
@@ -36,11 +35,10 @@ export interface TestHost {
   };
 }
 
-/** Every test a host must pass: the store, the notice engine, the board, the pages, files, secrets and the three sockets. */
+/** Every test a host must pass: the store, the notice engine, the pages, files, secrets and the three sockets. */
 export function describeHost(host: TestHost): void {
   describeStore(host);
   describeNoticeEngine(host);
-  describeBoard(host);
   describePages(host);
   describeFileBytes(host.name, () => host.fileBytes());
   describeSecrets(host.name, () => host.secrets());

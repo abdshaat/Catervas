@@ -20,14 +20,13 @@ import { CONNECT_CATO_WORDS } from "./connectCato";
 import { store, useCatervas } from "./store";
 import { Button, LogoMark, Seal } from "./ui";
 import { MAKE_TONE } from "./itemIcon";
-import { BoardSymbol, ScheduleSymbol } from "./placeSymbols";
+import { ScheduleSymbol } from "./placeSymbols";
 
-/** The symbol of what each way to start makes: a page in its blue, and a job and a card as on the rail. */
+/** The symbol of what each way to start makes: a page in its blue, and a job as on the rail. */
 const MODE_ICON: Record<HomeMode, ReactNode> = {
   ask: <MessageSquare size={15} aria-hidden />,
   page: <FileText size={15} aria-hidden className={MAKE_TONE.page} />,
   job: <ScheduleSymbol size={15} />,
-  card: <BoardSymbol size={15} />,
 };
 
 /**

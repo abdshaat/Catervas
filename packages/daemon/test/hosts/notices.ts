@@ -54,7 +54,7 @@ function place(store: Store, reopen: () => Store): Place {
     goesDown: null,
     hubs: [],
     host: {
-      groups: () => [g],
+      groups: () => [t.group],
       agent: (agentId): AgentRecord | null => t.store.getAgent(agentId),
       members: () => [bo],
       start: async () => undefined,
@@ -96,8 +96,28 @@ function place(store: Store, reopen: () => Store): Place {
 
 const news = (sessionId: string): TurnNews => ({ kind: "ended", sessionId, reason: "done" });
 
-/** Tell Bo about a card, as the board does when the person gives him one. */
-const card = (t: Place, hub: Notices, id: string, words: string) => hub.tellAboutCard(t.group.id, t.bo.id, words, `Card ${id} was given to Bo.`, { cardId: id });
+/**
+ * Hand Bo the workspace's goal, as the person does with the goal's Start: the one notice left since threads
+ * (19 December 2026), when the board's notices of cards and their comments left.
+ */
+const goal = (t: Place, hub: Notices, words: string) => {
+  t.group = { ...t.group, goal: { text: words, setAt: Date.now() } };
+  t.store.saveGroup(t.group);
+  hub.startGoal(t.group.id);
+};
+
+/**
+ * A notice of one piece of work, written as the engine writes one, with the key that keeps the piece's notices in one
+ * conversation, and looked at at once. Since threads only the goal sends notices, each goal with a key of its own, but
+ * the engine keeps a piece's later notices in its conversation, and hands one over in a tool's answer there.
+ */
+const threaded = (t: Place, hub: Notices, thread: string, words: string) => {
+  t.store.insertTeamMessage(
+    { groupId: t.group.id, kind: "notice", fromId: null, fromName: "Catervas", toId: t.bo.id, toName: t.bo.name, taskId: null, body: words, prompt: `From Catervas:\n\n${words}`, urgent: false, fromSession: null, thread, createdAt: Date.now() },
+    t.group.ownerId,
+  );
+  hub.tick();
+};
 
 async function until(check: () => boolean, ms = 3000): Promise<void> {
   const end = Date.now() + ms;
@@ -123,11 +143,11 @@ export function describeNoticeEngine(host: TestHost): void {
     it("hands a notice to its agent, once", async () => {
       const t = make();
       t.hub().boot();
-      card(t, t.hubs[0]!, "kcard_one", "You were given a card.");
+      goal(t, t.hubs[0]!, "Ship the shop.");
       await until(() => t.sent.length === 1);
       expect(t.sent[0]).toMatchObject({ agentId: t.bo.id });
       expect(t.sent[0]!.text).toContain("From Catervas:");
-      expect(t.sent[0]!.text).toContain("You were given a card.");
+      expect(t.sent[0]!.text).toContain("Ship the shop.");
       t.hubs[0]!.tick();
       await sleep(50);
       expect(t.sent).toHaveLength(1);
@@ -137,7 +157,7 @@ export function describeNoticeEngine(host: TestHost): void {
       const t = make();
       t.hub().boot();
       t.goesDown = "before";
-      card(t, t.hubs[0]!, "kcard_plan", "The plan is on the page.");
+      goal(t, t.hubs[0]!, "The plan is on the page.");
       await until(() => t.store.waitingTeamMessages(t.bo.id).some((each) => t.store.teamHandover(each.id) !== null));
       const [message] = t.store.waitingTeamMessages(t.bo.id);
 
@@ -155,7 +175,7 @@ export function describeNoticeEngine(host: TestHost): void {
       t.hub().boot();
       // Bo takes the notice, and Catervas goes down before it writes down that he did.
       t.goesDown = "after";
-      card(t, t.hubs[0]!, "kcard_once", "Only once, please.");
+      goal(t, t.hubs[0]!, "Only once, please.");
       await until(() => t.sent.length === 1);
       const [message] = t.store.waitingTeamMessages(t.bo.id);
       expect(message).toBeDefined();
@@ -180,7 +200,7 @@ export function describeNoticeEngine(host: TestHost): void {
       const t = make();
       t.hub().boot();
       t.goesDown = "before";
-      card(t, t.hubs[0]!, "kcard_busy", "Only once.");
+      goal(t, t.hubs[0]!, "Only once.");
       await until(() => t.store.waitingTeamMessages(t.bo.id).some((each) => t.store.teamHandover(each.id) !== null));
       t.goesDown = null;
       t.hubs[0]!.tick();
@@ -192,12 +212,12 @@ export function describeNoticeEngine(host: TestHost): void {
       const t = make();
       const made = t.hub();
       made.boot();
-      card(t, made, "kcard_first", "First.");
+      threaded(t, made, "work:first", "First.");
       await until(() => t.sent.length === 1);
       const sessionId = t.sent[0]!.sessionId;
-      // Bo is replying in the card's conversation when someone writes on the card.
+      // Bo is replying in that conversation when a second notice of the same piece of work comes.
       t.busy.set(t.bo.id, new Set([sessionId]));
-      card(t, made, "kcard_first", "A comment.");
+      threaded(t, made, "work:first", "More on it.");
       await sleep(50);
       expect(t.sent).toHaveLength(1);
       t.busy.delete(t.bo.id);
@@ -210,18 +230,18 @@ export function describeNoticeEngine(host: TestHost): void {
       const t = make();
       const made = t.hub();
       made.boot();
-      // Bo works on two cards, each in a conversation of its own.
-      card(t, made, "kcard_asks", "First card.");
+      // Bo works on two pieces of work, each in a conversation of its own.
+      threaded(t, made, "work:asks", "First piece.");
       await until(() => t.sent.length === 1);
-      card(t, made, "kcard_other", "Second card.");
+      threaded(t, made, "work:other", "Second piece.");
       await until(() => t.sent.length === 2);
       const asking = t.sent[0]!.sessionId;
       const other = t.sent[1]!.sessionId;
       expect(other).not.toBe(asking);
-      // In the first card's conversation Bo asks the person a question; then both conversations are busy.
-      made.followCard(t.bo.id, "kcard_question", asking);
+      // The answer to a question Bo asked in the first conversation belongs there; then both conversations are busy.
+      t.store.setTeamConversation(t.bo.id, "work:question", asking);
       t.busy.set(t.bo.id, new Set([asking, other]));
-      card(t, made, "kcard_question", "The person answered: Yes.");
+      threaded(t, made, "work:question", "The person answered: Yes.");
       await sleep(50);
       expect(t.sent).toHaveLength(2);
       // A tool call from the other conversation must not carry the answer, which belongs to the asking one.
@@ -231,7 +251,7 @@ export function describeNoticeEngine(host: TestHost): void {
       expect(made.arrived({ agentId: t.bo.id, groupId: t.group.id, conversation: asking })).toContain("The person answered: Yes.");
     });
 
-    it("reads a store saved while agents wrote to each other: their waiting messages are not handed over, a team's pause is let go, and cards still go", async () => {
+    it("reads a store saved while agents wrote to each other: their waiting messages are not handed over, a team's pause is let go, and notices still go", async () => {
       const t = make();
       // Saved before workspaces held one agent: a message from a teammate waiting for Bo, and a team the person paused.
       const old = t.store.insertTeamMessage(
@@ -244,7 +264,7 @@ export function describeNoticeEngine(host: TestHost): void {
       expect(t.store.teamMessage(old.id)?.state).toBe("failed");
       expect(made.held(t.group.id)).toBe(false);
       expect(t.store.wakeups("notices").some((row) => row.key === "tick")).toBe(false);
-      card(t, made, "kcard_after", "Still told.");
+      goal(t, made, "Still told.");
       await until(() => t.sent.length === 1);
       expect(t.sent[0]!.text).toContain("Still told.");
     });
@@ -254,7 +274,7 @@ export function describeNoticeEngine(host: TestHost): void {
       const made = t.hub();
       made.boot();
       made.hold(t.group.id, "limit");
-      card(t, made, "kcard_held", "Wait for it.");
+      goal(t, made, "Wait for it.");
       await sleep(100);
       expect(t.sent).toEqual([]);
       made.release(t.group.id, "another reason");
@@ -279,7 +299,7 @@ export function describeNoticeEngine(host: TestHost): void {
       expect(tick()).toBeNull();
       // A notice that cannot be handed over yet keeps the clock looking until it is.
       t.goesDown = "before";
-      card(t, made, "kcard_wait", "When you can.");
+      goal(t, made, "When you can.");
       expect(tick()).toBe(now.at + LIMITS.tickMs);
       made.tick();
       expect(tick()).toBe(now.at + LIMITS.tickMs);

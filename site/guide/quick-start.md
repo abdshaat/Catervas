@@ -75,7 +75,7 @@ Read more in [Chat, approvals and previews](/guide/chat-and-approvals).
 
 ## What next
 
-- [Concepts](/guide/concepts) explains workspaces, agents, cards, jobs and the other ideas of Catervas.
+- [Concepts](/guide/concepts) explains workspaces, agents, threads, jobs and the other ideas of Catervas.
 - [GitHub](/guide/github) connects the workspace to its own GitHub account.
 - [Connectors and skills](/guide/connectors-and-skills) gives the agent services such as Notion, and written instructions for tasks.
-- [The board](/guide/board) keeps track of the work as cards.
+- [Threads](/guide/threads) explains how Catervas follows each request until it is finished.

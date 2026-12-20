@@ -31,7 +31,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
 import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
 import { AgentContextMenu, AgentMenuButton, anchorBelow, newChatWith, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
-import { ArtifactsSymbol, BoardSymbol, HomeSymbol, LibrarySymbol, ScheduleSymbol, WaitingSymbol } from "./placeSymbols";
+import { ArtifactsSymbol, HomeSymbol, LibrarySymbol, ScheduleSymbol, SettledSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { PageTree, setPageOpen } from "./PageTree";
@@ -54,7 +54,7 @@ import type { GlobalSection } from "./globalSettings";
 /**
  * The one sidebar of the dashboard (redesign of 16 December 2026, design system "Catervas dashboard"). It took the
  * place of the dark rail of places, the top bar and the side list beside them. From top to bottom: the workspace
- * switcher, Search and New chat, the places of the workspace, its Agents, and Library, Settings and the person at the
+ * switcher, Search and New thread, the places of the workspace, its Agents, and Library, Settings and the person at the
  * foot. Settings put their own parts in this same column, with Back at the top. Since 19 December 2026 (owner) the
  * open agent's conversations stand in a second column to the right of this one (`ConversationSidebar.tsx`) on a
  * screen 1024 px wide or wider; on a narrower one they still hang under the agent's row here.
@@ -95,16 +95,16 @@ export function Sidebar({
 }
 
 /**
- * The places the sidebar lists, top to bottom, in the order of the design: Home, Waiting on you, Board, Artifacts,
- * Schedule. Artifacts took the place of Pages and Design System on 19 December 2026. A place this Catervas does not
- * offer is left out, never greyed, and the places of a workspace show only while one is on screen, so the agents in
- * no workspace keep Home and Waiting on you only.
+ * The places the sidebar lists, top to bottom, in the order of the design: Home, Waiting on you, Settled, Artifacts,
+ * Schedule. Artifacts took the place of Pages and Design System, and Settled, the workspace's finished threads, the
+ * place of the Board, on 19 December 2026. A place this Catervas does not offer is left out, never greyed, and the
+ * places of a workspace show only while one is on screen, so the agents in no workspace keep Home and Waiting on you only.
  */
 export function sidebarPlaces(offers: HostOffers, inWorkspace: boolean, keepsPages: boolean): Place[] {
   return [
     "home",
     ...(offers.agents ? (["waiting"] as const) : []),
-    ...(inWorkspace ? (["board"] as const) : []),
+    ...(offers.agents && inWorkspace ? (["settled"] as const) : []),
     ...(inWorkspace && keepsPages ? (["artifacts"] as const) : []),
     ...(inWorkspace && offers.jobs ? (["jobs"] as const) : []),
   ];
@@ -259,8 +259,8 @@ function MainNav({
           <button
             type="button"
             className="side-new"
-            title={`New chat with ${chatAgent.name}`}
-            aria-label={`New chat with ${chatAgent.name}`}
+            title={`New thread with ${chatAgent.name}`}
+            aria-label={`New thread with ${chatAgent.name}`}
             onClick={() => {
               newChatWith(chatAgent);
               onShown();
@@ -286,9 +286,9 @@ function MainNav({
               />
             </li>
           )}
-          {group && places.includes("board") && (
+          {group && places.includes("settled") && (
             <li>
-              <SideRow icon={<BoardSymbol size={16} />} label="Board" active={onTab("board") || onTab("list")} onClick={() => go("board")} />
+              <SideRow icon={<SettledSymbol size={16} />} label="Settled" active={onTab("settled")} onClick={() => go("settled")} />
             </li>
           )}
           {group && places.includes("artifacts") && (
@@ -440,13 +440,13 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
           <span className={`min-w-0 flex-1 truncate ${stopped ? "text-ink-3" : ""}`}>{agent.name}</span>
           <span className="sr-only">{status.label}</span>
         </button>
-        {/* New chat and the menu show while the pointer or the keyboard is on the row, and always on a touch screen. */}
+        {/* New thread and the menu show while the pointer or the keyboard is on the row, and always on a touch screen. */}
         <span className="hidden gap-0.5 group-focus-within/agent:flex group-hover/agent:flex [@media(hover:none)]:flex">
           {!agent.jobsOnly && (
             <button
               type="button"
-              aria-label={`New chat with ${agent.name}`}
-              title="New chat"
+              aria-label={`New thread with ${agent.name}`}
+              title="New thread"
               onClick={() => {
                 newChatWith(agent);
                 onShown();

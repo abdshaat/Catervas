@@ -345,18 +345,6 @@ function fromOlderGroup(value: unknown): unknown {
  * sign-ins, and one set of skills, used by every agent that is put in it.
  * Secret values are kept in the vault under the group, never here.
  */
-/**
- * How a workspace's board of cards tells its agent about work. The person
- * chooses, for each workspace, whether the agent is told when it is given a
- * card. Rules saved by an older version may hold more; they are left out.
- */
-export const KanbanRules = z.object({
-  tellAssignee: z.boolean().default(true),
-});
-export type KanbanRules = z.infer<typeof KanbanRules>;
-
-export const DEFAULT_KANBAN_RULES: KanbanRules = { tellAssignee: true };
-
 export const GroupSpec = z.preprocess(fromOlderGroup, z.object({
   id: z.string(),
   ownerId: z.string(),
@@ -376,8 +364,7 @@ export const GroupSpec = z.preprocess(fromOlderGroup, z.object({
   repositories: z.array(z.string()).nullable().default(null),
   /** The goal the person set for the workspace's agent. */
   goal: GoalSpec.default(NO_GOAL),
-  /** How its board of cards hands out work, as the person chose. */
-  kanban: KanbanRules.default(DEFAULT_KANBAN_RULES),
+  // "kanban", the board's rules, left with the board (threads, 19 December 2026); a saved spec that holds it is read without it.
   /** The levels of access the person set for the workspace's connectors, by connector name, for every agent in it. */
   access: AccessByConnector.default({}),
   /**
@@ -434,8 +421,6 @@ export const UpdateGroupInput = z.object({
   githubAccountId: z.string().nullable().optional(),
   /** What the workspace's agent is to achieve. An empty text takes the goal away. */
   goal: z.string().max(GOAL_LIMIT).optional(),
-  /** How the workspace's board hands out work. Only the rules given change. */
-  kanban: KanbanRules.partial().optional(),
 });
 export type UpdateGroupInput = z.infer<typeof UpdateGroupInput>;
 

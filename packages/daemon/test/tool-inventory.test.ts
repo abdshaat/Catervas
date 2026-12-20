@@ -5,8 +5,9 @@ describe("the inventory of Cato's system tools", () => {
   const inventory = toolInventory();
 
   it("gives every exposed tool an owner, a purpose and a disposition, with no name twice", () => {
-    // 59 on 18 December 2026, after the 21 tools of spreadsheets, folders and whiteboards left.
-    expect(inventory.length).toBeGreaterThan(50);
+    // 59 on 18 December 2026, after the 21 tools of spreadsheets, folders and whiteboards left, and 43 on 19 December
+    // 2026, after the board's and the software factory's tools left with threads and the seven thread tools came.
+    expect(inventory.length).toBeGreaterThan(40);
     const names = inventory.map((entry) => entry.name);
     expect(new Set(names).size).toBe(names.length);
     for (const entry of inventory) {
@@ -68,6 +69,11 @@ describe("the inventory of Cato's system tools", () => {
     expect(retired.find((entry) => entry.name === "draw_diagram")?.replacement).toContain("plan in a page");
     for (const gone of ["create_spreadsheet", "read_table", "add_records", "create_folder", "move_item", "draw_diagram", "read_whiteboard"]) {
       expect(offered.has(gone), gone).toBe(false);
+    }
+    // The board's and the software factory's tools left with threads: retired, each sent to the thread tools.
+    for (const gone of ["create_board_card", "move_board_card", "read_task_board", "create_epic", "record_evidence", "deliver_run"]) {
+      expect(offered.has(gone), gone).toBe(false);
+      expect(retired.find((entry) => entry.name === gone)?.replacement, gone).toContain("add_request");
     }
     for (const entry of retired) expect(entry.stillExposed).toBe(false);
     expect(retired.some((entry) => offered.has(entry.name) && entry.stillExposed)).toBe(false);

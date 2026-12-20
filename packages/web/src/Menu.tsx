@@ -234,7 +234,7 @@ const TAB_ICONS: Record<AgentTab, ReactNode> = {
 };
 
 /**
- * Opens a new conversation with an agent, from the sidebar's New chat buttons and from the agent's menu. A stopped
+ * Opens a new conversation with an agent, from the sidebar's New thread buttons and from the agent's menu. A stopped
  * agent is started first (owner, 19 December 2026), so one press always gives a new conversation.
  */
 export function newChatWith(agent: AgentView): void {
@@ -258,7 +258,7 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
       {/* An agent that only runs jobs has no chat. */}
       {!agent.jobsOnly && (
         <MenuItem icon={<SquarePen size={14} />} onSelect={act(() => newChatWith(agent))}>
-          New chat
+          New thread
         </MenuItem>
       )}
       {running ? (

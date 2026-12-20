@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { mergedResult, stateAfterPullRequests, threadState, type LinkedPullRequest, type ThreadFacts, type ThreadRequest } from "../src/thread-state.js";
+
+const pull = (number: number, state: LinkedPullRequest["state"]): LinkedPullRequest => ({
+  url: `https://github.com/acme/site/pull/${number}`,
+  repo: "acme/site",
+  number,
+  state,
+  title: `Change ${number}`,
+  checkedAt: 1,
+});
+
+const request = (over: Partial<ThreadRequest> = {}): ThreadRequest => ({
+  id: "req_1",
+  agentId: "a",
+  sessionId: "s",
+  words: "Do it",
+  code: false,
+  state: "open",
+  result: null,
+  pullRequests: [],
+  createdAt: 1,
+  endedAt: null,
+  ...over,
+});
+
+const quiet: ThreadFacts = {
+  requests: [],
+  unhandledMessage: false,
+  asking: false,
+  busy: false,
+  waitsOnStarted: false,
+  helpersWorking: false,
+  lastEnd: "done",
+  agentFailed: false,
+};
+
+describe("threadState", () => {
+  it("is settled only when every request is finished and nothing goes on", () => {
+    expect(threadState({ ...quiet, requests: [request({ state: "settled" }), request({ state: "closed" })] })).toEqual({ settled: true });
+  });
+
+  it("keeps a thread with no requests, or with a message no request answered, unsettled", () => {
+    expect(threadState(quiet)).toEqual({ settled: false, reason: "idle", detail: "No request yet." });
+    expect(threadState({ ...quiet, requests: [request({ state: "settled" })], unhandledMessage: true })).toEqual({
+      settled: false,
+      reason: "idle",
+      detail: "A message has no request yet.",
+    });
+  });
+
+  it("checks the reasons in order: needs you, working, idle, then waiting for a merge", () => {
+    const requests = [request({ state: "merge", code: true, pullRequests: [pull(3, "open")] })];
+    expect(threadState({ ...quiet, requests, asking: true, busy: true })).toMatchObject({ reason: "needs-you" });
+    expect(threadState({ ...quiet, requests, busy: true })).toMatchObject({ reason: "working" });
+    expect(threadState({ ...quiet, requests, helpersWorking: true })).toMatchObject({ reason: "working" });
+    expect(threadState({ ...quiet, requests, waitsOnStarted: true })).toMatchObject({ reason: "working" });
+    expect(threadState({ ...quiet, requests: [...requests, request()] })).toMatchObject({ reason: "idle" });
+    expect(threadState({ ...quiet, requests })).toEqual({ settled: false, reason: "merge", detail: "Waiting for the merge of PR 3." });
+  });
+
+  it("says why an idle thread stopped", () => {
+    expect(threadState({ ...quiet, requests: [request()], lastEnd: "error" })).toMatchObject({ detail: "The last reply ended in an error." });
+    expect(threadState({ ...quiet, requests: [request()], lastEnd: "limit" })).toMatchObject({ detail: "The last reply stopped at the model's usage limit." });
+    expect(threadState({ ...quiet, requests: [request({ code: true })] })).toMatchObject({ detail: "No pull request found yet." });
+  });
+
+  it("puts a code request whose pull requests all closed without a merge on Needs you", () => {
+    const closed = request({ code: true, pullRequests: [pull(7, "closed")] });
+    expect(threadState({ ...quiet, requests: [closed] })).toEqual({ settled: false, reason: "needs-you", detail: "PR 7 was closed without a merge." });
+  });
+});
+
+describe("stateAfterPullRequests", () => {
+  it("settles a code request when every linked pull request is merged, and opens it again when all closed", () => {
+    expect(stateAfterPullRequests(request({ code: true, state: "merge", pullRequests: [pull(1, "merged"), pull(2, "merged")] }))).toBe("settled");
+    expect(stateAfterPullRequests(request({ code: true, state: "open", pullRequests: [pull(1, "merged")] }))).toBe("settled");
+    expect(stateAfterPullRequests(request({ code: true, state: "merge", pullRequests: [pull(1, "merged"), pull(2, "open")] }))).toBe("merge");
+    expect(stateAfterPullRequests(request({ code: true, state: "merge", pullRequests: [pull(1, "closed")] }))).toBe("open");
+    expect(stateAfterPullRequests(request({ code: true, state: "merge", pullRequests: [pull(1, "closed"), pull(2, "merged")] }))).toBe("settled");
+    expect(stateAfterPullRequests(request({ code: true, state: "closed", pullRequests: [pull(1, "merged")] }))).toBe("closed");
+  });
+
+  it("writes the result of a merged code request from its pull requests", () => {
+    expect(mergedResult(request({ pullRequests: [pull(1, "merged"), pull(2, "closed")] }))).toBe("Change 1: https://github.com/acme/site/pull/1 (merged)");
+  });
+});

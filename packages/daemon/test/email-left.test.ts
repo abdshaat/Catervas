@@ -5,14 +5,17 @@ import { afterAll, describe, expect, it } from "vitest";
 import { DB_NAME } from "@catervas/core";
 import type { GroupView } from "../src/index.js";
 import type { JobDetail } from "../src/job-book.js";
+import { BOARD_ARCHIVE_NAME } from "../src/board-left.js";
 import { EMAIL_LEFT_NOTE, forgetEmailSecrets } from "../src/email-left.js";
 import { EMAIL_LEFT_STEP, Store } from "../src/store.js";
-import { Client, boot, tempHome } from "./helpers.js";
+import { Client, boot, restoreBoardTables, tempHome } from "./helpers.js";
 
 /*
  * Email left Catervas (owner, 16 December 2026: "Catervas agents will not be able to read or write emails"), and the
  * owner chose that all the mail Catervas kept goes. The stored mail, the mail activity, the sends that waited for a yes
  * and their cards go; a job that woke when an email arrived stays, switched off, with no time to wake and a note.
+ * Since threads (19 December 2026) the board's tables are dropped at each start after the page "Board archive" is
+ * written, so the cards here are put back with the board's tables, as an install from before both changes has them.
  */
 
 const homes: string[] = [];
@@ -30,10 +33,16 @@ const OLD_MAIL = `
 
 /**
  * Put a home back to just before the step that took email out: the old mail tables with a row in each, the job woken
- * by an email, and the card that asked to send one.
+ * by an email, and on the board the card that asked to send one beside a card that stays.
  */
-function asBeforeEmailLeft(home: string, groupId: string, emailJobId: string, sendCardId: string): void {
+function asBeforeEmailLeft(home: string, groupId: string, emailJobId: string, sendCardId: string, keptCardId: string): void {
   const db = new Database(path.join(home, DB_NAME));
+  restoreBoardTables(db);
+  const { owner_id: owner } = db.prepare(`SELECT owner_id FROM groups WHERE id = ?`).get(groupId) as { owner_id: string };
+  db.prepare(`INSERT INTO kanban_columns (id, owner_id, group_id, name, position, created_at, updated_at) VALUES ('kcol_todo', ?, ?, 'To do', 0, 1, 1)`).run(owner, groupId);
+  const card = db.prepare(`INSERT INTO kanban_cards (id, owner_id, group_id, column_id, title, position, created_at, updated_at) VALUES (?, ?, ?, 'kcol_todo', ?, ?, 1, 1)`);
+  card.run(sendCardId, owner, groupId, "Send the reply to Dana?", 0);
+  card.run(keptCardId, owner, groupId, "Fix the login page", 1);
   db.exec(OLD_MAIL);
   db.prepare(`INSERT INTO email_activity (group_id, agent_id, agent_name, action, created_at) VALUES (?, 'a', 'Ada', 'read', 1)`).run(groupId);
   db.prepare(`INSERT INTO email_pending_sends (card_id, group_id, agent_id, agent_name, question, draft_id, created_at) VALUES (?, ?, 'a', 'Ada', 'Send it?', 'd1', 1)`).run(sendCardId, groupId);
@@ -71,11 +80,9 @@ describe("Catervas after email left it", () => {
     const other = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/jobs`, { name: "Weekly notes", schedule: { days: "monday", time: "09:00" }, runner: agent.id, steps });
     await client.call("PUT", `/api/jobs/${mailJob.id}/switch`, { on: true });
     await client.call("PUT", `/api/jobs/${other.id}/switch`, { on: true });
-    const sendCard = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Send the reply to Dana?" });
-    const keptCard = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Fix the login page" });
     await client.daemon.close();
 
-    asBeforeEmailLeft(home, group.id, mailJob.id, sendCard.id);
+    asBeforeEmailLeft(home, group.id, mailJob.id, "kcard_send", "kcard_kept");
     client = await boot(home);
     try {
       const noted = await client.call<JobDetail>("GET", `/api/jobs/${mailJob.id}`);
@@ -94,12 +101,14 @@ describe("Catervas after email left it", () => {
       const untouched = await client.call<JobDetail>("GET", `/api/jobs/${other.id}`);
       expect(untouched.on).toBe(true);
       expect(untouched.steps.some((step) => step.kind === "note")).toBe(false);
-      // The card that asked to send an email is gone; every other card stays.
-      const board = await client.call<{ cards: { id: string }[] }>("GET", `/api/groups/${group.id}/kanban`);
-      const cards = board.cards.map((card) => card.id);
-      expect(cards).toContain(keptCard.id);
-      expect(cards).not.toContain(sendCard.id);
+      // The card that asked to send an email is gone; every other card stays, on the page that keeps the board.
+      const groups = await client.call<{ id: string; items: { id: string; kind: string; name: string }[] }[]>("GET", "/api/groups");
+      const archive = groups.find((each) => each.id === group.id)!.items.find((item) => item.kind === "page" && item.name === BOARD_ARCHIVE_NAME)!;
+      const kept = (await client.call<{ content: { markdown: string } }>("GET", `/api/items/${archive.id}`)).content.markdown;
+      expect(kept).toContain("Fix the login page");
+      expect(kept).not.toContain("Dana");
       const tables = tablesOf(home);
+      expect(tables.filter((name) => name.startsWith("kanban"))).toEqual([]);
       expect(tables.filter((name) => /^(email_|mail_|domain_emails)/.test(name))).toEqual([]);
       expect(tables).toContain("jobs_from_email");
       const db = new Database(path.join(home, DB_NAME), { readonly: true });

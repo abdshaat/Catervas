@@ -15,6 +15,12 @@ export const MAX_CHAT_CHOICES = 8;
 export const MAX_QUESTION_LENGTH = 300;
 /** The longest a choice may be. */
 export const MAX_CHOICE_LENGTH = 120;
+/** The longest the details of a question from ask_the_person may be. */
+export const MAX_DETAILS_LENGTH = 8000;
+/** The longest a question from ask_the_person may be, as the board's question cards allowed. */
+export const MAX_PERSON_QUESTION_LENGTH = 200;
+/** The most choices a question from ask_the_person may have, as the board's question cards allowed. */
+export const MAX_PERSON_CHOICES = 10;
 /** The longest a person's own answer may be. */
 export const MAX_OWN_ANSWER_LENGTH = 2000;
 
@@ -41,10 +47,16 @@ export type SignInConnector = z.infer<typeof SignInConnector>;
  */
 export const ChatQuestion = z.object({
   question: z.string(),
-  kind: z.enum(["choice", "yes-no", "sign-in"]),
+  /**
+   * "text" (an answer in the person's own words) and "action" (something the person does, then presses the button)
+   * come only from ask_the_person, since threads replaced the board's question cards (19 December 2026).
+   */
+  kind: z.enum(["choice", "yes-no", "sign-in", "text", "action"]),
   choices: z.array(z.string()),
   /** True when the person may pick several choices. */
   multiple: z.boolean(),
+  /** What the person needs to know to answer, from ask_the_person: the background and the agent's recommendation. Markdown. */
+  details: z.string().optional(),
   /** For a sign-in question: the connector to sign in to. */
   connector: SignInConnector.optional(),
 });
@@ -111,6 +123,40 @@ export function readChatQuestions(given: unknown): ChatQuestion[] {
 }
 
 /**
+ * Read the one question an agent gave to ask_the_person, or throw a sentence that tells the agent what to fix. Since
+ * threads (19 December 2026) such a question waits in the thread it was asked from, on Waiting on you and in the chat.
+ */
+export function readPersonQuestion(raw: Record<string, unknown>): ChatQuestion {
+  const question = typeof raw.question === "string" ? raw.question.trim() : "";
+  if (question === "") throw new Error('Give "question": one plain sentence.');
+  if (question.length > MAX_PERSON_QUESTION_LENGTH) throw new Error(`Keep "question" to ${MAX_PERSON_QUESTION_LENGTH} characters; put the rest in "details".`);
+  const details = typeof raw.details === "string" && raw.details.trim() !== "" ? raw.details.trim() : undefined;
+  if (details !== undefined && details.length > MAX_DETAILS_LENGTH) throw new Error(`Keep "details" to ${MAX_DETAILS_LENGTH} characters.`);
+  const base = { question, ...(details !== undefined && { details }) };
+  switch (raw.kind) {
+    case "text":
+      return { ...base, kind: "text", choices: [], multiple: false };
+    case "yes-no":
+      return { ...base, kind: "yes-no", choices: YES_NO, multiple: false };
+    case "action": {
+      const button = typeof raw.button === "string" && raw.button.trim() !== "" ? raw.button.trim().slice(0, MAX_CHOICE_LENGTH) : "Done";
+      return { ...base, kind: "action", choices: [button], multiple: false };
+    }
+    case "choice": {
+      const choices = Array.isArray(raw.choices)
+        ? [...new Set(raw.choices.filter((choice): choice is string => typeof choice === "string").map((choice) => choice.trim()).filter(Boolean))]
+        : [];
+      if (choices.length < 2) throw new Error('A "choice" question needs two or more different "choices".');
+      if (choices.length > MAX_PERSON_CHOICES) throw new Error(`Give at most ${MAX_PERSON_CHOICES} choices.`);
+      if (choices.some((choice) => choice.length > MAX_CHOICE_LENGTH)) throw new Error(`Keep each choice to ${MAX_CHOICE_LENGTH} characters.`);
+      return { ...base, kind: "choice", choices, multiple: raw.multiple === true };
+    }
+    default:
+      throw new Error('"kind" is "text", "choice", "yes-no" or "action".');
+  }
+}
+
+/**
  * Check the person's answers against the questions, or throw a sentence that says what is missing. Every
  * question needs an answer: a choice it offers, or the person's own words. A question that takes one choice
  * takes only one.
@@ -154,7 +200,11 @@ export function questionsInWords(questions: readonly ChatQuestion[], strong: (wo
     if (question.kind === "sign-in" && question.connector) {
       return `${strong(`Sign in to ${question.connector.title}:`)} ${question.question}\nPress Sign in on the card in Catervas, then answer here.`;
     }
-    const choices = question.kind === "yes-no" ? "Yes or no" : `${question.choices.join(" · ")}${question.multiple ? " (one or more)" : ""}`;
+    const choices =
+      question.kind === "yes-no" ? "Yes or no"
+      : question.kind === "text" ? "In your own words"
+      : question.kind === "action" ? `When it is done: ${question.choices[0] ?? "Done"}`
+      : `${question.choices.join(" · ")}${question.multiple ? " (one or more)" : ""}`;
     return `${strong(questions.length === 1 ? "Question:" : "Question")} ${question.question}\n${choices}`;
   });
   return `${lines.join("\n\n")}\n\nAnswer here in words, or on the card in Catervas.`;

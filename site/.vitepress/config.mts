@@ -35,7 +35,7 @@ const SIDEBAR = [
   {
     text: "Plan and track work",
     items: [
-      { text: "The board", link: "/guide/board", icon: "kanban" },
+      { text: "Threads", link: "/guide/threads", icon: "threads" },
       { text: "Loops", link: "/guide/loops", icon: "repeat" },
       { text: "Artifacts", link: "/guide/artifacts", icon: "page" },
       { text: "Design systems", link: "/guide/design-system", icon: "palette" },
@@ -105,7 +105,7 @@ function writeAgentFiles(srcDir: string, outDir: string): void {
   const index: string[] = [
     "# Catervas docs",
     "",
-    "> Catervas is a free, open source program (MIT License) that runs on a person's own computer. It gives each project its own workspace, with its own AI agent, GitHub account, connections, skills and files, and nothing from one project reaches another. Each new workspace gets Cato, an agent program built on Goose that Catervas installs by itself; Claude Code, Codex and Hermes are other choices. Catervas provides no AI model: people bring their own key or plan, keep it in the workspace's Model center, and pay the model's maker. An agent can build a whole application from an approved spec (an epic), keep each project's context in the Context center, and look after a delivered application with health checks, repairs and improvements. Catervas is released and is installed from its GitHub repository.",
+    "> Catervas is a free, open source program (MIT License) that runs on a person's own computer. It gives each project its own workspace, with its own AI agent, GitHub account, connections, skills and files, and nothing from one project reaches another. Each new workspace gets Cato, an agent program built on Goose that Catervas installs by itself; Claude Code, Codex and Hermes are other choices. Catervas provides no AI model: people bring their own key or plan, keep it in the workspace's Model center, and pay the model's maker. Each conversation with an agent is a thread: the agent records each request, and Catervas follows the thread until every request is finished, a change to code only when its pull request is merged. Cato keeps each project's context in the Context center. Catervas is released and is installed from its GitHub repository.",
     "",
     `Every page below is Markdown. The same pages as web pages are at the same addresses without .md. All pages in one file: ${site}/llms-full.txt. The product and the company: https://catervas.com/llms.txt. Source code: ${repo}.`,
     "",
@@ -144,7 +144,7 @@ export default defineConfig({
   sitemap: { hostname: site },
   buildEnd: (config) => writeAgentFiles(config.srcDir, config.outDir),
   // Each page names its one address, without .html, as cleanUrls serves it, so that search engines and
-  // AI assistants count /guide/board and /guide/board.html as one page.
+  // AI assistants count /guide/threads and /guide/threads.html as one page.
   transformPageData(pageData) {
     const address = `${site}/${pageData.relativePath}`.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
     pageData.frontmatter.head ??= [];

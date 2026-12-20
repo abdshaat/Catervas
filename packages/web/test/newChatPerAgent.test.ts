@@ -6,18 +6,19 @@ const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.met
 describe("a new chat with any agent from the sidebar", () => {
   // The owner found on 18 December 2026 that a new conversation could begin only from the agent's own page: the
   // sidebar's one New chat button reaches only the agent on screen, or the workspace's first agent.
-  it("gives every agent row its own New chat button beside its menu", () => {
+  // Since 19 December 2026 every conversation is a thread, so the buttons say "New thread"; the code keeps its names.
+  it("gives every agent row its own New thread button beside its menu", () => {
     const sidebar = read("Sidebar.tsx");
     const row = sidebar.slice(sidebar.indexOf("function AgentRow"), sidebar.indexOf("function ConversationSideRow"));
-    expect(row).toMatch(/aria-label=\{`New chat with \$\{agent\.name\}`\}[\s\S]*?newChatWith\(agent\)[\s\S]*?<AgentMenuButton agent=\{agent\} \/>/);
+    expect(row).toMatch(/aria-label=\{`New thread with \$\{agent\.name\}`\}[\s\S]*?newChatWith\(agent\)[\s\S]*?<AgentMenuButton agent=\{agent\} \/>/);
     // An agent that only runs jobs has no chat, so it gets no button.
     expect(row).toMatch(/\{!agent\.jobsOnly && \(\s*<button/);
   });
 
-  it("offers New chat in the agent's menu, which also opens on right-click and on Home", () => {
+  it("offers New thread in the agent's menu, which also opens on right-click and on Home", () => {
     const menu = read("Menu.tsx");
     const items = menu.slice(menu.indexOf("function AgentMenuItems"), menu.indexOf("export function useContextMenu"));
-    expect(items).toMatch(/!agent\.jobsOnly && \([\s\S]*?newChatWith\(agent\)[\s\S]*?New chat/);
+    expect(items).toMatch(/!agent\.jobsOnly && \([\s\S]*?newChatWith\(agent\)[\s\S]*?New thread/);
   });
 
   it("uses one way to open the new chat everywhere, which starts a stopped agent first (owner, 19 December 2026)", () => {
@@ -30,6 +31,6 @@ describe("a new chat with any agent from the sidebar", () => {
     expect(newChat).toMatch(/agent\.state !== "running"\)[\s\S]*?call<AgentView>\("POST", `\/api\/agents\/\$\{agentId\}\/start`\)[\s\S]*?if \(view\.state !== "running"\) return;/);
     expect(newChat).toMatch(/await this\.newSession\(agentId\);\s*\}/);
     const sidebar = read("Sidebar.tsx");
-    expect(sidebar).toMatch(/aria-label=\{`New chat with \$\{chatAgent\.name\}`\}[\s\S]*?newChatWith\(chatAgent\)/);
+    expect(sidebar).toMatch(/aria-label=\{`New thread with \$\{chatAgent\.name\}`\}[\s\S]*?newChatWith\(chatAgent\)/);
   });
 });

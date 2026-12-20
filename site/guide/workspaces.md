@@ -6,9 +6,9 @@ A **workspace** keeps the work for one project in a place of its own. It holds t
 
 A workspace can hold several agents that you talk to. For example, on your own computer you can add a Cato agent beside a Claude Code agent and talk to each one in its own chat. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them.
 
-The agents of a workspace share its pages, board, knowledge base and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connectors, conversations and folder. The skills and connectors that you give to the whole workspace go to every agent in it.
+The agents of a workspace share its pages, threads, knowledge base and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connectors, conversations and folder. The skills and connectors that you give to the whole workspace go to every agent in it.
 
-The agents work independently. Catervas does not make them a team, and they do not send messages to each other. One agent can only reach another agent through a comment on a board card that is given to that agent. Only you give a card to an agent.
+The agents work independently. Catervas does not make them a team, and they do not send messages to each other. Each agent sees which threads of the workspace are not settled, so that it does not ask you the same question again.
 
 To change the agent program of a workspace, add a new agent on the program that you want. Then delete the old agent. You can talk to the new agent the whole time.
 
@@ -41,16 +41,16 @@ A new workspace comes with two things, so that you can begin at once:
 
 A ready-made space starts a workspace set up for one kind of work, so that it is not empty. There are four spaces:
 
-| Space | Board columns | Starter pages | Ready-made set of its agent | Job |
-| --- | --- | --- | --- | --- |
-| **Software product** | To do, Doing, In review, Done | Product brief, Release notes | Software development | Weekly progress summary, Fridays at 16:00 |
-| **Financial management** | To do, Doing, Waiting on someone, Done | Money overview, Month-end checklist | Accounting | Monday money check, Mondays at 09:00 |
-| **Content generation** | To do, Doing, Editing, Ready to publish, Done | Content brief, Style guide | Writing | Weekly content ideas, Mondays at 09:00 |
-| **Marketing** | To do, Doing, Waiting for approval, Done | Marketing brief, Brand voice | Marketing | Weekly content plan, Mondays at 09:00 |
+| Space | Starter pages | Ready-made set of its agent | Job |
+| --- | --- | --- | --- |
+| **Software product** | Product brief, Release notes | Software development | Weekly progress summary, Fridays at 16:00 |
+| **Financial management** | Money overview, Month-end checklist | Accounting | Monday money check, Mondays at 09:00 |
+| **Content generation** | Content brief, Style guide | Writing | Weekly content ideas, Mondays at 09:00 |
+| **Marketing** | Marketing brief, Brand voice | Marketing | Weekly content plan, Mondays at 09:00 |
 
 Fill in the starter pages with the agent first, because the agent reads them before it works. The workspace's agent gets the connectors and skills of one ready-made set from the **Library** that work without a sign-in. You can add the rest of the set from the **Library**.
 
-The job is switched off. It does nothing until you switch it on in **Schedule**. You can change its time and its words first. A workspace with no agent gets the columns and the pages, but no ready-made set and no job.
+The job is switched off. It does nothing until you switch it on in **Schedule**. You can change its time and its words first. A workspace with no agent gets the pages, but no ready-made set and no job.
 
 To connect GitHub, add connectors and add skills for everything inside the workspace, open **Settings** in the sidebar. Then choose **Shared access**.
 
@@ -62,8 +62,8 @@ The sidebar on the left holds every place of Catervas. From the top down, it has
 
 - **The workspace switcher**: the workspace's tile and name, with a down arrow. Its menu lists your workspaces, then **Agents in no workspace** when there are such agents. Then come **New workspace** and **Workspace settings**. When the menu holds more than six entries, it also has a search box.
 - **The button that hides the sidebar**, at the top right of the sidebar. The section "Hiding the sidebar" below describes it.
-- **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New chat** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New chat** starts it first.
-- **The places**, always in this order: **Home**, **Waiting on you**, **Board**, **[Artifacts](/guide/artifacts)** and **Schedule**. **Waiting on you** shows a pink count of what waits on you. **Schedule** shows the number of jobs.
+- **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New thread** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New thread** starts it first.
+- **The places**, always in this order: **Home**, **Waiting on you**, **Settled**, **[Artifacts](/guide/artifacts)** and **Schedule**. **Waiting on you** shows a pink count: the number of unsettled threads in the workspace. **Settled** lists the threads that are finished. [Threads](/guide/threads) explains both. **Schedule** shows the number of jobs.
 - **Agents**, with a row for each agent of the workspace.
 - **At the foot**: **First steps** while the checklist is on, then **Library**, **Settings** and your own row, with your initial, your name and your email.
 
@@ -82,8 +82,8 @@ Under the heading **Agents**, each agent has a row with its Cato and its name. T
 
 The name of a stopped agent is grey. When you point at a row, or reach it with the Tab key, two buttons show at its right end. On a touch screen they always show:
 
-- **New chat** (a pen on a square) starts a new conversation with that agent. When the agent is stopped, **New chat** starts it first.
-- **⋯** opens the agent's menu. You can also right-click the row. The menu also holds **New chat**.
+- **New thread** (a pen on a square) starts a new conversation with that agent. When the agent is stopped, **New thread** starts it first.
+- **⋯** opens the agent's menu. You can also right-click the row. The menu also holds **New thread**.
 
 When you open an agent, its conversations show in a second sidebar, to the right of the first sidebar. The newest conversations come first, under **Today**, **Yesterday** and other days. Press a conversation to open it. The second sidebar shows only on a screen 1024 pixels wide or wider. On a narrower screen, the open agent lists its five newest conversations under its row, and **All conversations** shows the rest.
 
@@ -109,7 +109,7 @@ Under the heading **Catervas** come the parts for the whole of Catervas: **Appea
 
 ### The bar at the top of each screen
 
-Every screen has one thin bar at the top. In a place of a workspace, the bar shows the workspace's name, then **›** and the place, such as "Acme › Board". At its right end are GitHub's **Connect** button and the workspace's **⋯** menu. When the workspace has a GitHub account, the account's name shows in place of **Connect**. On **Home**, the bar also shows the model use of this month. On the **Board**, the bar has a **Board | List** switch.
+Every screen has one thin bar at the top. In a place of a workspace, the bar shows the workspace's name, then **›** and the place, such as "Acme › Pages". At its right end are GitHub's **Connect** button and the workspace's **⋯** menu. When the workspace has a GitHub account, the account's name shows in place of **Connect**. On **Home**, the bar also shows the model use of this month.
 
 An agent's bar shows its Cato, its name and its state, such as **Ready** or **Stopped**. A phone does not show the state. On the **Chat** tab, the bar also shows the name of the open conversation. Press this name to see the agent's other conversations or to search them. The buttons beside it start a new conversation and show the progress panel. Then come the agent's parts as small tabs: **Chat**, **Connectors**, **Skills**, **Loops** and **Customize**. On a screen narrower than 1280 pixels, the tabs show only their symbols. **Start** or **Stop** is at the right end. To see the agent's program, point at its Cato. The agent's **⋯** menu also opens its **Terminal**, where this Catervas offers it.
 
@@ -126,7 +126,7 @@ Open **Settings** in the sidebar, then **General**. You can also choose **Settin
 - **Name**: type the new name and press **Save**. The sidebar, the switcher and the workspace's agent use the new name from then on. **Rename** in the workspace's **⋯** menu does the same.
 - **Colour**: Catervas gives every workspace one of eight colours when it makes the workspace: Teal, Violet, Moss, Plum, Indigo, Ochre, Slate or Clay, in that order. So two workspaces only share a colour when you have more than eight. The colours show as small squares. Point at a square to see its name, and press it to change the colour.
 
-  The colour fills the workspace's tile, with its first letter in white. It also colours the tuft on the head of its agents' Cato. So you can tell at a glance which project a conversation, a card or a question belongs to. The workspace's name always shows beside its colour, so you can tell workspaces apart without the colours.
+  The colour fills the workspace's tile, with its first letter in white. It also colours the tuft on the head of its agents' Cato. So you can tell at a glance which project a thread or a question belongs to. The workspace's name always shows beside its colour, so you can tell workspaces apart without the colours.
 
 - **Logo**: press **Choose a picture…** and pick a PNG, JPEG, WebP, GIF or SVG picture. Catervas keeps a small square copy of it, 128 pixels on each side. The whole picture fits inside this copy, so a square picture fills it best. The logo then takes the place of the workspace's first letter. It shows in the switcher and in the search. The bin button beside **Choose a picture…** removes the logo and brings the letter back.
 
@@ -150,11 +150,7 @@ Press Ctrl and K together (Cmd and K on a Mac), or **Search** at the top of the 
 
 The command bar lists pages and design systems together, in one section called **Artifacts**. Each one shows the artifacts that it sits inside. **Artifacts** under **Go to** opens the Artifacts place.
 
-In a workspace, the command bar also searches inside the workspace's pages, design systems and cards together. It finds the pages and design systems whose text holds the words that you typed, and shows the line that holds them beside each name. It also finds the cards of the workspace's board whose title or description holds the words. Choose a page to open it, or a card to open it on the board. It also offers these actions:
-
-- **New card**, which makes a card with the words that you typed as its title, in the board's first column, and opens it.
-- **New page**, which makes a page with the words that you typed as its name, and opens it.
-- **Give this card to** the workspace's agent, while a card is open on the board.
+In a workspace, the command bar also searches inside the workspace's pages, design systems and threads. It finds the pages and design systems whose text holds the words that you typed, and shows the line that holds them beside each name. It also finds the threads whose title or requests hold the words, and says whether each thread is settled. Choose a page or a thread to open it. The command bar also offers **New page**, which makes a page with the words that you typed as its name, and opens it.
 
 Use the up and down arrows and Enter to choose. Escape closes the command bar.
 
@@ -189,18 +185,17 @@ To send a message to an agent from Home, do these steps:
 2. Choose the agent beside the Send button.
 3. Press Enter.
 
-The message opens a new conversation with that agent, and Catervas takes you to it. If the agent is stopped, Catervas starts it first, which takes a few seconds. The box offers the agent that you chose last time.
+The message opens a new thread with that agent, and Catervas takes you to it. If the agent is stopped, Catervas starts it first, which takes a few seconds. The box offers the agent that you chose last time.
 
 To give the agent files with your message, drag them from your computer anywhere onto the page. Or press the **+** button in the box and choose them. While you hold files over the page, a dashed frame says which agent they will go to. Each file shows above your words, and the message goes after all the files arrive.
 
 You can send files without words. The files are the same kinds that a chat accepts, listed in [Giving an agent a file](/guide/chat-and-approvals#giving-an-agent-a-file). If you choose another agent after you attach files, the files go to that agent instead.
 
-Under the box, four choices say what you want the agent to do with your words:
+Under the box, choices say what you want the agent to do with your words:
 
 - **Ask an agent** sends your words as you wrote them.
 - **Write a page** asks the agent to write a page in the workspace about what you wrote, and to tell you its name.
 - **Schedule a job** asks the agent to make a job from what you wrote. If you did not say when the job must run, the agent asks you first.
-- **Add a card** asks the agent to add a card to the workspace's board for the work that you described.
 
 At first, Home shows two cards:
 
@@ -314,17 +309,11 @@ Changes wait in a bar at the bottom, **You changed this job**, until you press *
 
   If a connector needs a key, it asks for the key here after you save the job. Catervas keeps the key for this job alone. You can give a connector that you sign in to through the browser only to an agent, not to a job.
 
-**Earlier runs** lists the job's runs, newest first, with how each one ended, when, and how long it took. Press a run to open its conversation.
+**Earlier runs** lists the job's runs, newest first, with how each one ended, when, and how long it took. Press a run to open its conversation. Each run is a thread of its own, and [Threads](/guide/threads#jobs-and-loops) tells when a run counts as settled.
 
-### A job that wakes when a card lands in a column
+### Jobs that woke when a card landed in a column
 
-A job of a workspace can wake up each time a card lands in a column of the workspace's board, instead of on a schedule. A card lands in a column when someone makes it there or moves it there. For example, a job can read each new card in **To do** and write on it what the card needs.
-
-1. Open the job.
-2. Under **Wakes up**, choose **When a card lands in a column**.
-3. Choose the column.
-
-The first message of each run names the card, and the agent reads it before the first step. A card that the job's own agent puts in the column starts no run, so that one run cannot start the next one without end. If a run of the job still goes when a card lands, or if the job already started 20 runs in the last hour, the card starts no run, and the job's history says so. An agent can make such a job too, when you ask for one.
+The board of cards left Catervas, so a job cannot wake when a card lands in a column. Catervas switched off each job that did, and each job that checked the health of an application. Such a job keeps its other steps and has a note that says why. To use it again, open it, choose a schedule or a pull request comment under **Wakes up**, and switch it on. [Threads](/guide/threads#the-board-before-threads) tells what happened to the board.
 
 ### A job that wakes when someone comments on a pull request
 
@@ -340,11 +329,11 @@ Catervas looks for new comments once a minute. The new comments on one pull requ
 - Only a comment from the repository's owner, a member of the organisation that owns it, or a person invited to work on it wakes the job. On a public repository anyone can comment, and a stranger's comment starts no run.
 - A comment from the workspace's own GitHub account never wakes the job. The workspace's agents comment as that account, so one run cannot start the next one. If you comment as the same account, your comment starts no run either.
 
-Comments made while Catervas is off start no run. As with cards, a job starts at most 20 runs in an hour, and one run at a time.
+Comments made while Catervas is off start no run. A job starts at most 20 runs in an hour, and one run at a time.
 
 ### Jobs that woke when an email arrived
 
-Email left Catervas on 16 December 2026, so a job cannot wake when an email arrives. Catervas switched off each job that did. Such a job keeps its steps and has a note that says why. To use it again, open it, choose a schedule or a column under **Wakes up**, and switch it on. For more, see [Email left Catervas](/guide/connectors-and-skills#email-left-catervas).
+Email left Catervas on 16 December 2026, so a job cannot wake when an email arrives. Catervas switched off each job that did. Such a job keeps its steps and has a note that says why. To use it again, open it, choose a schedule or a pull request comment under **Wakes up**, and switch it on. For more, see [Email left Catervas](/guide/connectors-and-skills#email-left-catervas).
 
 ### A job that runs code
 
@@ -454,7 +443,6 @@ Each workspace keeps a record of what its agents did, and as which account. To s
 The record notes these actions:
 
 - a page that an agent made or changed, with **Open** to see it;
-- a card that an agent made, moved, changed or wrote a comment on;
 - a job that an agent made or changed, a question that it asked you, and a file that it gave you;
 - each use of an outside service's tool, such as Notion, with the account that the agent used;
 - each push to GitHub and each pull request that an agent opened, with the GitHub account that it used.
@@ -463,13 +451,13 @@ When an agent changes a page, the entry also shows **Before the change**. This b
 
 For an outside service, the record names the account that the service gave when you signed in, such as an email address. Some services, and connectors that use a key, do not say whose account it is. Their entries name the service but no account. A sign-in made before 6 December 2026 also names no account until you sign in again.
 
-When an agent only reads, the record notes nothing. You can show the record to a client, as proof that the workspace's agent worked only with this workspace's own pages, cards and accounts. Each workspace keeps its newest 5,000 entries.
+When an agent only reads, the record notes nothing. You can show the record to a client, as proof that the workspace's agent worked only with this workspace's own pages and accounts. Each workspace keeps its newest 5,000 entries.
 
 ## Handing a workspace over to the client
 
 When the work for a client ends, you can give the client everything in the workspace and then close the workspace. Only an Owner of the workspace can do this. The steps are under **Hand over to the client**, in **Shared access**, in the workspace's **Settings**.
 
-1. Press **Download for the client**. Catervas makes one zip file of the whole workspace: its pages as Markdown files, and its board, jobs and files. The zip file holds no key, password or sign-in.
+1. Press **Download for the client**. Catervas makes one zip file of the whole workspace: its pages as Markdown files, its threads with their requests and results, and its jobs and files. The zip file holds no key, password or sign-in.
 2. Give the zip file to the client.
 3. Press **Close**, type the workspace's name, and press **Close the workspace**.
 

@@ -10,9 +10,9 @@ An agent can hold several conversations. Many settings take effect only when the
 
 In a workspace, Catervas adds a short note for the agent to the first message of each conversation. The note holds these items:
 
-- the cards in progress, and the cards given to the agent
-- the questions that wait on you
 - the workspace's goal
+- the threads that are not settled, with their open requests, and which of them wait on you
+- the jobs that wake up today and tomorrow
 - the workspace's [knowledge pages](/guide/artifacts#pages-every-agent-knows-about)
 
 The agent can ask for the same note again later. The chat shows your message as you typed it, without the note. A run of a job or a loop gets no note, so the run follows its steps exactly.
@@ -189,6 +189,7 @@ When an agent waits for a result, its conversation shows the turning circle in t
 
 When a conversation has content, a panel on the right of the chat shows the progress of the work. To fold a part at the top of the panel, click its name. The checkpoints card stays at the bottom of the panel, where you can always see it.
 
+- **Requests**, at the top, lists the requests of the conversation, each with its mark, and a **Close** button beside each open request. While the thread is not settled, a line under the list says why: **Needs you**, **Idle**, **Waiting for merge** or **Working**, with a sentence when there is one. The panel opens for a conversation as soon as it has a request. [Threads](/guide/threads#requests) explains the marks.
 - **Subagents** lists each helper agent that the agent started in this conversation, when it started one. The list has two groups. **Working** comes first and holds the helpers that work now, in the order they started. **Finished** comes next and holds the helpers that are done, failed or stopped, the newest first. While a helper still works, **Finished** is folded: press it to open it. When the last helper ends, **Finished** opens by itself. Each row shows the helper's letter, its task and its state (Working, Done, Failed or Stopped). While a helper works, the row shows what it does now. When it ends, the row shows its number of steps and how long it took. The row also shows the helper's model. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
 - **To do** shows the agent's own to-do list, when it keeps one. A tick shows beside each item that is done.
 - **Outputs** lists everything that the conversation made or changed, newest first. These items are pages of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
@@ -221,6 +222,10 @@ A subagent in the background works on after the agent's reply ends. Its state st
 
 Catervas shows the subagents of Cato and of Claude Code in this way.
 
+## Threads
+
+Each conversation with an agent is a **thread**. The agent keeps a short list of your requests in it, and Catervas follows the thread until every request is finished. [Threads](/guide/threads) explains requests, settled threads, **Waiting on you** and **Settled**.
+
 ## Approvals
 
 When an agent wants to do something that needs permission, it stops and asks. The request shows in three places:
@@ -229,7 +234,7 @@ When an agent wants to do something that needs permission, it stops and asks. Th
 - on the **Home** page
 - under **Waiting on you** in the sidebar on the left
 
-**Waiting on you** has the answer buttons, so you do not need to open each agent to answer. The pink count beside **Waiting on you** in the sidebar says how many requests wait in the workspace on the screen. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
+**Waiting on you** has the answer buttons, so you do not need to open each agent to answer. While an approval waits, its thread is in the group **Needs you**. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
 
 Each agent has one of three settings, in its Settings under **Safety**:
 
@@ -245,33 +250,26 @@ The tools of connectors have their own levels, in the agent's Settings under **A
 
 ## Questions and decisions for you
 
-When an agent needs something from you, it asks on **Waiting on you**. It does not write the question into a page, where you can miss it. A request can be a question, a decision between a few options, a yes or no, or a task that only you can do. An example of such a task is to make a Discord app or a Google app.
+When an agent needs something from you, it asks on **Waiting on you**. It does not write the question into a page, where you can miss it. The agent can ask a question, ask for a decision between a few options or a yes or no, or give you a task that only you can do. An example of such a task is to make a Discord app or a Google app.
 
-The page sorts the requests into sections. On a wide screen, the sections are side by side in two columns:
+Each question waits in the thread that the agent asked it from. On **Waiting on you**, it shows on the thread's card, in the group **Needs you**. It also shows in the chat, under the agent's reply. Below the groups of threads, the page has these sections:
 
-- **Decisions**: choose an answer, or yes or no
-- **Questions**: answer in your own words
-- **Asked in a chat**: quick questions from a conversation, as a section below tells
-- **Tasks for you**: things only you can do, and cards given to you
+- **Asked in a chat**: a quick question from a conversation that no thread card shows, as a section below tells
 - **Approvals**: an agent or a job step that waits for your yes
-- **Spending**
+- **Asked of someone else**: in a workspace that several people share, the approvals that wait first for another person
 
-In each section, the newest request is at the top and the oldest is at the bottom. The buttons at the top go to each section. Each request is a card that you answer on the page:
+The buttons at the top of the page go to each group and section. Each question has its answer buttons on the page:
 
 | What the agent needs | How you answer |
 | --- | --- |
 | Your own words | Write in the box and press **Send answer** |
 | One of a few choices | Press the choice. Where you can choose several, tick them and press **Send answer**. If no choice fits, write in the box **Or write your own answer** and press **Send my answer** |
 | Yes or no | Press **Yes** or **No**. Or write your own answer in the box and press **Send my answer** |
-| Something you must do | Do it, then press the button, such as **I made the Discord app**. Or write in the box and press **Send reply**, and the card stays open |
+| Something you must do | Do it, then press the button, such as **I made the Discord app**. Or write in the box and press **Send reply**, and the question stays open |
 
-The same card also shows in the chat that the agent asked from, under its reply, with the same buttons. So you can answer it in the chat or on **Waiting on you**. In both cases, Catervas marks the question as answered in both places at once. The agent gets your answer one time only.
+You can answer a question in the chat or on **Waiting on you**. In both cases, Catervas marks the question as answered in both places at once. The agent gets your answer one time only.
 
-Each card has a box for your own words. If you write in the box and then press a choice, **Yes**, **No** or the button of a task, your words go with that answer as a note. If you write in the box and press **Send my answer**, your words are the whole answer, and the agent knows that you chose none of its choices. On a task, **Send reply** sends your words to the agent, and the card stays on the page until you press the button. Your answer goes directly back to the conversation that the agent asked from, so the agent continues where it stopped. If that agent is no longer in the workspace, your answer goes to the workspace's agent instead, and the card says so. Catervas also writes the answer on the card as a comment and moves the card to the board's **Done** column.
-
-**Waiting on you** also lists the other cards on the workspace's board that someone gave to you and that are not done yet. An example is the cards in a column for your own tasks. Each of these cards has a box for a reply and a **Mark as done** button. The reply reaches the agent that made the card. If that agent left, the reply reaches the workspace's agent. **Open the card** opens the card on the board.
-
-A card given to "the person" counts for every Owner of the workspace. A card given to you by name counts for you alone. These cards are part of the count too.
+Each question has a box for your own words. If you write in the box and then press a choice, **Yes**, **No** or the button of a task, your words go with that answer as a note. If you write in the box and press **Send my answer**, your words are the whole answer, and the agent knows that you chose none of its choices. On a task, **Send reply** sends your words to the agent, and the question stays open until you press the button. Your answer goes directly back to the thread that the agent asked from, so the agent continues where it stopped. Catervas also writes your decisions and answers on the workspace's knowledge page "Decisions", so that every agent knows them. [Pages](/guide/pages#the-knowledge-base) tells which answers go there.
 
 ### Quick questions inside the chat
 
@@ -285,7 +283,7 @@ If the card holds one question with one answer, a press on a choice sends it at 
 
 Your answers go to the agent as your next message in the same conversation, so you see them in the chat. The card then says that you answered it. If the agent still replies when you answer, your answers wait until the agent finishes. If you write in the chat instead of on the card, the card closes. As a result, an old answer cannot reach a conversation that continued without it.
 
-Until you answer, **Waiting on you** also lists the same questions under **Asked in a chat** and counts them. So you can answer them there, and you do not need to open the conversation. An answer in either place closes the card in both places. Discord and Slack show no cards, so there the questions show as text, and you answer in words.
+Until you answer, **Waiting on you** also shows the same questions on the card of their thread, under **Needs you**. A question that no thread card shows is under **Asked in a chat**. So you can answer them there, and you do not need to open the conversation. An answer in either place closes the card in both places. Discord and Slack show no cards, so there the questions show as text, and you answer in words.
 
 ## Modes
 

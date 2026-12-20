@@ -1830,6 +1830,50 @@ const MIGRATIONS: string[] = [
    INSERT INTO workspace_items (id, owner_id, group_id, folder_id, kind, name, content, revision, updated_by, created_at, updated_at)
      SELECT d.id, 'owner', d.group_id, NULL, 'design_system', d.name, '', 1, NULL, d.created_at, d.created_at FROM design_systems d
      WHERE NOT EXISTS (SELECT 1 FROM workspace_items i WHERE i.id = d.id);`,
+  // Threads (owner, 19 December 2026; design "Threads: settled and unsettled work (design)"): each conversation keeps
+  // the person's requests, each with its state and result, and the marks Catervas needs to tell whether the thread is
+  // settled: the newest message of the person that no request tool answered yet, and the "Continue" messages in a row.
+  // Tables of their own, so that the step is safe to apply twice.
+  `CREATE TABLE IF NOT EXISTS thread_requests (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     id TEXT NOT NULL,
+     session_id TEXT NOT NULL,
+     words TEXT NOT NULL,
+     code INTEGER NOT NULL DEFAULT 0,
+     state TEXT NOT NULL DEFAULT 'open',
+     result TEXT,
+     pull_requests TEXT NOT NULL DEFAULT '[]',
+     created_at INTEGER NOT NULL,
+     ended_at INTEGER,
+     PRIMARY KEY (agent_id, id)
+   );
+   CREATE INDEX IF NOT EXISTS thread_requests_session ON thread_requests (agent_id, session_id);
+   CREATE TABLE IF NOT EXISTS thread_marks (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     session_id TEXT NOT NULL,
+     person_at INTEGER NOT NULL DEFAULT 0,
+     handled_at INTEGER NOT NULL DEFAULT 0,
+     nudges INTEGER NOT NULL DEFAULT 0,
+     before_threads INTEGER NOT NULL DEFAULT 0,
+     from_agent TEXT,
+     from_session TEXT,
+     reported INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (agent_id, session_id)
+   );
+   -- Every conversation from before threads counts as settled until the person writes in it again (design).
+   INSERT OR IGNORE INTO thread_marks (agent_id, session_id, before_threads) SELECT agent_id, id, 1 FROM sessions;`,
+  // Notices from Catervas itself that need the person and belong to no thread (gap 3 of "Threads: plan for the four
+  // gaps before the merge"), such as an export that failed three times in a row. Waiting on you lists them under
+  // "From Catervas". A table of its own, so that the step is safe to apply twice.
+  `CREATE TABLE IF NOT EXISTS workspace_notices (
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     id TEXT NOT NULL,
+     title TEXT NOT NULL,
+     text TEXT NOT NULL,
+     action TEXT,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (group_id, id)
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -1855,158 +1899,11 @@ export const STANDALONE_PAGES_STEP = MIGRATIONS.findIndex((step) => step.include
 
 /** The number of the step that gave each design system its row among the workspace's artifacts, for its test. */
 export const DESIGN_SYSTEM_ITEMS_STEP = MIGRATIONS.findIndex((step) => step.includes("-- Design systems are artifacts."));
+/** The number of the step that made the tables of threads' requests, for its test. */
+export const THREADS_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS thread_requests ("));
 
 /** The number of the step of the database's layout that made the people tables, for the tests of a home from before it. */
 export const PEOPLE_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS people ("));
-
-/** A column of a workspace's board of cards, as it is kept. */
-export interface KanbanColumnRecord {
-  id: string;
-  groupId: string;
-  name: string;
-  /** Its place from the left, starting at 0. */
-  position: number;
-  createdAt: number;
-  updatedAt: number;
-  /** The name of whoever changed it last: an agent's name, or null for the owner. */
-  updatedBy: string | null;
-}
-
-/** A card of a workspace's board, as it is kept. */
-export interface KanbanCardRecord {
-  id: string;
-  groupId: string;
-  columnId: string;
-  title: string;
-  description: string;
-  /** Who it is given to: "owner", an agent's id, or null for nobody. */
-  assignee: string | null;
-  /** The day it is due, as "YYYY-MM-DD", or null. */
-  dueDate: string | null;
-  labels: string[];
-  /** Its place in its column from the top, starting at 0. */
-  position: number;
-  /** Goes up by one at every change. */
-  revision: number;
-  createdAt: number;
-  createdBy: string | null;
-  updatedAt: number;
-  updatedBy: string | null;
-  /** The person who made it, and who changed it last, when a person did. */
-  createdByPerson?: string | null;
-  updatedByPerson?: string | null;
-  /** The card it sits inside, for a sub-card; null for a card of the board. A sub-card's position is its place among its parent's sub-cards. */
-  parentId?: string | null;
-  /** The day work on it starts, as "YYYY-MM-DD", or null. */
-  startDate?: string | null;
-  /** "urgent", "high", "normal" or "low", or null for none chosen. */
-  priority?: KanbanPriority | null;
-}
-
-/** How urgent a card is. */
-export type KanbanPriority = "urgent" | "high" | "normal" | "low";
-
-/** A line of a card's history, such as "moved it from To do to Doing". */
-export interface KanbanHistoryRecord {
-  id: number;
-  cardId: string;
-  what: string;
-  /** The agent or outside service that did it, by name; null for a person. */
-  byName: string | null;
-  /** The person who did it, when a person did and Catervas knew who. */
-  byPerson: string | null;
-  createdAt: number;
-}
-
-/** A file of the workspace attached to a card. */
-export interface KanbanCardFileRecord {
-  cardId: string;
-  fileId: string;
-  name: string;
-  type: string;
-  bytes: number;
-  addedBy: string | null;
-  addedByPerson: string | null;
-  createdAt: number;
-}
-
-/** The rows of some cards and of everything kept about them, as packed for a move or an export. */
-export interface KanbanPackRows {
-  cards: Record<string, unknown>[];
-  comments: Record<string, unknown>[];
-  commentPeople: Record<string, unknown>[];
-  /** The rows that attach files to the cards, and what each file is. */
-  files: Record<string, unknown>[];
-  fileInfo: Record<string, unknown>[];
-  [table: string]: Record<string, unknown>[];
-}
-
-/** Cards moved into or out of a workspace, as each of the two workspaces records it. */
-export interface KanbanMoveRecord {
-  id: number;
-  groupId: string;
-  direction: "in" | "out";
-  otherGroupId: string;
-  otherName: string;
-  cardIds: string[];
-  byPerson: string | null;
-  createdAt: number;
-}
-
-/** The kinds of answer a question on a card asks for; "none" marks an ordinary card the person marked done. */
-export type KanbanAskKind = "text" | "choice" | "yes-no" | "action" | "none";
-
-/** A question on a card for the person, and its answer, as it is kept. */
-export interface KanbanAskRecord {
-  cardId: string;
-  kind: KanbanAskKind;
-  /** The choices offered, for "choice". */
-  choices: string[];
-  /** Whether several choices may be picked. */
-  multiple: boolean;
-  /** The words on the button for "action", such as "I made the Discord app". */
-  button: string | null;
-  /** The agent that asked, by id and by name, and the conversation it asked from. */
-  asker: string | null;
-  askerName: string | null;
-  conversation: string | null;
-  answer: { text: string; choices: string[]; at: number; personId: string | null; personName: string | null } | null;
-}
-
-/** A comment on a card, as it is kept. */
-export interface KanbanCommentRecord {
-  id: string;
-  cardId: string;
-  /** The agent that wrote it, or null when the owner did. */
-  author: string | null;
-  authorName: string;
-  body: string;
-  createdAt: number;
-  /** The person who wrote it, when a person did and Catervas knew who. */
-  authorPerson?: string | null;
-}
-
-export interface KanbanCardRow {
-  id: string;
-  group_id: string;
-  column_id: string;
-  title: string;
-  description: string;
-  assignee: string | null;
-  due_date: string | null;
-  labels: string;
-  position: number;
-  revision: number;
-  created_at: number;
-  created_by: string | null;
-  updated_at: number;
-  updated_by: string | null;
-  created_by_person?: string | null;
-  updated_by_person?: string | null;
-  parent_id?: string | null;
-  start_date?: string | null;
-  priority?: string | null;
-}
 
 /** A whiteboard as it is kept. */
 export interface BoardRecord {
@@ -2613,6 +2510,9 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   session_activity: "agent",
   sessions: "agent",
   team_accepted: "agent",
+  thread_marks: "agent",
+  workspace_notices: "workspace",
+  thread_requests: "agent",
   team_conversations: "agent",
   // Workspace data.
   artifact_order: "workspace",

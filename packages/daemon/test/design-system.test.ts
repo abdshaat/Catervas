@@ -18,6 +18,17 @@ let server: { url: string; headers: { name: string; value: string }[] };
 
 /** The first design system, which the agent's first write makes. */
 let systemId: string;
+
+/** A thread the Design System opened with the workspace's agent: its title and the first message Catervas sent there. */
+async function threadOf(sessionId: string): Promise<{ title: string | null; first: string }> {
+  const sessions = await client.call<{ id: string; title: string | null }[]>("GET", `/api/agents/${agent.id}/sessions`);
+  const events = await client.events(agent.id);
+  const first = events
+    .filter((each) => each.sessionId === sessionId && each.event.type === "message.delta" && each.event.role === "user")
+    .map((each) => (each.event as { text: string }).text)
+    .join("");
+  return { title: sessions.find((each) => each.id === sessionId)?.title ?? null, first };
+}
 const library = () => `/api/groups/${launch.id}/design-systems`;
 const base = () => `${library()}/${systemId}`;
 
@@ -297,14 +308,15 @@ describe("people in the app", () => {
     expect(after.comments.find((each) => each.parentId === comment.id)).toMatchObject({ text: "Done: 12px corners.", byAgent: true });
   });
 
-  it("send a suggestion to the workspace's agent as a card given to it, once", async () => {
+  it("send a suggestion to the workspace's agent in a new thread, once", async () => {
     const comment = await client.call<DesignComment>("POST", `${base()}/comments`, { target: "section:colours", kind: "suggestion", text: "Add a warning colour." });
-    const sent = await client.call<{ cardId: string; agent: string }>("POST", `${base()}/ask`, { commentId: comment.id });
+    const sent = await client.call<{ threadId: string; agent: string }>("POST", `${base()}/ask`, { commentId: comment.id });
     expect(sent.agent).toBe("alice");
-    const card = await client.call<{ title: string; description: string; assignee: string; labels: string[] }>("GET", `/api/groups/${launch.id}/kanban/cards/${sent.cardId}`);
-    expect(card.title).toBe("Design System: Add a warning colour.");
-    expect(card.description).toContain(comment.id);
-    expect(card.labels).toEqual(["Design System"]);
+    // Since threads (19 December 2026) the request opens a thread named after it, not a card; threadId is the thread's id.
+    const thread = await threadOf(sent.threadId);
+    expect(thread.title).toBe("Design System: Add a warning colour.");
+    expect(thread.first).toContain(comment.id);
+    expect((await client.call<DesignSystemView>("GET", base())).comments.find((each) => each.id === comment.id)?.threadId).toBe(sent.threadId);
     const again = await raw("POST", `${base()}/ask`, { commentId: comment.id });
     expect(again.status).toBe(409);
   });
@@ -413,10 +425,11 @@ describe("the library of design systems", () => {
   });
 
   it("sends a request about one design system to the agent, naming it", async () => {
-    const sent = await client.call<{ cardId: string }>("POST", `${library()}/${second.id}/ask`, { text: "Add a dark look." });
-    const card = await client.call<{ description: string }>("GET", `/api/groups/${launch.id}/kanban/cards/${sent.cardId}`);
-    expect(card.description).toContain(`system "${second.id}"`);
-    expect(card.description).toContain(`/workspaces/${launch.id}/design-system/${second.id}`);
+    const sent = await client.call<{ threadId: string }>("POST", `${library()}/${second.id}/ask`, { text: "Add a dark look." });
+    const thread = await threadOf(sent.threadId);
+    expect(thread.title).toBe("Design System: Add a dark look.");
+    expect(thread.first).toContain(`system "${second.id}"`);
+    expect(thread.first).toContain(`/workspaces/${launch.id}/design-system/${second.id}`);
   });
 
   it("deletes a design system with everything in it, into the Deleted list, and leaves the others", async () => {
