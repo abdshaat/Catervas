@@ -220,15 +220,31 @@ describe("the workspace export", () => {
     expect(folders.at(-1)).toBe(last.folder);
   });
 
-  it("counts the failures in a row under the Export settings, and starts again once an export works", async () => {
+  it("counts the failures in a row, tells the person on Waiting on you after three, and takes the notice away once an export works", async () => {
+    const notices = async () => (await client.call<{ notices: { id: string; title: string; text: string; action: string | null }[] }>("GET", `/api/groups/${group.id}/notices`)).notices;
     s3.refuse = true;
-    for (let i = 0; i < 3; i++) await expect(run()).rejects.toMatchObject({ status: 502, message: expect.stringContaining("refused the access keys") });
+    for (let i = 0; i < 2; i++) await expect(run()).rejects.toMatchObject({ status: 502 });
+    expect(await notices()).toEqual([]);
+    await expect(run()).rejects.toMatchObject({ status: 502, message: expect.stringContaining("refused the access keys") });
     const failed = await client.call<{ failures: number; lastError: string }>("GET", `/api/groups/${group.id}/export`);
     expect(failed.failures).toBe(3);
     expect(failed.lastError).toContain("refused the access keys");
+    expect(await notices()).toMatchObject([{ id: "export-failed", title: "The workspace's export failed three times in a row", action: "settings:export" }]);
+    expect((await notices())[0]?.text).toContain("refused the access keys");
     s3.refuse = false;
     await run();
     expect((await client.call<{ failures: number }>("GET", `/api/groups/${group.id}/export`)).failures).toBe(0);
+    expect(await notices()).toEqual([]);
+  });
+
+  it("lets the person dismiss a notice", async () => {
+    s3.refuse = true;
+    for (let i = 0; i < 3; i++) await expect(run()).rejects.toMatchObject({ status: 502 });
+    await client.call("POST", `/api/groups/${group.id}/notices/export-failed/dismiss`);
+    expect((await client.call<{ notices: unknown[] }>("GET", `/api/groups/${group.id}/notices`)).notices).toEqual([]);
+    await expect(client.call("POST", `/api/groups/${group.id}/notices/export-failed/dismiss`)).rejects.toThrow(/no longer there/);
+    s3.refuse = false;
+    await run();
   });
 
   it("is refused without a secret key, and with a passphrase that is too short", async () => {

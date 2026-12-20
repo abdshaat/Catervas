@@ -1859,6 +1859,18 @@ const MIGRATIONS: string[] = [
    );
    -- Every conversation from before threads counts as settled until the person writes in it again (design).
    INSERT OR IGNORE INTO thread_marks (agent_id, session_id, before_threads) SELECT agent_id, id, 1 FROM sessions;`,
+  // Notices from Catervas itself that need the person and belong to no thread (gap 3 of "Threads: plan for the four
+  // gaps before the merge"), such as an export that failed three times in a row. Waiting on you lists them under
+  // "From Catervas". A table of its own, so that the step is safe to apply twice.
+  `CREATE TABLE IF NOT EXISTS workspace_notices (
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     id TEXT NOT NULL,
+     title TEXT NOT NULL,
+     text TEXT NOT NULL,
+     action TEXT,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (group_id, id)
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2496,6 +2508,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   sessions: "agent",
   team_accepted: "agent",
   thread_marks: "agent",
+  workspace_notices: "workspace",
   thread_requests: "agent",
   team_conversations: "agent",
   // Workspace data.

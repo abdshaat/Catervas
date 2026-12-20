@@ -129,7 +129,7 @@ import { ModelCenter, modelSecretKey } from "./model-center.js";
 import { agentChatGptFile, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
 import type { ConnectorSignIn } from "./oauth.js";
 import { RequestRefused, RunnerClient } from "./runner-client.js";
-import { WorkspaceManager } from "./manager-workspaces.js";
+import { WorkspaceManager, type WorkspaceHost } from "./manager-workspaces.js";
 import { ManagerViews, waitingSessions } from "./manager-views.js";
 import {
   harnessKeyKey,
@@ -148,6 +148,7 @@ import {
   type SessionView,
 } from "./manager-shared.js";
 import { Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
+import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
 import { ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
@@ -324,6 +325,8 @@ interface ManagerEvents {
   cardWork: [groupId: string, cardId: string, agentId: string];
   /** A thread's requests or state may have changed (threads). */
   threads: [groupId: string, agentId: string, sessionId: string];
+  /** A workspace's notices from Catervas changed (gap 3 of the threads plan). */
+  notices: [groupId: string];
 }
 
 /** What adding an ecosystem gave an agent, and what became of its instructions. */
@@ -576,7 +579,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       notices: options.notices,
       sockets: { limits: this.limits, usage: this.costs },
       host: {
-        emit: (event: "groups", views: GroupView[]) => this.emit(event, views),
+        emit: ((event: "groups" | "notices", value: GroupView[] | string) =>
+          event === "groups" ? this.emit("groups", value as GroupView[]) : this.emit("notices", value as string)) as WorkspaceHost["emit"],
         record: (agentId) => this.record(agentId),
         writeGitIdentity: (spec) => this.writeGitIdentity(spec),
         attachConnectorTo: (holder, connectorId, secrets) => this.attachConnectorTo(holder, connectorId, secrets),
@@ -5203,6 +5207,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.store.setSessionTitle(agentId, session.id, shortTitle(title));
     await this.prompt(agentId, session.id, text);
     return session.id;
+  }
+
+  /** A workspace's notices from Catervas, which Waiting on you lists under "From Catervas". */
+  workspaceNotices(groupId: string): WorkspaceNotice[] {
+    return this.store.workspaceNotices(groupId);
+  }
+
+  /** The person dismisses a notice from Catervas. */
+  dismissNotice(groupId: string, noticeId: string): void {
+    if (!this.store.removeWorkspaceNotice(groupId, noticeId)) throw new CatervasError(404, "That notice is no longer there.");
+    this.emit("notices", groupId);
   }
 
   /** The person closes a request of a thread that they no longer want. */

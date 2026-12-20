@@ -239,6 +239,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   // The record of what the workspace's agents did, which anyone in the workspace may read (card kcard_0ccf1ad774).
   "GET /api/groups/:id/activity": at("group", "write"),
   "GET /api/groups/:id/threads": at("group", "write"),
+  "GET /api/groups/:id/notices": at("group", "write"),
+  "POST /api/groups/:id/notices/:notice/dismiss": at("group", "write"),
   // The Design System (design-system.ts): everyone in the workspace who may change its pages reads and changes its
   // design systems, makes and deletes them, comments on them and sends a suggestion to its agent.
   "GET /api/groups/:id/design-systems": at("group", "write"),

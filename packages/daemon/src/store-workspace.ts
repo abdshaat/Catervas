@@ -314,6 +314,27 @@ export class WorkspaceData {
     });
   }
 
+  // Notices from Catervas that belong to no thread (gap 3 of the threads plan), by workspace.
+
+  workspaceNotices(groupId: string): WorkspaceNotice[] {
+    return (this.db.prepare(`SELECT id, title, text, action, created_at AS createdAt FROM workspace_notices WHERE group_id = ? ORDER BY created_at`).all(groupId) as WorkspaceNotice[]);
+  }
+
+  /** Keep a notice; one with the same id is replaced, and keeps the time it first came. */
+  putWorkspaceNotice(groupId: string, notice: WorkspaceNotice): void {
+    this.db
+      .prepare(
+        `INSERT INTO workspace_notices (group_id, id, title, text, action, created_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(group_id, id) DO UPDATE SET title = excluded.title, text = excluded.text, action = excluded.action`,
+      )
+      .run(groupId, notice.id, notice.title, notice.text, notice.action, notice.createdAt);
+  }
+
+  /** Remove a notice. Gives whether there was one. */
+  removeWorkspaceNotice(groupId: string, id: string): boolean {
+    return this.db.prepare(`DELETE FROM workspace_notices WHERE group_id = ? AND id = ?`).run(groupId, id).changes > 0;
+  }
+
   // The Design System app (design-system.ts): a library of design systems in each workspace. The service checks
   // every value; these only keep the rows. Every statement names the workspace, so that one never reaches another's.
 
@@ -1812,4 +1833,14 @@ export interface BoardArchiveRows {
   columns: { id: string; name: string }[];
   cards: { id: string; columnId: string; title: string; description: string; assignee: string | null; dueDate: string | null; createdAt: number; parentId: string | null; askKind: string | null; answeredAt: number | null }[];
   comments: { cardId: string; author: string; body: string; createdAt: number }[];
+}
+
+/** A notice from Catervas on Waiting on you, under "From Catervas". */
+export interface WorkspaceNotice {
+  id: string;
+  title: string;
+  text: string;
+  /** What its button opens, such as "settings:export", or null for none. */
+  action: string | null;
+  createdAt: number;
 }

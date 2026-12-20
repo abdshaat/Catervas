@@ -30,6 +30,7 @@ import type {
   WorkspaceItem,
   WorkspaceSpending,
   WorkspaceThread,
+  WorkspaceNotice,
 } from "@catervas/daemon";
 import { membersFromStream, type ItemViewers, type Me, type Members } from "./people";
 import type {
@@ -151,6 +152,8 @@ export interface State {
    * beside the chat read it.
    */
   threads: Record<string, WorkspaceThread[]>;
+  /** Each workspace's notices from Catervas, which Waiting on you lists under "From Catervas", read with its threads. */
+  notices: Record<string, WorkspaceNotice[]>;
   page: "home" | "waiting" | "agents" | "groups" | "library" | "discord" | "voice" | "settings" | "item" | "deleted";
   /** The tab of the open agent's page. Each agent opens on its chat, unless it was opened for another tab. */
   agentTab: AgentTab;
@@ -334,6 +337,7 @@ class Store {
     modelCenters: {},
     activityChanges: {},
     threads: {},
+    notices: {},
     jobStatuses: [],
     goals: {},
     discord: { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null },
@@ -882,6 +886,8 @@ class Store {
       this.set({ jobStatuses: message.jobs as JobStatus[] });
     } else if (message.type === "goal") {
       this.keepGoal(message.goal as GoalView);
+    } else if (message.type === "notices") {
+      void this.loadNotices(message.groupId as string);
     } else if (message.type === "threads") {
       // A thread's requests or state may have changed: the threads of its workspace are read again a moment later,
       // once for a burst of changes, and only where they were read already.
@@ -2197,7 +2203,22 @@ class Store {
     this.threadReads.set(groupId, asked);
     const read = () => call<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`);
     const answer = quiet ? await read().catch(() => undefined) : await this.attempt(read, "loadThreads");
-    if (answer && this.threadReads.get(groupId) === asked) this.set({ threads: { ...this.state.threads, [groupId]: answer.threads } });
+    const notices = await call<{ notices: WorkspaceNotice[] }>("GET", `/api/groups/${groupId}/notices`).catch(() => undefined);
+    if (answer && this.threadReads.get(groupId) === asked) {
+      this.set({ threads: { ...this.state.threads, [groupId]: answer.threads }, ...(notices && { notices: { ...this.state.notices, [groupId]: notices.notices } }) });
+    }
+  }
+
+  /** Read a workspace's notices from Catervas again, as when one came or went. */
+  async loadNotices(groupId: string): Promise<void> {
+    const answer = await call<{ notices: WorkspaceNotice[] }>("GET", `/api/groups/${groupId}/notices`).catch(() => undefined);
+    if (answer) this.set({ notices: { ...this.state.notices, [groupId]: answer.notices } });
+  }
+
+  /** The person dismisses a notice from Catervas. */
+  async dismissNotice(groupId: string, noticeId: string): Promise<void> {
+    await this.attempt(() => call("POST", `/api/groups/${groupId}/notices/${encodeURIComponent(noticeId)}/dismiss`), "dismissNotice");
+    await this.loadNotices(groupId);
   }
 
   /** Read a workspace's threads again about 300 ms from now, once, however many changes come before then; only for threads read already. */

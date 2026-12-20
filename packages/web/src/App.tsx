@@ -179,7 +179,7 @@ export function App() {
   const agentsHere = agentsOn(space, state.agents, state.groups);
   // The workspace's unsettled threads; for the agents in no workspace, and until the threads are read, the approvals
   // and questions waiting as before.
-  const waitingHere = waitingOnYouCount(spaceGroupId === null ? undefined : state.threads[spaceGroupId], waitingCount(agentsHere), 0);
+  const waitingHere = waitingOnYouCount(spaceGroupId === null ? undefined : state.threads[spaceGroupId], waitingCount(agentsHere), spaceGroupId === null ? 0 : (state.notices[spaceGroupId]?.length ?? 0));
 
   return (
     <div className="fade-in flex h-full bg-canvas">

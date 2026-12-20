@@ -47,6 +47,7 @@ export type {
   WorkspaceSpending,
   WorkspaceThread,
 } from "./manager.js";
+export type { WorkspaceNotice } from "./store-workspace.js";
 export type { RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 export {
   CATALOG,

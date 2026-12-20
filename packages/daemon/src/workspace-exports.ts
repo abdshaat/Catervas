@@ -76,6 +76,9 @@ export interface ExportRecord {
 const HOUR_MS = 60 * 60_000;
 const secretName = (groupId: string) => `export:${groupId}:secret`;
 
+/** The id of the notice of an export that failed three times in a row. */
+export const EXPORT_NOTICE = "export-failed";
+
 export class WorkspaceExports {
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly going = new Set<string>();
@@ -172,6 +175,9 @@ export class WorkspaceExports {
     return clientExport(this.source(groupId), new Date(this.now()));
   }
 
+  /** Told when a workspace's notices change, so that Waiting on you reads them again. The manager sets it. */
+  noticesChanged: (groupId: string) => void = () => undefined;
+
   /** Make an export now, whatever the schedule says. Answers the folder it was written to. */
   async run(groupId: string): Promise<{ folder: string; files: number }> {
     const record = this.store.getWorkspaceExport(groupId);
@@ -182,12 +188,25 @@ export class WorkspaceExports {
     try {
       const result = await this.write(groupId, record, at);
       this.store.noteWorkspaceExport(groupId, { at, ok: true, error: null, folder: result.folder });
+      // An export that works again takes its notice away.
+      if (this.store.removeWorkspaceNotice(groupId, EXPORT_NOTICE)) this.noticesChanged(groupId);
       return result;
     } catch (error) {
       const message = (error as Error).message;
       this.store.noteWorkspaceExport(groupId, { at, ok: false, error: message, folder: null });
-      // The failure shows under the workspace's Export settings. Before threads, three failures in a row also put a
-      // card on the board for the person; the board left Catervas on 19 December 2026.
+      // The failure shows under the workspace's Export settings, and after three in a row on Waiting on you too, under
+      // "From Catervas" (before threads, as a card on the board).
+      const after = this.store.getWorkspaceExport(groupId);
+      if (after && after.failures >= 3) {
+        this.store.putWorkspaceNotice(groupId, {
+          id: EXPORT_NOTICE,
+          title: "The workspace's export failed three times in a row",
+          text: `The last try said: ${message.slice(0, 500)} Catervas tries again every hour. Check the storage's address, bucket and keys in the Export settings. This notice goes away by itself once an export works again.`,
+          action: "settings:export",
+          createdAt: at,
+        });
+        this.noticesChanged(groupId);
+      }
       throw error;
     } finally {
       this.going.delete(groupId);

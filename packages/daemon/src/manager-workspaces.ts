@@ -102,6 +102,7 @@ export interface WorkspaceAgents {
 /** What the workspace part needs from the rest of the manager, besides its agents. */
 export interface WorkspaceHost {
   emit(event: "groups", views: GroupView[]): unknown;
+  emit(event: "notices", groupId: string): unknown;
   /** The agent with this id, refusing one that does not exist. */
   record(agentId: string): AgentRecord;
   /** Write an agent's git name and sign-in again, after its workspace's GitHub account changed. */
@@ -180,6 +181,7 @@ export class WorkspaceManager {
     // The sidebar lists each workspace's pages and spreadsheets.
     this.items.on("list", () => this.host.emit("groups", this.host.views.groups()));
     this.exports = new WorkspaceExports(this.store, this.vault, (groupId) => this.exportSource(groupId));
+    this.exports.noticesChanged = (groupId) => this.host.emit("notices", groupId);
     this.designSystem = new DesignSystem(
       this.store,
       agents.startThread ? (agentId, title, text) => agents.startThread!(agentId, title, text) : null,

@@ -46,13 +46,15 @@ export function WaitingOnYou({
   onOpen: (agentId: string) => void;
   onBack: () => void;
 }) {
-  const { people, me, threads: threadLists } = useCatervas();
+  const { people, me, threads: threadLists, notices: noticeLists } = useCatervas();
   // The threads of the workspace on screen, read when Waiting on you shows and again at each change.
   useEffect(() => {
     if (groupId !== null) void store.loadThreads(groupId);
   }, [groupId]);
   const threads = groupId === null ? undefined : threadLists[groupId];
   const groups = unsettledGroups(threads ?? []);
+  // Notices from Catervas that belong to no thread, such as an export that failed three times in a row.
+  const notices = groupId === null ? [] : (noticeLists[groupId] ?? []);
   const youId = me?.personId ?? null;
   const all = approvalsNewestFirst(agents.flatMap((agent) => agent.pendingPermissions.map((permission) => ({ agent, permission }))));
   // Where several people share a workspace, the requests put to the reader first come first, and those put to
@@ -61,7 +63,7 @@ export function WaitingOnYou({
   const anyShared = agents.some(sharedHere);
   const othersFirst = all.filter(({ agent, permission }) => sharedHere(agent) && permission.askFirst && !asksYouFirst(permission.askFirst, youId));
   const waiting = all.filter((each) => !othersFirst.includes(each));
-  const count = waitingOnYouCount(threads, waitingCount(agents), 0);
+  const count = waitingOnYouCount(threads, waitingCount(agents), notices.length);
   const answered = useAnswered(anyShared, all.length);
   // Questions an agent asked inside a chat with ask_in_chat, answerable here as on the chat's own card.
   const allInChats = agents
@@ -70,6 +72,7 @@ export function WaitingOnYou({
   // A question that a "Needs you" thread card shows is answered there, so it is not listed twice.
   const inChats = questionsLeftOver(allInChats, drawnInThreads(groups));
   const kinds = [
+    ...(notices.length > 0 ? [{ id: "waiting-catervas", title: "From Catervas", count: notices.length }] : []),
     ...groups.map((group) => ({ id: `waiting-${group.reason}`, title: group.title, count: group.threads.length })),
     { id: "waiting-chats", title: "Asked in a chat", count: inChats.length },
     { id: "waiting-approvals", title: "Approvals", count: waiting.length },
@@ -97,6 +100,26 @@ export function WaitingOnYou({
               </button>
             ))}
           </nav>
+        )}
+        {notices.length > 0 && groupId !== null && (
+          <Section id="waiting-catervas" title="From Catervas" hint="Catervas itself needs you here. Each one goes away by itself once it is solved." count={notices.length}>
+            {notices.map((notice) => (
+              <li key={notice.id} className="panel min-w-0 space-y-2 px-4 py-3 text-[13px]">
+                <p className="font-medium text-ink">{notice.title}</p>
+                <p className="text-ink-2 [overflow-wrap:anywhere]">{notice.text}</p>
+                <div className="flex gap-2">
+                  {notice.action === "settings:export" && (
+                    <Button dense onClick={() => store.showGroup(groupId, "access")}>
+                      Open the Export settings
+                    </Button>
+                  )}
+                  <Button variant="quiet" dense onClick={() => void store.dismissNotice(groupId, notice.id)}>
+                    Dismiss
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </Section>
         )}
         {groups.map((group) => (
           <Section key={group.reason} id={`waiting-${group.reason}`} title={group.title} hint={REASON_HINTS[group.reason]} count={group.threads.length}>
