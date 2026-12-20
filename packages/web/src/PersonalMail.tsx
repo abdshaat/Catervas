@@ -3,7 +3,8 @@ import { ArrowUpRight, CheckCircle, ChevronRight, Mail, MailOpen } from "lucide-
 import type { AgentView } from "@catervas/daemon";
 import { Modal, Shelf } from "./Directory";
 import { Button, FIELD } from "./ui";
-import { call, store } from "./store";
+import { call, HttpError, store, useCatervas } from "./store";
+import { agentsOn, workspaceOnScreen } from "./space";
 
 const names = { gmail: "Gmail", outlook: "Outlook" };
 type Provider = keyof typeof names;
@@ -45,9 +46,15 @@ export function matchesMail(query: string) {
     (names[k] + " email " + (k === "gmail" ? "Google" : "Microsoft Hotmail")).toLowerCase().includes(query.trim().toLowerCase()),
   );
 }
-export function MailLibrary({ agents, query = "", chat = false }: { agents: AgentView[]; query?: string; chat?: boolean }) {
+export function mailAgents(state: Parameters<typeof workspaceOnScreen>[0]) {
+  const workspace = workspaceOnScreen(state);
+  return agentsOn(workspace, state.agents, state.groups).filter((a) => a.group?.id === workspace && !a.jobsOnly);
+}
+
+export function MailLibrary({ query = "" }: { query?: string }) {
   const [selected, select] = useState<Provider>();
-  const eligible = agents.filter((a) => a.group && !a.jobsOnly);
+  const state = useCatervas();
+  const eligible = mailAgents(state);
   const services = matchesMail(query);
   if (!services.length) return null;
   return (
@@ -72,22 +79,12 @@ export function MailLibrary({ agents, query = "", chat = false }: { agents: Agen
           </button>
         ))}
       </div>
-      {selected && <Setup agents={eligible} provider={selected} close={() => select(undefined)} chat={chat} />}
+      {selected && <Setup agents={eligible} provider={selected} close={() => select(undefined)} />}
     </Shelf>
   );
 }
 
-function Setup({
-  agents,
-  provider,
-  close,
-  chat = false,
-}: {
-  agents: AgentView[];
-  provider: Provider;
-  close: () => void;
-  chat?: boolean;
-}) {
+function Setup({ agents, provider, close }: { agents: AgentView[]; provider: Provider; close: () => void }) {
   const [id, setId] = useState(agents[0]?.id);
   const agent = agents.find((a) => a.id === id);
   return (
@@ -100,16 +97,16 @@ function Setup({
         </div>
       </div>
       {!agent ? (
-        <p className="mt-4">Create a private workspace and a chat agent first.</p>
+        <p className="mt-4">Choose a private workspace that has a chat agent.</p>
       ) : (
         <>
           {agents.length > 1 ? (
             <label className="mt-4 block">
-              Workspace and agent
+              Agent in {agent.group?.name}
               <select className={FIELD + " mt-1 w-full"} value={id} onChange={(e) => setId(e.target.value)}>
                 {agents.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.group?.name} · {a.name}
+                    {a.name}
                   </option>
                 ))}
               </select>
@@ -125,7 +122,7 @@ function Setup({
             service={provider}
             finish={() => {
               close();
-              if (!chat) void store.selectAgent(agent.id, "chat");
+              void store.selectAgent(agent.id, "chat");
             }}
           />
         </>
@@ -154,7 +151,18 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
   const connected = !!status?.address;
   const stage = status?.waiting || upgrade ? 3 : connected ? 4 : step;
   const endpoint = path(agent);
+  const supported = useCatervas().offers.personalMail;
+  const [missing, setMissing] = useState(false);
+  const [attempt, retry] = useState(0);
+  function report(problem: unknown) {
+    if (problem instanceof HttpError && problem.status === 404) {
+      setMissing(true);
+      setSecret("");
+      setUrl("");
+    } else setError((problem as Error).message);
+  }
   useEffect(() => {
+    if (!supported) return;
     let active = true;
     let timer: number;
     async function refresh() {
@@ -170,7 +178,7 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
           setSecret("");
         }
       } catch (e) {
-        if (active) setError((e as Error).message);
+        if (active) report(e);
       }
     }
     void refresh();
@@ -178,7 +186,7 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
       active = false;
       clearTimeout(timer);
     };
-  }, [endpoint, service, status?.waiting]);
+  }, [endpoint, service, !!status?.waiting, supported, attempt]);
   useEffect(() => {
     heading.current?.focus();
   }, [stage, !!status, registered]);
@@ -225,7 +233,7 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
         }
       }
     } catch (e) {
-      setError((e as Error).message);
+      report(e);
     } finally {
       setBusy(false);
     }
@@ -247,11 +255,35 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
       />
     </label>
   );
+  if (!supported || missing)
+    return (
+      <div className="mt-4 space-y-3">
+        <p className="text-xs text-ink-3">Step 1 of 4</p>
+        <h3 className="text-base font-semibold">Update Catervas to connect {names[service]}</h3>
+        <p role="alert">
+          The Catervas service lacks personal email. If you already installed the email update, restart Catervas. Otherwise,
+          install the update first. Then reload this page.
+        </p>
+        <Button variant="primary" onClick={() => window.location.reload()}>
+          Reload page
+        </Button>
+      </div>
+    );
   if (!status)
     return (
-      <p role="status" className="mt-4">
-        {error || "Catervas checks access…"}
-      </p>
+      <div className="mt-4 space-y-3">
+        <p role={error ? "alert" : "status"}>{error || "Catervas checks access…"}</p>
+        {error && (
+          <Button
+            onClick={() => {
+              setError("");
+              retry((n) => n + 1);
+            }}
+          >
+            Try again
+          </Button>
+        )}
+      </div>
     );
   return (
     <div className="mt-4 space-y-4 leading-relaxed">
@@ -526,12 +558,12 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
 }
 
 export function ChatMail({ agent, thread, busy }: { agent: AgentView; thread: string | null; busy: boolean }) {
-  const [open, setOpen] = useState(false);
+  const supported = useCatervas().offers.personalMail;
   const [accounts, setAccounts] = useState<Accounts>(),
     [error, setError] = useState(""),
     [locked, lock] = useState(false);
   useEffect(() => {
-    if (!thread || !busy) return;
+    if (!thread || !busy || !supported) return;
     let active = true,
       timer: number;
     async function check() {
@@ -549,7 +581,7 @@ export function ChatMail({ agent, thread, busy }: { agent: AgentView; thread: st
       clearTimeout(timer);
       setAccounts(undefined);
     };
-  }, [agent.id, thread, busy]);
+  }, [agent.id, thread, busy, supported]);
   const provider = busy && providers.find((p) => accounts?.[p].review);
   const review = provider && accounts?.[provider].review;
   async function answer(allow: boolean) {
@@ -567,15 +599,6 @@ export function ChatMail({ agent, thread, busy }: { agent: AgentView; thread: st
   }
   return (
     <>
-      <Button iconOnly variant="quiet" title="Email" aria-label="Email" onClick={() => setOpen(true)}>
-        <Mail size={16} />
-      </Button>
-      {open && (
-        <Modal label="Personal email" onClose={() => setOpen(false)}>
-          <h2 className="mb-4 text-base font-semibold">Personal email</h2>
-          <MailLibrary agents={[agent]} chat />
-        </Modal>
-      )}
       {review && provider && (
         <Modal label="Review email" onClose={() => void answer(false)}>
           <h2 className="mb-3 text-base font-semibold">

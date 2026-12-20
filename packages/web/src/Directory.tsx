@@ -292,7 +292,7 @@ export function Directory({
 
       {searching ? (
         <Shelf title={found.length + mailMatches === 1 ? "1 found" : `${found.length + mailMatches} found`}>
-          {mailMatches > 0 && <MailLibrary agents={agents} query={query} />}
+          {mailMatches > 0 && <MailLibrary query={query} />}
           {found.length + mailMatches === 0 ? (
             <p className="text-[13px] text-ink-2">
               Nothing matches “{query.trim()}”. Try a shorter word, or the name of the service.
@@ -321,7 +321,7 @@ export function Directory({
         </section>
       ) : (
         <>
-          {mailMatches > 0 && <MailLibrary agents={agents} />}
+          {mailMatches > 0 && <MailLibrary />}
           {lead?.(kind)}
           {(["used", "trending", "new"] as const).map(
             (id) =>
@@ -650,7 +650,7 @@ interface Recipient {
 export function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent?: AgentView; onClose: () => void }) {
   const state = useCatervas();
   const space = spaceOn(state);
-  const scoped = item.kind === "skill" && !forAgent;
+  const scoped = !forAgent;
   const agents = scoped ? agentsOn(space, state.agents, state.groups) : state.agents;
   const groups = scoped ? state.groups.filter((group) => group.id === space) : state.groups;
   const route = giveRoute(item);

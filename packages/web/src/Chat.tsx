@@ -344,6 +344,7 @@ export function Chat({
             </Button>
           )}
           <ConnectorNotices agent={agent} />
+          {agent.group && !agent.jobsOnly && !shared && <ChatMail key={conversationKey} agent={agent} thread={sessionId} busy={transcript.busy} />}
           {needsModel && (
             <ConnectCato
               key={agent.id}
@@ -1219,7 +1220,6 @@ function Composer({
         >
           <Plus size={16} aria-hidden />
         </Button>
-        {agent.group && !agent.jobsOnly && <ChatMail key={sessionId} agent={agent} thread={sessionId} busy={busy} />}
         <label htmlFor="message" className="sr-only">
           Message to {agent.name}
         </label>

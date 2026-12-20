@@ -45,7 +45,7 @@ it("shows only local owners of a skill under Yours", () => {
   const html = renderToStaticMarkup(createElement(Library, {
     agents: agents.map((agent) => ({ ...agent, skills: ["custom"] })),
     groups: groups.map((group) => ({ ...group, skills: ["custom"] })),
-    skillTargets: new Set(["Ben", "Cy", "WestTeam"]),
+    workspaceTargets: new Set(["Ben", "Cy", "WestTeam"]),
     catalog: [], skillCatalog: [], connectors: [], skills: [{ name: "custom", description: "A local skill" }],
     onBack: onClose,
   }));
@@ -55,10 +55,22 @@ it("shows only local owners of a skill under Yours", () => {
 
 it("calls the place Skills & Connectors, never Library", () => {
   const html = renderToStaticMarkup(createElement(Library, {
-    agents, groups, skillTargets: new Set<string>(),
+    agents, groups, workspaceTargets: new Set<string>(),
     catalog: [], skillCatalog: [], connectors: [], skills: [],
     onBack: onClose,
   }));
   expect(html).toContain(">Skills &amp; Connectors<");
   expect(html).not.toMatch(/>Library<|the library/i);
+});
+
+it("shows only this workspace's agents for a connector, including one from the shelf", () => {
+  const state = { ...store.snapshot(), agents, groups, skillCatalog, space: "WestTeam" };
+  vi.spyOn(store, "snapshot").mockReturnValue(state);
+  const connector = directoryItems({ catalog: [], skillCatalog: [], connectors: [
+    { id: "sample", config: { name: "sample", kind: "http", url: "https://example.org", signIn: false, secrets: [] } },
+  ] })[0]!;
+  const html = renderToStaticMarkup(createElement(ItemDialog, { item: connector, onClose }));
+  expect(html).toContain(">Ben<");
+  expect(html).toContain(">Cy<");
+  expect(html).not.toMatch(/>Ada<|LooseAgent|EastTeam|EmptyTeam/);
 });

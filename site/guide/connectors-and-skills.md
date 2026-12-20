@@ -30,7 +30,7 @@ Press any entry. The entry opens and shows these items:
 - where it comes from
 - a list of agents and workspaces.
 
-For a skill, the list shows only the current workspace and its agents. To give a skill to an agent elsewhere, switch to that workspace first.
+The list shows only the current workspace and its agents. To give a connector or skill to an agent elsewhere, choose that workspace first.
 
 Each agent or workspace shows **Added** if it has the entry already, and an **Add** button if it does not. Press **Add** next to each agent that you want to have it.
 
@@ -121,7 +121,7 @@ If your workspace was connected to Google Search Console for the Visibility app,
 
 ### Personal email
 
-Use **Library → Personal email** to connect your own Gmail or Outlook account. You can also select **Email** beside the message box. Each connection belongs to one agent in one workspace. Only a workspace without other people or open invitations can use email.
+Open **Skills & Connectors → Personal email** in the workspace you want to use. The list shows only chat agents in that workspace. Each connection belongs to one agent in one workspace. Only a workspace without other people or open invitations can use email.
 
 1. Open Catervas on the computer that runs it.
 2. Choose **Gmail** or **Outlook**.
@@ -172,7 +172,7 @@ If **New registration** is missing, check [Microsoft’s registration requiremen
 
 Select **Return to chat**. Try “Find the latest email from Kim and draft a reply. Do not send it.” Keep the thread open. Catervas asks before each search and read. The draft stays in chat.
 
-1. To send, select **Email** beside the message box and choose the account.
+1. To send, open **Skills & Connectors → Personal email** and choose the account.
 2. Select **Enable sending**. For Outlook, add **Mail.Send** to the delegated permissions if your organisation requires it.
 3. Grant access to the same account and return to chat.
 4. Ask the agent to send the draft.
@@ -184,7 +184,7 @@ If a provider blocks an action, check the permissions. If the send result is unc
 
 #### Remove access
 
-1. Open **Library** and choose the provider and agent.
+1. Open **Skills & Connectors → Personal email** and choose the provider and agent.
 2. Select **Disconnect**.
 3. To revoke provider access too, remove the app in your Google or Microsoft account.
 

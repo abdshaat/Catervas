@@ -269,7 +269,7 @@ export function App() {
         ) : state.page === "library" ? (
           <Library
             key={space}
-            skillTargets={new Set([...agentsHere.map((agent) => agent.id), ...(spaceGroupId ? [spaceGroupId] : [])])}
+            workspaceTargets={new Set([...agentsHere.map((agent) => agent.id), ...(spaceGroupId ? [spaceGroupId] : [])])}
             connectors={state.connectors}
             catalog={state.catalog}
             skills={state.skills}

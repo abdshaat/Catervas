@@ -144,7 +144,7 @@ interface ShelfEntry {
  * Catervas has no shelf, the shelf and Add are left out.
  */
 export function Library({
-  skillTargets,
+  workspaceTargets,
   agents,
   groups,
   connectors,
@@ -162,7 +162,7 @@ export function Library({
   connectors: LibraryConnector[];
   skills: SkillInfo[];
   /** Those a connector or a skill can be given to. */
-  skillTargets: ReadonlySet<string>;
+  workspaceTargets: ReadonlySet<string>;
   agents: AgentView[];
   groups: GroupView[];
   onBack: () => void;
@@ -189,10 +189,9 @@ export function Library({
       skills: group.skills,
     })),
   ];
-  const recipients = (entry: ShelfEntry) =>
-    entry.kind === "skill" ? everyone.filter((one) => skillTargets.has(one.id)) : everyone;
+  const recipients = everyone.filter((one) => workspaceTargets.has(one.id));
   const holders = (entry: ShelfEntry) =>
-    recipients(entry).filter((one) => (entry.kind === "connector" ? one.connectors : one.skills).includes(entry.name));
+    recipients.filter((one) => (entry.kind === "connector" ? one.connectors : one.skills).includes(entry.name));
 
   const yours: ShelfEntry[] = shelf
     ? [
@@ -340,7 +339,7 @@ export function Library({
           <div className="mt-4 border-t border-line pt-4">
             <GiveTo
               what={managed.title}
-              targets={recipients(managed).filter((one) => !holders(managed).includes(one))}
+              targets={recipients.filter((one) => !holders(managed).includes(one))}
               keys={managed.connector?.config.secrets}
               note={catalog.find((entry) => entry.name === managed.name)?.note}
               signsIn={managed.connector?.config.kind === "http" && managed.connector.config.signIn}
