@@ -77,90 +77,32 @@ const builtIn = (template: Omit<LoopTemplateView, "kind" | "rounds" | "minutes" 
 
 /**
  * The built-in templates, in the order the Loops tab shows them. Each is written for an agent of Catervas, which has
- * the board, the pages and GitHub through its connections, and each keeps one round small, so that a round cut short
+ * the pages and GitHub through its connections, and each keeps one round small, so that a round cut short
  * loses little and the person can read in the loop's conversation what each round did.
  */
 export const BUILT_IN_LOOP_TEMPLATES: readonly LoopTemplateView[] = [
   builtIn({
-    id: "builtin-clear-the-board",
-    name: "Clear the board",
-    symbol: "board",
-    description: "Do the cards in a column one at a time, the most urgent first, until the column is empty.",
-    work: 'Read the workspace\'s board. Take the most urgent card in "{column}" that is given to you or to nobody: the one due soonest, or else the one nearest the top. Move it to Doing, do the work it describes, write on the card what you did, and move it to Done. If it needs the person, write your question on the card, give it to the person, and leave it.',
-    goOn: 'Is there still a card in "{column}" that is given to you or to nobody and that you have not left for the person?',
-    questions: [{ key: "column", label: "Which column of the board should it work through?", answer: "To do" }],
-    needs: "An agent in a workspace, which has the board.",
-  }),
-  builtIn({
-    id: "builtin-fix-the-bugs",
-    name: "Fix the bugs",
-    symbol: "bug",
-    description: "Take each card labelled as a bug, find the cause in the code, fix it and open a pull request.",
-    work: 'Read the workspace\'s board. Take one card labelled "{label}" in To do. Move it to Doing. Find the cause in the code and fix it on a branch of its own, with a test that fails before the fix and passes after it, and open a pull request. Write on the card what the cause was and the pull request\'s link, and move it to Done. If you cannot find the cause, write what you found on the card, give it to the person, and leave it.',
-    goOn: 'Is there still a card labelled "{label}" in To do that you have not left for the person?',
-    questions: [{ key: "label", label: "Which label marks a bug on the board?", answer: "Bug" }],
-    needs: "An agent in a workspace, with the project's repository and a GitHub account.",
-  }),
-  builtIn({
-    id: "builtin-triage-new-cards",
-    name: "Triage new cards",
-    symbol: "triage",
-    description: "Read each new card, add labels and a due day, ask about anything unclear, and put it in order.",
-    work: 'Read the workspace\'s board. Take one card in "{column}" that has no labels yet. Read it, add the labels that fit, and a due day if it says when it is needed. If it is unclear, write your question on the card for whoever made it. Move it up or down "{column}" so that the most urgent cards are at the top.',
-    goOn: 'Is there still a card in "{column}" with no labels?',
-    questions: [{ key: "column", label: "Which column do new cards arrive in?", answer: "To do" }],
-    needs: "An agent in a workspace, which has the board.",
-  }),
-  builtIn({
     // Linear's "Investigate and delegate bug reports": the cause is found and written down, and the fix is left to
-    // whoever the card is given to.
+    // whoever takes the issue.
     id: "builtin-investigate-bug-reports",
     name: "Investigate bug reports",
     symbol: "investigate",
-    description: "Find the cause of each new bug report, write it on the card, and give the card to whoever should fix it.",
-    work: 'Read the workspace\'s board. Take one card labelled "{label}" that has no label "investigated" yet. Read the report, reproduce it if you can, and find the cause in the code without changing any code. Write on the card what causes it, where in the code, and how big a fix it is. Add the label "investigated", and give the card to {owner}.',
-    goOn: 'Is there still a card labelled "{label}" without the label "investigated"?',
-    questions: [
-      { key: "label", label: "Which label marks a bug report on the board?", answer: "Bug" },
-      { key: "owner", label: "Who should each card go to once it is investigated?", answer: "the person" },
-    ],
-    needs: "An agent in a workspace, with the project's repository in its project folder.",
-  }),
-  builtIn({
-    // Linear's "Project hygiene": cards that are missing what others need to pick them up.
-    id: "builtin-tidy-the-board",
-    name: "Tidy the board",
-    symbol: "tidy",
-    description: "Find cards that are stuck or missing details, and fix them or ask whoever can.",
-    work: 'Read the workspace\'s board. Take one card that needs tidying and does not have the label "tidied": a card in Doing that has not changed for more than {days} days, a card with no description, or a card past its due day. Fix what you can yourself, such as writing a description from its comments. For what you cannot, write a short question on the card for whoever it is given to. Add the label "tidied".',
-    goOn: 'Is there still a card that is stuck for more than {days} days in Doing, has no description, or is past its due day, and does not have the label "tidied"?',
-    questions: [{ key: "days", label: "After how many days without a change is a card in Doing stuck?", answer: "7" }],
-    needs: "An agent in a workspace, which has the board.",
+    description: "Find the cause of each new bug report on GitHub, and write it on the issue for whoever fixes it.",
+    work: 'List the open issues of the repository labelled "{label}" with gh. Take one that has no label "investigated" yet. Read the report, reproduce it if you can, and find the cause in the code without changing any code. Write a comment on the issue: what causes it, where in the code, and how big a fix it is. Add the label "investigated".',
+    goOn: 'Is there still an open issue labelled "{label}" without the label "investigated"?',
+    questions: [{ key: "label", label: "Which label marks a bug report on GitHub?", answer: "bug" }],
+    needs: "A GitHub account for the agent, and the repository in its project folder.",
   }),
   builtIn({
     // Linear's "Create user-facing messaging after issues close".
     id: "builtin-release-notes",
     name: "Write release notes",
     symbol: "announce",
-    description: "For each finished card, write a short note for customers on the page of release notes.",
-    work: 'Read the workspace\'s board and the page "{page}" (make it if there is none). Take one card in Done that the page does not mention yet. Read the card and, if it links one, the pull request that finished it. Add to the page, under today\'s date, two or three plain sentences for customers: what changed and why it helps them, with no code or internal names. End the note with the card\'s title in brackets, so that the next round knows it is done.',
-    goOn: 'Is there still a card in Done whose title is not on the page "{page}"?',
+    description: "For each merged pull request, write a short note for customers on the page of release notes.",
+    work: 'Read the page "{page}" (make it if there is none), and list the pull requests merged in the last 30 days with gh. Take one that the page does not mention yet. Read it, and add to the page, under today\'s date, two or three plain sentences for customers: what changed and why it helps them, with no code or internal names. End the note with the pull request\'s number in brackets, so that the next round knows it is done.',
+    goOn: 'Is there still a pull request merged in the last 30 days whose number is not on the page "{page}"?',
     questions: [{ key: "page", label: "Which page should the notes go on?", answer: "Release notes" }],
-    needs: "An agent in a workspace, which has the board and the pages.",
-  }),
-  builtIn({
-    // Linear's "Create platform-specific versions of incoming requests".
-    id: "builtin-split-by-platform",
-    name: "Split cards by platform",
-    symbol: "split",
-    description: "Look at each new card and, where the work differs on each platform, make one card for each.",
-    work: 'Read the workspace\'s board. Take one card in "{column}" without the label "platforms checked". Decide whether its work is different on each of these platforms: {platforms}. If it is, make one card for each platform that needs work, with the same title followed by the platform\'s name, and say on the first card which cards were made. Add the label "platforms checked" to every card you looked at or made.',
-    goOn: 'Is there still a card in "{column}" without the label "platforms checked"?',
-    questions: [
-      { key: "column", label: "Which column do new requests arrive in?", answer: "To do" },
-      { key: "platforms", label: "Which platforms do you build for?", answer: "web, iPhone and Android" },
-    ],
-    needs: "An agent in a workspace, which has the board.",
+    needs: "An agent in a workspace with the pages, a GitHub account and the repository in its project folder.",
   }),
   builtIn({
     id: "builtin-make-the-tests-pass",

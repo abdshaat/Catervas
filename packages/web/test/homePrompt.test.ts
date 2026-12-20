@@ -41,7 +41,6 @@ describe("the message box on Home", () => {
   it("puts a first line before the words that says what to make", () => {
     expect(messageFor("page", "Our pricing")).toMatch(/^Write a page in this workspace[^\n]*\n\nOur pricing$/);
     expect(messageFor("job", "Check tickets every weekday")).toMatch(/^Set up a job[^\n]*ask me first\.\n\nCheck tickets every weekday$/);
-    expect(messageFor("card", "Fix the logo")).toMatch(/^Add a card to this workspace's board[^\n]*\n\nFix the logo$/);
   });
 
   it("greets by the hour of the day", () => {

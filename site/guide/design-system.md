@@ -49,7 +49,7 @@ When the workspace has more than one design system, tell the agent which one to 
 
 A new design system is empty and shows **Start the design system**.
 
-- To have the agent make it, keep or change the request in the box, then press **Send to** and the agent's name. The agent gets the request as a card on the board. Its changes show in the design system while it works.
+- To have the agent make it, keep or change the request in the box, then press **Send to** and the agent's name. The agent gets the request in a new thread. Its changes show in the design system while it works.
 - To make it yourself, press **fill it in yourself**. The Overview opens for you to fill.
 
 ## The sections
@@ -139,12 +139,12 @@ To comment on a spot of a preview:
 
 A numbered pin marks the spot, and the same number shows beside the comment. To comment on a colour or another item, press the item and write in **Comments** in its panel.
 
-To have the agent make a suggested change, press **Send to** and the agent's name on the suggestion. The agent gets it as a card on the board. When it makes the change, it replies to the suggestion and marks it done.
+To have the agent make a suggested change, press **Send to** and the agent's name on the suggestion. The agent gets it in a new thread. When it makes the change, it replies to the suggestion and marks it done.
 
 Press **Comments** at the top to see every open comment of the design system in one list.
 
 ## Asking the agent for changes
 
-Open the design system, then press **Ask** and the agent's name at the top. The agent's card names the design system, so it changes that one. Write what you want, or pick one of the examples, such as "Make a mockup of the main screen on a phone", then press **Send to** and the agent's name.
+Open the design system, then press **Ask** and the agent's name at the top. The agent's thread names the design system, so it changes that one. Write what you want, or pick one of the examples, such as "Make a mockup of the main screen on a phone", then press **Send to** and the agent's name.
 
 The agent reads the design system before it makes anything people see, and follows it.

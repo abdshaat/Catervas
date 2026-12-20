@@ -129,6 +129,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/agents/:id/connection-changes": at("agent", "converse"),
   "POST /api/agents/:id/permissions/:permission": at("agent", "answer"),
   "POST /api/agents/:id/sessions/:session/questions/:question": at("agent", "converse"),
+  "POST /api/agents/:id/sessions/:session/requests/:request/close": at("agent", "converse"),
   "POST /api/agents/:id/start": at("agent", "run"),
   "POST /api/agents/:id/stop": at("agent", "run"),
   "POST /api/agents/:id/restart": at("agent", "run"),
@@ -138,6 +139,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/agents/:id/export": at("agent", "manage-agents"),
   "PUT /api/agents/:id/options/:option": at("agent", "manage-agents"),
   "PUT /api/agents/:id/model-pick": at("agent", "manage-agents"),
+  "PUT /api/agents/:id/sessions/:session/model-pick": at("agent", "manage-agents"),
+  "PUT /api/agents/:id/sessions/:session/options/:option": at("agent", "manage-agents"),
   "PUT /api/agents/:id/files/:name": at("agent", "manage-agents"),
   "POST /api/agents/:id/skills": at("agent", "manage-agents"),
   "DELETE /api/agents/:id/skills/:name": at("agent", "manage-agents"),
@@ -233,30 +236,13 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/items/:id/seen": at("item", "write"),
   // The pages that hold some words, for the command bar (card kcard_c288074ce2).
   "GET /api/groups/:id/pages/search": at("group", "write"),
-  "GET /api/groups/:id/kanban": at("group", "write"),
   // What the workspace's agents spent on model use this month (card kcard_b5862c31bc).
   "GET /api/groups/:id/spending-by-month": at("group", "write"),
   // The record of what the workspace's agents did, which anyone in the workspace may read (card kcard_0ccf1ad774).
   "GET /api/groups/:id/activity": at("group", "write"),
-  "POST /api/groups/:id/kanban/columns": at("group", "write"),
-  "PATCH /api/groups/:id/kanban/columns/:column": at("group", "write"),
-  "DELETE /api/groups/:id/kanban/columns/:column": at("group", "write"),
-  "POST /api/groups/:id/kanban/cards": at("group", "write"),
-  "GET /api/groups/:id/kanban/cards/:card": at("group", "write"),
-  // What each card's agent does with it, for the marks on the board's tiles; the route leaves out agents the person may not read (card kcard_669f08a4a7).
-  "GET /api/groups/:id/kanban/work": at("group", "write"),
-  "PATCH /api/groups/:id/kanban/cards/:card": at("group", "write"),
-  "POST /api/groups/:id/kanban/cards/:card/move": at("group", "write"),
-  "POST /api/groups/:id/kanban/cards/:card/epic/start": at("group", "write"),
-  "POST /api/groups/:id/kanban/cards/:card/factory-run": at("group", "settings"),
-  "POST /api/groups/:id/kanban/cards/:card/factory-run/stop": at("group", "write"),
-  "GET /api/groups/:id/factory/runs": at("group", "write"),
-  "GET /api/groups/:id/factory/maintenance": at("group", "write"),
-  "PUT /api/groups/:id/factory/maintenance": at("group", "settings"),
-  "POST /api/groups/:id/factory/maintenance/stop": at("group", "settings"),
-  "POST /api/groups/:id/kanban/cards/:card/epic/pause": at("group", "write"),
-  // Checked again in the route: the person must be an Owner of both workspaces.
-  "POST /api/groups/:id/kanban/move-to-workspace": at("group", "settings"),
+  "GET /api/groups/:id/threads": at("group", "write"),
+  "GET /api/groups/:id/notices": at("group", "write"),
+  "POST /api/groups/:id/notices/:notice/dismiss": at("group", "write"),
   // The Design System (design-system.ts): everyone in the workspace who may change its pages reads and changes its
   // design systems, makes and deletes them, comments on them and sends a suggestion to its agent.
   "GET /api/groups/:id/design-systems": at("group", "write"),
@@ -290,13 +276,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   // "Accept lessons by themselves" lets Catervas approve a proposal with no person, so switching it needs the settings right.
   "GET /api/workspaces/:id/context/settings": at("group", "write"),
   "PUT /api/workspaces/:id/context/settings": at("group", "settings"),
-  // A card's acceptance checks and handover: anyone who may change the board reads and changes them.
-  "GET /api/workspaces/:id/cards/:cardId/checks": at("group", "write"),
-  "POST /api/workspaces/:id/cards/:cardId/checks": at("group", "write"),
-  "PUT /api/workspaces/:id/cards/:cardId/checks/:checkId": at("group", "write"),
-  "DELETE /api/workspaces/:id/cards/:cardId/checks/:checkId": at("group", "write"),
-  "GET /api/workspaces/:id/cards/:cardId/handover": at("group", "write"),
-  "PUT /api/workspaces/:id/cards/:cardId/handover": at("group", "write"),
   // The code map: anyone who changes the context may read it and build it again for a connected repository.
   "GET /api/workspaces/:id/context/codemap": at("group", "write"),
   "POST /api/workspaces/:id/context/codemap/build": at("group", "write"),
@@ -304,11 +283,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PUT /api/groups/:id/export": at("group", "settings"),
   "DELETE /api/groups/:id/export": at("group", "settings"),
   "POST /api/groups/:id/export/run": at("group", "settings"),
-  "POST /api/groups/:id/kanban/cards/:card/comments": at("group", "write"),
-  "POST /api/groups/:id/kanban/cards/:card/answer": at("group", "write"),
-  "DELETE /api/groups/:id/kanban/cards/:card": at("group", "write"),
-  "POST /api/groups/:id/kanban/cards/:card/files": at("group", "write"),
-  "DELETE /api/groups/:id/kanban/cards/:card/files/:fileId": at("group", "write"),
 };
 
 /**

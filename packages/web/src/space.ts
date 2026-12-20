@@ -6,11 +6,12 @@ export const LOOSE_SPACE = "loose";
 /**
  * The places of the sidebar. Sheets ("files") and Whiteboards left in December 2026, with spreadsheets, whiteboards and
  * folders. Since 19 December 2026 (plan "Artifacts") one place, Artifacts, holds the pages and the design systems,
- * which had the places Pages and Design System.
+ * which had the places Pages and Design System. Settled, the threads of a workspace that are finished, came under
+ * Waiting on you, and the Board left, on the same day (threads).
  */
-export type Place = "home" | "waiting" | "agents" | "artifacts" | "board" | "jobs" | "library" | "voice" | "settings";
+export type Place = "home" | "waiting" | "settled" | "agents" | "artifacts" | "jobs" | "library" | "voice" | "settings";
 
-const PLACES: readonly string[] = ["home", "waiting", "agents", "artifacts", "board", "jobs", "library", "voice", "settings"];
+const PLACES: readonly string[] = ["home", "waiting", "settled", "agents", "artifacts", "jobs", "library", "voice", "settings"];
 
 /**
  * A place kept in this browser, as one of today's places, or null when it names none. A place kept before December
@@ -20,6 +21,8 @@ const PLACES: readonly string[] = ["home", "waiting", "agents", "artifacts", "bo
 export function keptPlace(saved: unknown): Place | null {
   if (saved === "files" || saved === "pages" || saved === "design-system") return "artifacts";
   if (saved === "whiteboards") return "home";
+  // The board left Catervas with threads (19 December 2026): its place opens Waiting on you, where unfinished work is now.
+  if (saved === "board") return "waiting";
   return typeof saved === "string" && PLACES.includes(saved) ? (saved as Place) : null;
 }
 
@@ -113,14 +116,14 @@ export function placeOf(state: PageState): Place | null {
     case "discord":
       return "settings";
     case "groups":
-      return state.workspaceTab === "board" || state.workspaceTab === "list"
-        ? "board"
-        : state.workspaceTab === "jobs"
+      return state.workspaceTab === "jobs"
           ? "jobs"
           : // The Artifacts place, and a design system open from it. "pages" and "items" are tabs of before December 2026.
             ["artifacts", "design-system", "pages", "items"].includes(state.workspaceTab)
             ? "artifacts"
-            : "home";
+            : state.workspaceTab === "settled"
+              ? "settled"
+              : "home";
     default:
       return null;
   }

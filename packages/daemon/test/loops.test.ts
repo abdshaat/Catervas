@@ -446,14 +446,10 @@ describe("loops", () => {
       const agent = await client.createAgent({ approvals: "auto-all" });
       const { saved, builtIn } = await templatesOf(agent);
       expect(saved).toEqual([]);
+      // Clear the board, Fix the bugs, Triage new cards, Tidy the board and Split cards by platform left with the board.
       expect(builtIn.map((each) => each.name)).toEqual([
-        "Clear the board",
-        "Fix the bugs",
-        "Triage new cards",
         "Investigate bug reports",
-        "Tidy the board",
         "Write release notes",
-        "Split cards by platform",
         "Make the tests pass",
         "Work through GitHub issues",
         "Review open pull requests",

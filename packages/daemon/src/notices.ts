@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { GOAL_REPORT_LIMIT, cardWorkNote, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
+import { GOAL_REPORT_LIMIT, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
 import { CatervasError, waitsToWake } from "./errors.js";
 import { timerWakeups, type Wakeups, type WakeupsFor } from "./wakeups.js";
 import type { AgentRecord, Store, TeamMessageRecord } from "./store.js";
 
 /**
- * What Catervas itself tells a workspace's agent: that it was given a card, that
- * someone wrote on a card, or the goal the person set. Catervas works as the
+ * What Catervas itself tells a workspace's agent: the goal the person set. Until
+ * threads (19 December 2026) it also told an agent of the cards it was given and
+ * of comments on them. Catervas works as the
  * agent's post office for these notices.
  *
  * In order: a notice is saved, and handed to the agent as a message in one of
@@ -369,41 +370,6 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
     return this.store.teamState(groupId).paused;
   }
 
-  // ---- the board's cards ------------------------------------------------
-
-  /**
-   * Tell an agent something about the workspace's board of cards, such as a card it was given. A stopped agent is
-   * started first. `shown` is the short line kept with the notice.
-   */
-  tellAboutCard(
-    groupId: string,
-    agentId: string,
-    words: string,
-    shown: string,
-    about: { cardId: string; continues?: string | null; by?: string | null },
-  ): void {
-    const group = this.group(groupId);
-    const to = this.host.members(groupId).find((member) => member.id === agentId);
-    if (!to) return;
-    const thread = `card:${about.cardId}`;
-    // A card that goes on with an earlier card's work is told in that card's conversation, if it is still there.
-    if (about.continues && about.continues !== about.cardId && this.store.teamConversation(agentId, thread) === null) {
-      const earlier = this.store.teamConversation(agentId, `card:${about.continues}`);
-      if (earlier && this.host.usable(agentId, earlier)) this.store.setTeamConversation(agentId, thread, earlier);
-    }
-    this.notify(group, to, words, shown, thread);
-  }
-
-  /**
-   * An agent asked the person something on a card, or gave the person a card: what is said about that card
-   * later, such as the person's answer, goes to the conversation it asked from. That conversation is the one the
-   * tool call named, when it named one of the agent's own; otherwise the one the agent is replying in.
-   */
-  followCard(agentId: string, cardId: string, conversation: string | null): void {
-    const session = conversation !== null && this.host.usable(agentId, conversation) ? conversation : this.sessionOf(agentId);
-    if (session !== null) this.store.setTeamConversation(agentId, `card:${cardId}`, session);
-  }
-
   // ---- handing notices over in the middle of a reply ---------------------
 
   /** The conversation the agent is writing its reply in. */
@@ -561,7 +527,6 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
   private titleFor(thread: string, group: GroupSpec | undefined): string {
     const groupName = group?.name ?? "workspace";
     const [kind, id] = [thread.slice(0, thread.indexOf(":")), thread.slice(thread.indexOf(":") + 1)];
-    if (kind === "card") return `Card · ${clip(this.store.getKanbanCard(id)?.title ?? "a card", 80)}`;
     if (kind === "goal") {
       const goal = group?.goal.text.trim().split("\n")[0] ?? "";
       return goal ? `Goal · ${clip(goal, 80)}` : `Goal · ${groupName}`;
@@ -655,12 +620,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
             // In a conversation that is new to the agent, it is first told who the workspace's people are, when
             // there are several, so that it knows that "the person" means the workspace's Owners.
             const people = opened ? this.peopleNote(groupId) : "";
-            // A card's new conversation also starts from the card's handover and acceptance checks, as they are now,
-            // whatever opened it: the card given again, a comment, or a fresh attempt after the old one stopped.
-            // The cards come from the messages, not from `opens`: a conversation of the card that could not be picked
-            // up again after a restart opens a new one here too, with `opens` empty.
-            const work = opened ? this.cardWork(groupId, agentId, messages) : "";
-            const full = [text, work, people].filter((part) => part !== "").join("\n\n");
+            const full = [text, people].filter((part) => part !== "").join("\n\n");
             const taken = await this.host.prompt(agentId, sessionId, full, messages.map((message) => message.id));
             if (taken === "repeat") {
               // Another hand-over of the same notices reached the agent first.
@@ -705,19 +665,6 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       this.handed(agentId, sessionId!, messages);
       for (const message of messages) this.sending.delete(message.id);
     }
-  }
-
-  /**
-   * What a card's new conversation reads first about the card's work (core cardWorkNote), for each card of these
-   * messages that is on this workspace's board and given to this agent. A card the agent gave the person, such as a
-   * question asked with ask_the_person, has no work of the agent's to go on with, so its answer gets no note.
-   */
-  private cardWork(groupId: string, agentId: string, messages: TeamMessageRecord[]): string {
-    const cards = [...new Set(messages.flatMap((message) => (message.thread?.startsWith("card:") ? [message.thread.slice("card:".length)] : [])))];
-    return cards
-      .filter((cardId) => this.store.context.hasCard(groupId, cardId) && this.store.getKanbanCard(cardId)?.assignee === agentId)
-      .map((cardId) => cardWorkNote(cardId, this.store.context.handover(groupId, cardId), this.store.context.checks(groupId, cardId)))
-      .join("\n\n");
   }
 
   /** Who the people of a workspace are, when it has more than one; empty otherwise. */

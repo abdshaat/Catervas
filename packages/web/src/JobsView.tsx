@@ -624,31 +624,21 @@ function WakesUp({
 }) {
   const choice = dayChoice(draft.days);
   const [own, setOwn] = useState(choice === "chosen");
-  const { kanban, offers } = useCatervas();
-  const board = kanban[groupId ?? ""];
-  // The board's columns, for a job that wakes when a card lands in one of them (card kcard_716c18fa97).
-  useEffect(() => {
-    if (groupId && !board) void store.loadKanban(groupId);
-  }, [groupId, board]);
-  const columns = board?.columns.map((column) => column.name) ?? [];
+  const { offers } = useCatervas();
+  // The board left Catervas with threads (19 December 2026), so a job wakes on a schedule or for a pull request comment.
   const onComment = draft.pullRequestComment != null;
-  const onCard = !onComment && draft.cardColumn != null;
-  const onSchedule = !onCard && !onComment;
+  const onSchedule = !onComment;
   // Only a job made only of Run code steps may wake every few minutes, because it calls no AI model.
   const codeOnly = codeOnlyDraft(draft);
   return (
     <fieldset className="space-y-1">
       <legend className="font-medium">Wakes up</legend>
-      {/* A card that lands in a column and a pull request comment wake a job since 6 December 2026. */}
+      {/* A pull request comment wakes a job since 6 December 2026. */}
       {inWorkspace && (
         <div role="radiogroup" aria-label="What wakes it up" className="flex flex-wrap gap-3 pb-1 text-[13px]">
           <label className="flex items-center gap-1.5">
             <input type="radio" name="wakes" checked={onSchedule} onChange={() => onChange({ ...draft, cardColumn: null, pullRequestComment: null })} />
             On a schedule
-          </label>
-          <label className="flex items-center gap-1.5">
-            <input type="radio" name="wakes" checked={onCard} onChange={() => onChange({ ...draft, cardColumn: columns[0] ?? "To do", pullRequestComment: null })} />
-            When a card lands in a column
           </label>
           {/* A comment on a pull request wakes a job since 6 December 2026, only where Catervas signs in to GitHub from
               the computer (card kcard_41b154077c). */}
@@ -680,19 +670,6 @@ function WakesUp({
             Only comments from the repository&apos;s owner, its organisation&apos;s members and people invited to work on it wake the job, and never a comment from this workspace&apos;s own GitHub account. Catervas looks for new comments once a minute.
           </p>
         </div>
-      ) : onCard ? (
-        <select
-          aria-label="Which column"
-          className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`}
-          value={draft.cardColumn ?? ""}
-          onChange={(event) => onChange({ ...draft, cardColumn: event.target.value })}
-        >
-          {[...new Set([...(draft.cardColumn ? [draft.cardColumn] : []), ...columns])].map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
       ) : (
         <>
       <div className="flex gap-2">

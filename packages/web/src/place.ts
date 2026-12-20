@@ -54,7 +54,7 @@ export interface Whereabouts {
 }
 
 /** Every tab a workspace's page can have, as `WorkspaceTab` in `store.ts` lists them. */
-const WORKSPACE_TABS = ["overview", "list", "goal", "board", "jobs", "activity", "artifacts", "design-system", "context", "access", "members", "settings"];
+const WORKSPACE_TABS = ["overview", "goal", "jobs", "activity", "artifacts", "design-system", "context", "access", "members", "settings", "settled"];
 
 const PAGES_ALONE = new Set(["home", "waiting", "library", "discord", "voice"]);
 
@@ -164,7 +164,8 @@ export function placeToOpen(
         WORKSPACE_TABS.includes(tab) &&
         (tab !== "activity" || known.offers.activity) &&
         (tab !== "goal" || known.offers.agents) &&
-        (tab !== "design-system" || known.offers.designSystem);
+        (tab !== "design-system" || known.offers.designSystem) &&
+        (tab !== "settled" || known.offers.agents);
       // A design system that was deleted since is not known here: its screen then says so and opens the Artifacts place.
       const system = offeredTab && tab === "design-system" && place.designSystem ? { openDesignSystem: place.designSystem } : {};
       const chip = place.tab === "design-system" && !place.designSystem && known.offers.designSystem ? { artifactKind: "design_system" as const } : {};

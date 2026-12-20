@@ -206,7 +206,15 @@ export const AgentEvent = z.discriminatedUnion("type", [
    * Catervas's own: the agent asked the person questions inside the chat with ask_in_chat. The chat shows them as
    * a card to answer, and Waiting on you lists them too until they are answered (owner, 26 November 2026).
    */
-  z.object({ type: z.literal("question.asked"), id: z.string(), questions: z.array(ChatQuestion) }),
+  z.object({
+    type: z.literal("question.asked"),
+    id: z.string(),
+    questions: z.array(ChatQuestion),
+    /** True for a question of ask_the_person, whose answer the page "Decisions" records (threads, 19 December 2026). */
+    record: z.literal(true).optional(),
+    /** The request Catervas recorded for a question that came with no thread, settled by the answer. */
+    request: z.string().optional(),
+  }),
   /**
    * Catervas's own: the agent asked the person a question on a card of the board with ask_the_person, from this
    * conversation. The chat shows that card where it was asked, answerable there as on Waiting on you; the card

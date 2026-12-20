@@ -221,28 +221,6 @@ export class WorkspaceFiles {
   }
 
   /**
-   * Keep a file a person attaches to a board card. It may be any kind a person can attach in the chat, by its bytes
-   * and not only its name, and at most 20 MB.
-   */
-  async attach(groupId: string, name: string, bytes: Uint8Array, addedBy: string | null): Promise<WorkspaceFileSummary> {
-    if (bytes.length > MAX_FILE_BYTES) throw new CatervasError(413, "That file is larger than 20 MB, which is the most a card can hold.");
-    if (bytes.length === 0) throw new CatervasError(400, `"${name}" is empty, so there is nothing to attach.`);
-    const found = fileKind(name, bytes);
-    switch (found.problem) {
-      case "unknown":
-        throw new CatervasError(415, `"${name}" is not a kind of file a card can hold. ${wrongKindSentence()}`);
-      case "macros":
-        throw new CatervasError(415, `"${name}" can hold macros, which are small programs inside a file, so a card does not keep it. Save it as ${found.instead} without macros, and attach that.`);
-      case "not-that-kind":
-        throw new CatervasError(415, `"${name}" ends in ${found.kind.extension}, but the file inside is not ${withArticle(found.kind.label)} file.`);
-    }
-    let width: number | null = null;
-    let height: number | null = null;
-    if (found.kind.group === "picture") ({ width, height } = inspect(bytes));
-    return this.keep(groupId, cleanName(name), bytes, found.kind.type, width, height, addedBy);
-  }
-
-  /**
    * Copy a file of another workspace into this one, bytes and all, for a board card that moves here. `file` says
    * what the file is, as the other workspace keeps it. Answers the copy, which has an id of its own.
    */

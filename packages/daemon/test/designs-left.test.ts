@@ -6,7 +6,7 @@ import { DB_NAME } from "@catervas/core";
 import type { GroupView } from "../src/index.js";
 import type { WorkspaceItem } from "../src/items.js";
 import { DESIGNS_LEFT_STEP } from "../src/store.js";
-import { Client, boot, tempHome, oldSpreadsheet } from "./helpers.js";
+import { Client, boot, tempHome, oldSpreadsheet, restoreBoardTables } from "./helpers.js";
 
 /*
  * Slides and creatives left Catervas (owner, 13 December 2026: "Remove them completely"). A step of the database's
@@ -33,6 +33,8 @@ function asBeforeDesignsLeft(home: string, groupId: string, pageId: string): voi
     `INSERT INTO workspace_activity (group_id, agent_id, agent_name, at, kind, what, service, account, item_id, link, session_id)
      VALUES (?, 'ag_old', 'Old agent', 1, 'design', 'Made the slides "Launch deck"', NULL, NULL, 'dsn_launch', NULL, NULL)`,
   ).run(groupId);
+  // The daemon dropped the board's tables at its start; the old steps replayed here need them.
+  restoreBoardTables(db);
   db.pragma(`user_version = ${DESIGNS_LEFT_STEP}`);
   db.close();
 }

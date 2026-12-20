@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startDaemon, type GroupView, type KanbanBoard } from "../src/index.js";
+import { startDaemon, type GroupView } from "../src/index.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
  * Card kcard_39c9d2e84a: a check that the screens a person opens most answer fast, with a time limit for the slowest
- * ones, on a workspace with 1,000 cards. The limits are generous, so that a busy test computer does not fail them; a
+ * ones, on a busy workspace. Until threads (19 December 2026) it held 1,000 cards; now it holds 200 threads. The limits are generous, so that a busy test computer does not fail them; a
  * screen that takes several times as long as today fails.
  */
 let client: Client;
@@ -13,9 +13,8 @@ let group: GroupView;
 beforeAll(async () => {
   client = new Client(await startDaemon({ home: tempHome(), port: 0 }));
   group = await client.call<GroupView>("POST", "/api/groups", { name: "Busy" });
-  for (let at = 0; at < 1000; at++) {
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards`, { title: `Card ${at} ${at % 10 === 0 ? "invoice" : "task"}` });
-  }
+  const agent = await client.createAgent({ name: "busy-bee", groupId: group.id });
+  for (let at = 0; at < 200; at++) await client.newSession(agent.id);
   // 300 pages for the command bar's search inside pages (card kcard_c288074ce2).
   for (let at = 0; at < 300; at++) {
     const page = await client.call<{ id: string; revision: number }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: `Page ${at}` });
@@ -41,11 +40,10 @@ async function slowest(route: string): Promise<number> {
 }
 
 describe("how fast the most used screens answer", () => {
-  it("answers the board's first page, a card search, a page search, the workspaces and the agents in time", async () => {
-    expect(await slowest(`/api/groups/${group.id}/kanban`)).toBeLessThan(1500);
-    const found = await client.call<KanbanBoard>("GET", `/api/groups/${group.id}/kanban?search=invoice`);
-    expect(found.cards.length).toBeGreaterThan(0);
-    expect(await slowest(`/api/groups/${group.id}/kanban?search=invoice`)).toBeLessThan(1500);
+  it("answers the threads, a page search, the workspaces and the agents in time", async () => {
+    const { threads } = await client.call<{ threads: unknown[] }>("GET", `/api/groups/${group.id}/threads`);
+    expect(threads.length).toBe(200);
+    expect(await slowest(`/api/groups/${group.id}/threads`)).toBeLessThan(1500);
     // A short search that every page holds, as the command bar sends from the third letter typed.
     const pages = await client.call<{ pages: unknown[] }>("GET", `/api/groups/${group.id}/pages/search?words=the`);
     expect(pages.pages.length).toBe(8);

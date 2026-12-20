@@ -175,6 +175,7 @@ export class ManagerViews {
     session: SessionRecord,
     fromRuns: Map<string, { runId: string; name: string }> = this.store.runSessions(record.spec.id),
     fromCatervas: Set<string> = record.spec.group ? this.store.teamConversations(record.spec.id) : new Set(),
+    choices: Record<string, string> = this.store.sessionChoices(record.spec.id, session.id),
   ): SessionView {
     const running = record.state === "running";
     const current = session.epoch === record.epoch;
@@ -184,6 +185,10 @@ export class ManagerViews {
     const working = writing || waits;
     const asked = writing && [...live!.permissions.values()].some((permission) => permission.sessionId === session.id);
     const pullRequest = session.remote?.pullRequest ?? null;
+    // Only a thread's model and effort are its own; the program's hidden options stay hidden here too.
+    const hidden = getAdapter(record.spec.harness.id)?.hideOptions ?? [];
+    const reported = running && current ? live?.threadOptions.get(session.id)?.filter((option) => !hidden.includes(option.id)) : undefined;
+    const threadOptions = reported && reported.length > 0 ? reported : undefined;
     return {
       status: asked ? "waiting" : working ? "working" : session.title !== null ? "done" : null,
       waitingForResult: waits && !writing,
@@ -197,6 +202,8 @@ export class ManagerViews {
       lastActiveAt: session.lastActiveAt ?? session.createdAt,
       job: fromRuns.get(session.id) ?? null,
       fromCatervas: fromCatervas.has(session.id),
+      ...(Object.keys(choices).length > 0 && { choices }),
+      ...(threadOptions && { options: threadOptions }),
     };
   }
 

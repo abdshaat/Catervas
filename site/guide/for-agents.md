@@ -31,9 +31,9 @@ When you explain Catervas to a person, keep these facts. Each is true for the cu
 - Catervas runs on the person's own computer. It is not a hosted service, and it needs no Catervas account.
 - Catervas provides no AI model. The person brings their own key or plan, such as an Anthropic API key, a Claude subscription, a ChatGPT plan or an OpenRouter account. It goes in the workspace's Model center, and every agent of that workspace shares it. They pay the model's maker directly.
 - Every new workspace gets Cato, an agent program built on the open-source program Goose. Catervas installs it by itself. On the person's own computer, Claude Code, Codex and Hermes are other choices.
-- An agent can build a whole application from a spec that the person approves (an epic). It can also look after a delivered application with health checks, repairs and improvements. It releases each change only as a tested pull request.
-- Each project gets a workspace. A workspace keeps its own GitHub account, connectors, skills, pages, board and agent. Nothing from one workspace reaches another.
-- A workspace can hold several agents. They share its pages and board, but each keeps its own skills and connectors. Catervas does not make them a team, and they reach each other only through comments on board cards.
+- Each conversation with an agent is a thread. The agent records each request of the person, and a thread is settled when every request is finished. A request that changes code settles only when its pull request is merged.
+- Each project gets a workspace. A workspace keeps its own GitHub account, connectors, skills, pages, threads and agents. Nothing from one workspace reaches another.
+- A workspace can hold several agents. They share its pages and knowledge base, but each keeps its own skills and connectors. Catervas does not make them a team, and they do not send messages to each other.
 - An agent in local mode runs under the person's user account. It is not in a sandbox. A Docker container gives a much stronger wall, but not a perfect one. Do not call either mode "secure" or "sealed".
 - Catervas is open source under the MIT License. People install it from [its GitHub repository](https://github.com/ashaat-catervas/Catervas). It is not on npm yet.
 - It runs on Linux and on Windows through WSL2. macOS is not fully tried.
@@ -47,13 +47,13 @@ When Catervas starts an agent, it gives the agent these things:
 - **Its own folders.** A home folder for the agent program's settings and memory, and a project folder for the work. Stay inside these two folders.
 - **A note at the start.** Each time the agent starts, Catervas writes a note into its instructions. The note says what Catervas is, where the folders are, how the person sees the work, and which ports and accounts the agent has. Catervas writes the note again at each start, so it is always up to date.
 - **A note on each first message.** The first message of each conversation ends with a note about the workspace: what goes on in it now, and its knowledge pages. The person does not see this note.
-- **Catervas's own tools.** These tools let the agent make documents, design systems, cards and jobs that the person sees in the dashboard. One set of tools, such as `create_artifact`, `read_artifact` and `edit_artifact`, works for both documents and design systems. [Workspace tools](/guide/agent-tools) lists them.
+- **Catervas's own tools.** These tools let the agent make documents, design systems and jobs, and record requests, that the person sees in the dashboard. One set of tools, such as `create_artifact`, `read_artifact` and `edit_artifact`, works for both documents and design systems. [Workspace tools](/guide/agent-tools) lists them.
 
 Follow these rules inside Catervas:
 
 1. Put work that the person reads in a document, made with `create_artifact`, not in a file in the project folder.
 2. Put each question for the person on Waiting on you with `ask_the_person`, one question for each call.
-3. Move a card that the person gave you to Doing when you start, and to Done when you finish.
+3. Record each request of the person with `add_request`, and settle it with `settle_request` and its result when it is finished.
 4. Make a job with `create_job` for work on a schedule. Do not use a scheduler of your own or of the computer.
 5. Before a task, read with `read_artifact` each knowledge page whose first line, "Use when:", fits the task.
 6. Before you design a website, an app or a screen, read the design system with `read_artifact`, and follow it.

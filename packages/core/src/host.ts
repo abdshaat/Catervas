@@ -37,11 +37,6 @@ export interface HostOffers {
    * kcard_d62c7a2659).
    */
   activity: boolean;
-  /**
-   * A small mark on each card of the board that says what the card's agent does with it: works on it, waits for the
-   * person's answer, or is stuck (card kcard_669f08a4a7).
-   */
-  cardWorkMarks: boolean;
   /** A workspace's export on a schedule into storage the company owns, which an Owner sets on the workspace's settings. */
   exports: boolean;
   /**
@@ -94,7 +89,6 @@ export const EVERYTHING_OFFERED: HostOffers = {
   loops: true,
   monthSpending: true,
   activity: true,
-  cardWorkMarks: true,
   exports: true,
   handover: true,
   connectorAccess: true,

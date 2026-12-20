@@ -1067,6 +1067,15 @@ summary {
     color: var(--color-ink);
     font-weight: 550;
   }
+  /* The open agent's row on a wide screen, where its conversations are in the second sidebar (ConversationSidebar.tsx). */
+  @media (min-width: 64rem) {
+    .side-row-on-wide,
+    .side-row-on-wide:hover {
+      background: var(--color-active);
+      color: var(--color-ink);
+      font-weight: 550;
+    }
+  }
   .side-row-sub {
     height: 28px;
     font-size: 13px;
@@ -1243,6 +1252,13 @@ summary {
   .sidebar-hidden .page-bar {
     padding-left: 52px;
   }
+}
+
+/* While the edge of the Progress panel moves (ChatPanel.tsx), every part of the page shows the resize pointer. */
+body.resizing-panel,
+body.resizing-panel * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 /* A card on the board that waits on the person reading: a pink edge on its left (redesign of 16 December 2026). */

@@ -469,14 +469,12 @@ describe("a workspace's channel", () => {
     await shows("check the phone page", "Written in the dashboard");
     await shows("check the phone page", "Hello from the dashboard");
     expect(discord.texts("check the phone page").some((text) => text.includes("catervas-workspace"))).toBe(false);
-    // A conversation begun in the dashboard, such as a card given to the agent, stays in the dashboard.
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards`, { title: "Look at the order page", assignee: bo.id });
+    // A conversation begun in the dashboard stays in the dashboard.
     const session = await client.newSession(bo.id);
     await client.prompt(bo.id, session.id, "Only in the dashboard");
     await sleep(500);
     for (const name of ["phone-work", ...discord.threads("phone-work")]) {
       expect(discord.texts(name).join("\n")).not.toContain("Only in the dashboard");
-      expect(discord.texts(name).join("\n")).not.toContain("Look at the order page");
     }
   });
 

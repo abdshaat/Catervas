@@ -114,8 +114,8 @@ describe("the Artifacts place", () => {
 // The redesign of 16 December 2026: one sidebar, its places in a fixed order; since 19 December 2026 the pages and
 // design systems are a tree under Artifacts.
 describe("the workspace's sidebar", () => {
-  it("lists Home, Waiting on you, Board, Artifacts and Schedule, then the agents", () => {
-    expect(sidebarPlaces(EVERYTHING_OFFERED, true, true)).toEqual(["home", "waiting", "board", "artifacts", "jobs"]);
+  it("lists Home, Waiting on you, Settled, Artifacts and Schedule, then the agents", () => {
+    expect(sidebarPlaces(EVERYTHING_OFFERED, true, true)).toEqual(["home", "waiting", "settled", "artifacts", "jobs"]);
     const sidebar = readFileSync(new URL("../src/Sidebar.tsx", import.meta.url), "utf8");
     const places = sidebar.indexOf('<ul aria-label="Places"');
     const tree = sidebar.indexOf("<PageTree");

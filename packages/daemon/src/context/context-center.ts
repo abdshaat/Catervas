@@ -28,8 +28,7 @@ import {
 import { z } from "zod";
 import { CatervasError } from "../errors.js";
 import { newId } from "../names.js";
-import { CardProgress } from "./card-progress.js";
-import type { CardFixedSteps, ContextData, ContextFaultRecord, ContextFaultRow, ContextFileRow, ContextJobRow, ContextSave } from "./context-data.js";
+import type { ContextData, ContextFaultRecord, ContextFaultRow, ContextFileRow, ContextJobRow, ContextSave } from "./context-data.js";
 
 /*
  * The Context center of each workspace (packages/core/src/context.ts): its files, their versions and the changes
@@ -120,8 +119,6 @@ const tooBig = (message: string) => new CatervasError(413, message);
 export class ContextCenter {
   private readonly now: () => number;
   readonly limits: ContextLimits;
-  /** The acceptance checks and handover of each card (card-progress.ts). */
-  readonly cards: CardProgress;
   private readonly listeners: ((groupId: string) => void)[] = [];
   private readonly faultListeners: ((groupId: string) => void)[] = [];
 
@@ -131,27 +128,6 @@ export class ContextCenter {
   ) {
     this.now = options.now ?? Date.now;
     this.limits = options.limits ?? CONTEXT_LIMITS;
-    this.cards = new CardProgress(data, this.now);
-  }
-
-  /** The state of the fixed steps around a card's work (fixed-steps.ts), or null before any step ran. */
-  fixedSteps(groupId: string, cardId: string): CardFixedSteps | null {
-    return this.data.fixedSteps(groupId, cardId);
-  }
-
-  /** Keep the state of the fixed steps around a card's work. */
-  keepFixedSteps(groupId: string, state: CardFixedSteps): void {
-    this.data.setFixedSteps(groupId, state);
-  }
-
-  /** Every card whose judge or evaluator waits or runs (context/fixed-steps.ts). */
-  checkingCards(): { groupId: string; cardId: string }[] {
-    return this.data.checkingCards();
-  }
-
-  /** The card whose judge or evaluator is this run (context/fixed-steps.ts), or null. */
-  cardOfCheckingRun(groupId: string, runId: string | null | undefined): string | null {
-    return runId ? this.data.cardOfCheckingRun(groupId, runId) : null;
   }
 
   /**

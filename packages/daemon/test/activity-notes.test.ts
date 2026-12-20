@@ -27,8 +27,9 @@ describe("the reading of an agent's events for the workspace's record", () => {
     expect(notes.read(stored({ type: "tool.update", id: "c1", status: "failed" }))).toBeNull();
     notes.read(stored({ type: "tool.call", id: "c2", name: "mcp__catervas-workspace__read_page", kind: "other", input: { page: "x" } }));
     expect(notes.read(stored({ type: "tool.update", id: "c2", status: "ok" }))).toBeNull();
-    notes.read(stored({ type: "tool.call", id: "c3", name: "catervas-workspace: move board card", kind: "other", input: { card: "Fix it", column: "Done" } }));
-    expect(notes.read(stored({ type: "tool.update", id: "c3", status: "ok" }))).toEqual({ kind: "card", what: 'Moved the card "Fix it" to Done' });
+    // The board's tools left with threads (19 December 2026), so Goose's titled name is shown with a job's tool.
+    notes.read(stored({ type: "tool.call", id: "c3", name: "catervas-workspace: update job", kind: "other", input: { job: "Nightly build" } }));
+    expect(notes.read(stored({ type: "tool.update", id: "c3", status: "ok" }))).toEqual({ kind: "job", what: 'Changed the job "Nightly build"' });
   });
 
   it("notes a page the agent changed with the version before the change", () => {
@@ -39,8 +40,8 @@ describe("the reading of an agent's events for the workspace's record", () => {
   });
 
   it("reads a call's start from the kept events when it is not in memory, as after a cloud agent's object was put away", () => {
-    const notes = new ActivityNotes((callId) => (callId === "c9" ? { name: "mcp__catervas-workspace__create_board_card", input: { title: "Ship" } } : null));
-    expect(notes.read(stored({ type: "tool.update", id: "c9", status: "ok" }))).toEqual({ kind: "card", what: 'Made the card "Ship"' });
+    const notes = new ActivityNotes((callId) => (callId === "c9" ? { name: "mcp__catervas-workspace__create_job", input: { name: "Ship" } } : null));
+    expect(notes.read(stored({ type: "tool.update", id: "c9", status: "ok" }))).toEqual({ kind: "job", what: 'Made the job "Ship"' });
   });
 
   it("notes a push and a pull request opened only when asked to, as the cloud's agent objects do (card kcard_35795d81b2)", () => {

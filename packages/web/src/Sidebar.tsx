@@ -31,7 +31,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
 import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
 import { AgentContextMenu, AgentMenuButton, anchorBelow, newChatWith, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
-import { ArtifactsSymbol, BoardSymbol, HomeSymbol, LibrarySymbol, ScheduleSymbol, WaitingSymbol } from "./placeSymbols";
+import { ArtifactsSymbol, HomeSymbol, LibrarySymbol, ScheduleSymbol, SettledSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { PageTree, setPageOpen } from "./PageTree";
@@ -48,14 +48,16 @@ import { artifactsOf, itemsOf } from "./workspaceItems";
 import { changedPages, deletedRoots } from "./pageVersions";
 import { groupJobCount } from "./overview";
 import { UNTITLED } from "./conversationMenu";
+import { chooseHistory } from "./conversationSidebarChoice";
 import type { GlobalSection } from "./globalSettings";
 
 /**
  * The one sidebar of the dashboard (redesign of 16 December 2026, design system "Catervas dashboard"). It took the
  * place of the dark rail of places, the top bar and the side list beside them. From top to bottom: the workspace
- * switcher, Search and New chat, the places of the workspace, its Agents with the open agent's conversations, and
- * Library, Settings and the person at the foot. Settings put their own parts in this same column, with Back at the
- * top, so the dashboard never has a second column.
+ * switcher, Search and New thread, the places of the workspace, its Agents, and Library, Settings and the person at the
+ * foot. Settings put their own parts in this same column, with Back at the top. Since 19 December 2026 (owner) the
+ * open agent's conversations stand in a second column to the right of this one (`ConversationSidebar.tsx`) on a
+ * screen 1024 px wide or wider; on a narrower one they still hang under the agent's row here.
  */
 export function Sidebar({
   space,
@@ -93,16 +95,16 @@ export function Sidebar({
 }
 
 /**
- * The places the sidebar lists, top to bottom, in the order of the design: Home, Waiting on you, Board, Artifacts,
- * Schedule. Artifacts took the place of Pages and Design System on 19 December 2026. A place this Catervas does not
- * offer is left out, never greyed, and the places of a workspace show only while one is on screen, so the agents in
- * no workspace keep Home and Waiting on you only.
+ * The places the sidebar lists, top to bottom, in the order of the design: Home, Waiting on you, Settled, Artifacts,
+ * Schedule. Artifacts took the place of Pages and Design System, and Settled, the workspace's finished threads, the
+ * place of the Board, on 19 December 2026. A place this Catervas does not offer is left out, never greyed, and the
+ * places of a workspace show only while one is on screen, so the agents in no workspace keep Home and Waiting on you only.
  */
 export function sidebarPlaces(offers: HostOffers, inWorkspace: boolean, keepsPages: boolean): Place[] {
   return [
     "home",
     ...(offers.agents ? (["waiting"] as const) : []),
-    ...(inWorkspace ? (["board"] as const) : []),
+    ...(offers.agents && inWorkspace ? (["settled"] as const) : []),
     ...(inWorkspace && keepsPages ? (["artifacts"] as const) : []),
     ...(inWorkspace && offers.jobs ? (["jobs"] as const) : []),
   ];
@@ -257,8 +259,8 @@ function MainNav({
           <button
             type="button"
             className="side-new"
-            title={`New chat with ${chatAgent.name}`}
-            aria-label={`New chat with ${chatAgent.name}`}
+            title={`New thread with ${chatAgent.name}`}
+            aria-label={`New thread with ${chatAgent.name}`}
             onClick={() => {
               newChatWith(chatAgent);
               onShown();
@@ -284,9 +286,9 @@ function MainNav({
               />
             </li>
           )}
-          {group && places.includes("board") && (
+          {group && places.includes("settled") && (
             <li>
-              <SideRow icon={<BoardSymbol size={16} />} label="Board" active={onTab("board") || onTab("list")} onClick={() => go("board")} />
+              <SideRow icon={<SettledSymbol size={16} />} label="Settled" active={onTab("settled")} onClick={() => go("settled")} />
             </li>
           )}
           {group && places.includes("artifacts") && (
@@ -400,7 +402,10 @@ function MainNav({
 /** How many of an agent's conversations show under it before "Show all". */
 const CONVERSATIONS_SHOWN = 5;
 
-/** An agent in the sidebar, with its conversations under it while it is open. */
+/**
+ * An agent in the sidebar. While it is open, its conversations show in the second sidebar on a wide screen, and under
+ * its row on a narrower one (below 1024 px), where there is no room for the second sidebar.
+ */
 function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; onShown: () => void }) {
   const { sessions, selectedSession, agentTab } = useCatervas();
   const status = statusOf(agent);
@@ -413,13 +418,20 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
   const current = selectedSession[agent.id] ?? null;
   return (
     <li>
-      <div onContextMenu={context.onContextMenu} className={`side-row group/agent pr-1 ${open && (list.length === 0 || agentTab !== "chat") ? "side-row-on" : ""}`}>
+      {/* On a wide screen the open agent's row always takes the Active grey, because its conversations are in the
+          second sidebar. On a narrower one the open conversation under it takes the grey instead. */}
+      <div
+        onContextMenu={context.onContextMenu}
+        className={`side-row group/agent pr-1 ${open ? (list.length === 0 || agentTab !== "chat" ? "side-row-on" : "side-row-on-wide") : ""}`}
+      >
         <button
           type="button"
           aria-current={open ? "page" : undefined}
           title={`${agent.name} · ${status.label}`}
           onClick={() => {
             void store.selectAgent(agent.id);
+            // A press on the agent brings its conversations back after the person hid them.
+            chooseHistory(true);
             onShown();
           }}
           className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left"
@@ -428,13 +440,13 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
           <span className={`min-w-0 flex-1 truncate ${stopped ? "text-ink-3" : ""}`}>{agent.name}</span>
           <span className="sr-only">{status.label}</span>
         </button>
-        {/* New chat and the menu show while the pointer or the keyboard is on the row, and always on a touch screen. */}
+        {/* New thread and the menu show while the pointer or the keyboard is on the row, and always on a touch screen. */}
         <span className="hidden gap-0.5 group-focus-within/agent:flex group-hover/agent:flex [@media(hover:none)]:flex">
           {!agent.jobsOnly && (
             <button
               type="button"
-              aria-label={`New chat with ${agent.name}`}
-              title="New chat"
+              aria-label={`New thread with ${agent.name}`}
+              title="New thread"
               onClick={() => {
                 newChatWith(agent);
                 onShown();
@@ -454,7 +466,7 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
       </div>
       {context.at && <AgentContextMenu agent={agent} at={context.at} onClose={context.close} />}
       {shown.length > 0 && (
-        <ul aria-label={`Conversations with ${agent.name}`} className="side-tree unfold">
+        <ul aria-label={`Conversations with ${agent.name}`} className="side-tree unfold lg:hidden">
           {shown.map((session) => (
             <ConversationSideRow
               key={session.id}
@@ -476,20 +488,23 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
 }
 
 /**
- * A conversation under its agent in the sidebar. The "⋯" button shows when the pointer or the keyboard is on the row
+ * A conversation under its agent in the sidebar, or in the second sidebar (`nested` false), where its row is as tall
+ * as the sidebar's own rows. The "⋯" button shows when the pointer or the keyboard is on the row
  * (always on a touch screen) and opens a menu with Delete. Delete asks first, inside the menu, because the menu is drawn
  * apart from the row and stays when the pointer leaves the row.
  */
-function ConversationSideRow({
+export function ConversationSideRow({
   agent,
   session,
   active,
   onShown,
+  nested = true,
 }: {
   agent: AgentView;
   session: SessionView;
   active: boolean;
   onShown: () => void;
+  nested?: boolean;
 }) {
   const title = session.title ?? UNTITLED;
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
@@ -502,7 +517,7 @@ function ConversationSideRow({
   };
   return (
     <li>
-      <div className={`side-row side-row-sub group/conv pr-1 ${active ? "side-row-on" : ""} ${at ? "bg-hover" : ""}`}>
+      <div className={`side-row ${nested ? "side-row-sub" : ""} group/conv pr-1 ${active ? "side-row-on" : ""} ${at ? "bg-hover" : ""}`}>
         <button
           type="button"
           title={title}

@@ -71,16 +71,19 @@ async function dashboard(person: string) {
 describe("a change by one person or one agent", () => {
   it("reaches every open dashboard of the workspace, and no one else's", async () => {
     const [forOwner, forOmar, forMallory] = [await dashboard("owner"), await dashboard("omar"), await dashboard("mallory")];
-    await omar.call("POST", `/api/groups/${shared.id}/kanban/cards`, { title: "Made by Omar" });
-    // The board's first page of each column comes with the change, so a dashboard that shows those reads nothing.
-    await forOwner.until((each) => each.type === "kanban" && each.groupId === shared.id && each.board?.cards.some((card: { title: string }) => card.title === "Made by Omar"));
+    // A page Omar makes reaches the owner's dashboard in its list of workspaces, so the sidebar reads nothing.
+    // Until threads (19 December 2026) a card Omar made was checked here.
+    await omar.call("POST", `/api/groups/${shared.id}/items`, { kind: "page", name: "Made by Omar" });
+    const holds = (each: Heard) =>
+      each.type === "groups" && each.groups.some((group: { id: string; items?: { name: string }[] }) => group.id === shared.id && group.items?.some((item) => item.name === "Made by Omar"));
+    await forOwner.until(holds);
     // A change an agent makes to a page reaches both people.
     daemon.manager.items.writePage(shared.id, pageId, "Written by an agent.", "Builder");
     // Only which page changed comes, not the page: a dashboard that has it open reads it again.
     await forOwner.until((each) => each.type === "itemChanged" && each.id === pageId && each.item === undefined && each.content === undefined);
     await forOmar.until((each) => each.type === "itemChanged" && each.id === pageId);
     await sleep(200);
-    expect(forMallory.heard.some((each) => each.type === "kanban" || each.type === "itemChanged")).toBe(false);
+    expect(forMallory.heard.some((each) => each.type === "itemChanged" || holds(each))).toBe(false);
     for (const each of [forOwner, forOmar, forMallory]) each.socket.close();
   });
 

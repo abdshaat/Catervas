@@ -178,9 +178,17 @@ const efforts = new Map();
 const modes = new Map();
 let signedInWith = null;
 
+/**
+ * The model a new conversation starts on: as Goose starts on GOOSE_MODEL, the one the Model center gave in FAKE_MODEL;
+ * else the "default" entry.
+ */
+function startModel() {
+  return process.env.FAKE_MODEL || "default";
+}
+
 /** The model a conversation runs on; the "default" entry stands for the small one. */
 function model(sessionId) {
-  const chosen = models.get(sessionId) ?? "default";
+  const chosen = models.get(sessionId) ?? startModel();
   return chosen === "default" ? "small" : chosen;
 }
 
@@ -228,7 +236,7 @@ function configOptions(sessionId) {
       type: "select",
       // Like Claude Code, it starts on a "default" entry that stands for one of the
       // models listed after it, and whose description names that model loosely.
-      currentValue: models.get(sessionId) ?? "default",
+      currentValue: models.get(sessionId) ?? startModel(),
       options: [
         { value: "default", name: "Default (recommended)", description: "small" },
         { value: "small", name: "Small", description: "Quick and cheap." },
@@ -1745,7 +1753,8 @@ async function handle(message) {
       const limitedVar = text.startsWith("limited-if ") ? (text.split(/\s+/)[1] ?? "") : "";
       const onService = services.get(sessionId);
       if (limitedVar && process.env[limitedVar] && (onService === undefined || !SERVICE_KEYS[onService] || SERVICE_KEYS[onService] === limitedVar)) {
-        const ownWords = text.slice("limited-if ".length + limitedVar.length).trim();
+        // Only the person's own first line: Catervas's note on a thread's first message follows it and is no refusal.
+        const ownWords = text.split("\n")[0].slice("limited-if ".length + limitedVar.length).trim();
         send({ id, error: { code: -32603, message: "Internal error", data: { details: ownWords || "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." } } });
         return;
       }

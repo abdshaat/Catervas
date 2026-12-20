@@ -31,8 +31,10 @@ import { Home } from "./Home";
 import { WaitingOnYou } from "./Waiting";
 import { agentsOn, spaceOn } from "./Shell";
 import { ShowSidebarButton, Sidebar } from "./Sidebar";
+import { ConversationSidebar } from "./ConversationSidebar";
+import { useHistoryShown } from "./conversationSidebarChoice";
 import { LOOSE_SPACE } from "./space";
-import { cardsWaitingOnYou } from "./waitingCards";
+import { waitingOnYouCount } from "./threads";
 import { Library } from "./Library";
 import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
 import { agentTabsFor, AGENT_TAB_LABELS, onAgentTabWanted, type AgentTab } from "./agentTabs";
@@ -64,6 +66,7 @@ export function App() {
   const [narrow, setNarrow] = useState<"list" | "agent">(() => (typeof window !== "undefined" && window.location.pathname !== "/" ? "agent" : "list"));
   const [commandOpen, setCommandOpen] = useState(false);
   const [railHidden, setRailHidden] = useRailHidden();
+  const historyShown = useHistoryShown();
   // The open agent's tab is kept in the store, because it is part of the address (`address.ts`).
   const agentTab = state.agentTab;
   useEffect(() => {
@@ -132,10 +135,11 @@ export function App() {
   // is read even before the board is opened. Kept above the early returns, as every hook must be.
   const screenSpace = spaceOn(state);
   const spaceGroupId = screenSpace !== null && screenSpace !== LOOSE_SPACE ? screenSpace : null;
-  const boardHeld = spaceGroupId !== null && state.kanban[spaceGroupId] !== undefined;
+  // Its threads too, for the count beside Waiting on you and the requests beside a chat (threads, 19 December 2026).
+  const threadsHeld = spaceGroupId !== null && state.threads[spaceGroupId] !== undefined;
   useEffect(() => {
-    if (spaceGroupId !== null && !boardHeld && state.phase === "ready") void store.loadKanban(spaceGroupId);
-  }, [spaceGroupId, boardHeld, state.phase]);
+    if (spaceGroupId !== null && !threadsHeld && state.phase === "ready" && state.offers.agents) void store.loadThreads(spaceGroupId, true);
+  }, [spaceGroupId, threadsHeld, state.phase, state.offers.agents]);
 
   if (state.phase === "loading") {
     return (
@@ -176,8 +180,9 @@ export function App() {
   // One workspace fills the screen at a time (the owner's choice of 2026-11-22).
   const space = spaceOn(state);
   const agentsHere = agentsOn(space, state.agents, state.groups);
-  const cardsHere = spaceGroupId === null ? [] : cardsWaitingOnYou(state.kanban[spaceGroupId], state.people[spaceGroupId]?.you ?? null);
-  const waitingHere = waitingCount(agentsHere) + cardsHere.length;
+  // The workspace's unsettled threads; for the agents in no workspace, and until the threads are read, the approvals
+  // and questions waiting as before.
+  const waitingHere = waitingOnYouCount(spaceGroupId === null ? undefined : state.threads[spaceGroupId], waitingCount(agentsHere), spaceGroupId === null ? 0 : (state.notices[spaceGroupId]?.length ?? 0));
 
   return (
     <div className="fade-in flex h-full bg-canvas">
@@ -212,6 +217,11 @@ export function App() {
           // It slides in from the left each time it is shown again (styles.css).
           className={`slide-from-left ${showList ? "flex" : "hidden"} ${railHidden ? "md:hidden" : "md:flex"}`}
         />
+      )}
+      {/* The open agent's conversations, in a second sidebar beside the first on a wide screen (owner, 19 December 2026).
+          It hides with the sidebar, so that the Show button at the top left never covers it. */}
+      {!noRail && !railHidden && historyShown && state.offers.agents && state.page === "agents" && agent && !agent.jobsOnly && (
+        <ConversationSidebar key={agent.id} agent={agent} onShown={() => setNarrow("agent")} className="slide-from-left hidden lg:flex" />
       )}
       {state.working && (
         <div

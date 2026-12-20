@@ -61,7 +61,9 @@ A Cato agent lists every model of the Model center under its message box, at **M
 
 This list is the only place where you choose a model. An agent's settings have no model choice, because the model belongs to the workspace. The workspace's **Settings** list each agent's program, with its other options, such as its mode.
 
-When you choose a model of another key, Cato starts again on that key. Its open conversations go on after the restart, in the same chat. If a reply is still being written, Catervas refuses the change. Choose the model again when the reply is finished.
+Each conversation keeps its own model. For example, one conversation can use Claude Opus while another uses Claude Sonnet. In an open conversation, a model of the same key changes only that conversation, and Cato does not start again. In a new chat, the model that you choose is the model that new conversations start on.
+
+When you choose a model of another key, Cato starts again on that key, because a key goes in when Cato starts. Its open conversations go on after the restart, in the same chat. A conversation whose model belongs to the old key continues on the first model of the new key. If a reply is still being written in that conversation, Catervas refuses the change. Choose the model again when the reply is finished.
 
 The model that you chose stays first while its key is ready. At a limit, **Next in order** moves Cato to the next key in the order, on that key's first model. The chosen key shows "at its limit for now" in the list until it rests no more. Then Cato goes back to it before its next message.
 

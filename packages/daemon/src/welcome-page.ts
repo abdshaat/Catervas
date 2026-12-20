@@ -27,9 +27,10 @@ An agent thinks with an AI program, such as Claude Code, and that program needs 
 ## What the workspace holds
 
 - **Pages**, like this one: writing that you and the agent can both read and change. Every change is kept, so an earlier version can always be brought back.
-- **The board**, with a card for each piece of work, from To do to Done.
+- **Threads**: each conversation with an agent is a thread. Start one with New thread and ask for anything. The agent keeps a short list of your requests in it, and the thread is settled when every request is finished.
+- **Waiting on you**, which lists every thread that is not settled: those that need your answer, those where the work goes on, those that wait for a pull request to be merged, and those where nothing happens.
+- **Settled**, which lists finished threads with their results, so you can see what shipped.
 - **Jobs**: work that happens on a schedule, such as a check every morning.
-- **Waiting on you**, where the agent asks before it does something that needs your yes.
 
 ## What your agent should know
 
