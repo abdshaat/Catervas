@@ -67,8 +67,9 @@ async function fresh(name = `Acme ${++made}`): Promise<{ group: GroupView; agent
 }
 
 const pages = async (groupId: string) => {
-  const groups = await client.call<{ id: string; items: { id: string; kind: string; name: string; path?: string }[] }[]>("GET", "/api/groups");
-  return groups.find((each) => each.id === groupId)!.items.filter((item) => item.kind === "page");
+  const groups = await client.call<{ id: string; items: { id: string; kind: string; name: string; path?: string; guide?: boolean }[] }[]>("GET", "/api/groups");
+  // The dashboard's list also carries the guides of the Context center, each marked; these are the artifacts.
+  return groups.find((each) => each.id === groupId)!.items.filter((item) => item.kind === "page" && item.guide !== true);
 };
 
 describe("a new workspace's knowledge base", () => {
