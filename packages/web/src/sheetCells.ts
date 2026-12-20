@@ -1,4 +1,4 @@
-import type { SheetChanges, SheetColumn, SheetData } from "@catervas/core";
+import { sheetGrid, type SheetChanges, type SheetColumn, type SheetData } from "@catervas/core";
 
 export type Row = SheetData["rows"][number];
 export type Sort = { id: string; descending: boolean };
@@ -128,15 +128,52 @@ function parseTable(text: string) {
 
 /** Validate the entire paste before the parent receives a single change. */
 export function pasteCells(rows: Row[], columns: SheetColumn[], point: Point, text: string): SheetChanges {
-  const fields = [...columns];
-  const edits = parseTable(text).map((line, y) => {
+  const lines = parseTable(text);
+  const width = lines.reduce((max, line) => Math.max(max, point.c + line.length), columns.length);
+  if (width > 100) throw new Error("A sheet can hold 100 columns.");
+  const fields = sheetGrid({ columns, rows: [] }, 0, width).columns;
+  const edits = lines.map((line, y) => {
     const cells: Row["cells"] = {};
     line.forEach((field, x) => {
       const index = point.c + x;
-      const col = (fields[index] ??= { id: crypto.randomUUID(), name: `Column ${index + 1}`, type: "text" });
+      const col = fields[index]!;
       cells[col.id] = valueFor(col, field);
     });
     return { id: rows[point.r + y]?.id ?? crypto.randomUUID(), cells };
   });
   return fields.length > columns.length ? { rows: edits, columns: fields.slice(columns.length) } : { rows: edits };
+}
+
+/** Include intervening blanks so a first edit at Y25 stays at Y25 after reload. */
+export function gridChanges(data: SheetData, grid: SheetData, changes: SheetChanges): SheetChanges {
+  const columnEdits = new Map(changes.columns?.map((col) => [col.id, col]));
+  const rowEdits = new Map(changes.rows?.map((row) => [row.id, row]));
+  const touched = new Set(columnEdits.keys());
+  for (const row of rowEdits.values()) for (const key of Object.keys(row.cells)) touched.add(key);
+  const columns = grid.columns.slice(data.columns.length);
+  const rows = grid.rows.slice(data.rows.length);
+  const lastColumn = columns.findLastIndex((col) => touched.has(col.id));
+  const lastRow = rows.findLastIndex((row) => rowEdits.has(row.id));
+  const result = { ...changes };
+  if (lastColumn >= 0) {
+    result.columns = columns
+      .slice(0, lastColumn + 1)
+      .map((col) => {
+        const edit = columnEdits.get(col.id);
+        columnEdits.delete(col.id);
+        return edit ?? col;
+      })
+      .concat([...columnEdits.values()]);
+  }
+  if (lastRow >= 0) {
+    result.rows = rows
+      .slice(0, lastRow + 1)
+      .map((row) => {
+        const edit = rowEdits.get(row.id);
+        rowEdits.delete(row.id);
+        return edit ?? row;
+      })
+      .concat([...rowEdits.values()]);
+  }
+  return result;
 }

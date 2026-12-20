@@ -251,7 +251,7 @@ export function Directory({
       onOpen={() => setOpen(item)}
     />
   );
-  const backLabel = forAgent ? `Back to all ${only === "skill" ? "skills" : "connectors"}` : "Back to the library";
+  const backLabel = forAgent ? `Back to all ${only === "skill" ? "skills" : "connectors"}` : "Back to Skills & Connectors";
 
   return (
     <section aria-labelledby="directory-title" id="directory" className="@container scroll-mt-4 space-y-8">

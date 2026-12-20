@@ -21,7 +21,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | Anything, in a conversation | A request in the thread, with `add_request`, settled with `settle_request` |
 | Work on a schedule | A job, with `create_job` |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
-| A sign-in to a connector that the agent holds, or a new library service that needs no key | `ask_to_sign_in`, a **Sign in** button in the open chat |
+| A sign-in to a connector that the agent holds, or a new service from Skills & Connectors that needs no key | `ask_to_sign_in`, a **Sign in** button in the open chat |
 
 ## catervas-workspace
 
@@ -34,7 +34,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `report_goal` | Reports how the goal stands: done, blocked or still in work. |
 | `ask_the_person` | Asks the person one question, decision or task. It waits in the thread that asked it, on Waiting on you and in the chat. |
 | `ask_in_chat` | Asks the person one to four short questions as a card in the open chat. |
-| `ask_to_sign_in` | Asks the person to sign in to one of the agent's connectors, as a card with a **Sign in** button in the open chat. For a library service that the agent does not have yet, and that needs no key, the button is **Add and sign in**: it gives the agent the service, then opens the sign-in page. The agent can use the new service after its next start. |
+| `ask_to_sign_in` | Asks the person to sign in to one of the agent's connectors, as a card with a **Sign in** button in the open chat. For a service from Skills & Connectors that the agent does not have yet, and that needs no key, the button is **Add and sign in**: it gives the agent the service, then opens the sign-in page. The agent can use the new service after its next start. |
 | `give_file` | Gives the person a file from the project folder, with a download button in the chat. |
 
 ### Documents and design systems
@@ -88,9 +88,13 @@ The tools that came before the artifact tools still work, because saved jobs, sk
 
 Slides and creatives left Catervas on 13 December 2026, and their tools, such as `create_design` and `add_slide`, went with them. An agent that calls one of these tools gets an answer that tells it what to do instead. To make slides, the agent writes a PowerPoint file with the `pptx` skill and gives it to the person with `give_file`.
 
-### Spreadsheets, folders and whiteboards
+### Sheets in Artifacts
 
-Agents have no tools for spreadsheets, folders and whiteboards any more. Tools such as `create_spreadsheet`, `create_folder` and `draw_diagram` are gone, and an agent that calls one of them gets an answer that tells it what to do instead. The agent keeps a list as a table in a document, puts a document inside another artifact instead of in a folder, and describes a plan in a document.
+Use `read_artifact` for the current revision. Use `edit_artifact` on the same sheet. To change two prices, give the sheet ID, revision and `"range":"B2:B3","values":[[10],[15]]`. To clear those cells, give the range and `"clear":true`. Addresses use saved order. The first data row is row 1. New columns accept text.
+
+For structural edits, use a separate call. Use `rows` and `columns` to add or update entries by ID. Use `removeRows` or `removeColumns` to delete entries. To insert or move entries, list each final ID once in `rowOrder` or `columnOrder`. Read all pages before you reorder rows.
+
+The old spreadsheet, folder and whiteboard tools are no longer available.
 
 ### Links between pages
 

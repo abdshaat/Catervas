@@ -52,3 +52,13 @@ it("shows only local owners of a skill under Yours", () => {
   expect(html).toContain("Given to Ben, Cy, WestTeam (workspace)");
   expect(html).not.toMatch(/Ada,|LooseAgent|EastTeam|EmptyTeam/);
 });
+
+it("calls the place Skills & Connectors, never Library", () => {
+  const html = renderToStaticMarkup(createElement(Library, {
+    agents, groups, skillTargets: new Set<string>(),
+    catalog: [], skillCatalog: [], connectors: [], skills: [],
+    onBack: onClose,
+  }));
+  expect(html).toContain(">Skills &amp; Connectors<");
+  expect(html).not.toMatch(/>Library<|the library/i);
+});

@@ -89,3 +89,28 @@ describe("sheet grid", () => {
     expect(() => changeColumn(sheet, { ...sheet.columns[3]!, options: ["South"] })).toThrow("Team");
   });
 });
+
+it("starts with a 25 by 25 grid without saving placeholders", () => {
+  const data = { columns: [], rows: [] };
+  const html = renderToStaticMarkup(createElement(SheetGrid, { data, readOnly: false, onChange: () => {} }));
+  expect(html).toContain('aria-rowcount="26"');
+  expect(html).toContain('aria-colcount="26"');
+  expect(html).toContain(">Y<");
+  expect(data).toEqual({ columns: [], rows: [] });
+});
+
+it("saves only the required grid prefix and extends a paste past Y25", async () => {
+  const { sheetGrid, changeSheet } = await import("@catervas/core");
+  const { gridChanges } = await import("../src/sheetCells");
+  const empty = { columns: [], rows: [] };
+  const grid = sheetGrid(empty);
+  const save = (r: number, c: number, text: string) =>
+    changeSheet(empty, gridChanges(empty, grid, pasteCells(grid.rows, grid.columns, { r, c }, text)));
+  const first = save(0, 0, "one");
+  expect(first.rows).toHaveLength(1);
+  expect(first.columns).toHaveLength(1);
+  const last = save(24, 24, "top\tx\ny\tbottom");
+  expect(last.columns).toHaveLength(26);
+  expect(last.rows).toHaveLength(26);
+  expect(last.rows[25]!.cells[last.columns[25]!.id]).toBe("bottom");
+});

@@ -194,7 +194,7 @@ export function AddEcosystem({
           return needsAccount ? `${entry.description} Needs your own ${entry.title} account.` : entry.description;
         }}
         disabledWhy={(name) =>
-          notHere.connectors[name] ?? (needsKey(name) ? "Needs a key, so add it from its own card in the Library." : null)
+          notHere.connectors[name] ?? (needsKey(name) ? "Needs a key, so add it from its own card in Skills & Connectors." : null)
         }
         onToggle={(name) => toggle(connectors, setConnectors, name)}
       />
