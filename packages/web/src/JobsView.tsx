@@ -48,14 +48,14 @@ import {
   type EditKind,
 } from "./jobEdit";
 import { JobExtrasSettings } from "./JobExtras";
-import { BackToJobs, EFFORT_HELP, everyWords, KindLabel, Label, showJob, wakesWords, type JobsOwner } from "./JobParts";
+import { BackToJobs, EFFORT_HELP, everyWords, KindLabel, Label, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { NewJobChat } from "./NewJobChat";
 import { ScheduleList } from "./ScheduleList";
 import { runStats } from "./scheduleLogic";
 import { FloatingMenu, MenuItem, MenuSeparator, anchorBelow } from "./Menu";
 import { ago, wakeWords } from "./overview";
 import { HttpError, store, useCatervas } from "./store";
-import { Button, EmptyNote, FIELD, Seal, Switch } from "./ui";
+import { Button, EmptyNote, FIELD, Seal } from "./ui";
 
 /** What each kind of step is, in a sentence, as "Add a step" explains it. */
 const KIND_HELP: Record<EditKind, string> = {
@@ -427,6 +427,7 @@ function JobHeader({
 }) {
   const [menu, setMenu] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [starting, setStarting] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const going = detail?.run ?? null;
   return (
@@ -442,20 +443,17 @@ function JobHeader({
         />
         {detail && jobId !== null && (
           <span className="flex items-center gap-2">
-            <Switch
-              on={detail.on}
-              label={`${detail.name}, ${detail.on ? "switched on" : "switched off"}`}
-              disabled={!detail.ready && !detail.on}
-              onChange={(on) => void store.switchJobById(jobId, on).then((read) => read && onDetail(read))}
-            />
-            <span className="w-[5.5rem] text-[13px] text-ink-2">{detail.on ? "Switched on" : "Switched off"}</span>
+            <JobSwitch job={detail} onDetail={onDetail} />
             {going ? (
               <Button icon={<Square size={13} aria-hidden />} onClick={() => void store.stopRun(going.id)}>
                 Stop the run
               </Button>
             ) : (
-              <Button icon={<Play size={13} aria-hidden />} disabled={!detail.ready} onClick={() => void store.runJobById(jobId)}>
-                Run now
+              <Button icon={<Play size={13} aria-hidden />} disabled={!detail.ready || starting} onClick={() => {
+                setStarting(true);
+                void store.runJobById(jobId).finally(() => setStarting(false));
+              }}>
+                {starting ? "Starting…" : "Run now"}
               </Button>
             )}
             <Button ref={opener} variant="quiet" iconOnly aria-label="More for this job" title="More for this job" onClick={() => setMenu(true)}>

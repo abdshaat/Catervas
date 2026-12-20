@@ -3,11 +3,11 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import type { AgentView, JobDetail } from "@catervas/daemon";
 import { Chat } from "./Chat";
 import { modelChoices } from "./JobExtras";
-import { BackToJobs, EFFORT_HELP, KindLabel, showJob, wakesWords, type JobsOwner } from "./JobParts";
+import { BackToJobs, EFFORT_HELP, KindLabel, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { DAY_CHOICES, dayChoice, draftOf, jobLine, numbers, previewOf, routeSummary, SHORT_DAYS } from "./jobEdit";
 import { finishedCalls, jobMadeIn, newJobMessage, settingsFix, writerFor, type JobChatSettings } from "./newJobChat";
 import { store, useCatervas } from "./store";
-import { Button, Seal, Switch } from "./ui";
+import { Button, Seal } from "./ui";
 
 /**
  * New job on the Schedule page, as a chat (owner, 30 November 2026). Before anything is sent, the page is a message
@@ -446,13 +446,7 @@ function JobSteps({
         <p className="text-ink-2">{jobLine(detail, wakesWords(detail.schedule, detail.card, detail.pullRequestComment))}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Switch
-          on={detail.on}
-          label={`${detail.name}, ${detail.on ? "switched on" : "switched off"}`}
-          disabled={!detail.ready && !detail.on}
-          onChange={(on) => void store.switchJobById(detail.id, on)}
-        />
-        <span className="text-ink-2">{detail.on ? "Switched on" : "Switched off"}</span>
+        <JobSwitch job={detail} />
         <span className="flex-1" />
         {going ? (
           <Button dense icon={<Square size={13} aria-hidden />} onClick={() => void store.stopRun(going.id)}>

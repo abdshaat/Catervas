@@ -1,3 +1,4 @@
+import { request } from "./requestProgress";
 import { useEffect, useState, type ReactNode } from "react";
 import type { GroupView } from "@catervas/daemon";
 import { mayManagePeople, type Members } from "./people";
@@ -35,7 +36,7 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const EMPTY = { endpoint: "", region: "auto", bucket: "", prefix: "catervas", accessKeyId: "", secretAccessKey: "", frequency: "daily" as "daily" | "weekly", weekday: 1, time: "02:00", keep: 30, passphrase: "", lockChange: "keep" as "keep" | "set" | "remove" };
 
 async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
-  const response = await fetch(route, { method, headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await request(route, { method, headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await response.json().catch(() => undefined);
   if (!response.ok) throw new Error(data?.error ?? "Something went wrong.");
   return data as T;

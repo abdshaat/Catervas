@@ -4,6 +4,12 @@
 
 Type in the box at the bottom and press Enter. The chat looks the same for every agent program behind the agent. It shows your messages, the agent's replies, each tool that the agent uses, and any request for permission. The replies come from the AI model that you connected to the agent, because Catervas provides no AI model.
 
+**New thread** opens the message box at once. You can type while Catervas starts the agent. If you press Enter before the thread is ready, your message waits above the box. Catervas sends the message when the thread opens.
+
+If the thread cannot open, **Try again** asks Catervas to open it and send the queued messages. If you reload the same tab first, Catervas restores the queued text as a draft. Check the draft and attach any files again before you send it.
+
+When you confirm **Delete**, the thread disappears from the list. If the service refuses the deletion, the thread returns and Catervas shows the reason.
+
 If you type a message but do not send it, the message stays in the box when you leave the chat. You can open another tab, another agent or Home, or reload the page. When you return to that conversation, the words are there. Each conversation keeps its own unsent words. Only this browser keeps them, for up to 30 days. Catervas does not keep attached files this way, so attach them again before you send.
 
 An agent can hold several conversations. Many settings take effect only when the agent restarts. A restart does not end a conversation. After a restart, write in the same conversation, and the agent continues and remembers the conversation. If an agent program cannot continue a conversation, the history stays readable, and your next message starts a new conversation.

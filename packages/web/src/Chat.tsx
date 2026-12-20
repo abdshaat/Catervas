@@ -66,6 +66,8 @@ export function Chat({
     () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false }),
     [events, sessionId],
   );
+  const submitting = useCatervas().submitting[chatDraftKey(agent.id, sessionId)];
+  const failed = useCatervas().failedThreads[sessionId ?? ""];
   const session = sessions.find((candidate) => candidate.id === sessionId);
   // The panel beside the chat: what the conversation made and used, and the steps of the latest reply.
   const overview = useConversationOverview(agent.id, sessionId, transcript.busy, events);
@@ -221,7 +223,7 @@ export function Chat({
     // the person's own message: what they send is always shown, even if they had scrolled up.
     const last = transcript.items[transcript.items.length - 1];
     const sentNow = last?.kind === "user" && before.sessionId === sessionId && drawn.current.lastUser !== last.key;
-    if (before.sessionId !== sessionId || sentNow) {
+    if (before.sessionId !== sessionId || sentNow || submitting) {
       pinned.current = true;
       setAway(false);
     }
@@ -239,7 +241,7 @@ export function Chat({
       top: element.scrollTop,
       lastUser: last?.kind === "user" ? last.key : drawn.current.lastUser,
     };
-  }, [transcript, sessionId]);
+  }, [transcript, sessionId, submitting]);
 
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -307,6 +309,12 @@ export function Chat({
           {/* Each message rises into place as it arrives (styles.css). */}
           {/* A live log: a screen reader reads out what is added, such as a reply or a question. */}
           <div role="log" aria-label={`Conversation with ${agent.name}`} className="stream mx-auto flex max-w-3xl flex-col gap-3 py-1">
+            {sessionId && store.isLocal(sessionId) && (failed ? (
+              <div className="flex items-center gap-2 text-[13px] text-ink-2" role="alert">
+                Catervas cannot open this thread. Your draft stays here.
+                <Button dense onClick={() => void store.retryThread(agent.id, sessionId)}>Try again</Button>
+              </div>
+            ) : <p role="status" className="text-[13px] text-ink-2">New thread · You can type now.</p>)}
             {transcript.items.length === 0 && !firstPartComing && <Empty agent={agent} needsModel={needsModel} />}
             {transcript.items.map((item) => {
               // Where the agent started a subagent, a card that opens its thread takes the place of the plain step.
@@ -315,6 +323,12 @@ export function Chat({
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
               return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} asker={asker} />;
             })}
+            {submitting && !transcript.items.some(item => item.kind === "user" && item.key > submitting.after && item.text === submitting.text) && (
+              <div role="status" className="ml-auto max-w-[85%] rounded-lg bg-active px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {submitting.text}
+                <span className="block text-[12px] text-ink-2">Sending…</span>
+              </div>
+            )}
             {transcript.busy && !waitingForAnswer && (
               <p className="flex items-center gap-2 text-[13px] text-ink-2" aria-live="polite">
                 <span className="pulse inline-block size-2 rounded-full bg-work" />
@@ -344,7 +358,7 @@ export function Chat({
             </Button>
           )}
           <ConnectorNotices agent={agent} />
-          {agent.group && !agent.jobsOnly && !shared && <ChatMail key={conversationKey} agent={agent} thread={sessionId} busy={transcript.busy} />}
+          {agent.group && !agent.jobsOnly && !shared && !store.isLocal(sessionId) && <ChatMail key={conversationKey} agent={agent} thread={sessionId} busy={transcript.busy} />}
           {needsModel && (
             <ConnectCato
               key={agent.id}
@@ -371,7 +385,7 @@ export function Chat({
               <span className="max-sm:hidden">· everyone in {agent.group!.name} sees this conversation</span>
             </p>
           )}
-          {!embedded && <ConversationChoices agent={agent} session={session ?? null} />}
+          {!embedded && !store.isLocal(sessionId) && <ConversationChoices agent={agent} session={session ?? null} />}
         </div>
       </section>
     </div>
@@ -983,7 +997,7 @@ function Composer({
   const setText = useCallback((next: string | ((current: string) => string)) => {
     setHeld((current) => ({ key: current.key, text: typeof next === "function" ? next(current.text) : next }));
   }, []);
-  useEffect(() => keepChatDraft(shown.key, shown.text), [shown.key, shown.text]);
+  useLayoutEffect(() => keepChatDraft(shown.key, shown.text), [shown.key, shown.text]);
   // The message last sent from this box, until it is known whether the harness took it.
   const pending = useRef<string | null>(null);
   // The files that went with it.
@@ -1006,7 +1020,7 @@ function Composer({
     if (pendingFiles.current.length > 0) onGiveBack(pendingFiles.current);
     pendingFiles.current = [];
   }, [items]);
-  const running = canWrite(agent);
+  const running = canWrite(agent) || store.isLocal(sessionId);
   // While the agent is busy, a message waits here and is sent once it is free.
   const later = busy && sessionId !== null;
   // A message waits for its files to reach Catervas before it can go.
@@ -1061,7 +1075,7 @@ function Composer({
     setText("");
     setAttached([]);
     onRefusal(null);
-    if (later) {
+    if (sessionId && (later || store.isLocal(sessionId) || store.snapshot().submitting[draftKey])) {
       store.wait(agent.id, sessionId, message, files);
       return;
     }
@@ -1142,6 +1156,7 @@ function Composer({
         <WaitingList
           agentName={agent.name}
           messages={waiting}
+          local={store.isLocal(sessionId)}
           canSteer={busy && agent.canSteer === true}
           onSteer={(id) => store.steerWaiting(agent.id, sessionId, id)}
           onRemove={(id) => store.unwait(agent.id, sessionId, id)}
@@ -1332,6 +1347,7 @@ function Composer({
  * Each can be taken back into the box to change it, or removed.
  */
 function WaitingList({
+  local,
   agentName,
   messages,
   canSteer,
@@ -1340,6 +1356,7 @@ function WaitingList({
   onEdit,
 }: {
   agentName: string;
+  local: boolean;
   messages: { id: number; text: string; attachments?: unknown[] }[];
   /** Whether a message can go into the agent's work now, where its program reads one at its next pause. */
   canSteer: boolean;
@@ -1350,7 +1367,7 @@ function WaitingList({
   return (
     <section aria-label="Messages waiting to be sent" className="mb-2 space-y-1">
       <p className="px-1.5 text-[12px] text-ink-3">
-        {messages.length === 1 ? "This message is" : "These messages are"} sent when {agentName} has finished:
+        {local ? "Waiting for the new thread" : `Waiting for ${agentName} to finish`}
       </p>
       <ul className="space-y-1">
         {messages.map((message) => (
