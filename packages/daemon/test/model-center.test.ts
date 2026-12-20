@@ -363,6 +363,11 @@ describe("the Model center of a workspace", () => {
     // The first thread chose a model of the other key, so it runs on the key in use now and its first model.
     expect(await client.ask(agent.id, first.id, "service")).toBe("openai");
     expect(await client.ask(agent.id, first.id, "model")).toBe("fake-gpt");
+    // Back on the first key, the first thread runs on the model it chose there, not on that key's first model.
+    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/sessions/${second.id}/model-pick`, { value: `${order[0]} fake-claude-large` });
+    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-claude-large");
+    expect(await client.ask(agent.id, first.id, "service")).toBe("anthropic");
+    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-small");
   });
 
   it("moves from the model chosen in the chat to the next key in the order at its limit, on that key's first model", async () => {

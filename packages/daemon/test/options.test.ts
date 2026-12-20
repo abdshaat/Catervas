@@ -163,6 +163,26 @@ describe("a model and an effort for each thread", () => {
     expect(await client.ask(agent.id, session.id, "model")).toBe("large");
   });
 
+  it("leaves the agent's model for new threads alone when a thread on another model is picked up again", async () => {
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    await setThreadOption(agent.id, session.id, "model", "large");
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    expect(await client.ask(agent.id, session.id, "model")).toBe("large");
+    expect((await client.agent(agent.id)).options.find((option) => option.id === "model")!.value).toBe("small");
+    expect(await modelOf(agent.id)).toBe("small");
+  });
+
+  it("opens a thread again on its effort when only its own model offers that effort", async () => {
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    await setThreadOption(agent.id, session.id, "model", "large");
+    await setThreadOption(agent.id, session.id, "effort", "high");
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    expect(await client.ask(agent.id, session.id, "model")).toBe("large");
+    expect(await client.ask(agent.id, session.id, "effort")).toBe("high");
+  });
+
   it("refuses a mode, a choice the harness does not offer and an unknown thread", async () => {
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);

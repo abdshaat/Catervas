@@ -4245,7 +4245,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!isThreadOption(option) || typeof option.value !== "string" || option.value === "") continue;
       if (onCenter && isModelOption(option)) {
         const inUse = this.modelInUse.get(record.spec.id);
-        if (inUse) this.store.setSessionChoice(record.spec.id, sessionId, MODEL_PICK_SETTING, modelPickValue(inUse.sourceId, option.value));
+        // A thread that chose a model of another key keeps that choice while it runs on this key, so that it goes
+        // back to its model when the agent goes back to that key.
+        const kept = readModelPick(this.store.sessionChoices(record.spec.id, sessionId)[MODEL_PICK_SETTING]);
+        if (inUse && (!kept || kept.sourceId === inUse.sourceId)) {
+          this.store.setSessionChoice(record.spec.id, sessionId, MODEL_PICK_SETTING, modelPickValue(inUse.sourceId, option.value));
+        }
         continue;
       }
       this.store.setSessionChoice(record.spec.id, sessionId, option.id, option.value);
@@ -5732,14 +5737,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * A thread's options as the harness reports them, with the agent's own model and effort kept in place of the
-   * thread's, where the agent has chosen one. What one thread runs on is not what a new thread opens with.
+   * thread's: the agent's choice, or else the value the agent showed before. What one thread runs on is not what a
+   * new thread opens with.
    */
   private keepAgentChoices(record: AgentRecord, options: HarnessOption[]): HarnessOption[] {
     return options.map((option) => {
       if (!isThreadOption(option)) return option;
       const chosen = record.spec.settings[option.id];
-      if (typeof chosen !== "string" || !option.choices.some((choice) => choice.value === chosen)) return option;
-      return { ...option, value: chosen };
+      const before = record.options.find((each) => each.id === option.id)?.value;
+      const kept = typeof chosen === "string" ? chosen : before;
+      if (typeof kept !== "string" || !option.choices.some((choice) => choice.value === kept)) return option;
+      return { ...option, value: kept };
     });
   }
 
