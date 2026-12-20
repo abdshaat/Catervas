@@ -15,6 +15,7 @@ import {
   afterSave,
   draftOf,
   draftToOpen,
+  keptDraftsOf,
   listPage,
   matchesName,
   draftSizes,
@@ -375,6 +376,14 @@ describe("a file opened again", () => {
     ).toBe(typed);
     expect(draftToOpen({ ...project, version: 2 }, { [project.id]: { version: project.version, draft: typed } })).toEqual(draftOf({ ...project, version: 2 }));
     expect(draftToOpen(project, {})).toEqual(draftOf(project));
+  });
+
+  it("keeps the text of each workspace outside the page, so it stays after a guide opens and the page comes back", () => {
+    const first = keptDraftsOf("grp_kept_1");
+    first[project.id] = { version: project.version, draft: { text: "typed" } };
+    expect(keptDraftsOf("grp_kept_1")).toBe(first);
+    expect(draftToOpen(project, keptDraftsOf("grp_kept_1"))).toEqual({ text: "typed" });
+    expect(keptDraftsOf("grp_kept_2")).not.toBe(first);
   });
 });
 

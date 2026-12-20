@@ -196,6 +196,17 @@ export const PROJECT_OUTLINE = [
 /** The text the person typed in a file and did not save, kept while they open other files. */
 export type KeptDrafts = Record<string, { version: number; draft: Draft }>;
 
+/**
+ * The kept text of each workspace, outside the page, so that it also stays while the person opens a guide, which
+ * leaves the Context center, and comes back. It lasts until the dashboard is reloaded.
+ */
+const KEPT_BY_WORKSPACE = new Map<string, KeptDrafts>();
+export function keptDraftsOf(groupId: string): KeptDrafts {
+  let kept = KEPT_BY_WORKSPACE.get(groupId);
+  if (!kept) KEPT_BY_WORKSPACE.set(groupId, (kept = {}));
+  return kept;
+}
+
 /** The editor's state for a file opened again: the kept text while the file has the same version, else the saved text. */
 export function draftToOpen(file: ContextFile, kept: KeptDrafts): Draft {
   const mine = kept[file.id];
@@ -568,19 +579,24 @@ function ItemRow({
   onChange: (item: DraftItem) => void;
   onRemove: () => void;
 }) {
+  const box = useRef<HTMLTextAreaElement | null>(null);
+  // The box takes the height of its text again after any change, Undo changes included, and when the window resizes.
+  useEffect(() => growToText(box.current), [item.text]);
+  useEffect(() => {
+    const again = () => growToText(box.current);
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, []);
   return (
     <li className="rounded-md border border-line px-3 py-2">
       <div className="flex items-start gap-2">
         <textarea
-          ref={growToText}
+          ref={box}
           rows={2}
           aria-label={`Item ${position}`}
           className={`${FIELD} min-h-[3.25rem] flex-1 resize-none overflow-hidden text-[13px] leading-relaxed`}
           value={item.text}
-          onChange={(event) => {
-            growToText(event.target);
-            onChange({ ...item, text: event.target.value });
-          }}
+          onChange={(event) => onChange({ ...item, text: event.target.value })}
         />
         <Button iconOnly variant="quiet" aria-label={CONTEXT_WORDS.removeItem} title={CONTEXT_WORDS.removeItem} onClick={onRemove}>
           <Trash2 size={14} aria-hidden="true" />
@@ -946,7 +962,7 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
   // The editor's state, read by the refresh without restarting it at each key press.
   const editing = useRef<{ file: ContextFile | null; draft: Draft | null }>({ file: null, draft: null });
   // The text the person typed and did not save, for each file, kept while they open other files.
-  const kept = useRef<KeptDrafts>({});
+  const kept = useRef<KeptDrafts>(keptDraftsOf(group.id));
   // Only the newest open of a file shows, when two clicks come fast and their answers come in another order.
   const opening = useRef(0);
   // The right column, brought into view after a click, so that the chosen file never opens out of sight.
@@ -1137,7 +1153,10 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
               onChoose={choose}
               onBuild={(repository) => void build(repository)}
               guides={guides}
-              onOpenGuide={(id) => store.showItem(group.id, id)}
+              onOpenGuide={(id) => {
+                keepDraft();
+                store.showItem(group.id, id);
+              }}
             />
           </div>
           <div ref={shownPart} className="min-w-0 scroll-mt-4 space-y-4">

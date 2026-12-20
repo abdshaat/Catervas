@@ -60,7 +60,7 @@ If someone else saved the file while you edited it, Catervas refuses your save. 
 
 Press **Undo changes** to go back to the saved text.
 
-If you open another file before you save, Catervas keeps your text. When you come back to the file, your text is still in the editor. Catervas does not keep it if someone saves the file in the meantime.
+If you open another file or a guide before you save, Catervas keeps your text. When you come back to the file, your text is still in the editor. Catervas does not keep it after you reload the dashboard, or if someone saves the file in the meantime.
 
 Each item of the memory shows its full text, its kind, the day it was written, where it came from and its evidence.
 
