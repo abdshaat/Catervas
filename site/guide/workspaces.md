@@ -146,7 +146,9 @@ To give the page more room, press the button at the top right of the sidebar. Yo
 
 ## Going anywhere, and doing common things, with Ctrl and K
 
-Press Ctrl and K together (Cmd and K on a Mac), or **Search** at the top of the sidebar, to open the command bar. Type a few letters to go to an agent, a workspace, a page, a design system or a screen such as Settings.
+Press Ctrl and K together (Cmd and K on a Mac), or **Search** at the top of the sidebar, to open the command bar. Type a few letters to go to an agent, a page, a design system or a screen such as Settings.
+
+The command bar searches only the workspace on screen. It lists that workspace's agents, pages, design systems and cards, and never those of another workspace. Its search box names the workspace, such as "Search Acme Bakery…". To search another workspace, choose that workspace in the switcher at the top of the sidebar first. When the agents in no workspace are on screen, the command bar lists only those agents.
 
 The command bar lists pages and design systems together, in one section called **Artifacts**. Each one shows the artifacts that it sits inside. **Artifacts** under **Go to** opens the Artifacts place.
 

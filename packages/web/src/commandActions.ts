@@ -1,20 +1,41 @@
+import type { AgentView, GroupView } from "@catervas/daemon";
 import { queryRank } from "./itemSearch";
+import { LOOSE_SPACE, spaceOn } from "./space";
 
 /**
  * What the command bar acts in, and the name it gives a new card or page (card kcard_39c9d2e84a). Kept apart from the
  * bar so that the rules are tested on their own.
  */
 
-/** The workspace the command bar acts in: the one open on screen, the one of the page open, or the only one there is. */
-export function commandWorkspace(state: {
+/**
+ * What the command bar searches (owner, 20 December 2026): only the workspace on screen, with its agents, artifacts,
+ * cards and pages, so that a search inside a workspace never shows another workspace's agents or pages. For the agents
+ * in no workspace it searches those agents only. Only when there is no workspace and no agent at all does it search
+ * everything. Until that day the bar knew the workspace only on its Home, Board and pages, and on an agent's screen
+ * it listed the agents and pages of every workspace.
+ */
+export type CommandScope = { kind: "workspace"; groupId: string } | { kind: "loose" } | { kind: "all" };
+
+export function commandScope(state: {
   page: string;
   selectedGroupId: string | null;
   selectedItem: { groupId: string } | null;
-  groups: { id: string }[];
-}): string | null {
-  if (state.page === "groups" && state.selectedGroupId !== null && state.groups.some((group) => group.id === state.selectedGroupId)) return state.selectedGroupId;
-  if (state.page === "item" && state.selectedItem) return state.selectedItem.groupId;
-  return state.groups.length === 1 ? state.groups[0]!.id : null;
+  space: string | null;
+  groups: GroupView[];
+  agents: AgentView[];
+}): CommandScope {
+  const known = (id: string | null | undefined): id is string => typeof id === "string" && state.groups.some((group) => group.id === id);
+  if (state.page === "groups" && known(state.selectedGroupId)) return { kind: "workspace", groupId: state.selectedGroupId };
+  if (state.page === "item" && known(state.selectedItem?.groupId)) return { kind: "workspace", groupId: state.selectedItem.groupId };
+  const space = spaceOn(state);
+  if (space === LOOSE_SPACE) return { kind: "loose" };
+  return space === null ? { kind: "all" } : { kind: "workspace", groupId: space };
+}
+
+/** The workspace the command bar acts in, for its cards, its page text and its New card and New page, or null. */
+export function commandWorkspace(state: Parameters<typeof commandScope>[0]): string | null {
+  const scope = commandScope(state);
+  return scope.kind === "workspace" ? scope.groupId : null;
 }
 
 /** The name a new card or page gets from what was typed: the words, tidied, or null when too little was typed. */
