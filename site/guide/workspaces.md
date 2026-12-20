@@ -6,7 +6,7 @@ A **workspace** keeps the work for one project in a place of its own. It holds t
 
 A workspace can hold several agents that you talk to. For example, on your own computer you can add a Cato agent beside a Claude Code agent and talk to each one in its own chat. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them.
 
-The agents of a workspace share its pages, threads, knowledge base and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connectors, conversations and folder. The skills and connectors that you give to the whole workspace go to every agent in it.
+The agents of a workspace share its pages, threads, guides and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connectors, conversations and folder. The skills and connectors that you give to the whole workspace go to every agent in it.
 
 The agents work independently. Catervas does not make them a team, and they do not send messages to each other. Each agent sees which threads of the workspace are not settled, so that it does not ask you the same question again.
 

@@ -20,7 +20,16 @@ export function itemsOf(group: GroupView): WorkspaceItemSummary[] | null {
 /** A workspace's artifacts, its pages and its design systems, as the daemon lists them, for the Artifacts place, its tree and search. */
 export function artifactsOf(group: GroupView): WorkspaceItemSummary[] {
   const items = (group as GroupView & { items?: unknown }).items;
-  return Array.isArray(items) ? (items as WorkspaceItemSummary[]).filter((item) => (item.kind as string) === "page" || (item.kind as string) === "design_system") : [];
+  // A guide of the Context center is a page for agents, not an artifact (owner, 20 December 2026).
+  return Array.isArray(items)
+    ? (items as WorkspaceItemSummary[]).filter((item) => ((item.kind as string) === "page" || (item.kind as string) === "design_system") && !(item as { guide?: boolean }).guide)
+    : [];
+}
+
+/** A workspace's guides of the Context center, the pages for agents, in the order the daemon lists them. */
+export function guidesOf(group: GroupView): WorkspaceItemSummary[] {
+  const items = (group as GroupView & { items?: unknown }).items;
+  return Array.isArray(items) ? (items as WorkspaceItemSummary[]).filter((item) => (item as { guide?: boolean }).guide === true) : [];
 }
 
 /**

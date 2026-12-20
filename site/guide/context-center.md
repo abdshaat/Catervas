@@ -2,12 +2,26 @@
 
 The Context center holds what Cato knows about the project of a workspace. Cato reads these files in each conversation of the workspace, so you do not tell it the same things again. Each workspace has its own context, and nothing in it reaches another workspace.
 
+The Context center also holds the workspace's **guides**: the pages for agents, such as rules, code maps, runbooks, decision logs and the plans that agents build from. Pages for people stay in Artifacts. See [Guides](#guides) below.
+
 The context has four kinds of file:
 
 - **Project description**: the facts that the code does not show. Examples are what the product does, who uses it, its repositories, its base branch and the command that checks each repository.
 - **Memory**: a list of items. Each item is a lasting rule from a person, or a lesson that Cato learned, such as a trap to avoid.
 - **Workflows**: the steps that Cato follows to fix a bug, to build a feature and to build a new application.
 - **Code map**: for each connected GitHub repository, an index of its areas and one note for each area.
+
+## Guides
+
+A guide is a page for the agents of the workspace, not for people. Every agent program reads guides: Cato, Claude Code, Codex and Hermes. A guide keeps every version, as any page does.
+
+- **Where guides show.** The Context center lists the guides under **Guides**. Press a guide to open it in the page editor. Guides do not show in Artifacts.
+- **What the agents know.** At the start of each conversation, Catervas tells the agent which guides there are and what the first line of each one says. Start that line with **Use when:**, for example "Use when: a deploy fails." The agent reads a guide when its line fits the task.
+- **New guides.** A new page whose first line starts with "Use when:" becomes a guide by itself. A page made inside a guide is a guide too. Agents make guides for their own notes, rules and plans.
+- **Moving a page.** To move a page to the Context center, open its **⋯** menu and choose **Move to Context center**. To move a guide back, choose **Move to Artifacts**. The pages inside it move with it, and it keeps its text and versions.
+- **Append-only guides.** An agent can make a guide append-only, such as a decision log. Agents can then only add text at its end.
+
+When you update Catervas, it moves each page whose first line starts with "Use when:" to the Context center one time, with the pages inside it. A page that you move back to Artifacts after that stays there.
 
 ## Opening the Context center
 

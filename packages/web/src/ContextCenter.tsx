@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, BookOpen, Check, GitBranch, History, Inbox, ListChecks, Plus, RefreshCw, ScrollText, Trash2, X } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, FileText, GitBranch, History, Inbox, ListChecks, Lock, Plus, RefreshCw, ScrollText, Trash2, X } from "lucide-react";
 import {
   ALWAYS_LOADED_KINDS,
   DEFAULT_WORKFLOWS,
@@ -20,6 +20,8 @@ import {
 import type { GroupView } from "@catervas/daemon";
 import { ContextCenterSees } from "./ContextCenterSees";
 import { ago } from "./overview";
+import { store, useCatervas } from "./store";
+import { guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
 import { Button, EmptyNote, FIELD, ROW, rowTone, Switch } from "./ui";
 
 /*
@@ -90,7 +92,11 @@ export type Draft = { text: string } | { items: DraftItem[] };
 
 export const CONTEXT_WORDS = {
   title: "Context",
-  about: "The files Cato reads in each conversation of this workspace. Change them here, and approve or refuse the changes Cato proposes.",
+  about: "What the agents of this workspace read: the files Cato reads in each conversation, and the guides, the pages for agents. Change them here, and approve or refuse the changes Cato proposes.",
+  guides: "Guides",
+  guidesAbout: "Pages for agents, such as rules, code maps, runbooks, decision logs and plans. Move a page here from its ⋯ menu.",
+  noGuides: "No guides yet.",
+  appendOnly: "Append-only: agents can only add text at its end",
   loadsAlways: "Loads on every call",
   loadsAlwaysAbout: "The project description, the code map indexes and the memory load on every call to the model, so together they have one limit.",
   indexes: "Code map indexes",
@@ -321,7 +327,12 @@ export function ContextFileList({
   buildMessages,
   onChoose,
   onBuild,
+  guides = [],
+  onOpenGuide,
 }: {
+  /** The guides of the Context center, pages for agents (owner, 20 December 2026), in the order of their paths. */
+  guides?: WorkspaceItemSummary[];
+  onOpenGuide?: (id: string) => void;
   list: ContextListView;
   repositories: CodemapRepositoryView[] | null;
   chosen: ContextChoice;
@@ -362,6 +373,26 @@ export function ContextFileList({
         <ul>
           {fileRow(one("project"), <ScrollText size={14} aria-hidden="true" />)}
           {fileRow(one("memory"), <ListChecks size={14} aria-hidden="true" />)}
+        </ul>
+      </div>
+      <div>
+        <h3 className="px-2 pb-1 text-[11.5px] font-medium text-ink-3" title={CONTEXT_WORDS.guidesAbout}>
+          {CONTEXT_WORDS.guides}
+        </h3>
+        {guides.length === 0 && <p className="px-2 text-[12.5px] text-ink-3">{CONTEXT_WORDS.noGuides}</p>}
+        <ul aria-label={CONTEXT_WORDS.guides}>
+          {guides.map((guide) => {
+            const depth = Math.max(0, (guide.path ?? guide.name).split("/").length - 1);
+            return (
+              <li key={guide.id}>
+                <button type="button" className={`${ROW} ${rowTone(false)}`} style={{ paddingLeft: `${0.5 + depth * 0.85}rem` }} onClick={() => onOpenGuide?.(guide.id)}>
+                  <span className="shrink-0 text-ink-3">{guide.emoji ? <span aria-hidden="true">{guide.emoji}</span> : <FileText size={14} aria-hidden="true" />}</span>
+                  <span className="min-w-0 flex-1 truncate">{guide.name}</span>
+                  {guide.appendOnly && <Lock size={12} aria-label={CONTEXT_WORDS.appendOnly} className="shrink-0 text-ink-3" />}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </div>
       <div>
@@ -784,6 +815,9 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
   const [buildMessages, setBuildMessages] = useState<Record<string, { error: boolean; text: string }>>({});
   // The editor's state, read by the refresh without restarting it at each key press.
   const editing = useRef<{ file: ContextFile | null; draft: Draft | null }>({ file: null, draft: null });
+  // The guides come with the workspace's items, which the daemon keeps up to date on the dashboard.
+  const fullGroup = useCatervas().groups.find((each) => each.id === group.id);
+  const guides = fullGroup ? [...guidesOf(fullGroup)].sort((a, b) => (a.path ?? a.name).localeCompare(b.path ?? b.name)) : [];
   editing.current = { file, draft };
 
   const openFile = useCallback(
@@ -935,7 +969,17 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
       {list && <ContextSummary list={list} />}
       {list && (
         <div className="grid gap-4 md:grid-cols-[15rem_minmax(0,1fr)]">
-          <ContextFileList list={list} repositories={repositories} chosen={chosen} building={building} buildMessages={buildMessages} onChoose={choose} onBuild={(repository) => void build(repository)} />
+          <ContextFileList
+            list={list}
+            repositories={repositories}
+            chosen={chosen}
+            building={building}
+            buildMessages={buildMessages}
+            onChoose={choose}
+            onBuild={(repository) => void build(repository)}
+            guides={guides}
+            onOpenGuide={(id) => store.showItem(group.id, id)}
+          />
           <div className="min-w-0 space-y-4">
             {chosen.kind === "proposals" && (
               <ProposalsView

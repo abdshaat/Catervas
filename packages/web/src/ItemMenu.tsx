@@ -1,4 +1,4 @@
-import { ArrowUpRight, FileDown, FilePlus, FileType, FolderInput, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { ArrowUpRight, Brain, FileDown, FilePlus, FileType, FolderInput, LayoutGrid, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { isPinned, pinItem, readPins, unpin } from "./pins";
 import { showCardOnHome } from "./HomeCards";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -186,6 +186,18 @@ export function ItemMenu({
               >
                 Move to…
               </MenuItem>
+              {/* A page for agents goes to the Context center, and a guide back to the artifacts (owner, 20 December 2026). */}
+              {page && (
+                <MenuItem
+                  icon={item.guide ? <LayoutGrid size={14} /> : <Brain size={14} />}
+                  onSelect={() => {
+                    close(false);
+                    void store.movePageToPlace(groupId, item.id, item.name, item.guide ? "artifacts" : "context");
+                  }}
+                >
+                  {item.guide ? "Move to Artifacts" : "Move to Context center"}
+                </MenuItem>
+              )}
               {/* The page on its own as a file, to print or send to someone (December 2026). */}
               {page && (
                 <MenuItem icon={<FileType size={14} />} onSelect={() => { close(false); void store.exportPage(item.id, "docx"); }}>

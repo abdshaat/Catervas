@@ -2376,6 +2376,20 @@ class Store {
     return true;
   }
 
+  /**
+   * Move a page, with the pages inside it, to the Context center, where it becomes a guide for agents, or back to the
+   * artifacts (owner, 20 December 2026). Its id, text and versions stay.
+   */
+  async movePageToPlace(groupId: string, pageId: string, name: string, to: "context" | "artifacts"): Promise<boolean> {
+    const done = await this.attempt(
+      () => call<{ moved: number }>("POST", `/api/workspaces/${encodeURIComponent(groupId)}/context/guides/${encodeURIComponent(pageId)}/move`, { to }),
+      "move-page-place",
+    );
+    if (!done) return false;
+    this.tell(to === "context" ? `Moved “${name}” to the Context center.` : `Moved “${name}” to Artifacts.`);
+    return true;
+  }
+
   /** Set a page's emoji, or remove it with null. */
   async setPageEmoji(pageId: string, emoji: string | null): Promise<void> {
     await this.attempt(() => call("PATCH", `/api/items/${pageId}`, { emoji }), "page-emoji");
