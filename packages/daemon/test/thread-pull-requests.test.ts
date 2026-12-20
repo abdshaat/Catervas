@@ -276,3 +276,31 @@ describe("settling a thread by hand", () => {
     expect(prompts).toEqual([]);
   });
 });
+
+// The sidebar colours a thread's pull request symbol by its state (owner, 20 December 2026), so each change on GitHub
+// must reach the dashboard at the next check, not only the merge.
+describe("ThreadPullRequests tells the dashboard of every state change", () => {
+  it("moves a linked pull request from draft to open to merged, with a change for each", async () => {
+    let github: Record<string, unknown> = { state: "open", draft: true };
+    const { threads, watch, changes } = setUp(route => ({ status: 200, body: route.includes("?state") ? [] : github }));
+    const request = threads.add("alice", "s", "Fix the sidebar", true);
+    threads.linkPullRequest("alice", "s", request.id, "https://github.com/acme/site/pull/360");
+    const stateNow = () => threads.view("alice", "s").requests[0]!.pullRequests[0]!.state;
+
+    changes.length = 0;
+    await watch.tick();
+    expect(stateNow()).toBe("draft");
+
+    changes.length = 0;
+    github = { state: "open", draft: false };
+    await watch.tick();
+    expect(stateNow()).toBe("open");
+    expect(changes).toContain("s");
+
+    changes.length = 0;
+    github = { state: "closed", merged_at: "2026-12-20T07:00:00Z" };
+    await watch.tick();
+    expect(stateNow()).toBe("merged");
+    expect(changes).toContain("s");
+  });
+});
