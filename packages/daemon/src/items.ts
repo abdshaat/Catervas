@@ -390,7 +390,6 @@ export class WorkspaceItems extends EventEmitter<{
       if (this.store.pages.isDeleted(id)) return null;
       return { ...summary(record, pageFacts(this.store, record)), kind: "sheet", version: record.revision };
     }
-    if (record.kind === "design_system") return this.artifactSummary(id);
     return this.summaries(record.groupId).find((each) => each.id === id) ?? null;
   }
 

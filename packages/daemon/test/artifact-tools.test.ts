@@ -266,7 +266,7 @@ describe("the nine artifact tools", () => {
     const { group, call, store } = await workspace();
     const { dsyId } = fixture(store, group.id);
     const items = client.daemon.manager.items;
-    const before = items.summaryOne(dsyId)!;
+    const before = items.artifactSummary(dsyId)!;
     expect(before).toMatchObject({ id: dsyId, kind: "design_system" });
     const told: string[] = [];
     const listen = (item: { id: string }) => told.push(item.id);
@@ -275,7 +275,7 @@ describe("the nine artifact tools", () => {
       await new Promise((done) => setTimeout(done, 5));
       await call("edit_artifact", { artifact: dsyId, section: "colours", items: [{ name: "Primary", light: "#1F6FEB", dark: "#58A6FF" }] });
       expect(told).toContain(dsyId);
-      const after = items.summaryOne(dsyId)!;
+      const after = items.artifactSummary(dsyId)!;
       expect(after.updatedAt).toBeGreaterThan(before.updatedAt);
       told.length = 0;
       await call("edit_artifact", { artifact: dsyId, section: "colours", notes: "Blue leads." });
