@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { WORKFLOW_NAMES, baseBranchOf, workflowSkill, workflowSkillName, type WorkflowName } from "@catervas/core";
+import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, baseBranchOf, workflowSkill, workflowSkillName, type WorkflowName } from "@catervas/core";
 import type { ContextCenter } from "./context-center.js";
 
 /*
@@ -20,6 +20,12 @@ import type { ContextCenter } from "./context-center.js";
  *
  * A file whose text is empty is not written, and a copy of it from an earlier start is removed, so that Cato never
  * reads a context the person emptied. `writeContextHome` writes what `contextHomeFiles` answers.
+ *
+ * Every other program, such as Claude Code or Codex (owner, 20 December 2026), gets the project description, the
+ * memory, the code map index and the list of workflows in the note on the first message of each conversation
+ * (workspace-context.ts), and only the files that the note names: the code map notes and the workflows, all under
+ * `~/.catervas/context/` (`contextFolderFiles`, written by `writeContextFolder`). The owner's two conditions: no file
+ * named after Goose, and context only, so Catervas writes nothing in the program's own folders, settings or skills.
  */
 
 /** Where each file goes, from the agent's home folder. */
@@ -43,6 +49,12 @@ export const CONTEXT_TITLES = {
   project: "Project description (PROJECT.md)",
   memory: "Memory (MEMORY.md): lasting rules and lessons of this project",
   codemap: "Code map (CODEMAP.md): open an area's note at the path its line gives",
+} as const;
+
+/** The folder that Catervas owns in the home folder of an agent that is not on Cato, and its folder of workflows. */
+export const CONTEXT_FOLDER = {
+  root: ".catervas/context",
+  workflows: ".catervas/context/workflows",
 } as const;
 
 /** One file to write, from the agent's home folder. */
@@ -79,6 +91,29 @@ export function codemapNotePath(repository: string, area: string): string {
 /** The path of a workflow's skill from the agent's home folder: `.agents/skills/catervas-<workflow>/SKILL.md`. */
 export function workflowSkillPath(workflow: WorkflowName): string {
   return `${CONTEXT_HOME.skills}/${workflowSkillName(workflow)}/SKILL.md`;
+}
+
+/** The path of a workflow for a program that is not Cato: `.catervas/context/workflows/<workflow>.md`. */
+export function workflowFilePath(workflow: WorkflowName): string {
+  return `${CONTEXT_FOLDER.workflows}/${workflow}.md`;
+}
+
+/**
+ * A workflow as plain Markdown for a program that is not Cato: its title, when to use it, the base branch and the
+ * person's steps, unchanged. It has no skill header, because the program reads it as a file the note names.
+ */
+export function workflowFileText(workflow: WorkflowName, text: string, baseBranch: string): string {
+  const { title, description } = DEFAULT_WORKFLOWS[workflow];
+  return [
+    `# ${title}`,
+    "",
+    description.replace(/\s*\n\s*/g, " "),
+    "",
+    `The base branch of this project is \`${baseBranch}\`. In the steps below, "the base branch" means this branch.`,
+    "",
+    text.trim(),
+    "",
+  ].join("\n");
 }
 
 /**
@@ -162,7 +197,7 @@ The earlier part of this conversation was shortened. Before you go on:
 `;
 
 /** The text of CODEMAP.md: the index of each repository under its name, or "" when no index has text. */
-function codemapText(indexes: { repository: string | null; text: string }[]): string {
+export function codemapText(indexes: { repository: string | null; text: string }[]): string {
   return indexes
     .filter((index) => index.text.trim() !== "")
     .sort((a, b) => (a.repository ?? "").localeCompare(b.repository ?? ""))
@@ -185,10 +220,7 @@ export function contextHomeFiles(context: ContextCenter, groupId: string): Conte
   const files = context.list(groupId).files;
   const indexes = files.filter((file) => file.kind === "codemap-index").map((file) => context.read(groupId, file.id));
   put(CONTEXT_HOME.codemap, CONTEXT_TITLES.codemap, codemapText(indexes));
-  for (const summary of files.filter((file) => file.kind === "codemap-note")) {
-    const note = context.read(groupId, summary.id);
-    if (note.text.trim() !== "") write.push({ path: codemapNotePath(note.repository ?? "", note.name), content: `${note.text.trimEnd()}\n` });
-  }
+  write.push(...noteFiles(context, groupId, files));
   write.push({ path: CONTEXT_HOME.compaction, content: COMPACTION_SUMMARY });
   // Each workflow is a skill, with the base branch that the project description names. An emptied workflow leaves.
   const baseBranch = baseBranchOf(project);
@@ -198,6 +230,40 @@ export function contextHomeFiles(context: ContextCenter, groupId: string): Conte
     else write.push({ path: workflowSkillPath(workflow), content: workflowSkill(workflow, text, baseBranch) });
   }
   return { write, remove, owned: CONTEXT_HOME.notes };
+}
+
+/** The code map notes as files, from the newest version of each; a note with no text is left out. */
+function noteFiles(context: ContextCenter, groupId: string, files: ReturnType<ContextCenter["list"]>["files"]): ContextHomeFile[] {
+  return files
+    .filter((file) => file.kind === "codemap-note")
+    .map((summary) => context.read(groupId, summary.id))
+    .filter((note) => note.text.trim() !== "")
+    .map((note) => ({ path: codemapNotePath(note.repository ?? "", note.name), content: `${note.text.trimEnd()}\n` }));
+}
+
+/**
+ * What the home folder of an agent that is not on Cato must hold: the code map notes and the three workflows, all
+ * under `.catervas/context/`, which Catervas owns, so that a note or a workflow that left the store leaves the folder.
+ */
+export function contextFolderFiles(context: ContextCenter, groupId: string): ContextHome {
+  const write = noteFiles(context, groupId, context.list(groupId).files);
+  const remove: string[] = [];
+  const baseBranch = baseBranchOf(context.byName(groupId, "project", "project")?.text ?? "");
+  for (const workflow of WORKFLOW_NAMES) {
+    const text = context.byName(groupId, "workflow", workflow)?.text ?? "";
+    if (text.trim() === "") remove.push(workflowFilePath(workflow));
+    else write.push({ path: workflowFilePath(workflow), content: workflowFileText(workflow, text, baseBranch) });
+  }
+  return { write, remove, owned: CONTEXT_FOLDER.root };
+}
+
+/** The workflows that have text, for the note: each with its title, when to use it, and its file. */
+export function workflowsForNote(context: ContextCenter, groupId: string): { title: string; description: string; file: string }[] {
+  return WORKFLOW_NAMES.filter((workflow) => (context.byName(groupId, "workflow", workflow)?.text ?? "").trim() !== "").map((workflow) => ({
+    title: DEFAULT_WORKFLOWS[workflow].title,
+    description: DEFAULT_WORKFLOWS[workflow].description.replace(/\s*\n\s*/g, " "),
+    file: workflowFilePath(workflow),
+  }));
 }
 
 /**
@@ -289,6 +355,22 @@ function filesUnder(folder: string, base: string): string[] {
  * file when that file is there. A file is written only when its text changed. Gives the paths written or removed.
  */
 export function writeContextHome(home: string, wanted: ContextHome): string[] {
+  const changed = writeContextFolder(home, wanted);
+  const settings = path.join(home, CONTEXT_HOME.gooseSettings);
+  const before = readOrNull(settings);
+  const after = before === null ? null : withGooseMemoryOff(before);
+  if (after !== null) {
+    fs.writeFileSync(settings, after);
+    changed.push(CONTEXT_HOME.gooseSettings);
+  }
+  return changed;
+}
+
+/**
+ * Write the files that `wanted` names and remove the stale ones, and nothing else: no settings file of any program.
+ * Answers the paths that changed. `writeContextHome` (Cato) calls it and then turns Goose's memory extension off.
+ */
+export function writeContextFolder(home: string, wanted: ContextHome): string[] {
   const changed: string[] = [];
   for (const file of wanted.write) {
     const where = path.join(home, file.path);
@@ -304,13 +386,6 @@ export function writeContextHome(home: string, wanted: ContextHome): string[] {
     if (!fs.existsSync(where)) continue;
     fs.rmSync(where, { force: true });
     changed.push(each);
-  }
-  const settings = path.join(home, CONTEXT_HOME.gooseSettings);
-  const before = readOrNull(settings);
-  const after = before === null ? null : withGooseMemoryOff(before);
-  if (after !== null) {
-    fs.writeFileSync(settings, after);
-    changed.push(CONTEXT_HOME.gooseSettings);
   }
   return changed;
 }

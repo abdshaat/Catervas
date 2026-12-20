@@ -2,7 +2,7 @@ import { PersonalMail, type MailScope } from "./personal-mail.js";
 import { operation, provider, type Provider } from "./mail-provider.js";
 import { codexLogin, codexPlan } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
-import { CONTEXT_HOME, contextHomeFiles, writeContextHome } from "./context/delivery.js";
+import { CONTEXT_HOME, codemapText, contextFolderFiles, contextHomeFiles, workflowsForNote, writeContextFolder, writeContextHome } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { HttpFetch } from "@catervas/core";
@@ -1280,6 +1280,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         : () => ({
             project: this.context.byName(reader.groupId, "project", "project")?.text ?? "",
             memory: this.context.byName(reader.groupId, "memory", "memory")?.text ?? "",
+            codemap: codemapText(
+              this.context
+                .list(reader.groupId)
+                .files.filter((file) => file.kind === "codemap-index")
+                .map((file) => this.context.read(reader.groupId, file.id)),
+            ),
+            // The home folder as the program sees it, which differs in a container.
+            home: this.runtime(spec).view(spec).home,
+            workflows: workflowsForNote(this.context, reader.groupId),
           });
       return workspaceNote({ ...sources, ...(projectContext && { projectContext }) }, reader);
     } catch (error) {
@@ -1352,16 +1361,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * Write the workspace's context files into the home folder of an agent on Cato, before it starts and before each
-   * conversation (Context center spec, "Delivery to Cato"; context/delivery.ts): PROJECT.md, MEMORY.md and CODEMAP.md
-   * in Goose's settings folder, the code map notes, and the layout of Goose's summary. It also turns Goose's memory
+   * Write the workspace's context files into the home folder of an agent, before it starts and before each
+   * conversation. An agent on another program gets only the code map notes and the workflows under
+   * `~/.catervas/context/` (contextFolderFiles), and nothing in its program's own folders. An agent on Cato gets
+   * (Context center spec, "Delivery to Cato"; context/delivery.ts) PROJECT.md, MEMORY.md and CODEMAP.md in Goose's
+   * settings folder, the code map notes, and the layout of Goose's summary. It also turns Goose's memory
    * extension off in the agent's Goose settings file. A file is written only when its text changed, and an empty one
    * is not written. A failure is only logged: the conversation opens without the newest context.
    */
   private writeContext(spec: AgentSpec): void {
-    if (!spec.group || !getAdapter(spec.harness.id)?.cato) return;
+    if (!spec.group) return;
     try {
-      writeContextHome(agentPaths(spec.id, this.catervasHome).home, contextHomeFiles(this.context, spec.group.groupId));
+      const home = agentPaths(spec.id, this.catervasHome).home;
+      // Any other program gets only its context folder, which the note names (owner, 20 December 2026): no file
+      // named after Goose, and nothing in the program's own folders, settings or skills.
+      if (getAdapter(spec.harness.id)?.cato) writeContextHome(home, contextHomeFiles(this.context, spec.group.groupId));
+      else writeContextFolder(home, contextFolderFiles(this.context, spec.group.groupId));
     } catch (error) {
       console.error(`Could not write the context files for ${spec.name}: ${(error as Error).message}`);
     }
