@@ -1,15 +1,17 @@
 import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
-import { ChevronDown, Clock, Layers, Pin as PinIcon, PinOff, Plus, Search, Sparkles } from "lucide-react";
+import { ChevronDown, Clock, Layers, Pin as PinIcon, PinOff, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { makeDesignSystem, useDesignLibrary } from "./DesignSystemLibrary";
 import type { DesignSystemSummary } from "./designSystemApi";
 import { chatAgentsIn } from "./goal";
+import { ItemMenu } from "./ItemMenu";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, newChatWith } from "./Menu";
 import { ago } from "./overview";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { artifactsDashboard, type DashboardPage } from "./pagesDashboard";
 import { isPinned, pinItem, unpin, usePins } from "./pins";
+import { deletedRoots } from "./pageVersions";
 import { pageExcerpt, setArtifactKind, useArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { DesignSystemSymbol, PagesSymbol } from "./placeSymbols";
 import { store, useCatervas } from "./store";
@@ -20,7 +22,9 @@ import { Button, FIELD } from "./ui";
  * Artifacts place" in the design system "Catervas dashboard"). It took the place of the Pages place, which this file
  * held, and of the Design System's library of design systems. Every page and every design system of the
  * workspace is on one screen: chips that choose a kind, a field that finds one by name or path, the pinned ones, the
- * ones changed most recently, and all of them, newest change first.
+ * ones changed most recently, and all of them, newest change first. Since 20 December 2026 (owner) this place is the
+ * only way to open an artifact: the sidebar no longer shows a tree of them, so the Deleted list and each artifact's
+ * "⋯" menu (rename, new page inside, move, delete) are here.
  */
 
 /** First lines already read, by page id, with the time of the change they were read at. */
@@ -176,6 +180,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
   const lines = useExcerpts([...view.pinned, ...view.recent].map((entry) => entry.page));
   const insideCount = (id: string) => shownItems.filter((item) => item.parentId === id).length;
   const chips = CHIPS.filter((chip) => chip.id !== "design_system" || offers.designSystem);
+  const deleted = deletedRoots(group.deletedPages ?? []);
   const card = (entry: DashboardPage, pinned: boolean) => (
     <ArtifactCard
       key={entry.page.id}
@@ -191,9 +196,19 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
 
   return (
     <div className="mx-auto w-full max-w-[1120px] space-y-5 md:pt-4">
-      <div>
-        <h2 className="font-display text-[26px] leading-tight font-semibold tracking-[-0.02em]">Artifacts</h2>
-        <p className="mt-1 text-[14px] text-ink-3">Everything that people and agents make in {group.name}, in one place.</p>
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-[26px] leading-tight font-semibold tracking-[-0.02em]">Artifacts</h2>
+          <p className="mt-1 text-[14px] text-ink-3">Everything that people and agents make in {group.name}, in one place.</p>
+        </div>
+        {(items.length > 0 || deleted.rows.length > 0) && (
+          // The Deleted list, where a deleted page or design system waits to be brought back. Until 20 December 2026
+          // it was the last row of the sidebar's tree of artifacts.
+          <Button variant="quiet" dense icon={<Trash2 size={14} aria-hidden />} onClick={() => store.showDeleted(group.id)}>
+            <span className={deleted.anyNew ? "font-semibold text-ink" : ""}>Deleted</span>
+            {deleted.rows.length > 0 && <span className="tabular text-[12px] text-ink-3">{deleted.rows.length}</span>}
+          </Button>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div role="radiogroup" aria-label="Which kind" className="flex flex-wrap gap-1.5">
@@ -374,7 +389,10 @@ function ArtifactCard({
         </span>
       </button>
       <span className={`absolute top-2 right-2 rounded-md bg-raised/90 ${pinned ? "" : "opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100"}`}>
-        <PinToggle groupId={groupId} page={page} pinned={pinned} />
+        <span className="flex items-center">
+          <PinToggle groupId={groupId} page={page} pinned={pinned} />
+          <ItemMenu groupId={groupId} item={page} />
+        </span>
       </span>
     </li>
   );
@@ -402,6 +420,7 @@ function ArtifactRow({ entry, groupId, pinned, now }: { entry: DashboardPage; gr
       <span className={pinned ? "" : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100"}>
         <PinToggle groupId={groupId} page={page} pinned={pinned} />
       </span>
+      <ItemMenu groupId={groupId} item={page} />
     </li>
   );
 }

@@ -39,7 +39,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 
 ### Documents and design systems
 
-Documents (the pages in the sidebar) and design systems are both artifacts. One set of nine tools works for both kinds. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
+Documents (the pages of the Artifacts place) and design systems are both artifacts. One set of nine tools works for both kinds. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
 
 | Tool | What it does |
 | --- | --- |

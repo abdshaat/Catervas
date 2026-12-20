@@ -4,7 +4,7 @@ import { chatAgentsIn } from "./goal";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MAKE_TONE } from "./itemIcon";
 import { itemHits, matchesQuery, type ItemSection } from "./itemSearch";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { WorkspaceMark } from "./Rail";
 import { store, useCatervas } from "./store";
 import { setThemeChoice, useThemeChoice } from "./theme";

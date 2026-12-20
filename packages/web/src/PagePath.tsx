@@ -1,7 +1,7 @@
 import type { GroupView } from "@catervas/daemon";
 import { useRef, useState } from "react";
 import { anchorBelow, FloatingMenu, MenuItem } from "./Menu";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { foldPath, pageTrail } from "./pageTree";
 import { WorkspaceMark } from "./Rail";
 import { store } from "./store";

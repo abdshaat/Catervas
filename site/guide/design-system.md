@@ -10,7 +10,7 @@ The agent can make a live example of a component, an animation or a whole screen
 
 ## Opening a design system
 
-Press **Artifacts** in the sidebar, then choose the chip **Design systems**. Press the card of a design system to open it. You can also open the tree under **Artifacts** in the sidebar and press the design system's row. It shows the purple design-system symbol.
+Press **Artifacts** in the sidebar, then choose the chip **Design systems**. Press the card of a design system to open it. It shows the purple design-system symbol.
 
 You can also ask the workspace's agent, for example "Create the design system for this project". When the agent finishes, it answers with a link to the design system, which opens it in the same tab.
 
@@ -23,8 +23,8 @@ In the Artifacts place, each design system has a card. A card shows its first fi
 - To open a design system, press its card.
 - To make a new design system, press **New artifact** at the top right of the Artifacts place, then choose **Design system**. It is empty, and it has a name such as "Design system 2" until you change it.
 - To change the name, open the design system and press the pencil beside its name. The name in the Overview is the same name.
-- To delete a design system with everything in it, open it, press **Delete** at the top, then press **Delete** again. The design system goes to the **Deleted** list in the sidebar, with everything that it holds. You can also choose **Delete** in its **⋯** menu in the tree.
-- To move a design system, drag its row in the tree, or choose **Move to…** in its **⋯** menu. A design system can sit inside a page, and a page can sit inside a design system.
+- To delete a design system with everything in it, open it, press **Delete** at the top, then press **Delete** again. The design system goes to the **Deleted** list of the Artifacts place, with everything that it holds. You can also choose **Delete** in its **⋯** menu in the Artifacts place.
+- To move a design system, choose **Move to…** in its **⋯** menu in the Artifacts place. A design system can sit inside a page, and a page can sit inside a design system.
 
 A workspace holds up to 50 design systems. A design system in the **Deleted** list does not count.
 

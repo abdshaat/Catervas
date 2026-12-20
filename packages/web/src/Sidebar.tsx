@@ -2,7 +2,6 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
-  ChevronRight,
   KeyRound,
   Mic,
   Monitor,
@@ -27,15 +26,13 @@ import {
   MessagesSquare,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
 import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
 import { AgentContextMenu, AgentMenuButton, anchorBelow, newChatWith, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
 import { ArtifactsSymbol, HomeSymbol, LibrarySymbol, ScheduleSymbol, SettledSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
-import { PageTree, setPageOpen } from "./PageTree";
-import { pageTrail } from "./pageTree";
 import { PersonMark } from "./PersonMark";
 import { FirstStepsRow } from "./FirstUse";
 import { showsMembers } from "./people";
@@ -45,7 +42,7 @@ import { openPlace } from "./Shell";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { Button, LogoMark, Seal, statusOf } from "./ui";
 import { artifactsOf, itemsOf } from "./workspaceItems";
-import { changedPages, deletedRoots } from "./pageVersions";
+import { changedPages } from "./pageVersions";
 import { groupJobCount } from "./overview";
 import { UNTITLED } from "./conversationMenu";
 import { chooseHistory } from "./conversationSidebarChoice";
@@ -168,31 +165,6 @@ function WaitCount({ count, label }: { count: number; label: string }) {
   );
 }
 
-// The key keeps its name from when the tree was the tree of pages, so that the choice saved then still holds.
-const PAGES_OPEN_KEY = "catervas.sidebar.pagesOpen";
-
-/** Whether the tree of artifacts under Artifacts is open, remembered in this browser. */
-function usePagesOpen(): [boolean, (open: boolean) => void] {
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(PAGES_OPEN_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  return [
-    open,
-    (next) => {
-      setOpen(next);
-      try {
-        localStorage.setItem(PAGES_OPEN_KEY, next ? "1" : "0");
-      } catch {
-        // The choice still holds for this visit.
-      }
-    },
-  ];
-}
-
 function MainNav({
   space,
   waiting,
@@ -210,32 +182,23 @@ function MainNav({
   const { offers, groups, agents, harnesses, containers, page, selectedAgentId } = state;
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
   const here = placeOf(state);
-  // The tree under Artifacts holds the pages and the design systems.
+  // The pages and the design systems of the workspace. The sidebar lists none of them (owner, 20 December 2026): each
+  // opens from the Artifacts place, and the Artifacts row stays lit while one of them, or the Deleted list, is open.
   const items = group ? artifactsOf(group) : [];
-  const openId =
-    page === "item" && state.selectedItem
-      ? state.selectedItem.itemId
-      : page === "groups" && state.workspaceTab === "design-system" && state.selectedGroupId === group?.id
-        ? state.openDesignSystem
-        : null;
-  const openItem = openId === null ? undefined : items.find((each) => each.id === openId);
-  const [pagesOpen, setPagesOpen] = usePagesOpen();
-  // A page or a design system that is opened shows in the tree, so the tree opens with it.
-  useEffect(() => {
-    if (openItem && !pagesOpen) setPagesOpen(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openItem?.id]);
   const members = agentsOn(space, agents, groups);
   const go = (place: Place) => {
     openPlace(place, space);
     onShown();
   };
   const onTab = (tab: WorkspaceTab) => page === "groups" && state.workspaceTab === tab && state.selectedGroupId === group?.id;
+  // An open page or design system, and the Deleted list, belong to the Artifacts place.
+  const inArtifacts =
+    onTab("artifacts") ||
+    onTab("design-system") ||
+    (group !== undefined && ((page === "deleted" && state.selectedGroupId === group.id) || (page === "item" && state.selectedItem?.groupId === group.id)));
   const jobs = group ? groupJobCount(state.jobStatuses, group.id) : 0;
-  const pageCount = items.length;
   const changed = changedPages(items);
   const places = sidebarPlaces(offers, group !== undefined, group !== undefined && itemsOf(group) !== null);
-  const deleted = group ? deletedRoots(group.deletedPages ?? []) : { rows: [], anyNew: false };
   const firstAgent = members.find((agent) => !agent.jobsOnly);
   const chatAgent = (page === "agents" && members.find((agent) => agent.id === selectedAgentId && !agent.jobsOnly)) || firstAgent;
   return (
@@ -273,7 +236,7 @@ function MainNav({
       <div className="side-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <ul aria-label="Places" className="space-y-px">
           <li>
-            <SideRow icon={<HomeSymbol size={16} />} label="Home" active={here === "home" && page !== "item" && page !== "agents"} onClick={() => go("home")} />
+            <SideRow icon={<HomeSymbol size={16} />} label="Home" active={here === "home" && page !== "item" && page !== "deleted" && page !== "agents"} onClick={() => go("home")} />
           </li>
           {places.includes("waiting") && (
             <li>
@@ -293,24 +256,22 @@ function MainNav({
           )}
           {group && places.includes("artifacts") && (
             <li>
-              <div className={`side-row group/pages pr-1 ${onTab("artifacts") ? "side-row-on" : ""}`}>
-                <button type="button" onClick={() => go("artifacts")} aria-current={onTab("artifacts") ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left">
+              <div className={`side-row group/pages pr-1 ${inArtifacts ? "side-row-on" : ""}`}>
+                <button type="button" onClick={() => go("artifacts")} aria-current={inArtifacts ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left">
                   <span className="flex size-4 shrink-0 items-center justify-center">
                     <ArtifactsSymbol size={16} />
                   </span>
                   <span className="min-w-0 flex-1 truncate">Artifacts</span>
                 </button>
                 {changed.length > 0 && (
-                  // Pages that someone else changed since the person last looked: pressing the dot unfolds the tree to each.
+                  // Pages that someone else changed since the person last looked: pressing the dot opens the Artifacts
+                  // place, where each of them has its own blue dot.
                   <button
                     type="button"
                     className="side-mini"
                     title={`${changed.length} ${changed.length === 1 ? "page" : "pages"} changed since you last looked. Show them.`}
                     aria-label={`${changed.length} ${changed.length === 1 ? "page" : "pages"} changed since you last looked. Show them.`}
-                    onClick={() => {
-                      setPagesOpen(true);
-                      for (const each of changed) for (const parent of pageTrail(items, each.id)) setPageOpen(parent.id, true);
-                    }}
+                    onClick={() => go("artifacts")}
                   >
                     <span aria-hidden className="size-2 rounded-full bg-changed" />
                   </button>
@@ -321,48 +282,13 @@ function MainNav({
                   title="New page"
                   aria-label="New page"
                   onClick={() => {
-                    setPagesOpen(true);
                     void store.createItem(group.id, "page", "Untitled");
                     onShown();
                   }}
                 >
                   <Plus size={14} aria-hidden />
                 </button>
-                <button
-                  type="button"
-                  className="side-mini"
-                  aria-expanded={pagesOpen}
-                  title={pagesOpen ? "Hide the artifacts" : "Show the artifacts"}
-                  aria-label={pagesOpen ? "Hide the artifacts" : "Show the artifacts"}
-                  onClick={() => setPagesOpen(!pagesOpen)}
-                >
-                  <ChevronRight size={14} aria-hidden className={`transition-transform duration-200 ${pagesOpen ? "rotate-90" : ""}`} />
-                </button>
               </div>
-              {pagesOpen && (
-                <ul aria-label="Artifacts" className="side-tree unfold">
-                  {pageCount > 0 ? (
-                    <PageTree groupId={group.id} items={items} selectedItemId={openItem?.id ?? null} />
-                  ) : (
-                    <li className="px-2 py-1 text-[12px] text-ink-3">Nothing made yet</li>
-                  )}
-                  {(pageCount > 0 || deleted.rows.length > 0) && (
-                    <li>
-                      <SideRow
-                        indent
-                        icon={<Trash2 size={14} aria-hidden className="text-ink-3" />}
-                        label={<span className={deleted.anyNew ? "font-semibold text-ink" : ""}>Deleted</span>}
-                        active={page === "deleted"}
-                        onClick={() => {
-                          store.showDeleted(group.id);
-                          onShown();
-                        }}
-                        end={deleted.rows.length > 0 ? <span className="tabular text-[11px] text-ink-3">{deleted.rows.length}</span> : undefined}
-                      />
-                    </li>
-                  )}
-                </ul>
-              )}
             </li>
           )}
           {group && places.includes("jobs") && (

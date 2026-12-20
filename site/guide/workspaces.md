@@ -71,7 +71,7 @@ The sidebar does not show a place that this Catervas does not offer. For agents 
 
 ### Artifacts in the sidebar
 
-Pages and design systems are both artifacts. The small arrow at the right end of **Artifacts** opens the tree of the workspace's artifacts inside the sidebar. A page shows its emoji or the page symbol, and a design system shows the design-system symbol. **Deleted** is at the end of the tree. When you point at the **Artifacts** row, a **+** shows. Press it to make a new page. Press the word **Artifacts** to open the Artifacts place, with every page and design system. When you open a page or a design system, the tree opens by itself.
+Pages and design systems are both artifacts. Press **Artifacts** to open the Artifacts place, with every page and design system and the **Deleted** list. The sidebar does not list the artifacts one by one, so you open each one from the Artifacts place. While a page, a design system or the **Deleted** list is open, the **Artifacts** row stays marked. When you point at the **Artifacts** row, a **+** shows. Press it to make a new page. A blue dot on the row means that someone changed a page since you last looked. Press the dot to open the Artifacts place.
 
 ### Agents in the sidebar
 

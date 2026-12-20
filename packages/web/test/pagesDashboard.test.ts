@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
 import { sidebarPlaces } from "../src/Sidebar";
@@ -111,17 +111,40 @@ describe("the Artifacts place", () => {
   });
 });
 
-// The redesign of 16 December 2026: one sidebar, its places in a fixed order; since 19 December 2026 the pages and
-// design systems are a tree under Artifacts.
+// The redesign of 16 December 2026: one sidebar, its places in a fixed order. From 19 to 20 December 2026 the pages
+// and design systems were a tree under Artifacts; since then (owner) they open only from the Artifacts place.
 describe("the workspace's sidebar", () => {
+  const sidebar = readFileSync(new URL("../src/Sidebar.tsx", import.meta.url), "utf8");
+
   it("lists Home, Waiting on you, Settled, Artifacts and Schedule, then the agents", () => {
     expect(sidebarPlaces(EVERYTHING_OFFERED, true, true)).toEqual(["home", "waiting", "settled", "artifacts", "jobs"]);
-    const sidebar = readFileSync(new URL("../src/Sidebar.tsx", import.meta.url), "utf8");
     const places = sidebar.indexOf('<ul aria-label="Places"');
-    const tree = sidebar.indexOf("<PageTree");
+    const artifacts = sidebar.indexOf('go("artifacts")');
     const agents = sidebar.indexOf('<ul aria-label="Agents"');
     expect(places).toBeGreaterThan(0);
-    expect(tree).toBeGreaterThan(places);
-    expect(agents).toBeGreaterThan(tree);
+    expect(artifacts).toBeGreaterThan(places);
+    expect(agents).toBeGreaterThan(artifacts);
+  });
+
+  it("has no arrow and no tree of artifacts under Artifacts", () => {
+    expect(sidebar).not.toContain("<PageTree");
+    expect(sidebar).not.toContain('aria-label="Artifacts"');
+    expect(sidebar).not.toContain("Show the artifacts");
+    expect(existsSync(new URL("../src/PageTree.tsx", import.meta.url))).toBe(false);
+  });
+
+  it("keeps Artifacts lit while a page, a design system or the Deleted list is open", () => {
+    expect(sidebar).toMatch(/const inArtifacts =\s*onTab\("artifacts"\) \|\|\s*onTab\("design-system"\)/);
+    expect(sidebar).toContain('page === "deleted" && state.selectedGroupId === group.id');
+    expect(sidebar).toContain('page === "item" && state.selectedItem?.groupId === group.id');
+  });
+});
+
+describe("the Artifacts place", () => {
+  const place = readFileSync(new URL("../src/PagesDashboard.tsx", import.meta.url), "utf8");
+
+  it("opens the Deleted list and gives every card and row its menu", () => {
+    expect(place).toContain("store.showDeleted(group.id)");
+    expect(place.match(/<ItemMenu groupId=\{groupId\} item=\{page\} \/>/g)?.length).toBe(2);
   });
 });

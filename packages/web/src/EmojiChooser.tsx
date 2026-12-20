@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { gridStep, loadEmojis, recentEmojis, saveRecentEmoji, searchEmojis, type EmojiEntry } from "./emoji";
 import { anchorBelow, useDismiss } from "./Menu";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { store } from "./store";
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
