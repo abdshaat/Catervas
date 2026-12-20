@@ -98,7 +98,7 @@ When an agent makes or changes a page in Notion through the Notion connector, a 
 
 The agent's conversations are in a menu above the chat, so the chat has the whole width of the page. The button at the top left names the open conversation. When no conversation is open, the button says **New conversation**. Press the button to see the list.
 
-The sidebar also lists the open agent's newest conversations under its row, up to five. **All conversations** under them shows the rest.
+On a screen 1024 pixels wide or wider, the open agent's conversations also show in a second sidebar, to the right of the first sidebar. This second sidebar lists the conversations in the same order as the menu, and it has its own search box. Its pen button starts a new conversation. To hide the second sidebar, press the button at its top right. To show it again, press the agent in the first sidebar. On a narrower screen, the first sidebar lists the open agent's five newest conversations under its row. **All conversations** under them shows the rest.
 
 At the top, under **Working now**, are the conversations where the agent is still busy. In these conversations, the agent works on an answer, or waits for you to allow something. Below them are all the others, under **Today**, **Yesterday**, **This week** and **Earlier**. The conversation that you or the agent wrote in most recently comes first. A conversation goes under the day of its last message, not the day that it began. For example, a conversation that you started yesterday and continued today is at the top of **Today**.
 
@@ -115,7 +115,7 @@ To delete a conversation, do these steps:
 
 You can also delete a conversation from the sidebar:
 
-1. Point at the conversation under the agent's row.
+1. Point at the conversation in the second sidebar, or under the agent's row.
 2. Press the **⋯** button at the end of its row. On a phone, the button always shows.
 3. Choose **Delete…**.
 4. When Catervas asks you, press **Delete**.

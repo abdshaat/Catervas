@@ -94,6 +94,12 @@ catervas.com answered but did not renew the sign-in. The message gives the reaso
 
 Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Send your message again after that time. If your plan pays for extra usage, the agent goes on working and you do not see this message.
 
+Claude Code can also say "You've hit your 5-hour limit", with the time of the reset on your computer's clock. Catervas takes both messages for a limit. If the workspace's Model center has another key that the agent can use, the agent moves to it and sends your message again. See [The order, and what happens at a limit](/guide/signing-in#the-order-and-what-happens-at-a-limit).
+
+### "Could not sign in"
+
+The agent's program refused the message because it has no working sign-in to an AI account. Possibly the workspace's Model center holds no key that the program can use. Or possibly the key or subscription no longer works, for example because its maker ended the token. Open the Model center, check the key, and then send your message again.
+
 ### "Catervas has made … calls to … with this sign-in in the last 24 hours"
 
 Catervas limits how often it calls each service, so that one agent cannot use all that the service allows. The message says when Catervas can call again. See [How often Catervas calls each service](/guide/own-apps#how-often-catervas-calls-each-service).

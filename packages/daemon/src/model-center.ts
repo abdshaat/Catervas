@@ -1,5 +1,6 @@
 import {
-  MODEL_LIMIT_PAUSE_MS,
+  limitResetsAt,
+  limitRestsUntil,
   MODEL_SOURCE_INFO,
   MODEL_SOURCE_KINDS,
   modelKindOfKey,
@@ -151,11 +152,19 @@ export class ModelCenter {
     this.write(groupId, { ...this.read(groupId), atLimit });
   }
 
-  /** The maker refused because of a limit: the source rests for an hour, then counts as usable again. */
-  markLimited(groupId: string, sourceId: string, problem: string): void {
+  /**
+   * The maker refused because of a limit: the source rests until the reset time the maker gave, with a few minutes
+   * more, or for an hour when it gave none (`limitRestsUntil`). Then it counts as usable again. Until 19 December 2026
+   * every rest lasted an hour from the last refusal, so a refusal at 20:38 kept a Claude subscription off until 21:38
+   * although Claude had said that it resets at 21:00.
+   */
+  markLimited(groupId: string, sourceId: string, problem: string, timeWords: readonly string[] = [problem]): void {
     const saved = this.read(groupId);
     if (!saved.sources.some((each) => each.id === sourceId)) return;
-    const until = this.now() + MODEL_LIMIT_PAUSE_MS;
+    const now = this.now();
+    // The first words that give a reset time decide it, the error's own before the reply's.
+    const withTime = timeWords.find((words) => limitResetsAt(words, now) !== null);
+    const until = limitRestsUntil(withTime ?? problem, now);
     const words = problem.replace(/\s+/g, " ").trim().slice(0, 240);
     this.write(groupId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: until, lastProblem: words } : each)) });
   }
@@ -205,14 +214,21 @@ export class ModelCenter {
   /**
    * The source an agent uses: the first in the order that its harness can take and that is not resting at its limit,
    * after the one given in `after` when there is one. The one given in `prefer`, which a person chose in the chat,
-   * comes first while it is ready. Null when there is none.
+   * comes first while it is ready. With `orResting`, the source whose rest ends first when every one rests. Null
+   * when there is none.
    */
-  pick(groupId: string, kinds: ReadonlySet<ModelSourceKind>, after?: string, prefer?: string): { source: ModelSource; secret: string } | null {
+  pick(
+    groupId: string,
+    kinds: ReadonlySet<ModelSourceKind>,
+    after?: string,
+    prefer?: string,
+    orResting = false,
+  ): { source: ModelSource; secret: string } | null {
     const saved = this.read(groupId);
     const now = this.now();
     const skip = new Set<string>();
     for (;;) {
-      const source = pickModelSource(saved, kinds, now, { ...(after !== undefined && { after }), ...(prefer !== undefined && { prefer }), skip });
+      const source = pickModelSource(saved, kinds, now, { ...(after !== undefined && { after }), ...(prefer !== undefined && { prefer }), skip, orResting });
       if (!source) return null;
       const secret = this.vault.get(modelSecretKey(groupId, source.id));
       if (secret !== undefined) return { source, secret };

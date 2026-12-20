@@ -673,11 +673,12 @@ function Item({
           <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
           <span>
             {/* The program's own words, such as "Authentication required", mean nothing to a newcomer, so a sign-in refusal is said plainly. */}
-            {item.signIn ? "Not signed in yet" : item.message}
+            {item.signIn ? "Could not sign in" : item.message}
             {item.signIn ? (
               <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ink-2">
-                {agent.name} has no AI account to think with yet, so it cannot answer. Add a key to the workspace&rsquo;s
-                Model center, then send your message again.
+                {/* Said for a key that is missing and for one that no longer works alike: the program's refusal does not tell them apart. */}
+                {agent.name} could not sign in to an AI account, so it cannot answer. Check that the workspace&rsquo;s Model
+                center holds a key or subscription that still works, then send your message again.
                 <OpenModelCenter agent={agent} />
               </span>
             ) : (

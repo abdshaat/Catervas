@@ -439,6 +439,16 @@ export interface AnsweredApproval {
 }
 
 /** Owns every agent's lifecycle. Each agent moves through it independently of the others. */
+/**
+ * When a rest at a limit ends, in words on this computer's clock, where the person reads it: "4:05 PM", with the day
+ * when it is not today, such as "Mon 9:05 AM".
+ */
+export function restEndWords(until: number, now: number): string {
+  const time = new Date(until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const sameDay = new Date(until).toDateString() === new Date(now).toDateString();
+  return sameDay ? time : `${new Date(until).toLocaleDateString("en-US", { weekday: "short" })} ${time}`;
+}
+
 export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly portBase: number;
   private readonly store: Store;
@@ -2036,16 +2046,74 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * The source of the workspace's Model center that this agent starts with: the first in the order that its harness
-   * takes and that is not resting at its limit. Only an agent with no key, saved account or sign-in of its own asks.
+   * takes and that is not resting at its limit. With `orResting`, the one whose rest ends first when all of them rest,
+   * so that an agent that starts then still has a key (owner's fault of 19 December 2026).
    */
-  private modelCenterSource(spec: AgentSpec, adapter: HarnessAdapter): ReturnType<ModelCenter["pick"]> {
+  private modelCenterSource(spec: AgentSpec, adapter: HarnessAdapter, orResting = false): ReturnType<ModelCenter["pick"]> {
     if (!spec.group || !adapter.modelKinds) return null;
     const kinds = this.modelKindsOf(adapter);
     // Goose's ChatGPT sign-in file is read inside the agent's own folder, which only an agent on this computer has
     // as a plain folder.
     if (spec.runtime.type !== "local") kinds.delete("chatgpt");
     const chosen = readModelPick(spec.settings[MODEL_PICK_SETTING]);
-    return this.modelCenter.pick(spec.group.groupId, kinds, undefined, chosen?.sourceId);
+    return this.modelCenter.pick(spec.group.groupId, kinds, undefined, chosen?.sourceId, orResting);
+  }
+
+  /**
+   * Before a message, move a running agent to a better source of its Model center when one is ready: the source
+   * chosen in its chat, or one earlier in the order than the one it runs on, or any source when it runs on none. This
+   * is how an agent goes back to its main key once that key's rest has ended, and how an agent that started with no
+   * key takes one. Before 19 December 2026 both needed a restart by hand, and an agent that started while its only
+   * subscription rested answered "Authentication required" to every message. The agent never moves to a source later
+   * in the order here, which only a refusal does (`onModelRefusal`), so a workspace set to stop at a limit stays
+   * stopped. The move waits while a reply is written or a background command still runs, which a restart would cut.
+   */
+  private async takeBetterModelSource(agentId: string): Promise<void> {
+    // A move under way, for a limit or to a better source: the message goes once the agent runs again. Two
+    // conversations written to seconds apart would otherwise send the second into an agent that restarts.
+    const moving = this.modelMoves.get(agentId);
+    if (moving) {
+      await moving.catch(() => undefined);
+      return;
+    }
+    const record = this.store.getAgent(agentId);
+    if (!record || record.state !== "running" || !record.spec.group || this.modelMoving.has(agentId)) return;
+    const adapter = getAdapter(record.spec.harness.id);
+    if (!adapter?.modelKinds) return;
+    const ready = this.modelCenterSource(record.spec, adapter);
+    if (!ready) return;
+    const inUse = this.modelInUse.get(agentId);
+    if (inUse?.sourceId === ready.source.id) return;
+    if (inUse) {
+      const order = this.modelCenter.read(record.spec.group.groupId).order;
+      const chosen = readModelPick(record.spec.settings[MODEL_PICK_SETTING]);
+      const now = order.indexOf(inUse.sourceId);
+      const better = chosen?.sourceId === ready.source.id || now === -1 || order.indexOf(ready.source.id) < now;
+      if (!better) return;
+    }
+    if ((this.live.get(agentId)?.busy.size ?? 0) > 0 || this.waitingAfterReply(agentId).length > 0) return;
+    this.modelMoving.add(agentId);
+    try {
+      await this.moveModel(agentId);
+    } catch (error) {
+      console.error(`The move of agent ${agentId} to a ready model source failed: ${(error as Error).message}`);
+    } finally {
+      this.modelMoving.delete(agentId);
+    }
+  }
+
+  /** The restarts of agents that move to another Model center source, which messages sent meanwhile wait for. */
+  private readonly modelMoves = new Map<string, Promise<unknown>>();
+
+  /** Restart an agent onto another source, and let a message sent in the meantime wait until it runs again. */
+  private async moveModel(agentId: string): Promise<void> {
+    const move = this.restart(agentId);
+    this.modelMoves.set(agentId, move);
+    try {
+      await move;
+    } finally {
+      if (this.modelMoves.get(agentId) === move) this.modelMoves.delete(agentId);
+    }
   }
 
   /**
@@ -2111,7 +2179,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     else if (chosen) value = modelPickValue(chosen.sourceId, chosen.model);
     if (!choices.some((each) => each.value === value)) {
       // Not running, or on a source with no list: the entry it starts on next.
-      const next = this.modelCenterSource(spec, adapter);
+      const next = this.modelCenterSource(spec, adapter, true);
       const first = next ? adapter.modelKinds?.[next.source.kind]?.models?.[0] : undefined;
       value = next && first ? modelPickValue(next.source.id, first.value) : "";
     }
@@ -2417,13 +2485,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (running && inUse) {
           sourceId = inUse.sourceId;
           const first = this.modelCenterSource(record.spec, adapter);
-          if (first && first.source.id !== inUse.sourceId) why = "Started on this key. A restart moves it to the key chosen in its chat, or else the first ready key in the order.";
+          if (first && first.source.id !== inUse.sourceId) why = "Started on this key. Its next message moves it to the key chosen in its chat, or else to a ready key earlier in the order.";
         }
-        else if (running) why = "Started without a key from here. Restart it to use one.";
+        else if (running) why = "Started without a key from here. Its next message gives it one, when one is ready.";
         else {
-          const next = this.modelCenterSource(record.spec, adapter);
+          const next = this.modelCenterSource(record.spec, adapter, true);
           sourceId = next?.source.id ?? null;
           if (!next) why = `${adapter.displayName} can use none of these.`;
+          else if (next.source.limitedUntil !== null && next.source.limitedUntil > Date.now()) why = "Every key it can use is at its limit for now. It starts on the one whose limit ends first.";
         }
         return [{ id: record.spec.id, name: record.spec.name, sourceId, why }];
       });
@@ -2438,35 +2507,37 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * the agent starts again on it and the message is sent again in the same conversation; otherwise the conversation
    * says that the agents stopped, and why.
    */
-  private async onModelRefusal(agentId: string, sessionId: string | null, message: string): Promise<void> {
+  private async onModelRefusal(agentId: string, sessionId: string | null, message: string, timeWords: string[] = [message]): Promise<void> {
     const inUse = this.modelInUse.get(agentId);
     if (!inUse || !isLimitRefusal(message) || this.modelMoving.has(agentId)) return;
     this.modelMoving.add(agentId);
     try {
-      this.modelCenter.markLimited(inUse.groupId, inUse.sourceId, message);
+      this.modelCenter.markLimited(inUse.groupId, inUse.sourceId, message, timeWords);
       this.emit("model-center", inUse.groupId);
       const record = this.record(agentId);
       const adapter = getAdapter(record.spec.harness.id);
       const saved = this.modelCenter.read(inUse.groupId);
       const next = adapter ? this.modelCenterSource(record.spec, adapter) : null;
+      const until = saved.sources.find((each) => each.id === inUse.sourceId)?.limitedUntil ?? null;
+      const back = until === null ? "" : ` Catervas tries it again from ${restEndWords(until, Date.now())}.`;
       const say = (text: string) => {
         if (sessionId !== null) this.append(agentId, sessionId, { type: "message.delta", role: "assistant", text });
       };
       if (saved.atLimit === "stop" || !next) {
         say(
           saved.atLimit === "stop"
-            ? `\n\n${inUse.label} reached its limit. The Model center is set to stop, so ${record.spec.name} waits until the limit resets, or until you choose another key in the workspace's Settings.`
-            : `\n\n${inUse.label} reached its limit, and the Model center has no other key or subscription that ${adapter?.displayName ?? "this agent program"} can use. Add one in the workspace's Settings.`,
+            ? `\n\n${inUse.label} reached its limit.${back} The Model center is set to stop, so ${record.spec.name} waits until the limit resets, or until you choose another key in the workspace's Settings.`
+            : `\n\n${inUse.label} reached its limit.${back} The Model center has no other key or subscription that ${adapter?.displayName ?? "this agent program"} can use. To go on before then, add one in the workspace's Settings.`,
         );
         return;
       }
       const last = sessionId !== null ? this.lastPrompts.get(`${agentId} ${sessionId}`) : undefined;
       const lastText = last?.text.trim() ? last.text : null;
-      say(`\n\n${inUse.label} reached its limit. ${record.spec.name} moves to ${next.source.label}${lastText ? " and sends your message again" : ""}.`);
+      say(`\n\n${inUse.label} reached its limit.${back} ${record.spec.name} moves to ${next.source.label}${lastText ? " and sends your message again" : ""}.`);
       // The refused reply has ended. Left marked as being written, the restart would note it as cut short and send
       // the general note that the agent was restarted in place of the person's own message, which goes next.
       if (sessionId !== null && lastText) this.liveState(agentId).busy.delete(sessionId);
-      await this.restart(agentId);
+      await this.moveModel(agentId);
       if (sessionId !== null && last && lastText) await this.prompt(agentId, sessionId, last.text, last.author);
     } catch (error) {
       console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
@@ -4116,7 +4187,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // wrote into the agent's folder at its last start goes back to the Model center first, with any tokens Goose
         // renewed since.
         this.takeBackModelSignIn(spec, adapter);
-        const fromCenter = this.modelCenterSource(spec, adapter);
+        // When every source it can use rests at its limit, it starts on the one whose rest ends first rather than
+        // with no key at all (owner's fault of 19 December 2026).
+        const fromCenter = this.modelCenterSource(spec, adapter, true);
         if (fromCenter) await this.launchWithModelSource(spec, adapter, launch, view, fromCenter);
         else {
           this.modelInUse.delete(id);
@@ -4719,9 +4792,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     author?: { personId: string },
     uploads: readonly string[] = [],
   ): Promise<void> {
+    if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+    await this.takeBetterModelSource(agentId);
     const record = this.record(agentId);
-    const stored = this.store.getSession(agentId, sessionId);
-    if (!stored) throw new CatervasError(404, "There is no conversation with that id.");
+    const stored = this.store.getSession(agentId, sessionId)!;
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }) });
     // Writing in a conversation from before a restart picks it up again, where the harness can.
     const session = stored.epoch === record.epoch ? stored : await this.resume(record, stored);
@@ -5495,9 +5569,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         .filter((stored) => stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "assistant" && stored.event.parent === undefined)
         .sort((a, b) => a.seq - b.seq)
         .slice(-6)
-        .map((stored) => (stored.event.type === "message.delta" ? stored.event.text : ""))
-        .join("");
-      void this.onModelRefusal(agentId, sessionId, `${said} ${raw.event.message}`);
+        .map((stored) => (stored.event.type === "message.delta" ? stored.event.text : ""));
+      // The reset time is read from the error itself first, then from the newest words back: the words before may
+      // hold an earlier refusal of the same conversation, with an older reset time.
+      void this.onModelRefusal(agentId, sessionId, `${said.join("")} ${raw.event.message}`, [raw.event.message, ...said.reverse()]);
     }
   }
 
