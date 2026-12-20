@@ -3,9 +3,8 @@ import { LoaderCircle, RotateCcw, Search, Trash2, Menu as MenuIcon } from "lucid
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PageHero } from "./PageHero";
 import { PageMark } from "./PageMark";
-import { DesignSystemSymbol } from "./placeSymbols";
-import type { WorkspaceItemSummary } from "./workspaceItems";
-import { deletedByWords, deletedRoots, deletedWhere, matchDeleted, SEARCH_DELETED_FROM, who, when } from "./pageVersions";
+import { itemLabel, type WorkspaceItemSummary } from "./workspaceItems";
+import { deletedByWords, deletedRoots, deletedWhere, joinNames, matchDeleted, SEARCH_DELETED_FROM, who, when } from "./pageVersions";
 import { store } from "./store";
 import { Button, ConfirmButton } from "./ui";
 
@@ -18,7 +17,7 @@ import { Button, ConfirmButton } from "./ui";
 
 const PageEditor = lazy(() => import("./PageEditor"));
 
-/** The page "Deleted pages", opened from the sidebar. */
+/** The page "Deleted artifacts", opened from the sidebar. */
 export function DeletedList({ group, onBack }: { group: GroupView; onBack: () => void }) {
   const { rows } = deletedRoots(group.deletedPages ?? []);
   // Opening the list counts its pages as seen at once, so the pages new when it opened keep their mark for this visit.
@@ -40,13 +39,13 @@ export function DeletedList({ group, onBack }: { group: GroupView; onBack: () =>
           <Trash2 size={22} aria-hidden className="shrink-0 text-ink-3" />
           <div className="min-w-0 flex-1">
             <p className="text-[12px] text-ink-3">{group.name}</p>
-            <h1 className="truncate text-[20px] leading-7 font-semibold tracking-tight">Deleted pages</h1>
+            <h1 className="truncate text-[20px] leading-7 font-semibold tracking-tight">Deleted artifacts</h1>
           </div>
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6">
         <p className="mb-3 text-[13px] text-ink-2">
-          A deleted page or design system stays here, with what was inside it and everything it held, until it is brought back. Only you can remove one for good.
+          Deleted artifacts stay here until you bring them back. Only you can remove one for good.
         </p>
         {searchable && (
           <div className="mb-3 flex items-center gap-2 rounded-md border border-line-mid bg-surface px-2.5 focus-within:outline-2 focus-within:outline-focus">
@@ -55,8 +54,8 @@ export function DeletedList({ group, onBack }: { group: GroupView; onBack: () =>
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              aria-label="Search the deleted pages"
-              placeholder={`Search ${rows.length} deleted pages`}
+              aria-label="Search the deleted artifacts"
+              placeholder={`Search ${rows.length} deleted artifacts`}
               spellCheck={false}
               autoComplete="off"
               className="bare h-9 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-ink-3 pointer-coarse:h-11"
@@ -64,13 +63,13 @@ export function DeletedList({ group, onBack }: { group: GroupView; onBack: () =>
           </div>
         )}
         {rows.length === 0 ? (
-          <p className="panel px-4 py-5 text-[13px] text-ink-2">No page of {group.name} is deleted.</p>
+          <p className="panel px-4 py-5 text-[13px] text-ink-2">No artifact of {group.name} is deleted.</p>
         ) : shown.length === 0 ? (
           <p role="status" className="panel px-4 py-5 text-[13px] text-ink-2">
-            No deleted page matches ‘{query.trim()}’.
+            No deleted artifact matches ‘{query.trim()}’.
           </p>
         ) : (
-          <ul aria-label="Deleted pages" className="divide-y divide-line rounded-lg border border-line-mid bg-surface">
+          <ul aria-label="Deleted artifacts" className="divide-y divide-line rounded-lg border border-line-mid bg-surface">
             {shown.map((page) => (
               <DeletedRow key={page.id} group={group} page={page} isNew={isNew(page)} />
             ))}
@@ -84,34 +83,36 @@ export function DeletedList({ group, onBack }: { group: GroupView; onBack: () =>
 /** What went with a deleted page or design system, in words, such as "2 pages" or "page and design system". */
 function insideWords(group: GroupView, page: DeletedPage): string {
   const went = (group.deletedPages ?? []).filter((each) => each.rootId === page.id && each.id !== page.id);
-  const pages = went.filter((each) => each.kind !== "design_system").length;
-  const systems = went.length - pages;
+  const pages = went.filter((each) => each.kind === "page").length;
+  const sheets = went.filter((each) => each.kind === "sheet").length;
+  const systems = went.length - pages - sheets;
   const part = (count: number, one: string, many: string) => (count === 0 ? null : count === 1 ? one : `${count} ${many}`);
-  const words = [part(pages, "page", "pages"), part(systems, "design system", "design systems")].filter(Boolean).join(" and ");
-  return words === "" ? (page.pagesInside === 1 ? "page" : `${page.pagesInside} pages`) : words;
+  const words = joinNames([part(pages, "page", "pages"), part(sheets, "sheet", "sheets"), part(systems, "design system", "design systems")].filter((word) => word !== null));
+  return words === "" ? (page.pagesInside === 1 ? "artifact" : `${page.pagesInside} artifacts`) : words;
 }
 
 function DeletedRow({ group, page, isNew }: { group: GroupView; page: DeletedPage; isNew: boolean }) {
   const inside = page.pagesInside;
-  // A design system has no read-only view here: its row only names it, until it is brought back.
-  const system = page.kind === "design_system";
+  // Only a page has a read-only view in the Deleted list.
+  const label = page.kind === "page" ? null : itemLabel(page);
+  const where = deletedWhere(page, group.name, "artifact");
   const body = (
     <>
-      <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center">{system ? <DesignSystemSymbol size={16} /> : <PageMark page={page} size={16} />}</span>
+      <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center"><PageMark page={page} size={16} /></span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className={`truncate text-[14px] ${isNew ? "font-semibold" : "font-medium"}`}>{page.name}</span>
           {isNew && <span aria-hidden className="size-2 shrink-0 rounded-full bg-changed" />}
         </span>
-        <span className="block truncate text-[12px] text-ink-3">{system ? `Design system · ${deletedWhere(page, group.name)}` : deletedWhere(page, group.name)}</span>
+        <span className="block truncate text-[12px] text-ink-3">{label ? `${label} · ${where}` : where}</span>
         <span className="block truncate text-[12px] text-ink-3">{deletedByWords(page)}</span>
       </span>
     </>
   );
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
-      {system ? (
-        <div className="flex min-w-0 flex-1 items-start gap-2.5 max-sm:basis-full" aria-label={`${page.name}, a design system${isNew ? ", deleted since you last looked" : ""}.`}>
+      {label ? (
+        <div className="flex min-w-0 flex-1 items-start gap-2.5 max-sm:basis-full" aria-label={`${page.name}, a ${label.toLowerCase()}${isNew ? ", deleted since you last looked" : ""}.`}>
           {body}
         </div>
       ) : (

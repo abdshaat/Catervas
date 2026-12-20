@@ -50,7 +50,7 @@ export function PagePath({ group, page }: { group: GroupView; page: Pick<Workspa
               title={part.page.name}
               onClick={() => store.showItem(group.id, part.page.id)}
             >
-              {(part.page.emoji || part.page.kind === "design_system") && <PageMark page={part.page} size={12} />}
+              {(part.page.emoji || part.page.kind !== "page") && <PageMark page={part.page} size={12} />}
               <span className="truncate">{part.page.name}</span>
             </button>
           )}

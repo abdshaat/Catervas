@@ -228,6 +228,7 @@ function Workspace({
   const tabPanel = useFadeOnChange<HTMLDivElement>(tab);
   const members = agents.filter((agent) => group.members.includes(agent.id));
   const items = itemsOf(group);
+  const artifacts = artifactsOf(group);
   usePeek(members.map((agent) => agent.id));
   // Every job of the workspace.
   const { jobStatuses, people, me, offers } = useCatervas();
@@ -235,7 +236,7 @@ function Workspace({
   const jobs = useListedJobs([group], []);
   const jobCount = groupJobCount(jobStatuses, group.id);
   const recent = recentConversations(members, sessions, 6);
-  const recentEntries = recentActivity(items ?? [], recentConversations(members, sessions, 20), 5);
+  const recentEntries = recentActivity(artifacts, recentConversations(members, sessions, 20), 5);
   const [hiddenCards, setHiddenCards] = useHiddenCards();
   const offeredCards = homeCardsFor(offers, items !== null);
   const tabs: { id: WorkspaceTab; label: string; count?: number }[] = [
@@ -245,7 +246,7 @@ function Workspace({
     ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity" }] : []),
     // Pages and design systems are both artifacts, in one place since 19 December 2026. The tab "design-system" shows
     // one design system opened from it, and its header names the place, Artifacts.
-    ...(items !== null ? [{ id: "artifacts" as const, label: "Artifacts", count: artifactsOf(group).length }] : []),
+    ...(items !== null ? [{ id: "artifacts" as const, label: "Artifacts", count: artifacts.length }] : []),
     ...(offers.designSystem ? [{ id: "design-system" as const, label: "Artifacts" }] : []),
     // The files Cato reads in each conversation (ContextCenter.tsx); both hosts serve its routes.
     { id: "context" as const, label: "Context" },
@@ -280,7 +281,7 @@ function Workspace({
     offers.agents ? `${members.length} ${members.length === 1 ? "agent" : "agents"}` : null,
     members.length > 0 ? `${running} running` : null,
     jobCount > 0 ? `${jobCount} ${jobCount === 1 ? "job" : "jobs"}` : null,
-    items !== null && items.length > 0 ? `${items.length} ${items.length === 1 ? "page" : "pages"}` : null,
+    artifacts.length > 0 ? `${artifacts.length} ${artifacts.length === 1 ? "artifact" : "artifacts"}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -307,7 +308,7 @@ function Workspace({
                 </button>
                 <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3" />
                 <h1 className="truncate font-sans text-[13.5px] font-medium tracking-normal" id={`ws-tab-${tab}`}>
-                  {artifactsOf(group).find((each) => each.id === openDesignSystem)?.name ?? "Design system"}
+                  {artifacts.find((each) => each.id === openDesignSystem)?.name ?? "Design system"}
                 </h1>
               </>
             ) : (
@@ -417,7 +418,7 @@ function Workspace({
                   title="Recent"
                   icon={<Clock size={14} aria-hidden />}
                   action={
-                    items !== null && items.length > 0 ? (
+                    artifacts.length > 0 ? (
                       <Button variant="quiet" dense onClick={() => store.showArtifacts(group.id)}>
                         See all
                       </Button>
@@ -425,7 +426,7 @@ function Workspace({
                   }
                 >
                   {recentEntries.length === 0 ? (
-                    <PanelEmpty>Nothing changed yet. Pages and chats show here as they change.</PanelEmpty>
+                    <PanelEmpty>Nothing changed yet. Artifacts and chats show here as they change.</PanelEmpty>
                   ) : (
                     <RecentActivityList group={group} entries={recentEntries} />
                   )}
@@ -439,16 +440,16 @@ function Workspace({
                     icon={<ArtifactsSymbol size={16} />}
                     action={
                       <Button variant="quiet" dense onClick={() => store.showArtifacts(group.id)}>
-                        {artifactsOf(group).length > 0 ? "Open all" : "Open the list"}
+                        {artifacts.length > 0 ? "Open all" : "Open the list"}
                       </Button>
                     }
                   >
-                    {artifactsOf(group).length === 0 ? (
+                    {artifacts.length === 0 ? (
                       <PanelEmpty>
                         Nothing made yet.
                       </PanelEmpty>
                     ) : (
-                      <RecentFiles group={group} items={recentItems(artifactsOf(group), 5)} />
+                      <RecentFiles group={group} items={recentItems(artifacts, 5)} />
                     )}
                   </Panel>
                     )}
@@ -506,7 +507,7 @@ function Workspace({
         )}
         {/* The goal has a tab of its own: what the person wants the workspace's agent to achieve, and how it stands. */}
         {tab === "goal" && offers.agents && <GoalPanel group={group} />}
-        {tab === "artifacts" && items !== null && <PagesDashboard group={group} items={artifactsOf(group)} />}
+        {tab === "artifacts" && items !== null && <PagesDashboard group={group} items={artifacts} />}
         {tab === "design-system" && offers.designSystem && <DesignSystemApp group={group} />}
         {tab === "context" && <ContextCenter group={group} />}
         {tab === "members" && (
