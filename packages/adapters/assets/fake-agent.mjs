@@ -178,9 +178,17 @@ const efforts = new Map();
 const modes = new Map();
 let signedInWith = null;
 
+/**
+ * The model a new conversation starts on: as Goose starts on GOOSE_MODEL, the one the Model center gave in FAKE_MODEL;
+ * else the "default" entry.
+ */
+function startModel() {
+  return process.env.FAKE_MODEL || "default";
+}
+
 /** The model a conversation runs on; the "default" entry stands for the small one. */
 function model(sessionId) {
-  const chosen = models.get(sessionId) ?? "default";
+  const chosen = models.get(sessionId) ?? startModel();
   return chosen === "default" ? "small" : chosen;
 }
 
@@ -228,7 +236,7 @@ function configOptions(sessionId) {
       type: "select",
       // Like Claude Code, it starts on a "default" entry that stands for one of the
       // models listed after it, and whose description names that model loosely.
-      currentValue: models.get(sessionId) ?? "default",
+      currentValue: models.get(sessionId) ?? startModel(),
       options: [
         { value: "default", name: "Default (recommended)", description: "small" },
         { value: "small", name: "Small", description: "Quick and cheap." },

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { AgentView } from "../src/index.js";
+import type { AgentView, SessionView } from "../src/index.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 let home: string;
@@ -79,18 +79,25 @@ describe("a harness's own options", () => {
   });
 });
 
-describe("choosing the model and effort from the chat", () => {
-  const setOption = (agentId: string, option: string, value: string) =>
-    client.call<AgentView>("PUT", `/api/agents/${agentId}/options/${option}`, { value });
+const setOption = (agentId: string, option: string, value: string) =>
+  client.call<AgentView>("PUT", `/api/agents/${agentId}/options/${option}`, { value });
+const setThreadOption = (agentId: string, sessionId: string, option: string, value: string) =>
+  client.call<SessionView>("PUT", `/api/agents/${agentId}/sessions/${sessionId}/options/${option}`, { value });
+const threadOf = async (agentId: string, sessionId: string) =>
+  (await client.call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`)).find((each) => each.id === sessionId)!;
 
-  it("changes a conversation that is already open, from its next message", async () => {
+describe("choosing the model and effort from the chat", () => {
+
+  it("makes the agent's choice what new threads open with, and leaves open threads as they are", async () => {
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
     expect(await client.ask(agent.id, session.id, "model")).toBe("small");
 
     const changed = await setOption(agent.id, "model", "large");
     expect(changed.options.find((option) => option.id === "model")!.value).toBe("large");
-    expect(await client.ask(agent.id, session.id, "model")).toBe("large");
+    // Each thread keeps its own model (owner, 19 December 2026).
+    expect(await client.ask(agent.id, session.id, "model")).toBe("small");
+    expect(await modelOf(agent.id)).toBe("large");
   });
 
   it("is kept as the agent's choice for new conversations and after a restart", async () => {
@@ -102,15 +109,15 @@ describe("choosing the model and effort from the chat", () => {
     expect(await modelOf(agent.id)).toBe("large");
   });
 
-  it("offers the effort levels that follow the chosen model", async () => {
+  it("offers each thread the effort levels that follow its own model", async () => {
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
     const levels = async () =>
-      (await client.agent(agent.id)).options.find((option) => option.id === "effort")!.choices.map((c) => c.value);
+      (await threadOf(agent.id, session.id)).options!.find((option) => option.id === "effort")!.choices.map((c) => c.value);
     expect(await levels()).toEqual(["low", "medium"]);
-    await setOption(agent.id, "model", "large");
+    await setThreadOption(agent.id, session.id, "model", "large");
     expect(await levels()).toEqual(["low", "medium", "high"]);
-    await setOption(agent.id, "effort", "high");
+    await setThreadOption(agent.id, session.id, "effort", "high");
     expect(await client.ask(agent.id, session.id, "effort")).toBe("high");
   });
 
@@ -119,5 +126,48 @@ describe("choosing the model and effort from the chat", () => {
     await client.newSession(agent.id);
     await expect(setOption(agent.id, "model", "enormous")).rejects.toThrow();
     await expect(setOption(agent.id, "colour", "blue")).rejects.toThrow();
+  });
+});
+
+describe("a model and an effort for each thread", () => {
+  it("runs two threads of one agent on two models, and changes only the thread it is chosen in", async () => {
+    const agent = await client.createAgent();
+    const first = await client.newSession(agent.id);
+    const second = await client.newSession(agent.id);
+
+    const view = await setThreadOption(agent.id, first.id, "model", "large");
+    expect(view.choices?.model).toBe("large");
+    expect(await client.ask(agent.id, first.id, "model")).toBe("large");
+    expect(await client.ask(agent.id, second.id, "model")).toBe("small");
+    // The agent's own choice for new threads does not move.
+    expect((await client.agent(agent.id)).options.find((option) => option.id === "model")!.value).toBe("small");
+    expect(await modelOf(agent.id)).toBe("small");
+    expect((await threadOf(agent.id, second.id)).choices?.model).toBe("small");
+  });
+
+  it("opens each thread again on its own model after a restart", async () => {
+    const agent = await client.createAgent();
+    const first = await client.newSession(agent.id);
+    const second = await client.newSession(agent.id);
+    await setThreadOption(agent.id, first.id, "model", "large");
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    expect(await client.ask(agent.id, first.id, "model")).toBe("large");
+    expect(await client.ask(agent.id, second.id, "model")).toBe("small");
+  });
+
+  it("keeps the choice of a thread that is not open, and gives it when the thread is picked up again", async () => {
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    await setThreadOption(agent.id, session.id, "model", "large");
+    expect(await client.ask(agent.id, session.id, "model")).toBe("large");
+  });
+
+  it("refuses a mode, a choice the harness does not offer and an unknown thread", async () => {
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    await expect(setThreadOption(agent.id, session.id, "mode", "plan")).rejects.toThrow();
+    await expect(setThreadOption(agent.id, session.id, "model", "enormous")).rejects.toThrow();
+    await expect(setThreadOption(agent.id, "ses_unknown", "model", "large")).rejects.toThrow();
   });
 });

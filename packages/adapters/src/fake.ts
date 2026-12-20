@@ -67,8 +67,9 @@ export const fakeAdapter: HarnessAdapter = {
   },
   // As Goose's GOOSE_MODEL: the model chosen in the chat's model list.
   modelEnv: "FAKE_MODEL",
-  // As Goose's: a conversation moved to another kind of access is picked up on its first service, then moved.
-  reopenOptions: { provider: "FAKE_SERVICE" },
+  // As Goose's: a conversation moved to another kind of access is picked up on its first service, then moved, and on
+  // the model in use (Goose's `model: "GOOSE_MODEL"`), which a thread's own model choice then replaces.
+  reopenOptions: { provider: "FAKE_SERVICE", model: "FAKE_MODEL" },
   hideOptions: ["provider"],
   fallbackEnv: { FAKE_SKIP_WAIT: "1" },
   // As Goose's GOOSE_PROVIDER for an OpenRouter key: set beside any key that no kind above takes.

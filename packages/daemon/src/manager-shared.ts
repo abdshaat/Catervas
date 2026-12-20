@@ -253,6 +253,17 @@ export interface SessionView {
   job: { runId: string; name: string } | null;
   /** True for a conversation Catervas opened for a card or the goal, or where the agent hears from Catervas. */
   fromCatervas: boolean;
+  /**
+   * The choices the person made in this thread alone, by the harness's option id, such as Claude Code's "model".
+   * `catervas.model` is a Cato thread's choice from the Model center list. Left out when the thread follows the
+   * agent's own choices.
+   */
+  choices?: Record<string, string>;
+  /**
+   * The harness's options as this thread last reported them, while it is open: its model, its effort and the effort
+   * levels that model offers. Left out for a thread that is not open or reported none.
+   */
+  options?: HarnessOption[];
 }
 
 /** What the daemon keeps in memory about one agent while it runs. */
@@ -280,6 +291,8 @@ export interface Live {
    * plan was approved, where they now differ from the agent's own choice.
    */
   changedByHarness: Map<string, string>;
+  /** The harness's options as each open thread last reported them, by Catervas's id for the thread. */
+  threadOptions: Map<string, HarnessOption[]>;
   /** Commands that push or open a pull request, still running, by the harness's id for the call. */
   remoteCommands: Map<string, RemoteCommand>;
   /** The number of the latest tool call each conversation began in this run, by conversation. */

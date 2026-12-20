@@ -4,7 +4,7 @@ import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, type NotedAttachment, type SlashCommand, type StoredEvent } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, type NotedAttachment, type SlashCommand, type StoredEvent, MODEL_PICK_SETTING } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
 import { FileChip, GivenFileCard } from "./FileChip";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
@@ -369,7 +369,7 @@ export function Chat({
               <span className="max-sm:hidden">· everyone in {agent.group!.name} sees this conversation</span>
             </p>
           )}
-          {!embedded && <ConversationChoices agent={agent} />}
+          {!embedded && <ConversationChoices agent={agent} session={session ?? null} />}
         </div>
       </section>
     </div>
@@ -853,27 +853,45 @@ function Permission({
   );
 }
 
+/** The Model center list's key part of an entry, "<source> <model>". */
+function sameSource(one: string, other: string): boolean {
+  return one.slice(0, one.indexOf(" ")) === other.slice(0, other.indexOf(" "));
+}
+
 /**
  * The mode, the model and the effort, chosen from the chat. They are the
  * harness's own choices, so each harness offers its own modes (Claude Code has
  * Manual, Accept edits, Plan and more; Codex has Read-only, Full access and
- * more), and a harness that offers none of them shows nothing here. A change
- * applies at once, from the next message, and to new conversations too.
+ * more), and a harness that offers none of them shows nothing here. A mode
+ * applies to the whole agent. In an open thread, the model and the effort apply
+ * to that thread alone (owner, 19 December 2026); in a new chat they are what
+ * new threads open with.
  */
-function ConversationChoices({ agent }: { agent: AgentView }) {
-  const pick = (category: string, id: string) =>
-    agent.options.find((option) => option.category === category) ??
-    agent.options.find((option) => option.id === id);
-  const shown = [pick("mode", "mode"), pick("model", "model"), pick("thought_level", "effort")].filter(
-    (option): option is AgentView["options"][number] => option !== undefined,
-  );
+function ConversationChoices({ agent, session }: { agent: AgentView; session: SessionView | null }) {
+  const pickFrom = (options: AgentView["options"], category: string, id: string) =>
+    options.find((option) => option.category === category) ?? options.find((option) => option.id === id);
+  const pick = (category: string, id: string) => pickFrom(agent.options, category, id);
+  // An open thread's model and effort are its own, with the effort levels its model offers.
+  const ofThread = (category: string, id: string) => (session?.options && pickFrom(session.options, category, id)) || pick(category, id);
   // An agent on the workspace's Model center chooses among every model of every key and subscription there. Its
   // place is the harness's own model choice, which the daemon leaves out for such an agent.
   const picks = agent.modelPicks;
+  const shown = [pick("mode", "mode"), picks ? pick("model", "model") : ofThread("model", "model"), ofThread("thought_level", "effort")].filter(
+    (option): option is AgentView["options"][number] => option !== undefined,
+  );
   const modelAt = picks ? Math.min(shown.filter((option) => option.category === "mode" || option.id === "mode").length, shown.length) : -1;
   if (shown.length === 0 && !picks) return null;
   const mode = shown.find((option) => option.category === "mode" || option.id === "mode");
   const modeChoice = mode?.choices.find((choice) => choice.value === mode.value);
+  const own = session?.choices ?? {};
+  const isMode = (option: AgentView["options"][number]) => option === mode;
+  // The thread's own value, where it chose one that is still on offer; else the agent's.
+  const valueOf = (option: AgentView["options"][number]) =>
+    !isMode(option) && own[option.id] !== undefined && option.choices.some((choice) => choice.value === own[option.id]) ? own[option.id]! : option.value;
+  const choose = (option: AgentView["options"][number], value: string) =>
+    void (session && !isMode(option) ? store.setSessionOption(agent.id, session.id, option.id, value) : store.setOption(agent.id, option.id, value));
+  const ownPick = own[MODEL_PICK_SETTING];
+  const pickValue = picks && ownPick && picks.choices.some((choice) => choice.value === ownPick) && sameSource(ownPick, picks.value) ? ownPick : picks?.value;
   return (
     <div className="-mt-1.5 px-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -882,26 +900,26 @@ function ConversationChoices({ agent }: { agent: AgentView }) {
           <Chooser
             key={option.id}
             label={option.name}
-            value={option.value}
+            value={valueOf(option)}
             choices={option.choices}
-            onChange={(value) => void store.setOption(agent.id, option.id, value)}
+            onChange={(value) => choose(option, value)}
           />
         ))}
         {picks && (
           <Chooser
             label="Model"
-            value={picks.value}
+            value={pickValue ?? picks.value}
             choices={picks.choices}
-            onChange={(value) => void store.pickModel(agent.id, value)}
+            onChange={(value) => void store.pickModel(agent.id, value, session?.id)}
           />
         )}
         {shown.slice(Math.max(modelAt, 0)).map((option) => (
           <Chooser
             key={option.id}
             label={option.name}
-            value={option.value}
+            value={valueOf(option)}
             choices={option.choices}
-            onChange={(value) => void store.setOption(agent.id, option.id, value)}
+            onChange={(value) => choose(option, value)}
           />
         ))}
       </div>

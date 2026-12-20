@@ -287,7 +287,7 @@ Until you answer, **Waiting on you** also shows the same questions on the card o
 
 ## Modes
 
-Each agent program also has its own modes. A mode decides when the agent stops to ask you and how freely it works. The modes are different for each program, so Catervas shows the modes that the agent's program offers. Choose a mode from **Mode**, under the message box in the chat, next to the model. The change applies at once, from the next message, and to new conversations too.
+Each agent program also has its own modes. A mode decides when the agent stops to ask you and how freely it works. The modes are different for each program, so Catervas shows the modes that the agent's program offers. Choose a mode from **Mode**, under the message box in the chat, next to the model. The change applies at once to every conversation of the agent, from the next message, and to new conversations too.
 
 A new agent learns its modes when its first conversation opens. To choose a mode before your first message, first press **New conversation** above the chat. The conversation opens, and **Mode** shows.
 
@@ -372,7 +372,11 @@ Each agent program has its own options, such as which mode to work in. They show
 
 A Cato agent on the workspace's Model center lists, at **Model**, every model of every key and subscription there, such as Claude, GPT and Gemini models. [Choose a model in the chat](./signing-in#choose-a-model-in-the-chat) explains it.
 
-The list shows Claude Code's recommended model one time, under its own name, and not also as "Default (recommended)". A choice belongs to one agent, so two agents on the same program can use two different models.
+The list shows Claude Code's recommended model one time, under its own name, and not also as "Default (recommended)".
+
+Each conversation keeps its own model and effort, for Cato, Claude Code and Codex. For example, one conversation can use Opus while a research conversation uses Sonnet. In an open conversation, a change of the model or the effort applies only to that conversation, from its next message. The other conversations do not change, and the agent does not start again. In a new chat, the model and the effort that you choose are what new conversations start on. A new conversation starts on the program's own default until you choose one. Two agents on the same program can also use two different models.
+
+If the reply in a conversation is still being written, Catervas refuses a change of its model or effort. Choose again when the reply is finished. The mode is different: it applies to the whole agent.
 
 If the model provider still refuses the chosen model, the agent's answer says so in a plain sentence. Then do one of these steps:
 

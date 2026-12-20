@@ -449,6 +449,25 @@ export function restEndWords(until: number, now: number): string {
   return sameDay ? time : `${new Date(until).toLocaleDateString("en-US", { weekday: "short" })} ${time}`;
 }
 
+/** Whether a harness option is a model choice. */
+function isModelOption(option: Pick<HarnessOption, "id" | "category">): boolean {
+  return option.category === "model" || (option.category == null && option.id === "model");
+}
+
+/**
+ * Whether a harness option is one each thread keeps for itself: its model or its effort (owner, 19 December 2026).
+ * A mode stays the agent's.
+ */
+function isThreadOption(option: Pick<HarnessOption, "id" | "category">): boolean {
+  return isModelOption(option) || option.category === "thought_level" || (option.category == null && option.id === "effort");
+}
+
+/** The option id under which a harness on the Model center takes its model, from its reopen options. */
+function modelOptionOf(adapter: HarnessAdapter | undefined): string | undefined {
+  if (!adapter?.reopenOptions || !adapter.modelEnv) return undefined;
+  return Object.entries(adapter.reopenOptions).find(([, variable]) => variable === adapter.modelEnv)?.[0];
+}
+
 export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly portBase: number;
   private readonly store: Store;
@@ -848,7 +867,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     const fromRuns = this.store.runSessions(agentId);
     const fromCatervas = record.spec.group ? this.store.teamConversations(agentId) : new Set<string>();
-    return sessions.map((session) => this.views.sessionView(record, session, fromRuns, fromCatervas));
+    const choices = this.store.allSessionChoices(agentId);
+    return sessions.map((session) => this.views.sessionView(record, session, fromRuns, fromCatervas, choices.get(session.id) ?? {}));
   }
 
   /**
@@ -2191,12 +2211,28 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * again on the chosen source and model, and its open conversations go on after the restart; one whose reply is
    * still being written is refused, so that the reply is not cut.
    */
-  async pickModel(id: string, value: string): Promise<AgentView> {
+  async pickModel(id: string, value: string, sessionId?: string): Promise<AgentView> {
     const record = this.record(id);
     const picks = this.modelPicks(record.spec);
     const chosen = readModelPick(value);
     if (!picks || !chosen || !picks.choices.some((each) => each.value === value)) {
       throw new CatervasError(400, "That model is not one of this workspace's Model center.");
+    }
+    if (sessionId !== undefined) {
+      const session = this.store.getSession(id, sessionId);
+      if (!session) throw new CatervasError(404, "There is no conversation with that id.");
+      // Another model of the key the agent runs on now goes to this thread alone, with no restart (owner,
+      // 19 December 2026). Another key still moves the whole agent, below, because a key goes in at the start.
+      const inUse = this.modelInUse.get(id);
+      const option = modelOptionOf(getAdapter(record.spec.harness.id));
+      if (record.state === "running" && inUse?.sourceId === chosen.sourceId && option) {
+        this.refuseWhileWriting(record, sessionId);
+        await this.giveThreadOption(record, session, option, chosen.model);
+        this.store.setSessionChoice(id, sessionId, MODEL_PICK_SETTING, value);
+        return this.changed(id);
+      }
+      this.refuseWhileWriting(record, sessionId);
+      this.store.setSessionChoice(id, sessionId, MODEL_PICK_SETTING, value);
     }
     if (picks.value === value && record.state === "running") return this.get(id);
     const settings: Record<string, unknown> = { ...record.spec.settings, [MODEL_PICK_SETTING]: value };
@@ -4105,9 +4141,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * Change one of the harness's options, such as the model, for the agent. It
-   * becomes the agent's choice for new conversations and is applied at once to
-   * every conversation open in the agent's current run.
+   * Change one of the harness's options for the agent. It becomes the agent's
+   * choice for new conversations. A mode is also applied at once to every
+   * conversation open in the agent's current run. A model or an effort is not:
+   * each thread keeps its own (owner, 19 December 2026), and a thread changes
+   * it with `setSessionOption`.
    */
   async setOption(id: string, optionId: string, value: string): Promise<AgentView> {
     const record = this.record(id);
@@ -4117,6 +4155,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     this.store.updateSpec({ ...record.spec, settings: { ...record.spec.settings, [optionId]: value } });
     if (option.category === "mode") this.modeChosen(id);
+    if (isThreadOption(option)) {
+      // What the agent shows for a new conversation follows the new choice at once.
+      this.store.setOptions(id, record.options.map((each) => (each.id === optionId ? { ...each, value } : each)));
+      return this.changed(id);
+    }
     const live = this.live.get(id);
     if (record.state === "running" && live?.client) {
       for (const sessionId of live.sessions.keys()) {
@@ -4137,6 +4180,97 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
     }
     return this.changed(id);
+  }
+
+  /**
+   * Change the model or the effort of one thread alone (owner, 19 December 2026: one thread on Opus while another
+   * runs on Sonnet). The choice is kept with the thread, so that it opens on it again after a restart, and an open
+   * thread gets it at once. No other thread changes and nothing restarts. A thread whose reply is still being written
+   * is refused, so that the reply is not cut.
+   */
+  async setSessionOption(agentId: string, sessionId: string, optionId: string, value: string): Promise<SessionView> {
+    const record = this.record(agentId);
+    const session = this.store.getSession(agentId, sessionId);
+    if (!session) throw new CatervasError(404, "There is no conversation with that id.");
+    // An open thread offers what its own model offers, such as an effort level the agent's model has not.
+    const offered = (session.epoch === record.epoch && this.live.get(agentId)?.threadOptions.get(sessionId)) || record.options;
+    const option = offered.find((each) => each.id === optionId);
+    if (!option || !isThreadOption(option) || !option.choices.some((choice) => choice.value === value)) {
+      throw new CatervasError(400, "That choice is not a model or an effort this agent's program offers.");
+    }
+    if (this.usesModelCenter(record.spec, getAdapter(record.spec.harness.id)) && isModelOption(option)) {
+      throw new CatervasError(400, "This agent chooses its model from the workspace's Model center list.");
+    }
+    this.refuseWhileWriting(record, sessionId);
+    await this.giveThreadOption(record, session, optionId, value);
+    this.store.setSessionChoice(agentId, sessionId, optionId, value);
+    this.changed(agentId);
+    return this.views.sessionView(this.record(agentId), session);
+  }
+
+  /** Refuse a change to a thread while its reply is still being written. */
+  private refuseWhileWriting(record: AgentRecord, sessionId: string): void {
+    if (record.state === "running" && this.live.get(record.spec.id)?.busy.has(sessionId)) {
+      throw new CatervasError(409, `${record.spec.name} is still writing a reply in this thread. Choose again when it has finished.`);
+    }
+  }
+
+  /**
+   * Give one harness option to a thread that is open in the agent's current run. A thread that is not open gets it
+   * when it is picked up again (`sessionSettings`).
+   */
+  private async giveThreadOption(record: AgentRecord, session: SessionRecord, configId: string, value: string): Promise<void> {
+    const live = this.live.get(record.spec.id);
+    if (record.state !== "running" || !live?.client || session.epoch !== record.epoch) return;
+    let reply: { options?: HarnessOption[] };
+    try {
+      reply = (await live.client.request("session.setOption", { sessionId: session.harnessSessionId, configId, value })) as { options?: HarnessOption[] };
+    } catch (error) {
+      throw new CatervasError(502, `The agent program did not accept the change for this thread: ${(error as Error).message}`);
+    }
+    // Another choice can depend on this one: the effort levels on offer follow the model.
+    this.noteThreadChoices(record, session.id, reply.options);
+  }
+
+  /**
+   * Keep the model and the effort that a thread runs on, as its harness reports them, so that each thread shows and
+   * keeps its own. A thread of an agent on the Model center keeps its model as an entry of the chat's model list
+   * (`catervas.model`, source and model), because the same model name means nothing on another source.
+   */
+  private noteThreadChoices(record: AgentRecord, sessionId: string, options: readonly HarnessOption[] | undefined): void {
+    if (!Array.isArray(options) || options.length === 0) return;
+    this.liveState(record.spec.id).threadOptions.set(sessionId, [...options]);
+    const onCenter = this.usesModelCenter(record.spec, getAdapter(record.spec.harness.id));
+    for (const option of options) {
+      if (!isThreadOption(option) || typeof option.value !== "string" || option.value === "") continue;
+      if (onCenter && isModelOption(option)) {
+        const inUse = this.modelInUse.get(record.spec.id);
+        if (inUse) this.store.setSessionChoice(record.spec.id, sessionId, MODEL_PICK_SETTING, modelPickValue(inUse.sourceId, option.value));
+        continue;
+      }
+      this.store.setSessionChoice(record.spec.id, sessionId, option.id, option.value);
+    }
+  }
+
+  /**
+   * The harness options a thread's own choices add when it is picked up again. A Model center choice counts only on
+   * the source the agent runs on now: after a move to another key at a limit, the thread runs on that key's model.
+   */
+  private threadSettings(record: AgentRecord, sessionId: string): Record<string, string> {
+    const choices = this.store.sessionChoices(record.spec.id, sessionId);
+    const settings: Record<string, string> = {};
+    const adapter = getAdapter(record.spec.harness.id);
+    for (const [optionId, value] of Object.entries(choices)) {
+      if (optionId === MODEL_PICK_SETTING) {
+        const picked = readModelPick(value);
+        const inUse = this.modelInUse.get(record.spec.id);
+        const option = modelOptionOf(adapter);
+        if (picked && option && inUse?.sourceId === picked.sourceId) settings[option] = picked.model;
+        continue;
+      }
+      settings[optionId] = value;
+    }
+    return settings;
   }
 
   start(id: string): Promise<AgentView> {
@@ -4595,6 +4729,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // not be those it started on (a fallback at a limit, or a model chosen in the chat).
     const reopen = session ? this.modelInUse.get(record.spec.id)?.reopen : undefined;
     if (reopen) Object.assign(settings, reopen);
+    // Each thread opens again on its own model and effort, chosen in it or kept from when it opened.
+    if (session) Object.assign(settings, this.threadSettings(record, session.id));
     return settings;
   }
 
@@ -4716,6 +4852,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       createdAt: Date.now(),
     };
     this.store.insertSession(session, record.spec.ownerId);
+    this.noteThreadChoices(record, session.id, options);
     this.liveState(agentId).sessions.set(harnessSessionId, session.id);
     return this.views.sessionView(record, session);
   }
@@ -4767,9 +4904,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // A job's run has an effort of its own, which is not shown as the agent's.
       const ofRun = this.store.runSessions(agentId).has(session.id) && record.options.length > 0;
       if (Array.isArray(loaded.options) && loaded.options.length > 0 && !ofRun) {
-        this.store.setOptions(agentId, loaded.options);
+        this.store.setOptions(agentId, this.keepAgentChoices(record, loaded.options));
         this.noteHarnessChoices(record, this.liveState(agentId), loaded.options);
       }
+      this.noteThreadChoices(record, session.id, loaded.options);
       this.store.setSessionEpoch(agentId, session.id, record.epoch);
       this.liveState(agentId).sessions.set(session.harnessSessionId, session.id);
       this.changed(agentId);
@@ -5466,6 +5604,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       ackPending: false,
       commands: [],
       changedByHarness: new Map(),
+      threadOptions: new Map(),
       remoteCommands: new Map(),
       lastToolCall: new Map(),
     };
@@ -5591,6 +5730,19 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
+  /**
+   * A thread's options as the harness reports them, with the agent's own model and effort kept in place of the
+   * thread's, where the agent has chosen one. What one thread runs on is not what a new thread opens with.
+   */
+  private keepAgentChoices(record: AgentRecord, options: HarnessOption[]): HarnessOption[] {
+    return options.map((option) => {
+      if (!isThreadOption(option)) return option;
+      const chosen = record.spec.settings[option.id];
+      if (typeof chosen !== "string" || !option.choices.some((choice) => choice.value === chosen)) return option;
+      return { ...option, value: chosen };
+    });
+  }
+
   private commit(agentId: string, live: Live, stored: StoredEvent): void {
     if (!this.store.insertEvent(agentId, stored)) return;
     // The harness changed an option by itself. The agent's own choice stays what
@@ -5598,8 +5750,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (stored.event.type === "options.update" && stored.sessionId !== null) {
       const record = this.store.getAgent(agentId);
       if (record) {
-        this.store.setOptions(agentId, stored.event.options);
+        // A thread's model and effort are that thread's own, so the agent keeps showing its own for new threads.
+        this.store.setOptions(agentId, this.keepAgentChoices(record, stored.event.options));
         this.noteHarnessChoices(record, live, stored.event.options);
+        if (this.store.getSession(agentId, stored.sessionId)) this.noteThreadChoices(record, stored.sessionId, stored.event.options);
       }
     }
     if (stored.event.type === "cost.total" && stored.sessionId !== null) this.noteSpending(agentId, stored.sessionId, stored.event.usd);
