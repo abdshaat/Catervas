@@ -31,14 +31,22 @@ export interface SeesPart {
 export type SeesReport =
   | { state: "ended" }
   | { state: "cannot"; reason: string }
-  | { state: "report"; model: string | null; contextLimit: number | null; totalTokens: number; parts: SeesPart[]; shortensNext: boolean };
+  | {
+      state: "report";
+      model: string | null;
+      contextLimit: number | null;
+      totalTokens: number;
+      parts: SeesPart[];
+      shortensNext: boolean;
+    };
 
 /** How often the numbers are asked again while the screen is open. */
 export const SEES_EVERY_MS = 10_000;
 
 export const SEES_WORDS = {
-  title: "What Cato sees",
-  about: "The parts of Cato's context in a conversation that runs now, counted in tokens (the pieces of words that the model reads).",
+  title: "What agents see",
+  about:
+    "What each agent of this workspace receives from the Context center. For a conversation of Cato that runs now, Catervas also counts each part in tokens (the pieces of words that the model reads).",
   none: "No conversation of Cato runs now, so there is nothing to count. Start a conversation with Cato, and its numbers show here.",
   ended: "This conversation does not run now, so there is nothing to count.",
   failed: "Catervas could not ask Cato for its numbers.",
@@ -50,7 +58,59 @@ export const SEES_WORDS = {
   empty: "empty",
   choose: "Conversation",
   refresh: "Count again",
+  receives: "What each agent receives",
+  catoGets: "The project description, the memory and the code map before each conversation, and the workflows as skills.",
+  otherGets:
+    "The project description and the memory, in the note on the first message of each conversation. It does not receive the code map or the workflows.",
+  noCato:
+    "No agent of this workspace runs Cato. Catervas can count tokens only in a conversation of Cato, so this part shows what each agent receives instead.",
+  noAgents: "This workspace has no agent yet.",
+  projectFile: "Project description",
+  memoryFile: "Memory",
+  characters: (count: number) => `${count.toLocaleString("en-US")} ${count === 1 ? "character" : "characters"}`,
 };
+
+/** An agent of the workspace, and whether its program is Cato. */
+export interface SeesAgent {
+  name: string;
+  cato: boolean;
+}
+
+/** The sizes of the two files that every agent receives, in characters. */
+export interface SeesFiles {
+  project: number;
+  memory: number;
+}
+
+/** What each agent of the workspace receives from the Context center, by its program, with no conversation needed. */
+export function AgentsReceive({ agents, files }: { agents: SeesAgent[]; files: SeesFiles }) {
+  const size = (count: number) => (count === 0 ? SEES_WORDS.empty : SEES_WORDS.characters(count));
+  return (
+    <div className="panel mt-3 px-4 py-3">
+      <h3 className="text-[13px] font-semibold text-ink">{SEES_WORDS.receives}</h3>
+      <ul className="mt-1 text-[13px]">
+        <li className="flex justify-between gap-3 py-1">
+          <span className="text-ink">{SEES_WORDS.projectFile}</span>
+          <span className="text-ink-2 tabular-nums">{size(files.project)}</span>
+        </li>
+        <li className="flex justify-between gap-3 py-1">
+          <span className="text-ink">{SEES_WORDS.memoryFile}</span>
+          <span className="text-ink-2 tabular-nums">{size(files.memory)}</span>
+        </li>
+      </ul>
+      {agents.length === 0 && <p className="mt-2 text-[13px] text-ink-2">{SEES_WORDS.noAgents}</p>}
+      <ul className="mt-2 space-y-2 border-t border-line pt-2">
+        {agents.map((agent, at) => (
+          <li key={`${agent.name}-${at}`} className="text-[13px]">
+            <span className="font-medium text-ink">{agent.name}</span>
+            <span className="text-ink-3">{agent.cato ? " · Cato" : ""}</span>
+            <p className="text-[12.5px] text-ink-2">{agent.cato ? SEES_WORDS.catoGets : SEES_WORDS.otherGets}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 const CONTEXT_KEYS = new Set<SeesPart["key"]>(["project", "memory", "codemap"]);
 
@@ -88,7 +148,12 @@ export function CatoSeesPanel({
   failed = false,
   onChoose,
   onRefresh,
+  agents,
+  files: sizes = { project: 0, memory: 0 },
 }: {
+  /** The agents of the workspace; given, the screen also lists what each receives. */
+  agents?: SeesAgent[];
+  files?: SeesFiles;
   conversations: SeesConversation[] | null;
   chosen: SeesConversation | null;
   report: SeesReport | null;
@@ -115,12 +180,20 @@ export function CatoSeesPanel({
       </section>
     );
   }
-  if (conversations === null) return <section aria-label={SEES_WORDS.title}>{header}</section>;
+  const receives = agents ? <AgentsReceive agents={agents} files={sizes} /> : null;
+  if (conversations === null)
+    return (
+      <section aria-label={SEES_WORDS.title}>
+        {header}
+        {receives}
+      </section>
+    );
   if (conversations.length === 0 || chosen === null) {
     return (
       <section aria-label={SEES_WORDS.title}>
         {header}
-        <EmptyNote>{SEES_WORDS.none}</EmptyNote>
+        <EmptyNote>{agents && agents.length > 0 && !agents.some((agent) => agent.cato) ? SEES_WORDS.noCato : SEES_WORDS.none}</EmptyNote>
+        {receives}
       </section>
     );
   }
@@ -175,6 +248,7 @@ export function CatoSeesPanel({
           </>
         )}
       </div>
+      {receives}
     </section>
   );
 }
@@ -187,12 +261,15 @@ async function read<T>(route: string): Promise<T> {
 }
 
 /** "What Cato sees" for one workspace: it asks the routes when it opens, every ten seconds and on Count again. */
-export function ContextCenterSees({ groupId }: { groupId: string }) {
+export function ContextCenterSees({ groupId, agents, files }: { groupId: string; agents?: SeesAgent[]; files?: SeesFiles }) {
   const base = `/api/workspaces/${encodeURIComponent(groupId)}/context/sees`;
   const [conversations, setConversations] = useState<SeesConversation[] | null>(null);
   const [chosenKey, setChosenKey] = useState<string | null>(null);
   // The report with the conversation it is of, so that it shows only beside that conversation.
-  const [shown, setShown] = useState<{ key: string; report: SeesReport } | null>(null);
+  const [shown, setShown] = useState<{
+    key: string;
+    report: SeesReport;
+  } | null>(null);
   const [failed, setFailed] = useState(false);
   const asked = useRef(0);
   const chosen = conversations ? pickConversation(conversations, chosenKey) : null;
@@ -241,6 +318,8 @@ export function ContextCenterSees({ groupId }: { groupId: string }) {
       failed={failed}
       onChoose={(key) => setChosenKey(key)}
       onRefresh={() => void look(chosenKey)}
+      agents={agents}
+      files={files}
     />
   );
 }
