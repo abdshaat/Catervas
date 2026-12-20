@@ -27,7 +27,7 @@ import { toneFor } from "./itemIcon";
 import { NewAgent, WorkspaceMark, WorkspaceMenu } from "./Rail";
 import { SETTINGS_TABS } from "./Sidebar";
 import { stepWorkspace } from "./workspaceOrder";
-import { artifactsOf, itemsOf, itemLabel, recentItems, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, itemsOf, itemLabel, recentItems, recentWord, type WorkspaceItemSummary } from "./workspaceItems";
 import { Connectors, GitHubSection, Section, Skills } from "./Settings";
 import { WorkspaceGitHubButton } from "./WorkspaceGitHub";
 import { store, useCatervas, type State, type WorkspaceTab } from "./store";
@@ -433,7 +433,7 @@ function Workspace({
                 </Panel>
                     )}
                     {/* The card keeps the id "pages", so that a choice saved to hide it still holds; it shows the
-                        newest artifacts, pages and design systems, since 19 December 2026. */}
+                        artifacts changed most recently, new ones included (owner, 20 December 2026), pages, sheets and design systems. */}
                     {card === "pages" && items !== null && (
                   <Panel
                     title="Artifacts"
@@ -598,7 +598,7 @@ function RecentActivityList({ group, entries }: { group: GroupView; entries: Rec
 
 function RecentFiles({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
   return (
-    <ul aria-label="Newest artifacts">
+    <ul aria-label="Artifacts changed most recently">
       {items.map((item) => (
         <li key={item.id} className="border-t border-line first:border-t-0">
           <button
@@ -612,7 +612,7 @@ function RecentFiles({ group, items }: { group: GroupView; items: WorkspaceItemS
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px]">{item.name}</span>
               <span className="block truncate text-[12px] text-ink-3">
-                {itemLabel(item)} · Made {changedWhen(item.createdAt)}
+                {itemLabel(item)} · {recentWord(item)} {changedWhen(recentWord(item) === "Made" ? item.createdAt : item.updatedAt)}
               </span>
             </span>
           </button>

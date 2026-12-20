@@ -20,7 +20,8 @@ import { Button, buttonClass, orderedAnswers, Seal } from "./ui";
 export const HOME_CARDS = [
   { id: "waiting", label: "Waiting on you" },
   { id: "recent", label: "Recent" },
-  // The id stays "pages", so that a choice saved before 19 December 2026 still holds; the card shows the newest artifacts.
+  // The id stays "pages", so that a choice saved before 19 December 2026 still holds; the card shows the artifacts changed
+  // most recently, new ones included (owner, 20 December 2026).
   { id: "pages", label: "Artifacts" },
   { id: "jobs", label: "Coming up on the schedule" },
   { id: "agents", label: "Agents" },

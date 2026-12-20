@@ -206,7 +206,7 @@ At first, Home shows two cards:
 
 The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. Five more cards are available there:
 
-- **Artifacts** shows the five newest pages and design systems in the workspace, newest first. Each one shows its kind and when it was made, and a page shows its own emoji when it has one. Press one to open it. **Open all** opens the Artifacts place, with every artifact of the workspace. [Artifacts](/guide/artifacts) describes this place.
+- **Artifacts** shows the five artifacts that changed most recently, newest change first. A new artifact counts as changed when someone makes it. An old one moves to the top when you or an agent edits it. Each row shows its kind and when it was made or changed. A page shows its own emoji when it has one. Press one to open it. **Open all** opens the Artifacts place, with every artifact of the workspace. [Artifacts](/guide/artifacts) describes this place.
 - **Coming up on the schedule** lists the workspace's jobs, soonest wake-up first, with how each last run went. Press one to open it in **Schedule**. The section "Schedule" below describes this place.
 - **Agents** lists every agent in the workspace with what it does now, and **See all** opens the full list of agents. A workspace can have more than four agents. Then a thin bar above the list shows how many agents are in each state: waiting for you, working, ready or stopped.
 - **Shared access** summarises the GitHub account, connectors and skills that the workspace shares. **Manage** opens the full controls.
