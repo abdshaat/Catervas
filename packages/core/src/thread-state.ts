@@ -1,7 +1,9 @@
 /**
  * Threads: every conversation keeps a short list of the person's requests, and is settled when each one is finished
  * (owner, 19 December 2026; design "Threads: settled and unsettled work (design)"). Nobody stores a "settled" mark:
- * Catervas works it out each time from the requests and from what goes on in the conversation.
+ * Catervas works it out each time from the requests and from what goes on in the conversation. The one exception: since
+ * 20 December 2026 (owner) the person can settle a thread by hand from Waiting on you, and Catervas keeps the moment
+ * they did, until their next message.
  */
 
 /**
@@ -74,6 +76,8 @@ export interface ThreadFacts {
   stalled?: boolean;
   /** The conversation was there before threads, which counts it as settled while it has no request (design). */
   beforeThreads?: boolean;
+  /** The person settled the thread by hand from Waiting on you, and sent no message after it. */
+  settledByPerson?: boolean;
 }
 
 /** An open code request whose every linked pull request was closed without a merge. */
@@ -95,7 +99,11 @@ export function threadState(facts: ThreadFacts): ThreadState {
     const closed = closedWithoutMerge(request);
     if (closed) return { settled: false, reason: "needs-you", detail: `PR ${closed.number} was closed without a merge.` };
   }
-  if (facts.busy || facts.waitsOnStarted || facts.helpersWorking) return { settled: false, reason: "working", detail: null };
+  if (facts.busy) return { settled: false, reason: "working", detail: null };
+  // Settled by hand: it stays settled until the person writes again or the agent records a new request. Something the
+  // reply left behind, such as a helper or a command in the background, does not keep it on Waiting on you.
+  if (facts.settledByPerson && !facts.requests.some(requestIsOpen)) return { settled: true };
+  if (facts.waitsOnStarted || facts.helpersWorking) return { settled: false, reason: "working", detail: null };
   const trouble =
     facts.agentFailed ? "The agent's program stopped with a problem."
     : facts.stalled ? "The agent stopped three times without progress."

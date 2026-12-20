@@ -311,6 +311,7 @@ export class AgentData {
       this.db.prepare(`DELETE FROM session_trims WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM thread_requests WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM thread_marks WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
+      this.db.prepare(`DELETE FROM thread_settles WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_choices WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
     });
   }
@@ -420,6 +421,7 @@ export class AgentData {
       .get(agentId, sessionId) as
       | { person_at: number; handled_at: number; nudges: number; before_threads: number; from_agent: string | null; from_session: string | null; reported: number }
       | undefined;
+    const settle = this.db.prepare(`SELECT settled_at FROM thread_settles WHERE agent_id = ? AND session_id = ?`).get(agentId, sessionId) as { settled_at: number } | undefined;
     return {
       personAt: row?.person_at ?? 0,
       handledAt: row?.handled_at ?? 0,
@@ -427,6 +429,7 @@ export class AgentData {
       beforeThreads: row?.before_threads === 1,
       from: row?.from_agent && row.from_session ? { agentId: row.from_agent, sessionId: row.from_session } : null,
       reported: row?.reported === 1,
+      personSettledAt: settle?.settled_at ?? 0,
     };
   }
 
@@ -439,6 +442,14 @@ export class AgentData {
            before_threads = excluded.before_threads, from_agent = excluded.from_agent, from_session = excluded.from_session, reported = excluded.reported`,
       )
       .run(agentId, sessionId, next.personAt, next.handledAt, next.nudges, next.beforeThreads ? 1 : 0, next.from?.agentId ?? null, next.from?.sessionId ?? null, next.reported ? 1 : 0);
+    if (marks.personSettledAt === undefined) return;
+    if (next.personSettledAt > 0) {
+      this.db
+        .prepare(`INSERT INTO thread_settles (agent_id, session_id, settled_at) VALUES (?, ?, ?) ON CONFLICT(agent_id, session_id) DO UPDATE SET settled_at = excluded.settled_at`)
+        .run(agentId, sessionId, next.personSettledAt);
+    } else {
+      this.db.prepare(`DELETE FROM thread_settles WHERE agent_id = ? AND session_id = ?`).run(agentId, sessionId);
+    }
   }
 
   /** Every thread of these agents that another agent handed over with hand_to_agent, with its marks. */
@@ -868,6 +879,8 @@ export interface ThreadMarks {
   from: { agentId: string; sessionId: string } | null;
   /** Catervas already told that thread the result of this one. */
   reported: boolean;
+  /** When the person settled the thread by hand from Waiting on you, or zero. Their next message sets it to zero again. */
+  personSettledAt: number;
 }
 
 interface ThreadRequestRow {

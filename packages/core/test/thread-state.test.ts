@@ -71,6 +71,21 @@ describe("threadState", () => {
   });
 });
 
+describe("a thread settled by the person", () => {
+  it("is settled with no request, an unanswered message, a stall or a helper left in the background", () => {
+    expect(threadState({ ...quiet, settledByPerson: true })).toEqual({ settled: true });
+    expect(threadState({ ...quiet, settledByPerson: true, unhandledMessage: true, lastEnd: "error" })).toEqual({ settled: true });
+    expect(threadState({ ...quiet, settledByPerson: true, helpersWorking: true, waitsOnStarted: true, stalled: true })).toEqual({ settled: true });
+    expect(threadState({ ...quiet, settledByPerson: true, requests: [request({ state: "settled" })] })).toEqual({ settled: true });
+  });
+
+  it("is unsettled again while a reply runs, a question waits or a new request is open", () => {
+    expect(threadState({ ...quiet, settledByPerson: true, busy: true })).toMatchObject({ settled: false, reason: "working" });
+    expect(threadState({ ...quiet, settledByPerson: true, asking: true })).toMatchObject({ settled: false, reason: "needs-you" });
+    expect(threadState({ ...quiet, settledByPerson: true, requests: [request({ state: "settled" }), request({ id: "req_2" })] })).toMatchObject({ settled: false, reason: "idle" });
+  });
+});
+
 describe("stateAfterPullRequests", () => {
   it("settles a code request when every linked pull request is merged, and opens it again when all closed", () => {
     expect(stateAfterPullRequests(request({ code: true, state: "merge", pullRequests: [pull(1, "merged"), pull(2, "merged")] }))).toBe("settled");

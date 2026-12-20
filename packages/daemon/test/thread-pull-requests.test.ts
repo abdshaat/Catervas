@@ -20,7 +20,7 @@ function memoryStore() {
     threadRequest: (_agentId: string, id: string) => requests.get(id) ?? null,
     insertThreadRequest: (request: ThreadRequest) => void requests.set(request.id, request),
     updateThreadRequest: (request: ThreadRequest) => void requests.set(request.id, request),
-    threadMarks: (agentId: string, sessionId: string) => marks.get(`${agentId} ${sessionId}`) ?? { personAt: 0, handledAt: 0, nudges: 0, beforeThreads: false, from: null, reported: false },
+    threadMarks: (agentId: string, sessionId: string) => marks.get(`${agentId} ${sessionId}`) ?? { personAt: 0, handledAt: 0, nudges: 0, beforeThreads: false, from: null, reported: false, personSettledAt: 0 },
     setThreadMarks: (agentId: string, sessionId: string, next: Partial<ThreadMarks>) =>
       void marks.set(`${agentId} ${sessionId}`, { ...store.threadMarks(agentId, sessionId), ...next }),
   };
@@ -210,5 +210,69 @@ describe("faults of threads (gap 2)", () => {
     for (let round = 0; round < 6; round++) await threads.continueIfNeeded("alice", "s4");
     expect(sent).toHaveLength(3);
     expect(faults.map((each) => each.key)).toEqual(["stalled"]);
+  });
+});
+
+describe("settling a thread by hand", () => {
+  function hand(facts: Partial<ThreadLiveFacts> = {}) {
+    const store = memoryStore();
+    const changes: string[] = [];
+    let live: ThreadLiveFacts = { ...quiet, ...facts };
+    let now = 1000;
+    const threads = new Threads(store, { liveFacts: () => live, sessionPullRequest: () => null, changed: (_a, s) => void changes.push(s) }, () => now);
+    return { store, threads, changes, setLive: (next: Partial<ThreadLiveFacts>) => (live = { ...quiet, ...next }), tick: () => (now += 1) };
+  }
+
+  it("settles every open request and every request that waits for a merge, keeping its pull requests", () => {
+    const { threads, changes, tick } = hand();
+    threads.personMessage("alice", "s1");
+    const open = threads.add("alice", "s1", "Write the summary", false);
+    const code = threads.add("alice", "s1", "Fix the footer", true);
+    threads.linkPullRequest("alice", "s1", code.id, "https://github.com/acme/site/pull/14");
+    tick();
+    const view = threads.settleByPerson("alice", "s1");
+    expect(view.state).toEqual({ settled: true });
+    expect(view.requests.map((each) => [each.id, each.state, each.result])).toEqual([
+      [open.id, "settled", "Settled by the person."],
+      [code.id, "settled", "Settled by the person before the merge."],
+    ]);
+    expect(view.requests[1]!.pullRequests.map((pull) => pull.number)).toEqual([14]);
+    expect(changes.at(-1)).toBe("s1");
+  });
+
+  it("settles a thread with no request and an unanswered message, until the person writes again", () => {
+    const { threads, tick } = hand();
+    threads.personMessage("alice", "s2");
+    expect(threads.view("alice", "s2").state).toMatchObject({ settled: false, reason: "idle" });
+    threads.settleByPerson("alice", "s2");
+    expect(threads.view("alice", "s2").state).toEqual({ settled: true });
+    // A message in the same millisecond as the settle still unsettles the thread.
+    threads.personMessage("alice", "s2");
+    expect(threads.view("alice", "s2").state).toMatchObject({ settled: false, reason: "idle", detail: "No request yet." });
+    tick();
+    threads.settleByPerson("alice", "s2");
+    threads.add("alice", "s2", "A new request", false);
+    expect(threads.view("alice", "s2").state).toMatchObject({ settled: false, reason: "idle" });
+  });
+
+  it("refuses while the agent replies or a question waits, and changes nothing", () => {
+    const { threads, setLive } = hand({ busy: true });
+    threads.personMessage("alice", "s3");
+    const request = threads.add("alice", "s3", "Build the page", false);
+    expect(() => threads.settleByPerson("alice", "s3")).toThrow(/The agent works in this thread now/);
+    setLive({ asking: true });
+    expect(() => threads.settleByPerson("alice", "s3")).toThrow(/A question or an approval waits for you/);
+    expect(threads.view("alice", "s3").requests.find((each) => each.id === request.id)?.state).toBe("open");
+  });
+
+  it("does not wake an agent with Continue once settled", async () => {
+    const { store } = hand();
+    const prompts: string[] = [];
+    const threads = new Threads(store, { liveFacts: () => quiet, sessionPullRequest: () => null, changed: () => {}, prompt: async (_a, _s, text) => void prompts.push(text) });
+    threads.personMessage("alice", "s4");
+    threads.add("alice", "s4", "Build the page", false);
+    threads.settleByPerson("alice", "s4");
+    expect(await threads.continueIfNeeded("alice", "s4")).toBeNull();
+    expect(prompts).toEqual([]);
   });
 });

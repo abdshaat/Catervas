@@ -5618,6 +5618,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.threads.close(agentId, sessionId, requestId);
   }
 
+  /**
+   * The person settles a thread by hand from Waiting on you (owner, 20 December 2026). A continue after a usage limit
+   * that waits for this thread is dropped, so that a settled thread does not start again by itself.
+   */
+  settleThread(agentId: string, sessionId: string): ThreadView {
+    if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+    const view = this.threads.settleByPerson(agentId, sessionId);
+    this.limitResumes.clear(sessionId);
+    return view;
+  }
+
   /** Every thread of a workspace's agents that the person sees, each with its state and requests, newest change first. */
   workspaceThreads(groupId: string, sees: (agentId: string) => boolean = () => true): WorkspaceThread[] {
     const threads: WorkspaceThread[] = [];

@@ -151,6 +151,22 @@ describe("threads", () => {
     expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
   });
 
+  it("lets the person settle a whole thread by hand, until they write in it again", async () => {
+    const session = await client.newSession(agent.id);
+    await client.ask(agent.id, session.id, "hello");
+    const id = idOf(await tool(session.id, "add_request", { words: "Fix the header" }));
+    await tool(session.id, "link_pull_request", { request: id, pull_request: "https://github.com/acme/site/pull/15" });
+    expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "merge" });
+    const view = await client.call<{ state: ThreadState }>("POST", `/api/agents/${agent.id}/sessions/${session.id}/settle`);
+    expect(view.state).toEqual({ settled: true });
+    const row = await thread(session.id);
+    expect(row.state).toEqual({ settled: true });
+    expect(row.requests[0]).toMatchObject({ state: "settled", result: "Settled by the person before the merge." });
+    await client.ask(agent.id, session.id, "one more thing");
+    expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
+    await expect(client.call("POST", `/api/agents/${agent.id}/sessions/nope/settle`)).rejects.toMatchObject({ status: 404 });
+  });
+
   it("refuses a request of another thread", async () => {
     const one = await client.newSession(agent.id);
     const two = await client.newSession(agent.id);
