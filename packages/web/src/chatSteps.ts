@@ -22,14 +22,14 @@ export interface Step {
 const OWN_TOOL_WORDS: Record<string, string> = {
   // The artifact tools (Artifacts phase 2), one set for pages and design systems.
   list_artifacts: "Looked through the workspace",
-  create_artifact: "Made a page or design system",
-  read_artifact: "Read a page or design system",
-  edit_artifact: "Changed a page or design system",
+  create_artifact: "Made an artifact",
+  read_artifact: "Read an artifact",
+  edit_artifact: "Changed an artifact",
   rewrite_artifact: "Rewrote a page",
   rename_artifact: "Renamed something in the workspace",
   move_artifact: "Moved something in the workspace",
   delete_artifact: "Deleted or brought back something in the workspace",
-  artifact_versions: "Looked at a page's versions",
+  artifact_versions: "Looked at an artifact's versions",
   create_page: "Made a page",
   write_page: "Rewrote a page",
   edit_page: "Changed a page",

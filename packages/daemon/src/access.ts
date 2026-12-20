@@ -222,6 +222,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/groups/:id/files": at("group", "write"),
   "GET /api/groups/:id/files": at("group", "write"),
   "GET /api/groups/:id/files/:fileId": at("group", "write"),
+  "POST /api/groups/:id/sheets": at("group", "write"),
+  "GET /api/items/:id/sheet": at("item", "write"),
+  "PUT /api/items/:id/sheet": at("item", "write"),
+  "GET /api/items/:id/sheet/versions": at("item", "write"),
+  "GET /api/items/:id/sheet/excel": at("item", "write"),
   "POST /api/groups/:id/items": at("group", "write"),
   "POST /api/groups/:id/deleted-pages/seen": at("group", "write"),
   "GET /api/items/:id": at("item", "write"),
@@ -344,7 +349,7 @@ export class Rights {
    */
   placeOfItem(itemId: string): { groupId: string } | null {
     const item = this.store.workspaces.getItem(itemId);
-    return item?.kind === "page" || item?.kind === "design_system" ? { groupId: item.groupId } : null;
+    return item?.kind === "page" || item?.kind === "design_system" || item?.kind === "sheet" ? { groupId: item.groupId } : null;
   }
 
   /** The place of a job: its workspace, or its agent's. */

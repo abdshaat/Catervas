@@ -75,7 +75,7 @@ export type ChatItem =
    * A page of the workspace the agent made or changed during its reply, shown under the reply as a card
    * that opens it. Slides and creatives left Catervas on 13 December 2026, but an older conversation still names them. One card for each item in a reply, however often it was changed.
    */
-  | { kind: "item"; key: number; groupId: string; itemId: string; name: string; itemKind: "page" | "spreadsheet" | "slides" | "creative"; made: boolean; shown?: boolean }
+  | { kind: "item"; key: number; groupId: string; itemId: string; name: string; itemKind: "page" | "sheet" | "spreadsheet" | "slides" | "creative"; made: boolean; shown?: boolean }
   /** A page in another service, such as Notion, that the agent made or changed with a connector during its reply. */
   | { kind: "outside"; key: number; link: OutsideLink }
   /**

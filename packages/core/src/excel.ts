@@ -84,6 +84,7 @@ function textCell(ref: string, text: string, style = 0): string {
 }
 
 function cell(ref: string, field: Field, value: CellValue | undefined): string {
+  if (value === undefined) return "";
   switch (field.type) {
     case "checkbox":
       return `<c r="${ref}" t="b"><v>${value === true ? 1 : 0}</v></c>`;

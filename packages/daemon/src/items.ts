@@ -7,13 +7,15 @@ import type { ItemRecord, Store } from "./store.js";
 import type { PageChange, VersionInfo } from "./page-store.js";
 import { blocksToMarkdown, INNER_PAGE_MARK, keepUnchanged, markdownToBlocks, standAlone, type PageBlock } from "./page-markdown.js";
 import { DESIGN_SYSTEMS_MAX, designSystemSearchText, openAddress, unusedDesignSystemName } from "./design-system.js";
+import { sheetContent, sheetSearchText, type SheetItem, type SheetVersion } from "./sheet-store.js";
+export type { SheetItem, SheetVersion } from "./sheet-store.js";
 
 /**
- * What a workspace holds besides its board of cards: its artifacts, pages and design systems (plan "Artifacts",
+ * What a workspace holds besides its board of cards: documents, sheets and design systems (plan "Artifacts",
  * 19 December 2026). Slides and creatives (kind "design") left Catervas on 13 December 2026, and a step of the
  * database's layout deleted every one, with no copy. Spreadsheets and their folders left Catervas after them: the rows
  * kept from before stay in the database until a later step removes them, and nothing here gives them, so asked for by
- * id one is not found.
+ * id one is not found. A new sheet has kind "sheet", distinct from the old "spreadsheet".
  *
  * A design system's row (kind "design_system") only places it among the artifacts: it can sit inside a page or hold
  * pages, go to the Deleted list and be found by search. Its content stays in the Design System (design-system.ts), and
@@ -21,11 +23,12 @@ import { DESIGN_SYSTEMS_MAX, designSystemSearchText, openAddress, unusedDesignSy
  * from the id: some pages have ids that start with "doc_", and a workspace's first design system has "dsy_" and the
  * workspace's id.
  */
-export type ItemKind = "page" | "design_system";
+export type ItemKind = "page" | "design_system" | "sheet";
+export type ItemChange = Pick<WorkspaceItem, "groupId" | "id" | "revision">;
 
 /** The kinds of row that are artifacts. */
 function isArtifact(record: Pick<ItemRecord, "kind"> | undefined): record is ItemRecord {
-  return record !== undefined && (record.kind === "page" || record.kind === "design_system");
+  return record !== undefined && (record.kind === "page" || record.kind === "design_system" || record.kind === "sheet");
 }
 
 /**
@@ -43,8 +46,7 @@ export interface PageContent {
 }
 
 /**
- * An artifact as the sidebar lists it: a page or a design system. `summaries` gives pages only; the workspace's view
- * lists both (`artifacts`), each with its kind.
+ * An artifact as the sidebar lists it. `summaries` gives pages only. `artifacts` gives every kind.
  */
 export interface WorkspaceItemSummary {
   id: string;
@@ -58,7 +60,7 @@ export interface WorkspaceItemSummary {
   path?: string;
   /** Its place among the artifacts beside it (inside the same one, or at the top level), from 0. */
   position?: number;
-  /** For a page: its current version. */
+  /** The current version of a page or sheet. */
   version?: number;
   /**
    * For a page, on the dashboard: what someone else changed in it since the owner last opened it. Left out when
@@ -97,10 +99,10 @@ interface PageFacts {
   changed?: PageChange;
 }
 
-/** An artifact in a workspace's Deleted list, a page or a design system, as the dashboard lists it (stage 4). */
+/** An artifact in a workspace's Deleted list, as the dashboard lists it (stage 4). */
 export interface DeletedPage {
   id: string;
-  /** A page or a design system. A design system in the list cannot be opened: it is brought back first. */
+  /** Only a page can open in the Deleted list. */
   kind: ItemKind;
   name: string;
   emoji: string | null;
@@ -194,6 +196,10 @@ function summaryOf(store: Store, record: ItemRecord): WorkspaceItemSummary {
 /** What a kind of item is called to a person. */
 export function kindName(record: Pick<ItemRecord, "kind">): string {
   return record.kind;
+}
+
+function artifactName(record: ItemRecord): string {
+  return record.kind === "design_system" ? "design system" : record.kind;
 }
 
 function full(record: ItemRecord, store: Store): WorkspaceItem {
@@ -320,7 +326,7 @@ function stale(record: ItemRecord): CatervasError {
  */
 export class WorkspaceItems extends EventEmitter<{
   /** An item's content changed. */
-  item: [item: WorkspaceItem];
+  item: [item: ItemChange];
   /** An item was made, renamed or deleted in this workspace. */
   list: [groupId: string];
   /** A design system of this workspace was moved, deleted, brought back or removed for good, here. */
@@ -366,8 +372,12 @@ export class WorkspaceItems extends EventEmitter<{
    */
   /** One item's entry in the sidebar, as `summaries` gives it, or null when it is gone. */
   summaryOne(id: string): WorkspaceItemSummary | null {
-    const record = this.pageRow(id);
+    const record = this.artifactRow(id);
     if (!record) return null;
+    if (record.kind === "sheet") {
+      if (this.store.pages.isDeleted(id)) return null;
+      return { ...summary(record, pageFacts(this.store, record)), kind: "sheet", version: record.revision };
+    }
     return this.summaries(record.groupId).find((each) => each.id === id) ?? null;
   }
 
@@ -381,23 +391,19 @@ export class WorkspaceItems extends EventEmitter<{
     });
   }
 
-  /**
-   * Every artifact of a workspace, pages and design systems, each with its place in the tree: the pages first, as
-   * `summaries` gives them, then the design systems, each of the kind "design_system" with no emoji. What the
-   * workspace's view gives the dashboard, so that one tree can show both. A design system's last change is the latest
-   * change to anything in it.
-   */
+  /** The sidebar tree lists pages first, then sheets and design systems. Only pages have an emoji. */
   artifacts(groupId: string, viewer = ""): WorkspaceItemSummary[] {
     const tree = this.pageTree(groupId);
     const changed = new Map<string, number>();
     for (const row of this.store.designSystemCounts(groupId)) changed.set(row.system_id, Math.max(changed.get(row.system_id) ?? 0, row.changed_at));
-    const systems = this.artifactRows(groupId)
-      .filter((record) => record.kind === "design_system")
+    const others = this.artifactRows(groupId)
+      .filter((record) => record.kind !== "page")
       .map((record): WorkspaceItemSummary => {
         const facts = tree.facts(record.id);
         return {
           id: record.id,
-          kind: "design_system",
+          kind: record.kind === "sheet" ? "sheet" : "design_system",
+          ...(record.kind === "sheet" && { version: record.revision }),
           name: record.name,
           emoji: null,
           parentId: facts?.parentId ?? null,
@@ -405,10 +411,10 @@ export class WorkspaceItems extends EventEmitter<{
           position: facts?.position ?? 0,
           createdAt: record.createdAt,
           updatedAt: Math.max(record.updatedAt, changed.get(record.id) ?? 0),
-          updatedBy: null,
+          updatedBy: record.kind === "sheet" ? record.updatedBy : null,
         };
       });
-    return [...this.summaries(groupId, viewer, tree), ...systems];
+    return [...this.summaries(groupId, viewer, tree), ...others];
   }
 
   /** The workspace of an artifact, a page or a design system, or null when there is none by that id. */
@@ -429,7 +435,7 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
-   * The artifacts of a workspace as a tree, pages and design systems: for each its emoji, the artifact it sits inside,
+   * The artifacts of a workspace as a tree: for each its emoji, the artifact it sits inside,
    * its path and its place among those beside it. Worked out once for the whole workspace, with a guard against a chain
    * that goes round.
    */
@@ -534,7 +540,7 @@ export class WorkspaceItems extends EventEmitter<{
 
   /** Said to an agent that names an artifact in the Deleted list with an artifact tool. */
   private artifactInDeletedList(record: ItemRecord): CatervasError {
-    const word = record.kind === "page" ? "document" : "design system";
+    const word = record.kind === "page" ? "document" : artifactName(record);
     return new CatervasError(404, `The ${word} "${record.name}" (${record.id}) is in the Deleted list. To use it again, bring it back with delete_artifact and "restore": true.`);
   }
 
@@ -570,10 +576,11 @@ export class WorkspaceItems extends EventEmitter<{
     if (candidates.length === 0) {
       const deleted = this.artifactRows(groupId, true).find((each) => each.name === idOrName && this.store.pages.isDeleted(each.id));
       if (deleted) throw this.artifactInDeletedList(deleted);
-      throw new CatervasError(404, `This workspace has no document or design system called "${idOrName}". Use list_artifacts to see what it has.`);
+      const kinds = all.some((each) => each.kind === "sheet") ? "document, sheet or design system" : "document or design system";
+      throw new CatervasError(404, `This workspace has no ${kinds} called "${idOrName}". Use list_artifacts to see what it has.`);
     }
     if (candidates.length > 1) {
-      const ways = candidates.map((each) => `"${tree.facts(each.id)?.path ?? each.name}" (${each.kind === "page" ? "document" : "design system"}, ${each.id})`);
+      const ways = candidates.map((each) => `"${tree.facts(each.id)?.path ?? each.name}" (${each.kind === "page" ? "document" : artifactName(each)}, ${each.id})`);
       throw new CatervasError(409, `More than one artifact is called "${idOrName}"; name it by its path through the artifacts it sits inside, or by its id: ${ways.join(", ")}.`);
     }
     return candidates[0]!;
@@ -615,6 +622,69 @@ export class WorkspaceItems extends EventEmitter<{
       .filter((each) => (places.get(each.id)?.parentId ?? null) === parentId)
       .map((each) => each.id)
       .sort((a, b) => (positions.get(a) ?? 0) - (positions.get(b) ?? 0));
+  }
+
+  createSheet(groupId: string, name: string, data: unknown, by: string | null, parentId: string | null = null): SheetItem {
+    const clean = cleanName(name);
+    if (parentId !== null) this.artifactRecord(parentId, groupId);
+    const content = sheetContent(data);
+    const id = newId("sheet");
+    const item = this.store.inTransaction(() => {
+      const record = this.store.insertItem({ id, groupId, folderId: null, kind: "sheet", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
+      if (parentId === null) this.store.pages.placeAtEnd(id);
+      else this.store.pages.place(id, parentId, by);
+      return this.store.sheets.save(record, content);
+    });
+    this.emit("list", groupId);
+    return item;
+  }
+
+  private sheetRecord(id: string, groupId?: string, revision?: number): ItemRecord {
+    const record = this.artifactRecord(id, groupId);
+    if (record.kind !== "sheet") throw new CatervasError(404, "This artifact is not a sheet.");
+    if (revision !== undefined && record.revision !== revision) throw stale(record);
+    return record;
+  }
+
+  readSheet(id: string, groupId?: string, version?: number): SheetItem {
+    return this.store.sheets.read(this.sheetRecord(id, groupId), version);
+  }
+
+  sheetVersions(id: string, groupId?: string): SheetVersion[] {
+    return this.store.sheets.versions(this.sheetRecord(id, groupId).id);
+  }
+
+  editSheet(id: string, revision: number, changes: unknown, by: string | null, groupId?: string): SheetItem {
+    const record = this.sheetRecord(id, groupId, revision);
+    const content = sheetContent(changes, this.store.sheets.read(record).content);
+    return this.saveSheet(record, content, record.name, by);
+  }
+
+  renameSheet(id: string, name: string, groupId?: string, by: string | null = null): SheetItem {
+    const record = this.sheetRecord(id, groupId);
+    const clean = cleanName(name);
+    const current = this.store.sheets.read(record);
+    return clean === record.name ? current : this.saveSheet(record, current.content, clean, by);
+  }
+
+  restoreSheet(id: string, version: number, revision: number, by: string | null, groupId?: string): SheetItem {
+    const record = this.sheetRecord(id, groupId, revision);
+    if (version === record.revision) throw new CatervasError(409, `Version ${version} is the current version.`);
+    const earlier = this.store.sheets.read(record, version);
+    return this.saveSheet(record, earlier.content, earlier.name, by);
+  }
+
+  private saveSheet(record: ItemRecord, content: SheetItem["content"], name: string, by: string | null): SheetItem {
+    const { id, groupId } = record;
+    const item = this.store.inTransaction(() => {
+      const saved = this.store.saveItemContent(id, "", by, record.revision);
+      if (!saved) throw stale(this.sheetRecord(id, groupId));
+      if (name !== record.name) this.store.renameItem(id, name);
+      return this.store.sheets.save({ ...saved, name }, content);
+    });
+    if (name !== record.name) this.emit("list", groupId);
+    this.emit("item", { id, groupId, revision: item.revision });
+    return item;
   }
 
   createPage(groupId: string, name: string, by: string | null, markdown = "", inside: string | null = null, emoji: unknown = null): WorkspaceItem {
@@ -702,7 +772,7 @@ export class WorkspaceItems extends EventEmitter<{
    */
   bringBack(id: string, groupId?: string, by: string | null = null): { id: string; kind: ItemKind; inside: number } {
     const record = this.artifactRecord(id, groupId, true);
-    const word = record.kind === "page" ? "page" : "design system";
+    const word = artifactName(record);
     const row = this.store.pages.deletedRow(id);
     if (!row) throw new CatervasError(409, `The ${word} "${record.name}" is not in the Deleted list.`);
     // The design systems that would come back: this one, or those inside it that went with the same deleted one.
@@ -753,7 +823,7 @@ export class WorkspaceItems extends EventEmitter<{
     const record = this.artifactRecord(id, groupId, true);
     const row = this.store.pages.deletedRow(id);
     if (!row || row.rootId !== id) {
-      throw new CatervasError(409, `"${record.name}" is not a ${record.kind === "page" ? "page" : "design system"} in the Deleted list, so it cannot be removed for good.`);
+      throw new CatervasError(409, `"${record.name}" is not a ${artifactName(record)} in the Deleted list, so it cannot be removed for good.`);
     }
     const gone = this.store.pages.deletedIn(record.groupId).filter((each) => each.rootId === id).map((each) => each.pageId);
     let systems = false;
@@ -832,7 +902,7 @@ export class WorkspaceItems extends EventEmitter<{
 
   private pageRecord(id: string, groupId?: string, deleted = false): ItemRecord {
     const record = this.record(id, groupId, deleted);
-    if (record.kind !== "page") throw new CatervasError(400, `"${record.name}" is a ${kindName(record)}, not a page.`);
+    if (record.kind !== "page") throw new CatervasError(400, `"${record.name}" is a ${artifactName(record)}, not a page.`);
     return record;
   }
 
@@ -846,7 +916,7 @@ export class WorkspaceItems extends EventEmitter<{
       throw new CatervasError(404, `This workspace has nothing with the id "${id}".`);
     }
     if (!deleted && this.store.pages.isDeleted(id)) {
-      const word = record.kind === "page" ? "" : "The design system ";
+      const word = record.kind === "page" ? "" : `The ${artifactName(record)} `;
       throw new CatervasError(409, `${word}"${record.name}" is in the Deleted list, so it cannot be changed until it is brought back.`);
     }
     return record;
@@ -874,7 +944,8 @@ export class WorkspaceItems extends EventEmitter<{
     if (parentId !== null) {
       const parent = this.artifactRecord(parentId, record.groupId);
       if (parent.id === id || this.pagesInside(id).includes(parent.id)) {
-        throw new CatervasError(400, `"${record.name}" cannot go inside itself or inside a page or design system that is inside it.`);
+        const target = parent.kind === "sheet" ? "sheet" : "page or design system";
+        throw new CatervasError(400, `"${record.name}" cannot go inside itself or inside a ${target} that is inside it.`);
       }
     }
     // The artifact it is to go before must sit beside it once it has moved.
@@ -1102,8 +1173,7 @@ export class WorkspaceItems extends EventEmitter<{
 
   /** The agents that read a page in the last few minutes, by name, the latest reader first. */
   agentReaders(id: string, withinMs = 5 * 60_000): { name: string; at: number }[] {
-    const record = this.record(id);
-    return record.kind === "page" ? this.store.pages.agentReaders(record.id, Date.now() - withinMs) : [];
+    return this.pageRow(id) ? this.store.pages.agentReaders(id, Date.now() - withinMs) : [];
   }
 
   seen(id: string): { change: PageChange | null; changedBlocks: string[] } {
@@ -1159,22 +1229,33 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
-   * The pages and design systems of a workspace that hold some words, best first, as search_pages gives them. Those in
+   * The artifacts of a workspace that hold some words, best first, as search_pages gives them. Those in
    * the Deleted list are left out. Every page's Markdown is read for it, which is quick for the hundreds of pages a
    * workspace holds. A design system is read as the words of its sections (`designSystemSearchText`): its name, its
    * Overview, the notes of each section and the names, descriptions and uses of its items; it is found with its kind
    * and the address that opens it.
    */
   searchPages(groupId: string, query: string): { words: string[]; found: PageFound[] } {
-    const records = this.pageRows(groupId);
+    const records = this.artifactRows(groupId);
     const tree = this.pageTree(groupId);
     // A page whose name and stored text hold none of the words is never turned into Markdown at all.
     const words = searchWords(query);
+    if (!words.length) return { words, found: [] };
     const holds = (text: string) => words.some((word) => text.toLowerCase().includes(word));
     const stored = this.store.pages.storedTextIn(groupId);
     const pages: SearchablePage[] = [];
+    const sheets = new Set<string>();
     for (const record of records) {
       const path = tree.facts(record.id)?.path ?? record.name;
+      if (record.kind === "sheet") {
+        const markdown = sheetSearchText(this.store.sheets.read(record).content);
+        if (holds(path) || holds(markdown)) {
+          sheets.add(record.id);
+          pages.push({ id: record.id, name: record.name, path, markdown });
+        }
+        continue;
+      }
+      if (record.kind !== "page") continue;
       if (!holds(path) && !holds(stored.get(record.id) ?? "")) continue;
       pages.push({ id: record.id, name: record.name, path, markdown: blocksToMarkdown(this.store.pages.blocks(record.id)) });
     }
@@ -1188,7 +1269,10 @@ export class WorkspaceItems extends EventEmitter<{
     const result = searchPages(pages, query);
     return {
       words: result.words,
-      found: result.found.map((each) => (systems.has(each.id) ? { ...each, kind: "design_system", open: openAddress(groupId, each.id) } : each)),
+      found: result.found.map((each) => {
+        if (sheets.has(each.id)) return { ...each, kind: "sheet" };
+        return systems.has(each.id) ? { ...each, kind: "design_system", open: openAddress(groupId, each.id) } : each;
+      }),
     };
   }
 

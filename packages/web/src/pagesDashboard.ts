@@ -109,7 +109,7 @@ export interface ArtifactsView extends DashboardView {
 }
 
 /**
- * What the Artifacts place shows for a workspace (19 December 2026): its pages and design systems, narrowed to the
+ * What the Artifacts place shows for a workspace (19 December 2026): its pages, sheets and design systems, narrowed to the
  * kind chosen with the chips and to what was typed in "Find an artifact", which matches the name and the path. The
  * pinned artifacts come in the order they were pinned, then the ones changed most recently, then every one, newest
  * change first. Typing shows every match in one list, so the cards above it would only repeat it.
@@ -126,12 +126,13 @@ export function artifactsDashboard(
   },
 ): ArtifactsView {
   const entries = items
-    .filter((item) => item.kind === "page" || item.kind === "design_system")
+    .filter((item) => item.kind === "page" || item.kind === "sheet" || item.kind === "design_system")
     .map((item) => entryOf(item, options.agentNames, options.myPersonId));
   const matching = entries.filter((entry) => matchesQuery(entry, options.query));
   const counts: Record<ArtifactKindChoice, number> = {
     all: matching.length,
     page: matching.filter((entry) => entry.page.kind === "page").length,
+    sheet: matching.filter((entry) => entry.page.kind === "sheet").length,
     design_system: matching.filter((entry) => entry.page.kind === "design_system").length,
   };
   const view = dashboardOf(entries, {
