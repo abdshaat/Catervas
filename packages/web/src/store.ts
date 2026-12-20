@@ -2119,6 +2119,10 @@ class Store {
     return this.changeModelCenter(groupId, () => call<ModelCenterView>("PUT", `/api/groups/${groupId}/model-center/order`, { order }), "setModelOrder");
   }
 
+  setContinueAfterLimit(groupId: string, continueAfterLimit: boolean): Promise<boolean> {
+    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PUT", `/api/groups/${groupId}/model-center/continue-after-limit`, { continueAfterLimit }), "setContinueAfterLimit");
+  }
+
   setModelAtLimit(groupId: string, atLimit: ModelAtLimit): Promise<boolean> {
     const held = this.state.modelCenters[groupId];
     if (held) this.keepModelCenter(groupId, { ...held, atLimit });

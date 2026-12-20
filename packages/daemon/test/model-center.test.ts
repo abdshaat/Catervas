@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withoutWorkspaceNote, type ModelCenterView, type StoredEvent } from "@catervas/core";
 import type { AgentView, GroupView, SessionView } from "../src/index.js";
+import type { ModelCenterStore } from "../src/model-center.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 let home: string;
@@ -29,6 +30,37 @@ afterAll(async () => {
 });
 
 describe("the Model center of a workspace", () => {
+  it("defaults to automatic continuation for new workspaces and old Model center settings", async () => {
+    const group = await newGroup("Old settings");
+    const manager = client.daemon.manager;
+    expect(manager.modelCenter.read(group.id).continueAfterLimit).toBe(true);
+    const store = (manager as unknown as { store: ModelCenterStore }).store;
+    store.setHostSetting(`model-center/${group.id}`, JSON.stringify({ sources: [], order: [], atLimit: "stop" }));
+    expect(manager.modelCenter.read(group.id)).toMatchObject({ atLimit: "stop", continueAfterLimit: true });
+  });
+
+  it("changes automatic continuation for only one workspace and refuses non-boolean values", async () => {
+    const group = await newGroup("Continuation");
+    const other = await newGroup("Other continuation");
+    const url = `/api/groups/${group.id}/model-center/continue-after-limit`;
+    const change = (body: object) => client.call<ModelCenterView>("PUT", url, body);
+    const events: string[] = [];
+    const changed = (id: string) => events.push(id);
+    client.daemon.manager.on("model-center", changed);
+    try {
+      expect((await change({ continueAfterLimit: false })).continueAfterLimit).toBe(false);
+      expect(events).toEqual([group.id]);
+      for (const invalid of [{}, { continueAfterLimit: "false" }, { continueAfterLimit: 0 }, { continueAfterLimit: null }]) {
+        await expect(change(invalid)).rejects.toMatchObject({ status: 400 });
+      }
+      expect(await center(group.id)).toMatchObject({ continueAfterLimit: false, atLimit: "fallback" });
+      expect((await center(other.id)).continueAfterLimit).toBe(true);
+      expect((await change({ continueAfterLimit: true })).continueAfterLimit).toBe(true);
+    } finally {
+      client.daemon.manager.off("model-center", changed);
+    }
+  });
+
   it("keeps any number of keys of each kind, in one order of any length, and shows only their ends", async () => {
     const group = await newGroup("Keys");
     await addKey(group.id, "sk-ant-api03-first-anthropic-AAAA");

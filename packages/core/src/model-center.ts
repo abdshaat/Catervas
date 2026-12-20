@@ -71,6 +71,8 @@ export interface ModelCenterView {
   /** The ids of the sources in the order of use. The first is the main one. A source not listed is kept but unused. */
   order: string[];
   atLimit: ModelAtLimit;
+  /** Resume work that paused at a model limit once the key is ready again. */
+  continueAfterLimit: boolean;
   /** For each agent of the workspace that takes its model from here: which source it uses now, or null for none. */
   agents: { id: string; name: string; sourceId: string | null; why: string | null }[];
   /** A ChatGPT sign-in under way for this Model center, with the page to open once the harness gave it. */
