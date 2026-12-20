@@ -75,7 +75,7 @@ beforeAll(async () => {
     ...(n === 3 && { thread_ts: `${1764579600 + 3 * 60}.000100`, reply_count: 2 }),
   }));
   slack.workspaces.set("alice", {
-    name: "Acme",
+    name: "Catervas",
     self: "U0ALICE",
     conversations: [
       {

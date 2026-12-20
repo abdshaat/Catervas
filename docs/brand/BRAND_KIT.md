@@ -147,7 +147,7 @@ If Catervas were a person, it would be a careful colleague who keeps each client
 | --- | --- | --- |
 | Website | Confident and concrete | "Each client, product or open source project gets a workspace of its own." |
 | Empty screens | An invitation to act | "No jobs yet. Tell the workspace's agent what should happen and when." |
-| Waiting on you | Brief and specific | "Acme's agent asks: may it send the invoice to the client?" |
+| Waiting on you | Brief and specific | "Catervas-agent asks: may it send the invoice to the client?" |
 | Errors | What happened and what to do | "Writer has no AI account yet. Sign it in once, then send your message again." |
 | The guide | Patient, step by step, with the limits | "And here's the trap: agents on this computer are not separated from each other…" |
 

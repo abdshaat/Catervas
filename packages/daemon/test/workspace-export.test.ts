@@ -98,7 +98,7 @@ beforeAll(async () => {
   await s3.start();
   home = tempHome();
   client = await boot(home, undefined, { exportCheckMs: 3_600_000, threadContinueMs: 600_000 });
-  group = await client.call<GroupView>("POST", "/api/groups", { name: "Acme Ltd" });
+  group = await client.call<GroupView>("POST", "/api/groups", { name: "Catervas Solutions" });
   // Content of every kind.
   const page = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Plan" });
   const read = await client.call<{ revision: number }>("GET", `/api/items/${page.id}`);

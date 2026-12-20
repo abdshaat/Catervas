@@ -62,7 +62,7 @@ export class FakeSlack {
       botToken: `xoxb-${n}-secret`,
       botUserId: `UBOT${n}`,
       botName: name,
-      team: "Acme",
+      team: "Catervas",
       scopes: ["chat:write", "im:history", "im:write", "users:read", "files:read", "files:write"],
     };
     this.apps.push(app);

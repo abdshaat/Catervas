@@ -29,7 +29,7 @@ describe("Goose's report turned into the rows of the view", () => {
   // writes it. Only the previews of the other segments are left out.
   const project = "The product is a todo app for small shops. Base branch: main.";
   const memory = "- ctx_aaaaaaaa: Always run pnpm test before a pull request.";
-  const codemap = "## acme/todo\n- web: packages/web, entry src/main.tsx, test pnpm test, note ~/.catervas/context/codemap/acme/todo/web.md";
+  const codemap = "## catervas/todo\n- web: packages/web, entry src/main.tsx, test pnpm test, note ~/.catervas/context/codemap/catervas/todo/web.md";
   const files = delivered(project, memory, codemap);
   const hints = `\n### Global Hints\nThese are my global goose hints.\nYou are Cato.\n\n${files.write.map((file) => file.content).join("\n")}`;
   const real = {
@@ -151,7 +151,7 @@ describe("the routes of What Cato sees on the installed version", () => {
     const memory = list.files.find((file) => file.kind === "memory")!;
     await owner.call("PUT", `/api/workspaces/${groupId}/context/files/${project.id}`, { text: "## What it is\n\nA shop that sells plants." });
     await owner.call("PUT", `/api/workspaces/${groupId}/context/files/${memory.id}`, { items: [{ text: "Always answer in French.", kind: "person-rule" }] });
-    daemon.manager.context.saveCodemap(groupId, { kind: "codemap-index", repository: "acme/shop", name: "index", text: "- web: packages/web, test pnpm test, note ~/.catervas/context/codemap/acme/shop/web.md", describesCommit: "abc1234" });
+    daemon.manager.context.saveCodemap(groupId, { kind: "codemap-index", repository: "catervas/shop", name: "index", text: "- web: packages/web, test pnpm test, note ~/.catervas/context/codemap/catervas/shop/web.md", describesCommit: "abc1234" });
   }
 
   it("lists nothing and gives no numbers while no conversation runs, then the three files with their tokens for one that runs", async () => {

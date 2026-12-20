@@ -65,7 +65,7 @@ const note: ContextFile = {
   id: "ctxf_note",
   kind: "codemap-note",
   name: "packages-web",
-  repository: "acme/shop",
+  repository: "catervas/shop",
   structure: "Folder `packages/web/`, 40 files.",
   items: [],
   text: "## Structure\n\nFolder `packages/web/`, 40 files.",
@@ -124,7 +124,7 @@ describe("the list of files", () => {
     const page = draw(
       createElement(ContextFileList, {
         list,
-        repositories: [{ repository: "acme/shop", index: null, notes: 1, oldNotes: 1 }],
+        repositories: [{ repository: "catervas/shop", index: null, notes: 1, oldNotes: 1 }],
         chosen: { kind: "file", id: memory.id },
         building: null,
         buildMessages: {},
@@ -135,7 +135,7 @@ describe("the list of files", () => {
     expect(page).toContain("Project description");
     expect(page).toContain("Memory");
     expect(page).toContain("Fix a bug");
-    expect(page).toContain("acme/shop");
+    expect(page).toContain("catervas/shop");
     expect(page).toContain(CONTEXT_WORDS.build);
     expect(page).toContain(`packages-web ${CONTEXT_WORDS.old}`);
     expect(page).toContain(`${CONTEXT_WORDS.waiting} 1`);
@@ -148,10 +148,10 @@ describe("the list of files", () => {
     const page = draw(
       createElement(ContextFileList, {
         list,
-        repositories: [{ repository: "acme/shop", index: null, notes: 0, oldNotes: 0 }],
+        repositories: [{ repository: "catervas/shop", index: null, notes: 0, oldNotes: 0 }],
         chosen: { kind: "proposals" },
         building: null,
-        buildMessages: { "acme/shop": { error: true, text: "The workspace has no GitHub account." } },
+        buildMessages: { "catervas/shop": { error: true, text: "The workspace has no GitHub account." } },
         onChoose: () => undefined,
         onBuild: () => undefined,
       }),
@@ -280,7 +280,7 @@ describe("long lists", () => {
     draw(
       createElement(ContextFileList, {
         list: longList,
-        repositories: [{ repository: "acme/shop", index: null, notes: 27, oldNotes: 0 }],
+        repositories: [{ repository: "catervas/shop", index: null, notes: 27, oldNotes: 0 }],
         chosen: { kind: "file", id: memory.id },
         building: null,
         buildMessages: {},

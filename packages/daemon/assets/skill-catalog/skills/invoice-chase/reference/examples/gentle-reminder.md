@@ -1,6 +1,6 @@
 # Gentle Reminder — Good Customer Example
 
-**Scenario:** Acme Corp, USD 1,200 invoice, 18 days past due. Paid on time in 5 of 5 prior invoices.
+**Scenario:** Example Co, USD 1,200 invoice, 18 days past due. Paid on time in 5 of 5 prior invoices.
 
 **Score:** `good-payer` · **Tone:** Gentle
 

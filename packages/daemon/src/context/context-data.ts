@@ -359,7 +359,7 @@ export interface ContextFaultRecord {
 
 /** One fault, with the conversations that hit it. */
 export interface ContextFaultRow {
-  /** The fault's key, which the place that records it gives, such as "verify acme/shop: test billing.test.ts". */
+  /** The fault's key, which the place that records it gives, such as "verify catervas/shop: test billing.test.ts". */
   fault: string;
   /** What the newest conversation saw of it. */
   text: string;

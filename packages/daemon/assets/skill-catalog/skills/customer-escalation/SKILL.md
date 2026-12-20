@@ -17,7 +17,7 @@ Package a support issue into a structured escalation brief for engineering, prod
 ```
 
 Examples:
-- `/customer-escalation API returning 500 errors intermittently for Acme Corp`
+- `/customer-escalation API returning 500 errors intermittently for Example Co`
 - `/customer-escalation Data export is missing rows — 3 customers reported this week`
 - `/customer-escalation SSO login loop affecting all Enterprise customers`
 - `/customer-escalation Customer threatening to churn over missing audit log feature`

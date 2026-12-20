@@ -134,17 +134,17 @@ describe("signing in to GitHub", () => {
       (await client.call<SignInAttempt>("GET", `/api/github/sign-in/${attempt.id}`)).status,
     ).toBe("waiting");
 
-    github.confirm("CODE-1", "acme-bot");
+    github.confirm("CODE-1", "catervas-bot");
     await sleep(150);
     const done = await client.call<SignInAttempt>("GET", `/api/github/sign-in/${attempt.id}`);
     expect(done.status).toBe("done");
     expect(done.account).toMatchObject({
-      login: "acme-bot",
-      name: "acme-bot the Bot",
-      email: "8000+acme-bot@users.noreply.github.com",
+      login: "catervas-bot",
+      name: "catervas-bot the Bot",
+      email: "8000+catervas-bot@users.noreply.github.com",
     });
     const { accounts } = await client.call<{ accounts: GitHubAccount[] }>("GET", "/api/github");
-    expect(accounts.map((account) => account.login)).toEqual(["acme-bot"]);
+    expect(accounts.map((account) => account.login)).toEqual(["catervas-bot"]);
   });
 
   it("says so when the person refuses on GitHub", async () => {
@@ -156,8 +156,8 @@ describe("signing in to GitHub", () => {
   });
 
   it("keeps one account when the same person signs in twice", async () => {
-    const first = await signInAs("acme-bot");
-    const second = await signInAs("acme-bot");
+    const first = await signInAs("catervas-bot");
+    const second = await signInAs("catervas-bot");
     expect(second.id).toBe(first.id);
   });
 
@@ -305,7 +305,7 @@ describe("copying a repository into an agent's workspace", () => {
   beforeAll(async () => {
     // A real git repository stands in for one on GitHub.
     cloneHome = tempHome();
-    const source = path.join(cloneHome, "remote", "acme", "billing.git");
+    const source = path.join(cloneHome, "remote", "catervas", "billing.git");
     const scratch = path.join(cloneHome, "scratch");
     fs.mkdirSync(scratch, { recursive: true });
     const git = (cwd: string, ...args: string[]) =>
@@ -339,7 +339,7 @@ describe("copying a repository into an agent's workspace", () => {
 
   it("puts the repository where the agent works, without anyone naming a folder", async () => {
     const attempt = await cloneClient.call<SignInAttempt>("POST", "/api/github/sign-in");
-    github.confirm(attempt.userCode, "acme");
+    github.confirm(attempt.userCode, "catervas");
     await sleep(150);
     const { account } = await cloneClient.call<SignInAttempt>(
       "GET",
@@ -349,21 +349,21 @@ describe("copying a repository into an agent's workspace", () => {
     await cloneClient.call("PATCH", `/api/agents/${agent.id}`, { githubAccountId: account!.id });
 
     const after = await cloneClient.call<AgentView>("POST", `/api/agents/${agent.id}/repositories`, {
-      fullName: "acme/billing",
+      fullName: "catervas/billing",
     });
     expect(after.repositories).toEqual(["billing"]);
     const workspace = agentPaths(agent.id, path.join(cloneHome, "catervas")).workspace;
     expect(fs.readFileSync(path.join(workspace, "billing", "README.md"), "utf8")).toBe("# Billing");
 
     await expect(
-      cloneClient.call("POST", `/api/agents/${agent.id}/repositories`, { fullName: "acme/billing" }),
+      cloneClient.call("POST", `/api/agents/${agent.id}/repositories`, { fullName: "catervas/billing" }),
     ).rejects.toMatchObject({ status: 409 });
   });
 
   it("is refused for an agent with no GitHub account", async () => {
     const agent = await cloneClient.createAgent({ start: false });
     await expect(
-      cloneClient.call("POST", `/api/agents/${agent.id}/repositories`, { fullName: "acme/billing" }),
+      cloneClient.call("POST", `/api/agents/${agent.id}/repositories`, { fullName: "catervas/billing" }),
     ).rejects.toMatchObject({ status: 409 });
   });
 });

@@ -15,49 +15,49 @@ The harnesses that come with Catervas are described the same way, in `packages/a
 
 ## A complete example
 
-This describes an imaginary harness whose program is called `acme`, which speaks ACP when started as `acme acp`, and which keeps everything under the folder named by `ACME_HOME`.
+This describes an imaginary harness whose program is called `sample`, which speaks ACP when started as `sample acp`, and which keeps everything under the folder named by `SAMPLE_HOME`.
 
 ```json
 {
-  "id": "acme",
-  "displayName": "Acme Agent",
-  "binaries": ["acme"],
+  "id": "sample",
+  "displayName": "Sample Agent",
+  "binaries": ["sample"],
   "versionArgs": ["--version"],
   "launch": { "kind": "binary", "args": ["acp"] },
-  "env": { "ACME_HOME": "{{profile}}/.acme" },
-  "directories": ["{{profile}}/.acme"],
-  "skillsDir": "{{profile}}/.acme/skills",
+  "env": { "SAMPLE_HOME": "{{profile}}/.sample" },
+  "directories": ["{{profile}}/.sample"],
+  "skillsDir": "{{profile}}/.sample/skills",
   "files": [
     {
-      "path": "{{profile}}/.acme/INSTRUCTIONS.md",
+      "path": "{{profile}}/.sample/INSTRUCTIONS.md",
       "label": "Instructions",
       "description": "What this agent is told at the start of every conversation."
     },
     {
-      "path": "{{profile}}/.acme/settings.json",
+      "path": "{{profile}}/.sample/settings.json",
       "label": "Settings",
-      "description": "Acme's own settings file for this agent.",
+      "description": "Sample's own settings file for this agent.",
       "format": "json"
     }
   ],
-  "keyEnv": "ACME_API_KEY",
-  "keyEnvFor": [{ "prefix": "acme-login-", "env": "ACME_LOGIN_TOKEN" }],
-  "keyHelp": "Paste an API key from your Acme account page.",
+  "keyEnv": "SAMPLE_API_KEY",
+  "keyEnvFor": [{ "prefix": "sample-login-", "env": "SAMPLE_LOGIN_TOKEN" }],
+  "keyHelp": "Paste an API key from your Sample account page.",
   "askMode": { "option": "mode", "value": "ask" },
   "briefing": "instructions",
   "docker": {
-    "install": ["npm install -g acme-agent@{{version}}"],
-    "bin": "/usr/local/bin/acme"
+    "install": ["npm install -g sample-agent@{{version}}"],
+    "bin": "/usr/local/bin/sample"
   },
   "context": {
-    "source": "{{home}}/.acme",
-    "sourceEnv": "ACME_HOME",
-    "target": "{{profile}}/.acme",
+    "source": "{{home}}/.sample",
+    "sourceEnv": "SAMPLE_HOME",
+    "target": "{{profile}}/.sample",
     "copy": [
       { "path": "INSTRUCTIONS.md", "label": "instructions" },
       { "path": "skills", "label": "skill" }
     ],
-    "mcp": { "file": "{{home}}/.acme/mcp.json", "key": "mcpServers" }
+    "mcp": { "file": "{{home}}/.sample/mcp.json", "key": "mcpServers" }
   }
 }
 ```
@@ -151,9 +151,9 @@ Add `form` to the file's entry. Each setting names its top-level key in the file
 
 ```json
 {
-  "path": "{{profile}}/.acme/settings.json",
+  "path": "{{profile}}/.sample/settings.json",
   "label": "Settings",
-  "description": "Acme's own settings file for this agent.",
+  "description": "Sample's own settings file for this agent.",
   "format": "json",
   "form": [
     { "key": "theme", "label": "Theme", "kind": "choice",

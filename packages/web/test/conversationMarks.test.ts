@@ -21,7 +21,7 @@ describe("the marks beside a conversation", () => {
     expect(remoteMark({ pushed: true, pullRequest: null })).toMatchObject({ kind: "pushed", url: null });
   });
   it("shows the pull request rather than the push, with its number and state", () => {
-    const url = "https://github.com/acme/site/pull/7";
+    const url = "https://github.com/catervas/site/pull/7";
     expect(remoteMark({ pushed: true, pullRequest: { url, number: 7, state: "draft" } })).toEqual({
       kind: "draft",
       label: "Pull request #7: a draft, not yet ready for review",

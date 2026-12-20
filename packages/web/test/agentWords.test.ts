@@ -84,10 +84,10 @@ describe("opening a question", () => {
 
 describe("the Members tab", () => {
   it("gives an Owner the workspace's form, which says that Catervas sends no email", () => {
-    const group = { id: "grp_1", name: "Acme" } as never;
+    const group = { id: "grp_1", name: "Catervas" } as never;
     const people = { members: [{ personId: "p1", email: "ada@example.com", name: "Ada", role: "owner", since: 1, lastSeenAt: null, invitedBy: null }], invitations: [], you: { personId: "p1", role: "owner" } } as never;
     const page = renderToStaticMarkup(createElement(MembersView, { group, people }));
-    expect(page).toContain("Add to Acme");
+    expect(page).toContain("Add to Catervas");
     expect(page).toContain("They join when they first sign in with this email address.");
   });
 });

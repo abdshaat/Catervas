@@ -11,7 +11,7 @@ active customers, monthly payroll, office rent.
 
 | Customer       | Invoice | Amount   | Due Date   | Days Outstanding |
 |----------------|---------|----------|------------|------------------|
-| Acme Corp      | INV-112 | USD 8,400   | Apr 10     | 12               |
+| Example Co      | INV-112 | USD 8,400   | Apr 10     | 12               |
 | BlueSky LLC    | INV-108 | USD 14,200  | Apr 22     | 0                |
 | Crestwood Inc  | INV-115 | USD 6,000   | May 5      | —                |
 
@@ -19,7 +19,7 @@ active customers, monthly payroll, office rent.
 
 | Customer       | Mean Lag | Std Dev | Payments on Record |
 |----------------|----------|---------|--------------------|
-| Acme Corp      | 18 days  | 4 days  | 11                 |
+| Example Co      | 18 days  | 4 days  | 11                 |
 | BlueSky LLC    | 7 days   | 2 days  | 8                  |
 | Crestwood Inc  | 12 days  | 5 days  | 6                  |
 
@@ -34,7 +34,7 @@ active customers, monthly payroll, office rent.
 
 | Customer       | Invoice Amount | Adj. Receipt Date | Notes                             |
 |----------------|---------------|-------------------|-----------------------------------|
-| Acme Corp      | USD 8,400        | Apr 28            | Due Apr 10 + 18-day mean lag      |
+| Example Co      | USD 8,400        | Apr 28            | Due Apr 10 + 18-day mean lag      |
 | BlueSky LLC    | USD 14,200       | Apr 29            | Due Apr 22 + 7-day mean lag       |
 | Crestwood Inc  | USD 6,000        | May 17            | Due May 5 + 12-day mean lag       |
 
@@ -59,9 +59,9 @@ Confidence band calculation:
 
 1. **Payroll crunch:** Payroll (USD 22,000) hits April 15. Low-band inflows through
    April 14: USD 0 (both AR receipts fall April 28–29). Shortfall risk: up to USD 22,000.
-   *Recommend: confirm receivables timing with Acme and BlueSky before April 14.*
+   *Recommend: confirm receivables timing with Example Co and BlueSky before April 14.*
 
-2. **Late-payer risk:** Acme Corp historically pays 18 days late. Their USD 8,400
+2. **Late-payer risk:** Example Co historically pays 18 days late. Their USD 8,400
    invoice (due Apr 10) shifts to April 28 — after payroll.
 
 ---
@@ -80,7 +80,7 @@ Sources: QuickBooks, PayPal
 ⚠ 2 risks flagged:
   • Payroll crunch: USD 22K payroll hits Apr 15; AR receipts don't clear until
     Apr 28–29. Low-band shortfall risk: up to USD 22,000.
-  • Late-payer: Acme Corp (mean 18-day lag) shifts USD 8,400 past payroll date.
+  • Late-payer: Example Co (mean 18-day lag) shifts USD 8,400 past payroll date.
 
 Confidence band: ±28% (based on historical payment variance across 3 customers).
 

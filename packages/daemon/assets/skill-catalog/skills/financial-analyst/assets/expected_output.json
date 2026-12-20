@@ -92,7 +92,7 @@
   "budget_variance_output": {
     "executive_summary": {
       "period": "Q4 2025",
-      "company": "Acme Corp",
+      "company": "Example Co",
       "total_line_items": 10,
       "material_variances_count": 3,
       "favorable_count": 4,

@@ -136,7 +136,7 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
                 autoFocus
                 autoComplete="off"
                 disabled={made !== null}
-                placeholder="For example: Acme Studio, or Habit Tracker"
+                placeholder="For example: Catervas website, or Habit Tracker"
                 onChange={(event) => setName(event.target.value)}
               />
             </div>

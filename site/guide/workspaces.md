@@ -27,11 +27,11 @@ A name can be up to 64 characters long. It can hold letters and digits of any la
 
 A new workspace comes with two things, so that you can begin at once:
 
-- **Its own agent**, named after the workspace with "-agent" at the end, such as "Acme-agent". You can add more agents later. On the card, **Its agent** asks which agent program the agent must use, such as Claude Code or Codex. It asks because you cannot change the program after Catervas makes the agent. At first it chooses Cato, which Catervas installs itself if it is not on your computer. Choose **No agent for now** to make the workspace empty and add its agent later.
+- **Its own agent**, named after the workspace with "-agent" at the end, such as "Catervas-agent". You can add more agents later. On the card, **Its agent** asks which agent program the agent must use, such as Claude Code or Codex. It asks because you cannot change the program after Catervas makes the agent. At first it chooses Cato, which Catervas installs itself if it is not on your computer. Choose **No agent for now** to make the workspace empty and add its agent later.
 
   Catervas provides no AI model, so a new Cato agent asks for one in its chat, in the box **Connect Cato to a model**. The box takes a ChatGPT plan, an Anthropic API key, a Claude subscription token or an OpenRouter key, and puts it in the agent's own Model center. You pay the model's maker directly. Read more in [Giving agents a model](/guide/signing-in#connect-cato-to-a-model).
 
-  The agent runs in the same place (this computer or a container) as your most recent agent on the same program. It starts with an empty Model center of its own. Add a key there, or in the box **Connect Cato to a model** in its chat. If you have no agent on that program, the new agent runs on this computer. Catervas leaves out marks that an agent's name cannot hold, such as `&` or brackets. So "R&D" gets "RD-agent". When the name is taken, Catervas adds a number, as in "Acme-agent-2".
+  The agent runs in the same place (this computer or a container) as your most recent agent on the same program. It starts with an empty Model center of its own. Add a key there, or in the box **Connect Cato to a model** in its chat. If you have no agent on that program, the new agent runs on this computer. Catervas leaves out marks that an agent's name cannot hold, such as `&` or brackets. So "R&D" gets "RD-agent". When the name is taken, Catervas adds a number, as in "Catervas-agent-2".
 
   If Catervas cannot make the agent, for example because its program is not installed, it makes the workspace all the same. Then the workspace's Home offers to add an agent.
 
@@ -109,7 +109,7 @@ Under the heading **Catervas** come the parts for the whole of Catervas: **Appea
 
 ### The bar at the top of each screen
 
-Every screen has one thin bar at the top. In a place of a workspace, the bar shows the workspace's name, then **›** and the place, such as "Acme › Pages". At its right end are GitHub's **Connect** button and the workspace's **⋯** menu. When the workspace has a GitHub account, the account's name shows in place of **Connect**. On **Home**, the bar also shows the model use of this month.
+Every screen has one thin bar at the top. In a place of a workspace, the bar shows the workspace's name, then **›** and the place, such as "Catervas › Pages". At its right end are GitHub's **Connect** button and the workspace's **⋯** menu. When the workspace has a GitHub account, the account's name shows in place of **Connect**. On **Home**, the bar also shows the model use of this month.
 
 An agent's bar shows its Cato, its name and its state, such as **Ready** or **Stopped**. A phone does not show the state. On the **Chat** tab, the bar also shows the name of the open conversation. Press this name to see the agent's other conversations or to search them. The buttons beside it start a new conversation and show the progress panel. Then come the agent's parts as small tabs: **Chat**, **Connectors**, **Skills**, **Loops** and **Customize**. On a screen narrower than 1280 pixels, the tabs show only their symbols. **Start** or **Stop** is at the right end. To see the agent's program, point at its Cato. The agent's **⋯** menu also opens its **Terminal**, where this Catervas offers it.
 
@@ -148,7 +148,7 @@ To give the page more room, press the button at the top right of the sidebar. Yo
 
 Press Ctrl and K together (Cmd and K on a Mac), or **Search** at the top of the sidebar, to open the command bar. Type a few letters to go to an agent, a page, a design system or a screen such as Settings.
 
-The command bar searches only the workspace on screen. It lists that workspace's agents, pages, design systems and threads, and never those of another workspace. Its search box names the workspace, such as "Search Acme Bakery…". To search another workspace, choose that workspace in the switcher at the top of the sidebar first. When the agents in no workspace are on screen, the command bar lists only those agents.
+The command bar searches only the workspace on screen. It lists that workspace's agents, pages, design systems and threads, and never those of another workspace. Its search box names the workspace, such as "Search Catervas website…". To search another workspace, choose that workspace in the switcher at the top of the sidebar first. When the agents in no workspace are on screen, the command bar lists only those agents.
 
 The command bar lists pages and design systems together, in one section called **Artifacts**. Each one shows the artifacts that it sits inside. **Artifacts** under **Go to** opens the Artifacts place.
 
@@ -328,7 +328,7 @@ A job of a workspace can wake up each time someone comments on a pull request in
 1. Connect a GitHub account to the workspace, and choose its repositories. Catervas watches only the repositories that you choose.
 2. Open the job.
 3. Under **Wakes up**, choose **When someone comments on a pull request**.
-4. To watch one repository only, write its name, such as `acme/website`. Leave the box empty to watch every chosen repository.
+4. To watch one repository only, write its name, such as `catervas/website`. Leave the box empty to watch every chosen repository.
 
 Catervas looks for new comments once a minute. The new comments on one pull request that Catervas finds in one look, such as the comments of one review, start one run together. The first message of the run gives each comment, who wrote it and a link to it. Two rules keep the job safe:
 

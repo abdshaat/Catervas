@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CONNECT_CATO_WORDS, catoKeyKind, needsModel } from "../src/connectCato";
 
-const cato = (change: Record<string, unknown> = {}) => ({ id: "agt_1", harness: { id: "goose" }, jobsOnly: false, group: { id: "grp_1", name: "Acme" }, ...change }) as never;
+const cato = (change: Record<string, unknown> = {}) => ({ id: "agt_1", harness: { id: "goose" }, jobsOnly: false, group: { id: "grp_1", name: "Catervas" }, ...change }) as never;
 // The agent's own Model center (owner, 20 December 2026).
 const center = (sourceId: string | null, id = "agt_1") =>
-  ({ sources: [], order: [], atLimit: "fallback", signingIn: null, agent: { id, name: "Acme-agent", program: "Cato", kinds: ["anthropic"], sourceId, why: null } }) as never;
+  ({ sources: [], order: [], atLimit: "fallback", signingIn: null, agent: { id, name: "Catervas-agent", program: "Cato", kinds: ["anthropic"], sourceId, why: null } }) as never;
 
 describe("the key field of the panel Connect Cato to a model", () => {
   it("knows an Anthropic key, a Claude token and an OpenRouter key by their start", () => {

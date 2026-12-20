@@ -95,7 +95,7 @@ describe("an agent's own Slack app", () => {
     const agent = await client.createAgent({ name: "pairing-test" });
     const app = slack.addApp("pairing-test");
     const connected = await connect(agent, app);
-    expect(connected).toMatchObject({ state: "pairing", botName: "pairing-test", teamName: "Acme" });
+    expect(connected).toMatchObject({ state: "pairing", botName: "pairing-test", teamName: "Catervas" });
     expect(connected.pairingCode).toMatch(/^\d{6}$/);
 
     slack.dm(app, "stranger", "000000x");

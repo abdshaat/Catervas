@@ -11,7 +11,7 @@ describe("how a job's wake-up reads", () => {
 
   it("says when a job wakes for a card or a pull request comment", () => {
     expect(scheduleWords(undefined, { column: "Doing" })).toBe("When a card lands in Doing");
-    expect(scheduleWords(undefined, undefined, { repository: "acme/website" })).toBe("When someone comments on a pull request in acme/website");
+    expect(scheduleWords(undefined, undefined, { repository: "catervas/website" })).toBe("When someone comments on a pull request in catervas/website");
     expect(pullRequestCommentWords({})).toBe("When someone comments on a pull request");
     expect(scheduleWords(undefined)).toBe("No schedule");
   });

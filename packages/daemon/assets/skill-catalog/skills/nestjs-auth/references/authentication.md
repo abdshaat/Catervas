@@ -206,7 +206,7 @@ Sign in with `PasswordHasher.verify()` as above, then `return { accessToken: awa
 @Injectable()
 export class ApiKeyAuth extends ApiKeyProvider<User> {
   constructor(private readonly keys: ApiKeysRepository, private readonly users: UsersRepository, registry: AuthenticationRegistry) {
-    super({ prefix: 'acme' }); // keys look like acme_<id>_<secret>; the prefix lets secret scanners find leaks
+    super({ prefix: 'myapp' }); // keys look like myapp_<id>_<secret>; the prefix lets secret scanners find leaks
     registry.registerProvider(this, { order: 2 });
   }
 
@@ -240,7 +240,7 @@ export class ApiKeysController {
 }
 ```
 
-- Checked: a key sent as `Authorization: Bearer acme_...` signs its owner in; on `@Authenticate({ providers: [SessionAuth] })` routes it's a 401 (so is a valid JWT); after `DELETE` the same key is a 401 on the next request.
+- Checked: a key sent as `Authorization: Bearer myapp_...` signs its owner in; on `@Authenticate({ providers: [SessionAuth] })` routes it's a 401 (so is a valid JWT); after `DELETE` the same key is a 401 on the next request.
 - `@CurrentSession()` on a key request is `{ keyId, expiresAt, method: 'api-key' }`: log `keyId` to know which key did what. Keys never satisfy `@Authenticate({ mfa: true })`.
 - Scopes or per-key limits: store them with the key, return them from `findKey()` through your own user or session shape, and check them in a policy.
 - A key in another header (`X-API-Key`) needs your own `AuthenticationProvider` that reads `this.header(context, 'x-api-key')`, looks the key up by its SHA-256, throws `AuthenticationError` when it's unknown, and returns `{ user, session: { keyId } }`.

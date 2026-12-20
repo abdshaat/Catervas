@@ -394,7 +394,7 @@ Returns one page of matches. When more matches exist, the result says so and giv
 
 Examples:
   - "Find people on the marketing team" -> query="marketing"
-  - "Look up john@acme.com" -> query="john@acme.com"
+  - "Look up john@example.com" -> query="john@example.com"
 Use example_get_user instead when you already have a user ID.`,
       inputSchema: z.strictObject({
         query: z.string().min(2).max(200).describe("Text to match against user names and emails"),

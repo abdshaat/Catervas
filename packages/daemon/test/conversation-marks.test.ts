@@ -34,9 +34,9 @@ describe("reading the commands an agent runs", () => {
   });
 
   it("finds the pull request in what the command printed", () => {
-    expect(pullRequestIn({ raw: "Creating pull request\nhttps://github.com/acme/site/pull/12\n" })).toEqual({
-      url: "https://github.com/acme/site/pull/12",
-      repo: "acme/site",
+    expect(pullRequestIn({ raw: "Creating pull request\nhttps://github.com/catervas/site/pull/12\n" })).toEqual({
+      url: "https://github.com/catervas/site/pull/12",
+      repo: "catervas/site",
       number: 12,
     });
     expect(pullRequestIn("Everything up-to-date")).toBeNull();
@@ -48,7 +48,7 @@ describe("reading the commands an agent runs", () => {
 
   it("still learns of the pull request when the branch already had one", () => {
     const command = call("Terminal", { command: "gh pr create --fill" })!;
-    const printed = "a pull request for branch x already exists:\nhttps://github.com/acme/site/pull/3";
+    const printed = "a pull request for branch x already exists:\nhttps://github.com/catervas/site/pull/3";
     expect(afterCommand(null, command, false, printed)?.pullRequest).toMatchObject({ number: 3, state: "open" });
   });
 });
@@ -161,25 +161,25 @@ describe("what the list of conversations says about each one", () => {
 
   it("shows a draft pull request, then an open one once it is marked ready", async () => {
     const session = await client.newSession(agent.id);
-    await client.ask(agent.id, session.id, "shell gh pr create --draft --fill => https://github.com/acme/site/pull/7");
+    await client.ask(agent.id, session.id, "shell gh pr create --draft --fill => https://github.com/catervas/site/pull/7");
     expect(await one(session.id)).toMatchObject({
       pushed: true,
-      pullRequest: { url: "https://github.com/acme/site/pull/7", number: 7, state: "draft" },
+      pullRequest: { url: "https://github.com/catervas/site/pull/7", number: 7, state: "draft" },
     });
     // Without a GitHub account Catervas cannot ask GitHub, so it goes by the commands alone.
-    const account = await signInAs("acme-bot");
+    const account = await signInAs("catervas-bot");
     await client.call("PATCH", `/api/agents/${agent.id}`, { githubAccountId: account.id });
-    github.setPull("acme/site", 7, "open");
+    github.setPull("catervas/site", 7, "open");
     await client.ask(agent.id, session.id, "shell gh pr ready 7 => marked as ready");
     await eventually(session.id, (now) => now.pullRequest?.state === "open");
   });
 
   it("goes by what GitHub says when a pull request was merged there", async () => {
     const session = await client.newSession(agent.id);
-    github.setPull("acme/site", 8, "open");
-    await client.ask(agent.id, session.id, "shell gh pr create --fill => https://github.com/acme/site/pull/8");
+    github.setPull("catervas/site", 8, "open");
+    await client.ask(agent.id, session.id, "shell gh pr create --fill => https://github.com/catervas/site/pull/8");
     expect((await one(session.id)).pullRequest?.state).toBe("open");
-    github.setPull("acme/site", 8, "merged");
+    github.setPull("catervas/site", 8, "merged");
     // What GitHub said is taken as true for a minute; the test does not wait that long.
     const store = (client.daemon as unknown as { manager: { store: { setSessionRemote: Function; getSession: Function } } }).manager.store;
     const kept = store.getSession(agent.id, session.id).remote;

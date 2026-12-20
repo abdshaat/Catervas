@@ -244,7 +244,7 @@ describe("the count of faults that repeat", () => {
     const blog = await client.call<GroupView>("POST", "/api/groups", { name: "Blog" });
     const context = client.daemon.manager.context;
     const faults = (group: GroupView) => client.call<ContextFaults>("GET", `/api/workspaces/${group.id}/context/faults`);
-    const fault = "verify acme/shop: billing.test.ts";
+    const fault = "verify catervas/shop: billing.test.ts";
 
     expect(context.recordFault(shop.id, { fault, conversation: "s1", text: "billing.test.ts failed: the tests need Docker.", source: "verify" })).toBe(true);
     expect((await faults(shop)).repeats).toBe(0);
@@ -252,7 +252,7 @@ describe("the count of faults that repeat", () => {
     expect((await faults(shop)).repeats).toBe(1);
     // The same conversation hitting it again counts once, and another fault adds nothing until it repeats.
     expect(context.recordFault(shop.id, { fault, conversation: "s2" })).toBe(false);
-    context.recordFault(shop.id, { fault: "verify acme/shop: lint", conversation: "s2" });
+    context.recordFault(shop.id, { fault: "verify catervas/shop: lint", conversation: "s2" });
     const listed = await faults(shop);
     expect(listed.repeats).toBe(1);
     expect(listed.faults.find((each) => each.fault === fault)).toMatchObject({ conversations: 2, text: "billing.test.ts failed again." });

@@ -83,9 +83,9 @@ describe("a new workspace's agent and Welcome page", () => {
   });
 
   it("adds a number to the agent's name when that name is already taken", async () => {
-    await client.createAgent({ name: "Acme-agent", start: false });
-    const group = await newWorkspace({ name: "Acme", welcomePage: true, firstAgent: true });
-    expect((await client.agent(group.members[0]!)).name).toBe("Acme-agent-2");
+    await client.createAgent({ name: "Catervas-agent", start: false });
+    const group = await newWorkspace({ name: "Catervas", welcomePage: true, firstAgent: true });
+    expect((await client.agent(group.members[0]!)).name).toBe("Catervas-agent-2");
   });
 
   it("still makes the workspace and its page when the agent cannot be made, then makes exactly one default Cato later", async () => {

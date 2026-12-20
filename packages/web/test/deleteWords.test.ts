@@ -11,10 +11,10 @@ describe("what deleting a workspace removes", () => {
       items: [item("page"), item("page")],
       connectors: [{ name: "notion" }],
       skills: ["pdf", "docx"],
-      github: { id: "g", login: "acme-bot", name: "", email: "" },
+      github: { id: "g", login: "catervas-bot", name: "", email: "" },
     } as never;
     expect(workspaceLoss(group)).toBe(
-      "This deletes for good 2 pages, 1 connector with its keys and sign-ins, 2 skills and its link to the GitHub account acme-bot.",
+      "This deletes for good 2 pages, 1 connector with its keys and sign-ins, 2 skills and its link to the GitHub account catervas-bot.",
     );
     expect(asksForName(group)).toBe(true);
   });

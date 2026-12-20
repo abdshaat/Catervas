@@ -116,10 +116,10 @@ describe("the accounts and earlier versions the record names", () => {
     const token = (claims: object) => `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.`;
     expect(accountOfAnswer({ access_token: "a", id_token: token({ email: "dana@example.com" }) })).toBe("dana@example.com");
     expect(accountOfAnswer({ access_token: "a", id_token: token({ preferred_username: "dana@contoso.com" }) })).toBe("dana@contoso.com");
-    expect(accountOfAnswer({ access_token: "a", workspace_name: "Acme", owner: { type: "user", user: { name: "Dana", person: { email: "dana@acme.com" } } } })).toBe(
-      "dana@acme.com in Acme",
+    expect(accountOfAnswer({ access_token: "a", workspace_name: "Catervas", owner: { type: "user", user: { name: "Dana", person: { email: "dana@catervas.com" } } } })).toBe(
+      "dana@catervas.com in Catervas",
     );
-    expect(accountOfAnswer({ ok: true, team: { id: "T1", name: "Acme" }, authed_user: { id: "U123", access_token: "x" } })).toBe("U123 in Acme");
+    expect(accountOfAnswer({ ok: true, team: { id: "T1", name: "Catervas" }, authed_user: { id: "U123", access_token: "x" } })).toBe("U123 in Catervas");
     expect(accountOfAnswer({ access_token: "a", id_token: "not a token" })).toBeNull();
     expect(accountOfAnswer({ access_token: "a" })).toBeNull();
     expect(accountOfAnswer(null)).toBeNull();

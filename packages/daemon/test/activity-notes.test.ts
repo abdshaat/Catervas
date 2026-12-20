@@ -53,11 +53,11 @@ describe("the reading of an agent's events for the workspace's record", () => {
     notes.read(stored({ type: "tool.call", id: "p1", name: "Terminal", kind: "execute", input: { command: "git push -u origin fix" } }));
     expect(notes.read(stored({ type: "tool.update", id: "p1", status: "ok" }))).toEqual({ kind: "github", what: "Pushed commits to GitHub", service: "GitHub", link: null });
     notes.read(stored({ type: "tool.call", id: "p2", name: "Terminal", kind: "execute", input: { command: "gh pr create --fill" } }));
-    expect(notes.read(stored({ type: "tool.update", id: "p2", status: "ok", output: "https://github.com/acme/site/pull/7\n" }))).toEqual({
+    expect(notes.read(stored({ type: "tool.update", id: "p2", status: "ok", output: "https://github.com/catervas/site/pull/7\n" }))).toEqual({
       kind: "github",
       what: "Opened a pull request on GitHub",
       service: "GitHub",
-      link: "https://github.com/acme/site/pull/7",
+      link: "https://github.com/catervas/site/pull/7",
     });
     // A refused push, "git stash push" and a command that only reads are left out.
     notes.read(stored({ type: "tool.call", id: "p3", name: "Terminal", kind: "execute", input: { command: "git push" } }));

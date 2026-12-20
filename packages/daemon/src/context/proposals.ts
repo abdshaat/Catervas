@@ -112,7 +112,7 @@ export const PROPOSE_CONTEXT_TOOL: McpTool = {
     "Such lessons about the code, tests or repository go here, not to add_knowledge, which keeps facts about the workspace and the person. " +
     "Never propose short-term things, such as how a task stands, research results or answers to questions. " +
     "In a thread with no code request, use it only when the person asks you to remember something: Catervas then records their words as the evidence. " +
-    'file: "project", "memory", or a code map note as repository/area, such as "acme/shop/billing". ' +
+    'file: "project", "memory", or a code map note as repository/area, such as "catervas/shop/billing". ' +
     "kind: trap (memory or note), person-rule (memory or project), project-fact (project) or codemap (note). " +
     'action: add, change or remove. For change and remove, item is the item\'s id, such as ctx_1a2b3c4d, from its line "- [id · kind · date] text", or the heading of a section of the project. ' +
     "A new section starts with its heading. An item is one paragraph of at most 1,000 characters. " +

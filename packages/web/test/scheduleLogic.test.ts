@@ -22,7 +22,7 @@ function job(more: Partial<JobSummary> = {}): JobSummary {
     agentId: null,
     name: `Job ${counter}`,
     on: true,
-    agent: { id: "a1", name: "Acme-agent" },
+    agent: { id: "a1", name: "Catervas-agent" },
     schedule: { days: EVERY_DAY, time: "14:00" },
     card: null,
     pullRequestComment: null,
@@ -60,7 +60,7 @@ describe("the groups of the Schedule list", () => {
   });
 
   it("orders Scheduled by the next wake-up, with jobs woken by a comment last", () => {
-    const comment = job({ name: "Comments", schedule: null, pullRequestComment: { repository: "acme/shop", perHour: 20 }, nextWake: null });
+    const comment = job({ name: "Comments", schedule: null, pullRequestComment: { repository: "catervas/shop", perHour: 20 }, nextWake: null });
     const late = job({ name: "Late", nextWake: at(18) });
     const soon = job({ name: "Soon", nextWake: at(13, 30) });
     const running = job({ name: "Running", recentRuns: [run("running", at(13))] });

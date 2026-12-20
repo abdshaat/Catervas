@@ -268,7 +268,7 @@ describe("choosing a workspace's repositories", () => {
 
   it("refuses to connect repositories before the workspace has a GitHub account", async () => {
     const space = await newGroup("no account");
-    await expect(connect(space.id, ["acme/billing"])).rejects.toMatchObject({ status: 409 });
+    await expect(connect(space.id, ["catervas/billing"])).rejects.toMatchObject({ status: 409 });
     await expect(connect(space.id, ["not a name"])).rejects.toMatchObject({ status: 400 });
   });
 
@@ -300,12 +300,12 @@ describe("choosing a workspace's repositories", () => {
 
 describe("reading the repository from what git gives its helper", () => {
   it("finds owner and name, with or without .git", () => {
-    expect(repositoryFromPath("acme/billing.git")).toBe("acme/billing");
-    expect(repositoryFromPath("acme/billing")).toBe("acme/billing");
-    expect(repositoryFromPath("/acme/billing.git/info/refs")).toBe("acme/billing");
-    expect(repositoryFromPath("acme/my.site.git")).toBe("acme/my.site");
+    expect(repositoryFromPath("catervas/billing.git")).toBe("catervas/billing");
+    expect(repositoryFromPath("catervas/billing")).toBe("catervas/billing");
+    expect(repositoryFromPath("/catervas/billing.git/info/refs")).toBe("catervas/billing");
+    expect(repositoryFromPath("catervas/my.site.git")).toBe("catervas/my.site");
     expect(repositoryFromPath("")).toBeNull();
-    expect(repositoryFromPath("acme")).toBeNull();
+    expect(repositoryFromPath("catervas")).toBeNull();
   });
 });
 

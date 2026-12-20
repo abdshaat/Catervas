@@ -64,7 +64,7 @@ Do not ask again on subsequent runs. Stripe is not a setup question: when it is 
 
    | Customer | Amount Due | Days Late | Tone | Send via |
    |---|---|---|---|---|
-   | Acme Corp | USD 1,200 | 18 days | Gentle | PayPal |
+   | Example Co | USD 1,200 | 18 days | Gentle | PayPal |
    | Smith LLC | USD 450 | 47 days | Firm | Gmail draft |
    | Pearl St Bistro | USD 467 | 91 days | Firm | Gmail draft + Airwallex pay link |
 

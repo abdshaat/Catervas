@@ -123,7 +123,7 @@ export function NewWorkspaceCard({ onClose }: { onClose: () => void }) {
                 maxLength={64}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="For example Acme website"
+                placeholder="For example Catervas website"
                 aria-label="Name of the new workspace"
                 aria-invalid={problem !== null}
                 onChange={(event) => {
