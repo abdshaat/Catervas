@@ -9,7 +9,7 @@ import { WorkspaceMark } from "./Rail";
 import { store, useCatervas } from "./store";
 import { setThemeChoice, useThemeChoice } from "./theme";
 import { Seal, StatusDot, statusOf } from "./ui";
-import { artifactsOf } from "./workspaceItems";
+import { artifactsOf, guidesOf } from "./workspaceItems";
 import { openDirectory } from "./Directory";
 import { ArtifactsSymbol, BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
 import { commandRank, commandScope, newThingTitle, PAGE_TEXT_MIN_LETTERS, pagesFoundInside } from "./commandActions";
@@ -254,14 +254,15 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       return entry !== undefined && matchesQuery(entry, pageHits.words);
     };
     for (const page of pagesFoundInside(pageHits.pages, listedByName)) {
-      const item = (hereGroup ? artifactsOf(hereGroup) : []).find((each) => each.id === page.id);
+      const item = (hereGroup ? [...artifactsOf(hereGroup), ...guidesOf(hereGroup)] : []).find((each) => each.id === page.id);
       // A design system found by the words of its sections says so, and opens its own screen.
       const system = pageHits.pages.find((each) => each.id === page.id)?.kind === "design_system";
       list.push({
         id: `pagetext-${page.id}`,
         label: page.name,
         also: pageHits.words,
-        where: system ? `Design system · “${page.line}”` : `“${page.line}”`,
+        // A guide of the Context center says so.
+        where: system ? `Design system · “${page.line}”` : item?.guide ? `Guide · “${page.line}”` : `“${page.line}”`,
         icon: system ? <DesignSystemSymbol size={15} /> : item?.kind === "page" ? <PageMark page={item} /> : <FileText size={15} className={MAKE_TONE.page} />,
         section: "Artifacts",
         onlyWhenSearching: true,

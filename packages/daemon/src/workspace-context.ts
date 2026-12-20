@@ -81,7 +81,8 @@ export function knowledgeLines(pages: KnowledgePage[]): string[] {
   // The pages that fit, chosen by when an agent last read them, then by path; written in the order of their paths.
   const byUse = pages
     .map((page, order) => ({ page, order, line: lineOf(page) }))
-    .sort((a, b) => (b.page.readAt ?? 0) - (a.page.readAt ?? 0) || a.order - b.order);
+    // Guides with a "Use when" line keep their place first, as an agent can tell from it when to read them.
+    .sort((a, b) => Number(b.page.useWhen.trim() !== "") - Number(a.page.useWhen.trim() !== "") || (b.page.readAt ?? 0) - (a.page.readAt ?? 0) || a.order - b.order);
   let used = lines[0]!.length;
   const kept: typeof byUse = [];
   for (const each of byUse) {

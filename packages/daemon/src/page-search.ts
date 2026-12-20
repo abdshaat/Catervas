@@ -129,6 +129,8 @@ export interface PageFound {
   kind?: "design_system";
   /** For a design system: the dashboard's address that opens it. */
   open?: string;
+  /** True for a guide of the Context center, a page for agents. */
+  guide?: boolean;
 }
 
 /** A line around the first of the words in it, short enough to quote. */

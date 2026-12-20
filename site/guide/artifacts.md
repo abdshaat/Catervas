@@ -135,7 +135,7 @@ Every agent in a workspace must always know some things, such as who your client
 
 > Use when: writing to a client, or answering a question about prices.
 
-Such a page is a **guide** for agents, so it goes to the [Context center](/guide/context-center#guides) by itself, not to Artifacts. Guides are the workspace's knowledge pages. At the start of each conversation, Catervas tells the agent which knowledge pages there are. It also tells the agent what the first line of each one says. The agent reads a page when its line fits the task. Catervas does not list pages without that line. But an agent can still find what they say when it searches the workspace's pages.
+Such a page is a **guide** for agents, and it belongs in the [Context center](/guide/context-center#guides), not in Artifacts. When an agent makes it, it goes there by itself. When you write it yourself, move it with **Move to Context center** in its **⋯** menu. Guides are the workspace's knowledge pages. At the start of each conversation, Catervas tells the agent which knowledge pages there are. It also tells the agent what the first line of each one says. The agent reads a page when its line fits the task. A guide without that line is listed by its name only, so the agent cannot tell when to read it. An agent can still find what any page says when it searches the workspace's pages.
 
 The list also says how long each page is, so the agent can read just one part of a long page. The list also marks pages that hold nothing yet, so the agent does not open them.
 

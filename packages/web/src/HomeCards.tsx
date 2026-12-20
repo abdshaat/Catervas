@@ -5,7 +5,7 @@ import { toneFor } from "./itemIcon";
 import { PageMark } from "./PageMark";
 import { WaitingSymbol } from "./placeSymbols";
 import { pinLink, pinnableUrl, shownPins, unpin, usePins } from "./pins";
-import { artifactsOf } from "./workspaceItems";
+import { artifactsOf, guidesOf } from "./workspaceItems";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
 import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
@@ -269,7 +269,8 @@ export function WaitingCard({ members, groupId = null, limit = 3 }: { members: A
  */
 export function PinnedCard({ group }: { group: GroupView }) {
   const pins = usePins(group.id);
-  const items = artifactsOf(group);
+  // A pinned page that moved to the Context center stays pinned.
+  const items = [...artifactsOf(group), ...guidesOf(group)];
   const [adding, setAdding] = useState(false);
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");

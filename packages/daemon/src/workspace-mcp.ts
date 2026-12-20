@@ -891,7 +891,7 @@ async function callTool(
   // A page argument, named by id, name or path through its parents.
   const pageArg = (key: string) => items.resolve(groupId, text(args, key)!, "page");
   /** A page as an agent is told of it after a change. */
-  const pageAnswer = (page: { id: string; name: string; emoji?: string | null; parentId?: string | null; path?: string; revision: number }) => ({
+  const pageAnswer = (page: { id: string; name: string; emoji?: string | null; parentId?: string | null; path?: string; revision: number; guide?: boolean }) => ({
     id: page.id,
     name: page.name,
     emoji: page.emoji ?? null,
@@ -899,6 +899,12 @@ async function callTool(
     path: page.path ?? page.name,
     version: items.readPage(groupId, page.id).version,
     revision: page.revision,
+    // A page that starts with "Use when:", or sits inside a guide, is a guide of the Context center: say so, so that the
+    // agent does not look for it among the artifacts.
+    ...(page.guide === true && {
+      guide: true,
+      note: `"${page.name}" is a guide of the Context center, a page for agents${page.parentId ? "" : ", at its top level"}. list_guides lists it; list_artifacts does not.`,
+    }),
   });
   switch (name) {
     case "give_file": {
@@ -1022,7 +1028,7 @@ async function callTool(
       return {
         id: target.id,
         moved,
-        message: moved === 0 ? `"${target.name}" is already in ${where}.` : `"${target.name}" ${moved > 1 ? `and the ${moved - 1 === 1 ? "page" : `${moved - 1} pages`} inside it are` : "is"} now in ${where}, with the same id, text and versions.`,
+        message: moved === 0 ? `"${target.name}" is already in ${where}.` : `"${target.name}" ${moved > 1 ? `and the ${moved - 1 === 1 ? "page" : `${moved - 1} pages`} inside it are` : "is"} now in ${where}, with the same id, text and versions.${to === "artifacts" ? " A guide that was append-only is not any more." : ""}`,
       };
     }
     case "add_knowledge": {
@@ -1052,11 +1058,13 @@ async function callTool(
       const systems = shown.some((each) => each.kind === "design_system");
       return {
         words,
-        pages: shown.map(({ id, name, path, matched, lines, kind, open }) => ({
+        pages: shown.map(({ id, name, path, matched, lines, kind, open, guide }) => ({
           id,
           name,
           path,
           ...(kind === "design_system" && { kind: "design system", open: `[Open ${name.replace(/[[\]]/g, "")} in the Design System](${open})` }),
+          // A guide of the Context center, a page for agents, says so.
+          ...(guide === true && { guide: true }),
           holds: `${matched} of ${words.length} words`,
           lines,
         })),

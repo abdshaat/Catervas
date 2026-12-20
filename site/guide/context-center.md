@@ -17,9 +17,9 @@ A guide is a page for the agents of the workspace, not for people. Every agent p
 
 - **Where guides show.** The Context center lists the guides under **Guides**. Press a guide to open it in the page editor. Guides do not show in Artifacts.
 - **What the agents know.** At the start of each conversation, Catervas tells the agent which guides there are and what the first line of each one says. Start that line with **Use when:**, for example "Use when: a deploy fails." The agent reads a guide when its line fits the task.
-- **New guides.** A new page whose first line starts with "Use when:" becomes a guide by itself. A page made inside a guide is a guide too. Agents make guides for their own notes, rules and plans.
+- **New guides.** When an agent makes a page whose first line starts with "Use when:", the page becomes a guide. A page that you or an agent make inside a guide is a guide too. A page that you write in the editor stays in Artifacts until you move it. Agents make guides for their own notes, rules and plans.
 - **Moving a page.** To move a page to the Context center, open its **⋯** menu and choose **Move to Context center**. To move a guide back, choose **Move to Artifacts**. The pages inside it move with it, and it keeps its text and versions.
-- **Append-only guides.** An agent can make a guide append-only, such as a decision log. Agents can then only add text at its end.
+- **Append-only guides.** A guide can be append-only, such as a decision log. Agents can then only add text at its end, and you can still change any part of it. To switch this on or off, open the guide's **⋯** menu. A guide that moves back to Artifacts stops being append-only.
 
 When you update Catervas, it moves each page whose first line starts with "Use when:" to the Context center one time, with the pages inside it. A page that you move back to Artifacts after that stays there.
 

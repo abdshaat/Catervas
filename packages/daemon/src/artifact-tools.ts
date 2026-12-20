@@ -318,6 +318,11 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
     path: item.path ?? item.name,
     version: item.version ?? 1,
     revision: item.revision,
+    // A page that starts with "Use when:", or sits inside a guide, is a guide of the Context center, not an artifact.
+    ...(item.guide === true && {
+      guide: true,
+      note: `"${item.name}" is a guide of the Context center, a page for agents${item.parentId ? "" : ", at its top level"}. list_guides lists it; list_artifacts does not.`,
+    }),
   });
   /** A design system's place among the artifacts, with its link in the Design System. */
   const systemAnswer = (id: string) => {

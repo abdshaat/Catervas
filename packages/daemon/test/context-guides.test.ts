@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import { WorkspaceItems } from "../src/items.js";
 import { Store } from "../src/store.js";
+import { projectContextLines } from "../src/workspace-context.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -85,11 +86,65 @@ describe("guides in the page store", () => {
     expect(items.readPage(groupId, log.id).markdown).toContain("- Second decision.");
     expect(() => items.editPage(groupId, log.id, "- First decision.", "- Changed.", "agent")).toThrow(/append-only/);
     expect(() => items.writePage(groupId, log.id, "Use when: never.", "agent")).toThrow(/append-only/);
-    expect(() => items.restoreVersion(log.id, 1, groupId)).toThrow(/append-only/);
+    expect(() => items.restoreVersion(log.id, 1, groupId, "agent")).toThrow(/append-only/);
     expect(items.readPage(groupId, log.id).markdown).toContain("- First decision.");
     // A page that is not a guide cannot be append-only.
     const doc = items.createPage(groupId, "Brief", null, "For people.");
     expect(() => items.setAppendOnly(doc.id, true, groupId)).toThrow(/not a guide/);
+  });
+});
+
+describe("an append-only guide with rich text", () => {
+  it("takes additions at the end of a guide with a table, code, a nested list and raw HTML, and a person may still change it", () => {
+    const { items, groupId } = workspace();
+    const markdown = [
+      "Use when: you need a past decision.",
+      "",
+      "## December 2026",
+      "",
+      "| Day | Decision |",
+      "| --- | --- |",
+      "| 20 | Guides go to the **Context center** |",
+      "",
+      "```ts",
+      "const rule = \"append only\";",
+      "```",
+      "",
+      "- Outer point",
+      "  - Inner point with `code`",
+      "1. First",
+      "2. Second",
+      "",
+      "<details><summary>Raw HTML</summary>Kept as written.</details>",
+      "",
+      "> A quote, with a [link](https://example.com).",
+    ].join("\n");
+    const log = items.createPage(groupId, "Decision log", null, markdown);
+    items.setAppendOnly(log.id, true, groupId);
+    for (let round = 1; round <= 3; round++) items.appendToPage(groupId, log.id, `- Decision ${round}.`, "agent");
+    const read = items.readPage(groupId, log.id).markdown;
+    expect(read).toContain("- Decision 3.");
+    expect(read).toContain("Guides go to the **Context center**");
+    expect(read).toContain("Inner point with `code`");
+    expect(() => items.editPage(groupId, log.id, "- Decision 1.", "- Changed.", "agent")).toThrow(/append-only/);
+    // A person saves from the editor with no agent's name, and the rule is for agents only.
+    const item = items.get(log.id);
+    items.saveFromDashboard(log.id, { markdown: "Use when: you need a past decision.\n\nRewritten by a person.", blocks: null }, item.revision);
+    expect(items.readPage(groupId, log.id).markdown).toContain("Rewritten by a person.");
+  });
+});
+
+describe("the project's context in the note of other programs", () => {
+  it("gives the project description and the memory under their titles, and nothing when both are empty", () => {
+    expect(projectContextLines(undefined)).toEqual([]);
+    expect(projectContextLines({ project: " ", memory: "" })).toEqual([]);
+    const lines = projectContextLines({ project: "# Shop\n\nSells tea.", memory: "- Never push to main." });
+    expect(lines).toEqual([
+      "- The project description of the Context center:",
+      "# Shop\n\nSells tea.",
+      "- The memory of the Context center: lasting rules and lessons of this project. Follow them.",
+      "- Never push to main.",
+    ]);
   });
 });
 
@@ -165,10 +220,22 @@ describe("the guide tools and routes", () => {
     const agent = await client.createAgent({ name: "guide-helper", groupId: group.id, approvals: "auto-all" });
     const tools = await Mcp.of(client, agent);
 
+    // A page an agent makes with a first line "Use when:" is a guide, and the answer says so.
+    const madePage = await tools.call("create_artifact", { kind: "document", name: "Runbook", markdown: "Use when: a deploy fails." });
+    expect(madePage).toMatchObject({ guide: true });
+    expect(madePage.note).toContain("guide of the Context center");
+    const found = (await tools.call("search_pages", { words: "deploy fails" })).pages as { id: string; guide?: boolean }[];
+    expect(found.find((each) => each.id === madePage.id)?.guide).toBe(true);
+
     const made = await tools.call("create_guide", { name: "Decision log", emoji: "📌", markdown: "Use when: you need a past decision.\n\n- One.", append_only: true });
     expect(made).toMatchObject({ guide: true, appendOnly: true });
     const listed = (await tools.call("list_guides")).guides;
-    expect(listed).toEqual([expect.objectContaining({ id: made.id, name: "Decision log", useWhen: "you need a past decision.", appendOnly: true })]);
+    expect(listed).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: made.id, name: "Decision log", useWhen: "you need a past decision.", appendOnly: true }),
+        expect.objectContaining({ id: madePage.id, name: "Runbook", appendOnly: false }),
+      ]),
+    );
     const artifacts = (await tools.call("list_artifacts")).artifacts as { id: string }[];
     expect(artifacts.some((each) => each.id === made.id)).toBe(false);
 

@@ -1070,7 +1070,8 @@ export class WorkspaceItems extends EventEmitter<{
     if (JSON.stringify(blocks).length > MAX_CONTENT) {
       throw new CatervasError(413, "That is too large to save; a page may hold up to 8 MB.");
     }
-    this.refuseUnlessAppended(record, blocksToMarkdown(blocks));
+    // The rule holds for agents; a person may change an append-only guide in the editor.
+    if (by !== null) this.refuseUnlessAppended(record, blocksToMarkdown(blocks));
     const saved = this.store.inTransaction(() => {
       const bumped = this.store.saveItemContent(record.id, "", by, baseRevision);
       if (bumped) this.store.pages.save(record.id, blocks, bumped.name, by);
@@ -1224,7 +1225,7 @@ export class WorkspaceItems extends EventEmitter<{
   restoreVersion(id: string, number: number, groupId?: string, by: string | null = null): { item: WorkspaceItem; restored: number; version: number } {
     const record = this.pageRecord(id, groupId);
     const earlier = this.readVersion(record.id, number, groupId);
-    this.refuseUnlessAppended(record, earlier.content.markdown);
+    if (by !== null) this.refuseUnlessAppended(record, earlier.content.markdown);
     const latest = this.store.pages.info(record.id)?.version ?? 1;
     if (number === latest) throw new CatervasError(409, `Version ${number} is the current version of "${record.name}", so there is nothing to restore.`);
     const before = this.store.pages.blocks(record.id);
@@ -1340,9 +1341,12 @@ export class WorkspaceItems extends EventEmitter<{
       pages.push({ id: system.id, name: system.name, path, markdown: system.markdown });
     }
     const result = searchPages(pages, query);
+    const guides = this.store.workspaces.guideMarks(groupId);
     return {
       words: result.words,
-      found: result.found.map((each) => (systems.has(each.id) ? { ...each, kind: "design_system", open: openAddress(groupId, each.id) } : each)),
+      found: result.found.map((each) =>
+        systems.has(each.id) ? { ...each, kind: "design_system", open: openAddress(groupId, each.id) } : guides.has(each.id) ? { ...each, guide: true } : each,
+      ),
     };
   }
 

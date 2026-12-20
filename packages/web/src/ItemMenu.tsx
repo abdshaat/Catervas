@@ -1,4 +1,4 @@
-import { ArrowUpRight, Brain, FileDown, FilePlus, FileType, FolderInput, LayoutGrid, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { ArrowUpRight, Brain, FileDown, FilePlus, FileType, FolderInput, LayoutGrid, Lock, LockOpen, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { isPinned, pinItem, readPins, unpin } from "./pins";
 import { showCardOnHome } from "./HomeCards";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -6,7 +6,7 @@ import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
 import { MovePageDialog } from "./MovePage";
 import { store, useCatervas } from "./store";
 import { Button, FIELD } from "./ui";
-import { artifactsOf, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
 
 /*
  * The "⋯" menu of a page and the small form inside menus that names something. Until December 2026 this file also
@@ -106,9 +106,11 @@ export function ItemMenu({
   const [movingPage, setMovingPage] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const group = useCatervas().groups.find((each) => each.id === groupId);
-  const items = group ? artifactsOf(group) : [];
+  // A guide moves among the guides of the Context center, and an artifact among the artifacts.
+  const items = group ? (item.guide ? guidesOf(group) : artifactsOf(group)) : [];
   const page = item.kind === "page";
-  const workspace = group?.name ?? "the workspace";
+  // A guide's top level is the top of the Context center.
+  const workspace = item.guide ? "the Context center" : (group?.name ?? "the workspace");
   const where = at ?? contextAt;
   const close = (refocus: boolean) => {
     setAt(null);
@@ -196,6 +198,18 @@ export function ItemMenu({
                   }}
                 >
                   {item.guide ? "Move to Artifacts" : "Move to Context center"}
+                </MenuItem>
+              )}
+              {/* An append-only guide, such as a decision log, takes only additions at its end from agents. */}
+              {page && item.guide && (
+                <MenuItem
+                  icon={item.appendOnly ? <LockOpen size={14} /> : <Lock size={14} />}
+                  onSelect={() => {
+                    close(false);
+                    void store.setGuideAppendOnly(groupId, item.id, !item.appendOnly);
+                  }}
+                >
+                  {item.appendOnly ? "Let agents change any part" : "Let agents only add at the end"}
                 </MenuItem>
               )}
               {/* The page on its own as a file, to print or send to someone (December 2026). */}
