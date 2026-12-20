@@ -141,7 +141,7 @@ describe("signing in to GitHub", () => {
     expect(done.account).toMatchObject({
       login: "catervas-bot",
       name: "catervas-bot the Bot",
-      email: "8000+catervas-bot@users.noreply.github.com",
+      email: "12000+catervas-bot@users.noreply.github.com",
     });
     const { accounts } = await client.call<{ accounts: GitHubAccount[] }>("GET", "/api/github");
     expect(accounts.map((account) => account.login)).toEqual(["catervas-bot"]);
