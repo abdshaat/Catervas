@@ -31,6 +31,8 @@ import { Home } from "./Home";
 import { WaitingOnYou } from "./Waiting";
 import { agentsOn, spaceOn } from "./Shell";
 import { ShowSidebarButton, Sidebar } from "./Sidebar";
+import { ConversationSidebar } from "./ConversationSidebar";
+import { useHistoryShown } from "./conversationSidebarChoice";
 import { LOOSE_SPACE } from "./space";
 import { cardsWaitingOnYou } from "./waitingCards";
 import { Library } from "./Library";
@@ -64,6 +66,7 @@ export function App() {
   const [narrow, setNarrow] = useState<"list" | "agent">(() => (typeof window !== "undefined" && window.location.pathname !== "/" ? "agent" : "list"));
   const [commandOpen, setCommandOpen] = useState(false);
   const [railHidden, setRailHidden] = useRailHidden();
+  const historyShown = useHistoryShown();
   // The open agent's tab is kept in the store, because it is part of the address (`address.ts`).
   const agentTab = state.agentTab;
   useEffect(() => {
@@ -212,6 +215,11 @@ export function App() {
           // It slides in from the left each time it is shown again (styles.css).
           className={`slide-from-left ${showList ? "flex" : "hidden"} ${railHidden ? "md:hidden" : "md:flex"}`}
         />
+      )}
+      {/* The open agent's conversations, in a second sidebar beside the first on a wide screen (owner, 19 December 2026).
+          It hides with the sidebar, so that the Show button at the top left never covers it. */}
+      {!noRail && !railHidden && historyShown && state.offers.agents && state.page === "agents" && agent && !agent.jobsOnly && (
+        <ConversationSidebar key={agent.id} agent={agent} onShown={() => setNarrow("agent")} className="slide-from-left hidden lg:flex" />
       )}
       {state.working && (
         <div
