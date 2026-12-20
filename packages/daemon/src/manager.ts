@@ -3214,6 +3214,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       agentName: spec.name,
       folder: new DiskProjectFolder(agentPaths(agentId, this.catervasHome).workspace, this.runtime(spec).view(spec).workspace),
       handOver: this.handOver(agentId, conversation),
+      handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
       askToSignIn: this.signInAsker(agentId, conversation),
@@ -3410,7 +3411,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Cards of questions being answered right now, so that a second press cannot send the answers twice. */
   private answering = new Set<string>();
   /** Answers that wait for the agent to finish its reply in their conversation, by agent and conversation. */
-  private waitingAnswers = new Map<string, { text: string; by: { personId: string } }[]>();
+  private waitingAnswers = new Map<string, { text: string; by?: { personId: string } }[]>();
 
   /**
    * The person answered a card of questions the agent asked in its chat with ask_in_chat. The answers go to the
@@ -5181,6 +5182,84 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private tellThreads(agentId: string, sessionId: string): void {
     const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
     if (groupId) this.emit("threads", groupId, agentId, sessionId);
+    this.reportHandedThread(agentId, sessionId);
+  }
+
+  /** The most threads opened with hand_to_agent that may be unsettled in one workspace at the same time. */
+  static readonly MAX_HANDED_OPEN = 5;
+
+  /**
+   * hand_to_agent (gap 1 of "Threads: plan for the four gaps before the merge"; owner, 19 December 2026): an agent gives
+   * work to another agent of its workspace. Catervas opens a new thread in that agent with the request recorded, and
+   * tells the sender's thread the result once the new thread settles. A handed thread cannot hand work on again, and at
+   * most five of them may be open in a workspace at once. Gives the new thread's id and the other agent's name.
+   */
+  async handToAgent(fromAgentId: string, conversation: string | undefined, to: string, words: string): Promise<{ sessionId: string; agentName: string }> {
+    const fromSession = this.currentConversation(fromAgentId, conversation);
+    if (fromSession === null) throw new CatervasError(409, "Catervas cannot tell which thread this call came from, so it cannot hand work over.");
+    const from = this.record(fromAgentId).spec;
+    const groupId = from.group?.groupId;
+    if (!groupId) throw new CatervasError(404, `${from.name} is in no workspace, so it has no other agents.`);
+    const trimmed = words.trim();
+    if (trimmed === "") throw new CatervasError(400, "Say what the other agent is to do.");
+    if (trimmed.length > 4000) throw new CatervasError(400, "Keep the request to 4,000 characters; put the rest in a page and name it.");
+    const members = this.workspaces.members(groupId);
+    const wanted = to.trim().toLowerCase();
+    const target = members.find((member) => member.id === to.trim() || member.name.toLowerCase() === wanted);
+    if (!target) throw new CatervasError(404, `This workspace has no agent "${to}". Its agents: ${members.filter((member) => !member.jobsOnly && member.id !== fromAgentId).map((member) => member.name).join(", ") || "none besides you"}.`);
+    if (target.id === fromAgentId) throw new CatervasError(400, "An agent cannot hand work to itself. Do it in this thread.");
+    if (target.jobsOnly) throw new CatervasError(400, `${target.name} only runs jobs, so it takes no work handed over.`);
+    if (this.store.threadMarks(fromAgentId, fromSession).from) {
+      throw new CatervasError(409, "This thread came from hand_to_agent, so it cannot hand work on again. Do the work here, or tell the agent that handed it to you what you need.");
+    }
+    const open = this.store
+      .handedThreads(members.map((member) => member.id))
+      .filter((thread) => !thread.reported && this.store.getSession(thread.agentId, thread.sessionId) && !this.threads.stateOf(thread.agentId, thread.sessionId).settled);
+    if (open.length >= AgentManager.MAX_HANDED_OPEN) {
+      throw new CatervasError(409, `${AgentManager.MAX_HANDED_OPEN} threads handed between agents are open in this workspace already. Wait for one of them to settle, or do the work here.`);
+    }
+    if (this.store.getAgent(target.id)?.state !== "running") await this.start(target.id);
+    const session = await this.newSession(target.id, {});
+    this.store.setSessionTitle(target.id, session.id, shortTitle(`From ${from.name}: ${trimmed}`));
+    this.threads.add(target.id, session.id, trimmed.split("\n")[0]!.slice(0, 300), false);
+    this.store.setThreadMarks(target.id, session.id, { from: { agentId: fromAgentId, sessionId: fromSession } });
+    await this.prompt(
+      target.id,
+      session.id,
+      [
+        `${from.name}, another agent of this workspace, hands you this work with hand_to_agent. Catervas recorded it as this thread's request.`,
+        "",
+        trimmed,
+        "",
+        `Do it, and settle the request with settle_request and its result when it is finished. Catervas then gives the result to ${from.name}. If you need the person, ask them with ask_the_person.`,
+      ].join("\n"),
+    );
+    return { sessionId: session.id, agentName: target.name };
+  }
+
+  /** A thread that another agent handed over has settled: its result goes to the sender's thread, once. */
+  private reportHandedThread(agentId: string, sessionId: string): void {
+    const marks = this.store.threadMarks(agentId, sessionId);
+    if (!marks.from || marks.reported) return;
+    if (!this.threads.stateOf(agentId, sessionId).settled) return;
+    this.store.setThreadMarks(agentId, sessionId, { reported: true });
+    const { agentId: toAgent, sessionId: toSession } = marks.from;
+    if (!this.store.getSession(toAgent, toSession)) return;
+    const name = this.store.getAgent(agentId)?.spec.name ?? "The other agent";
+    const results = this.store
+      .threadRequests(agentId, sessionId)
+      .map((request) => `- ${request.words}: ${request.state === "closed" ? "closed by the person" : (request.result ?? "settled")}`)
+      .join("\n");
+    const text = `From Catervas: ${name} finished the work you handed over with hand_to_agent.\n${results}\nGo on with your own request, and settle it when it is finished.`;
+    void (async () => {
+      if (this.store.getAgent(toAgent)?.state !== "running") await this.start(toAgent);
+      if (this.busyIn(toAgent, toSession)) {
+        const key = `${toAgent} ${toSession}`;
+        this.waitingAnswers.set(key, [...(this.waitingAnswers.get(key) ?? []), { text }]);
+        return;
+      }
+      await this.prompt(toAgent, toSession, text);
+    })().catch((error: Error) => console.error(`The result of a handed thread could not be given back: ${error.message}`));
   }
 
   /** The person sent a message in a conversation, in the chat or through Discord or Slack. */

@@ -1855,6 +1855,9 @@ const MIGRATIONS: string[] = [
      handled_at INTEGER NOT NULL DEFAULT 0,
      nudges INTEGER NOT NULL DEFAULT 0,
      before_threads INTEGER NOT NULL DEFAULT 0,
+     from_agent TEXT,
+     from_session TEXT,
+     reported INTEGER NOT NULL DEFAULT 0,
      PRIMARY KEY (agent_id, session_id)
    );
    -- Every conversation from before threads counts as settled until the person writes in it again (design).

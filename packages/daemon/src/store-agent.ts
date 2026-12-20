@@ -378,19 +378,39 @@ export class AgentData {
   /** The marks of one conversation; zeros when none were written yet. */
   threadMarks(agentId: string, sessionId: string): ThreadMarks {
     const row = this.db
-      .prepare(`SELECT person_at, handled_at, nudges, before_threads FROM thread_marks WHERE agent_id = ? AND session_id = ?`)
-      .get(agentId, sessionId) as { person_at: number; handled_at: number; nudges: number; before_threads: number } | undefined;
-    return { personAt: row?.person_at ?? 0, handledAt: row?.handled_at ?? 0, nudges: row?.nudges ?? 0, beforeThreads: row?.before_threads === 1 };
+      .prepare(`SELECT person_at, handled_at, nudges, before_threads, from_agent, from_session, reported FROM thread_marks WHERE agent_id = ? AND session_id = ?`)
+      .get(agentId, sessionId) as
+      | { person_at: number; handled_at: number; nudges: number; before_threads: number; from_agent: string | null; from_session: string | null; reported: number }
+      | undefined;
+    return {
+      personAt: row?.person_at ?? 0,
+      handledAt: row?.handled_at ?? 0,
+      nudges: row?.nudges ?? 0,
+      beforeThreads: row?.before_threads === 1,
+      from: row?.from_agent && row.from_session ? { agentId: row.from_agent, sessionId: row.from_session } : null,
+      reported: row?.reported === 1,
+    };
   }
 
   setThreadMarks(agentId: string, sessionId: string, marks: Partial<ThreadMarks>): void {
     const next = { ...this.threadMarks(agentId, sessionId), ...marks };
     this.db
       .prepare(
-        `INSERT INTO thread_marks (agent_id, session_id, person_at, handled_at, nudges, before_threads) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(agent_id, session_id) DO UPDATE SET person_at = excluded.person_at, handled_at = excluded.handled_at, nudges = excluded.nudges, before_threads = excluded.before_threads`,
+        `INSERT INTO thread_marks (agent_id, session_id, person_at, handled_at, nudges, before_threads, from_agent, from_session, reported) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(agent_id, session_id) DO UPDATE SET person_at = excluded.person_at, handled_at = excluded.handled_at, nudges = excluded.nudges,
+           before_threads = excluded.before_threads, from_agent = excluded.from_agent, from_session = excluded.from_session, reported = excluded.reported`,
       )
-      .run(agentId, sessionId, next.personAt, next.handledAt, next.nudges, next.beforeThreads ? 1 : 0);
+      .run(agentId, sessionId, next.personAt, next.handledAt, next.nudges, next.beforeThreads ? 1 : 0, next.from?.agentId ?? null, next.from?.sessionId ?? null, next.reported ? 1 : 0);
+  }
+
+  /** Every thread of these agents that another agent handed over with hand_to_agent, with its marks. */
+  handedThreads(agentIds: readonly string[]): { agentId: string; sessionId: string; reported: boolean }[] {
+    if (agentIds.length === 0) return [];
+    return (
+      this.db
+        .prepare(`SELECT agent_id, session_id, reported FROM thread_marks WHERE from_agent IS NOT NULL AND agent_id IN (${agentIds.map(() => "?").join(", ")})`)
+        .all(...agentIds) as { agent_id: string; session_id: string; reported: number }[]
+    ).map((row) => ({ agentId: row.agent_id, sessionId: row.session_id, reported: row.reported === 1 }));
   }
 
   /**
@@ -806,6 +826,10 @@ export interface ThreadMarks {
   nudges: number;
   /** The conversation was there before threads: with no request and no new message of the person, it counts as settled. */
   beforeThreads: boolean;
+  /** The thread of another agent that handed this thread over with hand_to_agent, or null. */
+  from: { agentId: string; sessionId: string } | null;
+  /** Catervas already told that thread the result of this one. */
+  reported: boolean;
 }
 
 interface ThreadRequestRow {

@@ -79,6 +79,12 @@ Under each request, **Settled** shows the first line of its result, with its lin
 
 An agent can give part of the work to a helper agent, called a subagent. A subagent works inside the same thread, as a small thread of its own. You follow it under **Subagents** in the panel beside the chat. [Subagents](/guide/chat-and-approvals#subagents) tells more.
 
+## Work that one agent gives another
+
+A workspace can hold several agents, each set up for its own kind of work. An agent can give a piece of work to another agent of the workspace. Catervas then opens a new thread in that agent, named "From" and the first agent's name, with the work as its request. When the new thread is settled, Catervas gives its result back to the first thread, and the first agent goes on.
+
+Both threads show on Waiting on you while they are not settled, so you see the whole chain. A thread that came from another agent cannot pass the work on again, and at most five such threads can be open in a workspace at the same time.
+
 ## Jobs and loops
 
 The conversation of each run of a [job](/guide/workspaces#schedule) or a [loop](/guide/loops) is a thread too. Catervas gives it one request, named after the job or the loop. The request settles when the run ends as done. If you stop the run, the request is closed. If the run fails, the request stays open, so that the thread shows on **Waiting on you**.

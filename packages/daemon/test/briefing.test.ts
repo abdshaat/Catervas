@@ -208,13 +208,13 @@ describe("telling an agent it runs under Catervas", () => {
     const note = await systemPrompt(lead.id);
     expect(note).toContain("## Work Catervas hands you");
     expect(note).toContain('You are an agent of the workspace "builders".');
-    // Several agents may share a workspace; they work independently, each in its own threads. Comments on cards, their
-    // one way to reach each other, left with the board.
+    // Several agents may share a workspace; they work independently, each in its own threads, and hand work to each
+    // other with hand_to_agent since comments on cards left with the board.
     expect(note).toContain("It can hold other agents beside you.");
-    expect(note).toContain("work independently, not as a team, each in its own\n  threads.");
+    expect(note).toContain("work independently, not as a team, each in its own\n  threads. To give another agent work it is set up for, use hand_to_agent");
     expect(note).toContain("Read it with read_goal");
     expect(note).not.toMatch(/board card|gives cards/);
-    expect(note).toContain("You cannot send messages to other agents, and they cannot see your conversations.");
+    expect(note).toContain("Other agents cannot see your conversations. hand_to_agent gives another agent of the workspace work in a thread of its own.");
     for (const gone of ["teammate", "catervas-team", "read_team", "send_message", "assign_task", "manager"]) expect(note).not.toContain(gone);
     // The note is written when the agent starts, so it names nothing that the person can change afterwards.
     expect(note).not.toContain("Ship the site");

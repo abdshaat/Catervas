@@ -216,7 +216,9 @@ export function briefing(facts: BriefingFacts): string {
     "- Depending on how the person has set this agent up, Catervas may ask them before you change a file,",
     "  run a command or use the network. When an action is refused, the person has said no: do not",
     "  reach the same result another way, and ask what they would like instead.",
-    "- You cannot send messages to other agents, and they cannot see your conversations.",
+    facts.group
+      ? "- Other agents cannot see your conversations. hand_to_agent gives another agent of the workspace work in a thread of its own."
+      : "- You cannot send messages to other agents, and they cannot see your conversations.",
   );
 
   if (facts.ports) {
@@ -251,7 +253,8 @@ export function briefing(facts: BriefingFacts): string {
       "  pages, knowledge base, GitHub account and the connections and skills given to the whole",
       "  workspace. Each agent also has its own skills, connections, folders and history.",
       "- You and the other agents of the workspace work independently, not as a team, each in its own",
-      "  threads.",
+      "  threads. To give another agent work it is set up for, use hand_to_agent: its result comes back",
+      "  to your thread.",
     );
   }
   if (facts.github) {

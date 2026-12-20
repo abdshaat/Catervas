@@ -1,4 +1,4 @@
-import { ASK_PERSON_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callThreadTool } from "./thread-tools.js";
+import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool } from "./thread-tools.js";
 import type { Threads } from "./threads.js";
 import type { RouteTable } from "./routes.js";
 import { GOAL_REPORT_LIMIT, attachmentSize, readChatQuestions, type ChatQuestion, type ToolKind } from "@catervas/core";
@@ -642,6 +642,8 @@ export interface WorkspaceCaller {
    * it (threads, 19 December 2026). Left out where the host cannot.
    */
   askPerson?: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>;
+  /** Give work to another agent of the workspace in a new thread (hand_to_agent). Left out where the host cannot. */
+  handToAgent?: (to: string, words: string) => Promise<{ sessionId: string; agentName: string }>;
   /**
    * Show a card in the conversation this call came from that asks the person to sign in to one of the agent's
    * connectors, with ask_to_sign_in, and give the connector's title. Refuses with a CatervasError that tells the agent
@@ -1144,7 +1146,7 @@ export function overviewSources(
 
 /** The tools a host offers its agents, from what it offers. */
 export function workspaceTools(offers: WorkspaceOffers): readonly McpTool[] {
-  return [...BASE_TOOLS, ...(offers.threads ? [...THREAD_TOOLS, ASK_PERSON_TOOL] : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.context ? CONTEXT_TOOLS : [])];
+  return [...BASE_TOOLS, ...(offers.threads ? [...THREAD_TOOLS, ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL] : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.context ? CONTEXT_TOOLS : [])];
 }
 
 export async function registerWorkspaceMcp(
@@ -1180,6 +1182,8 @@ export async function registerWorkspaceMcp(
       const result =
         name === ASK_PERSON_TOOL.name && caller.askPerson
           ? await callAskPerson(caller.askPerson, args)
+          : name === HAND_TO_AGENT_TOOL.name && caller.handToAgent
+          ? await callHandToAgent(caller.handToAgent, args)
           : threads && THREAD_TOOL_NAMES.has(name)
           ? callThreadTool(threads, caller, name, args)
           : context && CONTEXT_TOOL_NAMES.has(name)

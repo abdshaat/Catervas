@@ -106,6 +106,7 @@ Each conversation is a thread. The agent records each request of the person, and
 | `no_new_request` | Says that the person's newest message asks for nothing new, such as "thanks". |
 | `read_requests` | Reads the thread's requests, their states and results, and whether the thread is settled. |
 | `link_pull_request` | Links a pull request to a request by hand, only when Catervas did not find it by itself. |
+| `hand_to_agent` | Gives a piece of work to another agent of the workspace. Catervas opens a new thread in that agent with the work as its request, and gives the result back to the first thread once the new thread is settled. A handed thread cannot hand work on again, and at most five handed threads can be open in a workspace at once. |
 
 ### Jobs
 

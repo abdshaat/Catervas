@@ -190,3 +190,26 @@ export async function callAskPerson(ask: (question: ChatQuestion) => Promise<{ i
     ? `The person sees the question on Waiting on you and in this chat (question ${asked.id}). Their answer comes to you in this thread as a new message, so end your reply now rather than wait for it.`
     : `Catervas cannot tell which thread this call came from, so the question waits in a new thread of its own (question ${asked.id}), on Waiting on you. The answer goes to that thread.`;
 }
+
+/**
+ * hand_to_agent (owner, 19 December 2026): the way agents of one workspace reach each other since card comments left
+ * with the board. It opens a new thread in the other agent; its result comes back to this thread once it settles.
+ */
+export const HAND_TO_AGENT_TOOL = {
+  name: "hand_to_agent",
+  description:
+    "Give a piece of work to another agent of this workspace. Catervas opens a new thread in that agent with the work as its request, and when that thread is settled, Catervas gives its result back to this thread as a message. Use it only for work the other agent is set up for, such as its own connections, skills or repository; do the rest yourself. Keep this thread's own request open until the result comes back. A thread that was handed to you cannot hand work on again, and at most five handed threads can be open in a workspace at once.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      agent: { type: "string", description: "The other agent's name, as the workspace lists it." },
+      request: { type: "string", description: "What the other agent is to do, written so that it can be done without reading this thread, at most 4,000 characters." },
+    },
+    required: ["agent", "request"],
+  },
+};
+
+export async function callHandToAgent(hand: (to: string, words: string) => Promise<{ sessionId: string; agentName: string }>, args: Args): Promise<string> {
+  const handed = await hand(text(args, "agent"), text(args, "request"));
+  return `${handed.agentName} has the work in a new thread (${handed.sessionId}). Catervas gives its result back to this thread when it is settled, so go on with other work or end your reply now.`;
+}
