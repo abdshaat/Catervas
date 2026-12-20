@@ -761,7 +761,7 @@ function kindSteps(kind: ModelSourceKind): string[] {
     case "claude":
       return ["Run claude setup-token in a terminal, and sign in.", "Paste the token it prints. It starts with sk-ant-oat."];
     case "chatgpt":
-      return ["Start this agent.", "Click Add, then sign in on the OpenAI page.", "Give each ChatGPT account to one agent only. Two agents on one account sign each other out."];
+      return ["Start this agent.", "Click Add, then sign in on the OpenAI page.", "Each sign-in belongs to this agent only. For another agent, sign in again on its tab."];
   }
 }
 

@@ -2376,6 +2376,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, agentChatGptFile(tokens, `catervas-standin-${randomBytes(12).toString("hex")}`), { mode: 0o600 });
       fs.writeFileSync(`${file}.catervas-model-center`, source.id, { mode: 0o600 });
+      done.add("chatgpt");
+    }
+    // An agent that lost a shared ChatGPT plan to another agent when each agent got its own Model center
+    // (20 December 2026) gets the same kind of made-up file, so that it can still open a conversation that began on
+    // the plan. The conversation then moves to the key in use.
+    const account = (JSON.parse(this.store.hostSetting(reopenOnlyKey(spec.id)) ?? "[]") as (string | null)[])[0];
+    const way = adapter.modelKinds?.chatgpt;
+    if (account !== undefined && !done.has("chatgpt") && spec.runtime.type === "local" && way && "signIn" in way) {
+      const signIn = adapter.signIns?.find((each) => each.id === way.signIn);
+      const file = signIn?.via === "harness" ? this.signedInFile(spec.id, signIn) : null;
+      if (file && !fs.existsSync(file)) {
+        const standIn = `catervas-standin-${randomBytes(12).toString("hex")}`;
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, agentChatGptFile({ access_token: standIn, refresh_token: "", expires_at: "", account_id: account }, standIn), { mode: 0o600 });
+        fs.writeFileSync(`${file}.catervas-model-center`, "reopen-only", { mode: 0o600 });
+      }
     }
   }
 
@@ -2740,6 +2756,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           const able = members.filter((record) => kindsOf(record).has("chatgpt"));
           const owner = able.find((record) => usedBy(record) === source.id) ?? able[0];
           if (owner) planOwner.set(source.id, owner.spec.id);
+        }
+        // Every other agent that could use a plan keeps only the plan's account id, so that it can still open a
+        // conversation that began on the plan (Goose needs the service's sign-in file at hand). It never gets a pass.
+        for (const source of shared.sources) {
+          if (source.kind !== "chatgpt") continue;
+          const account = parseChatGptTokens(this.vault.get(modelSecretKey(group.id, source.id)) ?? "")?.account_id ?? null;
+          for (const record of members) {
+            if (planOwner.get(source.id) === record.spec.id || !kindsOf(record).has("chatgpt")) continue;
+            const key = reopenOnlyKey(record.spec.id);
+            const had = JSON.parse(this.store.hostSetting(key) ?? "[]") as (string | null)[];
+            this.store.setHostSetting(key, JSON.stringify([...had, account]));
+          }
         }
         const taken = new Set<string>();
         for (const record of members) {
@@ -4754,13 +4782,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Delete an agent and its whole folder, the files it was working on included. */
   destroy(id: string): Promise<void> {
     this.limitResumes.clearAgent(id);
-    this.modelCenter.removeCenter(id);
     return this.locked(id, async () => {
       const record = this.record(id);
       this.setState(id, "stopping");
       this.live.get(id)?.client?.close();
       await this.runtime(record.spec).destroy(record.spec);
       this.vault.removePrefix(`agent/${id}/`);
+      this.modelCenter.removeCenter(id);
+      this.store.setHostSetting(reopenOnlyKey(id), "[]");
       this.live.delete(id);
       this.store.deleteAgent(id);
       this.jobs.onRemoved(id);
@@ -6260,3 +6289,7 @@ export function threadNote(sessionId: string): string {
   ].join(" ");
 }
 
+/** Where an agent keeps the account ids of ChatGPT plans that it may still need to open old conversations with. */
+function reopenOnlyKey(agentId: string): string {
+  return `model-center-reopen/${agentId}`;
+}

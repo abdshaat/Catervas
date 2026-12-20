@@ -39,7 +39,7 @@ The plan then shows under ChatGPT plan, named after its account.
 
 A ChatGPT sign-in must be renewed often, and OpenAI ends the old sign-in at each renewal. So Catervas keeps the plan's sign-in and renews it before it expires, and the agent gets only the current pass.
 
-Caution: Do not sign in to one ChatGPT account in the Model centers of two agents. Each renewal ends the other agent's sign-in, and that agent must sign in again.
+Each ChatGPT sign-in belongs to one agent. Catervas never copies a plan to a second agent, because a renewal of one copy ends the other copy. To give a plan to another Cato agent, sign in again on that agent's tab.
 
 ### Test a key or a subscription
 

@@ -227,6 +227,10 @@ describe("the split of a workspace's shared Model center, from before 20 Decembe
     expect(client.daemon.manager.modelCenter.read(group.id).sources).toEqual([]);
     expect(inside().vault.get(`model-center/${group.id}/msrc_split_ant`)).toBeUndefined();
     expect(inside().store.hostSetting(`model-center-split/${group.id}`)).not.toBeNull();
+    // The other plan-taking agent keeps only a note of the plan, to open conversations that began on it, and no pass.
+    expect(JSON.parse(inside().store.hostSetting(`model-center-reopen/${firstPlan.id}`) ?? "[]")).toHaveLength(1);
+    expect(inside().store.hostSetting(`model-center-reopen/${runsOnPlan.id}`)).toBeNull();
+    expect(inside().store.hostSetting(`model-center-reopen/${claude.id}`)).toBeNull();
 
     // A key a person removes from one agent afterwards does not come back at the next start.
     await client.call("DELETE", `/api/agents/${stand.id}/model-center/sources/msrc_split_oai`);
