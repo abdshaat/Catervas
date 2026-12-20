@@ -1,3 +1,4 @@
+import { codexLogin, codexPlan } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_HOME, contextHomeFiles, writeContextHome } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
@@ -2269,7 +2270,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const way = adapter.modelKinds?.[chosen.source.kind];
     if (!way || !spec.group) return;
     const fill = (value: string) => value.replaceAll("{{profile}}", view.home).replaceAll("{{workspace}}", view.workspace);
-    if ("signIn" in way) {
+    if (adapter.id === "codex" && chosen.source.kind === "chatgpt") {
+      const tokens = await this.freshChatGpt(spec.id, chosen.source.id, chosen.secret);
+      if (!tokens) throw new CatervasError(409, `Check the ChatGPT plan in ${spec.name}'s Model center before starting Codex.`);
+      codexPlan(view.home, tokens);
+    } else if ("signIn" in way) {
       const signIn = adapter.signIns?.find((each) => each.id === way.signIn);
       if (signIn?.via !== "harness") return;
       const file = this.signedInFile(spec.id, signIn);
@@ -2455,6 +2460,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (inUse.sourceId !== sourceId || inUse.centerId !== centerId) continue;
       const record = this.store.getAgent(agentId);
       const adapter = record ? getAdapter(record.spec.harness.id) : undefined;
+      if (adapter?.id === "codex") {
+        if (record?.state !== "running" || inUse.centerId !== agentId) continue;
+        if (!this.modelCenter.read(inUse.centerId).sources.some((source) => source.id === sourceId)) continue;
+        try {
+          codexPlan(agentPaths(agentId, this.catervasHome).home, tokens);
+        } catch {
+          console.warn(`Could not update the ChatGPT plan for Codex agent ${agentId}. Restart the agent.`);
+        }
+        continue;
+      }
       const way = adapter?.modelKinds?.chatgpt;
       const signIn = way && "signIn" in way ? adapter?.signIns?.find((each) => each.id === way.signIn) : undefined;
       if (signIn?.via !== "harness") continue;
@@ -2475,14 +2490,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
+  /**
+   * Remove a source from an agent's Model center. A Codex agent that runs on it loses the plan's sign-in file at
+   * once, because Codex reads it before each call.
+   */
+  removeModelSource(agentId: string, sourceId: string): void {
+    this.modelCenter.remove(agentId, sourceId);
+    const use = this.modelInUse.get(agentId);
+    if (use?.centerId !== agentId || use.sourceId !== sourceId) return;
+    const record = this.store.getAgent(agentId);
+    if (record?.spec.harness.id !== "codex") return;
+    codexPlan(agentPaths(agentId, this.catervasHome).home, null);
+    this.modelInUse.delete(agentId);
+    fs.rmSync(path.join(agentPaths(agentId, this.catervasHome).run, "model-in-use.json"), { force: true });
+  }
+
   /** Model center ChatGPT sign-ins under way, by the agent whose Model center gets the plan: the agent whose harness runs it. */
   private readonly modelSignIns = new Map<string, string>();
+  /** The device code that Codex gave for a sign-in under way, by the agent whose Model center gets the plan. */
+  private readonly devicePrompts = new Map<string, { page: string; code: string }>();
 
   /**
-   * Add a ChatGPT plan to an agent's Model center. Goose runs the sign-in, so a running Cato agent on this computer
-   * lends its harness: the agent itself when it runs, or else another Cato of its workspace. The page shows in the
-   * Model center, and the file Goose writes is saved in the agent's Model center and leaves the helper's folder. A
-   * sign-in of the helper's own is put back afterwards.
+   * Add a ChatGPT plan to an agent's Model center. Goose runs the browser sign-in, so a running Cato agent on this
+   * computer lends its harness: the agent itself when it is a running Cato, or else another Cato of its workspace. The
+   * page shows in the Model center, and the file Goose writes is saved in the agent's Model center and leaves the
+   * helper's folder. A sign-in of the helper's own is put back afterwards. Without a running Cato, a local Codex agent
+   * of the workspace lets the installed Codex program sign in with a device code, in a temporary profile; it never
+   * runs in an agent's project or replaces the person's own sign-in.
    */
   async addModelChatGptPlan(agentId: string, label?: string): Promise<ModelCenterView> {
     const target = this.modelCenterAgent(agentId);
@@ -2493,11 +2527,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (target.spec.runtime.type !== "local") throw new CatervasError(400, "Only an agent on this computer can use a ChatGPT plan.");
     if (this.modelSignIns.has(agentId)) throw new CatervasError(409, "A ChatGPT sign-in is already under way for this agent.");
     const groupId = target.spec.group!.groupId;
-    const able = (record: AgentRecord) =>
-      record.spec.runtime.type === "local" && record.state === "running" && getAdapter(record.spec.harness.id)?.modelKinds?.chatgpt !== undefined;
+    const able = (record: AgentRecord) => {
+      const adapter = getAdapter(record.spec.harness.id);
+      return record.spec.runtime.type === "local" && record.state === "running" && adapter?.id !== "codex" && adapter?.modelKinds?.chatgpt !== undefined;
+    };
     const helper = able(target) ? target : this.store.listAgents().find((record) => record.spec.group?.groupId === groupId && able(record));
     if (!helper) {
-      throw new CatervasError(409, `Goose runs the ChatGPT sign-in. Start ${target.spec.name}, then try again.`);
+      const codex = target.spec.harness.id === "codex"
+        ? target
+        : this.store.listAgents().find(({ spec }) => spec.group?.groupId === groupId && spec.runtime.type === "local" && spec.harness.id === "codex");
+      if (!codex) throw new CatervasError(409, `Goose runs the ChatGPT sign-in. Start ${target.spec.name}, or create a local Codex agent in this workspace, then try again.`);
+      this.modelSignIns.set(agentId, codex.spec.id);
+      try {
+        this.emitModelCenter(agentId);
+        const { detected } = await this.usable("codex", "local");
+        const tokens = await codexLogin(this.catervasHome, detected.path, (prompt) => {
+          this.devicePrompts.set(agentId, prompt);
+          this.emitModelCenter(agentId);
+        });
+        this.modelCenterAgent(agentId);
+        const text = JSON.stringify(tokens);
+        this.modelCenter.addChatGptPlan(agentId, text, label?.trim() || chatGptAccountName(text) || undefined);
+      } finally {
+        this.devicePrompts.delete(agentId);
+        this.modelSignIns.delete(agentId);
+        this.emitModelCenter(agentId);
+      }
+      return this.modelCenterView(agentId);
     }
     const adapter = getAdapter(helper.spec.harness.id)!;
     const way = adapter.modelKinds?.chatgpt;
@@ -2597,7 +2653,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
     }
     const helper = this.modelSignIns.get(agentId);
-    const signingIn = helper === undefined ? null : { page: this.ownSignInsUnderWay.get(helper)?.page ?? null };
+    const signingIn = helper === undefined ? null : this.devicePrompts.get(agentId) ?? { page: this.ownSignInsUnderWay.get(helper)?.page ?? null };
     return {
       ...saved,
       agent: { id: agentId, name: record.spec.name, program, kinds: MODEL_SOURCE_KINDS.filter((each) => kinds.has(each)), sourceId, why },
@@ -2763,7 +2819,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           if (source.kind !== "chatgpt") continue;
           const account = parseChatGptTokens(this.vault.get(modelSecretKey(group.id, source.id)) ?? "")?.account_id ?? null;
           for (const record of members) {
-            if (planOwner.get(source.id) === record.spec.id || !kindsOf(record).has("chatgpt")) continue;
+            if (planOwner.get(source.id) === record.spec.id || !kindsOf(record).has("chatgpt") || !getAdapter(record.spec.harness.id)?.reopenOptions) continue;
             const key = reopenOnlyKey(record.spec.id);
             const had = JSON.parse(this.store.hostSetting(key) ?? "[]") as (string | null)[];
             this.store.setHostSetting(key, JSON.stringify([...had, account]));
@@ -4540,6 +4596,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // wrote into the agent's folder at its last start goes back to the Model center first, with any tokens Goose
         // renewed since.
         this.takeBackModelSignIn(spec, adapter);
+        if (adapter.id === "codex" && spec.runtime.type === "local") codexPlan(view.home, null);
         // When every source it can use rests at its limit, it starts on the one whose rest ends first rather than
         // with no key at all (owner's fault of 19 December 2026).
         const fromCenter = this.modelCenterSource(spec, adapter, true, preferSource);
@@ -4630,6 +4687,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.collectLeftovers(this.record(id));
       if (by === "person") this.store.clearInterrupted(id);
       this.setState(id, "stopped");
+      if (record.spec.harness.id === "codex" && record.spec.runtime.type === "local") codexPlan(agentPaths(id, this.catervasHome).home, null);
       return this.get(id);
     });
   }

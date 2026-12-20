@@ -52,13 +52,14 @@ beforeAll(async () => {
   );
   process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
   fs.mkdirSync(path.join(home, "manifests"), { recursive: true });
-  const manifest = (id: string, displayName: string, modelKinds: object) =>
+  const manifest = (id: string, displayName: string, modelKinds: object, more: object = {}) =>
     fs.writeFileSync(
       path.join(home, "manifests", `${id}.json`),
-      JSON.stringify({ id, displayName, binaries: ["kinds-harness"], launch: { kind: "binary", args: ["acp"] }, modelKinds }),
+      JSON.stringify({ id, displayName, binaries: ["kinds-harness"], launch: { kind: "binary", args: ["acp"] }, modelKinds, ...more }),
     );
   manifest("claude-like", "Claude-like", { anthropic: { env: "FAKE_ANTHROPIC_KEY" }, claude: { env: "FAKE_LONG_SIGN_IN" } });
-  manifest("plan-like", "Plan-like", { anthropic: { env: "FAKE_ANTHROPIC_KEY" }, chatgpt: { signIn: "chatgpt" } });
+  // Like Goose, it keeps the service in each conversation, so it needs a plan's sign-in file to open an old one.
+  manifest("plan-like", "Plan-like", { anthropic: { env: "FAKE_ANTHROPIC_KEY" }, chatgpt: { signIn: "chatgpt" } }, { reopenOptions: { provider: "FAKE_PROVIDER" } });
   client = await boot(home, undefined, { ensureHelper });
 });
 

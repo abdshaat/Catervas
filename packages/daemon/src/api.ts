@@ -999,7 +999,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     );
     routes.delete<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source", async (request) => {
       const id = center(request.params.id);
-      manager.modelCenter.remove(id, request.params.source);
+      manager.removeModelSource(id, request.params.source);
       return changedCenter(id);
     });
     routes.put<{ Params: Params }>("/api/agents/:id/model-center/order", async (request) => {

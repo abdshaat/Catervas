@@ -92,8 +92,8 @@ export interface ModelCenterView {
    * saying.
    */
   agent: { id: string; name: string; program: string; kinds: ModelSourceKind[]; sourceId: string | null; why: string | null };
-  /** A ChatGPT sign-in under way for this Model center, with the page to open once the harness gave it. */
-  signingIn: { page: string | null } | null;
+  /** An active ChatGPT sign-in, with the page to open once it is known. Only Codex supplies a device code. */
+  signingIn: { page: string | null; code?: string } | null;
 }
 
 /** How long a source counts as at its limit after a refusal, when the maker does not say. */
