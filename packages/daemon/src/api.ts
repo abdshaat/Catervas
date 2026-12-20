@@ -185,6 +185,7 @@ const ModelPlanBody = z.object({ label: z.string().max(60).optional() });
 const ModelSourceBody = z.object({ label: z.string().min(1).max(60).optional(), tryAgain: z.literal(true).optional() });
 const ModelOrderBody = z.object({ order: z.array(z.string()).max(200) });
 const ModelAtLimitBody = z.object({ atLimit: z.enum(["fallback", "stop"]) });
+const ModelContinueAfterLimitBody = z.object({ continueAfterLimit: z.boolean() });
 const EventsQuery = z.object({
   after: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(1000).default(500),
@@ -965,6 +966,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     routes.put<{ Params: Params }>("/api/groups/:id/model-center/order", async (request) => {
       manager.group(request.params.id);
       manager.modelCenter.setOrder(request.params.id, ModelOrderBody.parse(request.body).order);
+      return changedCenter(request.params.id);
+    });
+    routes.put<{ Params: Params }>("/api/groups/:id/model-center/continue-after-limit", async (request) => {
+      manager.group(request.params.id);
+      manager.modelCenter.setContinueAfterLimit(request.params.id, ModelContinueAfterLimitBody.parse(request.body).continueAfterLimit);
       return changedCenter(request.params.id);
     });
     routes.put<{ Params: Params }>("/api/groups/:id/model-center/at-limit", async (request) => {

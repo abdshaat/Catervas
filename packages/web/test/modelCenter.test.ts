@@ -10,7 +10,7 @@ const group = { id: "demo", name: "Demo" } as GroupView;
 const page = "https://auth.openai.com/codex/device";
 
 function render(signingIn: ModelCenterView["signingIn"]) {
-  const view: ModelCenterView = { sources: [], order: [], agents: [], atLimit: "fallback", signingIn };
+  const view: ModelCenterView = { sources: [], order: [], agents: [], atLimit: "fallback", continueAfterLimit: false, signingIn };
   vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), modelCenters: { [group.id]: view } });
   return renderToStaticMarkup(createElement(ModelCenterSection, { group }));
 }

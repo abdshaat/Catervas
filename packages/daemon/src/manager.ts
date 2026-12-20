@@ -125,6 +125,7 @@ import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-s
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
 import { workspaceNote, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
+import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
 import { agentChatGptFile, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
 import type { ConnectorSignIn } from "./oauth.js";
@@ -510,6 +511,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly baseUrl: () => string;
   /** Each workspace's keys and subscriptions, and the order its agents use them in. See ModelCenter. */
   readonly modelCenter: ModelCenter;
+  readonly limitResumes: LimitResumes;
+  private checkingLimitResumes = false;
   /** The Model center source each running agent was started with, by agent. */
   /** The look every few minutes at the shared ChatGPT plans in use. */
   private readonly planRenewal: ReturnType<typeof setInterval>;
@@ -550,6 +553,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.searchConsoleUrl = options.searchConsoleUrl;
     this.callLimits = options.callLimits ?? NO_LIMITS;
     this.store = options.store;
+    this.limitResumes = new LimitResumes(this.store);
     this.people = new People(options.store);
     this.rights = new Rights(options.store);
     this.catervasHome = options.catervasHome;
@@ -569,6 +573,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.credentialHelper = options.credentialHelper;
     this.baseUrl = options.baseUrl;
     this.modelCenter = new ModelCenter(this.store, this.vault);
+    this.on("model-center", (groupId) => {
+      // Clear now, not on the timer: a person can switch off and on between two checks.
+      if (!this.modelCenter.read(groupId).continueAfterLimit) this.limitResumes.clearGroup(groupId);
+    });
     this.modelHttp = options.modelHttp ?? nodeHttp;
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
@@ -1666,6 +1674,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   deleteGroup(id: string): void {
     this.workspaces.deleteGroup(id);
+    this.limitResumes.clearGroup(id);
     this.modelCenter.removeGroup(id);
   }
 
@@ -2070,14 +2079,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * takes and that is not resting at its limit. With `orResting`, the one whose rest ends first when all of them rest,
    * so that an agent that starts then still has a key (owner's fault of 19 December 2026).
    */
-  private modelCenterSource(spec: AgentSpec, adapter: HarnessAdapter, orResting = false): ReturnType<ModelCenter["pick"]> {
+  private modelCenterSource(spec: AgentSpec, adapter: HarnessAdapter, orResting = false, prefer?: string): ReturnType<ModelCenter["pick"]> {
     if (!spec.group || !adapter.modelKinds) return null;
     const kinds = this.modelKindsOf(adapter);
     // Goose's ChatGPT sign-in file is read inside the agent's own folder, which only an agent on this computer has
     // as a plain folder.
     if (spec.runtime.type !== "local") kinds.delete("chatgpt");
     const chosen = readModelPick(spec.settings[MODEL_PICK_SETTING]);
-    return this.modelCenter.pick(spec.group.groupId, kinds, undefined, chosen?.sourceId, orResting);
+    return this.modelCenter.pick(spec.group.groupId, kinds, undefined, prefer ?? chosen?.sourceId, orResting);
   }
 
   /**
@@ -2580,14 +2589,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       });
     const helper = this.modelSignIns.get(groupId);
     const signingIn = helper === undefined ? null : this.devicePrompts.get(groupId) ?? { page: this.ownSignInsUnderWay.get(helper)?.page ?? null };
-    return { sources: saved.sources, order: saved.order, atLimit: saved.atLimit, agents, signingIn };
+    return { ...saved, agents, signingIn };
   }
 
   /**
    * A reply ended with the maker's refusal. When it refused because of a limit and the agent runs on a Model center
-   * source, that source rests for an hour. Then, if the workspace says to use the fallback and another source fits,
-   * the agent starts again on it and the message is sent again in the same conversation; otherwise the conversation
-   * says that the agents stopped, and why.
+   * source, rest that source. An immediate fallback repeats the message. When there is no fallback, save the
+   * conversation, not the message: after the reset the agent only needs a cue to continue its existing work.
    */
   private async onModelRefusal(agentId: string, sessionId: string | null, message: string, timeWords: string[] = [message]): Promise<void> {
     const inUse = this.modelInUse.get(agentId);
@@ -2605,26 +2613,96 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const say = (text: string) => {
         if (sessionId !== null) this.append(agentId, sessionId, { type: "message.delta", role: "assistant", text });
       };
+      if (sessionId === null || this.store.runSessions(agentId).has(sessionId)) return;
       if (saved.atLimit === "stop" || !next) {
+        const waiting = saved.continueAfterLimit && record.stoppedBy !== "person"
+          && !this.store.interruptedTurns(agentId, "person").some((turn) => turn.sessionId === sessionId);
+        const resume = waiting ? this.limitResumes.wait(sessionId, agentId, inUse.groupId, inUse.sourceId) : false;
         say(
           saved.atLimit === "stop"
             ? `\n\n${inUse.label} reached its limit.${back} The Model center is set to stop, so ${record.spec.name} waits until the limit resets, or until you choose another key in the workspace's Settings.`
             : `\n\n${inUse.label} reached its limit.${back} The Model center has no other key or subscription that ${adapter?.displayName ?? "this agent program"} can use. To go on before then, add one in the workspace's Settings.`,
         );
+        if (waiting) say(resume ? " Catervas will continue this thread when a suitable key is ready." : " Catervas stopped automatic attempts after three limits in a row. Send a message to continue.");
         return;
       }
-      const last = sessionId !== null ? this.lastPrompts.get(`${agentId} ${sessionId}`) : undefined;
+      const last = this.lastPrompts.get(`${agentId} ${sessionId}`);
       const lastText = last?.text.trim() ? last.text : null;
       say(`\n\n${inUse.label} reached its limit.${back} ${record.spec.name} moves to ${next.source.label}${lastText ? " and sends your message again" : ""}.`);
       // The refused reply has ended. Left marked as being written, the restart would note it as cut short and send
       // the general note that the agent was restarted in place of the person's own message, which goes next.
-      if (sessionId !== null && lastText) this.liveState(agentId).busy.delete(sessionId);
+      if (lastText) this.liveState(agentId).busy.delete(sessionId);
       await this.moveModel(agentId);
-      if (sessionId !== null && last && lastText) await this.prompt(agentId, sessionId, last.text, last.author);
+      if (last && lastText) await this.deliverPrompt(agentId, sessionId, last.text, last.author);
     } catch (error) {
       console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
     } finally {
       this.modelMoving.delete(agentId);
+    }
+  }
+
+  /** Check durable waits after boot and on the daemon's timer. Concurrent checks share no deliveries. */
+  async tickLimitResumes(): Promise<void> {
+    if (this.checkingLimitResumes || this.detaching) return;
+    this.checkingLimitResumes = true;
+    try {
+      for (const wait of this.limitResumes.pending()) {
+        if (this.detaching) return;
+        const { agentId, sessionId, groupId, sourceId } = wait;
+        const record = this.store.getAgent(agentId);
+        const saved = this.modelCenter.read(groupId);
+        if (!record || record.spec.group?.groupId !== groupId || record.stoppedBy === "person" || !saved.continueAfterLimit ||
+            !this.store.getSession(agentId, sessionId) || this.store.runSessions(agentId).has(sessionId)) {
+          this.limitResumes.clear(sessionId);
+          continue;
+        }
+        const adapter = getAdapter(record.spec.harness.id);
+        if (!adapter || this.modelMoving.has(agentId) || this.locks.has(agentId)) continue;
+        const ready = () => {
+          const policy = this.modelCenter.read(groupId);
+          if (!policy.continueAfterLimit) return null;
+          const stop = policy.atLimit === "stop";
+          const id = this.modelCenterSource(record.spec, adapter, false, stop ? sourceId : undefined)?.source.id;
+          return id && (!stop || id === sourceId) ? id : null;
+        };
+        const target = ready();
+        if (!target || (record.state !== "running" && record.state !== "stopped")) continue;
+        const live = this.liveState(agentId);
+        if (live.busy.has(sessionId) || this.waitingAfterReply(agentId).includes(sessionId)) continue;
+        const current = () => !this.detaching && this.limitResumes.pending().some((each) => each.sessionId === sessionId && each.sourceId === sourceId);
+        try {
+          if (record.state === "stopped") {
+            await this.startOnSource(agentId, target);
+          } else if (this.modelInUse.get(agentId)?.sourceId !== target) {
+            // A restart would interrupt other threads. Wait until the entire agent is idle.
+            if (live.busy.size || this.waitingAfterReply(agentId).length) continue;
+            const move = (async () => {
+              await this.stopAgent(agentId, "catervas");
+              if (!this.detaching) await this.startOnSource(agentId, target);
+            })();
+            this.modelMoves.set(agentId, move);
+            try { await move; } finally { this.modelMoves.delete(agentId); }
+          }
+          if (!current() || ready() !== target || this.modelInUse.get(agentId)?.sourceId !== target) continue;
+          const now = this.record(agentId);
+          const stored = this.store.getSession(agentId, sessionId);
+          if (now.state !== "running" || !stored) continue;
+          const session = stored.epoch === now.epoch ? stored : await this.resume(now, stored);
+          // The person can cancel, write, disable the switch or stop the agent during any await above.
+          // Claim only immediately before delivery. A daemon restart must never send the same continuation twice.
+          if (!current() || ready() !== target || this.liveState(agentId).busy.has(sessionId) || !this.limitResumes.claim(sessionId)) continue;
+          this.lastPrompts.set(`${agentId} ${sessionId}`, { text: CONTINUE_AFTER_LIMIT_TEXT });
+          await this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT });
+        } catch (error) {
+          if (this.detaching) return;
+          if (this.store.getSession(agentId, sessionId) && this.record(agentId).stoppedBy !== "person") {
+            this.limitResumes.clear(sessionId);
+            this.append(agentId, sessionId, { type: "error", message: `Catervas could not continue this thread after the limit: ${(error as Error).message}` });
+          }
+        }
+      }
+    } finally {
+      this.checkingLimitResumes = false;
     }
   }
 
@@ -4325,8 +4403,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   start(id: string): Promise<AgentView> {
+    return this.startOnSource(id);
+  }
+
+  private startOnSource(id: string, preferSource?: string): Promise<AgentView> {
     return this.locked(id, async () => {
       const record = this.record(id);
+      // A person can stop an agent while an automatic source change waits for the agent lock.
+      if (preferSource !== undefined && record.stoppedBy === "person") return this.get(id);
       let { spec } = record;
       const runtime = this.runtime(spec);
       if (record.state === "running" && this.live.get(id)?.client) return this.get(id);
@@ -4375,7 +4459,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (adapter.id === "codex" && spec.runtime.type === "local") codexPlan(view.home, null);
         // When every source it can use rests at its limit, it starts on the one whose rest ends first rather than
         // with no key at all (owner's fault of 19 December 2026).
-        const fromCenter = this.modelCenterSource(spec, adapter, true);
+        const fromCenter = this.modelCenterSource(spec, adapter, true, preferSource);
         if (fromCenter) await this.launchWithModelSource(spec, adapter, launch, view, fromCenter);
         else {
           this.modelInUse.delete(id);
@@ -4438,6 +4522,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Stop an agent because the person asked. It stays stopped, and no task of its is carried on. */
   stop(id: string): Promise<AgentView> {
+    this.limitResumes.clearAgent(id);
     return this.stopAgent(id, "person");
   }
 
@@ -4450,6 +4535,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.locked(id, async () => {
       const record = this.record(id);
       if (by === "person") {
+        this.limitResumes.clearAgent(id);
         this.store.setStoppedBy(id, "person");
         this.store.clearInterrupted(id);
       }
@@ -4613,6 +4699,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Delete an agent and its whole folder, the files it was working on included. */
   destroy(id: string): Promise<void> {
+    this.limitResumes.clearAgent(id);
     return this.locked(id, async () => {
       const record = this.record(id);
       this.setState(id, "stopping");
@@ -4984,6 +5071,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     uploads: readonly string[] = [],
   ): Promise<void> {
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+    this.limitResumes.clear(sessionId);
+    await this.deliverPrompt(agentId, sessionId, text, author, uploads);
+  }
+
+  private async deliverPrompt(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = []): Promise<void> {
     await this.takeBetterModelSource(agentId);
     const record = this.record(agentId);
     const stored = this.store.getSession(agentId, sessionId)!;
@@ -5065,7 +5157,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (error instanceof RequestRefused) throw new CatervasError(409, `The message did not reach ${record.spec.name}: ${(error as Error).message}`);
       throw error;
     }
-    if (answer?.outcome === "injected") return "steered";
+    if (answer?.outcome === "injected") {
+      this.limitResumes.clear(sessionId);
+      return "steered";
+    }
     if (answer?.outcome === "idle") {
       // The turn ended while the message was on its way, so nothing was sent: it starts the next reply instead.
       await this.prompt(agentId, sessionId, text, author);
@@ -5132,6 +5227,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Stop a reply because the person asked. The turn is theirs to start again, so it is never carried on. */
   async cancel(agentId: string, sessionId: string): Promise<void> {
+    if (this.store.getSession(agentId, sessionId)) this.limitResumes.clear(sessionId);
     this.liveSession(agentId, sessionId);
     if (this.liveState(agentId).busy.has(sessionId)) {
       this.store.noteInterrupted(agentId, sessionId, "person", null);
@@ -5159,6 +5255,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const session = this.store.getSession(agentId, sessionId);
     if (!session) throw new CatervasError(404, "There is no conversation with that id.");
     const live = this.liveState(agentId);
+    this.limitResumes.clear(sessionId);
     // A run that was using this conversation ends, before the reply in it is stopped.
     this.jobs.onSessionDeleted(agentId, sessionId);
     this.notices.onSessionDeleted(agentId, sessionId);
@@ -5756,9 +5853,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
     // the maker's reason, which the error alone often does not (Goose says "Authentication required" or the like).
     if (raw.event.type === "error" && this.modelInUse.has(agentId)) {
+      const previousEnd = sessionId ? this.store.lastTurnEnd(agentId, sessionId)?.seq ?? 0 : 0;
       const said = this.store
         .recentEventsOfType(agentId, "message.delta", 20)
-        .filter((stored) => stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "assistant" && stored.event.parent === undefined)
+        .filter((stored) => stored.seq > previousEnd && stored.sessionId === sessionId && stored.event.type === "message.delta" && stored.event.role === "assistant" && stored.event.parent === undefined)
         .sort((a, b) => a.seq - b.seq)
         .slice(-6)
         .map((stored) => (stored.event.type === "message.delta" ? stored.event.text : ""));
@@ -5824,6 +5922,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (stored.event.type === "turn.start") {
         this.store.clearInterrupted(agentId, { sessionId: stored.sessionId });
       } else if (stored.event.type === "turn.end") {
+        if (stored.event.reason === "done") this.limitResumes.clear(stored.sessionId);
         this.store.clearInterrupted(agentId, { sessionId: stored.sessionId, source: "person" });
         const groupId = this.store.getAgent(agentId)?.spec.group?.groupId ?? null;
         this.costs.record({ kind: "reply.end", agentId, groupId, at: stored.ts });
