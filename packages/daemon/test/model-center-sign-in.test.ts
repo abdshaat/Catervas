@@ -129,3 +129,33 @@ describe("a ChatGPT plan in the Model center", () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 });
+
+it('connects a stopped local Codex without Cato and keeps the device code in its workspace', async () => {
+  const group = await newGroup('Codex alone');
+  const other = await newGroup('Other');
+  const binary = path.join(home, 'host-bin', 'codex');
+  const access = `test.${Buffer.from(JSON.stringify({exp: 2100000000})).toString('base64url')}.test`;
+  const tokens = { access_token: access, refresh_token: 'renew-in-center', id_token: 'test.e30.test', account_id: 'demo' };
+  fs.writeFileSync(binary, `#!/bin/sh
+if [ "$1" = "--version" ]; then echo 'codex 0.177.4'; exit; fi
+[ "$1 $2" = 'login --device-auth' ] || exit 1
+echo 'https://auth.openai.com/codex/device' >&2
+printf '\\033[94mTEST-1234\\033[0m\\n' >&2
+sleep 0.5
+echo '${JSON.stringify({tokens})}' > "$CODEX_HOME/auth.json"
+`, {mode: 0o755});
+  const agent = await client.createAgent({harness:{id:'codex'}, groupId:group.id, start:false});
+  expect((await center(group.id)).agents.map(a => a.id)).toContain(agent.id);
+  const route = `/api/groups/${group.id}/model-center/chatgpt`;
+  const pending = client.call<ModelCenterView>('POST', route, {});
+  await expect.poll(async () => (await center(group.id)).signingIn).toMatchObject({page:'https://auth.openai.com/codex/device', code:'TEST-1234'});
+  expect((await center(other.id)).signingIn).toBeNull();
+  await expect(client.call('POST',route,{})).rejects.toThrow('already under way');
+  const view = await pending;
+  expect(view.signingIn).toBeNull();
+  expect(view.sources[0]?.kind).toBe('chatgpt');
+  expect(view.agents[0]?.sourceId).toBe(view.sources[0]?.id);
+  expect(JSON.stringify(view)).not.toContain('renew-in-center');
+  expect((await center(other.id)).sources).toEqual([]);
+  expect(fs.readdirSync(home).filter(name => name.startsWith('codex-login-'))).toEqual([]);
+});
