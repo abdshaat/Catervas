@@ -1,3 +1,4 @@
+import { provider as mailProvider } from "./mail-provider.js";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -1529,6 +1530,33 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
         send({ type: "error", error: (error as Error).message });
       }
     });
+  });
+
+  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", (request, reply) => {
+    reply.header("cache-control", "no-store");
+    const status = (provider: "gmail" | "outlook") => {
+      const s = manager.mailScope(request.params.id, personOf(request).id, provider);
+      const { thread } = z.object({ thread: z.string().optional() }).parse(request.query);
+      return { ...manager.mail.status(s), review: thread ? manager.mail.review(s, thread) : undefined };
+    };
+    return { gmail: status("gmail"), outlook: status("outlook") };
+  });
+  routes.post<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    const body = z.object({
+      provider: mailProvider,
+      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer"]),
+    }).parse(request.body);
+    const s = manager.mailScope(request.params.id, personOf(request).id, body.provider);
+    if (body.action === "connect" || body.action === "enable") {
+      return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s));
+    }
+    if (body.action === "answer") {
+      const { thread, id, allow } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean() }).parse(request.body);
+      manager.mail.answer(s, thread, id, allow);
+    } else if (body.action === "cancel") manager.mail.cancel(s);
+    else manager.mail.disconnect(s);
+    return manager.mail.status(s);
   });
 
   await registerConnectorProxy(app, manager);

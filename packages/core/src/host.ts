@@ -7,6 +7,8 @@ export interface HostOffers {
   agents: boolean;
   /** This Catervas's own shelf of connectors and skills, and the catalogs to add from. */
   shelf: boolean;
+  /** Personal Gmail and Outlook accounts, managed by this service. */
+  personalMail: boolean;
   /**
    * The Ecosystems section of "Connectors and skills": ready-made bundles of connectors and skills given to an
    * agent in one step. A host that offers it without the shelf shows that page with this section only.
@@ -80,6 +82,7 @@ export interface HostOffers {
 export const EVERYTHING_OFFERED: HostOffers = {
   agents: true,
   shelf: true,
+  personalMail: true,
   ecosystems: true,
   github: true,
   discord: true,

@@ -1,3 +1,4 @@
+import { mailTool } from "./mail-provider.js";
 import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool } from "./thread-tools.js";
 import type { Threads } from "./threads.js";
 import type { RouteTable } from "./routes.js";
@@ -93,6 +94,7 @@ const pageRef = {
 const emoji = { type: "string", description: "One emoji, such as 📘. Empty to remove it." };
 /** What an agent can do with its workspace's pages, and the tools of the conversation with the person. */
 const BASE_TOOLS = [
+  mailTool,
   {
     name: "give_file",
     description:
@@ -655,6 +657,7 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
 
 /** Who is asking: an agent, in the workspace it belongs to. */
 export interface WorkspaceCaller {
+  personalMail?: (args: Record<string, unknown>) => Promise<unknown>;
   groupId: string;
   agentId: string;
   agentName: string;
@@ -1275,10 +1278,11 @@ export async function registerWorkspaceMcp(
     name: WORKSPACE_CONNECTOR,
     title: "Catervas workspace pages, threads and jobs",
     instructions: workspaceInstructions(offers),
-    tools: () => workspaceTools(offers),
+    tools: (caller) => caller.personalMail && !caller.inRun ? workspaceTools(offers) : workspaceTools(offers).filter((tool) => tool !== mailTool),
     removed: REMOVED_TOOLS,
     authorise,
     call: async (caller, name, args) => {
+      if (name === mailTool.name && caller.personalMail && !caller.inRun) return caller.personalMail(args);
       const before = pageBefore(items, caller, name, args);
       const result =
         name === ASK_PERSON_TOOL.name && caller.askPerson

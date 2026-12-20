@@ -27,6 +27,7 @@ export interface ToolEntry {
 }
 
 const OWNERS: readonly [RegExp, string][] = [
+  [/^personal_mail$/, "Personal email"],
   [/_request(s)?$|^hand_to_agent$/, "Threads"],
   // Documents and design systems, through one set of tools (plan "Artifacts", 19 December 2026).
   [/artifact/, "Artifacts"],

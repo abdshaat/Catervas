@@ -1,3 +1,4 @@
+import { MailLibrary, matchesMail } from "./PersonalMail";
 import {
   Activity,
   ArrowLeft,
@@ -225,6 +226,7 @@ export function Directory({
   };
   const perCategory = categoryCounts(shown);
   const found = searchDirectory(shown, query);
+  const mailMatches = headingLevel === 1 && kind !== "skill" ? matchesMail(query).length : 0;
   const searching = query.trim() !== "";
   const Heading = headingLevel === 1 ? "h1" : "h2";
   const what = kind === "connector" ? "connectors" : kind === "skill" ? "skills" : "connectors and skills";
@@ -289,8 +291,9 @@ export function Directory({
       </div>
 
       {searching ? (
-        <Shelf title={found.length === 1 ? "1 found" : `${found.length} found`}>
-          {found.length === 0 ? (
+        <Shelf title={found.length + mailMatches === 1 ? "1 found" : `${found.length + mailMatches} found`}>
+          {mailMatches > 0 && <MailLibrary query={query} />}
+          {found.length + mailMatches === 0 ? (
             <p className="text-[13px] text-ink-2">
               Nothing matches “{query.trim()}”. Try a shorter word, or the name of the service.
               {offers.shelf && " A service that is not here can be added by its address with Add."}
@@ -318,6 +321,7 @@ export function Directory({
         </section>
       ) : (
         <>
+          {mailMatches > 0 && <MailLibrary />}
           {lead?.(kind)}
           {(["used", "trending", "new"] as const).map(
             (id) =>
@@ -646,7 +650,7 @@ interface Recipient {
 export function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent?: AgentView; onClose: () => void }) {
   const state = useCatervas();
   const space = spaceOn(state);
-  const scoped = item.kind === "skill" && !forAgent;
+  const scoped = !forAgent;
   const agents = scoped ? agentsOn(space, state.agents, state.groups) : state.agents;
   const groups = scoped ? state.groups.filter((group) => group.id === space) : state.groups;
   const route = giveRoute(item);

@@ -63,7 +63,7 @@ import type { ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/c
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
-import { firstPage, startReads } from "./hostOffers";
+import { firstPage, hostOffers, startReads } from "./hostOffers";
 import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
@@ -626,7 +626,7 @@ class Store {
     };
     // What this Catervas offers comes first; what it does not offer is not asked for, and starts empty.
     const host = await read<HostOffers>("/api/host");
-    const offers: HostOffers = host.ok ? { ...EVERYTHING_OFFERED, ...host.value } : EVERYTHING_OFFERED;
+    const offers = hostOffers(host.ok ? host.value : undefined);
     const offered = startReads(offers);
     const ask = <T>(route: string, nothing: T): ReturnType<typeof read<T>> =>
       offered[route] !== false ? read<T>(route) : Promise.resolve({ ok: true as const, value: nothing });

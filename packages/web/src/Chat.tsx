@@ -1,3 +1,4 @@
+import { ChatMail } from "./PersonalMail";
 import { conversationNote } from "./agentWords";
 import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
@@ -343,6 +344,7 @@ export function Chat({
             </Button>
           )}
           <ConnectorNotices agent={agent} />
+          {agent.group && !agent.jobsOnly && !shared && <ChatMail key={conversationKey} agent={agent} thread={sessionId} busy={transcript.busy} />}
           {needsModel && (
             <ConnectCato
               key={agent.id}
