@@ -76,7 +76,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
       : "- A document keeps every version, and a deleted document can be brought back, so documents are changed and deleted without asking anyone. Deleting a job asks the owner first.",
     `- The older page tools, such as create_page and edit_page, still work${offers.designSystem ? ", and so do the older design system tools" : ""}; use the artifact tools.`,
     "- Each tool's description says how it works. Read it before you first use the tool.",
-    '- Something Catervas tells you may come at the end of any of these tools\' answers, under the words "arrived for you while you were working". Deal with it in the same reply.',
+    '- Something Catervas tells you, such as news about the workspace\'s goal, may come at the end of any of these tools\' answers, under the words "arrived for you while you were working". Deal with it in the same reply.',
   ].join("\n");
 }
 

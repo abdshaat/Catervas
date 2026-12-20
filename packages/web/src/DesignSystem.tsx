@@ -1912,7 +1912,7 @@ function AllComments({ view, onClose, onOpen }: { view: DesignSystemView; onClos
                       <span className="flex items-center gap-1.5 text-[12px]">
                         <span className="font-medium">{comment.author}</span>
                         {comment.kind === "suggestion" && <span className="rounded-[5px] bg-work-soft px-1.5 leading-5 text-work-ink">Suggestion</span>}
-                        {comment.cardId && <span className="text-ink-3">sent to {view.agent ?? "the agent"}</span>}
+                        {comment.threadId && <span className="text-ink-3">sent to {view.agent ?? "the agent"}</span>}
                       </span>
                       <span className="mt-0.5 line-clamp-3 block">{comment.text}</span>
                     </button>

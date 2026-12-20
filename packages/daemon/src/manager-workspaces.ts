@@ -5,7 +5,6 @@ import { exportSourceOf, type ExportSource, type ExportThread } from "./workspac
 import fs from "node:fs";
 import path from "node:path";
 import {
-  DEFAULT_KANBAN_RULES,
   DEFAULT_OWNER,
   NO_GOAL,
   nextWorkspaceColour,
@@ -365,7 +364,6 @@ export class WorkspaceManager {
       github: null,
       repositories: null,
       goal: NO_GOAL,
-      kanban: DEFAULT_KANBAN_RULES,
       access: {},
       // A first agent on the default program (no program chosen) is the workspace's one default Cato, owed until made.
       defaultCato: input.firstAgent && input.agentHarness === undefined ? "pending" : "no",
@@ -404,11 +402,9 @@ export class WorkspaceManager {
       const text = input.goal.trim();
       goal = { text, setAt: text === "" ? null : Date.now() };
     }
-    const kanban = input.kanban === undefined ? spec.kanban : { ...spec.kanban, ...input.kanban };
     this.store.saveGroup({
       ...spec,
       goal,
-      kanban,
       ...(input.name !== undefined && { name: input.name }),
       ...(input.logo !== undefined && { logo: input.logo }),
       ...(input.colour !== undefined && { colour: input.colour }),

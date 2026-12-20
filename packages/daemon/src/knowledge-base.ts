@@ -96,7 +96,7 @@ export function decisionLine(
   card: { id: string; title: string },
   answer: { choices: string[]; text: string; writer: string | null },
   at: Date,
-  ref = `card ${card.id}`,
+  ref: string,
 ): string {
   const picked = answer.choices.join(", ");
   const words = flat(answer.text, KNOWLEDGE_LESSON_LIMITS.answer);

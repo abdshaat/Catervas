@@ -49,7 +49,6 @@ import {
   withWorkspaceNote,
   type FirstReader,
   type Role,
-  DEFAULT_KANBAN_RULES,
   agentPaths,
   type AgentActivity,
   type AgentEvent,

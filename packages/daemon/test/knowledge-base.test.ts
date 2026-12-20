@@ -296,11 +296,11 @@ describe("the parts, one at a time", () => {
 
   it("writes a decision as one line, under a heading for each month", () => {
     const at = new Date(2026, 10, 29, 12);
-    const line = decisionLine({ id: "kcard_1", title: "Ship it?" }, { choices: ["Yes"], text: "", writer: "Omar" }, at);
-    expect(line).toBe("- **29 Nov**, Omar: Ship it? **Yes.** (card kcard_1)");
+    const line = decisionLine({ id: "q_1", title: "Ship it?" }, { choices: ["Yes"], text: "", writer: "Omar" }, at, "asked in a thread");
+    expect(line).toBe("- **29 Nov**, Omar: Ship it? **Yes.** (asked in a thread)");
     // An answer in the person's own words, with no choice picked, is written as those words.
-    expect(decisionLine({ id: "kcard_2", title: "Ship it?" }, { choices: [], text: "Next week", writer: "Omar" }, at)).toBe(
-      "- **29 Nov**, Omar: Ship it? **Next week.** (card kcard_2)",
+    expect(decisionLine({ id: "q_2", title: "Ship it?" }, { choices: [], text: "Next week", writer: "Omar" }, at, "asked in a thread")).toBe(
+      "- **29 Nov**, Omar: Ship it? **Next week.** (asked in a thread)",
     );
     const once = withDecision("Use when: x. Catervas adds each answered question here by itself.\n", line, at);
     expect(once).toBe(`Use when: x. Catervas adds each answered question here by itself.\n\n## November 2026\n\n${line}\n`);

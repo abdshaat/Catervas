@@ -305,7 +305,8 @@ export interface DesignComment {
   closedAt: number | null;
   closedBy: string | null;
   /** The card that sent it to the workspace's agent, when someone sent it. */
-  cardId: string | null;
+  /** The thread the request went to with "Send to" (before threads, a card); the store keeps it as card_id. */
+  threadId: string | null;
 }
 
 export interface DesignSectionView {
@@ -816,7 +817,7 @@ export class DesignSystem {
       createdAt: row.created_at,
       closedAt: row.closed_at,
       closedBy: row.closed_by,
-      cardId: row.card_id,
+      threadId: row.card_id,
     }));
   }
 
@@ -1047,7 +1048,7 @@ export class DesignSystem {
       createdAt: this.now(),
       closedAt: null,
       closedBy: null,
-      cardId: null,
+      threadId: null,
     };
     this.putComment(groupId, systemId, comment);
     return comment;
@@ -1074,7 +1075,7 @@ export class DesignSystem {
       created_at: comment.createdAt,
       closed_at: comment.closedAt,
       closed_by: comment.closedBy,
-      card_id: comment.cardId,
+      card_id: comment.threadId,
     });
     this.changed(groupId);
   }
@@ -1107,7 +1108,7 @@ export class DesignSystem {
    * first message is the request (threads, 19 December 2026; before, a card on the board). With a comment, the thread
    * names it, so that the agent closes it with a reply when the change is made. The comment keeps the thread's id.
    */
-  async askAgent(groupId: string, systemId: string, input: { commentId?: unknown; text?: unknown }, by: DesignAuthor): Promise<{ cardId: string; agent: string }> {
+  async askAgent(groupId: string, systemId: string, input: { commentId?: unknown; text?: unknown }, by: DesignAuthor): Promise<{ threadId: string; agent: string }> {
     if (!this.startThread) throw new CatervasError(404, "This Catervas cannot send the request to an agent.");
     const system = this.systemRow(groupId, systemId);
     const agent = this.chatAgent(groupId);
@@ -1120,7 +1121,7 @@ export class DesignSystem {
     if (typeof input.commentId === "string" && input.commentId !== "") {
       comment = this.comments(groupId, systemId).find((each) => each.id === input.commentId);
       if (!comment) throw new CatervasError(404, "That comment is no longer there.");
-      if (comment.cardId) throw new CatervasError(409, `${agent.name} already has this ${comment.kind}.`);
+      if (comment.threadId) throw new CatervasError(409, `${agent.name} already has this ${comment.kind}.`);
       const where = this.whereIs(groupId, systemId, comment.target);
       title = `Design System: ${comment.text.replace(/\s+/g, " ").slice(0, 70)}${comment.text.length > 70 ? "…" : ""}`;
       description = [
@@ -1144,8 +1145,8 @@ export class DesignSystem {
       ].join("\n");
     }
     const thread = await this.startThread(agent.id, title, description);
-    if (comment) this.putComment(groupId, systemId, { ...comment, cardId: thread });
-    return { cardId: thread, agent: agent.name };
+    if (comment) this.putComment(groupId, systemId, { ...comment, threadId: thread });
+    return { threadId: thread, agent: agent.name };
   }
 
   /** The page the closed frame shows: one component, animation or mockup, with the values of its own design system. */

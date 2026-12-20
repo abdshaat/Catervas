@@ -175,7 +175,7 @@ function Thread({
           <p className="whitespace-pre-wrap">{each.text}</p>
         </div>
       ))}
-      {comment.cardId && comment.state === "open" && <p className="mt-1.5 text-[12px] text-ink-2">Sent to {view.agent ?? "the agent"} as a card on the board.</p>}
+      {comment.threadId && comment.state === "open" && <p className="mt-1.5 text-[12px] text-ink-2">Sent to {view.agent ?? "the agent"} in a new thread.</p>}
       {replying && (
         <div className="mt-2">
           <textarea aria-label="Reply" className="field min-h-12 resize-y py-1.5" value={reply} onChange={(event) => setReply(event.target.value)} autoFocus />
@@ -209,7 +209,7 @@ function Thread({
             Open again
           </Button>
         )}
-        {comment.state === "open" && !comment.cardId && view.agent && (
+        {comment.state === "open" && !comment.threadId && view.agent && (
           <Button dense variant="plain" icon={<Send size={13} aria-hidden />} onClick={() => void act("POST", `${base}/ask`, { commentId: comment.id })}>
             Send to {view.agent}
           </Button>
