@@ -73,8 +73,8 @@ export interface ModelCenterView {
   atLimit: ModelAtLimit;
   /** For each agent of the workspace that takes its model from here: which source it uses now, or null for none. */
   agents: { id: string; name: string; sourceId: string | null; why: string | null }[];
-  /** A ChatGPT sign-in under way for this Model center, with the page to open once the harness gave it. */
-  signingIn: { page: string | null } | null;
+  /** An active ChatGPT sign-in. Only Codex supplies a device code. */
+  signingIn: { page: string | null; code?: string } | null;
 }
 
 /** How long a source counts as at its limit after a refusal, when the maker does not say. */

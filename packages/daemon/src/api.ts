@@ -959,7 +959,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     );
     routes.delete<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source", async (request) => {
       manager.group(request.params.id);
-      manager.modelCenter.remove(request.params.id, request.params.source);
+      manager.removeModelSource(request.params.id, request.params.source);
       return changedCenter(request.params.id);
     });
     routes.put<{ Params: Params }>("/api/groups/:id/model-center/order", async (request) => {

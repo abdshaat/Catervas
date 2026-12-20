@@ -24,13 +24,14 @@ To add a key:
 
 Catervas reads the start of the key to find its maker. If Catervas does not know the start, it refuses the key and sends it nowhere. Only Cato can use an OpenRouter key.
 
-To add a ChatGPT plan:
+Cato and Codex can use a ChatGPT plan without an API key. Add one plan for each ChatGPT account:
 
-1. Start a Cato agent in the workspace.
-2. Press **Add** beside **ChatGPT plan**.
-3. Press **Open the ChatGPT sign-in page**, and sign in.
-
-The plan then shows under ChatGPT plan, named after its account.
+1. In the workspace, start a local Cato agent or create a local Codex agent. Codex can stay stopped.
+2. Open the workspace's **Settings**, then **Model center**.
+3. Press **Add** beside **ChatGPT plan**.
+4. Press **Open the ChatGPT sign-in page** and sign in to OpenAI.
+5. If the Model center shows a device code, enter it only on the OpenAI page.
+6. If you use Codex, start or restart it when the plan appears under **ChatGPT plan**.
 
 Several agents can use one ChatGPT plan at the same time. A ChatGPT sign-in must be renewed often, and OpenAI ends the old sign-in at each renewal. So Catervas alone keeps the plan's sign-in and renews it before it expires. Each agent gets only the current pass, and no agent renews it. As a result, no agent signs another agent out.
 
@@ -67,7 +68,7 @@ When you choose a model of another key, Cato starts again on that key, because a
 
 The model that you chose stays first while its key is ready. At a limit, **Next in order** moves Cato to the next key in the order, on that key's first model. The chosen key shows "at its limit for now" in the list until it rests no more. Then Cato goes back to it before its next message.
 
-Cato can use every kind. Claude Code can use Anthropic keys and Claude subscription tokens, but not a ChatGPT plan. For a fallback after a Claude subscription, add an Anthropic key. **Agents** at the end of the Model center shows which key each agent uses now. A change reaches a running agent at its next start, or at its next limit.
+Cato can use every kind. Codex can use a ChatGPT plan. Claude Code can use Anthropic keys and Claude subscription tokens, but not a ChatGPT plan. For a fallback after a Claude subscription, add an Anthropic key. **Agents** at the end of the Model center shows which key each agent uses now. A change reaches a running agent at its next start, or at its next limit.
 
 Catervas keeps the keys encrypted on your computer and shows only their last four characters.
 
@@ -116,9 +117,9 @@ You do not need a terminal of your own for this task. Each agent has a **Termina
 
 Then every Cato and Claude Code agent of the workspace can use your Claude subscription.
 
-## Programs that cannot use the Model center yet
+## Hermes
 
-Codex and Hermes cannot take a model from the Model center yet.
+Hermes cannot use the Model center yet.
 
 Hermes keeps its model in a setup of its own:
 
@@ -139,6 +140,7 @@ You can send a message to an agent that has no model yet. Then a red banner says
 
 1. Press **Open the Model center** on the banner. The workspace's **Settings** open.
 2. Add a key or a plan that the agent's program can use.
-3. Send your message again.
+3. If you just added a ChatGPT plan for Codex, restart Codex.
+4. Send your message again.
 
 The parts of **Settings** under the heading **Catervas** belong to Catervas as a whole and hold no model. Each workspace keeps its models in the Model center, under **General** in its **Settings**.

@@ -501,7 +501,7 @@ function SourcesPart({
         </span>
       </div>
       <PasteBox groupId={group.id} inputRef={pasteRef} preset={preset} onPreset={onPreset} />
-      {view.signingIn && <ChatGptSignIn page={view.signingIn.page} />}
+      {view.signingIn && <ChatGptSignIn {...view.signingIn} />}
       <div className="grid gap-3 sm:grid-cols-2">
         {KINDS.map((kind) => (
           <KindCard
@@ -611,18 +611,24 @@ function PasteBox({
   );
 }
 
-/** A ChatGPT sign-in under way: the page to open, once Goose gave it. */
-function ChatGptSignIn({ page }: { page: string | null }) {
+/** Cato returns to this computer from the browser. Codex supplies a device code instead. */
+function ChatGptSignIn({ page, code }: NonNullable<ModelCenterView["signingIn"]>) {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
       <KindMark kind="chatgpt" size={24} />
       {page ? (
-        <>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <a href={page} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
             Open the ChatGPT sign-in page
           </a>
-          <Tip label="ChatGPT sign-in" steps={["Sign in on the OpenAI page.", "The page comes back to this computer, and the plan appears below."]} />
-        </>
+          {code ? (
+            <p className="w-full">
+              Enter this code only on the OpenAI page: <code className="select-all font-mono font-semibold">{code}</code>
+            </p>
+          ) : (
+            <Tip label="ChatGPT sign-in" steps={["Sign in on the OpenAI page.", "The page comes back to this computer, and the plan appears below."]} />
+          )}
+        </div>
       ) : (
         <span className="flex items-center gap-2 text-ink-2">
           <LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
@@ -676,7 +682,12 @@ function kindSteps(kind: ModelSourceKind): string[] {
     case "claude":
       return ["Run claude setup-token in a terminal, and sign in.", "Paste the token it prints. It starts with sk-ant-oat."];
     case "chatgpt":
-      return ["Start a Cato agent in this workspace.", "Click Add, then sign in on the OpenAI page.", "Add one plan for each ChatGPT account."];
+      return [
+        "Start a local Cato agent or create a local Codex agent in this workspace. Codex can stay stopped.",
+        "Click Add, then sign in on the OpenAI page. You do not need an API key.",
+        "If a code appears, enter it only on the OpenAI page.",
+        "When the plan appears, start or restart Codex if you use it.",
+      ];
   }
 }
 
