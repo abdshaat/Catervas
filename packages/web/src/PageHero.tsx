@@ -40,7 +40,7 @@ function StillEmoji({ page }: { page: WorkspaceItemSummary }) {
  * The page's name as its title. Typing on it renames the page when the person presses Enter or leaves it, as in
  * Notion. An empty name is not allowed, so leaving it empty puts the old name back; Escape does too.
  */
-function PageTitle({ page, readOnly }: { page: WorkspaceItemSummary; readOnly: boolean }) {
+export function PageTitle({ page, readOnly }: { page: WorkspaceItemSummary; readOnly: boolean }) {
   const title = useRef<HTMLHeadingElement>(null);
   // The words are set here rather than drawn by React, because the person types into the same element. A new name
   // arriving from elsewhere, such as an agent, is shown unless the person is typing on the title.
@@ -65,7 +65,7 @@ function PageTitle({ page, readOnly }: { page: WorkspaceItemSummary; readOnly: b
     <h1
       ref={title}
       role={readOnly ? undefined : "textbox"}
-      aria-label={readOnly ? undefined : "The page's name"}
+      aria-label={readOnly ? undefined : page.kind === "sheet" ? "The sheet's name" : "The page's name"}
       contentEditable={readOnly ? false : "plaintext-only"}
       suppressContentEditableWarning
       spellCheck={false}
@@ -80,7 +80,9 @@ function PageTitle({ page, readOnly }: { page: WorkspaceItemSummary; readOnly: b
         }
       }}
       onBlur={finish}
-      className="catervas-page-title mt-2 rounded-sm break-words outline-none focus-visible:bg-hover"
+      className={page.kind === "sheet"
+        ? "min-w-0 flex-1 truncate rounded-sm text-[14px] font-semibold text-ink outline-none focus-visible:bg-hover"
+        : "catervas-page-title mt-2 rounded-sm break-words outline-none focus-visible:bg-hover"}
     />
   );
 }

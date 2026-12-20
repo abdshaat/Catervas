@@ -36,13 +36,19 @@ A thread is **settled** when all of these are true:
 - No question or approval waits for you.
 - Nothing runs in the thread.
 
-A thread that is not settled is **unsettled**. Catervas decides this by itself, each time something changes in the thread. Nobody marks a thread as settled by hand.
+A thread that is not settled is **unsettled**. Catervas decides this by itself, each time something changes in the thread. You can also settle a thread by hand from **Waiting on you**, as the section "Settling a thread by hand" tells.
+
+## Pull requests in the sidebar
+
+A pull request icon beside a conversation shows its pull request number. Select the number to open GitHub. If the conversation has several pull requests, select the count to see each repository, number and state. A conversation without a known pull request has no icon.
+
+Catervas checks the thread's branch in the repositories you chose. If the agent forgot to record a request, Catervas can recover it from that branch. A later message still needs an answer. A pull request on another branch needs a link from the agent.
 
 ## Requests that change code
 
 Some requests change the code of a project, such as a new feature or a bug fix. Such a request is finished only when its pull request is merged. A pull request is a proposed change to the code on GitHub. The change becomes part of the project only when someone accepts it, which is called a merge. The merge can go into any branch.
 
-Each thread has its own branch on GitHub, named `catervas/` and then the thread's id. Every two minutes, Catervas asks GitHub about the thread's pull requests. It finds a new pull request by itself and links it to the request, also when the agent made it with the `gh` command. When the pull request is merged, Catervas settles the request, with a link to the merged change as its result.
+Each thread has its own branch on GitHub, named `catervas/` and then the thread's id. Every two minutes, Catervas asks GitHub about the thread's pull requests. It finds a new pull request by itself and links it to the request, also when the agent made it with the `gh` command. Catervas waits for all open pull requests to merge. It then settles the request and includes the links in the result.
 
 If someone closes the pull request without a merge, the request is open again. The thread then shows **Needs you**, because only you can say what happens next. For example, you can ask the agent for a new pull request, or close the request.
 
@@ -68,6 +74,16 @@ When the agent asks you a question, the question shows on the thread's card, wit
 ## Closing a request
 
 If you no longer want something that you asked for, press **Close** beside the open request. The button is on the thread's card on **Waiting on you**, and under **Requests** in the panel beside the chat. You can also tell the agent that you no longer want it, and the agent closes it for you. The agent never closes a request by its own choice. A closed request no longer keeps its thread unsettled.
+
+## Settling a thread by hand
+
+Sometimes a thread stays on **Waiting on you** when you no longer need it. For example, the work is done somewhere else, or the thread has no request at all. Press **Settle** at the top of the thread's card on **Waiting on you**. The thread then moves to **Settled**.
+
+When you settle a thread, each open request in it gets the result "Settled by the person". A request that waits for the merge of its pull request also settles at once, and Catervas stops waiting for that merge. The links to its pull requests stay. Catervas does not send the agent "Continue" in a settled thread.
+
+The thread stays settled until you write in it again. A new message makes it an ordinary unsettled thread, and the agent answers as usual.
+
+**Settle** is not on a thread in **Working**, because the agent works in it now. If a question or an approval waits for you in the thread, answer it first. Catervas refuses to settle the thread until then.
 
 ## Settled: what is finished
 

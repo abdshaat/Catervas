@@ -40,7 +40,7 @@ export function commandWorkspace(state: Parameters<typeof commandScope>[0]): str
 
 /** The name a new card or page gets from what was typed: the words, tidied, or null when too little was typed. */
 export function newThingTitle(typed: string): string | null {
-  const words = typed.replace(/\s+/g, " ").trim().replace(/^(new|make|add)\s+(card|page)\s*:?\s*/i, "");
+  const words = typed.replace(/\s+/g, " ").trim().replace(/^(new|make|add)\s+(card|page|sheet)\b\s*:?\s*/i, "");
   return words.length >= 2 ? words.slice(0, 200) : null;
 }
 

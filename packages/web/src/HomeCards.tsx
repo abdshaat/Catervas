@@ -2,10 +2,10 @@ import { Check, ExternalLink, Pin as PinIcon, PinOff, Plus, SlidersHorizontal } 
 import { useEffect, useRef, useState } from "react";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { toneFor } from "./itemIcon";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { WaitingSymbol } from "./placeSymbols";
 import { pinLink, pinnableUrl, shownPins, unpin, usePins } from "./pins";
-import { artifactsOf } from "./workspaceItems";
+import { artifactsOf, guidesOf } from "./workspaceItems";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
 import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
@@ -269,7 +269,8 @@ export function WaitingCard({ members, groupId = null, limit = 3 }: { members: A
  */
 export function PinnedCard({ group }: { group: GroupView }) {
   const pins = usePins(group.id);
-  const items = artifactsOf(group);
+  // A pinned page that moved to the Context center stays pinned.
+  const items = [...artifactsOf(group), ...guidesOf(group)];
   const [adding, setAdding] = useState(false);
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
@@ -289,7 +290,7 @@ export function PinnedCard({ group }: { group: GroupView }) {
       }
     >
       {shown.length === 0 && !adding && (
-        <PanelEmpty>Nothing pinned yet. Choose Pin to Home in the &ldquo;⋯&rdquo; menu of a page or a design system.</PanelEmpty>
+        <PanelEmpty>Nothing pinned yet. Choose Pin to Home in the &ldquo;⋯&rdquo; menu of an artifact.</PanelEmpty>
       )}
       {shown.length > 0 && (
         <ul>

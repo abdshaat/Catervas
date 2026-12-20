@@ -283,6 +283,8 @@ export function App() {
           />
         ) : state.page === "item" && itemGroup && item ? (
           <ItemPage group={itemGroup} item={item} onBack={() => setNarrow("list")} />
+        ) : state.page === "item" && itemGroup && deletedItem && deletedItem.kind !== "page" ? (
+          <DeletedList group={itemGroup} onBack={() => setNarrow("list")} />
         ) : state.page === "item" && itemGroup && deletedItem ? (
           <DeletedItemPage group={itemGroup} page={deletedItem} onBack={() => setNarrow("list")} />
         ) : deletedGroup ? (
@@ -379,7 +381,7 @@ const PAGE_TITLES: Record<string, string> = {
   discord: "Discord",
   voice: "Voice typing",
   settings: "Settings",
-  deleted: "Deleted pages",
+  deleted: "Deleted artifacts",
 };
 
 /**

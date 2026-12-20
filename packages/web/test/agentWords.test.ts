@@ -50,7 +50,7 @@ describe("a conversation that is not open in the agent program", () => {
 
 describe("the terminal's line", () => {
   it("says that nothing needs signing in, because the model comes from the Model center", () => {
-    expect(terminalNote({ name: "Ada" })).toMatch(/uses the workspace's Model center, so nothing needs signing in here/);
+    expect(terminalNote({ name: "Ada" })).toMatch(/uses its own Model center, so nothing needs signing in here/);
     expect(terminalNote({ name: "Ada" })).not.toMatch(/signs in/);
   });
 });

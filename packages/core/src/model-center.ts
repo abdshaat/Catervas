@@ -65,16 +65,35 @@ export interface ModelSource {
 /** What happens when the source in use reaches its limit. */
 export type ModelAtLimit = "fallback" | "stop";
 
-/** A workspace's Model center as the dashboard sees it. */
+/** A kind as a person names one of it: "an Anthropic key", "a Claude subscription", "a ChatGPT plan". */
+export function modelKindWords(kind: ModelSourceKind): string {
+  const info = MODEL_SOURCE_INFO[kind];
+  const words = info.subscription ? info.name : `${info.name} key`;
+  return `${/^[AEIOx]/.test(words) ? "an" : "a"} ${words}`;
+}
+
+/** Several kinds as a person lists them: "an Anthropic key and a Claude subscription". */
+export function modelKindsWords(kinds: readonly ModelSourceKind[]): string {
+  const words = kinds.map(modelKindWords);
+  return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/** An agent's Model center as the dashboard sees it (owner, 20 December 2026: each agent has its own). */
 export interface ModelCenterView {
   sources: ModelSource[];
   /** The ids of the sources in the order of use. The first is the main one. A source not listed is kept but unused. */
   order: string[];
   atLimit: ModelAtLimit;
-  /** For each agent of the workspace that takes its model from here: which source it uses now, or null for none. */
-  agents: { id: string; name: string; sourceId: string | null; why: string | null }[];
-  /** A ChatGPT sign-in under way for this Model center, with the page to open once the harness gave it. */
-  signingIn: { page: string | null } | null;
+  /** Resume work that paused at a model limit once the key is ready again. */
+  continueAfterLimit: boolean;
+  /**
+   * The agent whose Model center this is: its program's name, the kinds of key that program can use (none for a
+   * program that cannot use the Model center yet), the source it uses now or starts on next, and why when that needs
+   * saying.
+   */
+  agent: { id: string; name: string; program: string; kinds: ModelSourceKind[]; sourceId: string | null; why: string | null };
+  /** An active ChatGPT sign-in, with the page to open once it is known. Only Codex supplies a device code. */
+  signingIn: { page: string | null; code?: string } | null;
 }
 
 /** How long a source counts as at its limit after a refusal, when the maker does not say. */

@@ -8,10 +8,10 @@ import type { GroupView } from "../src/index.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 /**
- * A ChatGPT plan joins a workspace's Model center through a sign-in that the harness runs itself, as Goose's does, on
- * a running agent of the workspace. Since 13 December 2026 (owner) this is the only place it can go: an agent never
- * keeps a plan of its own, and an old one moves into the Model center when Catervas starts. A stand-in harness plays
- * Goose, so the tests need no account.
+ * A ChatGPT plan joins an agent's own Model center (owner, 20 December 2026) through a sign-in that the harness runs
+ * itself, as Goose's does, on the agent when it runs, or else on another running agent of its workspace. An agent
+ * never keeps a plan as a loose file, and an old one moves into its Model center when Catervas starts. A stand-in
+ * harness plays Goose, so the tests need no account.
  */
 let home: string;
 let client: Client;
@@ -28,7 +28,7 @@ const freePort = () =>
   });
 
 const newGroup = (name: string) => client.call<GroupView>("POST", "/api/groups", { name: `${name} ${Date.now()}` });
-const center = (groupId: string) => client.call<ModelCenterView>("GET", `/api/groups/${groupId}/model-center`);
+const center = (agentId: string) => client.call<ModelCenterView>("GET", `/api/agents/${agentId}/model-center`);
 const signer = (groupId: string) => client.createAgent({ harness: { id: "signer" }, groupId });
 
 beforeAll(async () => {
@@ -79,13 +79,13 @@ afterAll(async () => {
 });
 
 describe("a ChatGPT plan in the Model center", () => {
-  it("is signed in on a running agent of the workspace, shows only the sign-in's page, and joins the Model center", async () => {
+  it("is signed in on the running agent, shows only the sign-in's page, and joins that agent's Model center", async () => {
     const group = await newGroup("Plan");
     const agent = await signer(group.id);
     const pagesSeen = new Set<string>();
-    const signingIn = client.call<ModelCenterView>("POST", `/api/groups/${group.id}/model-center/chatgpt`, {});
+    const signingIn = client.call<ModelCenterView>("POST", `/api/agents/${agent.id}/model-center/chatgpt`, {});
     for (let tries = 0; tries < 200; tries++) {
-      const page = (await center(group.id)).signingIn?.page;
+      const page = (await center(agent.id)).signingIn?.page;
       if (page) {
         pagesSeen.add(page);
         break;
@@ -97,7 +97,7 @@ describe("a ChatGPT plan in the Model center", () => {
     expect([...pagesSeen]).toEqual(["https://signin.example.com/authorize?state=fake"]);
     expect(view.sources).toMatchObject([{ kind: "chatgpt" }]);
     expect(view.signingIn).toBeNull();
-    // The sign-in file left the agent's folder: the plan is the workspace's, not the agent's.
+    // The sign-in file left the agent's folder: the plan is kept in its Model center, not as a loose file.
     expect(fs.existsSync(path.join(home, "agents", agent.id, "home", ".fake", "signed-in.json"))).toBe(false);
     await client.call("DELETE", `/api/agents/${agent.id}`);
   });
@@ -108,7 +108,7 @@ describe("a ChatGPT plan in the Model center", () => {
     const holder = net.createServer();
     await new Promise<void>((resolve) => holder.listen(signInPort, "127.0.0.1", resolve));
     try {
-      await expect(client.call("POST", `/api/groups/${group.id}/model-center/chatgpt`, {})).rejects.toThrow(
+      await expect(client.call("POST", `/api/agents/${agent.id}/model-center/chatgpt`, {})).rejects.toThrow(
         `Another program on this computer uses port ${signInPort}`,
       );
     } finally {
@@ -125,7 +125,59 @@ describe("a ChatGPT plan in the Model center", () => {
     fs.writeFileSync(file, "{}");
     await client.daemon.close();
     client = await boot(home);
-    expect((await center(group.id)).sources).toMatchObject([{ kind: "chatgpt" }]);
+    expect((await center(agent.id)).sources).toMatchObject([{ kind: "chatgpt" }]);
     expect(fs.existsSync(file)).toBe(false);
   });
+
+  it("is signed in for a stopped agent on another running agent of its workspace, and joins only the stopped agent's Model center", async () => {
+    const group = await newGroup("Lent");
+    const helper = await signer(group.id);
+    const stopped = await client.createAgent({ harness: { id: "signer" }, groupId: group.id, start: false });
+    const view = await client.call<ModelCenterView>("POST", `/api/agents/${stopped.id}/model-center/chatgpt`, {});
+    expect(view.agent.id).toBe(stopped.id);
+    expect(view.sources).toMatchObject([{ kind: "chatgpt" }]);
+    expect((await center(helper.id)).sources).toEqual([]);
+    await client.call("DELETE", `/api/agents/${helper.id}`);
+    await client.call("DELETE", `/api/agents/${stopped.id}`);
+  });
+
+  it("asks for the agent to be started when no agent of the workspace can run the sign-in", async () => {
+    const group = await newGroup("Nobody");
+    const stopped = await client.createAgent({ harness: { id: "signer" }, groupId: group.id, start: false });
+    await expect(client.call("POST", `/api/agents/${stopped.id}/model-center/chatgpt`, {})).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining(`Start ${stopped.name}`),
+    });
+  });
+});
+
+it('connects a stopped local Codex without Cato and keeps the device code with that agent', async () => {
+  const group = await newGroup('Codex alone');
+  const other = await newGroup('Other');
+  const binary = path.join(home, 'host-bin', 'codex');
+  const access = `test.${Buffer.from(JSON.stringify({exp: 2100000000})).toString('base64url')}.test`;
+  const tokens = { access_token: access, refresh_token: 'renew-in-center', id_token: 'test.e30.test', account_id: 'demo' };
+  fs.writeFileSync(binary, `#!/bin/sh
+if [ "$1" = "--version" ]; then echo 'codex 0.177.4'; exit; fi
+[ "$1 $2" = 'login --device-auth' ] || exit 1
+echo 'https://auth.openai.com/codex/device' >&2
+printf '\\033[94mTEST-1234\\033[0m\\n' >&2
+sleep 0.5
+echo '${JSON.stringify({tokens})}' > "$CODEX_HOME/auth.json"
+`, {mode: 0o755});
+  const agent = await client.createAgent({harness:{id:'codex'}, groupId:group.id, start:false});
+  const elsewhere = await client.createAgent({harness:{id:'codex'}, groupId:other.id, start:false});
+  expect((await center(agent.id)).agent.kinds).toEqual(['chatgpt']);
+  const route = `/api/agents/${agent.id}/model-center/chatgpt`;
+  const pending = client.call<ModelCenterView>('POST', route, {});
+  await expect.poll(async () => (await center(agent.id)).signingIn).toMatchObject({page:'https://auth.openai.com/codex/device', code:'TEST-1234'});
+  expect((await center(elsewhere.id)).signingIn).toBeNull();
+  await expect(client.call('POST',route,{})).rejects.toThrow('already under way');
+  const view = await pending;
+  expect(view.signingIn).toBeNull();
+  expect(view.sources[0]?.kind).toBe('chatgpt');
+  expect(view.agent.sourceId).toBe(view.sources[0]?.id);
+  expect(JSON.stringify(view)).not.toContain('renew-in-center');
+  expect((await center(elsewhere.id)).sources).toEqual([]);
+  expect(fs.readdirSync(home).filter(name => name.startsWith('codex-login-'))).toEqual([]);
 });

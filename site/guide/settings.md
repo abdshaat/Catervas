@@ -12,7 +12,7 @@ Catervas opens in Light until you choose. Catervas remembers your choice only in
 
 ## Accounts
 
-These Settings hold no AI model. Each workspace keeps its keys and plans in its own Model center, in the workspace's **Settings**. See [Giving agents a model](/guide/signing-in).
+These Settings hold no AI model. Each agent keeps its keys and plans in its own Model center, in the workspace's **Settings**. See [Giving agents a model](/guide/signing-in).
 
 **GitHub accounts** are the accounts that your agents and workspaces can act as on GitHub. Each one says which workspaces and agents use it. **Connect a GitHub account** adds one account. Catervas shows a short code, and you enter it on GitHub. Then the account appears in the list.
 

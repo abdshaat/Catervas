@@ -30,3 +30,4 @@ export * from "./model-subscriptions.js";
 export * from "./model-ownership.js";
 export * from "./context.js";
 export * from "./thread-state.js";
+export * from "./sheet.js";

@@ -125,10 +125,12 @@ export interface PageFound {
   /** Lines that hold the words, each with the heading of the section it sits under, if any. */
   lines: { section: string | null; text: string }[];
   score: number;
-  /** "design_system" for a design system, which a search finds too; left out for a page. */
-  kind?: "design_system";
+  /** The artifact kind, omitted for a page. */
+  kind?: "design_system" | "sheet";
   /** For a design system: the dashboard's address that opens it. */
   open?: string;
+  /** True for a guide of the Context center, a page for agents. */
+  guide?: boolean;
 }
 
 /** A line around the first of the words in it, short enough to quote. */
@@ -261,7 +263,7 @@ export interface PageTextHit {
   /** The best line that holds the words, with the heading it sits under, or null when only the name matched. */
   line: { section: string | null; text: string } | null;
   /** "design_system" for a design system, which opens in the Design System; left out for a page. */
-  kind?: "design_system";
+  kind?: "design_system" | "sheet";
 }
 
 /** The most pages the command bar's search answers with (card kcard_c288074ce2). */

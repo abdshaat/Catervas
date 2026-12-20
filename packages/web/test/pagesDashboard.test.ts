@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
 import { sidebarPlaces } from "../src/Sidebar";
@@ -75,7 +75,7 @@ describe("the Artifacts place", () => {
   });
 
   it("counts each kind for its chip", () => {
-    expect(artifactsDashboard(items, options).counts).toEqual({ all: 5, page: 3, design_system: 2 });
+    expect(artifactsDashboard(items, options).counts).toEqual({ all: 5, page: 3, sheet: 0, design_system: 2 });
   });
 
   it("narrows to the kind of the chip chosen, and keeps the pinned and recent cards of that kind", () => {
@@ -86,7 +86,7 @@ describe("the Artifacts place", () => {
     const systems = artifactsDashboard(items, { ...options, kind: "design_system" });
     expect(systems.all.map((entry) => entry.page.id)).toEqual(["dsy_1", "dsy_2"]);
     // The counts of the chips stay the counts of every kind.
-    expect(systems.counts).toEqual({ all: 5, page: 3, design_system: 2 });
+    expect(systems.counts).toEqual({ all: 5, page: 3, sheet: 0, design_system: 2 });
   });
 
   it("finds an artifact by its name and by its path, with or without the slashes, and counts what it found", () => {
@@ -96,7 +96,7 @@ describe("the Artifacts place", () => {
     expect(find("plan").all.map((entry) => entry.page.id)).toEqual(["p2", "p1", "dsy_2"]);
     expect(find("brand / colours").all.map((entry) => entry.page.id)).toEqual(["p3"]);
     expect(find("brand colours").all.map((entry) => entry.page.id)).toEqual(["p3"]);
-    expect(find("plan").counts).toEqual({ all: 3, page: 2, design_system: 1 });
+    expect(find("plan").counts).toEqual({ all: 3, page: 2, sheet: 0, design_system: 1 });
     // While searching, the cards would only repeat the list.
     expect(find("plan").pinned).toEqual([]);
     expect(find("plan").recent).toEqual([]);
@@ -111,17 +111,40 @@ describe("the Artifacts place", () => {
   });
 });
 
-// The redesign of 16 December 2026: one sidebar, its places in a fixed order; since 19 December 2026 the pages and
-// design systems are a tree under Artifacts.
+// The redesign of 16 December 2026: one sidebar, its places in a fixed order. From 19 to 20 December 2026 the pages
+// and design systems were a tree under Artifacts; since then (owner) they open only from the Artifacts place.
 describe("the workspace's sidebar", () => {
+  const sidebar = readFileSync(new URL("../src/Sidebar.tsx", import.meta.url), "utf8");
+
   it("lists Home, Waiting on you, Settled, Artifacts and Schedule, then the agents", () => {
     expect(sidebarPlaces(EVERYTHING_OFFERED, true, true)).toEqual(["home", "waiting", "settled", "artifacts", "jobs"]);
-    const sidebar = readFileSync(new URL("../src/Sidebar.tsx", import.meta.url), "utf8");
     const places = sidebar.indexOf('<ul aria-label="Places"');
-    const tree = sidebar.indexOf("<PageTree");
+    const artifacts = sidebar.indexOf('go("artifacts")');
     const agents = sidebar.indexOf('<ul aria-label="Agents"');
     expect(places).toBeGreaterThan(0);
-    expect(tree).toBeGreaterThan(places);
-    expect(agents).toBeGreaterThan(tree);
+    expect(artifacts).toBeGreaterThan(places);
+    expect(agents).toBeGreaterThan(artifacts);
+  });
+
+  it("has no arrow and no tree of artifacts under Artifacts", () => {
+    expect(sidebar).not.toContain("<PageTree");
+    expect(sidebar).not.toContain('aria-label="Artifacts"');
+    expect(sidebar).not.toContain("Show the artifacts");
+    expect(existsSync(new URL("../src/PageTree.tsx", import.meta.url))).toBe(false);
+  });
+
+  it("keeps Artifacts lit while a page, a design system or the Deleted list is open", () => {
+    expect(sidebar).toMatch(/const inArtifacts =\s*onTab\("artifacts"\) \|\|\s*onTab\("design-system"\)/);
+    expect(sidebar).toContain('page === "deleted" && state.selectedGroupId === group.id');
+    expect(sidebar).toContain('page === "item" && state.selectedItem?.groupId === group.id');
+  });
+});
+
+describe("the Artifacts place", () => {
+  const place = readFileSync(new URL("../src/PagesDashboard.tsx", import.meta.url), "utf8");
+
+  it("opens the Deleted list and gives every card and row its menu", () => {
+    expect(place).toContain("store.showDeleted(group.id)");
+    expect(place.match(/<ItemMenu groupId=\{groupId\} item=\{page\} \/>/g)?.length).toBe(2);
   });
 });

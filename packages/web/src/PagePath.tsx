@@ -1,14 +1,14 @@
 import type { GroupView } from "@catervas/daemon";
 import { useRef, useState } from "react";
 import { anchorBelow, FloatingMenu, MenuItem } from "./Menu";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { foldPath, pageTrail } from "./pageTree";
 import { WorkspaceMark } from "./Rail";
 import { store } from "./store";
-import { artifactsOf, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
 
 /** One part of the path: the workspace, or a page or design system the open one sits inside. */
-type Part = { kind: "workspace" } | { kind: "page"; page: WorkspaceItemSummary };
+type Part = { kind: "workspace" } | { kind: "context" } | { kind: "page"; page: WorkspaceItemSummary };
 
 const SLASH = (
   <span aria-hidden className="shrink-0 text-ink-3">
@@ -23,8 +23,15 @@ const SLASH = (
  * of them.
  */
 export function PagePath({ group, page }: { group: GroupView; page: Pick<WorkspaceItemSummary, "id"> }) {
-  const items = artifactsOf(group);
-  const parts: Part[] = [{ kind: "workspace" }, ...pageTrail(items, page.id).map((each) => ({ kind: "page" as const, page: each }))];
+  // A guide sits among the guides of the Context center, so its path goes through "Context" (owner, 20 December 2026).
+  const guides = guidesOf(group);
+  const isGuide = guides.some((each) => each.id === page.id);
+  const items = isGuide ? guides : artifactsOf(group);
+  const parts: Part[] = [
+    { kind: "workspace" },
+    ...(isGuide ? [{ kind: "context" as const }] : []),
+    ...pageTrail(items, page.id).map((each) => ({ kind: "page" as const, page: each })),
+  ];
   const { shown, folded } = foldPath(parts);
   return (
     <nav aria-label="Where this is" className="flex min-w-0 items-center gap-1.5 text-[12px] text-ink-3">
@@ -32,12 +39,16 @@ export function PagePath({ group, page }: { group: GroupView; page: Pick<Workspa
         // The workspace and the "…" keep their width; only page names shorten. Until 2026-11-19 the workspace's part
         // could shrink below its name on a phone, so the name ran under the slash and the next part.
         <span
-          key={part === "…" ? "folded" : part.kind === "workspace" ? "workspace" : part.page.id}
-          className={`flex items-center gap-1.5 ${part === "…" || part.kind === "workspace" ? "shrink-0" : "min-w-0"}`}
+          key={part === "…" ? "folded" : part.kind === "page" ? part.page.id : part.kind}
+          className={`flex items-center gap-1.5 ${part === "…" || part.kind !== "page" ? "shrink-0" : "min-w-0"}`}
         >
           {index > 0 && SLASH}
           {part === "…" ? (
             <Folded parts={folded} groupId={group.id} />
+          ) : part.kind === "context" ? (
+            <button className="shrink-0 hover:text-ink hover:underline" onClick={() => store.showGroup(group.id, "context")}>
+              Context
+            </button>
           ) : part.kind === "workspace" ? (
             <button className="flex shrink-0 items-center gap-1.5 hover:text-ink hover:underline" onClick={() => store.showGroup(group.id)}>
               <WorkspaceMark name={group.name} logo={group.logo} colour={group.colour} size={14} />
@@ -50,7 +61,7 @@ export function PagePath({ group, page }: { group: GroupView; page: Pick<Workspa
               title={part.page.name}
               onClick={() => store.showItem(group.id, part.page.id)}
             >
-              {(part.page.emoji || part.page.kind === "design_system") && <PageMark page={part.page} size={12} />}
+              {(part.page.emoji || part.page.kind !== "page") && <PageMark page={part.page} size={12} />}
               <span className="truncate">{part.page.name}</span>
             </button>
           )}

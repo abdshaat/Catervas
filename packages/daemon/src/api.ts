@@ -17,6 +17,7 @@ import {
   ReorderGroupsInput,
   Role,
   personName,
+  sheetExcel,
   EVERYTHING_OFFERED,
   type ConnectionChangeKind,
   type StoredEvent,
@@ -37,6 +38,7 @@ import { NO_UPDATE_NEWS, type UpdateCheck } from "./update-check.js";
 import { securityHeaders } from "./security-headers.js";
 import { RouteTable, answerError, type RouteReply, type RouteRequest } from "./routes.js";
 import { accessOf } from "./access.js";
+import { fileSafe } from "./workspace-export.js";
 import { Presence } from "./presence.js";
 import { serveOnFastify } from "./routes-fastify.js";
 import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
@@ -46,7 +48,7 @@ import { SkillInput, type Library } from "./library.js";
 import { CatervasError, type AgentManager, type AgentView, type GroupView } from "./manager.js";
 import { AccessChange, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, refusalSentence } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
-import type { WorkspaceItem, WorkspaceItemSummary } from "./items.js";
+import type { ItemChange, WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
 import { exportFormatOf, exportHeaders, exportPage } from "./page-export.js";
 import { registerConnectorProxy } from "./proxy.js";
@@ -139,9 +141,9 @@ const AddEcosystemBody = z.object({
 const CloneBody = z.object({ fullName: z.string() });
 const KeysBody = z.object({ secrets: z.record(z.string(), z.string()) });
 const DiscordBody = z.object({ token: z.string().min(1) });
-/** A new page. Spreadsheets left Catervas, so "page" is the only kind there is. */
+/** Only the page route takes a kind. Sheets have their own route. */
 const NewItemBody = z.object({
-  kind: z.literal("page", { error: "Catervas makes pages only. Spreadsheets left Catervas." }),
+  kind: z.literal("page", { error: "This route makes pages only. Use the sheets route for a sheet." }),
   name: z.string().min(1).max(200),
   /** The page to make it inside; left out or null for the top level. */
   parentId: z.string().max(100).nullable().optional(),
@@ -162,6 +164,12 @@ const ChangeItemBody = z
     "Give a new name, a page to sit inside or an emoji.",
   )
   .refine((body) => body.before === undefined || body.parentId !== undefined, "Give the page it sits inside with the page to put it before.");
+const NewSheetBody = NewItemBody.pick({ name: true, parentId: true }).strict();
+const SheetRevision = z.number().int().positive();
+const SheetUpdateBody = z.union([
+  z.strictObject({ revision: SheetRevision, changes: z.record(z.string(), z.unknown()) }),
+  z.strictObject({ revision: SheetRevision, restore: SheetRevision }),
+]);
 const ItemContentBody = z.object({ content: z.unknown(), revision: z.number().int().min(1) });
 const VoiceBody = z.object({
   service: z.enum(["browser", "openai", "groq", "local"]),
@@ -185,6 +193,7 @@ const ModelPlanBody = z.object({ label: z.string().max(60).optional() });
 const ModelSourceBody = z.object({ label: z.string().min(1).max(60).optional(), tryAgain: z.literal(true).optional() });
 const ModelOrderBody = z.object({ order: z.array(z.string()).max(200) });
 const ModelAtLimitBody = z.object({ atLimit: z.enum(["fallback", "stop"]) });
+const ModelContinueAfterLimitBody = z.object({ continueAfterLimit: z.boolean() });
 const EventsQuery = z.object({
   after: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(1000).default(500),
@@ -272,8 +281,8 @@ function refuseOwnModelAccount(body: unknown): void {
 
 export async function buildApi(options: ApiOptions): Promise<Api> {
   /** Each changed item's sidebar entry, worked out once however many dashboards are told of the change. */
-  const sidebarEntries = new WeakMap<WorkspaceItem, WorkspaceItemSummary | null>();
-  const sidebarEntry = (item: WorkspaceItem): WorkspaceItemSummary | null => {
+  const sidebarEntries = new WeakMap<ItemChange, WorkspaceItemSummary | null>();
+  const sidebarEntry = (item: ItemChange): WorkspaceItemSummary | null => {
     let entry = sidebarEntries.get(item);
     if (entry === undefined) {
       entry = options.manager.items.summaryOne(item.id);
@@ -749,7 +758,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // Who has a page or spreadsheet open: the people on a dashboard, and the agents that read it lately.
   const viewersOf = (itemId: string) => ({ itemId, people: presence.viewers(itemId), agents: manager.items.agentReaders(itemId) });
   routes.get<{ Params: Params }>("/api/items/:id/viewers", async (request) => {
-    manager.items.get(request.params.id);
+    if (manager.items.kindOf(request.params.id) !== "sheet") manager.items.get(request.params.id);
     return viewersOf(request.params.id);
   });
 
@@ -865,6 +874,30 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     );
   });
 
+  routes.post<{ Params: Params }>("/api/groups/:id/sheets", async (request, reply) => {
+    const body = NewSheetBody.parse(request.body);
+    manager.group(request.params.id);
+    return reply.code(201).send(manager.items.createSheet(request.params.id, body.name, {}, null, body.parentId));
+  });
+  routes.get<{ Params: Params }>("/api/items/:id/sheet", async (request) => manager.items.readSheet(request.params.id));
+  routes.put<{ Params: Params }>("/api/items/:id/sheet", { bodyLimit: 9 * 1024 * 1024 }, async (request) => {
+    const body = SheetUpdateBody.parse(request.body);
+    return "restore" in body
+      ? manager.items.restoreSheet(request.params.id, body.restore, body.revision, null)
+      : manager.items.editSheet(request.params.id, body.revision, body.changes, null);
+  });
+  routes.get<{ Params: Params }>("/api/items/:id/sheet/versions", async (request) => manager.items.sheetVersions(request.params.id));
+  routes.get<{ Params: Params }>("/api/items/:id/sheet/excel", async (request, reply) => {
+    const expected = SheetRevision.parse(Number(request.query.revision));
+    const sheet = manager.items.readSheet(request.params.id);
+    if (sheet.revision !== expected) throw new CatervasError(409, "This sheet changed. Open it again before you download it.");
+    const name = fileSafe(sheet.name, "Sheet").replace(/\.xlsx$/i, "") || "Sheet";
+    return reply.type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+      .header("Content-Disposition", downloadDisposition(`${name}.xlsx`))
+      .header("Cache-Control", "no-store")
+      .send(Buffer.from(sheetExcel(sheet.content)));
+  });
+
   // A workspace's pages ("items"). The spreadsheets kept from before are not given: asked for, one is not found.
   routes.post<{ Params: Params }>("/api/groups/:id/items", async (request, reply) => {
     const body = NewItemBody.parse(request.body);
@@ -892,7 +925,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // page or at the top level, and renamed through the Design System, which keeps its rules for names; it has no emoji.
   routes.patch<{ Params: Params }>("/api/items/:id", async (request) => {
     const body = ChangeItemBody.parse(request.body);
-    if (manager.items.kindOf(request.params.id) === "design_system") {
+    const kind = manager.items.kindOf(request.params.id);
+    if (kind === "sheet") {
+      if (body.emoji !== undefined) throw new CatervasError(400, "A sheet has no emoji.");
+      if (body.parentId !== undefined) manager.items.move(request.params.id, body.parentId, undefined, body.before);
+      if (body.name !== undefined) manager.items.renameSheet(request.params.id, body.name);
+      return manager.items.artifactSummary(request.params.id);
+    }
+    if (kind === "design_system") {
       if (body.emoji !== undefined) throw new CatervasError(400, "A design system has no emoji.");
       if (body.parentId !== undefined) manager.items.move(request.params.id, body.parentId, undefined, body.before);
       if (body.name !== undefined) {
@@ -930,47 +970,52 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The owner opened a page: what someone else changed since the owner last saw it, which then counts as seen.
   routes.post<{ Params: Params }>("/api/items/:id/seen", async (request) => manager.items.seen(request.params.id));
 
-  // The workspace's Model center. Only names and the last four characters of each key leave the daemon.
+  // Each agent's own Model center (owner, 20 December 2026). Only names and the last four characters of each key
+  // leave the daemon.
   {
     type SourceParams = Params & { source: string };
-    const changedCenter = (groupId: string) => {
-      manager.emit("model-center", groupId);
-      return manager.modelCenterView(groupId);
+    const center = (agentId: string) => manager.modelCenterAgent(agentId).spec.id;
+    const changedCenter = (agentId: string) => {
+      manager.emitModelCenter(agentId);
+      return manager.modelCenterView(agentId);
     };
-    routes.get<{ Params: Params }>("/api/groups/:id/model-center", async (request) => manager.modelCenterView(request.params.id));
-    routes.post<{ Params: Params }>("/api/groups/:id/model-center/keys", async (request) => {
-      manager.group(request.params.id);
+    routes.get<{ Params: Params }>("/api/agents/:id/model-center", async (request) => manager.modelCenterView(request.params.id));
+    routes.post<{ Params: Params }>("/api/agents/:id/model-center/keys", async (request) => {
       const body = ModelKeyBody.parse(request.body);
-      manager.modelCenter.addKey(request.params.id, { key: body.key, ...(body.kind && { kind: body.kind }), ...(body.label && { label: body.label }) });
-      return changedCenter(request.params.id);
+      return manager.addModelKey(request.params.id, { key: body.key, ...(body.kind && { kind: body.kind }), ...(body.label && { label: body.label }) });
     });
-    routes.post<{ Params: Params }>("/api/groups/:id/model-center/chatgpt", async (request) =>
+    routes.post<{ Params: Params }>("/api/agents/:id/model-center/chatgpt", async (request) =>
       manager.addModelChatGptPlan(request.params.id, ModelPlanBody.parse(request.body ?? {}).label),
     );
-    routes.patch<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source", async (request) => {
-      manager.group(request.params.id);
+    routes.patch<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source", async (request) => {
+      const id = center(request.params.id);
       const body = ModelSourceBody.parse(request.body);
-      if (body.label !== undefined) manager.modelCenter.rename(request.params.id, request.params.source, body.label);
-      if (body.tryAgain) manager.modelCenter.clearLimit(request.params.id, request.params.source);
-      return changedCenter(request.params.id);
+      if (body.label !== undefined) manager.modelCenter.rename(id, request.params.source, body.label);
+      if (body.tryAgain) manager.modelCenter.clearLimit(id, request.params.source);
+      return changedCenter(id);
     });
-    routes.post<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source/test", async (request) =>
+    routes.post<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source/test", async (request) =>
       manager.testModelSource(request.params.id, request.params.source),
     );
-    routes.delete<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source", async (request) => {
-      manager.group(request.params.id);
-      manager.modelCenter.remove(request.params.id, request.params.source);
-      return changedCenter(request.params.id);
+    routes.delete<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source", async (request) => {
+      const id = center(request.params.id);
+      manager.removeModelSource(id, request.params.source);
+      return changedCenter(id);
     });
-    routes.put<{ Params: Params }>("/api/groups/:id/model-center/order", async (request) => {
-      manager.group(request.params.id);
-      manager.modelCenter.setOrder(request.params.id, ModelOrderBody.parse(request.body).order);
-      return changedCenter(request.params.id);
+    routes.put<{ Params: Params }>("/api/agents/:id/model-center/order", async (request) => {
+      const id = center(request.params.id);
+      manager.modelCenter.setOrder(id, ModelOrderBody.parse(request.body).order);
+      return changedCenter(id);
     });
-    routes.put<{ Params: Params }>("/api/groups/:id/model-center/at-limit", async (request) => {
-      manager.group(request.params.id);
-      manager.modelCenter.setAtLimit(request.params.id, ModelAtLimitBody.parse(request.body).atLimit);
-      return changedCenter(request.params.id);
+    routes.put<{ Params: Params }>("/api/agents/:id/model-center/continue-after-limit", async (request) => {
+      const id = center(request.params.id);
+      manager.modelCenter.setContinueAfterLimit(id, ModelContinueAfterLimitBody.parse(request.body).continueAfterLimit);
+      return changedCenter(id);
+    });
+    routes.put<{ Params: Params }>("/api/agents/:id/model-center/at-limit", async (request) => {
+      const id = center(request.params.id);
+      manager.modelCenter.setAtLimit(id, ModelAtLimitBody.parse(request.body).atLimit);
+      return changedCenter(id);
     });
   }
   routes.get<{ Params: Params }>("/api/groups/:id/spending-by-month", async (request) => {
@@ -1008,6 +1053,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     whoAsks: (request) => {
       const person = manager.people.person(personOf(request).id);
       return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
+    },
+    items: (groupId) => {
+      manager.group(groupId);
+      return manager.items;
     },
   });
   // The code map of each repository the workspace connects (context/codemap/).
@@ -1074,6 +1123,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post<{ Params: Params & { request?: string } }>("/api/agents/:id/sessions/:session/requests/:request/close", async (request) => {
     const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
     return manager.closeRequest(id, session, (request.params as { request: string }).request);
+  });
+
+  // The person settles a whole thread by hand from Waiting on you (owner, 20 December 2026).
+  routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/settle", async (request) => {
+    const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
+    return manager.settleThread(id, session);
   });
 
   routes.get("/api/agents", async (request) => manager.list().filter((agent) => seesAgent(request, agent.id)));
@@ -1365,8 +1420,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     };
     manager.on("spending", onSpending);
     // A workspace's Model center changed, such as a key that reached its limit: the dashboard reads it again.
-    const onModelCenter = (groupId: string) => {
-      if (inGroup(groupId)) send({ type: "modelCenter", groupId });
+    const onModelCenter = (groupId: string, agentId: string) => {
+      if (inGroup(groupId)) send({ type: "modelCenter", groupId, agentId });
     };
     manager.on("model-center", onModelCenter);
     // An agent did something the workspace's record notes: the dashboard reads the record again if it shows it.
@@ -1389,7 +1444,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     // dashboard that has it open reads it again.
     // The item's entry in the sidebar goes with it, worked out once for every dashboard, so that a save no longer
     // sends the whole list of the workspace to each of them.
-    const onItem = (item: WorkspaceItem) => {
+    const onItem = (item: ItemChange) => {
       if (inGroup(item.groupId)) send({ type: "itemChanged", groupId: item.groupId, id: item.id, revision: item.revision, entry: sidebarEntry(item) });
     };
     manager.items.on("item", onItem);
@@ -1521,7 +1576,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // What a person saves in a page or spreadsheet keeps their name, as an agent's change keeps the
   // agent's. These routes save at once, before anything is waited for, which is all `asPerson` covers.
   for (const route of routes.routes) {
-    if (!route.path.startsWith("/api/items/") && !/^\/api\/groups\/:id\/items$/.test(route.path)) continue;
+    if (!route.path.startsWith("/api/items/") && !/^\/api\/groups\/:id\/(items|sheets)$/.test(route.path)) continue;
     if (route.method === "GET") continue;
     const handle = route.handle;
     route.handle = (request, reply) => {

@@ -1,7 +1,7 @@
 import { ArrowUpRight, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { buildPageTree, cannotMoveInto, indentFor, pageTrail, visibleRows } from "./pageTree";
 import { store } from "./store";
 import { Button } from "./ui";
@@ -97,7 +97,7 @@ export function MovePageDialog({
             <PageMark page={page} size={16} />
             <span className="min-w-0 truncate">Move “{page.name}”</span>
           </h2>
-          <p className="mt-1 text-[12px] text-ink-3">It moves with the pages inside it, and links to it keep working.</p>
+          <p className="mt-1 text-[12px] text-ink-3">Everything inside it moves too. Links still work.</p>
         </div>
         <div className="mx-4 flex items-center gap-2 rounded-md border border-line px-2.5">
           <Search size={14} aria-hidden className="shrink-0 text-ink-3" />
@@ -107,9 +107,9 @@ export function MovePageDialog({
             role="combobox"
             aria-expanded
             aria-controls="move-page-places"
-            aria-label="Find a page"
+            aria-label="Find an artifact"
             aria-activedescendant={target ? `move-to-${target.id ?? "top"}` : undefined}
-            placeholder="Find a page"
+            placeholder="Find an artifact"
             spellCheck={false}
             autoComplete="off"
             className="bare h-9 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-ink-3"
@@ -130,7 +130,7 @@ export function MovePageDialog({
           />
         </div>
         <ul id="move-page-places" role="listbox" aria-label="Places" className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-          {shown.length === 0 && <li className="px-3 py-6 text-center text-[13px] text-ink-3">No page is called “{query.trim()}”.</li>}
+          {shown.length === 0 && <li className="px-3 py-6 text-center text-[13px] text-ink-3">No artifact is called “{query.trim()}”.</li>}
           {shown.map((place) => {
             const disabled = place.note !== undefined;
             const picked = target !== undefined && place.id === target.id;

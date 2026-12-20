@@ -1,55 +1,82 @@
 # Artifacts
 
-An artifact is something that you or an agent makes in a workspace. Catervas has two kinds of artifact:
+An artifact is something that you or an agent makes in a workspace. Catervas has three kinds of artifact:
 
 - A **page** holds writing, such as notes, a plan, a report or a checklist.
+- A **sheet** holds rows of data that you and agents can edit and export to Excel.
 - A **design system** holds the colours, type and parts of a product. The [Design systems](/guide/design-system) page tells how it works.
 
 You and every agent in the workspace see the same artifacts. So an agent can write you a report, keep a list up to date for you, or read the notes that you left it.
 
 ## The Artifacts place
 
-Press **Artifacts** in the sidebar. The Artifacts place opens and shows every page and every design system of the workspace on one screen. From the top, it shows these parts:
+Press **Artifacts** in the sidebar. The Artifacts place opens and shows every page, sheet and design system of the workspace on one screen. From the top, it shows these parts:
 
-- the **chips** **All**, **Documents** and **Design systems**, each with a count
+- the **chips** **All**, **Documents**, **Sheets** and **Design systems**, each with a count
 - the box **Find an artifact**
 - **Pinned**, with the artifacts that you pinned, as cards
 - **Recent**, with the six artifacts changed most recently, as cards
 - the full list of artifacts, newest change first.
 
-The Artifacts place calls a page a **document**. A chip shows only artifacts of its kind. **All** shows both kinds. To find an artifact, type in **Find an artifact**. The box finds an artifact by its name or by the names of the artifacts that it sits inside. While you type, the cards go away, and the list shows each artifact that matches. The count on each chip then says how many artifacts of that kind match.
+The Artifacts place calls a page a **document**. A chip shows only artifacts of its kind. **All** shows all three kinds. To find an artifact, type in **Find an artifact**. The box finds an artifact by its name or by the names of the artifacts that it sits inside. While you type, the cards go away, and the list shows each artifact that matches. The count on each chip then says how many artifacts of that kind match.
 
 Each card has a small picture of what the artifact holds. A page shows its first lines. A design system shows its first five colours, and "Aa" in its first font. Under the picture, a card shows the artifact's name and its kind. For a page, it also shows who changed it last. Last, it shows when the artifact changed.
 
 To pin an artifact, point at its card or its row and press its pin mark. The artifact then shows under **Pinned** and on the workspace's Home. A blue dot marks a page that someone else changed since you last opened it.
+
+Each card and each row also has a **⋯** menu. Use it to open, rename, pin, move, export or delete the artifact, or to make a new page inside it.
+
+The Artifacts place is the only way to open an artifact. The sidebar does not list the pages, sheets and design systems one by one. While an artifact is open, the **Artifacts** row of the sidebar stays marked, so you can press it to go back.
 
 ### Making an artifact
 
 Press **New artifact** at the top right of the Artifacts place. A menu opens with these choices:
 
 - **Document** makes a page named "Untitled" at the end of the top level, and opens it.
+- **Sheet** opens an empty grid named "Untitled".
 - **Design system** makes an empty design system, and opens it.
 - **Ask an agent to make one** opens a new chat with the workspace's agent. Tell the agent what you need.
 
 You can also point at **Artifacts** in the sidebar and press its **+**. This makes a new page named "Untitled".
 
-### The tree in the sidebar
+### The Deleted list
 
-In the sidebar, the small arrow at the right end of **Artifacts** opens the tree of artifacts. The tree shows each page with its emoji, or with the blue page symbol when it has no emoji. It shows each design system with the purple design-system symbol. Press a row to open that page or design system. The **Deleted** list is at the end of the tree. When you open an artifact, the tree opens by itself.
+Press **Deleted** at the top right of the Artifacts place. The **Deleted** list opens, with each page, sheet and design system that someone deleted. The number beside **Deleted** says how many there are.
 
 While an artifact is open, your agents stay in the sidebar beside it. To go back to an agent, press its name.
 
+## Sheets
+
+Choose **New artifact** and then **Sheet**. Click the title to rename the sheet. You can also ask an agent to make a sheet. For example, ask for a list of suppliers, their prices and the date of each quote.
+
+1. Press **Column** and choose text, number, date, checkbox or choice. For a choice, enter one option per line.
+2. Press **Row** to add a record, or paste a block of cells into the grid.
+3. Double-click a cell or press **Enter** to edit it. Press **Escape** to cancel.
+4. Use **Tab** or the arrow keys to move. Hold **Shift** and press an arrow key to extend the selection.
+
+Click a column name to sort. Click again to reverse the order and once more to clear the sort. Drag the edge of a column to change its width. Use **Filter rows** to show only rows that contain a word or value. These views do not change the stored row order.
+
+An agent can read the same sheet, add rows and columns, and change individual cells. For example, ask the agent to update one price without a change to the other quotes. Catervas saves each edit. **Versions** lets you restore an earlier copy without loss of later versions.
+
+If another edit reaches Catervas first, choose **Compare saved sheet**. Copy any cells you need from your draft before you choose **Use saved sheet**. If the connection fails, keep the sheet open and press **Retry** after the connection returns.
+
+Press **← Artifacts** beside the sheet title to return to the list. Catervas keeps your search, selected kind and scroll position when you open a sheet from that list.
+
+### Export to Excel
+
+Press **Export to Excel** after the sheet says **Saved**, or ask an agent for an Excel download in chat. The `.xlsx` file includes all rows in their saved order, even when a filter hides some rows. Excel receives numbers, dates and checkboxes as values. Text stays text, even if it starts with `=`. Use text for codes such as `0012`.
+
+Each sheet holds one table, up to 100 columns, 50,000 rows and 8 MB. Sheets do not calculate formulas or import workbooks.
+
 ## Pages
 
-A page is a written document. Catervas tells the agents in a workspace that they can make pages. Sometimes you ask for something that you will read or keep. Examples are a plan, a summary, meeting notes or a list of things to track. Then the agent puts it in a page and tells you what it made. If you ask for "a document", an agent makes a page.
-
-Catervas tells the agents in a workspace that they can do this. Sometimes you ask for something that you will read or keep. Examples are a plan, a summary, meeting notes or a list of things to track. Then the agent puts it in a page and tells you what it made. If you ask for "a document", an agent makes a page.
+A page is a written document. Ask an agent for a document, report or checklist and it makes a page.
 
 This is the default behaviour. An agent makes the page here, not as a file in its project folder or in another service, unless you ask for that. Agents write pages in the plain way that Catervas asks for. That way puts the main point first, explains every technical term, and uses whole sentences.
 
 ### Making a page
 
-To make a page, press **New artifact** and choose **Document**. You can also point at **Artifacts** in the sidebar and press its **+**. Catervas makes a page named "Untitled" at the end of the top level, and opens it. To put it in a different place, drag it in the tree.
+To make a page, press **New artifact** and choose **Document**. You can also point at **Artifacts** in the sidebar and press its **+**. Catervas makes a page named "Untitled" at the end of the top level, and opens it. To put it in a different place, choose **Move to…** in its **⋯** menu.
 
 Catervas saves everything a moment after you stop typing. The thin bar at the top of a page says who changed it last and whether Catervas saved your latest change.
 
@@ -73,18 +100,18 @@ You cannot put pictures and files into a page yet.
 
 ### Finding a page
 
-To find a page, open the Artifacts place, choose the chip **Documents** and type in **Find an artifact**. You can also press **Ctrl K** (**⌘ K** on a Mac) and type the page's name. The section **Artifacts** of that search lists pages and design systems together, each with the artifacts that it sits inside.
+To find a page, open the Artifacts place, choose the chip **Documents** and type in **Find an artifact**. You can also press **Ctrl K** (**⌘ K** on a Mac) and type the page's name. The section **Artifacts** of that search lists pages, sheets and design systems together, each with the artifacts that it sits inside.
 
 ### Artifacts inside artifacts
 
-An artifact can hold other artifacts, and those can hold more, as deep as you like. A page can hold pages and design systems. A design system can also hold pages and other design systems. In the tree under **Artifacts** in the sidebar, an artifact with others inside has a small arrow. The arrow shows or hides them. When you point at a name, the whole path to it shows.
+An artifact can hold other artifacts, and those can hold more, as deep as you like. A page can hold pages, sheets and design systems. A design system can also hold pages and other design systems. In the Artifacts place, a card says how many artifacts are inside it, and each row says which artifacts it sits inside.
 
-- **To make a page inside another artifact from the sidebar**, point at that artifact's row and press the **+** beside **⋯**. Catervas makes a page named "New page" at the end of the pages inside it. The new page opens, ready for a new name. With the keyboard, press **Tab** from the page's name to reach the **+**. On a phone, the **+** is always shown.
+- **To make a page inside another artifact**, open that artifact's **⋯** menu, in the Artifacts place or at the top right of a page. Then choose **New page inside**. Catervas makes a page named "New page" at the end of the pages inside it. The new page opens, ready for a new name.
 - **To make a page inside the one you are on**, type **/** and choose **Page inside**. Catervas makes a page named "New page" at the end of the pages inside, and opens it.
-- **To move a page or a design system**, drag it onto another row in the sidebar to put it inside. Or drag it between two rows to put it there. You can also choose **Move to…** in its **⋯** menu and pick an artifact or the top level. An artifact moves with everything inside it. A notice says where it went, with **Undo**.
+- **To move a page, sheet or design system**, choose **Move to…** in its **⋯** menu and pick an artifact or the top level. An artifact moves with everything inside it. A notice says where it went, with **Undo**.
 - At the top left of a page, in the thin bar, is the path through the artifacts that it sits in. A design system shows the same path above its name. Each part of the path is a link.
 
-Every artifact is at the top level of the workspace or inside another artifact. The pages inside a page are only an order, as in the sidebar. They are not part of the page's text. At the foot of a page, under its text, **Pages inside** lists them in that order. Click one to open it.
+Every artifact is at the top level of the workspace or inside another artifact. The pages inside a page are only an order. They are not part of the page's text. At the foot of a page, under its text, **Pages inside** lists them in that order. Click one to open it.
 
 ### Every page stands alone
 
@@ -94,7 +121,7 @@ Pages made before 18 December 2026 could link to other pages. Catervas changed e
 
 ### Emojis
 
-Each page can have one emoji. The emoji shows beside the page's name in the sidebar and at the top of the page. To choose an emoji, click the large emoji above the title, or **Add an emoji** on a page without one. Then type to search, or pick a recent one. **Remove emoji** removes it.
+Each page can have one emoji. The emoji shows beside the page's name in the Artifacts place and at the top of the page. To choose an emoji, click the large emoji above the title, or **Add an emoji** on a page without one. Then type to search, or pick a recent one. **Remove emoji** removes it.
 
 ### Formulas
 
@@ -119,7 +146,7 @@ The button **Version 14**, in the thin bar at the top of the page, lists the ver
 
 ### Changed since you last looked
 
-Someone else, such as an agent, can change a page after you last opened it. Then the page's name is in bold in the sidebar, with a blue dot. A folded page with a changed page inside has a blue ring. A blue dot also shows on the **Artifacts** row of the sidebar. Press this dot to open the tree at each changed page. When you open the page, the mark goes.
+Someone else, such as an agent, can change a page after you last opened it. Then a blue dot shows beside the page's name in the Artifacts place. A blue dot also shows on the **Artifacts** row of the sidebar. Press this dot to open the Artifacts place. When you open the page, the mark goes.
 
 At the top of the page, a blue line says who changed it, with **Show what I saw last**. A thin blue line beside each paragraph shows what is new.
 
@@ -131,7 +158,7 @@ Every agent in a workspace must always know some things, such as who your client
 
 > Use when: writing to a client, or answering a question about prices.
 
-Such a page is one of the workspace's **knowledge pages**, wherever it sits. At the start of each conversation, Catervas tells the agent which knowledge pages there are. It also tells the agent what the first line of each one says. The agent reads a page when its line fits the task. Catervas does not list pages without that line. But an agent can still find what they say when it searches the workspace's pages.
+Such a page is a **guide** for agents, and it belongs in the [Context center](/guide/context-center#guides), not in Artifacts. When an agent makes it, it goes there by itself. When you write it yourself, move it with **Move to Context center** in its **⋯** menu. Guides are the workspace's knowledge pages. At the start of each conversation, Catervas tells the agent which knowledge pages there are. It also tells the agent what the first line of each one says. The agent reads a page when its line fits the task. A guide without that line is listed by its name only, so the agent cannot tell when to read it. An agent can still find what any page says when it searches the workspace's pages.
 
 The list also says how long each page is, so the agent can read just one part of a long page. The list also marks pages that hold nothing yet, so the agent does not open them.
 
@@ -139,7 +166,7 @@ Keep each first line short and specific. "Use when: answering anything about ref
 
 ### The knowledge base
 
-A new workspace starts with a page called **Knowledge base**, with three knowledge pages inside it:
+A new workspace starts with a guide called **Knowledge base** in its Context center, with three guides inside it:
 
 - **About this workspace**, with a few headings for you to complete. The headings ask what the workspace is for, how you like things done, and which words you use.
 - **Decisions**. Each time you answer a question of an agent, on **Waiting on you** or in its thread, Catervas writes it here by itself: the day, the question, your answer and who answered. Catervas does not write questions that only asked you to do something, such as to make an app. It also does not write the quick questions that an agent asks you inside a chat.
@@ -157,7 +184,7 @@ The pages stay useful when they stay short. The loop template **Tidy the knowled
 
 You can save one page as a Word file (.docx) or a PDF file. Use the file to print the page or to send it to someone who does not use Catervas.
 
-1. Open the page's **⋯** menu, in the sidebar or at the top right of the page.
+1. Open the page's **⋯** menu, in the Artifacts place or at the top right of the page.
 2. Choose **Export as Word** or **Export as PDF**.
 
 Your browser saves the file under the page's name. You can also ask an agent, for example: "Send me the launch plan as a PDF." The agent puts the file in the chat, with a **Download** button.
@@ -175,7 +202,7 @@ An agent can change a page while you have it open. Then the page shows the new v
 
 ## Deleting
 
-**A page**: you delete it from its **⋯** menu, and Catervas asks no question. It goes to the **Deleted** list in the sidebar, together with the pages inside it and all their versions. A notice says how many went, with **Undo**.
+**A page**: you delete it from its **⋯** menu, and Catervas asks no question. It goes to the **Deleted** list of the Artifacts place, together with the pages inside it and all their versions. A notice says how many went, with **Undo**.
 
 Agents can delete pages too. The **Deleted** list has a dot when an agent did so since you last looked.
 

@@ -7,12 +7,14 @@ import { Client, boot, tempHome } from "./helpers.js";
 // The Model center's connection test (MVP epic, card kcard_f6982c9a1b) against a fixture maker, and the refusal of
 // an agent's own model credentials through direct requests.
 const GOOD = "sk-ant-api03-fixture-good-key-0000AAAA";
+// A second good key, which only the isolation test holds, so that no earlier test's agent holds it too.
+const SHARED = "sk-ant-api03-fixture-shared-key-3333DDDD";
 const sent: string[] = [];
 const fixture: HttpFetch = async (url, init) => {
   const key = init.headers["x-api-key"] ?? "";
   sent.push(`${url} ${key}`);
   const reply = (status: number, json: unknown) => ({ status, text: async () => JSON.stringify(json) });
-  if (key !== GOOD) return reply(401, { error: `bad key ${key}` });
+  if (key !== GOOD && key !== SHARED) return reply(401, { error: `bad key ${key}` });
   if (url.endsWith("/v1/messages")) return reply(200, { content: [{ type: "tool_use", name: "record_word", input: { word: "catervas" } }] });
   return reply(200, { data: [] });
 };
@@ -30,13 +32,15 @@ afterAll(async () => {
 });
 
 const group = (name: string) => client.call<GroupView>("POST", "/api/groups", { name: `${name} ${Date.now()}` });
-const add = (groupId: string, key: string) => client.call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/keys`, { key });
+// Each agent has a Model center of its own (owner, 20 December 2026).
+const agentIn = async (name: string) => client.createAgent({ groupId: (await group(name)).id, start: false });
+const add = (agentId: string, key: string) => client.call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/keys`, { key });
 
 describe("the Model center's connection test", () => {
   it("shows a good key as signed in and able to call a tool, and keeps the result with the source", async () => {
-    const g = await group("Good");
-    const source = (await add(g.id, GOOD)).sources[0]!;
-    const view = await client.call<ModelCenterView>("POST", `/api/groups/${g.id}/model-center/sources/${source.id}/test`);
+    const agent = await agentIn("Good");
+    const source = (await add(agent.id, GOOD)).sources[0]!;
+    const view = await client.call<ModelCenterView>("POST", `/api/agents/${agent.id}/model-center/sources/${source.id}/test`);
     const capability = view.sources[0]!.capability!;
     expect([capability.results.authentication.status, capability.results.toolUse.status]).toEqual(["passed", "passed"]);
     expect(capability.usable).toBe(true);
@@ -44,20 +48,36 @@ describe("the Model center's connection test", () => {
   });
 
   it("shows a bad key as refused, with the key nowhere in the answer", async () => {
-    const g = await group("Bad");
+    const agent = await agentIn("Bad");
     const bad = "sk-ant-api03-fixture-bad-key-1111BBBB";
-    const source = (await add(g.id, bad)).sources[0]!;
-    const view = await client.call<ModelCenterView>("POST", `/api/groups/${g.id}/model-center/sources/${source.id}/test`);
+    const source = (await add(agent.id, bad)).sources[0]!;
+    const view = await client.call<ModelCenterView>("POST", `/api/agents/${agent.id}/model-center/sources/${source.id}/test`);
     expect(view.sources[0]!.capability!.results.authentication.status).toBe("failed");
     expect(view.sources[0]!.capability!.usable).toBe(false);
     expect(JSON.stringify(view)).not.toContain(bad);
   });
 
-  it("will not test another workspace's source, and says nothing of whether it exists", async () => {
-    const a = await group("A");
-    const b = await group("B");
+  it("will not test another agent's source, and says nothing of whether it exists", async () => {
+    const a = await agentIn("A");
+    const b = await agentIn("B");
     const source = (await add(a.id, "sk-ant-api03-fixture-other-key-2222CCCC")).sources[0]!;
-    await expect(client.call("POST", `/api/groups/${b.id}/model-center/sources/${source.id}/test`)).rejects.toMatchObject({ status: 404 });
+    await expect(client.call("POST", `/api/agents/${b.id}/model-center/sources/${source.id}/test`)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("flags a key that an agent of another workspace holds too, and not one that an agent of the same workspace holds", async () => {
+    const shared = SHARED;
+    const g = await group("Same workspace");
+    const one = await client.createAgent({ groupId: g.id, start: false });
+    const two = await client.createAgent({ groupId: g.id, start: false });
+    const mine = (await add(one.id, shared)).sources[0]!;
+    await add(two.id, shared);
+    const test = async () => (await client.call<ModelCenterView>("POST", `/api/agents/${one.id}/model-center/sources/${mine.id}/test`)).sources[0]!.capability!;
+    const alone = await test();
+    expect(alone.results.isolation?.status).toBe("passed");
+    expect(alone.workspaceId).toBe(g.id);
+    const elsewhere = await agentIn("Other workspace");
+    await add(elsewhere.id, shared);
+    expect((await test()).results.isolation?.status).toBe("failed");
   });
 
   it("an agent override is refused through a direct request, on making an agent and on changing one", async () => {

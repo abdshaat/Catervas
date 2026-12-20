@@ -168,6 +168,7 @@
    * panel; the dark theme has brighter partners below.
    */
   --color-kind-page: #3d7bf5;
+  --color-kind-sheet: #10805a;
   --color-kind-folder: #b87c00;
 
   /* Level 2: popovers and menus. The only shadow in the interface. */
@@ -242,6 +243,7 @@
   --color-pr-merged: oklch(0.72 0.14 300);
 
   --color-kind-page: #6fa0ff;
+  --color-kind-sheet: #55cf9e;
   --color-kind-folder: #f5c04a;
 
   /*
@@ -1264,4 +1266,24 @@ body.resizing-panel * {
 /* A card on the board that waits on the person reading: a pink edge on its left (redesign of 16 December 2026). */
 .kanban-card-wait {
   box-shadow: inset 3px 0 0 var(--color-wait), 0 1px 2px rgb(20 22 26 / 0.04);
+}
+
+/* The Schedule place (20 December 2026): the hatched past part of the Today strip, and the beat of a running job's
+   mark and bar. */
+.sched-past {
+  background: repeating-linear-gradient(135deg, transparent 0 5px, var(--color-hover) 5px 6px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sched-beat {
+    animation: sched-beat 1600ms var(--ease-out) infinite;
+  }
+}
+@keyframes sched-beat {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
 }

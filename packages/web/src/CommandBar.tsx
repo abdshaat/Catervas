@@ -4,12 +4,12 @@ import { chatAgentsIn } from "./goal";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MAKE_TONE } from "./itemIcon";
 import { itemHits, matchesQuery, type ItemSection } from "./itemSearch";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { WorkspaceMark } from "./Rail";
 import { store, useCatervas } from "./store";
 import { setThemeChoice, useThemeChoice } from "./theme";
 import { Seal, StatusDot, statusOf } from "./ui";
-import { artifactsOf } from "./workspaceItems";
+import { artifactsOf, guidesOf } from "./workspaceItems";
 import { openDirectory } from "./Directory";
 import { ArtifactsSymbol, BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
 import { commandRank, commandScope, newThingTitle, PAGE_TEXT_MIN_LETTERS, pagesFoundInside } from "./commandActions";
@@ -242,7 +242,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       list.push({
         id: "artifacts",
         label: "Artifacts",
-        also: "pages design systems all",
+        also: "pages sheets design systems all",
         where: hereGroup.name,
         icon: <ArtifactsSymbol size={15} />,
         section: "Go to",
@@ -254,15 +254,16 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       return entry !== undefined && matchesQuery(entry, pageHits.words);
     };
     for (const page of pagesFoundInside(pageHits.pages, listedByName)) {
-      const item = (hereGroup ? artifactsOf(hereGroup) : []).find((each) => each.id === page.id);
+      const item = (hereGroup ? [...artifactsOf(hereGroup), ...guidesOf(hereGroup)] : []).find((each) => each.id === page.id);
       // A design system found by the words of its sections says so, and opens its own screen.
       const system = pageHits.pages.find((each) => each.id === page.id)?.kind === "design_system";
       list.push({
         id: `pagetext-${page.id}`,
         label: page.name,
         also: pageHits.words,
-        where: system ? `Design system · “${page.line}”` : `“${page.line}”`,
-        icon: system ? <DesignSystemSymbol size={15} /> : item?.kind === "page" ? <PageMark page={item} /> : <FileText size={15} className={MAKE_TONE.page} />,
+        // A guide of the Context center says so.
+        where: system ? `Design system · “${page.line}”` : item?.kind === "sheet" ? `Sheet · “${page.line}”` : item?.guide ? `Guide · “${page.line}”` : `“${page.line}”`,
+        icon: system ? <DesignSystemSymbol size={15} /> : item ? <PageMark page={item} /> : <FileText size={15} className={MAKE_TONE.page} />,
         section: "Artifacts",
         onlyWhenSearching: true,
         run: () => (system ? store.showDesignSystem(here!, page.id) : store.showItem(here!, page.id)),
@@ -302,6 +303,17 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
           onlyWhenSearching: true,
           makesNew: true,
           run: () => void store.createItem(hereGroup.id, "page", title),
+        },
+        {
+          id: "new-sheet",
+          label: `New sheet: ${title}`,
+          also: "make add sheet artifact",
+          where: hereGroup.name,
+          icon: <PageMark page={{ kind: "sheet" }} size={14} />,
+          section: "Actions",
+          onlyWhenSearching: true,
+          makesNew: true,
+          run: () => void store.createItem(hereGroup.id, "sheet", title),
         },
       );
     }

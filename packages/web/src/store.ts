@@ -1,7 +1,7 @@
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type ConversationOverview, type ChatAnswer, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
-import { artifactsOf, itemsOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, guidesOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { movedWords, placeOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
@@ -123,8 +123,10 @@ export interface State {
   me: Me | null;
   /** Each workspace's people, by the workspace's id, once read. */
   people: Record<string, Members>;
-  /** Each workspace's Model center, once its Settings were opened. */
+  /** Each agent's own Model center, by agent, once read. */
   modelCenters: Record<string, ModelCenterView>;
+  /** The agent whose Model center each workspace's Settings show, by workspace. */
+  modelCenterAgents: Record<string, string>;
   /** Who else has each open page open, by the item's id, as the live stream last said. */
   viewers: Record<string, ItemViewers>;
   /** The group shown on the Groups page. */
@@ -266,7 +268,7 @@ function base(id: string): string {
 
 
 
-async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(route, {
@@ -335,6 +337,7 @@ class Store {
     openAgentJob: null,
     spendingChanges: {},
     modelCenters: {},
+    modelCenterAgents: {},
     activityChanges: {},
     threads: {},
     notices: {},
@@ -388,6 +391,9 @@ class Store {
 
   snapshot = (): State => this.state;
 
+  // A single return point in this tab, never persisted or shared across workspaces.
+  sheetReturn?: { groupId: string; itemId: string; kind: ArtifactKindChoice; query: string; top: number };
+
   private set(patch: Partial<State>): void {
     // Whatever opens a workspace, or an agent, also makes its workspace the one on screen.
     if (patch.space === undefined) {
@@ -400,6 +406,12 @@ class Store {
     }
     if (patch.space !== undefined && patch.space !== this.state.space) keepSpace(patch.space);
     this.state = { ...this.state, ...patch };
+    if (this.sheetReturn) {
+      const { page, selectedGroupId, workspaceTab, selectedItem } = this.state;
+      const sameSheet = page === "item" && selectedItem?.itemId === this.sheetReturn.itemId;
+      const list = page === "groups" && workspaceTab === "artifacts";
+      if (selectedGroupId !== this.sheetReturn.groupId || (!sameSheet && !list)) this.sheetReturn = undefined;
+    }
     for (const listener of this.listeners) listener();
     // Once the dashboard is shown, where the person is goes into this tab's storage, for the next reload, and into
     // the address bar. Only a change that moves the person adds a step to the browser's history; a change of what
@@ -805,7 +817,7 @@ class Store {
       if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
     }
     const item = this.state.selectedItem;
-    if (this.state.page === "item" && item) {
+    if (this.state.page === "item" && item && this.itemWatchers.has(item.itemId)) {
       await this.loadItem(item.itemId).then(
         (newest) => this.tellItem(newest),
         () => undefined,
@@ -893,8 +905,8 @@ class Store {
       // once for a burst of changes, and only where they were read already.
       this.threadsSoon(message.groupId as string);
     } else if (message.type === "modelCenter") {
-      const groupId = message.groupId as string;
-      if (this.state.modelCenters[groupId]) void this.loadModelCenter(groupId);
+      const agentId = message.agentId as string;
+      if (this.state.modelCenters[agentId]) void this.loadModelCenter(agentId);
     } else if (message.type === "spending") {
       const groupId = message.groupId as string;
       this.set({ spendingChanges: { ...this.state.spendingChanges, [groupId]: (this.state.spendingChanges[groupId] ?? 0) + 1 } });
@@ -1949,9 +1961,10 @@ class Store {
     this.showGroup(groupId, "design-system", systemId);
   }
 
-  /** Open the Artifacts place of a workspace, on the chip of one kind, or of every kind when none is named. */
-  showArtifacts(groupId: string, kind: ArtifactKindChoice = "all"): void {
-    setArtifactKind(kind);
+  /** Return from a sheet to its list. A direct visit without a list starts on All. */
+  showArtifacts(groupId: string, kind?: ArtifactKindChoice): void {
+    const previous = this.sheetReturn?.groupId === groupId ? this.sheetReturn : undefined;
+    setArtifactKind(kind ?? previous?.kind ?? "all");
     this.showGroup(groupId, "artifacts");
   }
 
@@ -2059,28 +2072,39 @@ class Store {
     this.set({ ...(me && { me }), people });
   }
 
-  /** Read a workspace's Model center. */
-  async loadModelCenter(groupId: string): Promise<boolean> {
-    const view = await call<ModelCenterView>("GET", `/api/groups/${groupId}/model-center`).catch(() => null);
-    if (view) this.keepModelCenter(groupId, view);
+  /** Read an agent's own Model center (owner, 20 December 2026). */
+  async loadModelCenter(agentId: string): Promise<boolean> {
+    const view = await call<ModelCenterView>("GET", `/api/agents/${agentId}/model-center`).catch(() => null);
+    if (view) this.keepModelCenter(agentId, view);
     return view !== null;
   }
 
-  private keepModelCenter(groupId: string, view: ModelCenterView): void {
-    this.set({ modelCenters: { ...this.state.modelCenters, [groupId]: view } });
+  private keepModelCenter(agentId: string, view: ModelCenterView): void {
+    this.set({ modelCenters: { ...this.state.modelCenters, [agentId]: view } });
+  }
+
+  /** Open the Model center in the workspace's Settings on this agent's tab. */
+  openModelCenter(groupId: string, agentId: string): void {
+    this.set({ modelCenterAgents: { ...this.state.modelCenterAgents, [groupId]: agentId } });
+    this.showGroup(groupId, "settings");
+  }
+
+  /** Choose the agent whose Model center the workspace's Settings show. */
+  chooseModelCenterAgent(groupId: string, agentId: string): void {
+    this.set({ modelCenterAgents: { ...this.state.modelCenterAgents, [groupId]: agentId } });
   }
 
   /** A change to a Model center: the answer is the Model center as it is now. Problems show as for any change. */
-  private async changeModelCenter(groupId: string, action: () => Promise<ModelCenterView>, from: string): Promise<boolean> {
+  private async changeModelCenter(agentId: string, action: () => Promise<ModelCenterView>, from: string): Promise<boolean> {
     const view = await this.attempt(action, from);
-    if (view) this.keepModelCenter(groupId, view);
+    if (view) this.keepModelCenter(agentId, view);
     return view !== undefined;
   }
 
   /** Save a pasted key. The answer is null when it was saved, or Catervas's reason for refusing it, shown beside the box. */
-  async addModelKey(groupId: string, key: string, kind?: ModelSourceKind, label?: string): Promise<string | null> {
+  async addModelKey(agentId: string, key: string, kind?: ModelSourceKind, label?: string): Promise<string | null> {
     try {
-      this.keepModelCenter(groupId, await call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/keys`, { key, ...(kind && { kind }), ...(label && { label }) }));
+      this.keepModelCenter(agentId, await call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/keys`, { key, ...(kind && { kind }), ...(label && { label }) }));
       return null;
     } catch (error) {
       if (isSignedOut(error)) this.set({ phase: "signed-out" });
@@ -2088,41 +2112,45 @@ class Store {
     }
   }
 
-  addChatGptPlan(groupId: string): Promise<boolean> {
+  addChatGptPlan(agentId: string): Promise<boolean> {
     // The sign-in page shows in the Model center while the request waits, through the live connection.
-    setTimeout(() => void this.loadModelCenter(groupId), 1500);
-    setTimeout(() => void this.loadModelCenter(groupId), 4000);
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/chatgpt`, {}), "addChatGptPlan");
+    setTimeout(() => void this.loadModelCenter(agentId), 1500);
+    setTimeout(() => void this.loadModelCenter(agentId), 4000);
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/chatgpt`, {}), "addChatGptPlan");
   }
 
-  renameModelSource(groupId: string, sourceId: string, label: string): Promise<boolean> {
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PATCH", `/api/groups/${groupId}/model-center/sources/${sourceId}`, { label }), "renameModelSource");
+  renameModelSource(agentId: string, sourceId: string, label: string): Promise<boolean> {
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("PATCH", `/api/agents/${agentId}/model-center/sources/${sourceId}`, { label }), "renameModelSource");
   }
 
-  tryModelSourceAgain(groupId: string, sourceId: string): Promise<boolean> {
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PATCH", `/api/groups/${groupId}/model-center/sources/${sourceId}`, { tryAgain: true }), "tryModelSourceAgain");
+  tryModelSourceAgain(agentId: string, sourceId: string): Promise<boolean> {
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("PATCH", `/api/agents/${agentId}/model-center/sources/${sourceId}`, { tryAgain: true }), "tryModelSourceAgain");
   }
 
   /** Test a source against its maker: signs in, calls a tool. The answer is kept with the source. */
-  testModelSource(groupId: string, sourceId: string): Promise<boolean> {
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/sources/${sourceId}/test`), "testModelSource");
+  testModelSource(agentId: string, sourceId: string): Promise<boolean> {
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/sources/${sourceId}/test`), "testModelSource");
   }
 
-  removeModelSource(groupId: string, sourceId: string): Promise<boolean> {
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("DELETE", `/api/groups/${groupId}/model-center/sources/${sourceId}`), "removeModelSource");
+  removeModelSource(agentId: string, sourceId: string): Promise<boolean> {
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("DELETE", `/api/agents/${agentId}/model-center/sources/${sourceId}`), "removeModelSource");
   }
 
-  setModelOrder(groupId: string, order: string[]): Promise<boolean> {
+  setModelOrder(agentId: string, order: string[]): Promise<boolean> {
     // Shown at once, so that a move does not wait for the answer.
-    const held = this.state.modelCenters[groupId];
-    if (held) this.keepModelCenter(groupId, { ...held, order });
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PUT", `/api/groups/${groupId}/model-center/order`, { order }), "setModelOrder");
+    const held = this.state.modelCenters[agentId];
+    if (held) this.keepModelCenter(agentId, { ...held, order });
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("PUT", `/api/agents/${agentId}/model-center/order`, { order }), "setModelOrder");
   }
 
-  setModelAtLimit(groupId: string, atLimit: ModelAtLimit): Promise<boolean> {
-    const held = this.state.modelCenters[groupId];
-    if (held) this.keepModelCenter(groupId, { ...held, atLimit });
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PUT", `/api/groups/${groupId}/model-center/at-limit`, { atLimit }), "setModelAtLimit");
+  setContinueAfterLimit(agentId: string, continueAfterLimit: boolean): Promise<boolean> {
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("PUT", `/api/agents/${agentId}/model-center/continue-after-limit`, { continueAfterLimit }), "setContinueAfterLimit");
+  }
+
+  setModelAtLimit(agentId: string, atLimit: ModelAtLimit): Promise<boolean> {
+    const held = this.state.modelCenters[agentId];
+    if (held) this.keepModelCenter(agentId, { ...held, atLimit });
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("PUT", `/api/agents/${agentId}/model-center/at-limit`, { atLimit }), "setModelAtLimit");
   }
 
   /** The address of a connector's sign-in page, for the browser to go to, or undefined when the host refused. */
@@ -2259,6 +2287,18 @@ class Store {
     if (groupId) await this.loadThreads(groupId, true);
   }
 
+  /**
+   * Settle a whole thread by hand, from Waiting on you: every open request settles, and the thread moves to Settled
+   * until the person writes in it again. The threads of the agent's workspace are read again at once.
+   */
+  async settleThread(agentId: string, sessionId: string): Promise<void> {
+    const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/settle`;
+    const done = await this.attempt(() => call("POST", route).then(() => true), "settleThread");
+    if (!done) return;
+    const groupId = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
+    if (groupId) await this.loadThreads(groupId, true);
+  }
+
   /** What a workspace's agents spent on model use this month and the months before, where this Catervas counts it. */
   loadMonthSpending(groupId: string): Promise<WorkspaceSpending | undefined> {
     if (!this.state.offers.monthSpending) return Promise.resolve(undefined);
@@ -2290,7 +2330,7 @@ class Store {
   }
 
   /**
-   * Open an artifact of a workspace: a page on the page screen, and a design system on its own screen, so that every
+   * Open a page or sheet in its editor, and a design system on its own screen, so that every
    * link to an item opens the right screen for its kind.
    */
   showItem(groupId: string, itemId: string): void {
@@ -2299,17 +2339,20 @@ class Store {
     this.set({ page: "item", selectedItem: { groupId, itemId }, itemPlace: itemPlaceFor(this.state), selectedGroupId: groupId, settingsPanel: null, viewingVersion: null });
   }
 
-  /** Make a page at the top level of a workspace, and open it. True when it worked. */
-  async createItem(groupId: string, kind: Makeable, name: string): Promise<boolean> {
-    const item = await this.attempt(() => call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name }));
+  /** Make a page or sheet, then open it. The live list can arrive before or after the response. */
+  async createItem(groupId: string, kind: Makeable, name: string, parentId?: string): Promise<boolean> {
+    const item = await this.attempt(async (): Promise<WorkspaceItemSummary> => {
+      if (kind === "page") return call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, parentId });
+      // The sheet endpoint returns content, not a list entry. Keep only its summary until the workspace update arrives.
+      const sheet = await call<{ id: string; name: string; version: number }>("POST", `/api/groups/${groupId}/sheets`, { name, parentId });
+      const now = Date.now();
+      return { id: sheet.id, kind, name: sheet.name, parentId, version: sheet.version, createdAt: now, updatedAt: now, updatedBy: null };
+    });
     if (!item) return false;
     this.set({
       groups: this.state.groups.map((group) => {
-        const items = itemsOf(group);
-        if (group.id !== groupId || items === null || items.some((each) => each.id === item.id)) return group;
-        // The workspace's design systems, listed after its pages, stay as they are.
-        const others = group.items.filter((each) => each.kind !== "page");
-        return { ...group, items: [...[...items, item].sort((a, b) => a.name.localeCompare(b.name)), ...others] } as GroupView;
+        if (group.id !== groupId || !group.items || group.items.some((each) => each.id === item.id)) return group;
+        return { ...group, items: [...group.items, item] };
       }),
     });
     this.showItem(groupId, item.id);
@@ -2355,7 +2398,9 @@ class Store {
    */
   async movePage(groupId: string, pageId: string, parentId: string | null, before: string | null): Promise<boolean> {
     const group = this.state.groups.find((each) => each.id === groupId);
-    const items = group ? artifactsOf(group) : [];
+    // A guide of the Context center moves among the guides (owner, 20 December 2026).
+    const isGuide = group ? guidesOf(group).some((each) => each.id === pageId) : false;
+    const items = group ? (isGuide ? guidesOf(group) : artifactsOf(group)) : [];
     const page = items.find((each) => each.id === pageId);
     const was = placeOf(items, pageId);
     const moved = await this.attempt(() => call<WorkspaceItemSummary>("PATCH", `/api/items/${pageId}`, { parentId, before }), "move-page");
@@ -2372,27 +2417,32 @@ class Store {
     return true;
   }
 
+  /**
+   * Move a page, with the pages inside it, to the Context center, where it becomes a guide for agents, or back to the
+   * artifacts (owner, 20 December 2026). Its id, text and versions stay.
+   */
+  async movePageToPlace(groupId: string, pageId: string, name: string, to: "context" | "artifacts"): Promise<boolean> {
+    const done = await this.attempt(
+      () => call<{ moved: number }>("POST", `/api/workspaces/${encodeURIComponent(groupId)}/context/guides/${encodeURIComponent(pageId)}/move`, { to }),
+      "move-page-place",
+    );
+    if (!done) return false;
+    this.tell(to === "context" ? `Moved “${name}” to the Context center.` : `Moved “${name}” to Artifacts.`);
+    return true;
+  }
+
+  /** Make a guide append-only, so that agents can only add text at its end, or allow any change again. */
+  async setGuideAppendOnly(groupId: string, pageId: string, appendOnly: boolean): Promise<boolean> {
+    const done = await this.attempt(
+      () => call("PUT", `/api/workspaces/${encodeURIComponent(groupId)}/context/guides/${encodeURIComponent(pageId)}`, { appendOnly }),
+      "guide-append-only",
+    );
+    return done !== undefined;
+  }
+
   /** Set a page's emoji, or remove it with null. */
   async setPageEmoji(pageId: string, emoji: string | null): Promise<void> {
     await this.attempt(() => call("PATCH", `/api/items/${pageId}`, { emoji }), "page-emoji");
-  }
-
-  /**
-   * Make a page inside another, without opening it, for "Page inside" in the editor's "/" menu and in the sidebar.
-   * Gives the new page, or null when it could not be made.
-   */
-  async createPageInside(groupId: string, parentId: string, name: string): Promise<WorkspaceItemSummary | null> {
-    const made = await this.attempt(() => call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind: "page", name, parentId }), "page-inside");
-    if (!made) return null;
-    this.set({
-      groups: this.state.groups.map((group) => {
-        const items = itemsOf(group);
-        if (group.id !== groupId || items === null || items.some((each) => each.id === made.id)) return group;
-        // The workspace's design systems, listed after its pages, stay as they are.
-        return { ...group, items: [...items, made, ...group.items.filter((each) => each.kind !== "page")] } as GroupView;
-      }),
-    });
-    return made;
   }
 
   private noticeIds = 0;
@@ -2468,7 +2518,7 @@ class Store {
     // A design system deleted from its row while it is open leaves its screen for the Artifacts place.
     if (this.state.page === "groups" && this.state.openDesignSystem !== null && pageIds.includes(this.state.openDesignSystem)) this.openDesignSystem(null, true);
     this.tell(
-      deletedWords(names, inside),
+      deletedWords(names, inside, "artifact"),
       () => {
         this.set({ doneNotice: null });
         void this.undeletePages(pageIds);

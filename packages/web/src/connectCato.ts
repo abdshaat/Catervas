@@ -4,7 +4,8 @@ import type { AgentView } from "@catervas/daemon";
 /**
  * The panel "Connect Cato to a model" (Cato build 3, 12 December 2026): the first thing the chat of a new Cato agent
  * shows while the agent has no model to think with. Catervas provides no model, so a person brings one of four: a
- * ChatGPT plan, an OpenRouter key, an Anthropic API key or a Claude token. Each goes in the workspace's Model center.
+ * ChatGPT plan, an OpenRouter key, an Anthropic API key or a Claude token. Each goes in the agent's own Model center
+ * (owner, 20 December 2026).
  */
 
 /** The three kinds of key the panel's one field takes, from the start of the key. */
@@ -29,7 +30,7 @@ export const CONNECT_CATO_WORDS = {
   chatgpt: "Use your ChatGPT plan. You sign in on OpenAI's page.",
   keyLabel: "Or paste an Anthropic key, a Claude token or an OpenRouter key",
   /** Where the account goes. */
-  shared: "It goes in the workspace's Model center, in Settings, and every agent here can use it.",
+  shared: "It goes in Cato's own Model center, in the workspace's Settings. Other agents do not get it.",
   /** An OpenRouter key goes in the same field. */
   openrouterWhere: "An OpenRouter key starts with sk-or-. Make one at openrouter.ai/keys.",
   anthropicWhere: "An Anthropic key starts with sk-ant-api. Make one at platform.claude.com, under API keys.",
@@ -45,9 +46,8 @@ export const CONNECT_CATO_WORDS = {
 };
 
 /**
- * Whether an agent's chat shows the panel: a Cato agent on a person's own computer whose workspace's Model center
- * gives it no model. Every model access is the workspace's (owner, 13 December 2026), so nothing of the agent's own
- * counts. An agent in no workspace has no Model center, and the panel cannot help it. Until the Model center is read
+ * Whether an agent's chat shows the panel: a Cato agent on a person's own computer whose own Model center gives it
+ * no model (owner, 20 December 2026). An agent in no workspace has no Model center, and the panel cannot help it. Until the Model center is read
  * (`center` undefined), nothing is said, so that the panel never shows for a moment before a source there closes it.
  */
 export function needsModel(
@@ -57,5 +57,5 @@ export function needsModel(
   if (agent.harness.id !== "goose" || agent.jobsOnly || agent.group === null) return false;
   if (center === undefined) return false;
   // A Model center that could not be read counts as empty: the person then sees the panel rather than a dead box.
-  return !center?.agents.some((each) => each.id === agent.id && each.sourceId !== null);
+  return center?.agent.id !== agent.id || center.agent.sourceId === null;
 }

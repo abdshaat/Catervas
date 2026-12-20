@@ -8,7 +8,7 @@ import { connectorTool, notionLinks, type OutsideLink } from "./outside-links.js
  * cannot, the dashboard works it out from what it holds.
  */
 export type ConversationOutput =
-  | { kind: "item"; seq: number; groupId: string; itemId: string; name: string; itemKind: "page" | "spreadsheet" | "slides" | "creative"; made: boolean }
+  | { kind: "item"; seq: number; groupId: string; itemId: string; name: string; itemKind: "page" | "sheet" | "spreadsheet" | "slides" | "creative"; made: boolean }
   | { kind: "file"; seq: number; groupId: string; fileId: string; name: string; bytes: number; fileType: string }
   | { kind: "outside"; seq: number; link: OutsideLink };
 

@@ -29,7 +29,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 
 | Tool | What it does |
 | --- | --- |
-| `read_workspace_overview` | Reads what goes on in the workspace now: the goal, the threads that are not settled, the jobs that wake up soon and the knowledge pages. |
+| `read_workspace_overview` | Reads what goes on in the workspace now: the goal, the threads that are not settled, the jobs that wake up soon and the guides of the Context center. |
 | `read_goal` | Reads the goal that the person set for the workspace, and how it stands. |
 | `report_goal` | Reports how the goal stands: done, blocked or still in work. |
 | `ask_the_person` | Asks the person one question, decision or task. It waits in the thread that asked it, on Waiting on you and in the chat. |
@@ -39,7 +39,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 
 ### Documents and design systems
 
-Documents (the pages in the sidebar) and design systems are both artifacts. One set of nine tools works for both kinds. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
+Documents (the pages of the Artifacts place) and design systems are both artifacts. One set of nine tools works for both kinds. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
 
 | Tool | What it does |
 | --- | --- |
@@ -60,7 +60,10 @@ Documents (the pages in the sidebar) and design systems are both artifacts. One 
 | `search_pages` | Finds the documents and design systems that hold given words, best first. |
 | `export_page` | Makes a Word file or a PDF file of one document, and gives it to the person with a download button in the chat. |
 | `show_in_chat` | Shows a document as a card in the open chat. |
-| `add_knowledge` | Writes down a fact about the workspace or its people, such as where something is, in a knowledge page. A lesson about a project's code goes to the Context center instead. |
+| `add_knowledge` | Writes down a fact about the workspace or its people, such as where something is, in a guide of the Context center. A lesson about a project's code goes to `propose_context_change` instead. |
+| `list_guides` | Lists the guides of the [Context center](./context-center.md#guides): the pages for agents, with the first line of each and whether it is append-only. |
+| `create_guide` | Makes a guide: a page for agents, such as rules, a code map, a runbook or a decision log. It can be append-only. |
+| `move_guide` | Moves a page, with the pages inside it, between Artifacts and the Context center. It keeps its id, text and versions. |
 | `propose_context_change` | Proposes a lesson about a project's code, tests or repository for the [Context center](./context-center.md). It waits there until a person approves it. |
 
 ### The older page and design system tools

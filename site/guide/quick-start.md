@@ -52,7 +52,7 @@ Read more in [Your first agent](/guide/first-agent) and [Where agents run](/guid
 
 ## 3. Give the workspace an AI model
 
-The agent needs your own AI key or plan. It goes in the workspace's Model center, so every agent of the workspace can use it.
+The agent needs your own AI key or plan. It goes in the agent's own Model center, in the workspace's Settings.
 
 1. On the checklist, press **Add a model** at the step **Give the workspace an AI model**. The agent's chat opens.
 2. In the box **Connect Cato to a model**, use one of these ways:

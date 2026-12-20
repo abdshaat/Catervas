@@ -138,11 +138,9 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
   const group = workspaceOf(seen);
   const members = group ? seen.agents.filter((agent) => agent.group?.id === group.id) : [];
   const agent = members[0] ?? null;
-  // Every model access is the workspace's (owner, 13 December 2026): an agent has a model when its workspace's Model
-  // center gives it a key, or once it has replied.
-  const center = group ? seen.modelCenters?.[group.id] : undefined;
+  // An agent has a model when its own Model center gives it a key (owner, 20 December 2026), or once it has replied.
   const signedIn = (each: AgentView) =>
-    seen.firstUse.replies[each.id] !== undefined || center?.agents.some((one) => one.id === each.id && one.sourceId !== null) === true;
+    seen.firstUse.replies[each.id] !== undefined || (seen.modelCenters?.[each.id]?.agent.sourceId ?? null) !== null;
   const items = group ? (itemsOf(group) ?? []) : [];
   const jobs = group ? seen.jobStatuses.filter((job) => job.groupId === group.id) : [];
   const needsSignIn = members.find((each) => !signedIn(each)) ?? null;
@@ -177,7 +175,7 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
       id: "sign-in",
       title: "Give the workspace an AI model",
       // The owner's rule: Catervas provides no AI model, so the words say so where an account or a key is asked for.
-      explain: "Catervas provides no AI model. Add your own key or plan to the workspace's Model center, for every agent here.",
+      explain: "Catervas provides no AI model. Add your own key or plan to the agent's own Model center.",
       done: members.length > 0 && members.every(signedIn),
       button: needsSignIn ? { label: "Add a model", action: { kind: "sign-in", agentId: needsSignIn.id } } : null,
     },

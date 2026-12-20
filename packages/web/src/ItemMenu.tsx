@@ -1,12 +1,13 @@
-import { ArrowUpRight, FileDown, FileType, FolderInput, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { ArrowUpRight, Brain, FileDown, FilePlus, FileType, FolderInput, LayoutGrid, Lock, LockOpen, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { isPinned, pinItem, readPins, unpin } from "./pins";
 import { showCardOnHome } from "./HomeCards";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
+import { PageMark } from "./PageMark";
 import { MovePageDialog } from "./MovePage";
 import { store, useCatervas } from "./store";
 import { Button, FIELD } from "./ui";
-import { artifactsOf, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
 
 /*
  * The "⋯" menu of a page and the small form inside menus that names something. Until December 2026 this file also
@@ -79,10 +80,13 @@ export function NameForm({
 
 // ---- A page's menu ---------------------------------------
 
+/** The name of a page made with "New page inside", ready for the person to rename. */
+const NEW_PAGE_NAME = "New page";
+
 /**
- * The "⋯" on an artifact's row, also opened by right-clicking the row: open it, rename it, pin it, move it among the
- * artifacts, export a page as a Word or PDF file, or delete it. A design system has every one of these but the
- * exports.
+ * The "⋯" of an artifact, on its row and card in the Artifacts place and at the top of an open page: open it, rename
+ * it, pin it, make a page inside it, move it among the artifacts, export a page as a Word or PDF file, or delete it. A
+ * design system has every one of these but the exports.
  */
 export function ItemMenu({
   groupId,
@@ -103,9 +107,11 @@ export function ItemMenu({
   const [movingPage, setMovingPage] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const group = useCatervas().groups.find((each) => each.id === groupId);
-  const items = group ? artifactsOf(group) : [];
+  // A guide moves among the guides of the Context center, and an artifact among the artifacts.
+  const items = group ? (item.guide ? guidesOf(group) : artifactsOf(group)) : [];
   const page = item.kind === "page";
-  const workspace = group?.name ?? "the workspace";
+  // A guide's top level is the top of the Context center.
+  const workspace = item.guide ? "the Context center" : (group?.name ?? "the workspace");
   const where = at ?? contextAt;
   const close = (refocus: boolean) => {
     setAt(null);
@@ -160,6 +166,18 @@ export function ItemMenu({
               >
                 {isPinned(readPins(groupId), item.id) ? "Unpin from Home" : "Pin to Home"}
               </MenuItem>
+              <MenuItem icon={<FilePlus size={14} />} onSelect={() => {
+                close(false);
+                void store.createItem(groupId, "page", NEW_PAGE_NAME, item.id);
+              }}>
+                New page inside
+              </MenuItem>
+              <MenuItem icon={<PageMark page={{ kind: "sheet" }} size={14} />} onSelect={() => {
+                close(false);
+                void store.createItem(groupId, "sheet", "New sheet", item.id);
+              }}>
+                New sheet inside
+              </MenuItem>
               {/* A page moves among pages, in a dialog with the tree of pages. */}
               <MenuItem
                 icon={<FolderInput size={14} />}
@@ -170,6 +188,30 @@ export function ItemMenu({
               >
                 Move to…
               </MenuItem>
+              {/* A page for agents goes to the Context center, and a guide back to the artifacts (owner, 20 December 2026). */}
+              {page && (
+                <MenuItem
+                  icon={item.guide ? <LayoutGrid size={14} /> : <Brain size={14} />}
+                  onSelect={() => {
+                    close(false);
+                    void store.movePageToPlace(groupId, item.id, item.name, item.guide ? "artifacts" : "context");
+                  }}
+                >
+                  {item.guide ? "Move to Artifacts" : "Move to Context center"}
+                </MenuItem>
+              )}
+              {/* An append-only guide, such as a decision log, takes only additions at its end from agents. */}
+              {page && item.guide && (
+                <MenuItem
+                  icon={item.appendOnly ? <LockOpen size={14} /> : <Lock size={14} />}
+                  onSelect={() => {
+                    close(false);
+                    void store.setGuideAppendOnly(groupId, item.id, !item.appendOnly);
+                  }}
+                >
+                  {item.appendOnly ? "Let agents change any part" : "Let agents only add at the end"}
+                </MenuItem>
+              )}
               {/* The page on its own as a file, to print or send to someone (December 2026). */}
               {page && (
                 <MenuItem icon={<FileType size={14} />} onSelect={() => { close(false); void store.exportPage(item.id, "docx"); }}>
@@ -201,7 +243,7 @@ export function ItemMenu({
               name={name}
               setName={setName}
               // A design system's name is shorter, as its own form keeps it (DesignSystem.tsx).
-              maxLength={page ? 200 : 80}
+              maxLength={item.kind === "design_system" ? 80 : 200}
               onCancel={() => close(true)}
               onSave={() => {
                 if (name.trim() !== item.name) void store.renameItem(item.id, name.trim());

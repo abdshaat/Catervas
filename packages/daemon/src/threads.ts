@@ -18,11 +18,12 @@ import { pullRequestIn } from "./remote.js";
  * Threads (owner, 19 December 2026; design "Threads: settled and unsettled work (design)"). Each conversation keeps
  * the person's requests. The agent records each one with add_request and settles it with settle_request; a request
  * that changes code settles only when its pull requests are merged, and never by a tool. Catervas works out whether a
- * thread is settled from the requests and from what goes on in the conversation, so nobody settles a thread by hand.
+ * thread is settled from the requests and from what goes on in the conversation. Since 20 December 2026 (owner) the
+ * person can also settle a thread by hand from Waiting on you, with `settleByPerson`.
  */
 
 /** What goes on in a conversation now, which only the agent's live state knows. */
-export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled" | "beforeThreads">;
+export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled" | "beforeThreads" | "settledByPerson">;
 
 /** The most "Continue" messages Catervas sends in a row while nothing moves in the thread. */
 export const MAX_NUDGES = 3;
@@ -82,6 +83,7 @@ export class Threads {
       unhandledMessage: marks.personAt > marks.handledAt,
       stalled: marks.nudges >= MAX_NUDGES,
       beforeThreads: marks.beforeThreads,
+      settledByPerson: marks.personSettledAt > 0,
     });
   }
 
@@ -137,9 +139,26 @@ export class Threads {
     return text;
   }
 
+  /** Restore a missing request only from the thread's own branch. A later message still needs an answer. */
+  recoverBranch(agentId: string, sessionId: string, pulls: LinkedPullRequest[], openedAt: number): void {
+    if (!pulls.length || this.store.threadRequests(agentId, sessionId).length) return;
+    const facts = this.host.liveFacts(agentId, sessionId);
+    if (facts.busy || facts.helpersWorking || facts.waitsOnStarted || this.host.isRun?.(agentId, sessionId)) return;
+    const marks = this.store.threadMarks(agentId, sessionId);
+    if (!marks.personAt || marks.handledAt >= marks.personAt) return;
+    const id = newId("req");
+    this.store.insertThreadRequest({
+      id, agentId, sessionId, words: (pulls[0]?.title || "Work on the thread's branch").slice(0, MAX_WORDS),
+      code: true, state: "merge", result: null, pullRequests: pulls, createdAt: openedAt, endedAt: null,
+    });
+    if (marks.personAt <= openedAt) this.handled(agentId, sessionId);
+    if (this.applyPullRequests(agentId, id, pulls)?.state === "merge") this.host.changed(agentId, sessionId);
+  }
+
   /** The person sent a message in the thread: it is unsettled until the agent answers it with a request tool. */
   personMessage(agentId: string, sessionId: string): void {
-    this.store.setThreadMarks(agentId, sessionId, { personAt: this.now(), nudges: 0 });
+    // A new message ends a settle by hand: the thread waits for the agent's answer again.
+    this.store.setThreadMarks(agentId, sessionId, { personAt: this.now(), nudges: 0, personSettledAt: 0 });
     this.host.changed(agentId, sessionId);
   }
 
@@ -276,6 +295,29 @@ export class Threads {
     return next;
   }
 
+  /**
+   * The person settles the whole thread by hand from Waiting on you (owner, 20 December 2026). Every request that is
+   * still open or waits for a merge settles with the words "Settled by the person", and keeps its pull requests, and
+   * the thread counts as settled until the person writes in it again. A code request then no longer waits for its
+   * merge. Refused while the agent replies in the thread or a question waits for the person, because the thread would
+   * at once be unsettled again.
+   */
+  settleByPerson(agentId: string, sessionId: string): ThreadView {
+    const facts = this.host.liveFacts(agentId, sessionId);
+    if (facts.busy) throw new CatervasError(409, "The agent works in this thread now. Stop its reply, or wait until it ends, then settle the thread.");
+    if (facts.asking) throw new CatervasError(409, "A question or an approval waits for you in this thread. Answer it first, then settle the thread.");
+    const now = this.now();
+    for (const request of this.store.threadRequests(agentId, sessionId)) {
+      if (!requestIsOpen(request)) continue;
+      const note = request.state === "merge" ? "Settled by the person before the merge." : "Settled by the person.";
+      this.store.updateThreadRequest({ ...request, state: "settled", result: request.result ? `${request.result}\n${note}` : note, endedAt: now });
+    }
+    const marks = this.store.threadMarks(agentId, sessionId);
+    this.store.setThreadMarks(agentId, sessionId, { personSettledAt: Math.max(now, 1), handledAt: Math.max(now, marks.personAt), nudges: 0 });
+    this.host.changed(agentId, sessionId);
+    return this.view(agentId, sessionId);
+  }
+
   /** The person's newest message asks for nothing, such as "thanks". */
   noNewRequest(agentId: string, sessionId: string): void {
     this.handled(agentId, sessionId);
@@ -288,8 +330,9 @@ export class Threads {
     if (request.state === "closed") throw new CatervasError(409, `The request "${request.words}" is closed.`);
     if (!pullRequestIn(url)) throw new CatervasError(400, "Give the pull request's address on GitHub, such as https://github.com/acme/site/pull/12.");
     const pullRequests = withPullRequests(request.pullRequests, [url]);
-    const next: ThreadRequest = { ...request, code: true, pullRequests, ...(request.state === "settled" && { state: "merge" as const, endedAt: null }) };
+    const next: ThreadRequest = { ...request, code: true, pullRequests, state: "merge", endedAt: null };
     this.store.updateThreadRequest(next);
+    this.handled(agentId, sessionId);
     this.host.changed(agentId, sessionId);
     return next;
   }
@@ -301,7 +344,7 @@ export class Threads {
   applyPullRequests(agentId: string, id: string, pullRequests: LinkedPullRequest[]): ThreadRequest | null {
     const request = this.store.threadRequest(agentId, id);
     if (!request || !requestIsOpen(request)) return request;
-    const withNews: ThreadRequest = { ...request, pullRequests };
+    const withNews: ThreadRequest = { ...request, code: request.code || pullRequests.length > 0, pullRequests };
     const state = stateAfterPullRequests(withNews);
     let next: ThreadRequest = { ...withNews, state };
     if (state === "settled") {
@@ -337,7 +380,7 @@ export class Threads {
     const open = this.store.threadRequests(agentId, sessionId).filter(requestIsOpen);
     const target = [...open].reverse().find((request) => request.code) ?? open.at(-1);
     if (!target) return;
-    const next: ThreadRequest = { ...target, code: true, pullRequests: withPullRequests(target.pullRequests, [url], state) };
+    const next: ThreadRequest = { ...target, code: true, state: "merge", pullRequests: withPullRequests(target.pullRequests, [url], state) };
     this.store.updateThreadRequest(next);
     this.host.changed(agentId, sessionId);
   }

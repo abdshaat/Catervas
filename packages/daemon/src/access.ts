@@ -130,6 +130,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/permissions/:permission": at("agent", "answer"),
   "POST /api/agents/:id/sessions/:session/questions/:question": at("agent", "converse"),
   "POST /api/agents/:id/sessions/:session/requests/:request/close": at("agent", "converse"),
+  "POST /api/agents/:id/sessions/:session/settle": at("agent", "converse"),
   "POST /api/agents/:id/start": at("agent", "run"),
   "POST /api/agents/:id/stop": at("agent", "run"),
   "POST /api/agents/:id/restart": at("agent", "run"),
@@ -180,14 +181,16 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/groups/:id/repositories": at("group", "converse"),
   "PUT /api/groups/:id/repositories": at("group", "settings"),
   // The workspace's Model center: its keys, subscriptions and their order (owner, 12 December 2026).
-  "GET /api/groups/:id/model-center": at("group", "settings"),
-  "POST /api/groups/:id/model-center/keys": at("group", "settings"),
-  "POST /api/groups/:id/model-center/chatgpt": at("group", "settings"),
-  "PATCH /api/groups/:id/model-center/sources/:source": at("group", "settings"),
-  "POST /api/groups/:id/model-center/sources/:source/test": at("group", "settings"),
-  "DELETE /api/groups/:id/model-center/sources/:source": at("group", "settings"),
-  "PUT /api/groups/:id/model-center/order": at("group", "settings"),
-  "PUT /api/groups/:id/model-center/at-limit": at("group", "settings"),
+  // Each agent's own Model center (owner, 20 December 2026). Seeing its keys' names takes the same right as changing them.
+  "GET /api/agents/:id/model-center": at("agent", "manage-agents"),
+  "POST /api/agents/:id/model-center/keys": at("agent", "manage-agents"),
+  "POST /api/agents/:id/model-center/chatgpt": at("agent", "manage-agents"),
+  "PATCH /api/agents/:id/model-center/sources/:source": at("agent", "manage-agents"),
+  "POST /api/agents/:id/model-center/sources/:source/test": at("agent", "manage-agents"),
+  "DELETE /api/agents/:id/model-center/sources/:source": at("agent", "manage-agents"),
+  "PUT /api/agents/:id/model-center/order": at("agent", "manage-agents"),
+  "PUT /api/agents/:id/model-center/continue-after-limit": at("agent", "manage-agents"),
+  "PUT /api/agents/:id/model-center/at-limit": at("agent", "manage-agents"),
   "GET /api/groups/:id/members": at("group", "converse"),
   "GET /api/groups/:id/connection-changes": at("group", "converse"),
   "POST /api/groups/:id/invitations": at("group", "manage-people"),
@@ -220,6 +223,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/groups/:id/files": at("group", "write"),
   "GET /api/groups/:id/files": at("group", "write"),
   "GET /api/groups/:id/files/:fileId": at("group", "write"),
+  "POST /api/groups/:id/sheets": at("group", "write"),
+  "GET /api/items/:id/sheet": at("item", "write"),
+  "PUT /api/items/:id/sheet": at("item", "write"),
+  "GET /api/items/:id/sheet/versions": at("item", "write"),
+  "GET /api/items/:id/sheet/excel": at("item", "write"),
   "POST /api/groups/:id/items": at("group", "write"),
   "POST /api/groups/:id/deleted-pages/seen": at("group", "write"),
   "GET /api/items/:id": at("item", "write"),
@@ -268,6 +276,10 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/workspaces/:id/context/files/:fileId/versions": at("group", "write"),
   "GET /api/workspaces/:id/context/proposals": at("group", "write"),
   "GET /api/workspaces/:id/context/faults": at("group", "write"),
+  // The guides of the Context center: anyone who may change the workspace's pages may list and move them.
+  "GET /api/workspaces/:id/context/guides": at("group", "write"),
+  "POST /api/workspaces/:id/context/guides/:pageId/move": at("group", "write"),
+  "PUT /api/workspaces/:id/context/guides/:pageId": at("group", "write"),
   // What Cato sees: the parts of a running conversation's context, for this workspace's Cato agents only.
   "GET /api/workspaces/:id/context/sees": at("group", "converse"),
   "GET /api/workspaces/:id/context/sees/:agentId/:sessionId": at("group", "converse"),
@@ -342,7 +354,7 @@ export class Rights {
    */
   placeOfItem(itemId: string): { groupId: string } | null {
     const item = this.store.workspaces.getItem(itemId);
-    return item?.kind === "page" || item?.kind === "design_system" ? { groupId: item.groupId } : null;
+    return item?.kind === "page" || item?.kind === "design_system" || item?.kind === "sheet" ? { groupId: item.groupId } : null;
   }
 
   /** The place of a job: its workspace, or its agent's. */

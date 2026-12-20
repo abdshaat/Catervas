@@ -1,6 +1,8 @@
 import type { ContextProposalState } from "@catervas/core";
 import type { RouteRequest, RouteTable } from "../routes.js";
 import type { ContextCenter } from "./context-center.js";
+import type { WorkspaceItems } from "../items.js";
+import { CatervasError } from "../errors.js";
 
 /*
  * The Context center's routes, under each workspace. They are kept apart from api.ts, so that the cloud can serve
@@ -13,11 +15,17 @@ export interface ContextRoutesHost {
   context(groupId: string): ContextCenter;
   /** The person making the call, by the name the workspace knows them by. */
   whoAsks(request: RouteRequest): { id: string; name: string };
+  /**
+   * The workspace's pages, for the guides of the Context center (owner, 20 December 2026), once the workspace is
+   * known to be there. Left out, the guide routes are not served.
+   */
+  items?(groupId: string): WorkspaceItems;
 }
 
 type Params = { id: string };
 type InFile = Params & { fileId: string };
 type InProposal = Params & { proposalId: string };
+type InGuide = Params & { pageId: string };
 
 const STATES = new Set<string>(["waiting", "approved", "refused"]);
 
@@ -46,6 +54,23 @@ export function registerContextRoutes(routes: RouteTable, host: ContextRoutesHos
   routes.put<{ Params: Params }>("/api/workspaces/:id/context/settings", async (request) =>
     host.context(request.params.id).changeSettings(request.params.id, request.body, host.whoAsks(request).name),
   );
+  // The guides: pages for agents, which the Context center lists and the Artifacts tree does not. Each is a page, read
+  // and saved through the page routes by its id; these list them, move a page in or out, and set the append-only mark.
+  const items = host.items;
+  if (items) {
+    routes.get<{ Params: Params }>("/api/workspaces/:id/context/guides", async (request) => ({ guides: items(request.params.id).guides(request.params.id) }));
+    routes.post<{ Params: InGuide }>("/api/workspaces/:id/context/guides/:pageId/move", async (request) => {
+      const to = body(request).to;
+      if (to !== "context" && to !== "artifacts") throw new CatervasError(400, '"to" is "context" or "artifacts".');
+      const pages = items(request.params.id);
+      return pages.moveToPlace(request.params.pageId, to, request.params.id, null);
+    });
+    routes.put<{ Params: InGuide }>("/api/workspaces/:id/context/guides/:pageId", async (request) => {
+      const appendOnly = body(request).appendOnly;
+      if (typeof appendOnly !== "boolean") throw new CatervasError(400, '"appendOnly" is true or false.');
+      return { item: items(request.params.id).setAppendOnly(request.params.pageId, appendOnly, request.params.id) };
+    });
+  }
   // The person approves a proposal, with its text changed first if they like, or refuses it.
   routes.post<{ Params: InProposal }>("/api/workspaces/:id/context/proposals/:proposalId/approve", async (request) =>
     host.context(request.params.id).approve(request.params.id, request.params.proposalId, host.whoAsks(request).name, { text: body(request).text }),
