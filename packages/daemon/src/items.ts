@@ -393,6 +393,15 @@ export class WorkspaceItems extends EventEmitter<{
     return this.summaries(record.groupId).find((each) => each.id === id) ?? null;
   }
 
+  /**
+   * What a design system holds changed: tell the open dashboards its new entry, with its new last change, as a saved
+   * page or sheet does, so that the Artifacts place and Home move it up at once (owner, 20 December 2026). A design
+   * system has no revision, so no dashboard reads it again because of this.
+   */
+  designSystemSaved(groupId: string, id: string): void {
+    this.emit("item", { id, groupId, revision: 0 });
+  }
+
   summaries(groupId: string, viewer = "", tree = this.pageTree(groupId)): WorkspaceItemSummary[] {
     const records = this.pageRows(groupId);
     const changes = this.store.pages.changesFor(groupId, viewer);

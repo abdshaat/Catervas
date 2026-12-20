@@ -87,6 +87,18 @@ describe("a change by one person or one agent", () => {
     for (const each of [forOwner, forOmar, forMallory]) each.socket.close();
   });
 
+  it("to a design system reaches the dashboards with its new last change, so that Home and Artifacts move it up", async () => {
+    const system = daemon.manager.designSystem.createSystem(shared.id, { name: "Launch look" }, { name: "Builder", agent: true });
+    const made = daemon.manager.items.artifactSummary(system.id)!;
+    const forOwner = await dashboard("owner");
+    await sleep(5);
+    daemon.manager.designSystem.saveSection(shared.id, system.id, "colours", { notes: "Blue leads." }, { name: "Builder", agent: true });
+    const heard = await forOwner.until((each) => each.type === "itemChanged" && each.id === system.id);
+    expect(heard.entry).toMatchObject({ id: system.id, kind: "design_system", name: "Launch look" });
+    expect(heard.entry.updatedAt).toBeGreaterThan(made.updatedAt);
+    forOwner.socket.close();
+  });
+
   it("to the workspace's people reaches them, and a person removed loses the workspace at once", async () => {
     const [forOwner, forOmar] = [await dashboard("owner"), await dashboard("omar")];
     await owner.call("POST", `/api/groups/${shared.id}/invitations`, { email: "lina@example.com" });

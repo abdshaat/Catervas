@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GroupView } from "@catervas/daemon";
-import { artifactsOf, itemsOf, recentItems, type WorkspaceItemSummary } from "../src/workspaceItems";
+import { artifactsOf, itemsOf, recentItems, recentWord, type WorkspaceItemSummary } from "../src/workspaceItems";
 
 const item = (id: string): WorkspaceItemSummary => ({
   id,
@@ -36,11 +36,31 @@ describe("a workspace's items", () => {
   });
 });
 
-describe("a workspace's newest items", () => {
-  it("lists those made most recently first, however recently the others changed, and no more than asked", () => {
+describe("a workspace's recently changed items", () => {
+  it("lists those changed most recently first, however long ago they were made, and no more than asked", () => {
     const items = ["a", "b", "c", "d", "e", "f", "g"].map((id, at) => ({ ...item(id), createdAt: at, updatedAt: 100 - at }));
-    expect(recentItems(items, 5).map((i) => i.id)).toEqual(["g", "f", "e", "d", "c"]);
-    expect(recentItems(items.slice(0, 2), 5).map((i) => i.id)).toEqual(["b", "a"]);
+    expect(recentItems(items, 5).map((i) => i.id)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(recentItems(items.slice(5), 5).map((i) => i.id)).toEqual(["f", "g"]);
     expect(items.map((i) => i.id)).toEqual(["a", "b", "c", "d", "e", "f", "g"]);
+  });
+
+  it("puts an old artifact an agent just edited above one made a moment before", () => {
+    const made = { ...item("page_new"), createdAt: 500, updatedAt: 500 };
+    const edited = { ...item("page_old"), createdAt: 1, updatedAt: 600, updatedBy: "agt_1" };
+    const untouched = { ...item("page_older"), createdAt: 2, updatedAt: 2 };
+    expect(recentItems([untouched, made, edited], 5).map((i) => i.id)).toEqual(["page_old", "page_new", "page_older"]);
+  });
+
+  it("keeps the newer of two artifacts that changed at the same moment first", () => {
+    const first = { ...item("page_a"), createdAt: 1, updatedAt: 9 };
+    const second = { ...item("page_b"), createdAt: 2, updatedAt: 9 };
+    expect(recentItems([first, second], 5).map((i) => i.id)).toEqual(["page_b", "page_a"]);
+  });
+});
+
+describe("what the Home card says about an artifact's last change", () => {
+  it("says Made for one that nobody changed after it was made, and Changed for one that was edited", () => {
+    expect(recentWord({ ...item("page_a"), createdAt: 10, updatedAt: 10 })).toBe("Made");
+    expect(recentWord({ ...item("page_a"), createdAt: 10, updatedAt: 10 + 5 * 60_000 })).toBe("Changed");
   });
 });

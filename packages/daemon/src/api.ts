@@ -286,7 +286,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   const sidebarEntry = (item: ItemChange): WorkspaceItemSummary | null => {
     let entry = sidebarEntries.get(item);
     if (entry === undefined) {
-      entry = options.manager.items.summaryOne(item.id);
+      // A page or a sheet; a design system, whose content changed, through the list of artifacts (20 December 2026).
+      const items = options.manager.items;
+      entry = items.kindOf(item.id) === "design_system" ? items.artifactSummary(item.id) : items.summaryOne(item.id);
       sidebarEntries.set(item, entry);
     }
     return entry;
