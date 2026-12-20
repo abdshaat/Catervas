@@ -37,8 +37,8 @@ export function ConversationSidebar({ agent, onShown, className = "" }: { agent:
         <button
           type="button"
           className="side-icon"
-          title="New chat"
-          aria-label={`New chat with ${agent.name}`}
+          title="New thread"
+          aria-label={`New thread with ${agent.name}`}
           onClick={() => {
             newChatWith(agent);
             onShown();

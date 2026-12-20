@@ -48,14 +48,14 @@ describe("who may propose, from the person's words", () => {
     expect(personWordsOf("From Catervas:\n\nRemember to move the card to Done.")).toBeNull();
   });
 
-  it("refuses a call with no conversation and a run of a job, and lets a card's conversation propose without reading any message", async () => {
+  it("refuses a call with no conversation and a run of a job, and lets a thread with a code request propose without reading any message", async () => {
     const never = async (): Promise<string | null> => {
-      throw new Error("A card's conversation needs no message.");
+      throw new Error("A thread with a code request needs no message.");
     };
-    expect(await proposalOrigin({ conversation: null, inRun: false, peer: null, lastMessage: never })).toHaveProperty("refused");
-    expect(await proposalOrigin({ conversation: "s1", inRun: true, peer: "card:kcard_1", lastMessage: never })).toHaveProperty("refused");
-    expect(await proposalOrigin({ conversation: "s1", inRun: false, peer: "card:kcard_1", lastMessage: never })).toEqual({ from: "card", cardId: "kcard_1", conversation: "s1" });
-    expect(await proposalOrigin({ conversation: "s1", inRun: false, peer: null, lastMessage: async () => null })).toHaveProperty("refused");
+    expect(await proposalOrigin({ conversation: null, inRun: false, codeThread: false, lastMessage: never })).toHaveProperty("refused");
+    expect(await proposalOrigin({ conversation: "s1", inRun: true, codeThread: true, lastMessage: never })).toHaveProperty("refused");
+    expect(await proposalOrigin({ conversation: "s1", inRun: false, codeThread: true, lastMessage: never })).toEqual({ from: "thread", conversation: "s1" });
+    expect(await proposalOrigin({ conversation: "s1", inRun: false, codeThread: false, lastMessage: async () => null })).toHaveProperty("refused");
   });
 
   it("fits the connector's limits", () => {
@@ -81,7 +81,7 @@ describe("who may propose, from the person's words", () => {
     expect(addKnowledge.description).toMatch(/project's code, tests or repository.*goes to propose_context_change/);
     expect(PROPOSE_CONTEXT_TOOL.description).toMatch(/not to add_knowledge, which keeps facts about the workspace and the person/);
     expect(WORKSPACE_KNOWLEDGE_GUIDE.join(" ")).toMatch(/code, tests or repository.*propose_context_change/);
-    expect(workspaceInstructions({ goal: true, designSystem: true, factory: true, context: true }).length).toBeLessThanOrEqual(4096);
+    expect(workspaceInstructions({ goal: true, threads: true, designSystem: true, context: true }).length).toBeLessThanOrEqual(4096);
   });
 });
 
@@ -99,10 +99,13 @@ describe("propose_context_change on the installed version", () => {
   };
   const accept = (on: boolean) => client.call<ContextSettings>("PUT", context("/settings"), { acceptLessons: on });
 
-  /** A new conversation of the agent, opened by a card when one is named, as the board's notices record it. */
-  async function conversation(cardId?: string): Promise<string> {
+  /**
+   * A new conversation of the agent; with `code`, a thread whose request changes code, as the agent records it with
+   * add_request (threads, 19 December 2026; before, a conversation a board card opened).
+   */
+  async function conversation(code?: string): Promise<string> {
     const session = await client.newSession(agent.id);
-    if (cardId) client.daemon.manager.store.setTeamConversation(agent.id, `card:${cardId}`, session.id);
+    if (code) await client.ask(agent.id, session.id, `workspace-tool add_request ${JSON.stringify({ words: code, code: true })}`);
     return session.id;
   }
 
@@ -114,7 +117,8 @@ describe("propose_context_change on the installed version", () => {
 
   beforeAll(async () => {
     home = tempHome();
-    client = new Client(await startDaemon({ home, port: 0 }));
+    // No "Continue" arrives for the open requests these tests leave.
+    client = new Client(await startDaemon({ home, port: 0, threadContinueMs: 600_000 }));
     group = await client.call("POST", "/api/groups", { name: "Shop" });
     agent = await client.createAgent({ name: "cato", groupId: group.id });
   });
@@ -125,35 +129,23 @@ describe("propose_context_change on the installed version", () => {
     fs.rmSync(home, { recursive: true, force: true });
   });
 
-  it("lets a card's conversation propose a trap with evidence, which waits until the person approves it", async () => {
+  it("lets a thread with a code request propose a trap with evidence, which waits until the person approves it", async () => {
     expect((await client.call<ContextSettings>("GET", context("/settings"))).acceptLessons).toBe(false);
-    const session = await conversation("kcard_aaaaaaaaaa");
+    const session = await conversation("Fix the checkout tests");
     const answer = JSON.parse(await propose(session, trap));
     expect(answer.state).toBe("waiting");
     expect(answer.message).toMatch(/waits in the Context center/);
     const [waiting] = await proposals("waiting");
-    expect(waiting).toMatchObject({ id: answer.proposal, kind: "trap", source: "card kcard_aaaaaaaaaa", conversation: session, evidence: trap.evidence });
+    expect(waiting).toMatchObject({ id: answer.proposal, kind: "trap", source: `thread ${session}`, conversation: session, evidence: trap.evidence });
     expect((await memory()).items).toEqual([]);
 
     const approved = await client.call<{ proposal: ContextProposal; file: ContextFile }>("POST", context(`/proposals/${answer.proposal}/approve`));
     expect(approved.proposal.state).toBe("approved");
-    expect((await memory()).items!.map((item) => [item.text, item.kind, item.source])).toEqual([[trap.text, "trap", "card kcard_aaaaaaaaaa"]]);
-  });
-
-  it("lets a card's conversation propose when it is also the agent's first, general conversation", async () => {
-    // A new agent's first conversation is opened by its first card, and Catervas also keeps it as the conversation for
-    // its word that names no card (notices.ts). The real proof with Cato found every proposal of such a card refused.
-    const session = (await client.newSession(agent.id)).id;
-    client.daemon.manager.store.setTeamConversation(agent.id, "", session);
-    client.daemon.manager.store.setTeamConversation(agent.id, "card:kcard_ffffffffff", session);
-    const answer = JSON.parse(await propose(session, trap));
-    expect(answer.state).toBe("waiting");
-    expect((await proposals("waiting")).find((each) => each.id === answer.proposal)).toMatchObject({ source: "card kcard_ffffffffff" });
-    await client.call("POST", context(`/proposals/${answer.proposal}/refuse`));
+    expect((await memory()).items!.map((item) => [item.text, item.kind, item.source])).toEqual([[trap.text, "trap", `thread ${session}`]]);
   });
 
   it("refuses a proposal with no evidence or of another kind", async () => {
-    const session = await conversation("kcard_bbbbbbbbbb");
+    const session = await conversation("Fix the login tests");
     expect(await propose(session, { ...trap, evidence: "" })).toMatch(/needs its evidence/);
     expect(await propose(session, { ...trap, evidence: undefined })).toMatch(/needs its evidence/);
     expect(await propose(session, { ...trap, kind: "research" })).toMatch(/one of these kinds/);
@@ -194,7 +186,7 @@ describe("propose_context_change on the installed version", () => {
 
   it("with 'Accept lessons by themselves' on, approves a lesson with evidence, but a person-rule, the project description and a large removal still wait", async () => {
     expect((await accept(true)).acceptLessons).toBe(true);
-    const session = await conversation("kcard_cccccccccc");
+    const session = await conversation("Speed up the build");
 
     const lesson = JSON.parse(await propose(session, { ...trap, text: "Run pnpm build before the tests.", evidence: "Run 41 failed on stale files." }));
     expect(lesson.state).toBe("approved");
@@ -204,7 +196,7 @@ describe("propose_context_change on the installed version", () => {
     expect(rule.state).toBe("waiting");
     expect(rule.message).toMatch(/person's rule always waits/);
 
-    const project = JSON.parse(await propose(session, { file: "project", action: "add", kind: "project-fact", text: "## Users\n\nSmall shop owners.", reason: "The card says so.", evidence: "Card kcard_cccccccccc." }));
+    const project = JSON.parse(await propose(session, { file: "project", action: "add", kind: "project-fact", text: "## Users\n\nSmall shop owners.", reason: "The request says so.", evidence: "The thread's request." }));
     expect(project.state).toBe("waiting");
     expect(project.message).toMatch(/project description always waits/);
 

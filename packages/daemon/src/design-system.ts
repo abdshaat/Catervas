@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
-import type { Kanban } from "./kanban.js";
 import type { WorkspaceItems } from "./items.js";
 import type { Store } from "./store.js";
 
@@ -306,7 +305,8 @@ export interface DesignComment {
   closedAt: number | null;
   closedBy: string | null;
   /** The card that sent it to the workspace's agent, when someone sent it. */
-  cardId: string | null;
+  /** The thread the request went to with "Send to" (before threads, a card); the store keeps it as card_id. */
+  threadId: string | null;
 }
 
 export interface DesignSectionView {
@@ -595,7 +595,8 @@ export class DesignSystem {
 
   constructor(
     private readonly store: Store,
-    private readonly kanban: Pick<Kanban, "addCard"> | null,
+    /** Opens a new thread with an agent and sends it the first message; gives the thread's id. Null where it cannot. */
+    private readonly startThread: ((agentId: string, title: string, text: string) => Promise<string>) | null,
     /** The workspace's agent that people talk to, which a suggestion goes to. */
     private readonly chatAgent: (groupId: string) => { id: string; name: string } | null,
     /**
@@ -816,7 +817,7 @@ export class DesignSystem {
       createdAt: row.created_at,
       closedAt: row.closed_at,
       closedBy: row.closed_by,
-      cardId: row.card_id,
+      threadId: row.card_id,
     }));
   }
 
@@ -1047,7 +1048,7 @@ export class DesignSystem {
       createdAt: this.now(),
       closedAt: null,
       closedBy: null,
-      cardId: null,
+      threadId: null,
     };
     this.putComment(groupId, systemId, comment);
     return comment;
@@ -1074,7 +1075,7 @@ export class DesignSystem {
       created_at: comment.createdAt,
       closed_at: comment.closedAt,
       closed_by: comment.closedBy,
-      card_id: comment.cardId,
+      card_id: comment.threadId,
     });
     this.changed(groupId);
   }
@@ -1103,12 +1104,12 @@ export class DesignSystem {
   }
 
   /**
-   * Send a suggestion, or any request about a design system, to the workspace's agent: a card on the board given to
-   * it, which the agent takes up in a conversation of its own, as every card. With a comment, the card names it, so
-   * that the agent closes it with a reply when the change is made.
+   * Send a suggestion, or any request about a design system, to the workspace's agent: a new thread with it, whose
+   * first message is the request (threads, 19 December 2026; before, a card on the board). With a comment, the thread
+   * names it, so that the agent closes it with a reply when the change is made. The comment keeps the thread's id.
    */
-  askAgent(groupId: string, systemId: string, input: { commentId?: unknown; text?: unknown }, by: DesignAuthor): { cardId: string; agent: string } {
-    if (!this.kanban) throw new CatervasError(404, "This Catervas has no board to send the request on.");
+  async askAgent(groupId: string, systemId: string, input: { commentId?: unknown; text?: unknown }, by: DesignAuthor): Promise<{ threadId: string; agent: string }> {
+    if (!this.startThread) throw new CatervasError(404, "This Catervas cannot send the request to an agent.");
     const system = this.systemRow(groupId, systemId);
     const agent = this.chatAgent(groupId);
     if (!agent) throw new CatervasError(400, "This workspace has no agent yet. Add one, then send the request again.");
@@ -1120,7 +1121,7 @@ export class DesignSystem {
     if (typeof input.commentId === "string" && input.commentId !== "") {
       comment = this.comments(groupId, systemId).find((each) => each.id === input.commentId);
       if (!comment) throw new CatervasError(404, "That comment is no longer there.");
-      if (comment.cardId) throw new CatervasError(409, `${agent.name} already has this ${comment.kind}.`);
+      if (comment.threadId) throw new CatervasError(409, `${agent.name} already has this ${comment.kind}.`);
       const where = this.whereIs(groupId, systemId, comment.target);
       title = `Design System: ${comment.text.replace(/\s+/g, " ").slice(0, 70)}${comment.text.length > 70 ? "…" : ""}`;
       description = [
@@ -1143,9 +1144,9 @@ export class DesignSystem {
         `Read it with read_design_system and make the change with write_design_system, giving each tool system "${system.id}". Then give the person the link [Open ${system.name}](${open}).`,
       ].join("\n");
     }
-    const card = this.kanban.addCard(groupId, { title, description, assignee: agent.id, labels: ["Design System"] }, null, null, by.personId ?? null);
-    if (comment) this.putComment(groupId, systemId, { ...comment, cardId: card.id });
-    return { cardId: card.id, agent: agent.name };
+    const thread = await this.startThread(agent.id, title, description);
+    if (comment) this.putComment(groupId, systemId, { ...comment, threadId: thread });
+    return { threadId: thread, agent: agent.name };
   }
 
   /** The page the closed frame shows: one component, animation or mockup, with the values of its own design system. */

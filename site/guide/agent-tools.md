@@ -4,7 +4,7 @@ description: The tools that Catervas gives an agent in a workspace, grouped by t
 
 # Workspace tools
 
-Catervas gives each agent in a workspace a set of tools. With these tools, the agent makes and changes the documents, design systems, cards and jobs that the person sees in the dashboard. The tools come in two connections: `catervas-workspace` and `catervas-jobs`.
+Catervas gives each agent in a workspace a set of tools. With these tools, the agent makes and changes the documents, design systems, threads and jobs that the person sees in the dashboard. The tools come in two connections: `catervas-workspace` and `catervas-jobs`.
 
 This page lists the tools, so that a person knows what an agent can do and an agent knows which tool fits a request. Each tool's own description, which the agent reads when it looks the tool up, gives the full details.
 
@@ -18,7 +18,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | Slides or a deck | A PowerPoint file, made with the `pptx` skill and given with `give_file` |
 | A file, or a changed copy of a file they sent | `give_file`, with the file from the project folder |
 | A document as a Word or PDF file | `export_page`, which gives the file in the chat |
-| A task or work to track | A card, with `create_board_card` |
+| Anything, in a conversation | A request in the thread, with `add_request`, settled with `settle_request` |
 | Work on a schedule | A job, with `create_job` |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
 | A sign-in to a connector that the agent holds, or a new library service that needs no key | `ask_to_sign_in`, a **Sign in** button in the open chat |
@@ -29,10 +29,10 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 
 | Tool | What it does |
 | --- | --- |
-| `read_workspace_overview` | Reads what goes on in the workspace now: the goal, the cards in work, the questions that wait and the knowledge pages. |
+| `read_workspace_overview` | Reads what goes on in the workspace now: the goal, the threads that are not settled, the jobs that wake up soon and the knowledge pages. |
 | `read_goal` | Reads the goal that the person set for the workspace, and how it stands. |
 | `report_goal` | Reports how the goal stands: done, blocked or still in work. |
-| `ask_the_person` | Puts one question for the person on Waiting on you. |
+| `ask_the_person` | Asks the person one question, decision or task. It waits in the thread that asked it, on Waiting on you and in the chat. |
 | `ask_in_chat` | Asks the person one to four short questions as a card in the open chat. |
 | `ask_to_sign_in` | Asks the person to sign in to one of the agent's connectors, as a card with a **Sign in** button in the open chat. For a library service that the agent does not have yet, and that needs no key, the button is **Add and sign in**: it gives the agent the service, then opens the sign-in page. The agent can use the new service after its next start. |
 | `give_file` | Gives the person a file from the project folder, with a download button in the chat. |
@@ -93,17 +93,20 @@ Agents have no tools for spreadsheets, folders and whiteboards any more. Tools s
 
 Every page stands alone, so a page holds no links to other pages, and the tool `read_page_connections` is gone. An agent names another page in plain words. If an agent still writes a page's name between double square brackets, such as `[[Cloud plan]]`, Catervas keeps the name as plain text. `read_artifact` lists the documents inside a document under its text, and `rewrite_artifact` and `edit_artifact` leave those lines out.
 
-### The board
+### Threads
+
+Each conversation is a thread. The agent records each request of the person, and Catervas follows the thread until every request is finished. [Threads](/guide/threads) explains this for the person.
 
 | Tool | What it does |
 | --- | --- |
-| `read_task_board` | Reads the board: its columns and the cards in each. |
-| `read_board_card` | Reads one card in full, with its comments. |
-| `create_board_card` | Makes a card, or a sub-card inside a card. |
-| `change_board_card` | Changes a card's title, description, holder, days, priority or labels. |
-| `move_board_card` | Moves a card to another column or place. |
-| `comment_on_board_card` | Writes a short comment on a card. |
-| `create_board_column` | Adds a new column to the board, at the end or at a place it names. |
+| `add_request` | Records one request of the person in this thread, before its work starts. A request that changes code is marked as such, and it settles only when its pull request is merged. |
+| `settle_request` | Settles a finished request, with its result and links. A request that changes code waits for the merge instead, and Catervas settles it by itself. |
+| `reopen_request` | Opens a finished request again, when the person says that its result is wrong or not finished. |
+| `close_request` | Closes a request that the person no longer wants, only when the person asks for it. |
+| `no_new_request` | Says that the person's newest message asks for nothing new, such as "thanks". |
+| `read_requests` | Reads the thread's requests, their states and results, and whether the thread is settled. |
+| `link_pull_request` | Links a pull request to a request by hand, only when Catervas did not find it by itself. |
+| `hand_to_agent` | Gives a piece of work to another agent of the workspace. Catervas opens a new thread in that agent with the work as its request, and gives the result back to the first thread once the new thread is settled. A handed thread cannot hand work on again, and at most five handed threads can be open in a workspace at once. |
 
 ### Jobs
 
@@ -115,16 +118,9 @@ Every page stands alone, so a page holds no links to other pages, and the tool `
 | `update_job` | Changes a job. |
 | `delete_job` | Deletes a job. |
 
-### Software factory runs
+### Tools that left
 
-A run is the work of building an application from one spec that a person approved. These tools let the agent read the run and save what its checks showed.
-
-| Tool | What it does |
-| --- | --- |
-| `get_run_context` | Reads the approved scope of the run: the spec and its approved revision, the repository, the branch, the tests, the repair limit and what the agent may do. It also gives the agent's own step, which is the step whose card the agent holds. If the spec page changed after the approval, it says so. |
-| `get_run_status` | Reads how the run stands: its state, how many steps wait, run or passed, and which requirements have no passed check yet. |
-| `record_evidence` | Saves the result of one check for the agent's own running step. Catervas refuses the result if the step belongs to another agent, if the revision is not the approved one, or if the text holds a key. A repeated result is saved once. |
-| `deliver_run` | Delivers a run when all its tasks are verified. Catervas checks the pull request with GitHub. The last commit of the pull request must be the version of the code that the final check proved, and no required check may fail or wait. Then Catervas writes one report page and marks the run delivered. |
+The board, its cards, epics and the software factory left Catervas. Their tools went with them, such as `create_board_card`, `move_board_card`, `get_run_context` and `deliver_run`. An agent that calls one of these tools gets an answer that tells it to use the thread tools above instead.
 
 ## catervas-jobs
 

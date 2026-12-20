@@ -1,5 +1,6 @@
+import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool } from "./thread-tools.js";
+import type { Threads } from "./threads.js";
 import type { RouteTable } from "./routes.js";
-import { FACTORY_TOOL_NAMES, FACTORY_TOOLS, type FactoryTools } from "./factory/tools.js";
 import { GOAL_REPORT_LIMIT, attachmentSize, readChatQuestions, type ChatQuestion, type ToolKind } from "@catervas/core";
 import type { WorkspaceFiles, WorkspaceFileSummary } from "./files.js";
 import { CatervasError } from "./errors.js";
@@ -9,16 +10,12 @@ import { registerMcpServer, type McpTool } from "./mcp-server.js";
 import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
-import { workspaceOverview, type OverviewSources } from "./workspace-context.js";
+import { workspaceOverview, type OverviewSources, type OverviewThread } from "./workspace-context.js";
 import type { ProjectFolder } from "./project-folder.js";
 import { callJobTool, JOB_STEPS_SCHEMA, JOB_TOOL_NAMES, JOB_TOOLS, type JobCaller } from "./workspace-jobs.js";
 import type { JobBook } from "./job-book.js";
-import type { Kanban } from "./kanban.js";
-import { callKanbanTool, KANBAN_INSTRUCTIONS, KANBAN_TOOL_NAMES, KANBAN_TOOLS } from "./kanban-mcp.js";
 import type { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_TOOL_NAMES, CONTEXT_TOOLS, proposeContextChange, type ProposalOrigin } from "./context/proposals.js";
-import { JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL, OPEN_PULL_REQUEST_TOOL, SECOND_CHECK_TOOL_NAMES, callOpenPullRequest, callSecondCheck, type FixedSteps } from "./context/fixed-steps.js";
-import { CARD_PROGRESS_TOOL_NAMES, CARD_PROGRESS_TOOLS, callCardProgressTool, type ConversationCards } from "./context/card-progress-tools.js";
 
 /** The name under which every agent in a workspace is given this connector. No other connector may use it. */
 export const WORKSPACE_CONNECTOR = "catervas-workspace";
@@ -26,17 +23,14 @@ export const WORKSPACE_CONNECTOR = "catervas-workspace";
 /** Which of the workspace's places a host offers, and so which of them the instructions name. */
 export interface WorkspaceOffers {
   goal: boolean;
+  /** The tools of threads: the person's requests in each conversation (thread-tools.ts). */
+  threads?: boolean;
   /** The Design System under Apps, read and changed with the design system tools. */
   designSystem?: boolean;
-  /** The software factory's run tools, read and written by the Cato that builds from an approved spec. */
-  factory?: boolean;
   /**
-   * The Context center's propose_context_change, with which a card's conversation proposes what later ones must know,
-   * and the tools for the card's acceptance checks and handover (context/card-progress-tools.ts).
+   * The Context center's propose_context_change, with which a thread proposes what later ones must know.
    */
   context?: boolean;
-  /** open_pull_request, the fixed steps' way to a card's pull request: verify first (context/fixed-steps.ts). */
-  fixedSteps?: boolean;
 }
 
 /**
@@ -47,7 +41,7 @@ export interface WorkspaceOffers {
  * included. So this is only a map: how each tool works is in its own description, which is read when it is looked up.
  */
 export function workspaceInstructions(offers: WorkspaceOffers): string {
-  const listed = offers.designSystem ? "its documents and design systems, board of cards and jobs" : "its documents, board of cards and jobs";
+  const listed = offers.designSystem ? "its documents and design systems, threads and jobs" : "its documents, threads and jobs";
   return [
     `This connector is your Catervas workspace: ${listed}. The people of the workspace see the same things, so what you make here is what they read. Look these tools up whenever a request touches one of them, and use them rather than files in your project folder, a scheduler of your own or another service, unless the person asks for that.`,
     "",
@@ -61,17 +55,18 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
       : "- Something you learned that a later conversation would need, such as how the person likes things done, where something is or why something failed: write it down with add_knowledge, then say so in one short sentence. Do not ask first.",
     "- A list of things to keep track of in rows: a table in a page, a document made with create_artifact and kept up to date with edit_artifact.",
     "- A file the person asked for, or sent and asked you to change, slides and decks too: save it in your project folder and hand it over with give_file. Make slides as a PowerPoint file with the pptx skill.",
-    KANBAN_INSTRUCTIONS,
+    ...(offers.threads ? [`- ${THREAD_INSTRUCTIONS}`] : []),
+    // The questions' line went with the board's instructions on 19 December 2026 by mistake; ask_the_person stays.
+    offers.threads
+      ? "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat. A connector sign-in: ask_to_sign_in."
+      : "- A quick question for the person while they are talking with you in this chat, never inside a page: ask_in_chat. A connector sign-in: ask_to_sign_in.",
     "- Anything that should happen on a schedule, cron jobs too: a job, with create_job. Change one with update_job.",
     ...(offers.goal ? ["- The goal the person set for the workspace: read_goal, and report_goal to say how it stands."] : []),
     ...(offers.designSystem
       ? ["- Before you design a site, app or screen: read its design system with read_artifact, and fill gaps with edit_artifact. A design system is an artifact too: list_artifacts with \"kind\" finds them, and create_artifact makes one."]
       : []),
-    ...(offers.factory ? ["- A software factory run from an approved spec: get_run_context for your scope and step, get_run_status, record_evidence for each check you ran, and deliver_run once it is verified."] : []),
-    // The card's checks and handover tools are named in the first message of each card's conversation instead
-    // (core cardWorkNote): with every offer on, these instructions have no room left under 4,096 characters.
     ...(offers.context ? ["- A lesson about the code, tests or repository: propose_context_change, not add_knowledge."] : []),
-    "- What is going on in the workspace now, before you take up a card or plan: read_workspace_overview.",
+    "- What is going on in the workspace now, before you plan: read_workspace_overview.",
     "",
     "For all of these tools:",
     `- Name ${offers.designSystem ? "a document or a design system" : "a document"} by its id, by its name when only one artifact has it, or by its path through the artifacts it sits inside, such as "${offers.designSystem ? "Plan/Brand" : "Plan/Costs"}", and a card or a column by its id, title or name.`,
@@ -81,7 +76,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
       : "- A document keeps every version, and a deleted document can be brought back, so documents are changed and deleted without asking anyone. Deleting a job asks the owner first.",
     `- The older page tools, such as create_page and edit_page, still work${offers.designSystem ? ", and so do the older design system tools" : ""}; use the artifact tools.`,
     "- Each tool's description says how it works. Read it before you first use the tool.",
-    '- Something Catervas tells you, such as a comment on a card you hold, may come at the end of any of these tools\' answers, under the words "arrived for you while you were working". Deal with it in the same reply.',
+    `- Something Catervas tells you${offers.goal ? ", such as news about the workspace's goal," : ""} may come at the end of any of these tools' answers, under the words "arrived for you while you were working". Deal with it in the same reply.`,
   ].join("\n");
 }
 
@@ -179,7 +174,7 @@ const BASE_TOOLS = [
   {
     name: "read_workspace_overview",
     description:
-      "Read what is going on in the workspace right now, in a few lines: the goal, the cards being worked on and those given to you, the questions waiting on the person, and which jobs wake up today and tomorrow. Catervas gives it on the first message of a conversation too; read it again when you need it as it is now, such as before you take up a card or plan a day.",
+      "Read what is going on in the workspace right now, in a few lines: the goal, the threads that are not settled, and which jobs wake up today and tomorrow. Catervas gives it on the first message of a conversation too; read it again when you need it as it is now, such as before you plan a day.",
     inputSchema: { type: "object", properties: {} },
   },
   ...ARTIFACT_TOOLS,
@@ -354,7 +349,6 @@ const BASE_TOOLS = [
     inputSchema: { type: "object", properties: { item, name: { type: "string" } }, required: ["item", "name"] },
   },
   ...JOB_TOOLS,
-  ...KANBAN_TOOLS,
 ] as const;
 
 /** The tools about the workspace's goal, which only the host's notices answer (notices.ts). */
@@ -552,6 +546,49 @@ const VISIBILITY_LEFT =
   "Visibility left Catervas, and its tools went with it. To read how Google finds the site, use the Google Search Console connector (list_sites, query_search_analytics, list_sitemaps, inspect_url), which an Owner adds from the library; write drafts as pages, and make jobs with create_job.";
 
 /**
+ * The tools of the board, its cards and epics, and of the software factory, which left Catervas with threads
+ * (owner, 19 December 2026). A job, a skill or an agent's memory may still name one.
+ */
+const BOARD_LEFT_TOOLS = [
+  "create_board_card",
+  "change_board_card",
+  "move_board_card",
+  "comment_on_board_card",
+  "read_board_card",
+  "read_task_board",
+  "create_board_column",
+  "create_epic",
+  "read_epic",
+  "finish_task",
+  "read_card_handover",
+  "write_card_handover",
+  "read_acceptance_checks",
+  "mark_acceptance_check",
+  "judge_change",
+  "open_pull_request",
+  "report_blocker",
+];
+const BOARD_LEFT =
+  "The board, its cards and epics left Catervas: each conversation is a thread now. Record each request of the person with add_request and settle it with settle_request when it is finished; a request that changes code settles when its pull request is merged. Ask the person with ask_the_person. Open a pull request with gh as usual.";
+const FACTORY_LEFT_TOOLS = [
+  "get_run_context",
+  "get_run_status",
+  "record_evidence",
+  "deliver_run",
+  "start_repair",
+  "finish_repair",
+  "record_repair_evidence",
+  "start_improvement",
+  "finish_improvement",
+  "record_improvement_evidence",
+  "start_deployment",
+  "verify_deployment",
+  "start_recovery",
+];
+const FACTORY_LEFT =
+  "The software factory left Catervas with the board: do the work in this thread instead. Record each request with add_request, do it, check it for real, and settle it with settle_request; a request that changes code settles when its pull request is merged.";
+
+/**
  * The tools that were renamed when Catervas came to have only pages (connected pages, stage 2, 2026-11-18). No
  * old name is kept as a second name, and none is given to something else; calling one is answered with this.
  */
@@ -570,6 +607,8 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
   )
     .map(([old, instead]): [string, string] => [old, `The tool ${old} no longer exists. ${FOR_PAGES[old] ?? `Use ${instead} instead.`}`])
     .concat(EMAIL_LEFT_TOOLS.map((old): [string, string] => [old, EMAIL_LEFT]))
+    .concat(BOARD_LEFT_TOOLS.map((old): [string, string] => [old, BOARD_LEFT]))
+    .concat(FACTORY_LEFT_TOOLS.map((old): [string, string] => [old, FACTORY_LEFT]))
     .concat(VISIBILITY_LEFT_TOOLS.map((old): [string, string] => [old, VISIBILITY_LEFT]))
     .concat(DESIGNS_LEFT_TOOLS.map((old): [string, string] => [old, DESIGNS_LEFT]))
     .concat(SHEETS_LEFT_TOOLS.map((old): [string, string] => [old, SHEETS_LEFT]))
@@ -599,6 +638,13 @@ export interface WorkspaceCaller {
    */
   askInChat?: ((questions: ChatQuestion[]) => string) | string;
   /**
+   * Put a question of ask_the_person in the thread this call came from, or in a new thread when Catervas cannot tell
+   * it (threads, 19 December 2026). Left out where the host cannot.
+   */
+  askPerson?: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>;
+  /** Give work to another agent of the workspace in a new thread (hand_to_agent). Left out where the host cannot. */
+  handToAgent?: (to: string, words: string) => Promise<{ sessionId: string; agentName: string }>;
+  /**
    * Show a card in the conversation this call came from that asks the person to sign in to one of the agent's
    * connectors, with ask_to_sign_in, and give the connector's title. Refuses with a CatervasError that tells the agent
    * what to do when the agent holds no such connector, or it signs in with no browser page. A sentence instead when
@@ -625,6 +671,8 @@ export interface WorkspaceCaller {
   ask: (question: string, kind: ToolKind) => Promise<boolean>;
   /** The conversation the call said it came from, if any. Checked before it is used for anything. */
   conversation?: string | null;
+  /** That conversation once checked: one of this agent's, in its current run. Null when Catervas cannot tell. */
+  thread?: string | null;
   /** True when that conversation is a run of a job or a loop, which nobody reads as it goes. */
   inRun?: boolean;
   /** The run of a job that conversation belongs to, or null: the proof that a judge's or evaluator's call is its own. */
@@ -635,11 +683,8 @@ export interface WorkspaceCaller {
    * then every proposal is refused.
    */
   proposalOrigin?: () => Promise<ProposalOrigin>;
-  /**
-   * The cards whose conversation the call came from, for the acceptance check and handover tools, or why there is
-   * none (context/card-progress-tools.ts). Left out where the host cannot tell, and then those tools are refused.
-   */
-  conversationCards?: ConversationCards;
+  /** The workspace's threads that are not settled, for the overview. Left out where the host keeps no threads. */
+  unsettledThreads?: () => OverviewThread[];
 }
 
 /**
@@ -787,7 +832,6 @@ function noteOf(args: Args): string | null {
 async function callTool(
   items: WorkspaceItems,
   files: WorkspaceFiles,
-  kanban: Kanban,
   caller: WorkspaceCaller,
   name: string,
   args: Args,
@@ -797,24 +841,10 @@ async function callTool(
   if (ARTIFACT_TOOL_NAMES.has(name)) {
     // A document reaches the same code as the page tools, so that both give the same answer.
     return callArtifactTool(
-      { items, designSystem, groupId, agentName, pageTool: (tool, given) => callTool(items, files, kanban, caller, tool, given, designSystem) },
+      { items, designSystem, groupId, agentName, pageTool: (tool, given) => callTool(items, files, caller, tool, given, designSystem) },
       name,
       args,
     );
-  }
-  if (KANBAN_TOOL_NAMES.has(name)) {
-    // An epic names its spec page; the page is found here, where the workspace's pages are known.
-    if (name === "create_epic") {
-      const spec = items.readPage(groupId, text(args, "spec_page")!);
-      args = { ...args, spec_page_id: spec.item.id, spec_page_name: spec.name };
-    }
-    const answer = callKanbanTool(kanban, caller, name, args);
-    // A card just finished is when a lesson is learned. Runs of jobs and loops are left as they are (owner, 29 November 2026).
-    const column = (answer as { column?: unknown } | null)?.column;
-    if (name === "move_board_card" && !caller.inRun && typeof column === "string" && /^(done|finished|complete(d)?)$/i.test(column.trim())) {
-      return { ...(answer as object), next: "If this work taught something a later conversation would need, write it down: a lesson about the code, tests or repository with propose_context_change where you have it, anything else with add_knowledge." };
-    }
-    return answer;
   }
   if (JOB_TOOL_NAMES.has(name)) {
     return callJobTool({ ...caller, ask: (question) => caller.ask(question, "delete"), waitMs: deleteWaitMs }, name, args);
@@ -1094,20 +1124,20 @@ async function callTool(
  * person's own computer does: its instructions and its tools. Kept for the tests that check their words.
  */
 export const WORKSPACE_TEXT = {
-  instructions: () => workspaceInstructions({ goal: true, designSystem: true, factory: true, context: true, fixedSteps: true }),
-  tools: () => workspaceTools({ goal: true, designSystem: true, factory: true, context: true, fixedSteps: true }),
+  instructions: () => workspaceInstructions({ goal: true, threads: true, designSystem: true, context: true }),
+  tools: () => workspaceTools({ goal: true, threads: true, designSystem: true, context: true }),
 };
 
 /** What the workspace's overview is made from, as this connector has it. */
 export function overviewSources(
   items: WorkspaceItems,
   groupId: string,
-  kanban: Kanban,
   book: JobBook,
   goal: (() => unknown) | undefined,
+  threads?: () => OverviewThread[],
 ): OverviewSources {
   return {
-    kanban,
+    ...(threads && { threads }),
     book,
     knowledge: () => items.knowledgePages(groupId),
     ...(goal && { goal: () => goal() as { goal: string | null; state?: string; lastReport?: string | null } }),
@@ -1116,61 +1146,48 @@ export function overviewSources(
 
 /** The tools a host offers its agents, from what it offers. */
 export function workspaceTools(offers: WorkspaceOffers): readonly McpTool[] {
-  return [...BASE_TOOLS, ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.factory ? FACTORY_TOOLS : []), ...(offers.context ? [...CONTEXT_TOOLS, ...CARD_PROGRESS_TOOLS] : []), ...(offers.fixedSteps ? [OPEN_PULL_REQUEST_TOOL, JUDGE_CHANGE_TOOL, MARK_CHECK_TOOL] : [])];
+  return [...BASE_TOOLS, ...(offers.threads ? [...THREAD_TOOLS, ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL] : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.context ? CONTEXT_TOOLS : [])];
 }
 
 export async function registerWorkspaceMcp(
   app: RouteTable,
   items: WorkspaceItems,
   files: WorkspaceFiles,
-  kanban: Kanban,
   authorise: (agentId: string, secret: string | undefined, conversation: string | undefined) => WorkspaceCaller,
   /** The goal's tools, and what arrived for the agent while it worked. Without them, the goal's tools are left out. */
   notices?: WorkspaceNotices,
   /** Each workspace's Design System, where the host offers it. Without it, its tools are left out. */
   designSystem?: WorkspaceDesignSystem,
-  /** The software factory's run tools, where the host offers them. Without it, they are left out. */
-  factory?: FactoryTools,
   /** The workspace's Context center, where the host offers it. Without it, propose_context_change is left out. */
   context?: ContextCenter,
-  /** The fixed steps around Cato's work, where the host runs them. Without them, open_pull_request is left out. */
-  fixedSteps?: FixedSteps,
+  /** The person's requests in each thread, where the host keeps them. Without them, the thread tools are left out. */
+  threads?: Threads,
 ): Promise<void> {
   const offers: WorkspaceOffers = {
     goal: notices !== undefined,
+    threads: threads !== undefined,
     designSystem: designSystem !== undefined,
-    factory: factory !== undefined,
     context: context !== undefined,
-    fixedSteps: fixedSteps !== undefined,
   };
   await registerMcpServer(app, {
     path: "/agent/:agentId/workspace",
     name: WORKSPACE_CONNECTOR,
-    title: "Catervas workspace pages, board and jobs",
+    title: "Catervas workspace pages, threads and jobs",
     instructions: workspaceInstructions(offers),
     tools: () => workspaceTools(offers),
     removed: REMOVED_TOOLS,
     authorise,
     call: async (caller, name, args) => {
       const before = pageBefore(items, caller, name, args);
-      // Cato's finish of a card whose commits verify has not checked yet is refused here, where git can be asked.
-      const unverified = fixedSteps ? await fixedSteps.unverifiedFinishRefusal(caller, name, args) : null;
-      if (unverified) throw new CatervasError(409, unverified);
       const result =
-        fixedSteps && name === OPEN_PULL_REQUEST_TOOL.name
-          ? await callOpenPullRequest(fixedSteps, caller, args)
-          : fixedSteps && SECOND_CHECK_TOOL_NAMES.has(name)
-          ? await callSecondCheck(fixedSteps, caller, name, args, async (cardId, path) => {
-              const file = await files.giveFromPath(caller.groupId, path, caller.folder, caller.agentName);
-              kanban.attachFile(caller.groupId, cardId, file.id, caller.agentName);
-              return file.name;
-            })
-          : context && CARD_PROGRESS_TOOL_NAMES.has(name)
-          ? callCardProgressTool(context, caller.groupId, caller.agentName, caller.conversationCards, name, args)
+        name === ASK_PERSON_TOOL.name && caller.askPerson
+          ? await callAskPerson(caller.askPerson, args)
+          : name === HAND_TO_AGENT_TOOL.name && caller.handToAgent
+          ? await callHandToAgent(caller.handToAgent, args)
+          : threads && THREAD_TOOL_NAMES.has(name)
+          ? callThreadTool(threads, caller, name, args)
           : context && CONTEXT_TOOL_NAMES.has(name)
           ? proposeContextChange(context, caller.groupId, caller.proposalOrigin ? await caller.proposalOrigin() : { refused: "This Catervas cannot tell where the call came from, so it cannot propose a context change." }, args)
-          : factory && FACTORY_TOOL_NAMES.has(name)
-          ? await factory.call(caller, name, args)
           : notices && name === "read_goal"
           ? notices.readGoal(caller)
           : notices && name === "report_goal"
@@ -1182,8 +1199,8 @@ export async function registerWorkspaceMcp(
                 : designSystem && name === "comment_on_design_system"
                   ? designSystem.commentForAgent(caller.groupId, caller.agentName, args)
             : name === "read_workspace_overview"
-              ? workspaceOverview(overviewSources(items, caller.groupId, kanban, caller.book, notices && (() => notices.readGoal(caller))), caller)
-              : await callTool(items, files, kanban, caller, name, args, designSystem);
+              ? workspaceOverview(overviewSources(items, caller.groupId, caller.book, notices && (() => notices.readGoal(caller)), caller.unsettledThreads), caller)
+              : await callTool(items, files, caller, name, args, designSystem);
       showChange(items, caller, name, args, result, before);
       // Whatever arrived for the agent while it was working comes with the answer, so that it need not wait for the reply to end.
       const arrived = notices?.arrived(caller) ?? "";

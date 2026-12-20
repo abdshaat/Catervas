@@ -138,7 +138,7 @@ export const JobInput = z.object({
 export type JobInput = z.infer<typeof JobInput>;
 
 /** The ways a job can wake up, each named by its field: one of them, never two. */
-export const WAKE_CHOICES = 'Give one of "schedule" (days and a time), "card" (the column a card lands in) or "pullRequestComment" (a pull request comment).';
+export const WAKE_CHOICES = 'Give one of "schedule" (days and a time) or "pullRequestComment" (a pull request comment).';
 
 /** When a job's words say it wakes up. */
 export function wakeOf(
@@ -146,7 +146,8 @@ export function wakeOf(
 ): { schedule: { days: number[]; time: string; everyMinutes?: number } } | { card: CardWake } | { pullRequestComment: PullRequestCommentWake } {
   const given = [input.schedule, input.card, input.pullRequestComment].filter((each) => each !== undefined).length;
   if (given > 1) throw new Error(`A job wakes up in one way only. ${WAKE_CHOICES}`);
-  if (input.card) return { card: input.card };
+  // The board left Catervas with threads (19 December 2026), so no job wakes when a card lands in a column.
+  if (input.card) throw new Error(`The board left Catervas, so a job cannot wake when a card lands in a column. ${WAKE_CHOICES}`);
   if (input.pullRequestComment) return { pullRequestComment: input.pullRequestComment };
   if (input.schedule) {
     const { days, time, everyMinutes } = input.schedule;

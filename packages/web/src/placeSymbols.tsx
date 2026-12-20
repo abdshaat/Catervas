@@ -100,6 +100,23 @@ export function WaitingSymbol(props: SymbolProps) {
   );
 }
 
+/** Settled: a green circle, the colour of finished work, with a check mark cut out (threads, 19 December 2026). */
+export function SettledSymbol(props: SymbolProps) {
+  return (
+    <CutSymbol
+      {...props}
+      keep={<circle cx="12" cy="12" r="10" />}
+      cut={<path d="m7.4 12.4 3.1 3.1 6.1-6.6" strokeWidth="2.4" />}
+      body={
+        <>
+          <circle cx="12" cy="12" r="10" fill={COLOURS.green} />
+          <circle cx="12" cy="12" r="7.2" fill={COLOURS.greenLight} />
+        </>
+      }
+    />
+  );
+}
+
 /** Pages: a blue page with a pale folded corner and two lines of writing cut out. */
 export function PagesSymbol(props: SymbolProps) {
   return (

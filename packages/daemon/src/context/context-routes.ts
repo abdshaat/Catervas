@@ -18,8 +18,6 @@ export interface ContextRoutesHost {
 type Params = { id: string };
 type InFile = Params & { fileId: string };
 type InProposal = Params & { proposalId: string };
-type InCard = Params & { cardId: string };
-type InCheck = InCard & { checkId: string };
 
 const STATES = new Set<string>(["waiting", "approved", "refused"]);
 
@@ -54,27 +52,5 @@ export function registerContextRoutes(routes: RouteTable, host: ContextRoutesHos
   );
   routes.post<{ Params: InProposal }>("/api/workspaces/:id/context/proposals/:proposalId/refuse", async (request) => ({
     proposal: host.context(request.params.id).refuse(request.params.id, request.params.proposalId, host.whoAsks(request).name),
-  }));
-
-  // A card's acceptance checks and handover (card-progress.ts). Cato only reads the checks, with its tool; a person adds,
-  // changes, marks and removes them here. A check marked passed or failed needs its evidence and records who marked it.
-  routes.get<{ Params: InCard }>("/api/workspaces/:id/cards/:cardId/checks", async (request) => ({
-    checks: host.context(request.params.id).cards.checks(request.params.id, request.params.cardId),
-  }));
-  routes.post<{ Params: InCard }>("/api/workspaces/:id/cards/:cardId/checks", async (request) => ({
-    check: host.context(request.params.id).cards.add(request.params.id, request.params.cardId, request.body, host.whoAsks(request).name),
-  }));
-  routes.put<{ Params: InCheck }>("/api/workspaces/:id/cards/:cardId/checks/:checkId", async (request) => ({
-    check: host.context(request.params.id).cards.change(request.params.id, request.params.cardId, request.params.checkId, request.body, host.whoAsks(request).name),
-  }));
-  routes.delete<{ Params: InCheck }>("/api/workspaces/:id/cards/:cardId/checks/:checkId", async (request) => {
-    host.context(request.params.id).cards.remove(request.params.id, request.params.cardId, request.params.checkId);
-    return { removed: true };
-  });
-  routes.get<{ Params: InCard }>("/api/workspaces/:id/cards/:cardId/handover", async (request) => ({
-    handover: host.context(request.params.id).cards.handover(request.params.id, request.params.cardId),
-  }));
-  routes.put<{ Params: InCard }>("/api/workspaces/:id/cards/:cardId/handover", async (request) => ({
-    handover: host.context(request.params.id).cards.writeHandover(request.params.id, request.params.cardId, request.body, host.whoAsks(request).name),
   }));
 }

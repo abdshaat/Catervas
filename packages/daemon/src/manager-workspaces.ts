@@ -1,12 +1,10 @@
 import { SEARCH_CONSOLE, VISIBILITY_SIGN_IN } from "./search-console.js";
 import { WorkspaceExports } from "./workspace-exports.js";
 import { DesignSystem } from "./design-system.js";
-import { exportSourceOf, type ExportSource } from "./workspace-export.js";
-import { CardMoves } from "./kanban-moves.js";
+import { exportSourceOf, type ExportSource, type ExportThread } from "./workspace-export.js";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  DEFAULT_KANBAN_RULES,
   DEFAULT_OWNER,
   NO_GOAL,
   nextWorkspaceColour,
@@ -30,7 +28,6 @@ import { WorkspaceItems } from "./items.js";
 import { LoopBook } from "./loop-book.js";
 import { JobBook, type JobAccessNeed, type JobOwner, type JobShelf } from "./job-book.js";
 import { JobRunner, type CodeResult, type SessionChoices } from "./job-runs.js";
-import { Kanban } from "./kanban.js";
 import type { ManagerOptions } from "./manager.js";
 import type { GroupView, Holder, RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 import type { ManagerViews } from "./manager-views.js";
@@ -47,6 +44,12 @@ import type { Secrets } from "./vault.js";
  * and reach an agent only through these, which in the cloud are calls from the workspace's object to the agent's.
  */
 export interface WorkspaceAgents {
+  /** Every thread of a workspace's agents with its requests, for its export (threads, 19 December 2026). */
+  threadsOf?(groupId: string): ExportThread[];
+  /** A run's conversation opened or ended, for its one request (job-runs.ts runThread). */
+  runThread?(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped"): void;
+  /** Open a new thread with an agent and send it the first message, starting a stopped agent first; gives the thread's id. */
+  startThread?(agentId: string, title: string, text: string): Promise<string>;
   start(agentId: string): Promise<unknown>;
   stop(agentId: string): Promise<unknown>;
   restart(agentId: string): Promise<unknown>;
@@ -98,6 +101,7 @@ export interface WorkspaceAgents {
 /** What the workspace part needs from the rest of the manager, besides its agents. */
 export interface WorkspaceHost {
   emit(event: "groups", views: GroupView[]): unknown;
+  emit(event: "notices", groupId: string): unknown;
   /** The agent with this id, refusing one that does not exist. */
   record(agentId: string): AgentRecord;
   /** Write an agent's git name and sign-in again, after its workspace's GitHub account changed. */
@@ -142,6 +146,8 @@ export class WorkspaceManager {
 
   /** Running every job: the schedules and the runs. */
   readonly jobs: JobRunner;
+  /** The agents' side, as the manager gave it. */
+  private readonly agentsHost: WorkspaceAgents;
   /** Every job, kept on its own: made, read, changed, drawn and deleted here. */
   readonly jobBook: JobBook;
   /** The loops on agents' Loops tabs, run by the same runner as the jobs. */
@@ -150,10 +156,6 @@ export class WorkspaceManager {
   readonly notices: Notices;
   /** The pages and spreadsheets of every workspace. */
   readonly items: WorkspaceItems;
-  /** The board of cards of every workspace, which people see as "Board". */
-  readonly kanban: Kanban;
-  /** Moving board cards from one workspace to another. */
-  readonly cardMoves: CardMoves;
   /** Each workspace's export on a schedule into storage the company owns. */
   readonly exports: WorkspaceExports;
   /** Each workspace's Design System: the look and the voice of its project, under Apps. */
@@ -171,35 +173,22 @@ export class WorkspaceManager {
     this.github = options.github;
     this.host = options.host;
     const agents = options.agents;
+    this.agentsHost = agents;
     this.saveMissingColours();
     this.files = new WorkspaceFiles(this.store, new DiskFileBytes(daemonPaths(this.catervasHome).files), options.sockets);
     this.items = new WorkspaceItems(this.store);
     // The sidebar lists each workspace's pages and spreadsheets.
     this.items.on("list", () => this.host.emit("groups", this.host.views.groups()));
-    // Each workspace's board of cards. Its cards can be given to the workspace's agent, which is
-    // told about them through the notices. Those are made further down, so they are looked up when
-    // a card is given, not now.
-    this.kanban = new Kanban(this.store, (groupId) => this.members(groupId).map(({ id, name, jobsOnly }) => ({ id, name, jobsOnly })), {
-      rulesIn: (groupId) => this.groupSpec(groupId).kanban,
-      tellAboutCard: (groupId, agentId, words, shown, about) => this.notices.tellAboutCard(groupId, agentId, words, shown, about),
-      followCard: (agentId, cardId, conversation) => this.notices.followCard(agentId, cardId, conversation),
-    }, (groupId) => this.store.account.members(groupId).map((member) => ({ id: member.personId, name: member.name, role: member.role })));
-    this.exports = new WorkspaceExports(this.store, this.vault, this.kanban, (groupId) => this.exportSource(groupId));
+    this.exports = new WorkspaceExports(this.store, this.vault, (groupId) => this.exportSource(groupId));
+    this.exports.noticesChanged = (groupId) => this.host.emit("notices", groupId);
     this.designSystem = new DesignSystem(
       this.store,
-      this.kanban,
+      agents.startThread ? (agentId, title, text) => agents.startThread!(agentId, title, text) : null,
       (groupId) => {
         const agent = chatAgentOf(this.members(groupId));
         return agent ? { id: agent.id, name: agent.name } : null;
       },
       this.items,
-    );
-    this.cardMoves = new CardMoves(
-      this.store,
-      this.kanban,
-      this.files,
-      (groupId) => this.members(groupId).map(({ id, name, jobsOnly }) => ({ id, name, jobsOnly })),
-      (groupId) => this.store.account.members(groupId).map((member) => ({ id: member.personId, name: member.name, role: member.role })),
     );
     this.jobs = new JobRunner(
       this.store,
@@ -231,6 +220,7 @@ export class WorkspaceManager {
           this.store.setSessionTitle(agentId, sessionId, title);
           agents.changed(agentId);
         },
+        ...(agents.runThread && { runThread: (agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped") => agents.runThread!(agentId, sessionId, name, moment) }),
         prompt: (agentId, sessionId, text) => agents.prompt(agentId, sessionId, text),
         endTurn: (agentId, sessionId) => agents.endTurn(agentId, sessionId),
         say: (agentId, sessionId, message) => agents.append(agentId, sessionId, { type: "error", message }),
@@ -250,9 +240,7 @@ export class WorkspaceManager {
       },
       options.jobs,
     );
-    // A card that lands in a column starts the jobs that wake for it (card kcard_716c18fa97).
-    this.kanban.on("landed", (landing) => this.jobs.onCardLanded(landing));
-    // So does a comment on a pull request of the workspace's repositories, found by asking GitHub once a minute.
+    // A comment on a pull request of the workspace's repositories, found by asking GitHub once a minute.
     this.pullRequestComments = new PullRequestCommentWatch({
       watches: () => this.jobs.pullRequestWatches(),
       account: (groupId) => {
@@ -376,7 +364,6 @@ export class WorkspaceManager {
       github: null,
       repositories: null,
       goal: NO_GOAL,
-      kanban: DEFAULT_KANBAN_RULES,
       access: {},
       // A first agent on the default program (no program chosen) is the workspace's one default Cato, owed until made.
       defaultCato: input.firstAgent && input.agentHarness === undefined ? "pending" : "no",
@@ -415,11 +402,9 @@ export class WorkspaceManager {
       const text = input.goal.trim();
       goal = { text, setAt: text === "" ? null : Date.now() };
     }
-    const kanban = input.kanban === undefined ? spec.kanban : { ...spec.kanban, ...input.kanban };
     this.store.saveGroup({
       ...spec,
       goal,
-      kanban,
       ...(input.name !== undefined && { name: input.name }),
       ...(input.logo !== undefined && { logo: input.logo }),
       ...(input.colour !== undefined && { colour: input.colour }),
@@ -434,8 +419,6 @@ export class WorkspaceManager {
       for (const member of this.members(id)) this.host.writeGitIdentity(member);
     }
     if (goal !== spec.goal) this.notices.onGoalChanged(id, spec.goal.text, goal.text);
-    // The board shows its rules, so an open board is sent again.
-    if (kanban !== spec.kanban) this.kanban.refresh(id);
     return this.groupChanged(id);
   }
 
@@ -632,7 +615,7 @@ export class WorkspaceManager {
    */
   exportSource(groupId: string): ExportSource {
     const people = this.store.account.members(groupId).map((member) => ({ name: member.name, email: member.email ?? null, role: member.role }));
-    const parts = { store: this.store, items: this.items, kanban: this.kanban, cardMoves: this.cardMoves, jobBook: this.jobBook, files: this.files };
+    const parts = { store: this.store, items: this.items, threads: (id: string) => this.agentsHost.threadsOf?.(id) ?? [], jobBook: this.jobBook, files: this.files };
     return exportSourceOf(parts, groupId, this.groupSpec(groupId).name, people);
   }
 

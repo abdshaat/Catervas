@@ -20,6 +20,10 @@ export function openPlace(place: Place, space: string | null): void {
     case "waiting":
       store.showPage("waiting");
       return;
+    case "settled":
+      // The threads of the workspace that are finished, newest first, by day (threads, 19 December 2026).
+      if (group) store.showGroup(group.id, "settled");
+      return;
     case "agents": {
       // The list of the workspace's agents, each with its ecosystems; an agent opens from there or the sidebar.
       if (agentsOn(space, agents, groups).length > 0) store.showAgentsList();
@@ -31,9 +35,6 @@ export function openPlace(place: Place, space: string | null): void {
       // The Artifacts place of the workspace: every page and design system, with the pinned and recent ones first,
       // on the chip of every kind.
       if (group) store.showArtifacts(group.id);
-      return;
-    case "board":
-      if (group) store.showGroup(group.id, "board");
       return;
     case "jobs":
       if (group) store.showGroup(group.id, "jobs");

@@ -2,18 +2,18 @@ import { useEffect, useState } from "react";
 import type { WorkspaceTab } from "./store";
 
 /**
- * The tabs a workspace's page always shows, the owner's wish of 2026-11-27: Overview, Board and Artifacts. Sheets
- * ("files") was one of them until spreadsheets left Catervas in December 2026, and Artifacts was Pages until
- * 19 December 2026.
- * Every other tab, such as List, Calendar or Schedule, is added to the row from its + button.
+ * The tabs a workspace's page always shows, the owner's wish of 2026-11-27: Overview, Board and Artifacts (Settled in
+ * place of Board since threads, 19 December 2026). Sheets ("files") was one of them until spreadsheets left Catervas in
+ * December 2026, and Artifacts was Pages until 19 December 2026.
+ * Every other tab, such as Calendar or Schedule, is added to the row from its + button.
  */
-export const MAIN_TABS: WorkspaceTab[] = ["overview", "board", "artifacts"];
+export const MAIN_TABS: WorkspaceTab[] = ["overview", "settled", "artifacts"];
 
 /**
  * Every tab a workspace's page can have. The tab "design-system" shows one design system, opened from the Artifacts
  * place, and is never added to the row.
  */
-export const ALL_TABS: WorkspaceTab[] = ["overview", "list", "goal", "board", "jobs", "activity", "artifacts", "design-system", "context", "access", "members", "settings"];
+export const ALL_TABS: WorkspaceTab[] = ["overview", "goal", "jobs", "activity", "artifacts", "design-system", "context", "access", "members", "settings", "settled"];
 
 /** Tabs saved under names of before 19 December 2026, as the tab each is now. */
 const OLD_TABS: Record<string, WorkspaceTab> = { pages: "artifacts", "design-system": "artifacts", files: "artifacts", items: "artifacts" };

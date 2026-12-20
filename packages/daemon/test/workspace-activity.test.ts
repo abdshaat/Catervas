@@ -25,28 +25,23 @@ afterAll(async () => {
 });
 
 describe("the record of what a workspace's agents did", () => {
-  it("notes the pages and cards an agent changed, the services it used and its pushes, and leaves reads out", async () => {
+  it("notes the pages an agent changed, the services it used and its pushes, and leaves reads out", async () => {
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "Record" });
     const other = await client.call<GroupView>("POST", "/api/groups", { name: "Elsewhere" });
     const ada = await client.createAgent({ name: "Ada", groupId: group.id, approvals: "auto-all" });
     const session = await client.newSession(ada.id);
     const steps = [
-      { tool: "create_board_card", args: { title: "Write the newsletter" } },
-      { tool: "move_board_card", args: { card: "Write the newsletter", column: "Doing" } },
       { tool: "create_page", args: { name: "Launch plan", markdown: "# Launch plan" } },
-      { tool: "read_task_board", args: {} },
+      { tool: "read_page", args: { page: "Launch plan" } },
       { title: "mcp__notion__notion-create-pages", kind: "other" },
       { title: "git push origin main", kind: "execute" },
     ];
     await client.ask(ada.id, session.id, `steps ${JSON.stringify(steps)}`);
     const record = await client.call<ActivityPage>("GET", `/api/groups/${group.id}/activity`);
-    // The order is left out. Catervas notes a page it made at once, but a tool's end only when the harness reports it,
-    // so on a slow computer the move of the card can arrive after the page made by the next step. GitHub's run failed
-    // this way on 6 December 2026.
+    // The order is left out. Catervas notes a page it made at once, but a tool's end only when the harness reports it.
+    // GitHub's run failed this way on 6 December 2026. The cards an agent made and moved left with the board.
     const said = record.entries.map((entry) => entry.what).sort();
     expect(said).toEqual([
-      'Made the card "Write the newsletter"',
-      'Moved the card "Write the newsletter" to Doing',
       'Made the page "Launch plan"',
       "Used notion: notion create pages",
       "Pushed commits to GitHub",

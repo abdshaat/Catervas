@@ -2,10 +2,11 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import type { StoredEvent } from "@catervas/core";
+import Database from "better-sqlite3";
+import { DB_NAME, type StoredEvent } from "@catervas/core";
 import { startDaemon, type AgentView, type Daemon, type SessionView } from "../src/index.js";
 import { STAND_IN_HEADER } from "../src/sockets.js";
-import type { Store } from "../src/store.js";
+import { Store } from "../src/store.js";
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -27,6 +28,28 @@ export function oldSpreadsheet(daemon: Daemon, groupId: string, name: string, id
 
 export function tempHome(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "catervas-test-"));
+}
+
+/**
+ * Put the board's tables back into a database whose daemon dropped them at its start (board-left.ts), as an install
+ * from before threads has them, for a test that sets user_version back to replay old steps: some of those steps
+ * read or change the board's tables. The tables, then their indexes and triggers, are copied from a new store.
+ */
+export function restoreBoardTables(db: { exec(sql: string): unknown }): void {
+  const home = tempHome();
+  try {
+    const file = path.join(home, DB_NAME);
+    new Store(file).close();
+    const fresh = new Database(file, { readonly: true });
+    const rows = fresh
+      .prepare(`SELECT type, sql FROM sqlite_master WHERE sql IS NOT NULL AND (name LIKE 'kanban%' OR (type <> 'table' AND tbl_name LIKE 'kanban%'))`)
+      .all() as { type: string; sql: string }[];
+    fresh.close();
+    const rank = (type: string) => (type === "table" ? 0 : type === "index" ? 1 : 2);
+    for (const row of rows.sort((a, b) => rank(a.type) - rank(b.type))) db.exec(row.sql);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 }
 
 /** A connector as an agent's harness is given it. */

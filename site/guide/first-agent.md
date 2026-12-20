@@ -5,7 +5,7 @@
 While you have no workspace, the dashboard opens on **Set up your first project**. Every project gets its own workspace and its own agent, so give each product or client a project of its own. The page has three parts:
 
 1. **What is the project called?** Type the name of one product or one client, such as "Acme Studio". The workspace takes this name, and you can rename it later.
-2. **What kind of project is it?** Choose one of six kinds: **Software product**, **Financial management**, **Content generation**, **Marketing**, **Client work** or **Something else**. The first four are [ready-made spaces](/guide/workspaces#ready-made-spaces): the workspace starts with board columns, starter pages and a job for that kind of work.
+2. **What kind of project is it?** Choose one of six kinds: **Software product**, **Financial management**, **Content generation**, **Marketing**, **Client work** or **Something else**. The first four are [ready-made spaces](/guide/workspaces#ready-made-spaces): the workspace starts with starter pages, a ready-made set of skills and connectors, and a job for that kind of work.
 3. **Connect**, with GitHub's logo. After you press **Make the workspace**, this part signs the new workspace in to GitHub on the same page. GitHub is where code is kept. The workspace's agents then work as your GitHub account.
 
 For **Something else**, you can describe the project in a few words. Catervas keeps those words to remember what the project is for.
@@ -36,7 +36,7 @@ Press **Start an agent** next to the program that you want, such as Cato. Your f
 
 An agent made with a new workspace takes its name from the workspace, such as "My first workspace-agent". The new workspace starts with a page called **Welcome** that introduces the main places. A workspace made on **Set up your first project** gets a Cato agent on this computer at once, unless you chose another program. The checklist's step **Add an agent to it** then ticks itself.
 
-You cannot move an agent into a workspace later, and only agents in a workspace can use pages, the board and jobs. A workspace can hold several agents. Later, you can make another agent with one of these controls:
+You cannot move an agent into a workspace later, and only agents in a workspace can use pages, threads and jobs. A workspace can hold several agents. Later, you can make another agent with one of these controls:
 
 - the **+** beside the heading **Agents** in the sidebar
 - **New agent** on a workspace's Home

@@ -9,7 +9,7 @@ import { LOOSE_SPACE, spaceOn } from "./space";
 
 /**
  * What the command bar searches (owner, 20 December 2026): only the workspace on screen, with its agents, artifacts,
- * cards and pages, so that a search inside a workspace never shows another workspace's agents or pages. For the agents
+ * threads and pages, so that a search inside a workspace never shows another workspace's agents or pages. For the agents
  * in no workspace it searches those agents only. Only when there is no workspace and no agent at all does it search
  * everything. Until that day the bar knew the workspace only on its Home, Board and pages, and on an agent's screen
  * it listed the agents and pages of every workspace.
@@ -32,7 +32,7 @@ export function commandScope(state: {
   return space === null ? { kind: "all" } : { kind: "workspace", groupId: space };
 }
 
-/** The workspace the command bar acts in, for its cards, its page text and its New card and New page, or null. */
+/** The workspace the command bar acts in, for its threads, its page text and its New page, or null. */
 export function commandWorkspace(state: Parameters<typeof commandScope>[0]): string | null {
   const scope = commandScope(state);
   return scope.kind === "workspace" ? scope.groupId : null;

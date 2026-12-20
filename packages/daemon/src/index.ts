@@ -45,7 +45,9 @@ export type {
   PendingPermission,
   SessionView,
   WorkspaceSpending,
+  WorkspaceThread,
 } from "./manager.js";
+export type { WorkspaceNotice } from "./store-workspace.js";
 export type { RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 export {
   CATALOG,
@@ -75,12 +77,8 @@ export {
 export type { SlackStatus } from "./slack-bridge.js";
 export type { DeletedPage, PageContent, PageVersion, ItemKind, WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 export type { PageChange, VersionInfo } from "./page-store.js";
-export type { KanbanAssignee, KanbanBoard, KanbanCardDetail, KanbanCardView, KanbanColumnView, KanbanComment, KanbanPlace } from "./kanban.js";
 export type { PageTextHit } from "./page-search.js";
-export { KANBAN_PAGE_SIZE } from "./kanban.js";
 export type { PictureType, WorkspaceFileSummary } from "./files.js";
-export type { MaintainedApplication } from "./factory/maintenance.js";
-export type { HealthStatus } from "./factory/health.js";
 export { WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
 export { type DesignComment, type DesignEntry, type DesignLibraryView, type DesignSection, type DesignSystemSummary, type DesignSystemView } from "./design-system.js";
 export { JOBS_CONNECTOR, JOB_QUESTION, JOB_LIMITS, type JobLimits, type JobRunView, type JobStatus, type EffortLevels } from "./job-runs.js";
@@ -188,6 +186,10 @@ export interface DaemonOptions {
   exportCheckMs?: number;
   /** How often Catervas asks GitHub for new pull request comments that wake a job; once a minute unless a test asks for less. */
   pullRequestCheckMs?: number;
+  /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
+  threadContinueMs?: number;
+  /** How often Catervas asks GitHub about the pull requests of threads' code requests. Two minutes when left out. */
+  threadPullRequestCheckMs?: number;
   /** False to leave old tool output whole, for tests that read it; Catervas shortens it after 30 days otherwise. */
   historyTrim?: boolean;
   /** How Catervas asks whether a newer release exists. Tests give a stand-in for GitHub and a clock. */
@@ -346,6 +348,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       : new CallLimits(options.callLimits ?? {});
   const manager = new AgentManager({
     callLimits,
+    ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
     catervasHome: home,
@@ -441,14 +444,12 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
 
   // Jobs begin only now that agents can reach the daemon to report their steps.
   manager.jobs.boot();
-  // Every maintenance policy's targets have their improvement and card (factory/improvement.ts).
-  manager.syncImprovementsAtStart();
-  // Judges and evaluators that waited or ran when Catervas stopped go on (context/fixed-steps.ts).
-  manager.fixedSteps.onJobsChanged();
   // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.
   manager.exports.start(options.exportCheckMs);
   // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments (card kcard_716c18fa97).
   manager.workspaces.pullRequestComments.start(options.pullRequestCheckMs);
+  // Code requests of threads: Catervas asks GitHub every two minutes for their pull requests, and settles merged ones.
+  manager.threadPullRequests.start(options.threadPullRequestCheckMs);
   // Conversations unused for 30 days keep only the start and the end of each long tool output, looked at once a day.
   if (options.historyTrim !== false) manager.historyTrim.start();
   // Notices that were waiting when Catervas went down are handed over now.

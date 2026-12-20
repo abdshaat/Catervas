@@ -24,7 +24,6 @@ import {
 import type { Toolchain } from "@catervas/runtimes";
 import { createBackup, listBackups } from "./backup.js";
 import { catalogOffered, skillCatalogEntries } from "./catalog.js";
-import { kanbanPageQuery, type KanbanBoard } from "./kanban.js";
 import { pageTextAnswer } from "./page-search.js";
 import { isAppProvider, type AppProvider, type OwnApps } from "./own-apps.js";
 import type { SignInRelay } from "./sign-in-relay.js";
@@ -164,62 +163,6 @@ const ChangeItemBody = z
   )
   .refine((body) => body.before === undefined || body.parentId !== undefined, "Give the page it sits inside with the page to put it before.");
 const ItemContentBody = z.object({ content: z.unknown(), revision: z.number().int().min(1) });
-/* A workspace's board of cards. The lengths are checked again, with plainer words, in kanban.ts. */
-const KanbanColumnBody = z.object({ name: z.string().max(200) });
-const KanbanColumnChangeBody = z
-  .object({ name: z.string().max(200).optional(), index: z.number().int().min(0).optional() })
-  .refine((body) => body.name !== undefined || body.index !== undefined, "Give a new name or a new place.");
-const KanbanNewCardBody = z.object({
-  title: z.string().max(1000),
-  columnId: z.string().max(100).optional(),
-  description: z.string().max(40_000).optional(),
-  /** "owner", an agent's id, or null for nobody. */
-  assignee: z.string().max(100).nullable().optional(),
-  dueDate: z.string().max(40).nullable().optional(),
-  labels: z.array(z.string().max(200)).max(50).optional(),
-  /** The card it sits inside, which makes it a sub-card. */
-  parentId: z.string().max(100).nullable().optional(),
-  startDate: z.string().max(40).nullable().optional(),
-  priority: z.enum(["urgent", "high", "normal", "low"]).nullable().optional(),
-  /** The cards it waits for, by id: it is ready when every one of them is in the finished column. The list replaces the old one. */
-  waitsFor: z.array(z.string().max(100)).max(50).optional(),
-  index: z.number().int().min(0).optional(),
-});
-const KanbanCardChangeBody = z.object({
-  title: z.string().max(1000).optional(),
-  description: z.string().max(40_000).optional(),
-  assignee: z.string().max(100).nullable().optional(),
-  dueDate: z.string().max(40).nullable().optional(),
-  labels: z.array(z.string().max(200)).max(50).optional(),
-  /** The card it sits inside, or null to make a sub-card a card of the board. */
-  parentId: z.string().max(100).nullable().optional(),
-  startDate: z.string().max(40).nullable().optional(),
-  priority: z.enum(["urgent", "high", "normal", "low"]).nullable().optional(),
-  /** The cards it waits for, by id: it is ready when every one of them is in the finished column. The list replaces the old one. */
-  waitsFor: z.array(z.string().max(100)).max(50).optional(),
-  /** The revision the change was made on, so that a change made on an old copy is refused. */
-  revision: z.number().int().min(1).optional(),
-});
-/** Where a card goes: a column, and a place from its top (the bottom when left out). */
-/** Where a moved card goes: a place from the top, or beside another card of the column, which is how a column shown a page at a time says it. */
-const KanbanMoveBody = z.object({
-  columnId: z.string().max(100),
-  index: z.number().int().min(0).nullable().optional(),
-  before: z.string().max(100).optional(),
-  after: z.string().max(100).optional(),
-});
-/** The place a move asks for, as Kanban.moveCard takes it. */
-const placeOf = (body: z.infer<typeof KanbanMoveBody>) =>
-  body.before !== undefined ? { before: body.before } : body.after !== undefined ? { after: body.after } : (body.index ?? null);
-const KanbanCommentBody = z.object({ body: z.string().max(20_000) });
-/** A file the workspace keeps, to attach to a card. */
-const KanbanFileBody = z.object({ fileId: z.string().min(1).max(100) });
-/** Cards to move to another workspace: some cards with their sub-cards, or the whole board. */
-const KanbanMoveCardsBody = z
-  .object({ toGroupId: z.string().min(1).max(100), cardIds: z.array(z.string().max(100)).max(10_000).optional(), wholeBoard: z.boolean().optional() })
-  .refine((body) => body.wholeBoard === true || (body.cardIds ?? []).length > 0, "Choose the cards to move, or the whole board.");
-/** The person's answer to a card's question, or the note with which they mark an ordinary card done. */
-const KanbanAnswerBody = z.object({ choices: z.array(z.string().max(200)).max(20).optional(), text: z.string().max(20_000).optional() });
 const VoiceBody = z.object({
   service: z.enum(["browser", "openai", "groq", "local"]),
   url: z.string().max(500).optional(),
@@ -328,25 +271,6 @@ function refuseOwnModelAccount(body: unknown): void {
 }
 
 export async function buildApi(options: ApiOptions): Promise<Api> {
-  /**
-   * Each board's first page of each column since its last change, worked out when the first dashboard is told of the
-   * change and kept for the others. The board's answer is the same for every person.
-   */
-  const firstBoards = new Map<string, KanbanBoard>();
-  options.manager.kanban.on("changed", (groupId: string) => firstBoards.delete(groupId));
-  const firstBoardPage = (groupId: string): KanbanBoard | null => {
-    let board = firstBoards.get(groupId);
-    if (board === undefined) {
-      try {
-        board = options.manager.kanban.boardPage(groupId);
-      } catch {
-        // A board that can no longer be read, as when its workspace was just deleted, is read by nobody.
-        return null;
-      }
-      firstBoards.set(groupId, board);
-    }
-    return board;
-  };
   /** Each changed item's sidebar entry, worked out once however many dashboards are told of the change. */
   const sidebarEntries = new WeakMap<WorkspaceItem, WorkspaceItemSummary | null>();
   const sidebarEntry = (item: WorkspaceItem): WorkspaceItemSummary | null => {
@@ -850,10 +774,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return membersFor(request, request.params.id);
   });
   routes.delete<{ Params: Params & { person: string } }>("/api/groups/:id/members/:person", async (request) => {
-    const name = manager.people.nameOf(request.params.person);
+
     manager.people.remove(request.params.id, request.params.person);
-    // Their cards go back to nobody, each with a comment naming who held it.
-    manager.kanban.forgetPerson(request.params.id, request.params.person, name, personOf(request).id);
     return membersFor(request, request.params.id);
   });
   routes.put("/api/groups/order", async (request) => manager.reorderGroups(ReorderGroupsInput.parse(request.body)));
@@ -1008,10 +930,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The owner opened a page: what someone else changed since the owner last saw it, which then counts as seen.
   routes.post<{ Params: Params }>("/api/items/:id/seen", async (request) => manager.items.seen(request.params.id));
 
-  // A workspace's board of cards ("Board" to people, "kanban" in the code). Everything the owner does
-  // here is done by the owner, so `by` is null. The dashboard reads one page of each column at a time,
-  // newest first, and the stream below tells every open dashboard that the board changed, so that it
-  // reads the pages it shows again.
   // The workspace's Model center. Only names and the last four characters of each key leave the daemon.
   {
     type SourceParams = Params & { source: string };
@@ -1069,50 +987,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get<{ Params: Params; Querystring: { words?: string } }>("/api/groups/:id/pages/search", async (request) => {
     manager.group(request.params.id);
     return pageTextAnswer(manager.items.searchPages(request.params.id, String(request.query?.words ?? "").slice(0, 200)));
-  });
-  routes.get<{ Params: Params }>("/api/groups/:id/kanban", async (request) => {
-    manager.group(request.params.id);
-    return manager.kanban.boardPage(request.params.id, kanbanPageQuery(request.query));
-  });
-  routes.post<{ Params: Params }>("/api/groups/:id/kanban/columns", async (request, reply) => {
-    manager.group(request.params.id);
-    return reply.code(201).send(manager.kanban.addColumn(request.params.id, KanbanColumnBody.parse(request.body).name, null));
-  });
-  routes.patch<{ Params: Params }>("/api/groups/:id/kanban/columns/:column", async (request) => {
-    const body = KanbanColumnChangeBody.parse(request.body);
-    const { id, column } = request.params as Required<Pick<Params, "id" | "column">>;
-    manager.group(id);
-    if (body.name !== undefined) manager.kanban.renameColumn(id, column, body.name, null);
-    return body.index !== undefined ? manager.kanban.moveColumn(id, column, body.index, null) : manager.kanban.boardPage(id);
-  });
-  routes.delete<{ Params: Params }>("/api/groups/:id/kanban/columns/:column", async (request) => {
-    const { id, column } = request.params as Required<Pick<Params, "id" | "column">>;
-    manager.group(id);
-    return manager.kanban.removeColumn(id, column, null);
-  });
-  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards", async (request, reply) => {
-    manager.group(request.params.id);
-    return reply.code(201).send(manager.kanban.addCard(request.params.id, KanbanNewCardBody.parse(request.body), null, null, personOf(request).id));
-  });
-  // What the agent does with each card of the board that it has a conversation for, for the mark on the card's tile
-  // (card kcard_669f08a4a7): card id to state, only for agents whose conversations this person may read.
-  routes.get<{ Params: Params }>("/api/groups/:id/kanban/work", async (request) => {
-    manager.group(request.params.id);
-    return { cards: manager.cardWorkMarks(request.params.id, (agentId) => seesAgent(request, agentId)) };
-  });
-  routes.get<{ Params: Params }>("/api/groups/:id/kanban/cards/:card", async (request) => {
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    manager.group(id);
-    const detail = manager.kanban.card(id, card);
-    // What the agent does with the card, for a person who may read that agent's conversations (card kcard_4c5aa5ade1).
-    const work = detail.assignee?.kind === "agent" && seesAgent(request, detail.assignee.id) ? manager.cardWork(id, detail, detail.comments) : null;
-    return work ? { ...detail, work } : detail;
-  });
-  routes.patch<{ Params: Params }>("/api/groups/:id/kanban/cards/:card", async (request) => {
-    const { revision, ...change } = KanbanCardChangeBody.parse(request.body);
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    manager.group(id);
-    return manager.kanban.changeCard(id, card, change, null, revision, null, personOf(request).id);
   });
   // The Design System (design-system.ts): the look and the voice of the workspace's project, under Apps.
   registerDesignSystemRoutes(routes, {
@@ -1181,86 +1055,25 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const made = await manager.exports.run(request.params.id);
     return { ...made, view: manager.exports.view(request.params.id) };
   });
-  // Moving cards to another workspace. Only someone who is an Owner of both workspaces may; organisations, whose
-  // admin may too, are not built yet. Agents have no tool for it.
-  routes.post<{ Params: Params }>("/api/groups/:id/kanban/move-to-workspace", async (request) => {
-    const body = KanbanMoveCardsBody.parse(request.body);
-    const from = manager.group(request.params.id);
-    const to = manager.group(body.toGroupId);
-    const person = personOf(request).id;
-    if (manager.people.roleIn(from.id, person) !== "owner" || manager.people.roleIn(to.id, person) !== "owner") {
-      throw new CatervasError(403, "Only someone who is an Owner of both workspaces can move cards between them.");
-    }
-    const name = manager.people.nameOf(person);
-    const moved = await manager.cardMoves.moveHere(from.id, from.name, to.id, to.name, body.cardIds ?? [], body.wholeBoard === true, { personId: person, name });
-    return { moved: moved.present.length, toGroupId: to.id };
+  // Every thread of the workspace's agents that this person may read, each with its state and requests (threads).
+  routes.get<{ Params: Params }>("/api/groups/:id/threads", async (request) => {
+    manager.group(request.params.id);
+    return { threads: manager.workspaceThreads(request.params.id, (agentId) => seesAgent(request, agentId)) };
   });
-  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/move", async (request) => {
-    const body = KanbanMoveBody.parse(request.body);
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    manager.group(id);
-    return manager.kanban.moveCard(id, card, body.columnId, placeOf(body), null, personOf(request).id);
+  // Notices from Catervas that need the person and belong to no thread, such as failed exports (threads, gap 3).
+  routes.get<{ Params: Params }>("/api/groups/:id/notices", async (request) => {
+    manager.group(request.params.id);
+    return { notices: manager.workspaceNotices(request.params.id) };
   });
-  // An epic is started and paused only by a person (owner, 9 December 2026): the person chooses its one agent.
-  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/epic/start", async (request) => {
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    manager.group(id);
-    const body = z.object({ agentId: z.string().max(100) }).parse(request.body);
-    return manager.kanban.startEpic(id, card, body.agentId, personOf(request).id);
+  routes.post<{ Params: Params & { notice?: string } }>("/api/groups/:id/notices/:notice/dismiss", async (request) => {
+    manager.group(request.params.id);
+    manager.dismissNotice(request.params.id, (request.params as { notice: string }).notice);
+    return { ok: true };
   });
-  // A person approves an epic's spec and starts its software factory run (card kcard_ba550eaf53).
-  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/factory-run", async (request, reply) => {
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    return reply.code(201).send(manager.startFactoryRun(id, card, request.body, personOf(request).id));
-  });
-  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/factory-run/stop", async (request) => {
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    return manager.stopFactoryRun(id, card);
-  });
-  routes.get<{ Params: Params }>("/api/groups/:id/factory/runs", async (request) => manager.factoryRuns((request.params as Required<Pick<Params, "id">>).id));
-  // A delivered application's maintenance policy, which only a person approves (card kcard_39a2f74f2d).
-  routes.get<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) => manager.maintenance((request.params as Required<Pick<Params, "id">>).id));
-  routes.put<{ Params: Params }>("/api/groups/:id/factory/maintenance", async (request) =>
-    manager.approveMaintenancePolicy((request.params as Required<Pick<Params, "id">>).id, request.body, personOf(request).id),
-  );
-  // Stop or resume one application's health checks (card kcard_1fe3900834). Only a person does this.
-  routes.post<{ Params: Params }>("/api/groups/:id/factory/maintenance/stop", async (request) =>
-    manager.stopHealthChecks((request.params as Required<Pick<Params, "id">>).id, request.body, personOf(request).id),
-  );
-  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/epic/pause", async (request) => {
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    manager.group(id);
-    return manager.kanban.pauseEpic(id, card, personOf(request).id);
-  });
-  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/comments", async (request, reply) => {
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    manager.group(id);
-    return reply.code(201).send(manager.kanban.comment(id, card, KanbanCommentBody.parse(request.body).body, null, personOf(request).id));
-  });
-  routes.post<{ Params: Params }>("/api/groups/:id/kanban/cards/:card/answer", async (request) => {
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    manager.group(id);
-    return manager.kanban.answer(id, card, KanbanAnswerBody.parse(request.body), personOf(request).id);
-  });
-  routes.delete<{ Params: Params }>("/api/groups/:id/kanban/cards/:card", async (request) => {
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    manager.group(id);
-    return manager.kanban.removeCard(id, card, null, personOf(request).id);
-  });
-  // A file attached to a card: the file itself, with its name in the address, or a file the workspace already keeps.
-  routes.post<{ Params: Params; Querystring: { name?: string } }>("/api/groups/:id/kanban/cards/:card/files", { bodyLimit: MAX_ATTACHMENT_BYTES + 1024 }, async (request, reply) => {
-    const { id, card } = request.params as Required<Pick<Params, "id" | "card">>;
-    manager.group(id);
-    manager.kanban.card(id, card);
-    const fileId = Buffer.isBuffer(request.body)
-      ? (await manager.files.attach(id, request.query.name ?? "", request.body, null)).id
-      : KanbanFileBody.parse(request.body).fileId;
-    return reply.code(201).send(manager.kanban.attachFile(id, card, fileId, null, personOf(request).id));
-  });
-  routes.delete<{ Params: Params & { fileId: string } }>("/api/groups/:id/kanban/cards/:card/files/:fileId", async (request) => {
-    const { id, card, fileId } = request.params as Required<Pick<Params, "id" | "card">> & { fileId: string };
-    manager.group(id);
-    return manager.kanban.detachFile(id, card, fileId, null, personOf(request).id);
+  // The person closes a request they no longer want. Only the person decides this.
+  routes.post<{ Params: Params & { request?: string } }>("/api/agents/:id/sessions/:session/requests/:request/close", async (request) => {
+    const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
+    return manager.closeRequest(id, session, (request.params as { request: string }).request);
   });
 
   routes.get("/api/agents", async (request) => manager.list().filter((agent) => seesAgent(request, agent.id)));
@@ -1368,6 +1181,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     async (request, reply) => {
       const body = PromptBody.parse(request.body);
       manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
+      manager.notePersonMessage(request.params.id, request.params.session!);
       await manager.prompt(request.params.id, request.params.session!, body.text, { personId: personOf(request).id }, body.uploads);
       return reply.code(202).send({ ok: true });
     },
@@ -1380,6 +1194,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     async (request, reply) => {
       const body = SteerBody.parse(request.body);
       manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
+      manager.notePersonMessage(request.params.id, request.params.session!);
       const outcome = await manager.steer(request.params.id, request.params.session!, body.text, { personId: personOf(request).id });
       return reply.code(202).send({ ok: true, outcome });
     },
@@ -1547,11 +1362,16 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(groupId)) send({ type: "activity", groupId });
     };
     manager.on("activity", onActivity);
-    // What an agent does with a card changed: only the card's id is sent, and an open card reads its work again.
-    const onCardWork = (groupId: string, cardId: string, agentId: string) => {
-      if (inGroup(groupId) && seesAgentId(agentId)) send({ type: "cardWork", groupId, cardId });
+    // A thread's requests or state may have changed: Waiting on you, Settled and the open chat read the threads again.
+    const onThreads = (groupId: string, agentId: string, sessionId: string) => {
+      if (inGroup(groupId) && seesAgentId(agentId)) send({ type: "threads", groupId, agentId, sessionId });
     };
-    manager.on("cardWork", onCardWork);
+    manager.on("threads", onThreads);
+    // A workspace's notices from Catervas changed: Waiting on you reads them again.
+    const onNotices = (groupId: string) => {
+      if (inGroup(groupId)) send({ type: "notices", groupId });
+    };
+    manager.on("notices", onNotices);
     // A changed page or spreadsheet: only which one and its new revision. A page can hold up to 8 MB, and
     // sending it whole to every open dashboard of the workspace cost as much at 1000 dashboards as 1000 saves; only a
     // dashboard that has it open reads it again.
@@ -1561,14 +1381,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(item.groupId)) send({ type: "itemChanged", groupId: item.groupId, id: item.id, revision: item.revision, entry: sidebarEntry(item) });
     };
     manager.items.on("item", onItem);
-    // A change to a workspace's board of cards comes with the board's first page of each column, worked out once for
-    // every dashboard: a dashboard that shows those keeps them, and only one that shows another page or a search
-    // reads its pages again. Before, every open dashboard read the board again after each change, so a card move
-    // cost 1,000 reads of the board at 1,000 open dashboards (scaling study, step 2).
-    const onKanban = (groupId: string) => {
-      if (inGroup(groupId)) send({ type: "kanban", groupId, board: firstBoardPage(groupId) });
-    };
-    manager.kanban.on("changed", onKanban);
     const onJobs = (jobs: JobStatus[]) =>
       send({ type: "jobs", jobs: jobs.filter((job) => (job.groupId ? inGroup(job.groupId) : job.agentId !== null && seesAgentId(job.agentId))) });
     manager.jobs.on("jobs", onJobs);
@@ -1599,7 +1411,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       presence.off("changed", onPresence);
       presence.close(socket);
       manager.items.off("item", onItem);
-      manager.kanban.off("changed", onKanban);
       manager.jobs.off("jobs", onJobs);
       manager.notices.off("goal", onGoal);
       options.firstUse.off("changed", onFirstUse);
@@ -1607,7 +1418,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.off("spending", onSpending);
       manager.off("model-center", onModelCenter);
       manager.off("activity", onActivity);
-      manager.off("cardWork", onCardWork);
+      manager.off("threads", onThreads);
+      manager.off("notices", onNotices);
       manager.off("event", onEvent);
       manager.off("agent", onAgent);
       manager.off("removed", onRemoved);
@@ -1658,13 +1470,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     routes,
     manager.items,
     manager.files,
-    manager.kanban,
     (agentId, secret, conversation) => manager.workspaceCaller(agentId, secret, conversation),
     manager.notices,
     manager.designSystem,
-    manager.factoryTools,
     manager.context,
-    manager.fixedSteps,
+    manager.threads,
   );
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
   // Who changed a connection is kept, once the change has been made. The connector is named in the path, or

@@ -1,4 +1,4 @@
-import { itemLine, type ContextFile, type Evidence, type FactoryRun } from "@catervas/core";
+import { itemLine, type ContextFile } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import { parseJobSave } from "../job-book.js";
 import type { WakeupsFor, Wakeups } from "../wakeups.js";
@@ -9,14 +9,14 @@ import type { ContextFaultRecord } from "./context-data.js";
 /*
  * The job context-learn (spec "Context center: each project's context for Cato", "How the context improves itself", 6;
  * card kcard_9939e3533c): once a week, Catervas starts a run of this job, in which an agent of the workspace reads the
- * card conversations that failed, hit the repair limit or needed a repair, groups the faults that repeat, and proposes
+ * threads whose work went wrong, groups the faults that repeat, and proposes
  * one `trap` item for each group, with the runs as evidence, through propose_context_change.
  *
  * - What it reads. The faults recorded in context_faults (ContextCenter.recordFault), one row for each fault and
- *   conversation. Every place that sees a card's work fail records there: today a failed attempt of a software factory
- *   task (recordFailedAttempt below, which also marks the attempt that used the repair limit); verify and the other
- *   fixed steps record there too once they are built. The agent cannot read other conversations, so the step carries
- *   what each recorded: the fault's key, its text and the card.
+ *   conversation. Since threads (19 December 2026) a thread records there when the person opens a finished request
+ *   again, when every pull request of a code request closes without a merge, when the agent stops three times without
+ *   progress, and when a check of a linked pull request fails (threads.ts, thread-pull-requests.ts). The agent cannot
+ *   read other conversations, so the step carries what each recorded: the fault's key, its text and the thread.
  * - When. Code decides, never the model, and never the job's schedule: the first fault a conversation records sets a
  *   wake-up a week after the last run (or a week from now before the first). When it goes off, check() starts a run
  *   only when a conversation failed since the last run and at least two conversations of the last four weeks failed,
@@ -117,7 +117,7 @@ export function learnStep(runs: readonly LearnRun[], context: { traps: string[];
     blocks.push(text);
   }
   const text = [
-    `Learn from the card conversations of this workspace that failed, hit the repair limit or needed a repair in the last four weeks. ${listed.length} are listed${listed.length < runs.length ? `, the newest of ${runs.length}` : ""}.`,
+    `Learn from the threads of this workspace whose work went wrong in the last four weeks: a result the person sent back, a pull request closed without a merge, an agent that stopped without progress, or a failed check. ${listed.length} are listed${listed.length < runs.length ? `, the newest of ${runs.length}` : ""}.`,
     "",
     RULES,
     "",
@@ -269,37 +269,3 @@ export function refuseLearn(center: ContextCenter, groupId: string, file: Pick<C
   return null;
 }
 
-/**
- * Record a failed attempt of a software factory task as a fault of the conversation that made it, so that the count of
- * faults that repeat and context-learn see it. The same requirement failing in the same task gives the same key, so
- * that each repair in a fresh conversation counts as the fault repeating. The attempt that used the repair limit says so.
- * Nothing is recorded unless the conversation is the one the task's card is linked to.
- */
-export function recordFailedAttempt(
-  center: ContextCenter,
-  groupId: string,
-  failure: { run: FactoryRun; stepId: string; agentId: string; evidence: Pick<Evidence, "requirementId" | "attempt" | "summary">; conversation: string | null | undefined },
-  /** Whom a conversation of an agent is with, such as "card:<id>" (store.teamPeerOf). */
-  peerOf: (agentId: string, conversation: string) => string | null,
-): void {
-  const step = failure.run.steps.find((each) => each.id === failure.stepId);
-  // Only the card's own conversation: the conversation a call names is not trusted by itself.
-  if (!failure.conversation || !step?.cardId || peerOf(failure.agentId, failure.conversation) !== `card:${step.cardId}`) return;
-  const task = step.cardId;
-  const limit = failure.run.approval?.repairLimit ?? 3;
-  const outcome =
-    failure.evidence.attempt > limit
-      ? `Attempt ${failure.evidence.attempt} failed and used the repair limit, so the run stopped.`
-      : `Attempt ${failure.evidence.attempt} failed, so the task needed a repair.`;
-  try {
-    center.recordFault(groupId, {
-      fault: `task ${task}: requirement ${failure.evidence.requirementId}`,
-      conversation: failure.conversation,
-      text: `${outcome} ${failure.evidence.summary}`,
-      source: `card ${step.cardId}`,
-    });
-  } catch (error) {
-    // A fault that cannot be recorded never stops the attempt's own handling.
-    console.error(`Catervas could not record a failed attempt as a fault: ${(error as Error).message}`);
-  }
-}

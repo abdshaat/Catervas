@@ -9,8 +9,8 @@ import { Client, tempHome } from "./helpers.js";
 
 /*
  * How a workspace's knowledge grows (owner, 29 November 2026): the starter knowledge base of a new workspace, the
- * Decisions page Catervas fills from answered questions, add_knowledge, the reminder when a card is finished, and the
- * index that says how long each knowledge page is.
+ * Decisions page Catervas fills from answered questions, add_knowledge and the index that says how long each knowledge
+ * page is.
  */
 
 class Mcp {
@@ -100,7 +100,7 @@ describe("a new workspace's knowledge base", () => {
 
 describe("add_knowledge", () => {
   it("writes a lesson under its heading at once, in place of the placeholder, and tells the agent to mention it", async () => {
-    const { group, agent, tools } = await fresh();
+    const { agent, tools } = await fresh();
     const session = await client.newSession(agent.id);
     const inChat = await Mcp.of(client, agent, session.id);
     const added = await inChat.call("add_knowledge", { lesson: "Never email clients on a Friday.", page: "About this workspace", section: "How we like things done", source: "person" });
@@ -114,10 +114,9 @@ describe("add_knowledge", () => {
     // The other headings keep their placeholders.
     expect(page).toContain("*Names of products, clients and people");
     // Nothing waits on the person for it.
-    const board = await client.call<{ cards: { title: string }[] }>("GET", `/api/groups/${group.id}/kanban`);
-    expect(board.cards.some((card) => card.title.includes("Friday"))).toBe(false);
-    // The chat shows the page it changed, as for any page an agent changes.
     const events = await client.events(agent.id);
+    expect(events.some((stored) => stored.event.type === "question.asked")).toBe(false);
+    // The chat shows the page it changed, as for any page an agent changes.
     expect(events.some((stored) => stored.sessionId === session.id && stored.event.type === "item.changed" && (stored.event as { name?: string }).name === "About this workspace")).toBe(true);
     // The version is the agent's.
     const versions = await tools.call("list_page_versions", { page: "About this workspace" });
@@ -200,7 +199,7 @@ describe("add_knowledge", () => {
     expect(top.page.path).toBe("Clients");
   });
 
-  it("asks for a step's summary instead of the reply in a run of a job, and the finished card's reminder is left out there", async () => {
+  it("asks for a step's summary instead of the reply in a run of a job", async () => {
     const { group, agent } = await fresh();
     const chat = await client.newSession(agent.id);
     // A real run of a job opens the conversation the run's calls come from.
@@ -223,14 +222,9 @@ describe("add_knowledge", () => {
     const added = await inRun.call("add_knowledge", { lesson: "The nightly export takes about an hour.", page: "Where things are", source: "work" });
     expect(added.message).toContain("summary of this step");
     expect(added.message).not.toContain("Tell the person");
-    const card = await inChat.call("create_board_card", { title: "Check the export" });
-    const moved = await inRun.call("move_board_card", { card: card.id, column: "Done" });
-    expect(moved.column).toBe("Done");
-    expect(moved.next).toBeUndefined();
-    const second = await inChat.call("create_board_card", { title: "Check the import" });
-    expect((await inChat.call("move_board_card", { card: second.id, column: "Doing" })).next).toBeUndefined();
-    expect((await inChat.call("move_board_card", { card: second.id, column: "Done" })).next).toContain("add_knowledge");
-    expect(group.id).toBeTruthy();
+    // In a chat, the agent is told to mention the lesson to the person instead.
+    const told = await inChat.call("add_knowledge", { lesson: "The nightly import takes ten minutes.", page: "Where things are", source: "work" });
+    expect(told.message).toContain("Tell the person");
   });
 
   it("is named in the connector's instructions, within Claude Code's limits", () => {
@@ -242,23 +236,33 @@ describe("add_knowledge", () => {
   });
 });
 
+/**
+ * Ask a question with ask_the_person from a thread of the agent, and answer it there as the dashboard does. Since
+ * threads (19 December 2026) the question waits in its thread, not on a card.
+ */
+async function askAndAnswer(agent: AgentView, args: Record<string, unknown>, answer: { picked?: string[]; own?: string }): Promise<string> {
+  const session = await client.newSession(agent.id);
+  const inThread = await Mcp.of(client, agent, session.id);
+  const reply = (await inThread.call("ask_the_person", args)) as string;
+  expect(reply).toMatch(/in this chat/);
+  const id = /\(question (\S+)\)/.exec(reply)![1]!;
+  await client.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/questions/${id}`, { answers: [answer] });
+  return id;
+}
+
 describe("the Decisions page", () => {
   it("gets each answered question by itself, under the month, and leaves out actions and other answers", async () => {
-    const { group, agent, tools } = await fresh();
-    const asked = await tools.call("ask_the_person", { question: "Should the free plan include voice?", kind: "yes-no" });
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards/${asked.id}/answer`, { choices: ["No"], text: "Not this year" });
-    const told = await tools.call("ask_the_person", { question: "Which client comes first?", kind: "choice", choices: ["Acme", "Globex"] });
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards/${told.id}/answer`, { choices: ["Globex"] });
-    const words = await tools.call("ask_the_person", { question: "How should invoices be signed?", kind: "text" });
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards/${words.id}/answer`, { text: "With the company's name,\nnever a person's." });
-    const action = await tools.call("ask_the_person", { question: "Could you make the Discord app?", kind: "action" });
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards/${action.id}/answer`, {});
+    const { agent, tools } = await fresh();
+    await askAndAnswer(agent, { question: "Should the free plan include voice?", kind: "yes-no" }, { picked: ["No"], own: "Not this year" });
+    await askAndAnswer(agent, { question: "Which client comes first?", kind: "choice", choices: ["Acme", "Globex"] }, { picked: ["Globex"] });
+    await askAndAnswer(agent, { question: "How should invoices be signed?", kind: "text" }, { own: "With the company's name,\nnever a person's." });
+    await askAndAnswer(agent, { question: "Could you make the Discord app?", kind: "action" }, { picked: ["Done"] });
     const page = (await tools.call("read_page", { page: "Decisions" })).markdown as string;
     const now = new Date();
     const month = `${now.toLocaleString("en-US", { month: "long" })} ${now.getFullYear()}`;
     expect(page.match(new RegExp(`## ${month}`, "g"))).toHaveLength(1);
-    expect(page).toContain(`Should the free plan include voice? **No: Not this year.** (card ${asked.id})`);
-    expect(page).toContain(`Which client comes first? **Globex.** (card ${told.id})`);
+    expect(page).toContain("Should the free plan include voice? **No: Not this year.** (asked in a thread)");
+    expect(page).toContain("Which client comes first? **Globex.** (asked in a thread)");
     expect(page).toContain("How should invoices be signed? **With the company's name, never a person's.**");
     expect(page).not.toContain("Discord");
     // Newest at the bottom, one line each.
@@ -274,8 +278,7 @@ describe("the Decisions page", () => {
     const agent = await client.createAgent({ name: `own-${made}`, groupId: group.id, approvals: "auto-all" });
     const tools = await Mcp.of(client, agent);
     await tools.call("create_page", { name: "Decisions", markdown: "Use when: reading what the owner decided.\n\nKept by hand." });
-    const asked = await tools.call("ask_the_person", { question: "Ship on Monday?", kind: "yes-no" });
-    await client.call("POST", `/api/groups/${group.id}/kanban/cards/${asked.id}/answer`, { choices: ["Yes"] });
+    await askAndAnswer(agent, { question: "Ship on Monday?", kind: "yes-no" }, { picked: ["Yes"] });
     expect((await tools.call("read_page", { page: "Decisions" })).markdown).toBe("Use when: reading what the owner decided.\n\nKept by hand.");
   });
 });
@@ -293,11 +296,11 @@ describe("the parts, one at a time", () => {
 
   it("writes a decision as one line, under a heading for each month", () => {
     const at = new Date(2026, 10, 29, 12);
-    const line = decisionLine({ id: "kcard_1", title: "Ship it?" }, { choices: ["Yes"], text: "", writer: "Omar" }, at);
-    expect(line).toBe("- **29 Nov**, Omar: Ship it? **Yes.** (card kcard_1)");
+    const line = decisionLine({ id: "q_1", title: "Ship it?" }, { choices: ["Yes"], text: "", writer: "Omar" }, at, "asked in a thread");
+    expect(line).toBe("- **29 Nov**, Omar: Ship it? **Yes.** (asked in a thread)");
     // An answer in the person's own words, with no choice picked, is written as those words.
-    expect(decisionLine({ id: "kcard_2", title: "Ship it?" }, { choices: [], text: "Next week", writer: "Omar" }, at)).toBe(
-      "- **29 Nov**, Omar: Ship it? **Next week.** (card kcard_2)",
+    expect(decisionLine({ id: "q_2", title: "Ship it?" }, { choices: [], text: "Next week", writer: "Omar" }, at, "asked in a thread")).toBe(
+      "- **29 Nov**, Omar: Ship it? **Next week.** (asked in a thread)",
     );
     const once = withDecision("Use when: x. Catervas adds each answered question here by itself.\n", line, at);
     expect(once).toBe(`Use when: x. Catervas adds each answered question here by itself.\n\n## November 2026\n\n${line}\n`);
