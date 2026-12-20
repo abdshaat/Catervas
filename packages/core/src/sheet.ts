@@ -19,10 +19,16 @@ const column = z.strictObject({
   options: z.array(label).min(1).max(TABLE_LIMITS.choices).optional(),
   width: z.number().int().min(60).max(1200).optional(),
 });
-const row = z.strictObject({ id, cells: z.record(id, z.union([text, z.number(), z.boolean(), z.null()])) });
+const cell = z.union([text, z.number(), z.boolean(), z.null()]);
+const row = z.strictObject({ id, cells: z.record(id, cell) });
 const patch = z.strictObject({
   columns: z.array(column).max(TABLE_LIMITS.fields).optional(),
   rows: z.array(row).max(TABLE_LIMITS.records).optional(),
+  range: z.string().max(15).optional(),
+  values: z.array(z.array(cell).max(TABLE_LIMITS.fields)).max(TABLE_LIMITS.records).optional(),
+  clear: z.literal(true).optional(),
+  rowOrder: z.array(id).max(TABLE_LIMITS.records).optional(),
+  columnOrder: z.array(id).max(TABLE_LIMITS.fields).optional(),
   removeColumns: z.array(id).max(TABLE_LIMITS.fields).optional(),
   removeRows: z.array(id).max(TABLE_LIMITS.records).optional(),
 });
@@ -45,6 +51,79 @@ function index<T extends { id: string }>(before: T[], edits: T[], removed: strin
   return map;
 }
 
+export function columnLetter(index: number): string {
+  return (index >= 26 ? columnLetter(Math.floor(index / 26) - 1) : "") + String.fromCharCode(65 + (index % 26));
+}
+
+function available(base: string, used: Set<string>) {
+  let key = base;
+  for (let n = 2; used.has(key.toLowerCase()); n++) key = base + "_" + n;
+  used.add(key.toLowerCase());
+  return key;
+}
+
+/** Build a view without mutating the saved snapshot. Only used prefixes need to be saved. */
+export function sheetGrid(data: SheetData, height = 25, width = 25): SheetData {
+  const { columns, rows } = data;
+  const extraColumns: SheetColumn[] = [];
+  if (columns.length < width) {
+    const ids = new Set(columns.map((c) => c.id.toLowerCase()));
+    const names = new Set(columns.map((c) => c.name.toLowerCase()));
+    for (let i = columns.length; i < width; i++) {
+      extraColumns.push({ id: available("col_" + i, ids), name: available(columnLetter(i), names), type: "text" });
+    }
+  }
+  const extraRows: SheetData["rows"] = [];
+  if (rows.length < height) {
+    const ids = new Set(rows.map((r) => r.id.toLowerCase()));
+    for (let i = rows.length; i < height; i++) extraRows.push({ id: available("row_" + i, ids), cells: {} });
+  }
+  return { columns: extraColumns.length ? columns.concat(extraColumns) : columns, rows: extraRows.length ? rows.concat(extraRows) : rows };
+}
+
+function address(cell: string) {
+  const match = /^([A-Z]{1,2})([1-9]\d{0,4})$/.exec(cell.toUpperCase());
+  if (!match) throw new Error("Use a cell address such as B2.");
+  const c = [...match[1]!].reduce((n, letter) => n * 26 + letter.charCodeAt(0) - 64, 0);
+  const r = Number(match[2]);
+  if (c > TABLE_LIMITS.fields || r > TABLE_LIMITS.records) throw new Error("The range exceeds the sheet limits.");
+  return { r, c };
+}
+
+function rangeChanges(data: SheetData, changes: SheetChanges): SheetChanges {
+  const { range, values, clear, ...other } = changes;
+  if (!range || Object.keys(other).length || !!values === !!clear)
+    throw new Error("Give a range and either values or clear, separate from other edits.");
+  const parts = range.split(":");
+  const start = address(parts[0]!);
+  const end = address(parts[1] ?? parts[0]!);
+  if (parts.length > 2 || end.r < start.r || end.c < start.c) throw new Error("Use a range from top left to bottom right.");
+  if (values && (values.length !== end.r - start.r + 1 || values.some((line) => line.length !== end.c - start.c + 1)))
+    throw new Error("The values must match the range dimensions.");
+  const grid = clear ? data : sheetGrid(data, end.r, end.c);
+  const columns = grid.columns.slice(data.columns.length);
+  const rows: SheetData["rows"] = [];
+  for (let i = Math.min(data.rows.length, start.r - 1); i < Math.min(end.r, grid.rows.length); i++) {
+    const row = grid.rows[i]!;
+    const cells: typeof row.cells = {};
+    if (i >= start.r - 1) {
+      for (let j = start.c - 1; j < Math.min(end.c, grid.columns.length); j++) {
+        const key = grid.columns[j]!.id;
+        if (!clear || key in row.cells) cells[key] = values?.[i - start.r + 1]?.[j - start.c + 1] ?? null;
+      }
+    }
+    if (!clear || Object.keys(cells).length) rows.push({ id: row.id, cells });
+  }
+  return { columns, rows };
+}
+
+function ordered<T>(items: Map<string, T>, order?: string[]) {
+  if (!order) return [...items.values()];
+  unique(order, "ID");
+  if (order.length !== items.size || order.some((key) => !items.has(key))) throw new Error("List every final ID exactly once.");
+  return order.map((key) => items.get(key)!);
+}
+
 /** Both editors validate the final result before committing any part of a batch. */
 export function changeSheet(data: SheetData, input: unknown): SheetData {
   const result = patch.safeParse(input);
@@ -52,7 +131,15 @@ export function changeSheet(data: SheetData, input: unknown): SheetData {
     const issue = result.error.issues[0]!;
     throw new Error(`${issue.path.join(".") || "Sheet"}: ${issue.message}`);
   }
-  const { columns = [], rows = [], removeColumns = [], removeRows = [] } = result.data;
+  const inputChanges = result.data;
+  const {
+    columns = [],
+    rows = [],
+    removeColumns = [],
+    removeRows = [],
+    rowOrder,
+    columnOrder,
+  } = inputChanges.range !== undefined || inputChanges.values || inputChanges.clear ? rangeChanges(data, inputChanges) : inputChanges;
   const fields = index(data.columns, columns, removeColumns, "column");
   const records = index(data.rows, rows, removeRows, "row");
   for (const col of columns) {
@@ -96,7 +183,7 @@ export function changeSheet(data: SheetData, input: unknown): SheetData {
       if (!valid) throw new Error(`Row ${record.id}, ${col.name}: enter a valid ${col.type} value.`);
     }
   }
-  return { columns: [...fields.values()], rows: [...records.values()] };
+  return { columns: ordered(fields, columnOrder), rows: ordered(records, rowOrder) };
 }
 
 export function makeSheet(input: unknown): SheetData {

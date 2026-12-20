@@ -68,6 +68,11 @@ const sheetData = {
 };
 const sheetChanges = {
   ...sheetData,
+  range: { type: "string", description: "A cell or rectangle in saved order, such as A1 or B2:D8. Use only with values or clear. New columns use text." },
+  values: { type: "array", items: { type: "array", items: { type: ["string","number","boolean","null"] } }, description: "One array per row, exactly the size of the range. Use null for a blank cell." },
+  clear: { type: "boolean", description: "Use true to clear the range without removing rows or columns." },
+  rowOrder: { type: "array", items: sheetId, description: "All final row IDs in order, including any new rows. Read every page first." },
+  columnOrder: { type: "array", items: sheetId, description: "All final column IDs in order, including any new columns." },
   removeRows: { type: "array", items: sheetId, description: "Sheet row ids to delete." },
   removeColumns: { type: "array", items: sheetId, description: "Sheet column ids to delete, including all their cells." },
 };
@@ -130,7 +135,7 @@ export const ARTIFACT_TOOLS = [
   {
     name: "edit_artifact",
     description:
-      'Change part of an artifact, with the steps of its kind. For a sheet, give "revision" and only the changes: "columns", "rows", "removeRows" or "removeColumns". A document, which makes a new version of it: "find" an exact passage that appears once (include enough of the text around it) and "replace" it, empty to remove it, or "append" Markdown at its end. To tick a checklist item, replace "- [ ] Send the invoice" with "- [x] Send the invoice". A design system, which people see change at once in the Design System: one "section" for each call, with "items" to add or change by name (give only the fields that change), "fields" for overview and voice, "notes" for the section\'s notes, and "remove" for the names of items to delete. When the person asks you to create the design system, fill all twelve sections: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. Steps of the other kind are refused. To replace a whole document, use rewrite_artifact. Examples: {"artifact": "Launch plan", "find": "in May", "replace": "in June"}; {"artifact": "Brand", "section": "colours", "items": [{"name": "Primary", "light": "#1F6FEB", "dark": "#58A6FF"}]}.',
+      'Change part of an artifact, with the steps of its kind. For a sheet, give "revision" and a range with values or clear, or changes by ID (columns, rows, removeRows, removeColumns, rowOrder, columnOrder). Example: {"artifact":"Costs","revision":2,"range":"B2:B3","values":[[10],[15]]}. A document, which makes a new version of it: "find" an exact passage that appears once (include enough of the text around it) and "replace" it, empty to remove it, or "append" Markdown at its end. To tick a checklist item, replace "- [ ] Send the invoice" with "- [x] Send the invoice". A design system, which people see change at once in the Design System: one "section" for each call, with "items" to add or change by name (give only the fields that change), "fields" for overview and voice, "notes" for the section\'s notes, and "remove" for the names of items to delete. When the person asks you to create the design system, fill all twelve sections: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. Steps of the other kind are refused. To replace a whole document, use rewrite_artifact. Examples: {"artifact": "Launch plan", "find": "in May", "replace": "in June"}; {"artifact": "Brand", "section": "colours", "items": [{"name": "Primary", "light": "#1F6FEB", "dark": "#58A6FF"}]}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -488,7 +493,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
       if (record.kind === "sheet") {
         const changes = sheetSteps(args);
         if (systemSteps.length || documentSteps.length || !Object.keys(changes).some((key) => given(changes, key))) {
-          throw new CatervasError(400, 'Change a sheet with "revision" and only "columns", "rows", "removeRows" or "removeColumns".');
+          throw new CatervasError(400, 'Change a sheet with "revision" and a range or edits by ID.');
         }
         return sheetAnswer(items.editSheet(record.id, currentRevision(args), changes, agentName, groupId));
       }
