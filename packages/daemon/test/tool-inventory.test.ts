@@ -25,6 +25,37 @@ describe("the inventory of Cato's system tools", () => {
     // A retired tool still has the part of Catervas it belonged to.
     expect(ownerOf("draw_diagram")).toBe("Whiteboard");
     expect(inventory.filter((entry) => entry.owner === "Unowned").map((entry) => entry.name)).toEqual([]);
+    for (const tool of ["list_artifacts", "create_artifact", "read_artifact", "edit_artifact", "rewrite_artifact", "rename_artifact", "move_artifact", "delete_artifact", "artifact_versions"]) {
+      expect(inventory.find((entry) => entry.name === tool), tool).toMatchObject({ owner: "Artifacts", disposition: "keep", stillExposed: true });
+    }
+  });
+
+  it("marks the older page and design system tools as combined into the artifact tools, and still offered", () => {
+    // Plan "Artifacts" (owner, 19 December 2026): they keep working until no job, skill or agent names them.
+    const combined = Object.fromEntries(inventory.filter((entry) => entry.disposition === "combine").map((entry) => [entry.name, entry.replacement]));
+    expect(combined).toMatchObject({
+      list_items: "list_artifacts",
+      create_page: "create_artifact",
+      read_page: "read_artifact",
+      read_design_system: "read_artifact",
+      edit_page: "edit_artifact",
+      write_page: "rewrite_artifact",
+      rename_item: "rename_artifact",
+      move_page: "move_artifact",
+      delete_item: "delete_artifact",
+      list_page_versions: "artifact_versions",
+    });
+    expect(combined.write_design_system).toContain("edit_artifact");
+    expect(combined.undelete_page).toContain("delete_artifact");
+    for (const name of Object.keys(combined)) expect(inventory.find((entry) => entry.name === name)?.stillExposed, name).toBe(true);
+    // Tools with no artifact tool yet, and the tools the plan keeps, stay as they are.
+    for (const kept of ["set_page_emoji", "comment_on_design_system", "search_pages", "export_page", "show_in_chat", "add_knowledge", "give_file"]) {
+      expect(inventory.find((entry) => entry.name === kept)?.disposition, kept).toBe("keep");
+    }
+    // A saved job that still names an older tool is found, with what to use instead.
+    expect(retirementBlockers(inventory, [{ where: "job Weekly report, step 1", text: "Read the plan with read_page." }])).toEqual([
+      { tool: "read_page", where: "job Weekly report, step 1", replacement: "read_artifact" },
+    ]);
   });
 
   it("lists the retired tools with their replacements, and none of them is still offered", () => {

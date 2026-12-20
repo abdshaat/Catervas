@@ -81,7 +81,8 @@ export class ManagerViews {
       members: agents
         .filter((record) => record.spec.group?.groupId === spec.id)
         .map((record) => record.spec.id),
-      items: this.host.workspaces.items.summaries(spec.id),
+      // Pages and design systems, each with its kind, its parent and its place, so that one tree can show both.
+      items: this.host.workspaces.items.artifacts(spec.id),
       deletedPages: this.host.workspaces.items.deletedPages(spec.id),
       createdAt,
     }));

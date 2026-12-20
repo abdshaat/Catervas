@@ -6,7 +6,7 @@ rules the repository follows.
 
 | Branch | What it is | Rules |
 | --- | --- | --- |
-| `development` | Where every change lands first, and the branch GitHub shows first. When the maintainers switch it on, each merge publishes a test package, `catervas@next`. | No direct pushes. Changes only through a pull request whose checks `no-png` and `test` passed. |
-| `main` | Released code. Each release of `catervas` on npm comes from here. | No direct pushes. Pull requests only from `development` (a release) or a `hotfix/` branch (an urgent fix). The owner closes any other pull request by hand. Merged with a merge commit, so that `development` and `main` keep one history. |
+| `development` | Where every change lands first, and the branch GitHub shows first. | No direct pushes. Changes only through a pull request whose checks `no-png` and `test` passed. |
+| `main` | Released code. The Release workflow creates GitHub Releases here. | No direct pushes. Pull requests only from `development` (a release) or a `hotfix/` branch (an urgent fix). The owner closes any other pull request by hand. Merged with a merge commit, so that `development` and `main` keep one history. |
 
 After an urgent fix reaches `main`, `main` is merged back into `development` through a pull request, with a merge commit.

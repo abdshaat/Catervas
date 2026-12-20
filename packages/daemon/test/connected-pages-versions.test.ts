@@ -126,16 +126,16 @@ describe("versions", () => {
     const kept = await mcp.call("create_page", { name: "Kept", inside: parent.id });
     const away = await mcp.call("create_page", { name: "Away", inside: parent.id });
     const gone = await mcp.call("create_page", { name: "Gone", inside: parent.id });
-    // Version 2 has the three lines with words between them.
-    await mcp.call("write_page", { page: parent.id, markdown: "Top.\n\n↳ [[Away]]\n\nMiddle.\n\n↳ [[Kept]]\n\n↳ [[Gone]]\n\nEnd." });
-    await mcp.call("write_page", { page: parent.id, markdown: "Rewritten.\n\n↳ [[Kept]]\n\n↳ [[Away]]\n\n↳ [[Gone]]" });
+    // Version 2 has words between the lines of the pages inside, which are left out of the text.
+    await mcp.call("write_page", { page: parent.id, markdown: "Top.\n\n↳ Away\n\nMiddle.\n\n↳ Kept\n\n↳ Gone\n\nEnd." });
+    await mcp.call("write_page", { page: parent.id, markdown: "Rewritten." });
     // Since then: one moved away, one deleted, and a new one put inside.
     await mcp.call("move_page", { page: away.id });
     await mcp.call("delete_item", { item: gone.id });
     await mcp.call("create_page", { name: "Added", inside: parent.id });
     await mcp.call("restore_page_version", { page: parent.id, version: 2 });
-    // Kept goes back where version 2 had it, Added stays at the end, and Away and Gone are not brought back.
-    expect(await markdownOf(parent.id)).toBe("Top.\n\nMiddle.\n\n↳ [[Kept]]\n\nEnd.\n\n↳ [[Added]]");
+    // The text of version 2 comes back, and the pages inside stay as they are now, as they are not part of the text.
+    expect(await markdownOf(parent.id)).toBe("Top.\n\nMiddle.\n\nEnd.\n\n↳ Kept\n↳ Added");
     expect((await mcp.call("read_page", { page: kept.id })).inside).toBe(parent.id);
     expect((await mcp.call("read_page", { page: away.id })).inside).toBeNull();
     expect((await mcp.call("read_page", { page: gone.id })).error).toMatch(/is in the Deleted list/);
@@ -190,45 +190,47 @@ describe("deleting a page, and bringing it back", () => {
     const back = await other.call("undelete_page", { page: "Doomed" });
     expect(back).toMatchObject({ id: doomed.id, pagesInside: 2, inside: null });
     expect(back.message).toBe('The page "Doomed" was brought back at the top level, with the 2 pages inside it.');
-    expect(await markdownOf(doomed.id)).toBe("Version two.\n\n↳ [[Inner one]]\n\n↳ [[Inner two]]");
+    expect(await markdownOf(doomed.id)).toBe("Version two.\n\n↳ Inner one\n↳ Inner two");
     expect((await mcp.call("list_page_versions", { page: doomed.id })).map((each: { version: number }) => each.version)).toEqual([2, 1]);
     expect(await markdownOf(inner.id)).toBe("Inner text.");
     expect(await deletedList()).not.toContainEqual(expect.objectContaining({ rootId: doomed.id }));
   });
 
-  it("brings a page back where it sat in its parent, or at the top level when the parent is gone", async () => {
+  it("brings a page back where it sat among the pages beside it, or at the top level when the parent is gone", async () => {
     const parent = await mcp.call("create_page", { name: "Parent", markdown: "One." });
-    await mcp.call("create_page", { name: "Child", inside: parent.id });
-    await mcp.call("write_page", { page: parent.id, markdown: "One.\n\n↳ [[Child]]\n\nTwo." });
-    const child = await mcp.call("read_page", { page: "Parent/Child" });
+    await mcp.call("create_page", { name: "First child", inside: parent.id });
+    const child = await mcp.call("create_page", { name: "Child", inside: parent.id });
+    await mcp.call("create_page", { name: "Last child", inside: parent.id });
+    expect(await markdownOf(parent.id)).toBe("One.\n\n↳ First child\n↳ Child\n↳ Last child");
     await mcp.call("delete_item", { item: child.id });
-    expect(await markdownOf(parent.id)).toBe("One.\n\nTwo.");
+    expect(await markdownOf(parent.id)).toBe("One.\n\n↳ First child\n↳ Last child");
+    // A page put inside meanwhile goes after the others, and the page brought back goes where it was.
+    await mcp.call("create_page", { name: "Newer child", inside: parent.id });
     expect((await mcp.call("undelete_page", { page: child.id })).message).toBe('The page "Child" was brought back inside "Parent".');
-    expect(await markdownOf(parent.id)).toBe("One.\n\n↳ [[Child]]\n\nTwo.");
+    expect(await markdownOf(parent.id)).toBe("One.\n\n↳ First child\n↳ Child\n↳ Last child\n↳ Newer child");
 
-    // Deleted again, and its parent deleted after it: it comes back at the top level.
+    // Deleted again, and its parent deleted after it: it comes back at the end of the top level.
     await mcp.call("delete_item", { item: child.id });
     await mcp.call("delete_item", { item: parent.id });
     const back = await mcp.call("undelete_page", { page: child.id });
     expect(back).toMatchObject({ inside: null });
-    // The parent went alone, as the child was in the Deleted list already.
-    expect((await deletedList()).find((each) => each.id === parent.id)).toMatchObject({ pagesInside: 0 });
+    const top = (await client.call<GroupView[]>("GET", "/api/groups"))
+      .find((each) => each.id === group.id)!
+      .items.filter((each) => each.kind === "page" && (each.parentId ?? null) === null)
+      .sort((a, b) => a.position! - b.position!);
+    expect(top.at(-1)?.id).toBe(child.id);
+    // The parent went with the three pages still inside it, but not with the child, which was in the Deleted list already.
+    expect((await deletedList()).find((each) => each.id === parent.id)).toMatchObject({ pagesInside: 3 });
     expect((await mcp.call("undelete_page", { page: child.id })).error).toBe('The page "Child" is not in the Deleted list.');
   });
 
-  it("keeps a link to a deleted page until it is removed for good, which only the owner can do and which removes what only it used", async () => {
-    const target = await mcp.call("create_page", { name: "Link target", markdown: "Words only this page has, kept once." });
+  it("removes a deleted page for good, which only the owner can do and which removes what only it used", async () => {
+    const target = await mcp.call("create_page", { name: "Removed target", markdown: "Words only this page has, kept once." });
     await mcp.call("write_page", { page: target.id, markdown: "Words only this page has, changed." });
-    const linker = await mcp.call("create_page", { name: "Linker", markdown: "See [[Link target]]." });
+    const naming = await mcp.call("create_page", { name: "Naming", markdown: "See [[Removed target]]." });
     await mcp.call("delete_item", { item: target.id });
-    // Agents read it as plain text, and the owner's save keeps the link itself.
-    expect(await markdownOf(linker.id)).toBe("See Link target.");
-    const shown = await client.call<WorkspaceItem>("GET", `/api/items/${linker.id}`);
-    await client.call("PUT", `/api/items/${linker.id}/content`, { content: shown.content, revision: shown.revision });
-    const blocks = (await client.call<WorkspaceItem>("GET", `/api/items/${linker.id}`)).content as { blocks: { content: { type: string }[] }[] };
-    expect(blocks.blocks[0]!.content.some((run) => run.type === "pageLink")).toBe(true);
-    // Linked from no longer lists a deleted page, and a link to one does not open it.
-    expect((await client.call<{ linksTo: unknown[] }>("GET", `/api/items/${linker.id}/connections`)).linksTo).toEqual([]);
+    // A name an agent wrote between double square brackets is plain text, so it needs no page to be read.
+    expect(await markdownOf(naming.id)).toBe("See Removed target.");
 
     // No agent tool removes a page for good.
     expect(await mcp.call("remove_page", { page: target.id })).toHaveProperty("error");
@@ -245,8 +247,9 @@ describe("deleting a page, and bringing it back", () => {
     // Its two versions' words were used by nothing else.
     expect(objects()).toBe(before - 2);
     await expect(client.call("GET", `/api/items/${target.id}`)).rejects.toMatchObject({ status: 404 });
+    expect(await markdownOf(naming.id)).toBe("See Removed target.");
     // A page not in the Deleted list cannot be removed for good.
-    await expect(client.call("DELETE", `/api/items/${linker.id}/for-good`)).rejects.toMatchObject({ status: 409 });
+    await expect(client.call("DELETE", `/api/items/${naming.id}/for-good`)).rejects.toMatchObject({ status: 409 });
   });
 
   it("refuses to delete a spreadsheet made earlier, and asks the owner nothing", async () => {

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { FactoryPlan } from "./factory/plan.js";
 import type { ActivityKind, ActivityPage, WorkspaceActivity } from "@catervas/core";
+import { DEFAULT_OWNER } from "@catervas/core";
 import fs from "node:fs";
 import {
   BoardDoc,
@@ -841,24 +842,85 @@ export class WorkspaceData {
   // The Design System app (design-system.ts): a library of design systems in each workspace. The service checks
   // every value; these only keep the rows. Every statement names the workspace, so that one never reaches another's.
 
-  designSystems(groupId: string): DesignSystemRow[] {
-    return this.db.prepare(`SELECT id, name, position, created_at, created_by FROM design_systems WHERE group_id = ? ORDER BY position, created_at`).all(groupId) as DesignSystemRow[];
+  /**
+   * A workspace's design systems, in the library's order. Those in the Deleted list are left out unless `withDeleted`
+   * asks for them, so that the limit, the names and every tool see only the live ones.
+   */
+  designSystems(groupId: string, withDeleted = false): DesignSystemRow[] {
+    const live = withDeleted ? "" : "AND id NOT IN (SELECT page_id FROM page_deleted)";
+    return this.db
+      .prepare(`SELECT id, name, position, created_at, created_by FROM design_systems WHERE group_id = ? ${live} ORDER BY position, created_at`)
+      .all(groupId) as DesignSystemRow[];
   }
 
+  /**
+   * Make or change a design system. Its row among the workspace's artifacts (`workspace_items`, of the kind
+   * "design_system") is made with it and gets every new name with it, here and nowhere else, so that the two names
+   * never differ. A new one has no place among the artifacts yet: the caller gives it one.
+   */
   putDesignSystem(groupId: string, row: DesignSystemRow): void {
-    this.db
-      .prepare(
-        `INSERT INTO design_systems (id, group_id, name, position, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, position = excluded.position`,
-      )
-      .run(row.id, groupId, row.name, row.position, row.created_at, row.created_by);
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO design_systems (id, group_id, name, position, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET name = excluded.name, position = excluded.position`,
+        )
+        .run(row.id, groupId, row.name, row.position, row.created_at, row.created_by);
+      const item = this.db.prepare(`SELECT kind FROM workspace_items WHERE id = ?`).get(row.id) as { kind: string } | undefined;
+      if (item === undefined) {
+        this.db
+          .prepare(
+            `INSERT INTO workspace_items (id, owner_id, group_id, folder_id, kind, name, content, revision, updated_by, created_at, updated_at)
+             VALUES (?, ?, ?, NULL, 'design_system', ?, '', 1, NULL, ?, ?)`,
+          )
+          .run(row.id, DEFAULT_OWNER, groupId, row.name, row.created_at, row.created_at);
+      } else if (item.kind === "design_system") {
+        this.db.prepare(`UPDATE workspace_items SET name = ? WHERE id = ? AND group_id = ?`).run(row.name, row.id, groupId);
+      } else {
+        throw new Error(`The id ${row.id} belongs to a ${item.kind}, not a design system.`);
+      }
+    });
   }
 
+  /** Remove a design system for good, with its sections, entries, comments and its row among the artifacts. */
   deleteDesignSystem(groupId: string, systemId: string): void {
-    this.db.prepare(`DELETE FROM design_systems_comments WHERE group_id = ? AND system_id = ?`).run(groupId, systemId);
-    this.db.prepare(`DELETE FROM design_systems_entries WHERE group_id = ? AND system_id = ?`).run(groupId, systemId);
-    this.db.prepare(`DELETE FROM design_systems_sections WHERE group_id = ? AND system_id = ?`).run(groupId, systemId);
-    this.db.prepare(`DELETE FROM design_systems WHERE group_id = ? AND id = ?`).run(groupId, systemId);
+    this.db.transaction(() => {
+      this.db.prepare(`DELETE FROM design_systems_comments WHERE group_id = ? AND system_id = ?`).run(groupId, systemId);
+      this.db.prepare(`DELETE FROM design_systems_entries WHERE group_id = ? AND system_id = ?`).run(groupId, systemId);
+      this.db.prepare(`DELETE FROM design_systems_sections WHERE group_id = ? AND system_id = ?`).run(groupId, systemId);
+      this.db.prepare(`DELETE FROM design_systems WHERE group_id = ? AND id = ?`).run(groupId, systemId);
+      this.db.prepare(`DELETE FROM workspace_items WHERE group_id = ? AND id = ? AND kind = 'design_system'`).run(groupId, systemId);
+    });
+  }
+
+  /**
+   * What a search reads of a workspace's design systems: the notes and fields of each section, and the name of each
+   * item with its description and, for a colour, a type style or an asset, its use. An item's other data, such as an
+   * asset's file of up to 3 MB or a component's code, is never read for this.
+   */
+  designSystemWords(groupId: string): {
+    sections: { system_id: string; section: string; notes: string; data: string }[];
+    entries: { system_id: string; section: string; name: string; description: string | null; usage: string | null }[];
+  } {
+    const sections = this.db
+      .prepare(`SELECT system_id, section, notes, data FROM design_systems_sections WHERE group_id = ? ORDER BY system_id, section`)
+      .all(groupId) as { system_id: string; section: string; notes: string; data: string }[];
+    const entries = this.db
+      .prepare(
+        `SELECT system_id, section, name,
+           CASE WHEN json_valid(data) THEN json_extract(data, '$.description') END AS description,
+           CASE WHEN json_valid(data) THEN json_extract(data, '$.usage') END AS usage
+         FROM design_systems_entries WHERE group_id = ? ORDER BY system_id, section, position, changed_at`,
+      )
+      .all(groupId) as { system_id: string; section: string; name: string; description: unknown; usage: unknown }[];
+    return {
+      sections,
+      entries: entries.map((row) => ({
+        ...row,
+        description: typeof row.description === "string" ? row.description : null,
+        usage: typeof row.usage === "string" ? row.usage : null,
+      })),
+    };
   }
 
   /** For the library's cards: how many items each section of each design system holds, and when each last changed. */
@@ -876,6 +938,13 @@ export class WorkspaceData {
   designSystemColours(groupId: string): { system_id: string; data: string }[] {
     return this.db
       .prepare(`SELECT system_id, data FROM design_systems_entries WHERE group_id = ? AND section = 'colours' ORDER BY system_id, position`)
+      .all(groupId) as { system_id: string; data: string }[];
+  }
+
+  /** The text styles of each design system, in their order, for the fonts on the cards of the Artifacts place. */
+  designSystemTypography(groupId: string): { system_id: string; data: string }[] {
+    return this.db
+      .prepare(`SELECT system_id, data FROM design_systems_entries WHERE group_id = ? AND section = 'typography' ORDER BY system_id, position`)
       .all(groupId) as { system_id: string; data: string }[];
   }
 

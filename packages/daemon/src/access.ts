@@ -223,7 +223,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PATCH /api/items/:id": at("item", "write"),
   "DELETE /api/items/:id": at("item", "write"),
   "PUT /api/items/:id/content": at("item", "write"),
-  "GET /api/items/:id/connections": at("item", "write"),
+  "GET /api/items/:id/export": at("item", "write"),
   "GET /api/items/:id/viewers": at("item", "write"),
   "POST /api/items/:id/undelete": at("item", "write"),
   "DELETE /api/items/:id/for-good": at("item", "write"),
@@ -362,10 +362,13 @@ export class Rights {
     return { personal: ownerId };
   }
 
-  /** The workspace of a page, or null when there is none by that id. A spreadsheet kept from before is none. */
+  /**
+   * The workspace of an artifact, a page or a design system, or null when there is none by that id. A spreadsheet kept
+   * from before is none. The routes of one item then refuse a design system wherever only a page will do.
+   */
   placeOfItem(itemId: string): { groupId: string } | null {
     const item = this.store.workspaces.getItem(itemId);
-    return item?.kind === "page" ? { groupId: item.groupId } : null;
+    return item?.kind === "page" || item?.kind === "design_system" ? { groupId: item.groupId } : null;
   }
 
   /** The place of a job: its workspace, or its agent's. */

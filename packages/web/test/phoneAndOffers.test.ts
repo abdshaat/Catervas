@@ -11,9 +11,12 @@ const cloud = { ...EVERYTHING_OFFERED, settings: false, discord: false, voice: f
 describe("the places the sidebar offers", () => {
   it("follow what this host offers, on a wide screen and on a phone alike", () => {
     // Since 16 December 2026 one sidebar lists the places on every screen; a phone shows the same sidebar over the page.
-    expect(sidebarPlaces(cloud, true, true)).toEqual(["home", "waiting", "board", "pages", "jobs", "design-system"]);
+    // Artifacts took the place of Pages and Design System on 19 December 2026.
+    expect(sidebarPlaces(cloud, true, true)).toEqual(["home", "waiting", "board", "artifacts", "jobs"]);
     expect(sidebarPlaces({ ...cloud, jobs: false }, true, true)).not.toContain("jobs");
-    expect(sidebarPlaces({ ...cloud, designSystem: false }, true, true)).not.toContain("design-system");
+    // A host without design systems still lists its pages under Artifacts.
+    expect(sidebarPlaces({ ...cloud, designSystem: false }, true, true)).toContain("artifacts");
+    expect(sidebarPlaces(cloud, true, false)).not.toContain("artifacts");
     // The agents in no workspace keep only Home and Waiting on you.
     expect(sidebarPlaces(cloud, false, false)).toEqual(["home", "waiting"]);
     // Where agents are not offered, nothing waits on the person.

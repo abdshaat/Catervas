@@ -1,4 +1,4 @@
-import { ArrowUpRight, FolderInput, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { ArrowUpRight, FileDown, FileType, FolderInput, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { isPinned, pinItem, readPins, unpin } from "./pins";
 import { showCardOnHome } from "./HomeCards";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -6,7 +6,7 @@ import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
 import { MovePageDialog } from "./MovePage";
 import { store, useCatervas } from "./store";
 import { Button, FIELD } from "./ui";
-import { itemsOf, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, type WorkspaceItemSummary } from "./workspaceItems";
 
 /*
  * The "⋯" menu of a page and the small form inside menus that names something. Until December 2026 this file also
@@ -80,8 +80,9 @@ export function NameForm({
 // ---- A page's menu ---------------------------------------
 
 /**
- * The "⋯" on a page's row, also opened by right-clicking the row: open it, rename it, pin it, move it among the
- * pages, or delete it.
+ * The "⋯" on an artifact's row, also opened by right-clicking the row: open it, rename it, pin it, move it among the
+ * artifacts, export a page as a Word or PDF file, or delete it. A design system has every one of these but the
+ * exports.
  */
 export function ItemMenu({
   groupId,
@@ -102,7 +103,8 @@ export function ItemMenu({
   const [movingPage, setMovingPage] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const group = useCatervas().groups.find((each) => each.id === groupId);
-  const items = (group && itemsOf(group)) ?? [];
+  const items = group ? artifactsOf(group) : [];
+  const page = item.kind === "page";
   const workspace = group?.name ?? "the workspace";
   const where = at ?? contextAt;
   const close = (refocus: boolean) => {
@@ -168,8 +170,19 @@ export function ItemMenu({
               >
                 Move to…
               </MenuItem>
+              {/* The page on its own as a file, to print or send to someone (December 2026). */}
+              {page && (
+                <MenuItem icon={<FileType size={14} />} onSelect={() => { close(false); void store.exportPage(item.id, "docx"); }}>
+                  Export as Word
+                </MenuItem>
+              )}
+              {page && (
+                <MenuItem icon={<FileDown size={14} />} onSelect={() => { close(false); void store.exportPage(item.id, "pdf"); }}>
+                  Export as PDF
+                </MenuItem>
+              )}
               <MenuSeparator />
-              {/* A page goes to the Deleted list and can be brought back, so deleting it asks nothing (stage 4). */}
+              {/* A page or a design system goes to the Deleted list and can be brought back, so deleting it asks nothing (stage 4). */}
               <MenuItem
                 danger
                 icon={<Trash2 size={14} />}
@@ -187,7 +200,8 @@ export function ItemMenu({
               id={`rename-item-${item.id}`}
               name={name}
               setName={setName}
-              maxLength={200}
+              // A design system's name is shorter, as its own form keeps it (DesignSystem.tsx).
+              maxLength={page ? 200 : 80}
               onCancel={() => close(true)}
               onSave={() => {
                 if (name.trim() !== item.name) void store.renameItem(item.id, name.trim());

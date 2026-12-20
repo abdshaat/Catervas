@@ -1,11 +1,15 @@
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
 /*
- * A workspace's pages as a tree (connected pages, stage 2b): pages sit inside pages, to any depth. Everything here works on the summaries the daemon lists, so the sidebar, the path above a page's
- * title, the "Move to…" dialog and dragging in the sidebar all agree on one tree.
+ * A workspace's artifacts as a tree (connected pages, stage 2b; artifacts, 19 December 2026): pages and design systems
+ * sit inside each other, both ways, to any depth. Everything here works on the summaries the daemon lists, so the
+ * sidebar, the path above a page's title, the "Move to…" dialog and dragging in the sidebar all agree on one tree.
+ * Given only a workspace's pages (`itemsOf`), it is the tree of the pages, and a page inside a design system shows at
+ * the top level; given its artifacts (`artifactsOf`), it is the whole tree.
  */
 
-export type PageSummary = WorkspaceItemSummary & { kind: "page" };
+/** A page or a design system of the tree. The word "page" stays in these names from before design systems joined. */
+export type PageSummary = WorkspaceItemSummary & { kind: "page" | "design_system" };
 
 /** One page of the tree, with the pages inside it in their order. */
 export interface PageNode {
@@ -25,8 +29,9 @@ export function indentFor(depth: number): number {
   return Math.min(Math.max(depth, 0), DEEPEST_INDENT) * PAGE_STEP;
 }
 
+/** The pages and the design systems of a list; an entry of another kind, from an older Catervas, is left out. */
 export function pagesOf(items: WorkspaceItemSummary[]): PageSummary[] {
-  return items.filter((item): item is PageSummary => item.kind === "page");
+  return items.filter((item): item is PageSummary => item.kind === "page" || item.kind === "design_system");
 }
 
 /** The page a page sits inside, as far as this list knows: one it cannot find is taken as the top level. */
@@ -188,28 +193,10 @@ export function dropPlace(
   return place;
 }
 
-/** The words of the notice after a move: where the page went. */
+/** The words of the notice after a move: where the page or the design system went. */
 export function movedWords(items: WorkspaceItemSummary[], pageName: string, parentId: string | null, workspace: string): string {
   const parent = parentId === null ? undefined : pagesOf(items).find((page) => page.id === parentId);
   return parent ? `Moved “${pageName}” inside “${parent.name}”.` : `Moved “${pageName}” to the top level of ${workspace}.`;
-}
-
-/**
- * The one line to move so that the inner pages shown in an editor (`shown`, in their order there) take the order
- * the workspace's list gives (`wanted`): the page, and the page to put it just before, or, when it goes last, the
- * page to put it just after. Null when the order is already the same, or when one move cannot make it so.
- */
-export function lineToMove(shown: string[], wanted: string[]): { id: string; before: string | null; after: string | null } | null {
-  const want = wanted.filter((id) => shown.includes(id));
-  if (want.length !== shown.length || want.every((id, index) => id === shown[index])) return null;
-  for (const id of shown) {
-    const rest = shown.filter((each) => each !== id);
-    const wantRest = want.filter((each) => each !== id);
-    if (!rest.every((each, index) => each === wantRest[index])) continue;
-    const at = want.indexOf(id);
-    return { id, before: want[at + 1] ?? null, after: at + 1 < want.length ? null : (want[at - 1] ?? null) };
-  }
-  return null;
 }
 
 /** The kind of data a page dragged in the sidebar carries, so that a drop of anything else is ignored. */

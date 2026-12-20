@@ -714,6 +714,7 @@ export class AcpConnection implements HarnessConnection {
         ...(typeof toolCall._meta?.claudeCode?.toolName === "string" && { toolName: toolCall._meta.claudeCode.toolName as string }),
         toolKind: toolKind(toolCall.kind),
         toolCallId: typeof toolCall.toolCallId === "string" ? toolCall.toolCallId : undefined,
+        ...(toolCall.rawInput !== undefined && toolCall.rawInput !== null && { input: toolCall.rawInput }),
         options: options.map((option: any) => ({
           id: String(option.optionId),
           label: String(option.name ?? option.optionId),

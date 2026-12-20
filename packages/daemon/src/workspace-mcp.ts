@@ -3,8 +3,10 @@ import { FACTORY_TOOL_NAMES, FACTORY_TOOLS, type FactoryTools } from "./factory/
 import { GOAL_REPORT_LIMIT, attachmentSize, readChatQuestions, type ChatQuestion, type ToolKind } from "@catervas/core";
 import type { WorkspaceFiles, WorkspaceFileSummary } from "./files.js";
 import { CatervasError } from "./errors.js";
+import { ARTIFACT_TOOL_NAMES, ARTIFACT_TOOLS, callArtifactTool, DESIGN_CODE_HELP, DESIGN_FIELDS_HELP, DESIGN_ITEMS_HELP, type ArtifactDesignSystem } from "./artifact-tools.js";
 import { kindName, type WorkspaceItems } from "./items.js";
 import { registerMcpServer, type McpTool } from "./mcp-server.js";
+import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
 import { workspaceOverview, type OverviewSources } from "./workspace-context.js";
@@ -45,24 +47,25 @@ export interface WorkspaceOffers {
  * included. So this is only a map: how each tool works is in its own description, which is read when it is looked up.
  */
 export function workspaceInstructions(offers: WorkspaceOffers): string {
-  const listed = "its pages, board of cards and jobs";
+  const listed = offers.designSystem ? "its documents and design systems, board of cards and jobs" : "its documents, board of cards and jobs";
   return [
     `This connector is your Catervas workspace: ${listed}. The people of the workspace see the same things, so what you make here is what they read. Look these tools up whenever a request touches one of them, and use them rather than files in your project folder, a scheduler of your own or another service, unless the person asks for that.`,
     "",
     "Which tools for which request:",
-    "- A doc, a report, notes, a plan or a summary: a page. Make it with create_page, find what pages say with search_pages, read one with read_page (one part with \"section\"), and change it with edit_page, append_to_page or write_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
+    // The artifact tools come first (plan "Artifacts", 19 December 2026); the older page tools still work.
+    "- A doc, a report, notes, a plan or a summary: a document artifact. Make it with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change it with edit_artifact or rewrite_artifact, and see them all with list_artifacts. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
     // Where the Context center is offered, a lesson about the code goes there and add_knowledge keeps the workspace's
     // facts (owner, 15 December 2026): with both named for every lesson, agents took add_knowledge, which asks no one.
     offers.context
       ? "- A fact about the workspace or the person, such as where something is or how they like things done: add_knowledge, then say so in one sentence. Do not ask first."
       : "- Something you learned that a later conversation would need, such as how the person likes things done, where something is or why something failed: write it down with add_knowledge, then say so in one short sentence. Do not ask first.",
-    "- A list of things to keep track of in rows: a table in a page, made with create_page and kept up to date with edit_page.",
+    "- A list of things to keep track of in rows: a table in a page, a document made with create_artifact and kept up to date with edit_artifact.",
     "- A file the person asked for, or sent and asked you to change, slides and decks too: save it in your project folder and hand it over with give_file. Make slides as a PowerPoint file with the pptx skill.",
     KANBAN_INSTRUCTIONS,
     "- Anything that should happen on a schedule, cron jobs too: a job, with create_job. Change one with update_job.",
     ...(offers.goal ? ["- The goal the person set for the workspace: read_goal, and report_goal to say how it stands."] : []),
     ...(offers.designSystem
-      ? ["- Before you design a site, app or screen: read_design_system; fill gaps with write_design_system."]
+      ? ["- Before you design a site, app or screen: read its design system with read_artifact, and fill gaps with edit_artifact. A design system is an artifact too: list_artifacts with \"kind\" finds them, and create_artifact makes one."]
       : []),
     ...(offers.factory ? ["- A software factory run from an approved spec: get_run_context for your scope and step, get_run_status, record_evidence for each check you ran, and deliver_run once it is verified."] : []),
     // The card's checks and handover tools are named in the first message of each card's conversation instead
@@ -71,9 +74,12 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     "- What is going on in the workspace now, before you take up a card or plan: read_workspace_overview.",
     "",
     "For all of these tools:",
-    '- Name a page by its id, by its name when only one page has it, or by its path through the pages it sits inside, such as "Board/Design", and a card or a column by its id, title or name.',
-    "- Link one page to another by writing its name between double square brackets, such as [[Cloud plan]].",
-    "- A page keeps every version, and a deleted page can be brought back, so pages are changed and deleted without asking anyone. Deleting a job asks the owner first.",
+    `- Name ${offers.designSystem ? "a document or a design system" : "a document"} by its id, by its name when only one artifact has it, or by its path through the artifacts it sits inside, such as "${offers.designSystem ? "Plan/Brand" : "Plan/Costs"}", and a card or a column by its id, title or name.`,
+    "- Every document stands alone, so that it exports on its own: name another in plain words. There are no links between documents.",
+    offers.designSystem
+      ? "- A document keeps every version, and a deleted document or design system can be brought back, so both are changed and deleted without asking anyone. Deleting a job asks the owner first."
+      : "- A document keeps every version, and a deleted document can be brought back, so documents are changed and deleted without asking anyone. Deleting a job asks the owner first.",
+    `- The older page tools, such as create_page and edit_page, still work${offers.designSystem ? ", and so do the older design system tools" : ""}; use the artifact tools.`,
     "- Each tool's description says how it works. Read it before you first use the tool.",
     '- Something Catervas tells you, such as a comment on a card you hold, may come at the end of any of these tools\' answers, under the words "arrived for you while you were working". Deal with it in the same reply.',
   ].join("\n");
@@ -102,6 +108,20 @@ const BASE_TOOLS = [
         note: { type: "string", description: "One short line about the file, shown on its card, such as \"Added a column with the yearly total.\" Left out, the card shows none." },
       },
       required: ["path"],
+    },
+  },
+  {
+    name: "export_page",
+    description:
+      'Make a Word file (.docx) or a PDF file of one page of the workspace and give it to the person, as give_file does: the chat shows it under your reply as a card with a Download button. The file holds the page\'s name, headings, text with its styles, links to web addresses, lists, checklists, quotes, code, tables, formulas as their LaTeX and the workspace\'s own pictures. The pages inside the page are left out, and a link to another page is written as its words. Use it when the person asks for a page as a Word or PDF file, to print it or to send it to someone, and say in your reply what the file is called. It changes nothing in the page and asks nobody. Example: {"page": "Launch plan", "format": "pdf"}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        page: pageRef,
+        format: { type: "string", enum: ["docx", "pdf"], description: '"docx" for a Word file, or "pdf" for a PDF file.' },
+        note: { type: "string", description: "One short line about the file, shown on its card. Left out, the card shows none." },
+      },
+      required: ["page", "format"],
     },
   },
   {
@@ -162,10 +182,11 @@ const BASE_TOOLS = [
       "Read what is going on in the workspace right now, in a few lines: the goal, the cards being worked on and those given to you, the questions waiting on the person, and which jobs wake up today and tomorrow. Catervas gives it on the first message of a conversation too; read it again when you need it as it is now, such as before you take up a card or plan a day.",
     inputSchema: { type: "object", properties: {} },
   },
+  ...ARTIFACT_TOOLS,
   {
     name: "list_items",
     description:
-      'List the workspace\'s pages, with their ids, and when and by whom each was last changed. Each page gives its emoji, the id of the page it sits inside (null at the top level) and its path through those pages, and "changedSinceYouRead" when someone else changed a page you have read since you last read it. With "deleted", it also lists the pages in the Deleted list, each with who deleted it and when.',
+      'List the workspace\'s pages, with their ids, and when and by whom each was last changed. Each page gives its emoji, the id of the page it sits inside (null at the top level) and its path through those pages, and "changedSinceYouRead" when someone else changed a page you have read since you last read it. With "deleted", it also lists the pages in the Deleted list, each with who deleted it and when. Same as list_artifacts; this older tool still works.',
     inputSchema: {
       type: "object",
       properties: { deleted: { type: "boolean", description: "Also list the pages in the Deleted list. Left out, they are not listed." } },
@@ -174,7 +195,7 @@ const BASE_TOOLS = [
   {
     name: "create_page",
     description:
-      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. A page can hold other pages inside it, to any depth, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, link another page by its name between double square brackets, such as [[Cloud plan]], and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you.",
+      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. A page can hold other pages inside it, to any depth, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: {
@@ -189,7 +210,7 @@ const BASE_TOOLS = [
   {
     name: "read_page",
     description:
-      `Read a page as Markdown, with its emoji, its path through the pages it sits inside, its version (the number list_page_versions and restore_page_version use) and its revision (the number write_page takes, to be refused if someone changed the page since). Each page inside it is a line such as "↳ [[Design]]", and a link to another page is its name, path or id between double square brackets, such as [[Cloud plan]], in the form write_page accepts back. With "version", it reads an earlier version instead: its text, name and emoji as they were then. With "section", it reads one part of the page, under one heading. A page longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline, its headings with their numbers and sizes, and no text: read it a part at a time with "section", or whole with "whole".`,
+      `Read a page as Markdown, with its emoji, its path through the pages it sits inside, its version (the number list_page_versions and restore_page_version use) and its revision (the number write_page takes, to be refused if someone changed the page since). The pages inside it are listed under its text, each on a line such as "↳ Design". They are not part of the text, which stands alone: write_page and edit_page leave such lines out. With "version", it reads an earlier version instead: its text, name and emoji as they were then. With "section", it reads one part of the page, under one heading. A page longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline, its headings with their numbers and sizes, and no text: read it a part at a time with "section", or whole with "whole". Same as read_artifact; this older tool still works.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -207,7 +228,7 @@ const BASE_TOOLS = [
   {
     name: "search_pages",
     description:
-      `Search the workspace's pages for words, in their names, paths and text, and get the best pages first, each with its id, path, how many of the words it holds, and a few lines that hold them with the heading each line sits under. Use it to find what the workspace already says about something before you write about it or ask the person, and to find the part of a long page to read with read_page and "section". A word also finds longer words that start with it, so "invoice" finds "invoices". Pages in the Deleted list are not searched. Example: {"words": "client email tone"}.`,
+      `Search the workspace's pages for words, in their names, paths and text, and get the best pages first, each with its id, path, how many of the words it holds, and a few lines that hold them with the heading each line sits under. Use it to find what the workspace already says about something before you write about it or ask the person, and to find the part of a long page to read with read_page and "section". A word also finds longer words that start with it, so "invoice" finds "invoices". It also finds the workspace's design systems, by their names, Overview, section notes and the names and descriptions of their colours, type styles, components and mockups: such a result says it is a design system, and read_design_system reads it. Pages and design systems in the Deleted list are not searched. Example: {"words": "client email tone"}.`,
     inputSchema: {
       type: "object",
       properties: { words: { type: "string", description: "The words to look for, such as \"refund policy\". Up to 12 words." } },
@@ -247,13 +268,13 @@ const BASE_TOOLS = [
   {
     name: "list_page_versions",
     description:
-      "List a page's versions, newest first, each with its number, when it was made and who made it (an agent's name, or the owner). Every change to a page's text, name or emoji is a version.",
+      "List a page's versions, newest first, each with its number, when it was made and who made it (an agent's name, or the owner). Every change to a page's text, name or emoji is a version. Same as artifact_versions; this older tool still works.",
     inputSchema: { type: "object", properties: { page: pageRef }, required: ["page"] },
   },
   {
     name: "restore_page_version",
     description:
-      "Bring back an earlier version of a page: its text, name and emoji together become a new version. The versions after it are kept, and no page inside is removed or moved out: those still inside go back to where that version had them, and those put inside since stay, at the end. It does not ask the owner, because nothing is lost.",
+      "Bring back an earlier version of a page: its text, name and emoji together become a new version. The versions after it are kept, and the pages inside stay where they are, as they are not part of the text. It does not ask the owner, because nothing is lost. Same as artifact_versions with \"restore\"; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: { page: pageRef, version: { type: "integer", description: "The number of the version to bring back, from list_page_versions." } },
@@ -263,19 +284,13 @@ const BASE_TOOLS = [
   {
     name: "undelete_page",
     description:
-      "Bring back a page that was deleted with delete_item: it leaves the Deleted list and goes back to where it was, with the pages that went with it. If the page it sat inside is gone, it comes back at the top level. list_items with \"deleted\" lists the Deleted list.",
+      "Bring back a page that was deleted with delete_item: it leaves the Deleted list and goes back to where it was, with the pages that went with it. If the page it sat inside is gone, it comes back at the top level. list_items with \"deleted\" lists the Deleted list. Same as delete_artifact with \"restore\"; this older tool still works.",
     inputSchema: { type: "object", properties: { page: { type: "string", description: "The deleted page's id, or its exact name." } }, required: ["page"] },
-  },
-  {
-    name: "read_page_connections",
-    description:
-      "See what a page is connected to: the page it sits inside, the pages inside it, the pages it links to, and the pages that link to it. Each is given with its id, name, emoji and path through the pages it sits inside.",
-    inputSchema: { type: "object", properties: { page: pageRef }, required: ["page"] },
   },
   {
     name: "write_page",
     description:
-      'Replace a page\'s whole text with new Markdown, which makes a new version of it. Keep each "↳ [[…]]" line where its inner page should sit; one you leave out stays inside, at the end. Link to another page by writing its name between double square brackets, such as [[Cloud plan]], or its path, such as [[Board/Design]], when two pages share a name; a link that finds no page, or more than one, is refused with the closest names. Catervas keeps the link to the page itself, so it still works after the page is renamed or moved. A line for a page that is not inside cannot put it inside: use move_page. A line "- [ ] words" is a checklist item, and "- [x] words" is one ticked as done. Pass the revision you read to be refused if someone changed the page since. For a small change use edit_page or append_to_page instead, so that you do not undo what someone else changed meanwhile.',
+      'Replace a page\'s whole text with new Markdown, which makes a new version of it. Every page stands alone, so that it exports on its own: name another page in plain words. The "↳" lines read_page gives for the pages inside are left out, and the pages inside stay where they are; to put a page inside this one, use move_page. A line "- [ ] words" is a checklist item, and "- [x] words" is one ticked as done. Pass the revision you read to be refused if someone changed the page since. For a small change use edit_page or append_to_page instead, so that you do not undo what someone else changed meanwhile. Same as rewrite_artifact; this older tool still works.',
     inputSchema: {
       type: "object",
       properties: {
@@ -289,7 +304,7 @@ const BASE_TOOLS = [
   {
     name: "edit_page",
     description:
-      "Replace one exact passage of a page with new text, which makes a new version of it. The passage must appear exactly once; include enough of the text around it. To tick a checklist item as done, replace its line as read_page gives it, such as \"- [ ] Send the invoice\", with \"- [x] Send the invoice\"; \"- [ ]\" takes the tick away. Link to another page by writing its name between double square brackets, such as [[Cloud plan]].",
+      "Replace one exact passage of a page with new text, which makes a new version of it. The passage must appear exactly once; include enough of the text around it. To tick a checklist item as done, replace its line as read_page gives it, such as \"- [ ] Send the invoice\", with \"- [x] Send the invoice\"; \"- [ ]\" takes the tick away. Name another page in plain words: every page stands alone. Same as edit_artifact; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: {
@@ -302,7 +317,7 @@ const BASE_TOOLS = [
   },
   {
     name: "append_to_page",
-    description: "Add Markdown to the end of a page, which makes a new version of it. The text goes after everything already there, below the lines of any pages inside it; to put it elsewhere, use edit_page. Link to another page by writing its name between double square brackets, such as [[Cloud plan]]. Lines such as \"- [ ] Send the invoice\" add a checklist, which the person ticks off on the page.",
+    description: "Add Markdown to the end of a page, which makes a new version of it. The text goes after everything already there; to put it elsewhere, use edit_page. Name another page in plain words: every page stands alone. Lines such as \"- [ ] Send the invoice\" add a checklist, which the person ticks off on the page. Same as edit_artifact with \"append\"; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: { page: pageRef, markdown: { type: "string" } },
@@ -312,7 +327,7 @@ const BASE_TOOLS = [
   {
     name: "move_page",
     description:
-      "Put a page inside another page, or at the top level of the workspace. It moves with every page inside it, and goes at the end of the page it is put inside. A page cannot go inside itself or inside a page that is inside it. To rename a page use rename_item, and to delete one use delete_item.",
+      "Put a page inside another page, or at the top level of the workspace. It moves with every page inside it, and goes at the end of the page it is put inside. A page cannot go inside itself or inside a page that is inside it. To rename a page use rename_item, and to delete one use delete_item. Same as move_artifact; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: {
@@ -330,12 +345,12 @@ const BASE_TOOLS = [
   {
     name: "delete_item",
     description:
-      "Delete a page. It goes to the Deleted list with every page inside it, without asking anyone, and the answer says how many went with it; undelete_page brings it back.",
+      "Delete a page. It goes to the Deleted list with every page inside it, without asking anyone, and the answer says how many went with it; undelete_page brings it back. Same as delete_artifact; this older tool still works.",
     inputSchema: { type: "object", properties: { item }, required: ["item"] },
   },
   {
     name: "rename_item",
-    description: "Give a page a new name. The new name makes a new version of the page.",
+    description: "Give a page a new name. The new name makes a new version of the page. Same as rename_artifact; this older tool still works.",
     inputSchema: { type: "object", properties: { item, name: { type: "string" } }, required: ["item", "name"] },
   },
   ...JOB_TOOLS,
@@ -374,7 +389,7 @@ const DESIGN_SYSTEM_TOOLS = [
   {
     name: "read_design_system",
     description:
-      "Read a design system from the workspace's Design System, under Apps: the look and the voice of a project in twelve sections (overview, colours, typography, spacing, radius, shadows, strokes, components, animations, mockups, voice, assets). A workspace can hold several design systems; name one with system, by its id or name. Left out, it reads the first, and the answer lists the others in designSystems. Without section it gives every section in short, every value as a CSS variable in \"css\" (speeds and easings too), the sections still empty, and the open comments of people. With section it gives that section in full, the code of components, animations and mockups included; with item, one item. Read it before you design or build a website, an app, a screen or anything else people see, and follow it; when it is empty, fill it first with write_design_system. Give the person the Markdown link in \"open\" when you talk about it.",
+      "Read a design system from the workspace's Design System, under Apps: the look and the voice of a project in twelve sections (overview, colours, typography, spacing, radius, shadows, strokes, components, animations, mockups, voice, assets). A workspace can hold several design systems; name one with system, by its id or name. Left out, it reads the first, and the answer lists the others in designSystems. Without section it gives every section in short, every value as a CSS variable in \"css\" (speeds and easings too), the sections still empty, and the open comments of people. With section it gives that section in full, the code of components, animations and mockups included; with item, one item. Read it before you design or build a website, an app, a screen or anything else people see, and follow it; when it is empty, fill it first with write_design_system. Give the person the Markdown link in \"open\" when you talk about it. Same as read_artifact; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: {
@@ -388,8 +403,8 @@ const DESIGN_SYSTEM_TOOLS = [
     name: "write_design_system",
     description: [
       "Fill or change one section of a design system in the workspace's Design System, a project's look and voice. People see each change at once in the Design System under Apps. Call it once for each section. A workspace can hold several design systems: give system, its id or name, when it has more than one. With none yet, the first call makes one. To make a new design system, give system a new name and create true; its name is also the overview's name. When the person asks you to create the design system, fill all twelve: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. An item is added, or changed when its section already has one of that name; give only the fields that change. The fields of each section are in the description of items and fields.",
-      "Components, animations and mockups are HTML, CSS and a script that run in a closed frame. It loads nothing from the internet, so use no outside files, fonts or pictures. Use the design's values as CSS variables: var(--ds-color-NAME), var(--ds-space-NAME), var(--ds-radius-NAME), var(--ds-shadow-NAME), var(--ds-stroke-NAME), var(--ds-asset-NAME), var(--ds-motion-NAME) and var(--ds-ease-NAME) for the time and easing of every transition and animation, and the class ds-text-NAME, where NAME is the item's name in small letters with dashes. Show an asset as a picture with <img src=\"asset:NAME\">. The frame's <html> has data-theme light or dark. Show a component's states side by side in one html. An animation plays when the person presses Play, so start it when the frame loads, and loop it when that helps to see it.",
-      "When you finish, give the person the Markdown link in the answer's \"open\".",
+      DESIGN_CODE_HELP,
+      "When you finish, give the person the Markdown link in the answer's \"open\". Same as edit_artifact, and create_artifact for a new design system; this older tool still works.",
     ].join("\n"),
     inputSchema: {
       type: "object",
@@ -398,20 +413,11 @@ const DESIGN_SYSTEM_TOOLS = [
         notes: { type: "string", description: "The section's notes in Markdown, such as rules to follow and mistakes to avoid. Replaces its notes." },
         fields: {
           type: "object",
-          description:
-            "For overview and voice only. overview: name (the design system's own name, as the library shows it; give it only to rename the design system), summary, audience, personality (a list of words), principles (a list). voice, how the product talks to its users: density (1 for few words and more symbols, up to 5 for explaining everything fully), tone, reading_level, symbols (when to use symbols or emoji), use (a list of words to use), avoid (a list), examples (a list of {poor, good, why}).",
+          description: DESIGN_FIELDS_HELP,
         },
         items: {
           type: "array",
-          description: [
-            "For every other section: the items to add or change, each with name and the fields of its section.",
-            "colours: light (a CSS colour such as #1F6FEB), dark (its value in the dark look), usage, on (the name of the colour it sits on, to check contrast), group (such as Brand, Neutral or State).",
-            "typography: family (a CSS font list), size, weight, line_height, letter_spacing, transform, usage, sample (a line of example text).",
-            "spacing and radius: value (such as 8px), usage. shadows: value (a CSS box-shadow), dark, usage. strokes: width, style (solid, dashed, dotted), colour, usage.",
-            "components: description, usage, html, css, js, height. animations: the same, and duration, easing, trigger; or kind speed with value (such as 120ms, used as var(--ds-motion-NAME)) or kind easing with value (such as cubic-bezier(0.2, 0, 0, 1), used as var(--ds-ease-NAME)), for hover, press and other small movements.",
-            "mockups, a whole screen: description, html, css, js, width, height; or canvas {width, height, placed: [{component, x, y, w, h}]} to lay out components by name.",
-            "assets: kind (logo, icon, picture, font, other), svg (the SVG text) or data_url (a base64 data address), family (for a font), usage, background.",
-          ].join(" "),
+          description: DESIGN_ITEMS_HELP,
           items: { type: "object", properties: { name: { type: "string" }, rename: { type: "string", description: "A new name for an item that has one already." } }, required: ["name"] },
         },
         remove: { type: "array", items: { type: "string" }, description: "Names of items of this section to delete." },
@@ -442,10 +448,11 @@ const DESIGN_SYSTEM_TOOLS = [
 /** The names of the Design System's tools, which Catervas allows without asking (manager.ts). */
 export const DESIGN_SYSTEM_TOOL_NAMES: ReadonlySet<string> = new Set(DESIGN_SYSTEM_TOOLS.map((tool) => tool.name));
 
-/** What the workspace connector needs of the Design System. */
-export interface WorkspaceDesignSystem {
-  forAgent(groupId: string, args: { system?: unknown; section?: unknown; item?: unknown }): unknown;
-  writeForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
+/**
+ * What the workspace connector needs of the Design System: its own tools, and making and renaming a design system for
+ * the artifact tools (artifact-tools.ts).
+ */
+export interface WorkspaceDesignSystem extends ArtifactDesignSystem {
   commentForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
 }
 
@@ -535,6 +542,12 @@ const WHITEBOARDS_LEFT =
  * that still names it never reaches someone else's server.
  */
 export const WHITEBOARD_LEFT_CONNECTOR = "catervas-whiteboard";
+/**
+ * The tool that listed what a page was connected to, which left Catervas with links between pages (owner,
+ * 18 December 2026): every page stands alone, so that it exports on its own.
+ */
+const CONNECTIONS_LEFT =
+  "Links between pages left Catervas, and read_page_connections went with them: every page stands alone. Find a page by name with search_pages or list_items; read_page lists the pages inside a page under its text.";
 const VISIBILITY_LEFT =
   "Visibility left Catervas, and its tools went with it. To read how Google finds the site, use the Google Search Console connector (list_sites, query_search_analytics, list_sitemaps, inspect_url), which an Owner adds from the library; write drafts as pages, and make jobs with create_job.";
 
@@ -562,6 +575,7 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
     .concat(SHEETS_LEFT_TOOLS.map((old): [string, string] => [old, SHEETS_LEFT]))
     .concat(FOLDERS_LEFT_TOOLS.map((old): [string, string] => [old, FOLDERS_LEFT]))
     .concat(WHITEBOARDS_LEFT_TOOLS.map((old): [string, string] => [old, WHITEBOARDS_LEFT]))
+    .concat([["read_page_connections", CONNECTIONS_LEFT]])
 );
 
 /** Who is asking: an agent, in the workspace it belongs to. */
@@ -647,9 +661,16 @@ export type ShownItem = Omit<ItemChange, "made" | "versionBefore">;
 
 /**
  * The tools that make or change one page, and so show it in the chat once they succeed.
- * Reading tools and deleting are left out: there is nothing new to open.
+ * Reading tools and deleting are left out: there is nothing new to open. The artifact tools are among them, and show
+ * a card for a document only: the chat's card cannot show a design system yet, so a design system changed with them
+ * shows none, as with write_design_system.
  */
 const ITEM_CHANGING_TOOLS = new Set([
+  "create_artifact",
+  "edit_artifact",
+  "rewrite_artifact",
+  "rename_artifact",
+  "move_artifact",
   "create_page",
   "add_knowledge",
   "write_page",
@@ -661,6 +682,16 @@ const ITEM_CHANGING_TOOLS = new Set([
   "undelete_page",
   "rename_item",
 ]);
+
+/**
+ * Whether a call makes or changes one page, and so shows it in the chat: one of ITEM_CHANGING_TOOLS, or an artifact
+ * tool that changes only with one of its options, artifact_versions with "restore" and delete_artifact with "restore".
+ */
+function changesItem(name: string, args: Args): boolean {
+  if (ITEM_CHANGING_TOOLS.has(name)) return true;
+  if (name === "artifact_versions") return args.restore !== undefined && args.restore !== null && args.restore !== 0;
+  return name === "delete_artifact" && args.restore === true;
+}
 
 /**
  * After a tool that made or changed an item succeeded, show that item in the conversation the call came from. The
@@ -675,12 +706,14 @@ function showChange(
   answer: unknown,
   before: { id: string; version: number } | null = null,
 ): void {
-  if (!caller.showItemChanged || !ITEM_CHANGING_TOOLS.has(name)) return;
+  if (!caller.showItemChanged || !changesItem(name, args)) return;
+  // A design system made or changed with the artifact tools shows no card: the chat's card shows pages only.
+  if ((answer as { kind?: unknown } | null)?.kind === "design system") return;
   // add_knowledge that found the lesson already written changed nothing.
   if ((answer as { added?: unknown } | null)?.added === false) return;
   try {
     const answered = (answer as { id?: unknown } | null)?.id;
-    const named = [answered, args.item, args.page].find((each): each is string => typeof each === "string" && each !== "");
+    const named = [answered, args.item, args.page, args.artifact].find((each): each is string => typeof each === "string" && each !== "");
     if (named === undefined) return;
     const record = items.resolve(caller.groupId, named);
     // The version the page had before the call is named only when the call made a new one after it.
@@ -704,7 +737,16 @@ function showChange(
  * version before the change is known after it. Null for a tool that makes something new or names no page.
  */
 function pageBefore(items: WorkspaceItems, caller: WorkspaceCaller, name: string, args: Args): { id: string; version: number } | null {
-  if (!caller.showItemChanged || !ITEM_CHANGING_TOOLS.has(name) || name.startsWith("create_")) return null;
+  if (!caller.showItemChanged || !changesItem(name, args) || name.startsWith("create_")) return null;
+  // An artifact tool names its artifact as the artifact tools find it, such as by a path through a design system.
+  if (typeof args.artifact === "string" && args.artifact !== "") {
+    try {
+      const record = items.resolveArtifact(caller.groupId, args.artifact);
+      return record.kind === "page" ? items.pageVersionOf(caller.groupId, record.id) : null;
+    } catch {
+      return null;
+    }
+  }
   const named = [args.item, args.page].find((each): each is string => typeof each === "string" && each !== "");
   return named === undefined ? null : items.pageVersionOf(caller.groupId, named);
 }
@@ -749,8 +791,17 @@ async function callTool(
   caller: WorkspaceCaller,
   name: string,
   args: Args,
+  designSystem?: WorkspaceDesignSystem,
 ): Promise<unknown> {
   const { groupId, agentName } = caller;
+  if (ARTIFACT_TOOL_NAMES.has(name)) {
+    // A document reaches the same code as the page tools, so that both give the same answer.
+    return callArtifactTool(
+      { items, designSystem, groupId, agentName, pageTool: (tool, given) => callTool(items, files, kanban, caller, tool, given, designSystem) },
+      name,
+      args,
+    );
+  }
   if (KANBAN_TOOL_NAMES.has(name)) {
     // An epic names its spec page; the page is found here, where the workspace's pages are known.
     if (name === "create_epic") {
@@ -791,6 +842,18 @@ async function callTool(
       handOver(file, note);
       return `The person can now download ${file.name} (${attachmentSize(file.bytes)}) from the chat, under your reply. Say in your reply what it is.`;
     }
+    case "export_page": {
+      const format = exportFormatOf(args.format);
+      const note = noteOf(args);
+      // The conversation is known before anything is made, so that a refused call leaves no copy behind.
+      const handOver = caller.handOver;
+      if (typeof handOver === "string") throw new CatervasError(409, handOver);
+      const record = items.resolve(groupId, text(args, "page")!, "page");
+      const made = await exportPage(items, files, record.id, format, groupId);
+      const file = await files.give(groupId, made.name, made.bytes, agentName);
+      handOver(file, note);
+      return `The person can now download ${file.name} (${attachmentSize(file.bytes)}), a ${EXPORT_FORMATS[format].label} file of the page "${record.name}", from the chat, under your reply. Say in your reply what it is.`;
+    }
     case "show_in_chat": {
       const showItem = caller.showItem ?? "A card cannot be shown in the chat here. Name the item in your reply instead.";
       if (typeof showItem === "string") throw new CatervasError(409, showItem);
@@ -830,7 +893,8 @@ async function callTool(
           ...(changed && changed.seenVersion > 0 && { changedSinceYouRead: true }),
         }));
       if (args.deleted === true) {
-        for (const page of items.deletedPages(groupId)) {
+        // Pages only, as this tool lists pages: list_artifacts with "deleted" lists design systems in the Deleted list too.
+        for (const page of items.deletedPages(groupId).filter((each) => each.kind === "page")) {
           listed.push({
             id: page.id,
             kind: "page",
@@ -880,13 +944,21 @@ async function callTool(
       const { words, found } = items.searchPages(groupId, asked);
       if (words.length === 0) throw new CatervasError(400, 'Say which words to look for, such as {"words": "refund policy"}.');
       const shown = found.slice(0, SEARCH_LIMITS.results);
+      const systems = shown.some((each) => each.kind === "design_system");
       return {
         words,
-        pages: shown.map(({ id, name, path, matched, lines }) => ({ id, name, path, holds: `${matched} of ${words.length} words`, lines })),
+        pages: shown.map(({ id, name, path, matched, lines, kind, open }) => ({
+          id,
+          name,
+          path,
+          ...(kind === "design_system" && { kind: "design system", open: `[Open ${name.replace(/[[\]]/g, "")} in the Design System](${open})` }),
+          holds: `${matched} of ${words.length} words`,
+          lines,
+        })),
         message:
           found.length === 0
-            ? `No page holds ${words.length === 1 ? "that word" : "any of those words"}. Try other words, or list_items to see every page.`
-            : `${found.length} ${found.length === 1 ? "page holds" : "pages hold"} some of the words${found.length > shown.length ? `; the best ${shown.length} are listed` : ""}. Read one with read_page, or one part of it with "section" and a heading shown here.`,
+            ? `No page holds ${words.length === 1 ? "that word" : "any of those words"}, and no design system does. Try other words, or list_items to see every page.`
+            : `${found.length} ${found.length === 1 ? "page or design system holds" : "pages and design systems hold"} some of the words${found.length > shown.length ? `; the best ${shown.length} are listed` : ""}. Read a page with read_page, or one part of it with "section" and a heading shown here.${systems ? ' Read a design system (kind "design system") with read_design_system, giving its id as system, and a section shown here as section.' : ""}`,
       };
     }
     case "read_page": {
@@ -971,10 +1043,6 @@ async function callTool(
       const where = item.parentId ? `inside "${item.path?.split("/").slice(-2, -1)[0] ?? ""}"` : "at the top level";
       const withIt = inside === 0 ? "" : `, with the ${inside === 1 ? "page" : `${inside} pages`} inside it`;
       return { ...pageAnswer(item), pagesInside: inside, message: `The page "${item.name}" was brought back ${where}${withIt}.` };
-    }
-    case "read_page_connections": {
-      const { page, ...connections } = items.connections(pageArg("page").id, groupId);
-      return { ...page, ...connections };
     }
     case "write_page": {
       const revision = args.revision;
@@ -1115,7 +1183,7 @@ export async function registerWorkspaceMcp(
                   ? designSystem.commentForAgent(caller.groupId, caller.agentName, args)
             : name === "read_workspace_overview"
               ? workspaceOverview(overviewSources(items, caller.groupId, kanban, caller.book, notices && (() => notices.readGoal(caller))), caller)
-              : await callTool(items, files, kanban, caller, name, args);
+              : await callTool(items, files, kanban, caller, name, args, designSystem);
       showChange(items, caller, name, args, result, before);
       // Whatever arrived for the agent while it was working comes with the answer, so that it need not wait for the reply to end.
       const arrived = notices?.arrived(caller) ?? "";

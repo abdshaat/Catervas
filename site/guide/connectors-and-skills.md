@@ -28,7 +28,9 @@ Press any entry. The entry opens and shows these items:
 - what the connector or skill does
 - how it signs in, or whether it needs a key
 - where it comes from
-- a list of your agents and workspaces.
+- a list of agents and workspaces.
+
+For a skill, the list shows only the current workspace and its agents. To give a skill to an agent elsewhere, switch to that workspace first.
 
 Each agent or workspace shows **Added** if it has the entry already, and an **Add** button if it does not. Press **Add** next to each agent that you want to have it.
 
@@ -54,7 +56,7 @@ The agent's **Connectors** tab is laid out like the directory on Home. At the to
 
 The connectors that the agent has from its workspace say so, and you change them on the workspace's screen. Below, **Add a connector** shows the same rows and categories as the directory, with a search box, but only connectors. A row says **Added** when the agent already has that connector. Press one to read about it and add it to this agent.
 
-What you added yourself is listed under **Yours** at the top of the Library, with the agents and workspaces that got each one. To give one to another agent, press it or the **⋯** button at the end of its row. You can also remove it from the shelf there.
+What you added yourself is listed under **Yours** at the top of the Library, with the agents and workspaces that got each one. For skills, **Yours** shows only the current workspace and its agents. To give one to another agent, press it or the **⋯** button at the end of its row. You can also remove it from the shelf there.
 
 ## Connecting a service with the browser
 
@@ -201,7 +203,7 @@ These checks protect your accounts from a connector made to look harmless.
 
 A ready-made set is a group of connectors and skills chosen for one kind of work. With a ready-made set, a new agent is ready for that work, and you do not choose twenty cards by hand. There are five: **Marketing**, **Software development**, **Writing**, **Research** and **Accounting**. They are near the top of the **Library** page, each with a logo of its own. Press one to see what it holds.
 
-Press one and choose the agent. You see every connector and skill in the set as a tick box. The ones that every agent of that kind needs are ticked already. Each of them works at once, with no sign-in and no account. The others are marked optional, because they depend on the services that you use.
+Press one and choose an agent from the current workspace. You see every connector and skill in the set as a tick box. The ones that every agent of that kind needs are ticked already. Each of them works at once, with no sign-in and no account. The others are marked optional, because they depend on the services that you use.
 
 For example, a business whose website is on Webflow does not want WordPress. An optional service that needs your own account says so under its name. Untick anything that you do not want and press **Add**.
 

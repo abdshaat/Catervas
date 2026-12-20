@@ -17,9 +17,15 @@ import type { GlobalSection } from "./globalSettings";
  * | Every agent                        | `/agents`                                       |
  * | An agent, on a tab, in a chat      | `/agents/ag_1`, `/agents/ag_1/skills`, `?conversation=ses_1` |
  * | A workspace, on a tab              | `/workspaces/grp_1`, `/workspaces/grp_1/board`  |
- * | One design system of the library   | `/workspaces/grp_1/design-system/dsy_1`         |
+ * | The Artifacts place                | `/workspaces/grp_1/artifacts`                   |
+ * | A design system                    | `/workspaces/grp_1/design-system/dsy_1`         |
  * | A page                             | `/workspaces/grp_1/items/page_1`                |
- * | A workspace's deleted pages        | `/workspaces/grp_1/deleted`                     |
+ * | A workspace's deleted artifacts    | `/workspaces/grp_1/deleted`                     |
+ *
+ * Addresses of before 19 December 2026 still open something (`placeToOpen` decides): `/workspaces/grp_1/pages` and
+ * the Design System's library `/workspaces/grp_1/design-system` open the Artifacts place, the second on its chip
+ * "Design systems", and `/workspaces/grp_1/items/dsy_1` opens that design system. A mockup's own browser tab,
+ * `/workspaces/grp_1/design-system/dsy_1/mockup/dse_1`, is read by `mockupAddress.ts` before the dashboard starts.
  *
  * Whiteboards had addresses of their own, `/whiteboards/brd_1`, until whiteboards left Catervas in December 2026. Such
  * an address now names no place, so the dashboard opens as it does at `/`.

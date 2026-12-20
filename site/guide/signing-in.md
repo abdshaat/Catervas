@@ -49,7 +49,11 @@ The list **Order** says which key the agents use. Number 1, with the yellow badg
 - **Next in order**: the agent starts again on the next key that its program can use, and sends your message again in the same conversation.
 - **Stop**: the agent waits. The conversation says which key reached its limit.
 
-A key at its limit rests for one hour, and then counts as ready again. **Try now** ends the rest at once.
+A key at its limit rests until the time when the maker said that its limit resets, and five minutes more. When the maker gives no time, the key rests for one hour. Then the key counts as ready again. **Try now** ends the rest at once. The conversation says when Catervas tries the key again.
+
+When a rest ends, each agent goes back to the main key before its next message. You do not need to restart it. An agent never moves to a later key in the order before a message. Only a limit moves it there.
+
+If every key that an agent can use rests when the agent starts, the agent starts on the key whose rest ends first. If the limit still holds, the maker refuses the reply, and the conversation says so.
 
 ### Choose a model in the chat
 
@@ -59,9 +63,9 @@ This list is the only place where you choose a model. An agent's settings have n
 
 When you choose a model of another key, Cato starts again on that key. Its open conversations go on after the restart, in the same chat. If a reply is still being written, Catervas refuses the change. Choose the model again when the reply is finished.
 
-The model that you chose stays first while its key is ready. At a limit, **Next in order** moves Cato to the next key in the order, on that key's first model. The chosen key shows "at its limit for now" in the list until it rests no more. Then Cato goes back to it at its next start.
+The model that you chose stays first while its key is ready. At a limit, **Next in order** moves Cato to the next key in the order, on that key's first model. The chosen key shows "at its limit for now" in the list until it rests no more. Then Cato goes back to it before its next message.
 
-Cato can use every kind. Claude Code can use Anthropic keys and Claude subscription tokens. **Agents** at the end of the Model center shows which key each agent uses now. A change reaches a running agent at its next start, or at its next limit.
+Cato can use every kind. Claude Code can use Anthropic keys and Claude subscription tokens, but not a ChatGPT plan. For a fallback after a Claude subscription, add an Anthropic key. **Agents** at the end of the Model center shows which key each agent uses now. A change reaches a running agent at its next start, or at its next limit.
 
 Catervas keeps the keys encrypted on your computer and shows only their last four characters.
 

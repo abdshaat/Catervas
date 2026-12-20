@@ -1,6 +1,7 @@
 import type { AgentView, GroupView } from "@catervas/daemon";
 import type { HostOffers } from "@catervas/core";
-import { itemsOf } from "./workspaceItems";
+import { artifactsOf, itemsOf } from "./workspaceItems";
+import type { ArtifactKindChoice } from "./placeLists";
 import { offersLibrary } from "./hostOffers";
 import { agentTabsFor, type AgentTab } from "./agentTabs";
 import type { GlobalSection } from "./globalSettings";
@@ -15,7 +16,10 @@ import { keptPlace, type Place as RailPlace } from "./space";
 export type Place =
   | { page: "agents"; agentId: string; sessionId: string | null; tab?: AgentTab }
   | { page: "agent-list" }
-  /** `designSystem` is the design system open in the Design System's library, when one is. */
+  /**
+   * `designSystem` is the design system open on the tab "design-system", which shows one design system of the
+   * Artifacts place. That tab without one is the Design System's library of before 19 December 2026.
+   */
   | { page: "groups"; groupId: string; tab: string; designSystem?: string }
   /**
    * `from` is the place on the rail the item was opened from, such as an agent's list, so that a reload keeps the
@@ -50,7 +54,7 @@ export interface Whereabouts {
 }
 
 /** Every tab a workspace's page can have, as `WorkspaceTab` in `store.ts` lists them. */
-const WORKSPACE_TABS = ["overview", "list", "goal", "board", "jobs", "activity", "pages", "design-system", "context", "access", "members", "settings"];
+const WORKSPACE_TABS = ["overview", "list", "goal", "board", "jobs", "activity", "artifacts", "design-system", "context", "access", "members", "settings"];
 
 const PAGES_ALONE = new Set(["home", "waiting", "library", "discord", "voice"]);
 
@@ -76,8 +80,14 @@ export function shownPlace(state: Whereabouts): Place | null {
   }
   if (state.page === "groups") {
     if (!state.selectedGroupId) return null;
-    const system = state.workspaceTab === "design-system" && state.openDesignSystem ? { designSystem: state.openDesignSystem } : {};
-    return { page: "groups", groupId: state.selectedGroupId, tab: state.workspaceTab, ...system };
+    // The tab "design-system" shows one design system; without one it would be the library of before 19 December
+    // 2026, which is the Artifacts place now.
+    if (state.workspaceTab === "design-system") {
+      return state.openDesignSystem
+        ? { page: "groups", groupId: state.selectedGroupId, tab: "design-system", designSystem: state.openDesignSystem }
+        : { page: "groups", groupId: state.selectedGroupId, tab: "artifacts" };
+    }
+    return { page: "groups", groupId: state.selectedGroupId, tab: state.workspaceTab };
   }
   if (state.page === "item") {
     if (!state.selectedItem) return null;
@@ -116,7 +126,7 @@ function offered(page: string, offers: HostOffers): boolean {
 export function placeToOpen(
   place: Place | null,
   known: { agents: (Pick<AgentView, "id"> & Partial<Pick<AgentView, "group">>)[]; groups: GroupView[]; offers: HostOffers },
-): (Partial<Whereabouts> & { askingFirstUse?: boolean }) | null {
+): (Partial<Whereabouts> & { askingFirstUse?: boolean; artifactKind?: ArtifactKindChoice }) | null {
   if (!place) return null;
   // A whiteboard, kept for this tab before whiteboards left Catervas in December 2026, can no longer be shown.
   if ((place.page as string) === "board") return null;
@@ -139,25 +149,34 @@ export function placeToOpen(
       // The Email tab left on 13 December 2026, and email left Catervas on 16 December 2026: an old address to it opens
       // the overview.
       // Spreadsheets, whiteboards and folders left Catervas in December 2026: the tabs "files" and "items" ("All files"),
-      // which listed pages and spreadsheets in their folders, open Pages, and the tab "whiteboards" opens the overview.
+      // which listed pages and spreadsheets in their folders, open the Artifacts place, and the tab "whiteboards" opens
+      // the overview. Since 19 December 2026 the Artifacts place also replaces the Pages place (tab "pages") and the
+      // Design System's library (tab "design-system" without a design system), which opens on its chip.
       const tab =
         place.tab === "team"
           ? "goal"
           : place.tab === "email" || place.tab === "whiteboards"
             ? "overview"
-            : place.tab === "files" || place.tab === "items"
-              ? "pages"
+            : place.tab === "files" || place.tab === "items" || place.tab === "pages" || (place.tab === "design-system" && !place.designSystem)
+              ? "artifacts"
               : place.tab;
       const offeredTab =
         WORKSPACE_TABS.includes(tab) &&
         (tab !== "activity" || known.offers.activity) &&
-        (tab !== "goal" || known.offers.agents);
-      // A design system that was deleted since is not known here: the Design System then shows its library instead.
+        (tab !== "goal" || known.offers.agents) &&
+        (tab !== "design-system" || known.offers.designSystem);
+      // A design system that was deleted since is not known here: its screen then says so and opens the Artifacts place.
       const system = offeredTab && tab === "design-system" && place.designSystem ? { openDesignSystem: place.designSystem } : {};
-      return { page: "groups", selectedGroupId: place.groupId, workspaceTab: offeredTab ? tab : "overview", ...system };
+      const chip = place.tab === "design-system" && !place.designSystem && known.offers.designSystem ? { artifactKind: "design_system" as const } : {};
+      return { page: "groups", selectedGroupId: place.groupId, workspaceTab: offeredTab ? tab : "overview", ...system, ...chip };
     }
     case "item": {
       const group = known.groups.find((each) => each.id === place.groupId);
+      // A design system is an artifact too, with its id among the workspace's items since 19 December 2026, so an
+      // address of the form /items/:id opens its own screen.
+      if (group && known.offers.designSystem && artifactsOf(group).some((item) => item.id === place.itemId && item.kind === "design_system")) {
+        return { page: "groups", selectedGroupId: place.groupId, workspaceTab: "design-system", openDesignSystem: place.itemId };
+      }
       const items = group ? itemsOf(group) : null;
       if (!items?.some((item) => item.id === place.itemId)) return null;
       // An address names no place to open the item in, so the place the person is in then stays as it was.

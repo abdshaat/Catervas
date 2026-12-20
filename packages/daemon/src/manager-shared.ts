@@ -74,9 +74,15 @@ export interface GroupView {
   connectedRepositories: string[] | null;
   /** The ids of the agents in the group. */
   members: string[];
-  /** The workspace's pages, by name. */
+  /**
+   * The workspace's artifacts: its pages, by name, then its design systems (kind "design_system"), each with the
+   * artifact it sits inside and its place among those beside it. Not those in the Deleted list.
+   */
   items: WorkspaceItemSummary[];
-  /** The workspace's Deleted list: the pages deleted, newest first, then those that went with them (stage 4). */
+  /**
+   * The workspace's Deleted list: the pages and design systems deleted, newest first, then those that went with them
+   * (stage 4). Each says its kind.
+   */
   deletedPages: DeletedPage[];
   createdAt: number;
 }

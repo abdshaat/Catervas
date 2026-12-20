@@ -20,6 +20,16 @@ export interface Step {
  * says in plain words what its agent did.
  */
 const OWN_TOOL_WORDS: Record<string, string> = {
+  // The artifact tools (Artifacts phase 2), one set for pages and design systems.
+  list_artifacts: "Looked through the workspace",
+  create_artifact: "Made a page or design system",
+  read_artifact: "Read a page or design system",
+  edit_artifact: "Changed a page or design system",
+  rewrite_artifact: "Rewrote a page",
+  rename_artifact: "Renamed something in the workspace",
+  move_artifact: "Moved something in the workspace",
+  delete_artifact: "Deleted or brought back something in the workspace",
+  artifact_versions: "Looked at a page's versions",
   create_page: "Made a page",
   write_page: "Rewrote a page",
   edit_page: "Changed a page",
@@ -47,6 +57,7 @@ const OWN_TOOL_WORDS: Record<string, string> = {
   delete_pieces: "Took something off a slide",
   add_picture: "Added a picture",
   give_file: "Gave you a file",
+  export_page: "Gave you a page as a file",
   show_in_chat: "Showed you something in the workspace",
   ask_the_person: "Asked you a question",
   ask_in_chat: "Asked you a question",

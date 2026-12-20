@@ -125,6 +125,11 @@ export const AgentEvent = z.discriminatedUnion("type", [
     toolName: z.string().optional(),
     toolKind: ToolKind.optional(),
     toolCallId: z.string().optional(),
+    /**
+     * What the call was given, when the harness sends it with its question, as Claude Code does. Catervas reads it to
+     * tell whether an artifact tool's call is about a design system, which asks nobody (manager.ts).
+     */
+    input: z.unknown().optional(),
     options: z.array(PermissionOption),
     /**
      * The call that started the subagent that asks, when a subagent asks: Cato's helper asks in the main conversation
