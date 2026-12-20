@@ -232,7 +232,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
     itemId: z.string(),
     name: z.string(),
     // "slides" and "creative" only in events stored before they left Catervas on 13 December 2026.
-    kind: z.enum(["page", "spreadsheet", "slides", "creative"]),
+    kind: z.enum(["page", "sheet", "spreadsheet", "slides", "creative"]),
     /** True when the call made the item, false when it changed one that was there. */
     made: z.boolean(),
     /**
@@ -252,7 +252,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
     groupId: z.string(),
     itemId: z.string(),
     name: z.string(),
-    kind: z.enum(["page", "spreadsheet", "slides", "creative"]),
+    kind: z.enum(["page", "sheet", "spreadsheet", "slides", "creative"]),
   }),
   /** Catervas's own: the person answered the card, and who it was. The answers went to the agent as a message. */
   z.object({

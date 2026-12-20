@@ -42,10 +42,10 @@ export function usePagesList(): PagesList {
 }
 
 /**
- * Which kind of artifact the chips of the Artifacts place show: every kind, the pages or the design
+ * Which kind of artifact the chips of the Artifacts place show: every kind, the pages, the sheets or the design
  * systems. It is shared, so that an old address of the Design System's library can open the place on its chip.
  */
-export type ArtifactKindChoice = "all" | "page" | "design_system";
+export type ArtifactKindChoice = "all" | "page" | "sheet" | "design_system";
 
 let artifactKind: ArtifactKindChoice = "all";
 

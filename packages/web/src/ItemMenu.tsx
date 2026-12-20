@@ -3,6 +3,7 @@ import { isPinned, pinItem, readPins, unpin } from "./pins";
 import { showCardOnHome } from "./HomeCards";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
+import { PageMark } from "./PageMark";
 import { MovePageDialog } from "./MovePage";
 import { store, useCatervas } from "./store";
 import { Button, FIELD } from "./ui";
@@ -165,18 +166,17 @@ export function ItemMenu({
               >
                 {isPinned(readPins(groupId), item.id) ? "Unpin from Home" : "Pin to Home"}
               </MenuItem>
-              {/* A new page inside this page or design system, which then opens. Until 20 December 2026 this was the
-                  "+" on the artifact's row in the sidebar's tree, which the owner took away. */}
-              <MenuItem
-                icon={<FilePlus size={14} />}
-                onSelect={() => {
-                  close(false);
-                  void store.createPageInside(groupId, item.id, NEW_PAGE_NAME).then((made) => {
-                    if (made) store.showItem(groupId, made.id);
-                  });
-                }}
-              >
+              <MenuItem icon={<FilePlus size={14} />} onSelect={() => {
+                close(false);
+                void store.createItem(groupId, "page", NEW_PAGE_NAME, item.id);
+              }}>
                 New page inside
+              </MenuItem>
+              <MenuItem icon={<PageMark page={{ kind: "sheet" }} size={14} />} onSelect={() => {
+                close(false);
+                void store.createItem(groupId, "sheet", "New sheet", item.id);
+              }}>
+                New sheet inside
               </MenuItem>
               {/* A page moves among pages, in a dialog with the tree of pages. */}
               <MenuItem
@@ -243,7 +243,7 @@ export function ItemMenu({
               name={name}
               setName={setName}
               // A design system's name is shorter, as its own form keeps it (DesignSystem.tsx).
-              maxLength={page ? 200 : 80}
+              maxLength={item.kind === "design_system" ? 80 : 200}
               onCancel={() => close(true)}
               onSave={() => {
                 if (name.trim() !== item.name) void store.renameItem(item.id, name.trim());

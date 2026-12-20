@@ -8,6 +8,7 @@ import { chatAgentsIn } from "./goal";
 import { ItemMenu } from "./ItemMenu";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, newChatWith } from "./Menu";
 import { ago } from "./overview";
+import { itemLabel } from "./workspaceItems";
 import { PageMark } from "./PageMark";
 import { artifactsDashboard, type DashboardPage } from "./pagesDashboard";
 import { isPinned, pinItem, unpin, usePins } from "./pins";
@@ -20,7 +21,7 @@ import { Button, FIELD } from "./ui";
 /*
  * The Artifacts place (owner's decision of 18 December 2026, plan "Artifacts"; the approved mockup "Proposal:
  * Artifacts place" in the design system "Catervas dashboard"). It took the place of the Pages place, which this file
- * held, and of the Design System's library of design systems. Every page and every design system of the
+ * held, and of the Design System's library of design systems. Every page, sheet and design system of the
  * workspace is on one screen: chips that choose a kind, a field that finds one by name or path, the pinned ones, the
  * ones changed most recently, and all of them, newest change first. Since 20 December 2026 (owner) this place is the
  * only way to open an artifact: the sidebar no longer shows a tree of them, so the Deleted list and each artifact's
@@ -78,15 +79,16 @@ function insideWords(page: WorkspaceItemSummary): string | null {
  */
 const DOCUMENT_WORDS = { one: "Document", many: "Documents" };
 
-/** What an artifact is, in the words of the Artifacts place: a document or a design system. */
+/** What an artifact is, in the words of the Artifacts place: a document, sheet or design system. */
 function kindWord(page: Pick<WorkspaceItemSummary, "kind">): string {
-  return page.kind === "design_system" ? "Design system" : DOCUMENT_WORDS.one;
+  return page.kind === "page" ? DOCUMENT_WORDS.one : itemLabel(page);
 }
 
 /** The chips of the place, in the order of the mockup. */
 const CHIPS: { id: ArtifactKindChoice; label: string }[] = [
   { id: "all", label: "All" },
   { id: "page", label: DOCUMENT_WORDS.many },
+  { id: "sheet", label: "Sheets" },
   { id: "design_system", label: "Design systems" },
 ];
 
@@ -131,6 +133,9 @@ export function NewArtifactButton({ group }: { group: GroupView }) {
           <MenuItem icon={<PagesSymbol size={18} />} about="Words, headings, checklists and tables" onSelect={() => run(() => store.createItem(group.id, "page", "Untitled"))}>
             {DOCUMENT_WORDS.one}
           </MenuItem>
+          <MenuItem icon={<PageMark page={{ kind: "sheet" }} size={18} />} about="Data in rows and columns" onSelect={() => run(() => store.createItem(group.id, "sheet", "Untitled"))}>
+            Sheet
+          </MenuItem>
           {offers.designSystem && (
             <MenuItem
               icon={<DesignSystemSymbol size={18} />}
@@ -169,9 +174,9 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
   const pins = usePins(group.id);
   const [query, setQuery] = useState("");
   const chosen = useArtifactKind();
-  // A host without design systems shows its pages only, and no chip of kinds it does not have.
+  // A host without design systems shows its pages and sheets, and no chip of kinds it does not have.
   const kind: ArtifactKindChoice = !offers.designSystem && chosen === "design_system" ? "all" : chosen;
-  const shownItems = offers.designSystem ? items : items.filter((item) => item.kind === "page");
+  const shownItems = offers.designSystem ? items : items.filter((item) => item.kind !== "design_system");
   const library = useDesignLibrary(group.id, offers.designSystem);
   const systems = useMemo(() => new Map((library?.systems ?? []).map((system) => [system.id, system])), [library]);
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
@@ -180,6 +185,8 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
   const lines = useExcerpts([...view.pinned, ...view.recent].map((entry) => entry.page));
   const insideCount = (id: string) => shownItems.filter((item) => item.parentId === id).length;
   const chips = CHIPS.filter((chip) => chip.id !== "design_system" || offers.designSystem);
+  const listTitle = kind === "all" ? "All artifacts" : `All ${CHIPS.find((chip) => chip.id === kind)!.label.toLowerCase()}`;
+  const emptyKind = kind === "all" ? "artifact" : kindWord({ kind }).toLowerCase();
   const deleted = deletedRoots(group.deletedPages ?? []);
   const card = (entry: DashboardPage, pinned: boolean) => (
     <ArtifactCard
@@ -224,6 +231,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
               }`}
             >
               {chip.id === "page" && <PagesSymbol size={14} />}
+              {chip.id === "sheet" && <PageMark page={{ kind: "sheet" }} size={14} />}
               {chip.id === "design_system" && <DesignSystemSymbol size={14} />}
               {chip.label}
               <span className={`tabular font-medium ${kind === chip.id ? "opacity-70" : "text-ink-3"}`}>{view.counts[chip.id]}</span>
@@ -240,7 +248,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
       {view.total === 0 ? (
         <Panel title="Artifacts" icon={<Layers size={14} aria-hidden />} count={0}>
           <PanelEmpty action={<NewArtifactButton group={group} />}>
-            {group.name} has nothing made yet. A page holds writing, such as notes, a plan or a report.
+            {group.name} has nothing made yet. A page holds writing, such as notes, a plan or a report. A sheet holds data in rows and columns.
             {offers.designSystem && " A design system holds the colours, type and parts of a product."} Agents in the workspace can make them too.
           </PanelEmpty>
         </Panel>
@@ -264,9 +272,9 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
               <ul className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3.5">{view.recent.map((entry) => card(entry, isPinned(pins, entry.page.id)))}</ul>
             </section>
           )}
-          <Panel title={query.trim() !== "" ? "Artifacts found" : kind === "page" ? `All ${DOCUMENT_WORDS.many.toLowerCase()}` : kind === "design_system" ? "All design systems" : "All artifacts"} icon={<Layers size={14} aria-hidden />} count={view.all.length}>
+          <Panel title={query.trim() !== "" ? "Artifacts found" : listTitle} icon={<Layers size={14} aria-hidden />} count={view.all.length}>
             {view.all.length === 0 ? (
-              <p className="px-4 py-4 text-[13px] text-ink-2">{query.trim() !== "" ? "No artifact matches that." : kind === "design_system" ? "No design system yet." : `No ${DOCUMENT_WORDS.one.toLowerCase()} yet.`}</p>
+              <p className="px-4 py-4 text-[13px] text-ink-2">{query.trim() !== "" ? "No artifact matches that." : `No ${emptyKind} yet.`}</p>
             ) : (
               <ul>
                 {view.all.map((entry) => (
@@ -312,6 +320,16 @@ function metaWords(entry: DashboardPage, inside: number, now: number): string {
  * a design system its first five colours and "Aa" in its first font, with the names of its fonts.
  */
 function Preview({ page, lines, system }: { page: WorkspaceItemSummary; lines: string; system?: DesignSystemSummary }) {
+  if (page.kind === "sheet") {
+    return (
+      <span aria-hidden className="absolute inset-x-[22px] top-3.5 bottom-0 overflow-hidden rounded-t-md bg-raised ring-1 ring-line">
+        <span className="flex h-7 items-center bg-kind-sheet/10 px-2"><PageMark page={page} size={15} /></span>
+        <span className="grid grid-cols-4 gap-px bg-line pt-px">
+          {Array.from({ length: 20 }, (_, index) => <span key={index} className="h-5 bg-raised" />)}
+        </span>
+      </span>
+    );
+  }
   if (page.kind === "design_system") {
     const colours = (system?.colours ?? []).slice(0, 5);
     const fonts = system?.fonts ?? [];

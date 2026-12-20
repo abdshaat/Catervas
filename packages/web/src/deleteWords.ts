@@ -13,10 +13,14 @@ function listed(parts: string[]): string {
 
 type Holding = Pick<GroupView, "items" | "connectors" | "skills" | "github">;
 
-/** The work a person made in a workspace: its pages. */
+/** The work a person made in a workspace: its pages and sheets. */
 export function workIn(group: Holding): string[] {
   const pages = (group.items ?? []).filter((item) => (item.kind as string) === "page").length;
-  return pages > 0 ? [counted(pages, "page", "pages")] : [];
+  const sheets = (group.items ?? []).filter((item) => item.kind === "sheet").length;
+  const work: string[] = [];
+  if (pages > 0) work.push(counted(pages, "page", "pages"));
+  if (sheets > 0) work.push(counted(sheets, "sheet", "sheets"));
+  return work;
 }
 
 /**

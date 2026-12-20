@@ -242,7 +242,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       list.push({
         id: "artifacts",
         label: "Artifacts",
-        also: "pages design systems all",
+        also: "pages sheets design systems all",
         where: hereGroup.name,
         icon: <ArtifactsSymbol size={15} />,
         section: "Go to",
@@ -262,8 +262,8 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         label: page.name,
         also: pageHits.words,
         // A guide of the Context center says so.
-        where: system ? `Design system · “${page.line}”` : item?.guide ? `Guide · “${page.line}”` : `“${page.line}”`,
-        icon: system ? <DesignSystemSymbol size={15} /> : item?.kind === "page" ? <PageMark page={item} /> : <FileText size={15} className={MAKE_TONE.page} />,
+        where: system ? `Design system · “${page.line}”` : item?.kind === "sheet" ? `Sheet · “${page.line}”` : item?.guide ? `Guide · “${page.line}”` : `“${page.line}”`,
+        icon: system ? <DesignSystemSymbol size={15} /> : item ? <PageMark page={item} /> : <FileText size={15} className={MAKE_TONE.page} />,
         section: "Artifacts",
         onlyWhenSearching: true,
         run: () => (system ? store.showDesignSystem(here!, page.id) : store.showItem(here!, page.id)),
@@ -303,6 +303,17 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
           onlyWhenSearching: true,
           makesNew: true,
           run: () => void store.createItem(hereGroup.id, "page", title),
+        },
+        {
+          id: "new-sheet",
+          label: `New sheet: ${title}`,
+          also: "make add sheet artifact",
+          where: hereGroup.name,
+          icon: <PageMark page={{ kind: "sheet" }} size={14} />,
+          section: "Actions",
+          onlyWhenSearching: true,
+          makesNew: true,
+          run: () => void store.createItem(hereGroup.id, "sheet", title),
         },
       );
     }
