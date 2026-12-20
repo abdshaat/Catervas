@@ -1,10 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { ChatMail, mailAgents } from "../src/PersonalMail";
+import { ChatMail, mailAgents, loadMailAccounts } from "../src/PersonalMail";
 import { hostOffers } from "../src/hostOffers";
+import { store } from "../src/store";
 
 const group = { id: "work", name: "Work" };
 const agents = [
@@ -34,4 +35,23 @@ it("does not assume that an older service supports personal email", () => {
   expect(hostOffers({ agents: true }).personalMail).toBe(false);
   expect(hostOffers(undefined).personalMail).toBe(false);
   expect(hostOffers(EVERYTHING_OFFERED).personalMail).toBe(true);
+});
+
+it("checks the agent directly after a missed startup check and restores chat review", async () => {
+  const state = store.snapshot();
+  const previous = state.offers;
+  state.offers = hostOffers(undefined);
+  const account = { send: false, waiting: false };
+  const data = { gmail: account, outlook: account };
+  const read = vi.fn(async () => Response.json(data));
+  vi.stubGlobal("fetch", read);
+  try {
+    expect(await loadMailAccounts(agents[1]!)).toEqual(data);
+    expect(read).toHaveBeenCalledWith("/api/agents/first/personal-mail", expect.objectContaining({ method: "GET" }));
+    await loadMailAccounts(agents[1]!, "thread/1");
+    expect(read).toHaveBeenLastCalledWith("/api/agents/first/personal-mail?thread=thread%2F1", expect.objectContaining({ method: "GET" }));
+  } finally {
+    store.snapshot().offers = previous;
+    vi.unstubAllGlobals();
+  }
 });

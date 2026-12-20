@@ -26,6 +26,14 @@ type Review = {
 type Status = { address?: string; send: boolean; waiting: boolean; error?: string; review?: Review };
 type Accounts = Record<Provider, Status>;
 const path = (agent: AgentView) => "/api/agents/" + agent.id + "/personal-mail";
+// A startup check can fail or describe a service that has since restarted.
+export async function loadMailAccounts(agent: AgentView, thread?: string): Promise<Accounts> {
+  const query = thread ? "?thread=" + encodeURIComponent(thread) : "";
+  const accounts = await call<Accounts>("GET", path(agent) + query);
+  if (!accounts?.gmail || !accounts.outlook) throw new Error("Catervas did not return the email accounts. Try again.");
+  return accounts;
+}
+
 const guid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const linkStyle = "inline-flex items-center gap-1 font-medium text-ink underline underline-offset-4";
 function Mark({ service }: { service: Provider }) {
@@ -151,23 +159,21 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
   const connected = !!status?.address;
   const stage = status?.waiting || upgrade ? 3 : connected ? 4 : step;
   const endpoint = path(agent);
-  const supported = useCatervas().offers.personalMail;
   const [missing, setMissing] = useState(false);
   const [attempt, retry] = useState(0);
   function report(problem: unknown) {
-    if (problem instanceof HttpError && problem.status === 404) {
+    if (problem instanceof HttpError && problem.status === 404 && problem.message === "There is nothing at this address.") {
       setMissing(true);
       setSecret("");
       setUrl("");
     } else setError((problem as Error).message);
   }
   useEffect(() => {
-    if (!supported) return;
     let active = true;
     let timer: number;
     async function refresh() {
       try {
-        const result = (await call<Accounts>("GET", endpoint))[service];
+        const result = (await loadMailAccounts(agent))[service];
         if (!active) return;
         setStatus(result);
         if (result.waiting) timer = window.setTimeout(refresh, 1200);
@@ -186,7 +192,7 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
       active = false;
       clearTimeout(timer);
     };
-  }, [endpoint, service, !!status?.waiting, supported, attempt]);
+  }, [endpoint, service, !!status?.waiting, attempt]);
   useEffect(() => {
     heading.current?.focus();
   }, [stage, !!status, registered]);
@@ -255,17 +261,25 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
       />
     </label>
   );
-  if (!supported || missing)
+  if (missing)
     return (
       <div className="mt-4 space-y-3">
         <p className="text-xs text-ink-3">Step 1 of 4</p>
-        <h3 className="text-base font-semibold">Update Catervas to connect {names[service]}</h3>
+        <h3 className="text-base font-semibold">Catervas cannot reach {names[service]} setup</h3>
         <p role="alert">
-          The Catervas service lacks personal email. If you already installed the email update, restart Catervas. Otherwise,
-          install the update first. Then reload this page.
+          The local service did not recognize the email request. If you use the development branch, rebuild Catervas.
+          Then restart the service from that build and try again.
         </p>
-        <Button variant="primary" onClick={() => window.location.reload()}>
-          Reload page
+        <Button
+          variant="primary"
+          onClick={() => {
+            setStatus(undefined);
+            setMissing(false);
+            setError("");
+            retry((n) => n + 1);
+          }}
+        >
+          Try again
         </Button>
       </div>
     );
@@ -558,20 +572,20 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
 }
 
 export function ChatMail({ agent, thread, busy }: { agent: AgentView; thread: string | null; busy: boolean }) {
-  const supported = useCatervas().offers.personalMail;
   const [accounts, setAccounts] = useState<Accounts>(),
     [error, setError] = useState(""),
     [locked, lock] = useState(false);
   useEffect(() => {
-    if (!thread || !busy || !supported) return;
+    if (!thread || !busy) return;
     let active = true,
       timer: number;
     async function check() {
       try {
-        const data = await call<Accounts>("GET", path(agent) + "?thread=" + encodeURIComponent(thread!));
+        const data = await loadMailAccounts(agent, thread!);
         if (active) setAccounts(data);
-      } catch {
+      } catch (problem) {
         if (active) setAccounts(undefined);
+        if (problem instanceof HttpError && [401, 403, 404].includes(problem.status)) return;
       }
       if (active) timer = window.setTimeout(check, 1500);
     }
@@ -581,7 +595,7 @@ export function ChatMail({ agent, thread, busy }: { agent: AgentView; thread: st
       clearTimeout(timer);
       setAccounts(undefined);
     };
-  }, [agent.id, thread, busy, supported]);
+  }, [agent.id, thread, busy]);
   const provider = busy && providers.find((p) => accounts?.[p].review);
   const review = provider && accounts?.[provider].review;
   async function answer(allow: boolean) {

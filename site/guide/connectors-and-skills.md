@@ -128,6 +128,8 @@ Open **Skills & Connectors → Personal email** in the workspace you want to use
 3. Check the workspace and agent.
 4. Follow the instructions for your provider below.
 
+If Catervas cannot reach email setup, check which copy of Catervas you started. A new build can replace the dashboard while the previous service still runs. For a development copy, run `pnpm build` in the project folder. Stop the previous service with `node packages/cli/dist/main.js stop`. Start the new service with `node packages/cli/dist/main.js start`. Open **Personal email** again.
+
 Warning: Keep your client secret out of chat. Enter it only in the **Client secret** field.
 
 #### Connect Gmail
