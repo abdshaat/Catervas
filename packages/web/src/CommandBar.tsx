@@ -12,7 +12,9 @@ import { Seal, StatusDot, statusOf } from "./ui";
 import { artifactsOf } from "./workspaceItems";
 import { openDirectory } from "./Directory";
 import { ArtifactsSymbol, BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
-import { commandRank, commandWorkspace, newThingTitle, PAGE_TEXT_MIN_LETTERS, pagesFoundInside } from "./commandActions";
+import { commandRank, commandScope, newThingTitle, PAGE_TEXT_MIN_LETTERS, pagesFoundInside } from "./commandActions";
+import { openPlace } from "./Shell";
+import { agentsOn, LOOSE_SPACE } from "./space";
 
 interface Entry {
   id: string;
@@ -39,8 +41,12 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
   const [active, setActive] = useState(0);
   const state = useCatervas();
   const theme = useThemeChoice();
-  // The workspace the bar acts in: the one open on screen, or the only one there is (card kcard_39c9d2e84a).
-  const here = commandWorkspace(state);
+  // What the bar searches: only the workspace on screen, or only the agents in no workspace (owner, 20 December 2026).
+  // `here` is the workspace it acts in, for its threads, the text of its pages and New page.
+  const scope = commandScope(state);
+  const here = scope.kind === "workspace" ? scope.groupId : null;
+  const space = scope.kind === "workspace" ? scope.groupId : scope.kind === "loose" ? LOOSE_SPACE : null;
+  const hereName = here === null ? undefined : state.groups.find((group) => group.id === here)?.name;
   // The workspace's pages whose text holds the words, read from Catervas a moment after the typing stops
   // (card kcard_c288074ce2).
   const [pageHits, setPageHits] = useState<{ words: string; pages: PageTextHit[] }>({ words: "", pages: [] });
@@ -78,15 +84,19 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
 
   const entries = useMemo<Entry[]>(() => {
     const list: Entry[] = [];
-    const waitingFirst = [...state.agents].sort(
+    // Inside a workspace only its own agents and its own artifacts are searched; another workspace's never show.
+    const shownAgents = space === null ? state.agents : agentsOn(space, state.agents, state.groups);
+    const shownGroups = scope.kind === "all" ? state.groups : state.groups.filter((group) => group.id === here);
+    const waitingFirst = [...shownAgents].sort(
       (a, b) => b.pendingPermissions.length - a.pendingPermissions.length,
     );
     for (const agent of waitingFirst) {
       list.push({
         id: `agent-${agent.id}`,
         label: agent.name,
-        also: agent.group?.name,
-        where: agent.group?.name,
+        // Every agent listed is in the workspace on screen, so its workspace is named only when all are listed.
+        also: scope.kind === "all" ? agent.group?.name : undefined,
+        where: scope.kind === "all" ? agent.group?.name : undefined,
         icon: <Seal agent={agent} size={18} />,
         section: "Agents",
         run: () => void store.selectAgent(agent.id),
@@ -124,9 +134,13 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       });
     }
     list.push(
-      { id: "home", label: "Home", icon: <HomeSymbol size={15} />, section: "Go to", run: () => store.showPage("home") },
-      { id: "waiting", label: "Waiting on you", icon: <WaitingSymbol size={15} />, section: "Go to", run: () => store.showPage("waiting") },
-      { id: "workspaces", label: "Workspaces", icon: <Layers size={15} />, section: "Go to", run: () => store.showGroup(null) },
+      // Home and Waiting on you of the workspace on screen, as the sidebar opens them.
+      { id: "home", label: "Home", icon: <HomeSymbol size={15} />, section: "Go to", run: () => openPlace("home", space) },
+      { id: "waiting", label: "Waiting on you", icon: <WaitingSymbol size={15} />, section: "Go to", run: () => openPlace("waiting", space) },
+      // The list of every workspace belongs to a search of everything only; the switcher changes the workspace.
+      ...(scope.kind === "all"
+        ? [{ id: "workspaces", label: "Workspaces", icon: <Layers size={15} />, section: "Go to" as const, run: () => store.showGroup(null) }]
+        : []),
       { id: "voice", label: "Voice typing", icon: <Mic size={15} />, section: "Go to", run: () => store.showPage("voice") },
       {
         id: "library",
@@ -192,14 +206,17 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       ...(state.offers.shelf || state.offers.agents ? [] : ["library"]),
     ]);
     for (let index = list.length - 1; index >= 0; index -= 1) if (notOffered.has(list[index]!.id)) list.splice(index, 1);
-    for (const group of state.groups) {
-      list.push({
-        id: `group-${group.id}`,
-        label: group.name,
-        icon: <WorkspaceMark name={group.name} logo={group.logo} colour={group.colour} size={18} />,
-        section: "Workspaces",
-        run: () => store.showGroup(group.id),
-      });
+    for (const group of shownGroups) {
+      // Other workspaces are listed only in a search of everything; inside a workspace the bar stays in it.
+      if (scope.kind === "all") {
+        list.push({
+          id: `group-${group.id}`,
+          label: group.name,
+          icon: <WorkspaceMark name={group.name} logo={group.logo} colour={group.colour} size={18} />,
+          section: "Workspaces",
+          run: () => store.showGroup(group.id),
+        });
+      }
       // The workspace's artifacts, pages and design systems in one section. Where each is, so that two of the same name
       // can be told apart: the artifacts it sits inside, which find it too. A design system says that it is one.
       const items = artifactsOf(group);
@@ -299,7 +316,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       run: () => setThemeChoice(dark ? "light" : "dark"),
     });
     return list;
-  }, [state.agents, state.groups, state.threads, theme, here, pageHits, query]);
+  }, [state.agents, state.groups, state.threads, theme, scope.kind, here, space, pageHits, query]);
 
   const searching = query.trim() !== "";
   const shown = entries.filter((entry) => (searching ? matchesQuery(entry, query) : !entry.onlyWhenSearching));
@@ -345,8 +362,8 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
             aria-expanded
             aria-controls="command-results"
             aria-activedescendant={ordered[pick] ? `command-${ordered[pick].id}` : undefined}
-            aria-label="Search pages and threads, go to an agent or workspace, or make one"
-            placeholder="Search, go to or make…"
+            aria-label={hereName ? `Search ${hereName}: its pages, threads and agents, or make one` : "Search pages and threads, go to an agent or workspace, or make one"}
+            placeholder={hereName ? `Search ${hereName}…` : "Search, go to or make…"}
             spellCheck={false}
             autoComplete="off"
             className="bare h-12 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-ink-3"
