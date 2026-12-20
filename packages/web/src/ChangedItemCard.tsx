@@ -12,7 +12,7 @@ import { itemsOf, type Makeable } from "./workspaceItems";
  */
 export type ItemCardKind = Makeable | "spreadsheet" | "slides" | "creative";
 
-export const KIND_WORD: Record<ItemCardKind, string> = { page: "Page", spreadsheet: "Spreadsheet", slides: "Slides", creative: "Creative" };
+export const KIND_WORD: Record<ItemCardKind, string> = { page: "Page", sheet: "Sheet", spreadsheet: "Spreadsheet", slides: "Slides", creative: "Creative" };
 
 /** True for a spreadsheet, slides or a creative, which left Catervas. */
 export function leftCatervas(kind: ItemCardKind): kind is "spreadsheet" | "slides" | "creative" {

@@ -1,50 +1,36 @@
 import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
 
-/** A page kept in a workspace, as the daemon lists it. */
+/** An artifact kept in a workspace, as the daemon lists it. */
 export type { WorkspaceItemSummary };
 
 export type WorkspaceItemKind = WorkspaceItemSummary["kind"];
 
-/**
- * A workspace's pages, or null when this Catervas does not keep any yet. Spreadsheets, whiteboards and folders left
- * Catervas in December 2026; an entry of another kind, from an older Catervas, is left out. The daemon also lists the
- * workspace's design systems among its artifacts (kind "design_system"); they are left out here too, so that every
- * page screen and count of pages sees pages only. The Artifacts place, its tree and the path above a page read both
- * with `artifactsOf`.
- */
+/** Items that open at /items/:id. A host without an item list returns null. */
 export function itemsOf(group: GroupView): WorkspaceItemSummary[] | null {
-  const items = (group as GroupView & { items?: unknown }).items;
-  return Array.isArray(items) ? (items as WorkspaceItemSummary[]).filter((item) => (item.kind as string) === "page") : null;
+  return Array.isArray(group.items) ? group.items.filter((item) => item.kind === "page" || item.kind === "sheet") : null;
 }
 
-/** A workspace's artifacts, its pages and its design systems, as the daemon lists them, for the Artifacts place, its tree and search. */
+/** The full list for the Artifacts place, paths and search. Ignore retired kinds in old workspaces. */
 export function artifactsOf(group: GroupView): WorkspaceItemSummary[] {
-  const items = (group as GroupView & { items?: unknown }).items;
-  return Array.isArray(items) ? (items as WorkspaceItemSummary[]).filter((item) => (item.kind as string) === "page" || (item.kind as string) === "design_system") : [];
+  return Array.isArray(group.items) ? group.items.filter((item) => item.kind === "page" || item.kind === "sheet" || item.kind === "design_system") : [];
 }
 
-/**
- * What can be made in a workspace: a page. Slides and creatives left Catervas on 13 December 2026, and spreadsheets
- * in December 2026.
- */
-export type Makeable = "page";
+export type Makeable = "page" | "sheet";
 
-/** What an item is, in the owner's words. */
-export function itemWord(_item: Pick<WorkspaceItemSummary, "kind">): Makeable {
-  return "page";
+export function itemWord(item: Pick<WorkspaceItemSummary, "kind">): Makeable {
+  return item.kind === "sheet" ? "sheet" : "page";
 }
 
-/** What an item is, as a label that begins with a capital: "Page", or "Design system" for a design system. */
 export function itemLabel(item: Pick<WorkspaceItemSummary, "kind">): string {
-  return item.kind === "design_system" ? "Design system" : "Page";
+  return item.kind === "design_system" ? "Design system" : item.kind === "sheet" ? "Sheet" : "Page";
 }
 
-/** The words the form that makes a page uses. */
 export const MAKE_PLACEHOLDER: Record<Makeable, string> = {
   page: "Release notes, Plan…",
+  sheet: "Budget, Orders…",
 };
 
-/** The pages made most recently, newest first, at most `limit` of them. */
+/** The artifacts made most recently, newest first, at most `limit` of them. */
 export function recentItems(items: WorkspaceItemSummary[], limit: number): WorkspaceItemSummary[] {
   return [...items].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
 }

@@ -75,7 +75,7 @@ describe("the Artifacts place", () => {
   });
 
   it("counts each kind for its chip", () => {
-    expect(artifactsDashboard(items, options).counts).toEqual({ all: 5, page: 3, design_system: 2 });
+    expect(artifactsDashboard(items, options).counts).toEqual({ all: 5, page: 3, sheet: 0, design_system: 2 });
   });
 
   it("narrows to the kind of the chip chosen, and keeps the pinned and recent cards of that kind", () => {
@@ -86,7 +86,7 @@ describe("the Artifacts place", () => {
     const systems = artifactsDashboard(items, { ...options, kind: "design_system" });
     expect(systems.all.map((entry) => entry.page.id)).toEqual(["dsy_1", "dsy_2"]);
     // The counts of the chips stay the counts of every kind.
-    expect(systems.counts).toEqual({ all: 5, page: 3, design_system: 2 });
+    expect(systems.counts).toEqual({ all: 5, page: 3, sheet: 0, design_system: 2 });
   });
 
   it("finds an artifact by its name and by its path, with or without the slashes, and counts what it found", () => {
@@ -96,7 +96,7 @@ describe("the Artifacts place", () => {
     expect(find("plan").all.map((entry) => entry.page.id)).toEqual(["p2", "p1", "dsy_2"]);
     expect(find("brand / colours").all.map((entry) => entry.page.id)).toEqual(["p3"]);
     expect(find("brand colours").all.map((entry) => entry.page.id)).toEqual(["p3"]);
-    expect(find("plan").counts).toEqual({ all: 3, page: 2, design_system: 1 });
+    expect(find("plan").counts).toEqual({ all: 3, page: 2, sheet: 0, design_system: 1 });
     // While searching, the cards would only repeat the list.
     expect(find("plan").pinned).toEqual([]);
     expect(find("plan").recent).toEqual([]);

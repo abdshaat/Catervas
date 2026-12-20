@@ -1,4 +1,4 @@
-import { FileText, type LucideIcon } from "lucide-react";
+import { FileText, Table2, type LucideIcon } from "lucide-react";
 import { itemWord, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 
 /*
@@ -24,15 +24,17 @@ import { itemWord, type Makeable, type WorkspaceItemSummary } from "./workspaceI
 /** The icon for each thing a workspace keeps. */
 export const MAKE_ICON: Record<Makeable, LucideIcon> = {
   page: FileText,
+  sheet: Table2,
 };
 
 export function iconFor(item: Pick<WorkspaceItemSummary, "kind">): LucideIcon {
   return MAKE_ICON[itemWord(item)];
 }
 
-/** The colour of each kind's symbol, as on the website: pages blue. The colours are in styles.css (--color-kind-…). */
+/** The colour of each kind's symbol, as on the website: pages blue, sheets green. The colours are in styles.css (--color-kind-…). */
 export const MAKE_TONE: Record<Makeable, string> = {
   page: "text-kind-page",
+  sheet: "text-kind-sheet",
 };
 
 export function toneFor(item: Pick<WorkspaceItemSummary, "kind">): string {

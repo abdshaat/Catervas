@@ -320,15 +320,15 @@ export class PageStore {
   }
 
   /**
-   * Every artifact of a workspace not in the Deleted list, a page or a design system, with the artifact it sits inside.
-   * A page also has its emoji and version; a design system has neither, and is given no emoji and version 1.
+   * Every live artifact of a workspace and the artifact it sits inside.
+   * A sheet has no emoji and uses its revision as its version. A design system has neither.
    */
   placesIn(groupId: string): Map<string, { emoji: string | null; parentId: string | null; version: number }> {
     const rows = this.db
       .prepare(
-        `SELECT i.id, p.emoji, IFNULL(p.version, 1) AS version, pp.parent_id FROM workspace_items i LEFT JOIN pages p ON p.id = i.id
+        `SELECT i.id, p.emoji, IFNULL(p.version, i.revision) AS version, pp.parent_id FROM workspace_items i LEFT JOIN pages p ON p.id = i.id
          LEFT JOIN page_parents pp ON pp.page_id = i.id
-         WHERE i.group_id = ? AND (p.id IS NOT NULL OR i.kind = 'design_system') AND i.id NOT IN (SELECT page_id FROM page_deleted)`,
+         WHERE i.group_id = ? AND (p.id IS NOT NULL OR i.kind IN ('design_system', 'sheet')) AND i.id NOT IN (SELECT page_id FROM page_deleted)`,
       )
       .all(groupId) as { id: string; emoji: string | null; version: number; parent_id: string | null }[];
     return new Map(rows.map((row) => [row.id, { emoji: row.emoji, parentId: row.parent_id, version: row.version }]));
@@ -404,7 +404,7 @@ export class PageStore {
         ? this.db
             .prepare(
               `SELECT MAX(o.position) AS at FROM artifact_order o JOIN workspace_items i ON i.id = o.id
-               WHERE i.group_id = ? AND i.kind IN ('page', 'design_system') AND o.id <> ? AND o.id NOT IN (SELECT page_id FROM page_parents)`,
+               WHERE i.group_id = ? AND i.kind IN ('page', 'design_system', 'sheet') AND o.id <> ? AND o.id NOT IN (SELECT page_id FROM page_parents)`,
             )
             .get(this.groupOf(pageId), pageId)
         : this.db

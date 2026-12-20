@@ -168,6 +168,7 @@
    * panel; the dark theme has brighter partners below.
    */
   --color-kind-page: #3d7bf5;
+  --color-kind-sheet: #10805a;
   --color-kind-folder: #b87c00;
 
   /* Level 2: popovers and menus. The only shadow in the interface. */
@@ -242,6 +243,7 @@
   --color-pr-merged: oklch(0.72 0.14 300);
 
   --color-kind-page: #6fa0ff;
+  --color-kind-sheet: #55cf9e;
   --color-kind-folder: #f5c04a;
 
   /*
