@@ -127,7 +127,7 @@ export function stateAfterPullRequests(request: ThreadRequest): RequestState {
   if (live.length === 0) return "open";
   if (live.every((pull) => pull.state === "merged")) return "settled";
   // The agent said it finished, or a pull request already exists: the request waits for the merge.
-  return request.state === "merge" ? "merge" : "open";
+  return "merge";
 }
 
 /** The result of a code request that its merged pull requests settled. */

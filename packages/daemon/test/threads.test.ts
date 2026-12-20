@@ -2,6 +2,8 @@ import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ThreadState } from "@catervas/core";
 import { startDaemon, type AgentView, type GroupView } from "../src/index.js";
+import { ThreadPullRequests } from "../src/thread-pull-requests.js";
+import type { Store } from "../src/store.js";
 import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
 import { isThreadToolName } from "../src/thread-tools.js";
 import { ownerOf } from "../src/tool-inventory.js";
@@ -70,6 +72,26 @@ describe("threads", () => {
     expect(row.state).toEqual({ settled: false, reason: "idle", detail: "No request yet." });
   });
 
+  it("recovers a missed request from a merged branch and publishes it in the workspace thread list", async () => {
+    const session = await client.newSession(agent.id);
+    await client.ask(agent.id, session.id, "Fix the sidebar");
+    const manager = client.daemon.manager;
+    const store = (manager as unknown as { store: Store }).store;
+    const watch = new ThreadPullRequests(store, manager.threads, {
+      agents: () => [{ agentId: agent.id, groupId: launch.id }],
+      account: () => ({ accountId: "test", repositories: ["acme/site"] }),
+      get: async (_, route) => ({ status: 200, body: route.endsWith(session.id) ? [{
+        number: 356, html_url: "https://github.com/acme/site/pull/356", state: "closed",
+        created_at: new Date().toISOString(), merged_at: new Date().toISOString(),
+      }] : [] }),
+    });
+    await watch.tick();
+    expect(await thread(session.id)).toMatchObject({ state: { settled: true }, requests: [{ state: "settled", pullRequests: [{ state: "merged" }] }] });
+    await client.ask(agent.id, session.id, "Also fix the footer");
+    await watch.tick();
+    expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
+  });
+
   it("settles a thread when its one request is settled with a result", async () => {
     const session = await client.newSession(agent.id);
     const id = idOf(await tool(session.id, "add_request", { words: "Write the pricing page" }));
@@ -112,8 +134,8 @@ describe("threads", () => {
     const id = idOf(await tool(session.id, "add_request", { words: "Fix the footer" }));
     await tool(session.id, "link_pull_request", { request: id, pull_request: "https://github.com/acme/site/pull/14" });
     const row = await thread(session.id);
-    expect(row.requests[0]).toMatchObject({ code: true, state: "open" });
-    expect(row.state).toMatchObject({ settled: false, reason: "idle" });
+    expect(row.requests[0]).toMatchObject({ code: true, state: "merge" });
+    expect(row.state).toMatchObject({ settled: false, reason: "merge" });
   });
 
   it("lets the person close a request, and the agent open a finished one again", async () => {

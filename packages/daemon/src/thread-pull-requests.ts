@@ -25,7 +25,10 @@ export interface ThreadPullRequestsHost {
   get(accountId: string, route: string): Promise<{ status: number | null; body: any }>;
 }
 
+type Account = NonNullable<ReturnType<ThreadPullRequestsHost["account"]>>;
+
 export class ThreadPullRequests {
+  private readonly retryAt = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   private going = false;
 
@@ -38,6 +41,7 @@ export class ThreadPullRequests {
 
   start(everyMs = 120_000): void {
     if (this.timer) return;
+    void this.tick();
     this.timer = setInterval(() => void this.tick(), everyMs);
     this.timer.unref?.();
   }
@@ -51,17 +55,40 @@ export class ThreadPullRequests {
   async tick(): Promise<void> {
     if (this.going) return;
     this.going = true;
+    for (const [key, until] of this.retryAt) if (until <= this.now()) this.retryAt.delete(key);
     try {
       for (const { agentId, groupId } of this.host.agents()) {
         const account = this.host.account(groupId);
         if (!account) continue;
-        for (const request of this.store.threadRequests(agentId)) {
-          if (!request.code || !requestIsOpen(request)) continue;
+        const requests = this.store.threadRequests(agentId).filter(requestIsOpen);
+        for (const request of requests) {
+          // A single unmarked request can also be a code change. Never guess between several plain requests.
+          if (!request.code && requests.some(other => other.sessionId === request.sessionId && other.id !== request.id)) continue;
           try {
-            await this.look(agentId, request.id, request.sessionId, request.pullRequests, account, request.words);
+            await this.look(agentId, request.id, request.sessionId, request.pullRequests, account, request.createdAt, request.words, request.code);
           } catch (error) {
             // One request's trouble must not stop the others.
             console.warn(`catervas: could not check the pull requests of request ${request.id}: ${(error as Error).message}`);
+          }
+        }
+        // Limit negative lookups for ordinary unanswered chats. A new message gets a fresh check.
+        if (!account.repositories?.length) continue;
+        let remaining = 10;
+        for (const { sessionId, personAt } of this.store.unrecordedThreads(agentId)) {
+          const key = `${agentId}:${sessionId}:${personAt}`;
+          if ((this.retryAt.get(key) ?? 0) > this.now()) continue;
+          if (remaining-- === 0) break;
+          try {
+            const found = await this.branch(account, sessionId);
+            if (!found.complete) continue;
+            const dated = found.items.filter(item => item.createdAt > 0);
+            if (dated.length) {
+              this.threads.recoverBranch(agentId, sessionId, dated.map(item => item.pull), Math.min(...dated.map(item => item.createdAt)));
+            } else {
+              this.retryAt.set(key, this.now() + 3_600_000);
+            }
+          } catch (error) {
+            console.warn(`catervas: could not check thread ${sessionId}: ${(error as Error).message}`);
           }
         }
       }
@@ -70,34 +97,50 @@ export class ThreadPullRequests {
     }
   }
 
+  private async branch(account: Account, sessionId: string) {
+    const items: { pull: LinkedPullRequest; createdAt: number }[] = [];
+    let complete = true;
+    for (const repository of account.repositories ?? []) {
+      const owner = repository.split("/")[0];
+      const answer = await this.host.get(account.accountId, `/repos/${repository}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${threadBranch(sessionId)}`)}`);
+      if (answer.status !== 200 || !Array.isArray(answer.body)) {
+        complete = false;
+        continue;
+      }
+      for (const found of answer.body) {
+        if (typeof found?.html_url !== "string" || typeof found.number !== "number") continue;
+        items.push({
+          createdAt: Date.parse(found.created_at) || 0,
+          pull: {
+            url: found.html_url, repo: repository, number: found.number, state: stateFrom(found),
+            title: typeof found.title === "string" ? found.title : null, checkedAt: this.now(),
+          },
+        });
+      }
+    }
+    return { items, complete };
+  }
+
   private async look(
     agentId: string,
     requestId: string,
     sessionId: string,
     linked: readonly LinkedPullRequest[],
-    account: { accountId: string; repositories: string[] | null },
-    words = "",
+    account: Account,
+    createdAt: number,
+    words: string,
+    code: boolean,
   ): Promise<void> {
     let pulls = [...linked];
-    // The thread's own branch, in each repository the person chose, while no linked pull request is still open.
-    if (!pulls.some((pull) => pull.state === "open" || pull.state === "draft")) {
-      for (const repository of account.repositories ?? []) {
-        const owner = repository.split("/")[0];
-        const answer = await this.host.get(account.accountId, `/repos/${repository}/pulls?state=all&per_page=10&head=${encodeURIComponent(`${owner}:${threadBranch(sessionId)}`)}`);
-        if (answer.status !== 200 || !Array.isArray(answer.body)) continue;
-        for (const found of answer.body as { html_url?: unknown; number?: unknown; title?: unknown; state?: unknown; merged_at?: unknown; draft?: unknown }[]) {
-          if (typeof found.html_url !== "string" || typeof found.number !== "number" || pulls.some((pull) => pull.url === found.html_url)) continue;
-          pulls.push({
-            url: found.html_url,
-            repo: repository,
-            number: found.number,
-            state: stateFrom(found),
-            title: typeof found.title === "string" ? found.title : null,
-            checkedAt: this.now(),
-          });
-        }
-      }
+    // A second repository can have another PR even while the first one is open.
+    const found = await this.branch(account, sessionId);
+    for (const item of found.items) {
+      // GitHub dates have second precision. Do not reuse a previous change in this thread.
+      if (!code && !item.createdAt) continue;
+      if (item.createdAt && item.createdAt + 999 < createdAt) continue;
+      if (!pulls.some(pull => pull.url.toLowerCase() === item.pull.url.toLowerCase())) pulls.push(item.pull);
     }
+    if (!pulls.length) return;
     // Each linked pull request that is not merged or closed yet, or that GitHub was never asked about.
     pulls = await Promise.all(
       pulls.map(async (pull) => {
@@ -116,6 +159,11 @@ export class ThreadPullRequests {
         };
       }),
     );
+    // Do not lose a new link or resurrect old links if the request changed during the check.
+    const current = this.store.threadRequest(agentId, requestId);
+    if (!current || JSON.stringify(current.pullRequests) !== JSON.stringify(linked)) return;
+    // A failed repository lookup may conceal another open PR. Retry before declaring a merge.
+    if (!found.complete && pulls.some(pull => pull.state === "merged") && pulls.every(pull => pull.state === "merged" || pull.state === "closed")) return;
     this.threads.applyPullRequests(agentId, requestId, pulls);
   }
 

@@ -1,5 +1,7 @@
 import {
   ArrowLeft,
+  GitPullRequest,
+  GitMerge,
   Check,
   ChevronDown,
   KeyRound,
@@ -44,6 +46,7 @@ import { Button, LogoMark, Seal, statusOf } from "./ui";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import { changedPages } from "./pageVersions";
 import { groupJobCount } from "./overview";
+import { conversationPulls, threadOf } from "./threads";
 import { UNTITLED } from "./conversationMenu";
 import { chooseHistory } from "./conversationSidebarChoice";
 import type { GlobalSection } from "./globalSettings";
@@ -413,6 +416,45 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
   );
 }
 
+function ConversationPulls({ agent, session }: { agent: AgentView; session: SessionView }) {
+  const { threads } = useCatervas();
+  const thread = threadOf(agent.group ? threads[agent.group.id] : undefined, agent.id, session.id);
+  const pulls = conversationPulls(thread, session.pullRequest);
+  const opener = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const first = pulls[0];
+  if (!first) return null;
+  const label = (pull: typeof first) => `${pull.url.split("/").slice(3, 5).join("/")} #${pull.number} · ${pull.state}`;
+  const style = "inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-[12px] text-ink-2 hover:bg-active hover:text-ink";
+  if (pulls.length === 1) {
+    const Icon = first.state === "merged" ? GitMerge : GitPullRequest;
+    return (
+      <a className={style} href={first.url} target="_blank" rel="noopener noreferrer" title={label(first)} aria-label={`Pull request ${label(first)}`}>
+        <Icon size={14} aria-hidden />#{first.number}
+      </a>
+    );
+  }
+  const name = `${pulls.length} pull requests for ${session.title ?? UNTITLED}`;
+  return (
+    <>
+      <button ref={opener} type="button" className={style} aria-label={name} title={name} aria-haspopup="menu" aria-expanded={!!at}
+        onClick={() => setAt(at ? null : anchorBelow(opener.current, 260))}>
+        <GitPullRequest size={14} aria-hidden />{pulls.length}
+      </button>
+      {at && (
+        <FloatingMenu at={at} label={name} width={260} opener={opener} onClose={(focus) => { setAt(null); if (focus) opener.current?.focus(); }}>
+          {pulls.map(pull => (
+            <a key={pull.url} role="menuitem" tabIndex={-1} className={MENU_ITEM} href={pull.url} target="_blank" rel="noopener noreferrer"
+              title={label(pull)} onClick={() => setAt(null)}>
+              <span className="truncate">{label(pull)}</span>
+            </a>
+          ))}
+        </FloatingMenu>
+      )}
+    </>
+  );
+}
+
 /**
  * A conversation under its agent in the sidebar, or in the second sidebar (`nested` false), where its row is as tall
  * as the sidebar's own rows. The "⋯" button shows when the pointer or the keyboard is on the row
@@ -457,6 +499,7 @@ export function ConversationSideRow({
         >
           <span className="min-w-0 flex-1 truncate">{title}</span>
         </button>
+        <ConversationPulls agent={agent} session={session} />
         <span className={`${at ? "flex" : "hidden"} group-focus-within/conv:flex group-hover/conv:flex [@media(hover:none)]:flex`}>
           <button
             ref={opener}
