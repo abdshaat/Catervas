@@ -30,7 +30,7 @@ Each workspace keeps these things for its own project:
 | Skills | Each agent has its own copies of its written instructions. |
 | Memory and history | Each agent has its own home folder, and its agent program keeps its settings and history there. |
 | Files | Each agent has its own project folder. |
-| Model keys and plans | Each workspace keeps them in its own Model center. The agents of that workspace share them, and no other workspace sees them. |
+| Model keys and plans | Each agent keeps them in its own Model center. No other agent uses them, and no other workspace sees them. |
 | Other keys on your computer | Catervas does not pass them to agents. An agent gets only what you give it. |
 | Start and stop | Each agent starts and stops alone. A problem in one agent does not stop another. |
 
@@ -50,7 +50,7 @@ Each workspace keeps these things for its own project:
 
 ## What Catervas does not do
 
-Catervas provides no AI model. It does not include, resell or charge for model use. Each workspace uses your own key or plan from the company that makes the model. Examples are an Anthropic API key, a Claude subscription, a ChatGPT plan and an OpenRouter account. You keep them in the workspace's Model center, and you pay that company directly.
+Catervas provides no AI model. It does not include, resell or charge for model use. Each workspace uses your own key or plan from the company that makes the model. Examples are an Anthropic API key, a Claude subscription, a ChatGPT plan and an OpenRouter account. You keep them in each agent's Model center, and you pay that company directly.
 
 Catervas is not a hosted service. It runs on your computer, and only that computer can open the dashboard. You do not need a Catervas account. Catervas is open source under the MIT License.
 

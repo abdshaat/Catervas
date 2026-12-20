@@ -6,7 +6,7 @@ import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal } from "./ui";
 
 /**
- * Whether this agent's chat shows "Connect Cato to a model" in place of the message box. It reads the workspace's
+ * Whether this agent's chat shows "Connect Cato to a model" in place of the message box. It reads the agent's own
  * Model center once, because a key there also gives the agent a model.
  */
 export function useNeedsModel(agent: AgentView | null): boolean {
@@ -17,25 +17,26 @@ export function useNeedsModel(agent: AgentView | null): boolean {
   // Read again each time the agent starts or stops, because a running agent takes a Model center key only at its
   // start, and the Model center then names the key it uses.
   useEffect(() => {
-    if (!candidate || groupId === null) return;
+    if (!candidate || agent === null) return;
     let live = true;
-    void store.loadModelCenter(groupId).then((read) => live && setUnread(!read));
+    void store.loadModelCenter(agent.id).then((read) => live && setUnread(!read));
     return () => {
       live = false;
     };
-  }, [candidate, groupId, agent?.state]);
+  }, [candidate, agent?.id, agent?.state]);
   if (!candidate || agent === null) return false;
   // An agent that has answered once had a model, so the box stays: a key that ran out is said in the chat instead.
   if (firstUse?.replies[agent.id] !== undefined) return false;
-  const center = groupId === null || unread ? null : modelCenters[groupId];
+  const center = unread ? null : modelCenters[agent.id];
   return needsModel(agent, center);
 }
 
 /**
- * The panel a new Cato agent's chat shows while its workspace's Model center gives it no model (Cato build 3). ChatGPT
+ * The panel a new Cato agent's chat shows while its own Model center gives it no model (Cato build 3). ChatGPT
  * is a button; an Anthropic key, a Claude token and an OpenRouter key share one field. Everything goes in the
- * workspace's Model center, which all its agents share (owner, 13 December 2026). Once a key is there, the panel
- * closes and the message box takes its place.
+ * Model center. Once a key is there, the panel
+ * closes and the message box takes its place. Since 20 December 2026 (owner) everything goes in this agent's own
+ * Model center, which no other agent shares.
  */
 export function ConnectCato({
   agent,
@@ -52,16 +53,16 @@ export function ConnectCato({
   const titleId = useId();
   const keyId = useId();
   const running = agent.state === "running";
-  // Every model goes in the workspace's Model center, which all its agents share (owner, 12 and 13 December 2026).
+  // Every model goes in this agent's own Model center (owner, 20 December 2026).
   const groupId = agent.group?.id ?? null;
-  const center = useCatervas().modelCenters[groupId ?? ""];
+  const center = useCatervas().modelCenters[agent.id];
   const signingIn = center?.signingIn ?? null;
 
   async function signInChatGpt() {
     setProblem(null);
     setBusy("chatgpt");
-    // The plan joins the Model center; the agent takes it when it starts again.
-    if (groupId !== null && (await store.addChatGptPlan(groupId))) await store.lifecycle(agent.id, "restart");
+    // The plan joins the agent's Model center; the agent takes it when it starts again.
+    if (groupId !== null && (await store.addChatGptPlan(agent.id))) await store.lifecycle(agent.id, "restart");
     setBusy(null);
   }
 
@@ -75,8 +76,8 @@ export function ConnectCato({
     setBusy("key");
     onBusy(true);
     setWait(kind === "claude-token" ? WORDS.claudeWait : WORDS.starting);
-    // The key joins the workspace's Model center, and takes effect at the agent's next start, so it starts again here.
-    const refused = groupId === null ? "This agent is in no workspace, so it has no Model center." : await store.addModelKey(groupId, key.trim());
+    // The key joins the agent's Model center, and takes effect at its next start, so it starts again here.
+    const refused = groupId === null ? "This agent is in no workspace, so it has no Model center." : await store.addModelKey(agent.id, key.trim());
     if (refused) setProblem(refused);
     if (refused === null) {
       setKey("");
