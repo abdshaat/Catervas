@@ -42,7 +42,7 @@ export interface OverviewSources {
    * files, as Cato does (owner, 20 December 2026: every agent gets the Context center). Only the first message's note
    * holds them.
    */
-  projectContext?: () => { project: string; memory: string };
+  projectContext?: () => ProjectContext;
   now?: () => number;
 }
 
@@ -183,12 +183,36 @@ export function workspaceOverview(sources: OverviewSources, reader: OverviewRead
   ].join("\n");
 }
 
-/** The project description and the memory as lines of the note, each under its own title; none when both are empty. */
-export function projectContextLines(context: { project: string; memory: string } | undefined): string[] {
+/**
+ * The Context center for a program that is not Cato: the project description and the memory, and since 20 December
+ * 2026 (owner) the code map index and the workflows, with `home`, the agent's home folder as its program sees it, so
+ * that the paths in "~/" can be opened.
+ */
+export interface ProjectContext {
+  project: string;
+  memory: string;
+  codemap?: string;
+  home?: string;
+  /** Each workflow with text: its title, when to use it, and its file from the home folder. */
+  workflows?: { title: string; description: string; file: string }[];
+}
+
+/** The Context center as lines of the note, each part under its own title; none when every part is empty. */
+export function projectContextLines(context: ProjectContext | undefined): string[] {
   if (!context) return [];
   const parts: string[] = [];
   if (context.project.trim() !== "") parts.push("- The project description of the Context center:", context.project.trim());
   if (context.memory.trim() !== "") parts.push("- The memory of the Context center: lasting rules and lessons of this project. Follow them.", context.memory.trim());
+  const home = context.home ?? "~";
+  if (context.codemap && context.codemap.trim() !== "") {
+    parts.push(`- The code map of the Context center: open an area's note at the path its line gives. "~" is ${home}.`, context.codemap.trim());
+  }
+  if (context.workflows && context.workflows.length > 0) {
+    parts.push(
+      "- The workflows of the Context center: read the one whose use fits your task before you start it.",
+      ...context.workflows.map((workflow) => `  - ${workflow.title}: ${home}/${workflow.file} (${workflow.description})`),
+    );
+  }
   return parts;
 }
 

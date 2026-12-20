@@ -146,6 +146,22 @@ describe("the project's context in the note of other programs", () => {
       "- Never push to main.",
     ]);
   });
+
+  it("adds the code map and the workflows with their full paths, and says what \"~\" stands for", () => {
+    const lines = projectContextLines({
+      project: "",
+      memory: "",
+      codemap: "## acme/shop\n\n- web: note ~/.catervas/context/codemap/acme/shop/web.md",
+      home: "/home/agent",
+      workflows: [{ title: "Fix a bug", description: "Use when you fix a bug.", file: ".catervas/context/workflows/fix-bug.md" }],
+    });
+    expect(lines).toEqual([
+      '- The code map of the Context center: open an area\'s note at the path its line gives. "~" is /home/agent.',
+      "## acme/shop\n\n- web: note ~/.catervas/context/codemap/acme/shop/web.md",
+      "- The workflows of the Context center: read the one whose use fits your task before you start it.",
+      "  - Fix a bug: /home/agent/.catervas/context/workflows/fix-bug.md (Use when you fix a bug.)",
+    ]);
+  });
 });
 
 describe("the move of existing pages for agents, once", () => {

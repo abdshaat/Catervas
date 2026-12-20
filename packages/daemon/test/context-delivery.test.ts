@@ -5,15 +5,28 @@ import { fakeAgentPath } from "@catervas/adapters";
 import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, agentPaths, baseBranchOf, workflowSkill, type ContextFile } from "@catervas/core";
 import type { ContextList } from "../src/context/context-center.js";
 import {
+  CONTEXT_FOLDER,
   CONTEXT_HOME,
   CONTEXT_TITLES,
   COMPACTION_SUMMARY,
   codemapNotePath,
   withGooseMemoryOff,
+  workflowFilePath,
+  workflowFileText,
   workflowSkillPath,
+  writeContextFolder,
   writeContextHome,
 } from "../src/context/delivery.js";
 import { Client, boot, tempHome } from "./helpers.js";
+
+/** Every file under a folder, as paths from it with "/" between parts. */
+function filesIn(root: string, from = root): string[] {
+  if (!fs.existsSync(root)) return [];
+  return fs.readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(root, entry.name);
+    return entry.isDirectory() ? filesIn(full, from) : [path.relative(from, full).split(path.sep).join("/")];
+  });
+}
 
 /*
  * Delivery of the Context center's files to Cato (card kcard_82613e87d2): before each conversation of a Cato agent,
@@ -107,6 +120,37 @@ describe("the paths of the delivery", () => {
     try {
       writeContextHome(home, { write: [], remove: [], owned: CONTEXT_HOME.notes });
       expect(fs.existsSync(path.join(home, CONTEXT_HOME.gooseSettings))).toBe(false);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the context folder of an agent that is not on Cato", () => {
+  it("names each workflow file in lower case under ~/.catervas/context/workflows", () => {
+    expect(CONTEXT_FOLDER.root).toBe(".catervas/context");
+    expect(workflowFilePath("fix-bug")).toBe(".catervas/context/workflows/fix-bug.md");
+    expect(workflowFilePath("new-app")).toBe(".catervas/context/workflows/new-app.md");
+  });
+
+  it("writes a workflow as plain Markdown: its title, when to use it, the base branch and the steps, with no skill header", () => {
+    const text = workflowFileText("fix-bug", "1. Reproduce it.\n2. Fix it.\n", "development");
+    expect(text).toBe(
+      `# ${DEFAULT_WORKFLOWS["fix-bug"].title}\n\n${DEFAULT_WORKFLOWS["fix-bug"].description}\n\nThe base branch of this project is \`development\`. In the steps below, "the base branch" means this branch.\n\n1. Reproduce it.\n2. Fix it.\n`,
+    );
+    expect(text).not.toMatch(/^---/);
+    expect(text.toLowerCase()).not.toContain("goose");
+  });
+
+  it("never edits Goose's settings file, even where one exists", () => {
+    const home = tempHome();
+    try {
+      const settings = path.join(home, CONTEXT_HOME.gooseSettings);
+      fs.mkdirSync(path.dirname(settings), { recursive: true });
+      fs.writeFileSync(settings, "extensions:\n  memory:\n    enabled: true\n");
+      const wanted = { write: [{ path: workflowFilePath("fix-bug"), content: "# Fix a bug\n" }], remove: [], owned: CONTEXT_FOLDER.root };
+      expect(writeContextFolder(home, wanted)).toEqual([workflowFilePath("fix-bug")]);
+      expect(fs.readFileSync(settings, "utf8")).toContain("enabled: true");
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
@@ -234,14 +278,49 @@ describe("the context files in a Cato agent's home folder on the installed versi
     expect(fs.readFileSync(settings, "utf8")).toBe("extensions:\n  memory:\n    enabled: false\n    type: builtin\n    name: memory\n");
   });
 
-  it("writes nothing for an agent that is not on Cato", async () => {
+  it("gives an agent that is not on Cato only its context folder and the note: no Goose file, nothing in its program's folders", async () => {
     const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Plain" });
     const list = await client.call<ContextList>("GET", `/api/workspaces/${group.id}/context`);
     const project = list.files.find((file) => file.kind === "project")!;
-    await client.call("PUT", `/api/workspaces/${group.id}/context/files/${project.id}`, { text: "# Plain\n\nA shop." });
+    await client.call("PUT", `/api/workspaces/${group.id}/context/files/${project.id}`, { text: "# Plain\n\nA shop.\n\n## Base branch\n\n`trunk`" });
+    const context = client.daemon.manager.context;
+    context.saveCodemap(group.id, { kind: "codemap-index", repository: "acme/shop", name: "index", text: "- web: packages/web, note ~/.catervas/context/codemap/acme/shop/web.md", describesCommit: "abc1234" });
+    const saved = context.saveCodemap(group.id, { kind: "codemap-note", repository: "acme/shop", name: "web", text: "- packages/web/main.ts", describesCommit: "abc1234" });
     const agent = await client.createAgent({ groupId: group.id });
+    const profile = agentPaths(agent.id, home).home;
+    const session = await client.newSession(agent.id);
+    const note = await client.ask(agent.id, session.id, "workspace");
+
+    // What Catervas wrote for the context, and only there.
+    expect(fs.readFileSync(path.join(profile, codemapNotePath("acme/shop", "web")), "utf8")).toBe(`${saved.text.trimEnd()}\n`);
+    for (const name of WORKFLOW_NAMES) {
+      expect(fs.readFileSync(path.join(profile, workflowFilePath(name)), "utf8")).toBe(workflowFileText(name, DEFAULT_WORKFLOWS[name].text, "trunk"));
+    }
+    expect(filesIn(profile).filter((file) => file.startsWith(".catervas/context/")).sort()).toEqual(
+      [codemapNotePath("acme/shop", "web"), ...WORKFLOW_NAMES.map((name) => workflowFilePath(name))].sort(),
+    );
+    // Catervas wrote nothing in the stand-in program's own folder.
+    expect(filesIn(path.join(profile, ".fake")).filter((file) => /fix-bug|new-feature|new-app|codemap/i.test(file))).toEqual([]);
+    for (const file of filesIn(profile).filter((each) => each.startsWith(".catervas/context/"))) {
+      expect(file.toLowerCase()).not.toContain("goose");
+      expect(fs.readFileSync(path.join(profile, file), "utf8").toLowerCase()).not.toContain("goose");
+    }
+    expect(fs.existsSync(path.join(profile, CONTEXT_HOME.project))).toBe(false);
+    expect(fs.existsSync(path.join(profile, ".goose"))).toBe(false);
+    expect(fs.existsSync(path.join(profile, workflowSkillPath("fix-bug")))).toBe(false);
+
+    // The note on the first message names the code map and the workflows, with the home folder that "~" stands for.
+    expect(note).toContain("- The code map of the Context center:");
+    expect(note).toContain("- web: packages/web, note ~/.catervas/context/codemap/acme/shop/web.md");
+    expect(note).toContain(`"~" is ${profile}.`);
+    expect(note).toContain(`- ${DEFAULT_WORKFLOWS["fix-bug"].title}: ${path.join(profile, workflowFilePath("fix-bug"))}`);
+    expect(note.toLowerCase()).not.toContain("goose");
+
+    // An emptied workflow leaves the folder at the next conversation.
+    const fixBug = list.files.find((file) => file.kind === "workflow" && file.name === "fix-bug")!;
+    await client.call("PUT", `/api/workspaces/${group.id}/context/files/${fixBug.id}`, { text: "" });
     await client.newSession(agent.id);
-    expect(fs.existsSync(path.join(agentPaths(agent.id, home).home, CONTEXT_HOME.project))).toBe(false);
+    expect(fs.existsSync(path.join(profile, workflowFilePath("fix-bug")))).toBe(false);
   });
 
   it("writes the three workflows as skills, and a changed workflow or base branch reaches the next conversation", async () => {
