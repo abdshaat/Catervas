@@ -4,10 +4,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * The owner's rule of 2026-12-06: "no 2 symbols that refer to the same thing should have different colors". The
- * Sheets symbol had turned green, and yet a grey spreadsheet symbol still showed in the sidebar and on the Sheets and
- * slides page. These tests read the dashboard's source and refuse a symbol of a kind of thing, or of a place, that
- * leaves out the colour given to it in src/itemIcon.ts and src/placeSymbols.tsx.
+ * Every symbol of the dashboard is a plain line in the colour of the words beside it (owner, 20 December 2026: "Option
+ * B: all plain grey"). It replaced the owner's rule of 2026-12-06, "no 2 symbols that refer to the same thing should
+ * have different colors", under which each place and each kind of thing had a colour of its own. These tests read the
+ * dashboard's source: no symbol of a place or a kind of thing may take a colour again, and each place keeps its own
+ * symbol from src/placeSymbols.tsx.
  */
 
 const SRC = fileURLToPath(new URL("../src", import.meta.url));
@@ -22,44 +23,20 @@ function sources(dir: string): string[] {
 
 const FILES = sources(SRC).map((path) => ({ file: relative(SRC, path).replaceAll("\\", "/"), text: readFileSync(path, "utf8") }));
 
-/**
- * Each lucide symbol of a kind of thing, with the shared colours that may stand beside it. Spreadsheets, whiteboards
- * and folders, with their symbols and colours, left Catervas in December 2026.
- */
-const KIND_SYMBOLS: Record<string, string[]> = {
-  FileText: ["MAKE_TONE.page", "toneFor("],
-};
-
-/**
- * The few uses of those symbols that do not mean the kind of thing, and so stay neutral. A new use is refused until
- * it is coloured or listed here with its reason.
- */
-const NEUTRAL: { file: string; symbol: string; uses: number; why: string }[] = [
-  { file: "Settings.tsx", symbol: "FileText", uses: 1, why: "an agent's instruction files, not workspace pages" },
-];
+/** src/placeSymbols.tsx makes the place symbols from the shared line drawings, so it may name them. */
+const MAKER = "placeSymbols.tsx";
 
 /** Every `<Symbol … />` in a file, across lines, with the text of its attributes. */
 function uses(text: string, symbol: string): string[] {
   return [...text.matchAll(new RegExp(`<${symbol}(?=[\\s/>])([\\s\\S]*?)/>`, "g"))].map((match) => match[1]!);
 }
 
-describe("one colour for one thing", () => {
-  it("colours every symbol of a page with its shared colour", () => {
-    const grey: string[] = [];
-    for (const { file, text } of FILES) {
-      for (const [symbol, tones] of Object.entries(KIND_SYMBOLS)) {
-        const plain = uses(text, symbol).filter((attributes) => !tones.some((tone) => attributes.includes(tone)));
-        const allowed = NEUTRAL.find((each) => each.file === file && each.symbol === symbol)?.uses ?? 0;
-        if (plain.length !== allowed) grey.push(`${file}: ${plain.length} <${symbol}> without its colour (${allowed} allowed)`);
-      }
-    }
-    expect(grey).toEqual([]);
-  });
-
-  it("keeps the colours of kinds in src/itemIcon.ts, so no file writes its own", () => {
-    // JobParts.tsx lends the folder amber to the label of a check step, as text on a soft tint, not to a symbol.
-    const own = FILES.filter(({ file, text }) => !["itemIcon.ts", "JobParts.tsx"].includes(file) && /\btext-kind-/.test(text)).map(({ file }) => file);
-    expect(own).toEqual([]);
+describe("plain symbols", () => {
+  it("gives no symbol of a kind of thing a colour of its own", () => {
+    // Pages were blue (text-kind-page) until 20 December 2026. JobParts.tsx lends the folder amber to the label of a
+    // check step, as text on a soft tint, not to a symbol.
+    const coloured = FILES.filter(({ file, text }) => file !== "JobParts.tsx" && /\btext-kind-|\bMAKE_TONE\b|\btoneFor\(/.test(text)).map(({ file }) => file);
+    expect(coloured).toEqual([]);
   });
 
   it("gives skills one symbol, the open book, wherever they are listed", () => {
@@ -72,10 +49,10 @@ describe("one colour for one thing", () => {
     expect(sparkles).toEqual([]);
   });
 
-  it("shows a place with its coloured symbol, never a grey stand-in", () => {
+  it("shows a place with its own symbol, never a stand-in", () => {
     // Blocks stood for Library on Home, SquareKanban for the board and Timer for jobs. Each place has its symbol.
     const standIns = ["Blocks", "SquareKanban", "KanbanSquare", "Timer"];
-    const found = FILES.flatMap(({ file, text }) => standIns.filter((symbol) => uses(text, symbol).length > 0).map((symbol) => `${file}: <${symbol}>`));
+    const found = FILES.filter(({ file }) => file !== MAKER).flatMap(({ file, text }) => standIns.filter((symbol) => uses(text, symbol).length > 0).map((symbol) => `${file}: <${symbol}>`));
     expect(found).toEqual([]);
   });
 
@@ -84,7 +61,7 @@ describe("one colour for one thing", () => {
     // The tables of itemIcon.ts give the colour beside the symbol. FileChip.tsx draws attached files, Directory.tsx
     // and loopSymbols.ts draw pictures a person chooses, and ChatPanel.tsx marks a file an agent read.
     const bare = /[:?]\s*(FileText|Sheet|GalleryVerticalEnd|Presentation|ImageIcon|SquareKanban|KanbanSquare|Timer|Blocks)\b(?![.=<(\w])/;
-    const kept = ["itemIcon.ts", "FileChip.tsx", "Directory.tsx", "loopSymbols.ts", "ChatPanel.tsx"];
+    const kept = [MAKER, "itemIcon.ts", "FileChip.tsx", "Directory.tsx", "loopSymbols.ts", "ChatPanel.tsx"];
     const found = FILES.filter(({ file, text }) => !kept.includes(file) && text.split("\n").some((line) => !/^\s*(import|\})/.test(line) && bare.test(line))).map(({ file }) => file);
     expect(found).toEqual([]);
   });

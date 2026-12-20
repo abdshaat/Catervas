@@ -1,73 +1,57 @@
-import { createElement, Fragment } from "react";
+import { createElement, Fragment, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import {
-  AppsSymbol,
-  ArtifactsSymbol,
-  BoardSymbol,
-  HomeSymbol,
-  LibrarySymbol,
-  PagesSymbol,
-  ScheduleSymbol,
-  WaitingSymbol,
-  SettledSymbol,
-  DetailsSymbol,
-  GeneralSymbol,
-  InstructionsSymbol,
-  AgentProgramSymbol,
-  SafetySymbol,
-  ManageSymbol,
-  ConnectorsSymbol,
-} from "../src/placeSymbols";
+import * as places from "../src/placeSymbols";
+import * as projects from "../src/projectSymbols";
 
-const CUT = [
-  HomeSymbol,
-  ArtifactsSymbol,
-  WaitingSymbol,
-  SettledSymbol,
-  PagesSymbol,
-  LibrarySymbol,
-  BoardSymbol,
-  ScheduleSymbol,
-];
+/**
+ * Every symbol of the dashboard is a plain line drawing in the colour of the words beside it (owner, 20 December
+ * 2026: "Option B: all plain grey", from the mockups "Proposal: All symbols plain" and "Proposal: All symbols
+ * coloured" in the design system "Catervas dashboard"). Until then the places, connectors, skills, the sections of an
+ * agent's settings and the kinds of project were solid coloured shapes, while Search, New thread, Chat, Loops,
+ * Customize and Settings were grey lines, and the mix looked odd.
+ */
 
-/** The symbols of the sections of an agent's settings, top to bottom, Access among them. */
-const SECTIONS = [DetailsSymbol, GeneralSymbol, InstructionsSymbol, ConnectorsSymbol, AgentProgramSymbol, SafetySymbol, ManageSymbol];
+type Symbol = ComponentType<{ size?: number; className?: string }>;
 
-describe("the coloured symbols of the rail's places", () => {
-  it("gives every symbol on screen a cut-out of its own, so a hidden copy never blanks the one that shows", () => {
-    // The same symbols twice, as on the rail and in the phone's list of places at once.
-    const html = renderToStaticMarkup(createElement(Fragment, null, ...[...CUT, ...CUT].map((each, at) => createElement(each, { key: at }))));
-    const made = [...html.matchAll(/<mask id="([^"]+)"/g)].map((match) => match[1]);
-    const used = [...html.matchAll(/mask="url\(#([^)]+)\)"/g)].map((match) => match[1]);
-    expect(made).toHaveLength(CUT.length * 2);
-    expect(new Set(made).size).toBe(made.length);
-    expect(used).toEqual(made);
-    for (const id of made) expect(id).toMatch(/^[a-zA-Z0-9_-]+$/);
-  });
+const SYMBOLS: [string, Symbol][] = [
+  ...Object.entries(places).filter(([name]) => /^[A-Z]\w*Symbol$/.test(name)),
+  ...Object.entries(projects).filter(([name]) => /^[A-Z]\w*Symbol$/.test(name)),
+] as [string, Symbol][];
 
-  it("draws at the size asked for and is hidden from screen readers, which read the place's name instead", () => {
-    for (const each of [...CUT, ...SECTIONS, AppsSymbol]) {
-      const html = renderToStaticMarkup(createElement(each, { size: 15 }));
-      expect(html).toContain('width="15"');
-      expect(html).toContain('height="15"');
-      expect(html).toContain('aria-hidden="true"');
+describe("the symbols of the dashboard", () => {
+  it("are all here to check", () => {
+    const names = SYMBOLS.map(([name]) => name);
+    for (const name of ["HomeSymbol", "WaitingSymbol", "SettledSymbol", "ArtifactsSymbol", "ScheduleSymbol", "LibrarySymbol", "ConnectorsSymbol", "SkillsSymbol", "GeneralSymbol", "SoftwareSymbol", "OtherSymbol"]) {
+      expect(names).toContain(name);
     }
   });
 
-  it("colours Apps with the yellow, pink, blue and green of the places it holds", () => {
-    const html = renderToStaticMarkup(createElement(AppsSymbol));
-    for (const colour of ["#ffc23d", "#ff5c8a", "#4d9bff", "#2ecf9a"]) expect(html).toContain(colour);
+  it("draws every symbol as a line in the colour of its words, with no colour of its own", () => {
+    for (const [name, each] of SYMBOLS) {
+      const html = renderToStaticMarkup(createElement(each));
+      expect(html, name).toContain('stroke="currentColor"');
+      expect(html, name).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      expect(html, name).not.toContain("<mask");
+    }
   });
 
-  it("colours every section of an agent's settings, and never two neighbours alike", () => {
-    // Owner, 7 December 2026: only Access had a colour, and the other sections were grey.
-    const main = SECTIONS.map((each) => {
-      const html = renderToStaticMarkup(createElement(each));
-      expect(html).not.toContain("currentColor");
-      return [...html.matchAll(/fill="(#[0-9a-f]{6})"/g)].map((match) => match[1]).find((colour) => colour !== "#ffffff");
-    });
-    for (const colour of main) expect(colour).toMatch(/^#[0-9a-f]{6}$/);
-    for (let at = 1; at < main.length; at++) expect(main[at]).not.toBe(main[at - 1]);
+  it("draws at the size asked for and is hidden from screen readers, which read the place's name instead", () => {
+    for (const [name, each] of SYMBOLS) {
+      const html = renderToStaticMarkup(createElement(each, { size: 15, className: "mark" }));
+      expect(html, name).toContain('width="15"');
+      expect(html, name).toContain('height="15"');
+      expect(html, name).toContain('aria-hidden="true"');
+      expect(html, name).toMatch(/class="[^"]*\bmark\b/);
+    }
+  });
+
+  it("draws the same symbol twice with nothing shared between the copies, as on the sidebar and the phone's list at once", () => {
+    const html = renderToStaticMarkup(createElement(Fragment, null, ...SYMBOLS.flatMap(([, each], at) => [createElement(each, { key: `a${at}` }), createElement(each, { key: `b${at}` })])));
+    expect(html).not.toMatch(/\bid="/);
+  });
+
+  it("keeps no table of symbol colours", () => {
+    expect(Object.keys(places)).not.toContain("COLOURS");
   });
 });

@@ -22,7 +22,6 @@ import { ContextCenterSees } from "./ContextCenterSees";
 import { ago } from "./overview";
 import { store, useCatervas } from "./store";
 import { guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
-import { MAKE_TONE } from "./itemIcon";
 import { Button, EmptyNote, FIELD, ROW, rowTone, Switch } from "./ui";
 
 /*
@@ -387,7 +386,7 @@ export function ContextFileList({
             return (
               <li key={guide.id}>
                 <button type="button" className={`${ROW} ${rowTone(false)}`} style={{ paddingLeft: `${0.5 + depth * 0.85}rem` }} onClick={() => onOpenGuide?.(guide.id)}>
-                  <span className="shrink-0 text-ink-3">{guide.emoji ? <span aria-hidden="true">{guide.emoji}</span> : <FileText size={14} aria-hidden="true" className={MAKE_TONE.page} />}</span>
+                  <span className="shrink-0 text-ink-3">{guide.emoji ? <span aria-hidden="true">{guide.emoji}</span> : <FileText size={14} aria-hidden="true" />}</span>
                   <span className="min-w-0 flex-1 truncate">{guide.name}</span>
                   {guide.appendOnly && <Lock size={12} aria-label={CONTEXT_WORDS.appendOnly} className="shrink-0 text-ink-3" />}
                 </button>

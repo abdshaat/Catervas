@@ -19,13 +19,12 @@ import { useNeedsModel } from "./ConnectCato";
 import { CONNECT_CATO_WORDS } from "./connectCato";
 import { store, useCatervas } from "./store";
 import { Button, LogoMark, Seal } from "./ui";
-import { MAKE_TONE } from "./itemIcon";
 import { ScheduleSymbol } from "./placeSymbols";
 
 /** The symbol of what each way to start makes: a page in its blue, and a job as on the rail. */
 const MODE_ICON: Record<HomeMode, ReactNode> = {
   ask: <MessageSquare size={15} aria-hidden />,
-  page: <FileText size={15} aria-hidden className={MAKE_TONE.page} />,
+  page: <FileText size={15} aria-hidden />,
   job: <ScheduleSymbol size={15} />,
 };
 

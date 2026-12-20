@@ -6,7 +6,6 @@ import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, useDismiss } from "
 import { store, useCatervas } from "./store";
 import { addAgentRefusal } from "./people";
 import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
-import { MAKE_TONE } from "./itemIcon";
 import { Button, Cato, FIELD } from "./ui";
 import { HarnessLogo, ImportQuestion, WhereQuestion, type Where } from "./Welcome";
 import { workspacePrograms } from "./workspaceProgram";
@@ -361,7 +360,7 @@ export function NewAgent({
                 </span>
               </button>}
               <button role="menuitem" className={CHOICE} onClick={() => setMaking("page")}>
-                <FileText size={16} aria-hidden className={`mt-0.5 ${MAKE_TONE.page}`} />
+                <FileText size={16} aria-hidden className="mt-0.5" />
                 <span className="font-medium">New page</span>
               </button>
             </div>

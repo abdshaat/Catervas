@@ -23,7 +23,6 @@ import { HomeHero } from "./HomePrompt";
 import { PageMark } from "./PageMark";
 import { ArtifactsSymbol, ConnectorsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 import { ago, groupJobCount, recentActivity, recentConversations, runningCount, type RecentEntry } from "./overview";
-import { toneFor } from "./itemIcon";
 import { NewAgent, WorkspaceMark, WorkspaceMenu } from "./Rail";
 import { SETTINGS_TABS } from "./Sidebar";
 import { stepWorkspace } from "./workspaceOrder";
@@ -574,7 +573,7 @@ function RecentActivityList({ group, entries }: { group: GroupView; entries: Rec
             className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-hover"
           >
             {entry.kind === "item" ? (
-              <span className={`inline-flex size-6 shrink-0 items-center justify-center ${toneFor(entry.item)}`}>
+              <span className={`inline-flex size-6 shrink-0 items-center justify-center`}>
                 <PageMark page={entry.item} size={14} />
               </span>
             ) : (
@@ -605,7 +604,7 @@ function RecentFiles({ group, items }: { group: GroupView; items: WorkspaceItemS
             onClick={() => store.showItem(group.id, item.id)}
             className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-hover"
           >
-            <span className={`inline-flex size-6 shrink-0 items-center justify-center ${toneFor(item)}`}>
+            <span className={`inline-flex size-6 shrink-0 items-center justify-center`}>
               {/* A page shows its own emoji, as in the sidebar; the page symbol stands in when it has none. */}
               <PageMark page={item} size={14} />
             </span>
