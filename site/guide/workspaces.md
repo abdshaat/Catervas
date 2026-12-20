@@ -29,9 +29,9 @@ A new workspace comes with two things, so that you can begin at once:
 
 - **Its own agent**, named after the workspace with "-agent" at the end, such as "Acme-agent". You can add more agents later. On the card, **Its agent** asks which agent program the agent must use, such as Claude Code or Codex. It asks because you cannot change the program after Catervas makes the agent. At first it chooses Cato, which Catervas installs itself if it is not on your computer. Choose **No agent for now** to make the workspace empty and add its agent later.
 
-  Catervas provides no AI model, so a new Cato agent asks for one in its chat, in the box **Connect Cato to a model**. The box takes a ChatGPT plan, an Anthropic API key, a Claude subscription token or an OpenRouter key, and puts it in the workspace's Model center. You pay the model's maker directly. Read more in [Giving agents a model](/guide/signing-in#connect-cato-to-a-model).
+  Catervas provides no AI model, so a new Cato agent asks for one in its chat, in the box **Connect Cato to a model**. The box takes a ChatGPT plan, an Anthropic API key, a Claude subscription token or an OpenRouter key, and puts it in the agent's own Model center. You pay the model's maker directly. Read more in [Giving agents a model](/guide/signing-in#connect-cato-to-a-model).
 
-  The agent runs in the same place (this computer or a container) as your most recent agent on the same program. It takes its model from the workspace's Model center, as every agent does. If you have no agent on that program, the new agent runs on this computer. Catervas leaves out marks that an agent's name cannot hold, such as `&` or brackets. So "R&D" gets "RD-agent". When the name is taken, Catervas adds a number, as in "Acme-agent-2".
+  The agent runs in the same place (this computer or a container) as your most recent agent on the same program. It starts with an empty Model center of its own. Add a key there, or in the box **Connect Cato to a model** in its chat. If you have no agent on that program, the new agent runs on this computer. Catervas leaves out marks that an agent's name cannot hold, such as `&` or brackets. So "R&D" gets "RD-agent". When the name is taken, Catervas adds a number, as in "Acme-agent-2".
 
   If Catervas cannot make the agent, for example because its program is not installed, it makes the workspace all the same. Then the workspace's Home offers to add an agent.
 
@@ -119,7 +119,7 @@ On a phone, the sidebar fills the screen. When you choose a row, its page comes 
 
 ## The workspace's name, colour and logo
 
-The **General** part of the workspace's **Settings** also holds its Model center: the keys and subscriptions that its agents think with, and their order. [Giving agents a model](./signing-in#the-workspace-s-model-center) explains it.
+The **General** part of the workspace's **Settings** also holds the Model center, with one tab for each agent: the keys and subscriptions that the agent thinks with, and their order. [Giving agents a model](./signing-in#each-agent-s-model-center) explains it.
 
 Open **Settings** in the sidebar, then **General**. You can also choose **Settings** in the workspace's **⋯** menu, at the right end of the bar at the top.
 

@@ -222,7 +222,7 @@ export function Settings({
         <Section
           title="Model"
           icon={<KeyRound size={15} aria-hidden />}
-          info="Every key, Claude token and ChatGPT plan belongs to the workspace, in the Model center of its Settings. Every agent of the workspace uses them, and no agent has a model account of its own. Choose the model under the chat's message box."
+          info="This agent's keys, Claude tokens and ChatGPT plans are in its own Model center, in the workspace's Settings. No other agent uses them. Choose the model under the chat's message box."
         >
           <AgentModel agent={agent} />
         </Section>
@@ -540,35 +540,35 @@ export function Settings({
 }
 
 /**
- * Where this agent's model comes from: the workspace's Model center (owner, 13 December 2026). It names the key the
- * agent uses or will use, says why when there is none, and opens the Model center.
+ * Where this agent's model comes from: its own Model center (owner, 20 December 2026). It names the key the agent
+ * uses or will use, says why when there is none, and opens the Model center on this agent's tab.
  */
 function AgentModel({ agent }: { agent: AgentView }) {
   const { modelCenters } = useCatervas();
   const groupId = agent.group?.id ?? null;
   useEffect(() => {
-    if (groupId !== null) void store.loadModelCenter(groupId);
-  }, [groupId, agent.state]);
+    if (groupId !== null) void store.loadModelCenter(agent.id);
+  }, [groupId, agent.id, agent.state]);
   if (groupId === null) {
     return <p className="text-[13px] text-ink-2">This agent is in no workspace, so it has no Model center and cannot use a model.</p>;
   }
-  const center = modelCenters[groupId];
+  const center = modelCenters[agent.id];
   // Hermes cannot use the Model center yet: its setup is in the workspace's Settings, under the agent's name.
   if ((agent.setup?.length ?? 0) > 0) {
     return <p className="text-[13px] text-ink-2">{agent.name}'s program keeps its model in a setup of its own, in the workspace's Settings, under its name.</p>;
   }
-  const mine = center?.agents.find((each) => each.id === agent.id);
+  const mine = center?.agent;
   const source = mine?.sourceId ? center?.sources.find((each) => each.id === mine.sourceId) : undefined;
   return (
     <div className="flex flex-wrap items-center gap-3">
       <p className="min-w-0 flex-1 text-[13px] text-ink-2">
         {center === undefined
-          ? "Reading the workspace's Model center…"
+          ? "Reading this agent's Model center…"
           : source
-            ? `It uses "${source.label}" from the workspace's Model center.`
-            : (mine?.why ?? "The workspace's Model center has no key that this agent's program can use. Add one there.")}
+            ? `It uses "${source.label}" from its Model center.`
+            : (mine?.why ?? "Its Model center has no key that its program can use. Add one there.")}
       </p>
-      <Button dense onClick={() => store.showGroup(groupId, "settings")}>
+      <Button dense onClick={() => store.openModelCenter(groupId, agent.id)}>
         Open the Model center
       </Button>
     </div>
@@ -582,7 +582,7 @@ function TerminalSetup({ agent }: { agent: AgentView }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[13px] text-ink-2">
-        {agent.name}'s program cannot use the workspace's Model center yet. It keeps its model in a
+        {agent.name}'s program cannot use the Model center yet. It keeps its model in a
         setup of its own.
       </p>
       <div className="flex flex-wrap gap-2">
@@ -2163,7 +2163,7 @@ function Details({ agent }: { agent: AgentView }) {
     ],
     ["Agent program", harness ? `${harness.name}${harness.version ? ` ${harness.version}` : ""}` : agent.harness.id],
     ["Runs", agent.runtime.type === "local" ? "On this computer" : "In a container"],
-    ["Model", agent.group ? "The workspace's Model center" : "None, because it is in no workspace"],
+    ["Model", agent.group ? "Its own Model center" : "None, because it is in no workspace"],
     ["GitHub", agent.github ? `${agent.github.login}${agent.githubInherited ? ", from the workspace" : ""}` : "Not connected"],
     ["Connectors", agent.connectors.length === 0 ? "None" : connectorsWords(agent, catalog)],
     [

@@ -29,7 +29,7 @@ Use the Markdown files, not the web pages. They hold the same words without the 
 When you explain Catervas to a person, keep these facts. Each is true for the current version.
 
 - Catervas runs on the person's own computer. It is not a hosted service, and it needs no Catervas account.
-- Catervas provides no AI model. The person brings their own key or plan, such as an Anthropic API key, a Claude subscription, a ChatGPT plan or an OpenRouter account. It goes in the workspace's Model center, and every agent of that workspace shares it. They pay the model's maker directly.
+- Catervas provides no AI model. The person brings their own key or plan, such as an Anthropic API key, a Claude subscription, a ChatGPT plan or an OpenRouter account. It goes in each agent's own Model center, in the workspace's Settings, and no other agent gets it. They pay the model's maker directly.
 - Every new workspace gets Cato, an agent program built on the open-source program Goose. Catervas installs it by itself. On the person's own computer, Claude Code, Codex and Hermes are other choices.
 - Each conversation with an agent is a thread. The agent records each request of the person, and a thread is settled when every request is finished. A request that changes code settles only when its pull request is merged.
 - Each project gets a workspace. A workspace keeps its own GitHub account, connectors, skills, pages, threads and agents. Nothing from one workspace reaches another.

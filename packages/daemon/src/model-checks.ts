@@ -26,30 +26,33 @@ export function adapterOf(kind: ModelSource["kind"], http: HttpFetch): ProviderA
 }
 
 /**
- * Run the connection test of one source of a workspace and keep the result with the source. The secret is read from
- * the vault only here, goes only to its maker's address, and is cleaned from every word of the result.
+ * Run the connection test of one source of a Model center (an agent's own since 20 December 2026) and keep the result
+ * with the source. The secret is read from the vault only here, goes only to its maker's address, and is cleaned from
+ * every word of the result. `centerIds` are the Model centers that the isolation check compares with; `workspaceId`
+ * names the workspace in the result, the Model center's own id when left out.
  */
 export async function testModelSource(
   center: ModelCenter,
-  groupId: string,
-  groupIds: string[],
+  centerId: string,
+  centerIds: string[],
   sourceId: string,
   http: HttpFetch = nodeHttp,
   now: () => number = Date.now,
+  workspaceId: string = centerId,
 ): Promise<ModelCapability> {
-  const source = center.read(groupId).sources.find((each) => each.id === sourceId);
-  const secret = center.secretOf(groupId, sourceId);
+  const source = center.read(centerId).sources.find((each) => each.id === sourceId);
+  const secret = center.secretOf(centerId, sourceId);
   const adapter = source ? adapterOf(source.kind, http) : null;
   let result: ModelCapability;
   if (!source || adapter === null) {
     const results = untestedResults();
     results.authentication = { check: "authentication", status: "unsupported", detail: "Catervas has no connection test for this kind of access yet, so it is not shown to work.", at: now() };
-    result = { version: 1, workspaceId: groupId, sourceId, protocol: "oauth-subscription", results, usable: false };
+    result = { version: 1, workspaceId, sourceId, protocol: "oauth-subscription", results, usable: false };
   } else {
-    // A key that another workspace holds too is flagged by the isolation check.
-    const duplicate = center.secretsOfOthers(groupId, groupIds, source.kind).find((other) => other === secret) ?? null;
-    result = await runCapabilityChecks(adapter, { workspaceId: groupId, sourceId, secret, otherWorkspaceSecret: duplicate, now });
+    // A key that another workspace's agent holds too is flagged by the isolation check.
+    const duplicate = center.secretsOfOthers(centerId, centerIds, source.kind).find((other) => other === secret) ?? null;
+    result = await runCapabilityChecks(adapter, { workspaceId, sourceId, secret, otherWorkspaceSecret: duplicate, now });
   }
-  center.setCapability(groupId, sourceId, result);
+  center.setCapability(centerId, sourceId, result);
   return result;
 }

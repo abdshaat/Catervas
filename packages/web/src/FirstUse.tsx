@@ -598,11 +598,11 @@ function go(action: StepAction): void {
   switch (action.kind) {
     case "sign-in": {
       // A Cato agent on this computer gets its model from its chat, where "Connect Cato to a model" waits (Cato build
-      // 3). Anywhere else the key goes straight in the workspace's Model center.
+      // 3). Anywhere else the key goes straight in the agent's own Model center, on its tab.
       const { agents } = store.snapshot();
       const agent = agents.find((each) => each.id === action.agentId);
       if (agent?.harness.id === "goose") void store.selectAgent(action.agentId);
-      else if (agent?.group) store.showGroup(agent.group.id, "settings");
+      else if (agent?.group) store.openModelCenter(agent.group.id, agent.id);
       return;
     }
     case "chat":

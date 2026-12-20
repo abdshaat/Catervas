@@ -123,8 +123,10 @@ export interface State {
   me: Me | null;
   /** Each workspace's people, by the workspace's id, once read. */
   people: Record<string, Members>;
-  /** Each workspace's Model center, once its Settings were opened. */
+  /** Each agent's own Model center, by agent, once read. */
   modelCenters: Record<string, ModelCenterView>;
+  /** The agent whose Model center each workspace's Settings show, by workspace. */
+  modelCenterAgents: Record<string, string>;
   /** Who else has each open page open, by the item's id, as the live stream last said. */
   viewers: Record<string, ItemViewers>;
   /** The group shown on the Groups page. */
@@ -335,6 +337,7 @@ class Store {
     openAgentJob: null,
     spendingChanges: {},
     modelCenters: {},
+    modelCenterAgents: {},
     activityChanges: {},
     threads: {},
     notices: {},
@@ -893,8 +896,8 @@ class Store {
       // once for a burst of changes, and only where they were read already.
       this.threadsSoon(message.groupId as string);
     } else if (message.type === "modelCenter") {
-      const groupId = message.groupId as string;
-      if (this.state.modelCenters[groupId]) void this.loadModelCenter(groupId);
+      const agentId = message.agentId as string;
+      if (this.state.modelCenters[agentId]) void this.loadModelCenter(agentId);
     } else if (message.type === "spending") {
       const groupId = message.groupId as string;
       this.set({ spendingChanges: { ...this.state.spendingChanges, [groupId]: (this.state.spendingChanges[groupId] ?? 0) + 1 } });
@@ -2059,28 +2062,39 @@ class Store {
     this.set({ ...(me && { me }), people });
   }
 
-  /** Read a workspace's Model center. */
-  async loadModelCenter(groupId: string): Promise<boolean> {
-    const view = await call<ModelCenterView>("GET", `/api/groups/${groupId}/model-center`).catch(() => null);
-    if (view) this.keepModelCenter(groupId, view);
+  /** Read an agent's own Model center (owner, 20 December 2026). */
+  async loadModelCenter(agentId: string): Promise<boolean> {
+    const view = await call<ModelCenterView>("GET", `/api/agents/${agentId}/model-center`).catch(() => null);
+    if (view) this.keepModelCenter(agentId, view);
     return view !== null;
   }
 
-  private keepModelCenter(groupId: string, view: ModelCenterView): void {
-    this.set({ modelCenters: { ...this.state.modelCenters, [groupId]: view } });
+  private keepModelCenter(agentId: string, view: ModelCenterView): void {
+    this.set({ modelCenters: { ...this.state.modelCenters, [agentId]: view } });
+  }
+
+  /** Open the Model center in the workspace's Settings on this agent's tab. */
+  openModelCenter(groupId: string, agentId: string): void {
+    this.set({ modelCenterAgents: { ...this.state.modelCenterAgents, [groupId]: agentId } });
+    this.showGroup(groupId, "settings");
+  }
+
+  /** Choose the agent whose Model center the workspace's Settings show. */
+  chooseModelCenterAgent(groupId: string, agentId: string): void {
+    this.set({ modelCenterAgents: { ...this.state.modelCenterAgents, [groupId]: agentId } });
   }
 
   /** A change to a Model center: the answer is the Model center as it is now. Problems show as for any change. */
-  private async changeModelCenter(groupId: string, action: () => Promise<ModelCenterView>, from: string): Promise<boolean> {
+  private async changeModelCenter(agentId: string, action: () => Promise<ModelCenterView>, from: string): Promise<boolean> {
     const view = await this.attempt(action, from);
-    if (view) this.keepModelCenter(groupId, view);
+    if (view) this.keepModelCenter(agentId, view);
     return view !== undefined;
   }
 
   /** Save a pasted key. The answer is null when it was saved, or Catervas's reason for refusing it, shown beside the box. */
-  async addModelKey(groupId: string, key: string, kind?: ModelSourceKind, label?: string): Promise<string | null> {
+  async addModelKey(agentId: string, key: string, kind?: ModelSourceKind, label?: string): Promise<string | null> {
     try {
-      this.keepModelCenter(groupId, await call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/keys`, { key, ...(kind && { kind }), ...(label && { label }) }));
+      this.keepModelCenter(agentId, await call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/keys`, { key, ...(kind && { kind }), ...(label && { label }) }));
       return null;
     } catch (error) {
       if (isSignedOut(error)) this.set({ phase: "signed-out" });
@@ -2088,45 +2102,45 @@ class Store {
     }
   }
 
-  addChatGptPlan(groupId: string): Promise<boolean> {
+  addChatGptPlan(agentId: string): Promise<boolean> {
     // The sign-in page shows in the Model center while the request waits, through the live connection.
-    setTimeout(() => void this.loadModelCenter(groupId), 1500);
-    setTimeout(() => void this.loadModelCenter(groupId), 4000);
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/chatgpt`, {}), "addChatGptPlan");
+    setTimeout(() => void this.loadModelCenter(agentId), 1500);
+    setTimeout(() => void this.loadModelCenter(agentId), 4000);
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/chatgpt`, {}), "addChatGptPlan");
   }
 
-  renameModelSource(groupId: string, sourceId: string, label: string): Promise<boolean> {
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PATCH", `/api/groups/${groupId}/model-center/sources/${sourceId}`, { label }), "renameModelSource");
+  renameModelSource(agentId: string, sourceId: string, label: string): Promise<boolean> {
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("PATCH", `/api/agents/${agentId}/model-center/sources/${sourceId}`, { label }), "renameModelSource");
   }
 
-  tryModelSourceAgain(groupId: string, sourceId: string): Promise<boolean> {
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PATCH", `/api/groups/${groupId}/model-center/sources/${sourceId}`, { tryAgain: true }), "tryModelSourceAgain");
+  tryModelSourceAgain(agentId: string, sourceId: string): Promise<boolean> {
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("PATCH", `/api/agents/${agentId}/model-center/sources/${sourceId}`, { tryAgain: true }), "tryModelSourceAgain");
   }
 
   /** Test a source against its maker: signs in, calls a tool. The answer is kept with the source. */
-  testModelSource(groupId: string, sourceId: string): Promise<boolean> {
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("POST", `/api/groups/${groupId}/model-center/sources/${sourceId}/test`), "testModelSource");
+  testModelSource(agentId: string, sourceId: string): Promise<boolean> {
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/sources/${sourceId}/test`), "testModelSource");
   }
 
-  removeModelSource(groupId: string, sourceId: string): Promise<boolean> {
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("DELETE", `/api/groups/${groupId}/model-center/sources/${sourceId}`), "removeModelSource");
+  removeModelSource(agentId: string, sourceId: string): Promise<boolean> {
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("DELETE", `/api/agents/${agentId}/model-center/sources/${sourceId}`), "removeModelSource");
   }
 
-  setModelOrder(groupId: string, order: string[]): Promise<boolean> {
+  setModelOrder(agentId: string, order: string[]): Promise<boolean> {
     // Shown at once, so that a move does not wait for the answer.
-    const held = this.state.modelCenters[groupId];
-    if (held) this.keepModelCenter(groupId, { ...held, order });
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PUT", `/api/groups/${groupId}/model-center/order`, { order }), "setModelOrder");
+    const held = this.state.modelCenters[agentId];
+    if (held) this.keepModelCenter(agentId, { ...held, order });
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("PUT", `/api/agents/${agentId}/model-center/order`, { order }), "setModelOrder");
   }
 
-  setContinueAfterLimit(groupId: string, continueAfterLimit: boolean): Promise<boolean> {
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PUT", `/api/groups/${groupId}/model-center/continue-after-limit`, { continueAfterLimit }), "setContinueAfterLimit");
+  setContinueAfterLimit(agentId: string, continueAfterLimit: boolean): Promise<boolean> {
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("PUT", `/api/agents/${agentId}/model-center/continue-after-limit`, { continueAfterLimit }), "setContinueAfterLimit");
   }
 
-  setModelAtLimit(groupId: string, atLimit: ModelAtLimit): Promise<boolean> {
-    const held = this.state.modelCenters[groupId];
-    if (held) this.keepModelCenter(groupId, { ...held, atLimit });
-    return this.changeModelCenter(groupId, () => call<ModelCenterView>("PUT", `/api/groups/${groupId}/model-center/at-limit`, { atLimit }), "setModelAtLimit");
+  setModelAtLimit(agentId: string, atLimit: ModelAtLimit): Promise<boolean> {
+    const held = this.state.modelCenters[agentId];
+    if (held) this.keepModelCenter(agentId, { ...held, atLimit });
+    return this.changeModelCenter(agentId, () => call<ModelCenterView>("PUT", `/api/agents/${agentId}/model-center/at-limit`, { atLimit }), "setModelAtLimit");
   }
 
   /** The address of a connector's sign-in page, for the browser to go to, or undefined when the host refused. */

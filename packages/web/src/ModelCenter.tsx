@@ -23,19 +23,25 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   MODEL_SOURCE_INFO,
   modelKindOfKey,
+  modelKindsWords,
+  modelKindWords,
   type ModelCenterView,
   type ModelSource,
   type ModelSourceKind,
 } from "@catervas/core";
-import type { GroupView } from "@catervas/daemon";
+import type { AgentView, GroupView } from "@catervas/daemon";
 import { store, useCatervas } from "./store";
-import { Button, FIELD, Switch } from "./ui";
+import { Button, FIELD, Seal, Switch } from "./ui";
 
 /*
- * The Model center of a workspace (owner, 12 December 2026), in the workspace's Settings. It keeps any number of keys
- * and subscriptions of each kind, and one order of use of any length: number 1 is the main one, every number after it
- * a fallback. Symbols carry most of the meaning; each explanation sits behind an (i) button. The design is the mockup
+ * The Model center (owner, 12 December 2026), in the workspace's Settings. It keeps any number of keys and
+ * subscriptions of each kind, and one order of use of any length: number 1 is the main one, every number after it a
+ * fallback. Symbols carry most of the meaning; each explanation sits behind an (i) button. The design is the mockup
  * "Model center in workspace Settings" in the Design System.
+ *
+ * Since 20 December 2026 (owner) each agent has a Model center of its own. A row of tabs at the top picks the agent,
+ * and everything below belongs to that agent alone: its keys, its order and what it does at a limit. Kinds that the
+ * agent's program cannot use are named, with the reason, instead of being saved and passed over in silence.
  */
 
 /** The order in which the kinds are shown: API keys first, then subscriptions. */
@@ -172,7 +178,7 @@ function resting(source: ModelSource, now: number): boolean {
 }
 
 /** A source's state as a symbol with a word: ready, or resting at its limit until a time. */
-function SourceState({ source, now, groupId }: { source: ModelSource; now: number; groupId: string }) {
+function SourceState({ source, now, agentId }: { source: ModelSource; now: number; agentId: string }) {
   if (resting(source, now)) {
     return (
       <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-wait-ink" title={source.lastProblem ?? undefined}>
@@ -180,7 +186,7 @@ function SourceState({ source, now, groupId }: { source: ModelSource; now: numbe
         At limit until {clock(source.limitedUntil!)}
         <button
           type="button"
-          onClick={() => void store.tryModelSourceAgain(groupId, source.id)}
+          onClick={() => void store.tryModelSourceAgain(agentId, source.id)}
           className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-ink-2 hover:bg-hover hover:text-ink"
           aria-label={`Try ${source.label} again now`}
         >
@@ -209,7 +215,7 @@ function SourceState({ source, now, groupId }: { source: ModelSource; now: numbe
       {words}
       <button
         type="button"
-        onClick={() => void store.testModelSource(groupId, source.id)}
+        onClick={() => void store.testModelSource(agentId, source.id)}
         className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-ink-2 hover:bg-hover hover:text-ink"
         aria-label={`Test ${source.label}`}
       >
@@ -235,21 +241,9 @@ function PlaceBadge({ at }: { at: number }) {
 }
 
 export function ModelCenterSection({ group }: { group: GroupView }) {
-  const view = useCatervas().modelCenters[group.id];
-  const [failed, setFailed] = useState(false);
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    setFailed(false);
-    void store.loadModelCenter(group.id).then((ok) => setFailed(!ok));
-  }, [group.id]);
-  // A source resting at its limit comes back by itself; the screen checks the clock each minute.
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  const pasteRef = useRef<HTMLInputElement>(null);
-  const [preset, setPreset] = useState<ModelSourceKind | null>(null);
-
+  const { agents, modelCenterAgents } = useCatervas();
+  const members = agents.filter((agent) => agent.group?.id === group.id);
+  const agent = members.find((each) => each.id === modelCenterAgents[group.id]) ?? members[0] ?? null;
   return (
     <section className="border-b border-line pt-1 pb-6" aria-labelledby={`model-center-${group.id}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -261,41 +255,120 @@ export function ModelCenterSection({ group }: { group: GroupView }) {
         </h3>
         <Tip
           label="Model center"
-          text={`The keys and subscriptions that the agents of ${group.name} think with. Catervas includes no AI model: each use is paid to its maker. An agent with a key or sign-in of its own keeps using that.`}
+          text={`Each agent of ${group.name} has its own keys and subscriptions. Choose an agent, then add the keys it thinks with. Other agents do not get them. Catervas includes no AI model: each use is paid to its maker.`}
         />
       </div>
-      {!view ? (
-        <p className="mt-3 text-[13px] text-ink-3 md:pl-[26px]">
-          {failed ? "Catervas could not read the Model center." : "Reading the Model center…"}
-          {failed && (
-            <Button dense className="ml-2" onClick={() => void store.loadModelCenter(group.id).then((ok) => setFailed(!ok))}>
-              Try again
-            </Button>
-          )}
-        </p>
+      {members.length === 0 || agent === null ? (
+        <p className="mt-3 text-[13px] text-ink-3 md:pl-[26px]">This workspace has no agent yet. Each agent gets its own Model center here.</p>
       ) : (
-        <div className="mt-3 space-y-6 md:pl-[26px]">
-          <OrderPart group={group} view={view} now={now} />
-          <SourcesPart
-            group={group}
-            view={view}
-            now={now}
-            pasteRef={pasteRef}
-            preset={preset}
-            onPreset={(kind) => {
-              setPreset(kind);
-              pasteRef.current?.focus();
-            }}
-          />
-          <AgentsPart view={view} />
+        <div className="mt-3 space-y-4 md:pl-[26px]">
+          <AgentTabs group={group} members={members} chosen={agent.id} />
+          <AgentCenter key={agent.id} agent={agent} />
         </div>
       )}
     </section>
   );
 }
 
+/** One tab for each agent of the workspace. The arrow keys move between them, as in any row of tabs. */
+function AgentTabs({ group, members, chosen }: { group: GroupView; members: AgentView[]; chosen: string }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const choose = (at: number) => {
+    const next = members[(at + members.length) % members.length]!;
+    store.chooseModelCenterAgent(group.id, next.id);
+    setTimeout(() => listRef.current?.querySelector<HTMLElement>(`[data-agent="${next.id}"]`)?.focus(), 0);
+  };
+  return (
+    <div ref={listRef} role="tablist" aria-label="Agents" className="flex flex-wrap gap-1.5">
+      {members.map((member, at) => {
+        const on = member.id === chosen;
+        return (
+          <button
+            key={member.id}
+            type="button"
+            role="tab"
+            id={`model-center-tab-${member.id}`}
+            data-agent={member.id}
+            aria-selected={on}
+            aria-controls={`model-center-panel-${member.id}`}
+            tabIndex={on ? 0 : -1}
+            onClick={() => store.chooseModelCenterAgent(group.id, member.id)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowRight") choose(at + 1);
+              else if (event.key === "ArrowLeft") choose(at - 1);
+              else if (event.key === "Home") choose(0);
+              else if (event.key === "End") choose(members.length - 1);
+              else return;
+              event.preventDefault();
+            }}
+            className={`inline-flex h-9 items-center gap-2 rounded-full border py-0 pr-3 pl-1 text-[13px] font-medium ${
+              on ? "border-ink bg-canvas text-ink shadow-sm" : "border-line-mid bg-sunken text-ink-2 hover:border-ink hover:text-ink"
+            }`}
+          >
+            <Seal agent={member} size={24} />
+            {member.name}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One agent's own Model center: what it uses now, its order and its keys. */
+function AgentCenter({ agent }: { agent: AgentView }) {
+  const view = useCatervas().modelCenters[agent.id];
+  const [failed, setFailed] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  // Read again when the agent starts or stops, because the key it uses is chosen at its start.
+  useEffect(() => {
+    setFailed(false);
+    void store.loadModelCenter(agent.id).then((ok) => setFailed(!ok));
+  }, [agent.id, agent.state]);
+  // A source resting at its limit comes back by itself; the screen checks the clock each minute.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const pasteRef = useRef<HTMLInputElement>(null);
+  const [preset, setPreset] = useState<ModelSourceKind | null>(null);
+  return (
+    <div role="tabpanel" id={`model-center-panel-${agent.id}`} aria-labelledby={`model-center-tab-${agent.id}`} className="space-y-6">
+      {!view ? (
+        <p className="text-[13px] text-ink-3">
+          {failed ? "Catervas could not read this agent's Model center." : "Reading the Model center…"}
+          {failed && (
+            <Button dense className="ml-2" onClick={() => void store.loadModelCenter(agent.id).then((ok) => setFailed(!ok))}>
+              Try again
+            </Button>
+          )}
+        </p>
+      ) : (
+        <>
+          <InUse view={view} />
+          {view.agent.kinds.length > 0 && (
+            <>
+              <OrderPart agentId={agent.id} view={view} now={now} />
+              <SourcesPart
+                agentId={agent.id}
+                view={view}
+                now={now}
+                pasteRef={pasteRef}
+                preset={preset}
+                onPreset={(kind) => {
+                  setPreset(kind);
+                  pasteRef.current?.focus();
+                }}
+              />
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The order of use: number 1 is the main one, and every number after it is a fallback. Any length. */
-function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterView; now: number }) {
+function OrderPart({ agentId, view, now }: { agentId: string; view: ModelCenterView; now: number }) {
   const listRef = useRef<HTMLDivElement>(null);
   /** Where keyboard focus goes once the list is drawn again, so that a keyboard user keeps their place. */
   const focusNext = useRef<string | null>(null);
@@ -314,7 +387,7 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
     next.splice(to, 0, id!);
     // Focus follows the key it moved, on the same button where that is still there.
     focusNext.current = `[data-source="${id}"] [data-act="${to < from ? (to === 0 ? "down" : "up") : to === next.length - 1 ? "up" : "down"}"]`;
-    void store.setModelOrder(group.id, next);
+    void store.setModelOrder(agentId, next);
   };
   return (
     <div className="space-y-2" ref={listRef}>
@@ -324,16 +397,16 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
         <Tip
           label="Order"
           steps={[
-            "Agents use number 1, the main one, first.",
-            "When it reaches a limit, they move to number 2, then 3, and so on.",
+            `${view.agent.name} uses number 1, the main one, first.`,
+            "When it reaches a limit, it moves to number 2, then 3, and so on.",
             "Move a key with the arrows. Take it out with the minus. It stays saved below.",
           ]}
         />
         <span className="flex-1" />
-        <AtLimitSwitch group={group} view={view} />
+        <AtLimitSwitch agentId={agentId} view={view} />
         <span className="inline-flex items-center gap-1.5">
           <span className="text-[12px] text-ink-2">Continue after a limit</span>
-          <Switch label="Continue after a limit" on={view.continueAfterLimit} onChange={(on) => void store.setContinueAfterLimit(group.id, on)} />
+          <Switch label="Continue after a limit" on={view.continueAfterLimit} onChange={(on) => void store.setContinueAfterLimit(agentId, on)} />
           <Tip label="Continue after a limit" side="end" steps={[
             "When a conversation pauses at a model limit, Catervas continues it once a suitable key is ready.",
             "If you switch this off, paused conversations wait for your next message.",
@@ -368,7 +441,7 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
                     {source.end && <span className="font-mono">•••• {source.end}</span>}
                   </span>
                 </span>
-                <SourceState source={source} now={now} groupId={group.id} />
+                <SourceState source={source} now={now} agentId={agentId} />
                 <span className="ml-auto flex items-center">
                   {at > 1 && (
                     <Button variant="quiet" iconOnly dense data-act="main" aria-label={`Make ${source.label} the main one`} title="Make main" onClick={() => move(at, 0)}>
@@ -393,7 +466,7 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
                       // Focus goes to the same button of the row that takes this one's place, or to the chip of this key below.
                       const after = rest[at] ?? rest[at - 1];
                       focusNext.current = after ? `[data-source="${after}"] [data-act="out"]` : `[data-chip="${id}"]`;
-                      void store.setModelOrder(group.id, rest);
+                      void store.setModelOrder(agentId, rest);
                     }}
                   >
                     <Minus size={14} aria-hidden />
@@ -415,7 +488,7 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
               data-chip={source.id}
               onClick={() => {
                 focusNext.current = `[data-source="${source.id}"] [data-act="out"]`;
-                void store.setModelOrder(group.id, [...order, source.id]);
+                void store.setModelOrder(agentId, [...order, source.id]);
               }}
               className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-mid bg-canvas py-0 pr-2.5 pl-1 text-[12px] font-medium hover:border-ink"
               aria-label={`Add ${source.label} to the end of the order`}
@@ -432,7 +505,7 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
 }
 
 /** What happens at a limit: move to the next in the order, or stop. */
-function AtLimitSwitch({ group, view }: { group: GroupView; view: ModelCenterView }) {
+function AtLimitSwitch({ agentId, view }: { agentId: string; view: ModelCenterView }) {
   const choices = [
     { value: "fallback" as const, label: "Next in order", icon: <CornerDownRight size={14} aria-hidden /> },
     { value: "stop" as const, label: "Stop", icon: <Square size={12} aria-hidden /> },
@@ -450,7 +523,7 @@ function AtLimitSwitch({ group, view }: { group: GroupView; view: ModelCenterVie
               type="button"
               role="radio"
               aria-checked={on}
-              onClick={() => void store.setModelAtLimit(group.id, choice.value)}
+              onClick={() => void store.setModelAtLimit(agentId, choice.value)}
               className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-medium ${
                 on ? `bg-canvas shadow-sm ${choice.value === "stop" ? "text-fail-ink" : "text-ink"}` : "text-ink-3 hover:text-ink"
               }`}
@@ -465,8 +538,8 @@ function AtLimitSwitch({ group, view }: { group: GroupView; view: ModelCenterVie
         label="At a limit"
         side="end"
         steps={[
-          "Next in order: the agent moves to the next key and sends your message again.",
-          "Stop: the agent pauses instead of trying another key.",
+          `Next in order: ${view.agent.name} moves to the next key and sends your message again.`,
+          `Stop: ${view.agent.name} pauses instead of trying another key.`,
         ]}
       />
     </span>
@@ -475,14 +548,14 @@ function AtLimitSwitch({ group, view }: { group: GroupView; view: ModelCenterVie
 
 /** The paste box and each kind's saved keys and subscriptions. */
 function SourcesPart({
-  group,
+  agentId,
   view,
   now,
   pasteRef,
   preset,
   onPreset,
 }: {
-  group: GroupView;
+  agentId: string;
   view: ModelCenterView;
   now: number;
   pasteRef: React.RefObject<HTMLInputElement | null>;
@@ -497,9 +570,9 @@ function SourcesPart({
         <Tip
           label="Keys and subscriptions"
           steps={[
-            "Copy an API key from Anthropic, OpenAI, Google, xAI or OpenRouter.",
+            `Copy a key that ${view.agent.program} can use: ${keyMakers(view)}.`,
             "Paste it in the box. Catervas finds its maker by itself.",
-            "Add as many as you like, of any kind. Each new one joins the end of the order.",
+            `Add as many as you like. Each new one joins the end of ${view.agent.name}'s order. Other agents do not get it.`,
           ]}
         />
         <span className="flex-1" />
@@ -508,35 +581,38 @@ function SourcesPart({
           Kept on this computer
         </span>
       </div>
-      <PasteBox groupId={group.id} inputRef={pasteRef} preset={preset} onPreset={onPreset} />
+      <PasteBox agentId={agentId} view={view} inputRef={pasteRef} preset={preset} onPreset={onPreset} />
       {view.signingIn && <ChatGptSignIn page={view.signingIn.page} />}
       <div className="grid gap-3 sm:grid-cols-2">
-        {KINDS.map((kind) => (
+        {KINDS.filter((kind) => view.agent.kinds.includes(kind)).map((kind) => (
           <KindCard
             key={kind}
             kind={kind}
-            group={group}
+            agentId={agentId}
             view={view}
             now={now}
             onAdd={() => {
-              if (kind === "chatgpt") void store.addChatGptPlan(group.id);
+              if (kind === "chatgpt") void store.addChatGptPlan(agentId);
               else onPreset(kind);
             }}
           />
         ))}
       </div>
+      <CannotUse view={view} />
     </div>
   );
 }
 
 /** One box for every key: Catervas reads its start, shows the maker, and saves it in the maker's place. */
 function PasteBox({
-  groupId,
+  agentId,
+  view,
   inputRef,
   preset,
   onPreset,
 }: {
-  groupId: string;
+  agentId: string;
+  view: ModelCenterView;
   inputRef: React.RefObject<HTMLInputElement | null>;
   preset: ModelSourceKind | null;
   onPreset: (kind: ModelSourceKind | null) => void;
@@ -547,11 +623,12 @@ function PasteBox({
   const found = key.trim().length > 3 ? modelKindOfKey(key) : null;
   const unknown = key.trim().length > 6 && found === null;
   const mismatch = preset !== null && found !== null && found !== preset;
+  const unusable = found !== null && !view.agent.kinds.includes(found);
   const problemId = useId();
   const save = async () => {
-    if (!found || saving) return;
+    if (!found || unusable || saving) return;
     setSaving(true);
-    const refused = await store.addModelKey(groupId, key.trim(), preset ?? undefined);
+    const refused = await store.addModelKey(agentId, key.trim(), preset ?? undefined);
     setSaving(false);
     if (refused) setProblem(refused);
     else {
@@ -560,7 +637,7 @@ function PasteBox({
       onPreset(null);
     }
   };
-  const shown = problem ?? (unknown ? "Catervas does not know this kind of key. It takes keys that start with sk-ant-, sk-, AIza, xai- or sk-or-." : mismatch ? `This is ${MODEL_SOURCE_INFO[found].name}, not ${MODEL_SOURCE_INFO[preset].name}.` : null);
+  const shown = problem ?? (unknown ? "Catervas does not know this kind of key. It takes keys that start with sk-ant-, sk-, AIza, xai- or sk-or-." : mismatch ? `This is ${MODEL_SOURCE_INFO[found].name}, not ${MODEL_SOURCE_INFO[preset].name}.` : unusable ? `${view.agent.program} cannot use ${modelKindWords(found)}. It can use ${keyMakers(view)}.` : null);
   return (
     <div className="space-y-1.5">
       <form
@@ -599,13 +676,13 @@ function PasteBox({
           }}
           className="min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-ink-3 focus-visible:outline-none"
         />
-        {found && !mismatch && (
+        {found && !mismatch && !unusable && (
           <span className="hidden items-center gap-1 text-[13px] font-semibold whitespace-nowrap sm:inline-flex">
             <CornerDownRight size={13} aria-hidden className="text-ink-3" />
             {MODEL_SOURCE_INFO[found].name}
           </span>
         )}
-        <Button type="submit" variant="primary" dense disabled={!found || mismatch || saving} aria-busy={saving}>
+        <Button type="submit" variant="primary" dense disabled={!found || mismatch || unusable || saving} aria-busy={saving}>
           Save
         </Button>
       </form>
@@ -642,7 +719,7 @@ function ChatGptSignIn({ page }: { page: string | null }) {
 }
 
 /** One kind's place: its saved keys or subscriptions, any number, and a button that adds one more. */
-function KindCard({ kind, group, view, now, onAdd }: { kind: ModelSourceKind; group: GroupView; view: ModelCenterView; now: number; onAdd: () => void }) {
+function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; agentId: string; view: ModelCenterView; now: number; onAdd: () => void }) {
   const info = MODEL_SOURCE_INFO[kind];
   const sources = view.sources.filter((source) => source.kind === kind);
   const busy = kind === "chatgpt" && view.signingIn !== null;
@@ -661,7 +738,7 @@ function KindCard({ kind, group, view, now, onAdd }: { kind: ModelSourceKind; gr
       {sources.length > 0 && (
         <ul className="divide-y divide-line">
           {sources.map((source) => (
-            <SourceRow key={source.id} source={source} group={group} view={view} now={now} />
+            <SourceRow key={source.id} source={source} agentId={agentId} view={view} now={now} />
           ))}
         </ul>
       )}
@@ -684,12 +761,12 @@ function kindSteps(kind: ModelSourceKind): string[] {
     case "claude":
       return ["Run claude setup-token in a terminal, and sign in.", "Paste the token it prints. It starts with sk-ant-oat."];
     case "chatgpt":
-      return ["Start a Cato agent in this workspace.", "Click Add, then sign in on the OpenAI page.", "Add one plan for each ChatGPT account."];
+      return ["Start this agent.", "Click Add, then sign in on the OpenAI page.", "Give each ChatGPT account to one agent only. Two agents on one account sign each other out."];
   }
 }
 
 /** One saved key or subscription: its name, the end of the key, its place in the order and its state. */
-function SourceRow({ source, group, view, now }: { source: ModelSource; group: GroupView; view: ModelCenterView; now: number }) {
+function SourceRow({ source, agentId, view, now }: { source: ModelSource; agentId: string; view: ModelCenterView; now: number }) {
   const at = view.order.indexOf(source.id);
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -714,7 +791,7 @@ function SourceRow({ source, group, view, now }: { source: ModelSource; group: G
           onSubmit={(event) => {
             event.preventDefault();
             if (name.trim())
-              void store.renameModelSource(group.id, source.id, name.trim()).then(() => {
+              void store.renameModelSource(agentId, source.id, name.trim()).then(() => {
                 setRenaming(false);
                 back(pencil);
               });
@@ -748,7 +825,7 @@ function SourceRow({ source, group, view, now }: { source: ModelSource; group: G
           </span>
         </span>
       )}
-      {!renaming && !removing && <SourceState source={source} now={now} groupId={group.id} />}
+      {!renaming && !removing && <SourceState source={source} now={now} agentId={agentId} />}
       {!renaming && !removing && (
         <span className="flex items-center">
           <Button ref={pencil} variant="quiet" iconOnly dense aria-label={`Rename ${source.label}`} title="Rename" onClick={() => setRenaming(true)}>
@@ -771,7 +848,7 @@ function SourceRow({ source, group, view, now }: { source: ModelSource; group: G
         >
           <Trash2 size={13} aria-hidden className="text-fail-ink" />
           Remove? Catervas forgets it.
-          <Button dense variant="danger" autoFocus onClick={() => void store.removeModelSource(group.id, source.id)}>
+          <Button dense variant="danger" autoFocus onClick={() => void store.removeModelSource(agentId, source.id)}>
             Remove
           </Button>
           <Button
@@ -793,36 +870,56 @@ function SourceRow({ source, group, view, now }: { source: ModelSource; group: G
   );
 }
 
-/** Which source each agent of the workspace thinks with now, or why it uses none. */
-function AgentsPart({ view }: { view: ModelCenterView }) {
-  if (view.agents.length === 0) return null;
-  const byId = new Map(view.sources.map((source) => [source.id, source]));
+/** The kinds this agent's program can use, as a person lists them. */
+function keyMakers(view: ModelCenterView): string {
+  return modelKindsWords(view.agent.kinds);
+}
+
+/** The agent's program, what it can use, and the key it uses now or why it uses none. */
+function InUse({ view }: { view: ModelCenterView }) {
+  const source = view.agent.sourceId ? view.sources.find((each) => each.id === view.agent.sourceId) : undefined;
+  if (view.agent.kinds.length === 0) {
+    return (
+      <p className="flex items-start gap-2 rounded-xl border border-dashed border-line-mid bg-sunken px-3 py-3 text-[13px] text-ink-2">
+        <Info size={15} aria-hidden className="mt-0.5 shrink-0 text-ink-3" />
+        {view.agent.name} runs on {view.agent.program}, which cannot use the Model center yet. It keeps its model in a setup of its own.
+      </p>
+    );
+  }
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <h4 className="text-[13px] font-semibold">Agents</h4>
-        <Tip label="Agents" text="Which key each agent of this workspace thinks with now. A change to the order reaches a running agent at its next start, or at its next limit." />
-      </div>
-      <ul className="flex flex-wrap gap-2">
-        {view.agents.map((agent) => {
-          const source = agent.sourceId ? byId.get(agent.sourceId) : undefined;
-          return (
-            <li key={agent.id} className={`inline-flex min-h-8 items-center gap-2 rounded-full border px-2.5 text-[12px] ${agent.why && source ? "border-wait" : "border-line"}`}>
-              <span className="font-medium">{agent.name}</span>
-              <CornerDownRight size={12} aria-hidden className="text-ink-3" />
-              {source ? (
-                <>
-                  <KindMark kind={source.kind} size={18} />
-                  {source.label}
-                  {agent.why && <Tip label={agent.name} text={agent.why} side="end" />}
-                </>
-              ) : (
-                <span className="text-ink-3">{agent.why ?? "None"}</span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+      <span className="text-ink-2">
+        {view.agent.name} runs on {view.agent.program}, which can use {keyMakers(view)}.
+      </span>
+      <span className={`inline-flex min-h-8 items-center gap-2 rounded-full border px-2.5 text-[12px] ${view.agent.why && source ? "border-wait" : "border-line"}`}>
+        <CornerDownRight size={12} aria-hidden className="text-ink-3" />
+        {source ? (
+          <>
+            <KindMark kind={source.kind} size={18} />
+            Uses {source.label}
+            {view.agent.why && <Tip label={view.agent.name} text={view.agent.why} side="end" />}
+          </>
+        ) : (
+          <span className="text-ink-3">{view.agent.why ?? "No key"}</span>
+        )}
+      </span>
     </div>
+  );
+}
+
+/** The kinds that the agent's program cannot use, each with its mark, so that nobody adds one and wonders why it is passed over. */
+function CannotUse({ view }: { view: ModelCenterView }) {
+  const others = KINDS.filter((kind) => !view.agent.kinds.includes(kind));
+  if (others.length === 0) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">
+      <span>{view.agent.program} cannot use:</span>
+      {others.map((kind) => (
+        <span key={kind} className="inline-flex items-center gap-1">
+          <KindMark kind={kind} size={16} faded />
+          {MODEL_SOURCE_INFO[kind].name}
+        </span>
+      ))}
+    </p>
   );
 }

@@ -133,10 +133,12 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     expect(Number(limit)).toBe(256 * 1024 * 1024);
   }, 600_000);
 
-  it("take their model from the workspace's Model center, like any other agent", async () => {
+  it("take their model from their own Model center, like any other agent", async () => {
     const group = await client.call<GroupView>("POST", "/api/groups", { name: `Container models ${Date.now()}` });
-    await client.call("POST", `/api/groups/${group.id}/model-center/keys`, { key: "sk-proj-into-the-container-CONT" });
-    const agent = await inContainer({ groupId: group.id });
+    // Each agent has a Model center of its own (owner, 20 December 2026): its key goes in before its first start.
+    const agent = await inContainer({ groupId: group.id, start: false });
+    await client.call("POST", `/api/agents/${agent.id}/model-center/keys`, { key: "sk-proj-into-the-container-CONT" });
+    await client.call("POST", `/api/agents/${agent.id}/start`);
     // The agent holds only a stand-in. The real key stays with Catervas and is not written into the agent's folder.
     expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-[0-9a-f]+$/);
     const search = spawnSync(

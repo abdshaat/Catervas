@@ -15,7 +15,7 @@ import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
 import type { Secrets } from "./vault.js";
 
-/** What the Model center keeps of a workspace, apart from the secrets. */
+/** What the Model center keeps of one agent, apart from the secrets. */
 interface Saved {
   sources: ModelSource[];
   order: string[];
@@ -31,17 +31,21 @@ export interface ModelCenterStore {
 
 const emptyCenter = (): Saved => ({ sources: [], order: [], atLimit: "fallback", continueAfterLimit: true });
 
-const settingKey = (groupId: string) => `model-center/${groupId}`;
+const settingKey = (centerId: string) => `model-center/${centerId}`;
 /** Where a source's secret is kept: a key, a token, or for a ChatGPT plan the sign-in file that Goose wrote. */
-export const modelSecretKey = (groupId: string, sourceId: string) => `model-center/${groupId}/${sourceId}`;
+export const modelSecretKey = (centerId: string, sourceId: string) => `model-center/${centerId}/${sourceId}`;
 
 /** The longest name a person can give a source. */
 const LABEL_MAX = 60;
 
 /**
- * The Model center of each workspace (owner, 12 December 2026): any number of keys and subscriptions of each kind,
- * and the order in which the workspace's agents use them. The first in the order is the main one, and each one after
- * it a fallback. The secrets stay in the vault; the dashboard sees only names and the last four characters.
+ * The Model center (owner, 12 December 2026): any number of keys and subscriptions of each kind, and the order in
+ * which they are used. The first in the order is the main one, and each one after it a fallback. The secrets stay in
+ * the vault; the dashboard sees only names and the last four characters.
+ *
+ * Each agent has a Model center of its own (owner, 20 December 2026), so `centerId` is an agent's id. From
+ * 12 to 20 December 2026 a workspace had one Model center that all its agents shared, under the workspace's id;
+ * `copyCenter` gives each agent its own copy of such a Model center once.
  */
 export class ModelCenter {
   constructor(
@@ -50,8 +54,40 @@ export class ModelCenter {
     private readonly now: () => number = Date.now,
   ) {}
 
-  read(groupId: string): Saved {
-    const raw = this.store.hostSetting(settingKey(groupId));
+  /** Whether anything was ever saved under this id. */
+  has(centerId: string): boolean {
+    return this.store.hostSetting(settingKey(centerId)) !== null;
+  }
+
+  /**
+   * Copy the sources of one Model center that pass `keep` into another, with their secrets, ids, order and limit
+   * choices. An id the other already has is left alone, so that a second copy changes nothing.
+   */
+  copyCenter(fromId: string, toId: string, keep: (source: ModelSource) => boolean): void {
+    const from = this.read(fromId);
+    const to = this.read(toId);
+    const have = new Set(to.sources.map((each) => each.id));
+    const sources = [...to.sources];
+    for (const source of from.sources) {
+      if (have.has(source.id) || !keep(source)) continue;
+      const secret = this.vault.get(modelSecretKey(fromId, source.id));
+      if (secret === undefined) continue;
+      this.vault.set(modelSecretKey(toId, source.id), secret);
+      sources.push(source);
+    }
+    const ids = new Set(sources.map((each) => each.id));
+    const order = [...to.order, ...from.order.filter((id) => ids.has(id) && !to.order.includes(id))];
+    const fresh = !this.has(toId);
+    this.write(toId, {
+      sources,
+      order,
+      atLimit: fresh ? from.atLimit : to.atLimit,
+      continueAfterLimit: fresh ? from.continueAfterLimit : to.continueAfterLimit,
+    });
+  }
+
+  read(centerId: string): Saved {
+    const raw = this.store.hostSetting(settingKey(centerId));
     if (raw === null) return emptyCenter();
     const saved = JSON.parse(raw) as Saved;
     const ids = new Set(saved.sources.map((each) => each.id));
@@ -63,8 +99,8 @@ export class ModelCenter {
     };
   }
 
-  private write(groupId: string, saved: Saved): void {
-    this.store.setHostSetting(settingKey(groupId), JSON.stringify(saved));
+  private write(centerId: string, saved: Saved): void {
+    this.store.setHostSetting(settingKey(centerId), JSON.stringify(saved));
   }
 
   /**
@@ -72,7 +108,7 @@ export class ModelCenter {
    * key whose start belongs to another kind, or to none the Model center knows, is refused rather than sent elsewhere.
    * Left without a kind, the start alone decides. A new source joins the end of the order.
    */
-  addKey(groupId: string, input: { key: string; kind?: ModelSourceKind; label?: string }): ModelSource {
+  addKey(centerId: string, input: { key: string; kind?: ModelSourceKind; label?: string }): ModelSource {
     const key = input.key.trim();
     if (key === "") throw new CatervasError(400, "The key is empty.");
     if (/\s/.test(key)) throw new CatervasError(400, "A key has no spaces in it. Copy it again, whole.");
@@ -91,21 +127,21 @@ export class ModelCenter {
         `That looks like ${article(MODEL_SOURCE_INFO[found].name)} ${MODEL_SOURCE_INFO[found].name} key, not ${article(MODEL_SOURCE_INFO[kind].name)} ${MODEL_SOURCE_INFO[kind].name} one. Paste it in the box at the top, and Catervas puts it in its place.`,
       );
     }
-    const saved = this.read(groupId);
+    const saved = this.read(centerId);
     for (const source of saved.sources) {
-      if (source.kind === kind && this.vault.get(modelSecretKey(groupId, source.id)) === key) {
+      if (source.kind === kind && this.vault.get(modelSecretKey(centerId, source.id)) === key) {
         throw new CatervasError(409, `This key is already saved, as "${source.label}".`);
       }
     }
-    return this.save(groupId, saved, { kind, secret: key, end: key.length > 12 ? key.slice(-4) : null, label: input.label });
+    return this.save(centerId, saved, { kind, secret: key, end: key.length > 12 ? key.slice(-4) : null, label: input.label });
   }
 
   /** Save a ChatGPT plan: the sign-in file that Goose wrote, and the name of the account when it is known. */
-  addChatGptPlan(groupId: string, file: string, label?: string): ModelSource {
-    return this.save(groupId, this.read(groupId), { kind: "chatgpt", secret: file, end: null, label });
+  addChatGptPlan(centerId: string, file: string, label?: string): ModelSource {
+    return this.save(centerId, this.read(centerId), { kind: "chatgpt", secret: file, end: null, label });
   }
 
-  private save(groupId: string, saved: Saved, input: { kind: ModelSourceKind; secret: string; end: string | null; label?: string }): ModelSource {
+  private save(centerId: string, saved: Saved, input: { kind: ModelSourceKind; secret: string; end: string | null; label?: string }): ModelSource {
     const info = MODEL_SOURCE_INFO[input.kind];
     let label = (input.label ?? "").trim().slice(0, LABEL_MAX);
     if (label === "") {
@@ -124,24 +160,31 @@ export class ModelCenter {
       limitedUntil: null,
       lastProblem: null,
     };
-    this.vault.set(modelSecretKey(groupId, source.id), input.secret);
-    this.write(groupId, { ...saved, sources: [...saved.sources, source], order: [...saved.order, source.id] });
+    this.vault.set(modelSecretKey(centerId, source.id), input.secret);
+    this.write(centerId, { ...saved, sources: [...saved.sources, source], order: [...saved.order, source.id] });
     return source;
   }
 
-  rename(groupId: string, sourceId: string, label: string): void {
-    const name = label.trim().slice(0, LABEL_MAX);
-    if (name === "") throw new CatervasError(400, "The name is empty.");
-    const saved = this.read(groupId);
-    this.find(saved, sourceId);
-    this.write(groupId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, label: name } : each)) });
+  /** Keep only these sources, with their secrets. The rest leave, secrets too. */
+  keepOnly(centerId: string, ids: ReadonlySet<string>): void {
+    const saved = this.read(centerId);
+    for (const source of saved.sources) if (!ids.has(source.id)) this.vault.removePrefix(modelSecretKey(centerId, source.id));
+    this.write(centerId, { ...saved, sources: saved.sources.filter((each) => ids.has(each.id)), order: saved.order.filter((id) => ids.has(id)) });
   }
 
-  remove(groupId: string, sourceId: string): void {
-    const saved = this.read(groupId);
+  rename(centerId: string, sourceId: string, label: string): void {
+    const name = label.trim().slice(0, LABEL_MAX);
+    if (name === "") throw new CatervasError(400, "The name is empty.");
+    const saved = this.read(centerId);
     this.find(saved, sourceId);
-    this.vault.removePrefix(modelSecretKey(groupId, sourceId));
-    this.write(groupId, {
+    this.write(centerId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, label: name } : each)) });
+  }
+
+  remove(centerId: string, sourceId: string): void {
+    const saved = this.read(centerId);
+    this.find(saved, sourceId);
+    this.vault.removePrefix(modelSecretKey(centerId, sourceId));
+    this.write(centerId, {
       ...saved,
       sources: saved.sources.filter((each) => each.id !== sourceId),
       order: saved.order.filter((id) => id !== sourceId),
@@ -149,19 +192,19 @@ export class ModelCenter {
   }
 
   /** The order of use, any length. Every id must be a saved source, each at most once. */
-  setOrder(groupId: string, order: string[]): void {
-    const saved = this.read(groupId);
+  setOrder(centerId: string, order: string[]): void {
+    const saved = this.read(centerId);
     const problem = modelOrderProblem(saved, order);
     if (problem !== null) throw new CatervasError(problem.startsWith("A key") ? 400 : 404, problem);
-    this.write(groupId, { ...saved, order });
+    this.write(centerId, { ...saved, order });
   }
 
-  setAtLimit(groupId: string, atLimit: ModelAtLimit): void {
-    this.write(groupId, { ...this.read(groupId), atLimit });
+  setAtLimit(centerId: string, atLimit: ModelAtLimit): void {
+    this.write(centerId, { ...this.read(centerId), atLimit });
   }
 
-  setContinueAfterLimit(groupId: string, continueAfterLimit: boolean): void {
-    this.write(groupId, { ...this.read(groupId), continueAfterLimit });
+  setContinueAfterLimit(centerId: string, continueAfterLimit: boolean): void {
+    this.write(centerId, { ...this.read(centerId), continueAfterLimit });
   }
 
   /**
@@ -170,29 +213,29 @@ export class ModelCenter {
    * every rest lasted an hour from the last refusal, so a refusal at 20:38 kept a Claude subscription off until 21:38
    * although Claude had said that it resets at 21:00.
    */
-  markLimited(groupId: string, sourceId: string, problem: string, timeWords: readonly string[] = [problem]): void {
-    const saved = this.read(groupId);
+  markLimited(centerId: string, sourceId: string, problem: string, timeWords: readonly string[] = [problem]): void {
+    const saved = this.read(centerId);
     if (!saved.sources.some((each) => each.id === sourceId)) return;
     const now = this.now();
     // The first words that give a reset time decide it, the error's own before the reply's.
     const withTime = timeWords.find((words) => limitResetsAt(words, now) !== null);
     const until = limitRestsUntil(withTime ?? problem, now);
     const words = problem.replace(/\s+/g, " ").trim().slice(0, 240);
-    this.write(groupId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: until, lastProblem: words } : each)) });
+    this.write(centerId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: until, lastProblem: words } : each)) });
   }
 
   /** Keep what a connection test showed, with the source it was run on. */
-  setCapability(groupId: string, sourceId: string, capability: ModelCapability): void {
-    const saved = this.read(groupId);
+  setCapability(centerId: string, sourceId: string, capability: ModelCapability): void {
+    const saved = this.read(centerId);
     this.find(saved, sourceId);
-    this.write(groupId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, capability } : each)) });
+    this.write(centerId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, capability } : each)) });
   }
 
-  /** The secrets of every other workspace's sources of this kind, for the isolation check only. They go nowhere else. */
-  secretsOfOthers(groupId: string, groupIds: string[], kind: ModelSourceKind): string[] {
+  /** The secrets of the other Model centers' sources of this kind, for the isolation check only. They go nowhere else. */
+  secretsOfOthers(centerId: string, centerIds: string[], kind: ModelSourceKind): string[] {
     const found: string[] = [];
-    for (const other of groupIds) {
-      if (other === groupId) continue;
+    for (const other of centerIds) {
+      if (other === centerId) continue;
       for (const source of this.read(other).sources) {
         if (source.kind !== kind) continue;
         const secret = this.vault.get(modelSecretKey(other, source.id));
@@ -203,24 +246,24 @@ export class ModelCenter {
   }
 
   /** The secret of one source of this workspace, for a check that talks to its maker. */
-  secretOf(groupId: string, sourceId: string): string {
-    this.find(this.read(groupId), sourceId);
-    const secret = this.vault.get(modelSecretKey(groupId, sourceId));
-    if (secret === undefined) throw new CatervasError(404, "That key or subscription is not in this workspace's Model center.");
+  secretOf(centerId: string, sourceId: string): string {
+    this.find(this.read(centerId), sourceId);
+    const secret = this.vault.get(modelSecretKey(centerId, sourceId));
+    if (secret === undefined) throw new CatervasError(404, "That key or subscription is not in this agent's Model center.");
     return secret;
   }
 
   /** The person says to try it again now. */
-  clearLimit(groupId: string, sourceId: string): void {
-    const saved = this.read(groupId);
+  clearLimit(centerId: string, sourceId: string): void {
+    const saved = this.read(centerId);
     this.find(saved, sourceId);
-    this.write(groupId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: null, lastProblem: null } : each)) });
+    this.write(centerId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: null, lastProblem: null } : each)) });
   }
 
   /** Update a ChatGPT plan's saved sign-in file, after Goose renewed its tokens in an agent's folder. */
-  updateSecret(groupId: string, sourceId: string, secret: string): void {
-    if (!this.read(groupId).sources.some((each) => each.id === sourceId)) return;
-    this.vault.set(modelSecretKey(groupId, sourceId), secret);
+  updateSecret(centerId: string, sourceId: string, secret: string): void {
+    if (!this.read(centerId).sources.some((each) => each.id === sourceId)) return;
+    this.vault.set(modelSecretKey(centerId, sourceId), secret);
   }
 
   /**
@@ -230,33 +273,33 @@ export class ModelCenter {
    * when there is none.
    */
   pick(
-    groupId: string,
+    centerId: string,
     kinds: ReadonlySet<ModelSourceKind>,
     after?: string,
     prefer?: string,
     orResting = false,
   ): { source: ModelSource; secret: string } | null {
-    const saved = this.read(groupId);
+    const saved = this.read(centerId);
     const now = this.now();
     const skip = new Set<string>();
     for (;;) {
       const source = pickModelSource(saved, kinds, now, { ...(after !== undefined && { after }), ...(prefer !== undefined && { prefer }), skip, orResting });
       if (!source) return null;
-      const secret = this.vault.get(modelSecretKey(groupId, source.id));
+      const secret = this.vault.get(modelSecretKey(centerId, source.id));
       if (secret !== undefined) return { source, secret };
       skip.add(source.id);
     }
   }
 
-  /** Forget everything of a workspace that is deleted. */
-  removeGroup(groupId: string): void {
-    this.vault.removePrefix(`${modelSecretKey(groupId, "")}`);
-    this.write(groupId, emptyCenter());
+  /** Forget everything of an agent that is deleted, or of a workspace's old shared Model center. */
+  removeCenter(centerId: string): void {
+    this.vault.removePrefix(`${modelSecretKey(centerId, "")}`);
+    this.write(centerId, emptyCenter());
   }
 
   private find(saved: Saved, sourceId: string): ModelSource {
     const source = saved.sources.find((each) => each.id === sourceId);
-    if (!source) throw new CatervasError(404, "That key or subscription is not in this workspace's Model center.");
+    if (!source) throw new CatervasError(404, "That key or subscription is not in this agent's Model center.");
     return source;
   }
 }

@@ -105,7 +105,8 @@ describe("the checklist", () => {
   it("counts an agent as having a model once the Model center gives it a key, or once it has replied", () => {
     const g = group("g", ["a"]);
     const plain = agent("a", "g");
-    const center = (sourceId: string | null) => ({ g: { sources: [], order: [], atLimit: "fallback", signingIn: null, agents: [{ id: "a", name: "a", sourceId, why: null }] } }) as never;
+    // The agent's own Model center, by agent (owner, 20 December 2026).
+    const center = (sourceId: string | null) => ({ a: { sources: [], order: [], atLimit: "fallback", signingIn: null, agent: { id: "a", name: "a", program: "Cato", kinds: ["anthropic"], sourceId, why: null } } }) as never;
     expect(doneIds(stepsFor("other", seen({ agents: [plain], groups: [g], modelCenters: center("msrc_1") })))).toContain("sign-in");
     expect(doneIds(stepsFor("other", seen({ agents: [plain], groups: [g], modelCenters: center(null) })))).not.toContain("sign-in");
     const own = agent("a", "g", { account: { saved: { id: "acc" }, hasKey: true } });
@@ -127,7 +128,7 @@ describe("the checklist", () => {
       done: false,
       button: { label: "Add an agent", action: { kind: "add-agent", groupId: "g" } },
     });
-    const center = { g: { sources: [], order: [], atLimit: "fallback", signingIn: null, agents: [{ id: "a", name: "a", sourceId: "msrc_1", why: null }] } } as never;
+    const center = { a: { sources: [], order: [], atLimit: "fallback", signingIn: null, agent: { id: "a", name: "a", program: "Cato", kinds: ["anthropic"], sourceId: "msrc_1", why: null } } } as never;
     for (const choice of CHOICES) {
       const steps = stepsFor(choice.id, seen({ agents: [agent("a", "g")], groups: [group("g", ["a"])], modelCenters: center }));
       expect(steps.find((step) => step.id === "agent")).toMatchObject({ done: true, button: null });
