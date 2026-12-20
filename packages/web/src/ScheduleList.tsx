@@ -1,10 +1,11 @@
-import { CalendarClock, ChevronRight, Clock, Eye, History, MessageSquare, MoreHorizontal, Play, Plus, Repeat, Square, TriangleAlert } from "lucide-react";
+import { CalendarDays, ChevronRight, Clock, Eye, History, MessageSquare, MoreHorizontal, Play, Plus, Repeat, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentView, JobSummary } from "@catervas/daemon";
 import { showJob, wakesWords, type JobsOwner } from "./JobParts";
 import { JobQuestion } from "./JobQuestion";
 import { FloatingMenu, MenuItem, anchorBelow } from "./Menu";
 import { ago, wakeWords } from "./overview";
+import { ScheduleSymbol } from "./placeSymbols";
 import {
   BAR_WORDS,
   barsOf,
@@ -111,7 +112,9 @@ export function ScheduleList({
       {!problem && jobs === null && <p className="text-[13px] text-ink-3">Reading the jobs.</p>}
       {jobs !== null && jobs.length === 0 && (
         <div className="rounded-xl border border-line bg-raised px-6 py-10 text-center">
-          <CalendarClock size={22} aria-hidden className="mx-auto text-ink-3" />
+          <span className="mx-auto block w-fit">
+            <ScheduleSymbol size={22} />
+          </span>
           <p className="mx-auto mt-3 max-w-md text-[13.5px] text-ink-2">
             {owner.kind === "group" ? "This workspace" : owner.name} has no jobs yet. A job is work that an agent does by itself on a schedule. Press New job, or
             ask {askWho} in chat to set one up.
@@ -195,7 +198,7 @@ function TodayStrip({ today, now }: { today: Today; now: number }) {
   return (
     <section aria-label="Today's wake-ups" className="rounded-xl border border-line bg-raised px-4 pt-3 pb-2.5">
       <div className="mb-2.5 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3">
-        <CalendarClock size={14} aria-hidden />
+        <CalendarDays size={14} aria-hidden />
         <span className="text-[13px] font-semibold text-ink">Today</span>
         {date}
         {today.next && (
