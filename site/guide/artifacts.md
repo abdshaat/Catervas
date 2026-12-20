@@ -60,6 +60,8 @@ An agent can read the same sheet, add rows and columns, and change individual ce
 
 If another edit reaches Catervas first, choose **Compare saved sheet**. Copy any cells you need from your draft before you choose **Use saved sheet**. If the connection fails, keep the sheet open and press **Retry** after the connection returns.
 
+Press **← Artifacts** beside the sheet title to return to the list. Catervas keeps your search, selected kind and scroll position when you open a sheet from that list.
+
 ### Export to Excel
 
 Press **Export to Excel** after the sheet says **Saved**, or ask an agent for an Excel download in chat. The `.xlsx` file includes all rows in their saved order, even when a filter hides some rows. Excel receives numbers, dates and checkboxes as values. Text stays text, even if it starts with `=`. Use text for codes such as `0012`.

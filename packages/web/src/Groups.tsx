@@ -507,7 +507,7 @@ function Workspace({
         )}
         {/* The goal has a tab of its own: what the person wants the workspace's agent to achieve, and how it stands. */}
         {tab === "goal" && offers.agents && <GoalPanel group={group} />}
-        {tab === "artifacts" && items !== null && <PagesDashboard group={group} items={artifacts} />}
+        {tab === "artifacts" && items !== null && <PagesDashboard key={group.id} group={group} items={artifacts} />}
         {tab === "design-system" && offers.designSystem && <DesignSystemApp group={group} />}
         {tab === "context" && <ContextCenter group={group} />}
         {tab === "members" && (
