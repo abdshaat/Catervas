@@ -48,7 +48,8 @@ it("checks the agent directly after a missed startup check and restores chat rev
   try {
     expect(await loadMailAccounts(agents[1]!)).toEqual(data);
     expect(read).toHaveBeenCalledWith("/api/agents/first/personal-mail", expect.objectContaining({ method: "GET" }));
-    expect(store.snapshot().offers.personalMail).toBe(true);
+    await loadMailAccounts(agents[1]!, "thread/1");
+    expect(read).toHaveBeenLastCalledWith("/api/agents/first/personal-mail?thread=thread%2F1", expect.objectContaining({ method: "GET" }));
   } finally {
     store.snapshot().offers = previous;
     vi.unstubAllGlobals();

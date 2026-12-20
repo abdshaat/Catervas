@@ -27,10 +27,10 @@ type Status = { address?: string; send: boolean; waiting: boolean; error?: strin
 type Accounts = Record<Provider, Status>;
 const path = (agent: AgentView) => "/api/agents/" + agent.id + "/personal-mail";
 // A startup check can fail or describe a service that has since restarted.
-export async function loadMailAccounts(agent: AgentView): Promise<Accounts> {
-  const accounts = await call<Accounts>("GET", path(agent));
+export async function loadMailAccounts(agent: AgentView, thread?: string): Promise<Accounts> {
+  const query = thread ? "?thread=" + encodeURIComponent(thread) : "";
+  const accounts = await call<Accounts>("GET", path(agent) + query);
   if (!accounts?.gmail || !accounts.outlook) throw new Error("Catervas did not return the email accounts. Try again.");
-  store.confirmPersonalMail();
   return accounts;
 }
 
@@ -572,20 +572,20 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
 }
 
 export function ChatMail({ agent, thread, busy }: { agent: AgentView; thread: string | null; busy: boolean }) {
-  const supported = useCatervas().offers.personalMail;
   const [accounts, setAccounts] = useState<Accounts>(),
     [error, setError] = useState(""),
     [locked, lock] = useState(false);
   useEffect(() => {
-    if (!thread || !busy || !supported) return;
+    if (!thread || !busy) return;
     let active = true,
       timer: number;
     async function check() {
       try {
-        const data = await call<Accounts>("GET", path(agent) + "?thread=" + encodeURIComponent(thread!));
+        const data = await loadMailAccounts(agent, thread!);
         if (active) setAccounts(data);
-      } catch {
+      } catch (problem) {
         if (active) setAccounts(undefined);
+        if (problem instanceof HttpError && [401, 403, 404].includes(problem.status)) return;
       }
       if (active) timer = window.setTimeout(check, 1500);
     }
@@ -595,7 +595,7 @@ export function ChatMail({ agent, thread, busy }: { agent: AgentView; thread: st
       clearTimeout(timer);
       setAccounts(undefined);
     };
-  }, [agent.id, thread, busy, supported]);
+  }, [agent.id, thread, busy]);
   const provider = busy && providers.find((p) => accounts?.[p].review);
   const review = provider && accounts?.[provider].review;
   async function answer(allow: boolean) {

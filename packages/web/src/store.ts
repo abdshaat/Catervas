@@ -391,10 +391,6 @@ class Store {
 
   snapshot = (): State => this.state;
 
-  confirmPersonalMail(): void {
-    if (!this.state.offers.personalMail) this.set({ offers: { ...this.state.offers, personalMail: true } });
-  }
-
   // A single return point in this tab, never persisted or shared across workspaces.
   sheetReturn?: { groupId: string; itemId: string; kind: ArtifactKindChoice; query: string; top: number };
 
