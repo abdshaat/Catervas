@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withoutWorkspaceNote, type ModelCenterView, type StoredEvent } from "@catervas/core";
-import type { AgentView, GroupView } from "../src/index.js";
+import type { AgentView, GroupView, SessionView } from "../src/index.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 let home: string;
@@ -329,6 +329,45 @@ describe("the Model center of a workspace", () => {
     expect(await ask(agent.id, "env FAKE_ANTHROPIC_KEY")).toBe("(unset)");
     // Any other kind's key is at hand, for picking up conversations that began on it.
     expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-/);
+  });
+
+  it("runs another model of the same key in one thread alone, with no restart, and keeps it after one", async () => {
+    const group = await newGroup("Thread models");
+    await addKey(group.id, "sk-ant-api03-thread-models-ANTH", undefined, "Claude key");
+    await addKey(group.id, "sk-proj-thread-models-openai-OPEN", undefined, "OpenAI key");
+    const { order } = await center(group.id);
+    const agent = await client.createAgent({ groupId: group.id });
+    const first = await client.newSession(agent.id);
+    const second = await client.newSession(agent.id);
+    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-large");
+
+    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/sessions/${first.id}/model-pick`, { value: `${order[0]} fake-claude-small` });
+    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-small");
+    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-claude-large");
+    const threads = await client.call<SessionView[]>("GET", `/api/agents/${agent.id}/sessions`);
+    // No restart: both threads are still open in the same run of the agent.
+    expect(threads.filter((each) => each.id === first.id || each.id === second.id).map((each) => each.live)).toEqual([true, true]);
+    expect(threads.find((each) => each.id === first.id)?.choices?.["catervas.model"]).toBe(`${order[0]} fake-claude-small`);
+    expect(threads.find((each) => each.id === second.id)?.choices?.["catervas.model"]).toBe(`${order[0]} fake-claude-large`);
+    // The agent's own entry, for new threads, stays as it was.
+    expect((await client.call<AgentView>("GET", `/api/agents/${agent.id}`)).modelPicks?.value).toBe(`${order[0]} fake-claude-large`);
+
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-small");
+    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-claude-large");
+
+    // Another key moves the whole agent, as before; the thread keeps the entry it chose.
+    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/sessions/${second.id}/model-pick`, { value: `${order[1]} fake-gpt` });
+    expect(await client.ask(agent.id, second.id, "service")).toBe("openai");
+    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-gpt");
+    // The first thread chose a model of the other key, so it runs on the key in use now and its first model.
+    expect(await client.ask(agent.id, first.id, "service")).toBe("openai");
+    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-gpt");
+    // Back on the first key, the first thread runs on the model it chose there, not on that key's first model.
+    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/sessions/${second.id}/model-pick`, { value: `${order[0]} fake-claude-large` });
+    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-claude-large");
+    expect(await client.ask(agent.id, first.id, "service")).toBe("anthropic");
+    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-small");
   });
 
   it("moves from the model chosen in the chat to the next key in the order at its limit, on that key's first model", async () => {

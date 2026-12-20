@@ -1874,6 +1874,17 @@ const MIGRATIONS: string[] = [
      created_at INTEGER NOT NULL,
      PRIMARY KEY (group_id, id)
    );`,
+  // Each thread's own model and effort (owner, 19 December 2026: one thread on Opus, another on Sonnet). One row per
+  // harness option the person chose in that thread, such as Claude Code's "model"; the key `catervas.model` holds a
+  // Cato thread's choice from the Model center list. A thread with no row opens on the agent's own choices. A table
+  // of its own, so that the step is safe to apply twice.
+  `CREATE TABLE IF NOT EXISTS session_choices (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     session_id TEXT NOT NULL,
+     option_id TEXT NOT NULL,
+     value TEXT NOT NULL,
+     PRIMARY KEY (agent_id, session_id, option_id)
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2508,6 +2519,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   events: "agent",
   interrupted_turns: "agent",
   session_activity: "agent",
+  session_choices: "agent",
   sessions: "agent",
   team_accepted: "agent",
   thread_marks: "agent",

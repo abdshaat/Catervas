@@ -1105,6 +1105,18 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return manager.pickModel(request.params.id, value);
   });
 
+  // The model or the effort of one thread alone (owner, 19 December 2026). The Model center list's entry for one
+  // thread changes only that thread while the key stays the same.
+  routes.put<{ Params: Params & { session: string } }>("/api/agents/:id/sessions/:session/model-pick", async (request) => {
+    const { value } = OptionBody.parse(request.body);
+    return manager.pickModel(request.params.id, value, request.params.session);
+  });
+
+  routes.put<{ Params: Params & { session: string; option: string } }>("/api/agents/:id/sessions/:session/options/:option", async (request) => {
+    const { value } = OptionBody.parse(request.body);
+    return manager.setSessionOption(request.params.id, request.params.session, request.params.option, value);
+  });
+
   routes.put<{ Params: Params & { option: string } }>("/api/agents/:id/options/:option", async (request) => {
     const { value } = OptionBody.parse(request.body);
     return manager.setOption(request.params.id, request.params.option, value);

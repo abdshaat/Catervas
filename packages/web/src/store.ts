@@ -1131,9 +1131,23 @@ class Store {
 
   /** Change one of the harness's options, such as the model, at once and for new conversations too. */
   /** Choose a model from the Model center's list under the chat's message box. A running agent starts again on it. */
-  async pickModel(agentId: string, value: string): Promise<void> {
-    const view = await this.attempt(() => call<AgentView>("PUT", `/api/agents/${agentId}/model-pick`, { value }));
+  async pickModel(agentId: string, value: string, sessionId?: string): Promise<void> {
+    // In an open thread the choice is that thread's: another model of the same key changes only it.
+    const route = sessionId ? `/api/agents/${agentId}/sessions/${sessionId}/model-pick` : `/api/agents/${agentId}/model-pick`;
+    const view = await this.attempt(() => call<AgentView>("PUT", route, { value }));
     if (view) this.set({ agents: this.state.agents.map((other) => (other.id === agentId ? { ...other, ...view } : other)) });
+    if (sessionId) await this.loadSessions(agentId);
+  }
+
+  /** Change the model or the effort of one thread alone. */
+  async setSessionOption(agentId: string, sessionId: string, optionId: string, value: string): Promise<void> {
+    const view = await this.attempt(() =>
+      call<SessionView>("PUT", `/api/agents/${agentId}/sessions/${sessionId}/options/${encodeURIComponent(optionId)}`, { value }),
+    );
+    if (view) {
+      const list = this.state.sessions[agentId];
+      if (list) this.set({ sessions: { ...this.state.sessions, [agentId]: list.map((each) => (each.id === sessionId ? view : each)) } });
+    }
   }
 
   async setOption(agentId: string, optionId: string, value: string): Promise<void> {

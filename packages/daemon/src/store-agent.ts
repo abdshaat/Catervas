@@ -311,7 +311,36 @@ export class AgentData {
       this.db.prepare(`DELETE FROM session_trims WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM thread_requests WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM thread_marks WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
+      this.db.prepare(`DELETE FROM session_choices WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
     });
+  }
+
+  /** The choices a person made in one thread, such as its model, by the harness's option id. Empty for none. */
+  sessionChoices(agentId: string, sessionId: string): Record<string, string> {
+    const rows = this.db
+      .prepare(`SELECT option_id, value FROM session_choices WHERE agent_id = ? AND session_id = ?`)
+      .all(agentId, sessionId) as { option_id: string; value: string }[];
+    return Object.fromEntries(rows.map((row) => [row.option_id, row.value]));
+  }
+
+  /** Every thread's own choices of one agent, by Catervas's id for the thread. */
+  allSessionChoices(agentId: string): Map<string, Record<string, string>> {
+    const rows = this.db
+      .prepare(`SELECT session_id, option_id, value FROM session_choices WHERE agent_id = ?`)
+      .all(agentId) as { session_id: string; option_id: string; value: string }[];
+    const all = new Map<string, Record<string, string>>();
+    for (const row of rows) all.set(row.session_id, { ...all.get(row.session_id), [row.option_id]: row.value });
+    return all;
+  }
+
+  /** Keep one choice for one thread, in place of an earlier choice of the same option. */
+  setSessionChoice(agentId: string, sessionId: string, optionId: string, value: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO session_choices (agent_id, session_id, option_id, value) VALUES (?, ?, ?, ?)
+         ON CONFLICT (agent_id, session_id, option_id) DO UPDATE SET value = excluded.value`,
+      )
+      .run(agentId, sessionId, optionId, value);
   }
 
   // ---- threads: the person's requests in each conversation, and the marks of whether it is settled ----
