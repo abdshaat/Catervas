@@ -42,6 +42,17 @@ A thread that is not settled is **unsettled**. Catervas decides this by itself, 
 
 A pull request icon beside a conversation shows its pull request number. Select the number to open GitHub. If the conversation has several pull requests, select the count to see each repository, number and state. A conversation without a known pull request has no icon.
 
+The icon is the same symbol that GitHub uses, and its colour shows the state of the pull request:
+
+| Icon | What it means |
+| --- | --- |
+| Grey | The pull request is a draft. It is not ready for review yet. |
+| Green | The pull request is open and waits for review. |
+| Purple | Somebody merged the pull request. |
+| Red | Somebody closed the pull request without a merge. |
+
+If the conversation has several pull requests, the icon beside the count shows one state. It shows green if one pull request is open. Otherwise, it shows grey for a draft, then red for a closed one. It shows purple only when every pull request is merged.
+
 Catervas checks the thread's branch in the repositories you chose. If the agent forgot to record a request, Catervas can recover it from that branch. A later message still needs an answer. A pull request on another branch needs a link from the agent.
 
 ## Requests that change code

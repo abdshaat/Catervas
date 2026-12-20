@@ -186,15 +186,30 @@ export function approvalsNewestFirst<T extends { permission: { askedAt?: number 
     .map(({ each }) => each);
 }
 
-/** Include older conversations that only recorded a command. Prefer the checked request over a stale command mark. */
+const ENDED = new Set<string>(["merged", "closed"]);
+
+/**
+ * Include older conversations that only recorded a command. Prefer the checked request over a stale command mark,
+ * except that a merged or closed state always stays: Catervas stops asking GitHub about a request once it is closed or
+ * settled, so its link can still say "open" after the conversation's own mark learned of the merge.
+ */
 export function conversationPulls(thread: Pick<WorkspaceThread, "requests"> | null, mark: SessionView["pullRequest"]) {
   const pulls = new Map<string, NonNullable<SessionView["pullRequest"]>>();
   if (mark) pulls.set(mark.url.toLowerCase(), mark);
   for (const request of thread?.requests ?? []) {
     for (const pull of request.pullRequests) {
       const key = pull.url.toLowerCase();
-      if (!pulls.has(key) || pull.checkedAt > 0) pulls.set(key, pull);
+      const kept = pulls.get(key);
+      if (!kept || (pull.checkedAt > 0 && (ENDED.has(pull.state) || !ENDED.has(kept.state)))) pulls.set(key, pull);
     }
   }
   return [...pulls.values()];
+}
+
+/** The order in which a thread with several pull requests shows one symbol: the state that most needs the person first. */
+const SHOWN_FIRST = ["open", "draft", "closed", "merged"] as const;
+
+/** The one state that the symbol of a thread with several pull requests shows. */
+export function shownPullState(pulls: { state: (typeof SHOWN_FIRST)[number] }[]): (typeof SHOWN_FIRST)[number] {
+  return SHOWN_FIRST.find(state => pulls.some(pull => pull.state === state)) ?? "open";
 }

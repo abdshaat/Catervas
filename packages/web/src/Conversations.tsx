@@ -3,11 +3,7 @@ import {
   ChevronDown,
   Clock,
   ExternalLink,
-  GitMerge,
-  GitPullRequest,
   GitPullRequestArrow,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
   LoaderCircle,
   PanelRight,
   Search,
@@ -17,6 +13,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AgentView, SessionView } from "@catervas/daemon";
+import { PullRequestSymbol } from "./PullRequestSymbol";
 import { buttonTitle, conversationGroups, isWorking, shownSessions, UNTITLED } from "./conversationMenu";
 import { remoteMark, statusMark, type RemoteMark, type StatusMark } from "./conversationMarks";
 import { store, useCatervas } from "./store";
@@ -165,28 +162,25 @@ function StatusIcon({ mark }: { mark: StatusMark }) {
   );
 }
 
-const REMOTE_ICON = {
-  pushed: { Icon: GitPullRequestArrow, tone: "text-ink-3" },
-  draft: { Icon: GitPullRequestDraft, tone: "text-ink-3" },
-  open: { Icon: GitPullRequest, tone: "text-pr-open" },
-  merged: { Icon: GitMerge, tone: "text-pr-merged" },
-  closed: { Icon: GitPullRequestClosed, tone: "text-fail" },
-} as const;
+/** What a conversation did in a repository elsewhere: pushed only, or a pull request in GitHub's symbol and colour. */
+function RemoteSymbol({ mark }: { mark: RemoteMark }) {
+  if (mark.kind === "pushed") return <GitPullRequestArrow size={13} aria-hidden className="text-ink-3" />;
+  return <PullRequestSymbol state={mark.kind} size={13} />;
+}
 
 /** What a conversation did in a repository elsewhere. A pull request opens in a new tab. */
 function RemoteIcon({ mark, className }: { mark: RemoteMark; className: string }) {
-  const { Icon, tone } = REMOTE_ICON[mark.kind];
-  const box = `flex size-6 items-center justify-center rounded-md ${tone} ${className}`;
+  const box = `flex size-6 items-center justify-center rounded-md ${className}`;
   if (mark.url === null) {
     return (
       <span role="img" aria-label={mark.label} title={mark.label} className={box}>
-        <Icon size={13} aria-hidden />
+        <RemoteSymbol mark={mark} />
       </span>
     );
   }
   return (
     <a href={mark.url} target="_blank" rel="noreferrer" aria-label={mark.label} title={mark.label} className={`${box} hover:bg-hover`}>
-      <Icon size={13} aria-hidden />
+      <RemoteSymbol mark={mark} />
     </a>
   );
 }
