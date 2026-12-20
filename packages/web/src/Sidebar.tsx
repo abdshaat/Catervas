@@ -198,7 +198,7 @@ function MainNav({
   const inArtifacts =
     onTab("artifacts") ||
     onTab("design-system") ||
-    (group !== undefined && ((page === "deleted" && state.selectedGroupId === group.id) || (page === "item" && state.selectedItem?.groupId === group.id)));
+    (group !== undefined && ((page === "deleted" && state.selectedGroupId === group.id) || (page === "item" && state.selectedItem?.groupId === group.id && items.some((each) => each.id === state.selectedItem?.itemId))));
   const jobs = group ? groupJobCount(state.jobStatuses, group.id) : 0;
   const changed = changedPages(items);
   const places = sidebarPlaces(offers, group !== undefined, group !== undefined && itemsOf(group) !== null);
