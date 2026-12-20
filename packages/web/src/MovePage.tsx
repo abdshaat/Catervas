@@ -1,7 +1,7 @@
 import { ArrowUpRight, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { buildPageTree, cannotMoveInto, indentFor, pageTrail, visibleRows } from "./pageTree";
 import { store } from "./store";
 import { Button } from "./ui";

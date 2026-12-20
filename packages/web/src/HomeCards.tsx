@@ -2,7 +2,7 @@ import { Check, ExternalLink, Pin as PinIcon, PinOff, Plus, SlidersHorizontal } 
 import { useEffect, useRef, useState } from "react";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { toneFor } from "./itemIcon";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { WaitingSymbol } from "./placeSymbols";
 import { pinLink, pinnableUrl, shownPins, unpin, usePins } from "./pins";
 import { artifactsOf } from "./workspaceItems";

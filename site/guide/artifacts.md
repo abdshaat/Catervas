@@ -23,6 +23,10 @@ Each card has a small picture of what the artifact holds. A page shows its first
 
 To pin an artifact, point at its card or its row and press its pin mark. The artifact then shows under **Pinned** and on the workspace's Home. A blue dot marks a page that someone else changed since you last opened it.
 
+Each card and each row also has a **⋯** menu. Use it to open, rename, pin, move, export or delete the artifact, or to make a new page inside it.
+
+The Artifacts place is the only way to open an artifact. The sidebar does not list the pages and design systems one by one. While an artifact is open, the **Artifacts** row of the sidebar stays marked, so you can press it to go back.
+
 ### Making an artifact
 
 Press **New artifact** at the top right of the Artifacts place. A menu opens with these choices:
@@ -33,9 +37,9 @@ Press **New artifact** at the top right of the Artifacts place. A menu opens wit
 
 You can also point at **Artifacts** in the sidebar and press its **+**. This makes a new page named "Untitled".
 
-### The tree in the sidebar
+### The Deleted list
 
-In the sidebar, the small arrow at the right end of **Artifacts** opens the tree of artifacts. The tree shows each page with its emoji, or with the blue page symbol when it has no emoji. It shows each design system with the purple design-system symbol. Press a row to open that page or design system. The **Deleted** list is at the end of the tree. When you open an artifact, the tree opens by itself.
+Press **Deleted** at the top right of the Artifacts place. The **Deleted** list opens, with each page and design system that someone deleted. The number beside **Deleted** says how many there are.
 
 While an artifact is open, your agents stay in the sidebar beside it. To go back to an agent, press its name.
 
@@ -49,7 +53,7 @@ This is the default behaviour. An agent makes the page here, not as a file in it
 
 ### Making a page
 
-To make a page, press **New artifact** and choose **Document**. You can also point at **Artifacts** in the sidebar and press its **+**. Catervas makes a page named "Untitled" at the end of the top level, and opens it. To put it in a different place, drag it in the tree.
+To make a page, press **New artifact** and choose **Document**. You can also point at **Artifacts** in the sidebar and press its **+**. Catervas makes a page named "Untitled" at the end of the top level, and opens it. To put it in a different place, choose **Move to…** in its **⋯** menu.
 
 Catervas saves everything a moment after you stop typing. The thin bar at the top of a page says who changed it last and whether Catervas saved your latest change.
 
@@ -77,14 +81,14 @@ To find a page, open the Artifacts place, choose the chip **Documents** and type
 
 ### Artifacts inside artifacts
 
-An artifact can hold other artifacts, and those can hold more, as deep as you like. A page can hold pages and design systems. A design system can also hold pages and other design systems. In the tree under **Artifacts** in the sidebar, an artifact with others inside has a small arrow. The arrow shows or hides them. When you point at a name, the whole path to it shows.
+An artifact can hold other artifacts, and those can hold more, as deep as you like. A page can hold pages and design systems. A design system can also hold pages and other design systems. In the Artifacts place, a card says how many artifacts are inside it, and each row says which artifacts it sits inside.
 
-- **To make a page inside another artifact from the sidebar**, point at that artifact's row and press the **+** beside **⋯**. Catervas makes a page named "New page" at the end of the pages inside it. The new page opens, ready for a new name. With the keyboard, press **Tab** from the page's name to reach the **+**. On a phone, the **+** is always shown.
+- **To make a page inside another artifact**, open that artifact's **⋯** menu, in the Artifacts place or at the top right of a page. Then choose **New page inside**. Catervas makes a page named "New page" at the end of the pages inside it. The new page opens, ready for a new name.
 - **To make a page inside the one you are on**, type **/** and choose **Page inside**. Catervas makes a page named "New page" at the end of the pages inside, and opens it.
-- **To move a page or a design system**, drag it onto another row in the sidebar to put it inside. Or drag it between two rows to put it there. You can also choose **Move to…** in its **⋯** menu and pick an artifact or the top level. An artifact moves with everything inside it. A notice says where it went, with **Undo**.
+- **To move a page or a design system**, choose **Move to…** in its **⋯** menu and pick an artifact or the top level. An artifact moves with everything inside it. A notice says where it went, with **Undo**.
 - At the top left of a page, in the thin bar, is the path through the artifacts that it sits in. A design system shows the same path above its name. Each part of the path is a link.
 
-Every artifact is at the top level of the workspace or inside another artifact. The pages inside a page are only an order, as in the sidebar. They are not part of the page's text. At the foot of a page, under its text, **Pages inside** lists them in that order. Click one to open it.
+Every artifact is at the top level of the workspace or inside another artifact. The pages inside a page are only an order. They are not part of the page's text. At the foot of a page, under its text, **Pages inside** lists them in that order. Click one to open it.
 
 ### Every page stands alone
 
@@ -94,7 +98,7 @@ Pages made before 18 December 2026 could link to other pages. Catervas changed e
 
 ### Emojis
 
-Each page can have one emoji. The emoji shows beside the page's name in the sidebar and at the top of the page. To choose an emoji, click the large emoji above the title, or **Add an emoji** on a page without one. Then type to search, or pick a recent one. **Remove emoji** removes it.
+Each page can have one emoji. The emoji shows beside the page's name in the Artifacts place and at the top of the page. To choose an emoji, click the large emoji above the title, or **Add an emoji** on a page without one. Then type to search, or pick a recent one. **Remove emoji** removes it.
 
 ### Formulas
 
@@ -119,7 +123,7 @@ The button **Version 14**, in the thin bar at the top of the page, lists the ver
 
 ### Changed since you last looked
 
-Someone else, such as an agent, can change a page after you last opened it. Then the page's name is in bold in the sidebar, with a blue dot. A folded page with a changed page inside has a blue ring. A blue dot also shows on the **Artifacts** row of the sidebar. Press this dot to open the tree at each changed page. When you open the page, the mark goes.
+Someone else, such as an agent, can change a page after you last opened it. Then a blue dot shows beside the page's name in the Artifacts place. A blue dot also shows on the **Artifacts** row of the sidebar. Press this dot to open the Artifacts place. When you open the page, the mark goes.
 
 At the top of the page, a blue line says who changed it, with **Show what I saw last**. A thin blue line beside each paragraph shows what is new.
 
@@ -157,7 +161,7 @@ The pages stay useful when they stay short. The loop template **Tidy the knowled
 
 You can save one page as a Word file (.docx) or a PDF file. Use the file to print the page or to send it to someone who does not use Catervas.
 
-1. Open the page's **⋯** menu, in the sidebar or at the top right of the page.
+1. Open the page's **⋯** menu, in the Artifacts place or at the top right of the page.
 2. Choose **Export as Word** or **Export as PDF**.
 
 Your browser saves the file under the page's name. You can also ask an agent, for example: "Send me the launch plan as a PDF." The agent puts the file in the chat, with a **Download** button.
@@ -175,7 +179,7 @@ An agent can change a page while you have it open. Then the page shows the new v
 
 ## Deleting
 
-**A page**: you delete it from its **⋯** menu, and Catervas asks no question. It goes to the **Deleted** list in the sidebar, together with the pages inside it and all their versions. A notice says how many went, with **Undo**.
+**A page**: you delete it from its **⋯** menu, and Catervas asks no question. It goes to the **Deleted** list of the Artifacts place, together with the pages inside it and all their versions. A notice says how many went, with **Undo**.
 
 Agents can delete pages too. The **Deleted** list has a dot when an agent did so since you last looked.
 

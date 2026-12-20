@@ -1,0 +1,22 @@
+import { FileText } from "lucide-react";
+import { MAKE_TONE } from "./itemIcon";
+import { DesignSystemSymbol } from "./placeSymbols";
+import type { WorkspaceItemSummary } from "./workspaceItems";
+
+/*
+ * Until 20 December 2026 this mark lived beside the tree of artifacts in the sidebar (PageTree.tsx). The owner took
+ * that tree away: every page and design system now opens from the Artifacts place.
+ */
+
+/** A page's emoji, or the blue page symbol when it has none; a design system's coloured symbol. */
+export function PageMark({ page, size = 15 }: { page: Pick<WorkspaceItemSummary, "emoji"> & Partial<Pick<WorkspaceItemSummary, "kind">>; size?: number }) {
+  if (page.kind === "design_system") return <DesignSystemSymbol size={size} />;
+  if (page.emoji) {
+    return (
+      <span aria-hidden className="leading-none" style={{ fontSize: size, lineHeight: 1 }}>
+        {page.emoji}
+      </span>
+    );
+  }
+  return <FileText size={size} aria-hidden className={MAKE_TONE.page} />;
+}

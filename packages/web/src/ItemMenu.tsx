@@ -1,4 +1,4 @@
-import { ArrowUpRight, FileDown, FileType, FolderInput, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { ArrowUpRight, FileDown, FilePlus, FileType, FolderInput, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { isPinned, pinItem, readPins, unpin } from "./pins";
 import { showCardOnHome } from "./HomeCards";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -79,10 +79,13 @@ export function NameForm({
 
 // ---- A page's menu ---------------------------------------
 
+/** The name of a page made with "New page inside", ready for the person to rename. */
+const NEW_PAGE_NAME = "New page";
+
 /**
- * The "⋯" on an artifact's row, also opened by right-clicking the row: open it, rename it, pin it, move it among the
- * artifacts, export a page as a Word or PDF file, or delete it. A design system has every one of these but the
- * exports.
+ * The "⋯" of an artifact, on its row and card in the Artifacts place and at the top of an open page: open it, rename
+ * it, pin it, make a page inside it, move it among the artifacts, export a page as a Word or PDF file, or delete it. A
+ * design system has every one of these but the exports.
  */
 export function ItemMenu({
   groupId,
@@ -159,6 +162,19 @@ export function ItemMenu({
                 }}
               >
                 {isPinned(readPins(groupId), item.id) ? "Unpin from Home" : "Pin to Home"}
+              </MenuItem>
+              {/* A new page inside this page or design system, which then opens. Until 20 December 2026 this was the
+                  "+" on the artifact's row in the sidebar's tree, which the owner took away. */}
+              <MenuItem
+                icon={<FilePlus size={14} />}
+                onSelect={() => {
+                  close(false);
+                  void store.createPageInside(groupId, item.id, NEW_PAGE_NAME).then((made) => {
+                    if (made) store.showItem(groupId, made.id);
+                  });
+                }}
+              >
+                New page inside
               </MenuItem>
               {/* A page moves among pages, in a dialog with the tree of pages. */}
               <MenuItem

@@ -9,7 +9,7 @@ import type { PageContent } from "@catervas/daemon";
 import { editorSafe } from "./editorSafe";
 import { typedFormula } from "./formula";
 import { FormulaView } from "./FormulaView";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { siblingsOf } from "./pageTree";
 import { store, useCatervas } from "./store";
 import { useThemeMode } from "./themeMode";

@@ -20,7 +20,7 @@ import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { Panel, PanelEmpty, RecentList, SharedAccess, StateBar, usePeek } from "./Dashboard";
 import { AgentListRow } from "./Home";
 import { HomeHero } from "./HomePrompt";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { ArtifactsSymbol, ConnectorsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 import { ago, groupJobCount, recentActivity, recentConversations, runningCount, type RecentEntry } from "./overview";
 import { toneFor } from "./itemIcon";

@@ -2,7 +2,7 @@ import type { DeletedPage, GroupView, WorkspaceItem } from "@catervas/daemon";
 import { LoaderCircle, RotateCcw, Search, Trash2, Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PageHero } from "./PageHero";
-import { PageMark } from "./PageTree";
+import { PageMark } from "./PageMark";
 import { DesignSystemSymbol } from "./placeSymbols";
 import type { WorkspaceItemSummary } from "./workspaceItems";
 import { deletedByWords, deletedRoots, deletedWhere, matchDeleted, SEARCH_DELETED_FROM, who, when } from "./pageVersions";
