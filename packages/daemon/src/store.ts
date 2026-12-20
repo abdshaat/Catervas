@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import { SheetStore } from "./sheet-store.js";
 import { PageStore } from "./page-store.js";
 import type { GitHubAccount } from "./github.js";
 import type { SessionRemote } from "./remote.js";
@@ -1885,6 +1886,16 @@ const MIGRATIONS: string[] = [
      value TEXT NOT NULL,
      PRIMARY KEY (agent_id, session_id, option_id)
    );`,
+  // Each save creates one snapshot. The artifact row points to the latest by revision.
+  `CREATE TABLE IF NOT EXISTS sheet_versions (
+     item_id TEXT NOT NULL REFERENCES workspace_items(id) ON DELETE CASCADE,
+     number INTEGER NOT NULL,
+     name TEXT NOT NULL,
+     content TEXT NOT NULL,
+     made_at INTEGER NOT NULL,
+     made_by TEXT,
+     PRIMARY KEY (item_id, number)
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -1979,7 +1990,7 @@ export interface ItemRecord {
    * the tables of the Design System. Never tell the kind by the id: some pages have ids that start with "doc_", and
    * the first design system of a workspace has the id "dsy_" and the workspace's id.
    */
-  kind: "page" | "spreadsheet" | "design_system";
+  kind: "page" | "spreadsheet" | "design_system" | "sheet";
   name: string;
   /** The content as JSON text; its shape depends on the kind. */
   content: string;
@@ -2593,6 +2604,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   page_seen: "workspace",
   page_top_order: "workspace",
   page_versions: "workspace",
+  sheet_versions: "workspace",
   pages: "workspace",
   team_message_threads: "workspace",
   team_messages: "workspace",
@@ -2626,6 +2638,7 @@ export class Store {
   private readonly db: SqlDatabase;
   /** Pages, stored as blocks, and their versions. They are workspace data. */
   readonly pages: PageStore;
+  readonly sheets: SheetStore;
   /** What belongs to the person and lists their workspaces. */
   readonly account: AccountData;
   /** What each workspace keeps and its agents share. */
@@ -2649,6 +2662,7 @@ export class Store {
       this.db.setLayoutVersion(next + 1);
     }
     this.pages = new PageStore(this.db);
+    this.sheets = new SheetStore(this.db);
     this.account = new AccountData(this.db);
     this.workspaces = new WorkspaceData(this.db);
     this.agents = new AgentData(this.db);
