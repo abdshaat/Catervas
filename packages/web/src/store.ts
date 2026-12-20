@@ -1,7 +1,7 @@
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type ConversationOverview, type ChatAnswer, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
-import { artifactsOf, itemsOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { movedWords, placeOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
@@ -266,7 +266,7 @@ function base(id: string): string {
 
 
 
-async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(route, {
@@ -805,7 +805,7 @@ class Store {
       if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
     }
     const item = this.state.selectedItem;
-    if (this.state.page === "item" && item) {
+    if (this.state.page === "item" && item && this.itemWatchers.has(item.itemId)) {
       await this.loadItem(item.itemId).then(
         (newest) => this.tellItem(newest),
         () => undefined,
@@ -2294,7 +2294,7 @@ class Store {
   }
 
   /**
-   * Open an artifact of a workspace: a page on the page screen, and a design system on its own screen, so that every
+   * Open a page or sheet in its editor, and a design system on its own screen, so that every
    * link to an item opens the right screen for its kind.
    */
   showItem(groupId: string, itemId: string): void {
@@ -2303,17 +2303,20 @@ class Store {
     this.set({ page: "item", selectedItem: { groupId, itemId }, itemPlace: itemPlaceFor(this.state), selectedGroupId: groupId, settingsPanel: null, viewingVersion: null });
   }
 
-  /** Make a page at the top level of a workspace, and open it. True when it worked. */
-  async createItem(groupId: string, kind: Makeable, name: string): Promise<boolean> {
-    const item = await this.attempt(() => call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name }));
+  /** Make a page or sheet, then open it. The live list can arrive before or after the response. */
+  async createItem(groupId: string, kind: Makeable, name: string, parentId?: string): Promise<boolean> {
+    const item = await this.attempt(async (): Promise<WorkspaceItemSummary> => {
+      if (kind === "page") return call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, parentId });
+      // The sheet endpoint returns content, not a list entry. Keep only its summary until the workspace update arrives.
+      const sheet = await call<{ id: string; name: string; version: number }>("POST", `/api/groups/${groupId}/sheets`, { name, parentId });
+      const now = Date.now();
+      return { id: sheet.id, kind, name: sheet.name, parentId, version: sheet.version, createdAt: now, updatedAt: now, updatedBy: null };
+    });
     if (!item) return false;
     this.set({
       groups: this.state.groups.map((group) => {
-        const items = itemsOf(group);
-        if (group.id !== groupId || items === null || items.some((each) => each.id === item.id)) return group;
-        // The workspace's design systems, listed after its pages, stay as they are.
-        const others = group.items.filter((each) => each.kind !== "page");
-        return { ...group, items: [...[...items, item].sort((a, b) => a.name.localeCompare(b.name)), ...others] } as GroupView;
+        if (group.id !== groupId || !group.items || group.items.some((each) => each.id === item.id)) return group;
+        return { ...group, items: [...group.items, item] };
       }),
     });
     this.showItem(groupId, item.id);
@@ -2379,24 +2382,6 @@ class Store {
   /** Set a page's emoji, or remove it with null. */
   async setPageEmoji(pageId: string, emoji: string | null): Promise<void> {
     await this.attempt(() => call("PATCH", `/api/items/${pageId}`, { emoji }), "page-emoji");
-  }
-
-  /**
-   * Make a page inside another, without opening it, for "Page inside" in the editor's "/" menu and in the sidebar.
-   * Gives the new page, or null when it could not be made.
-   */
-  async createPageInside(groupId: string, parentId: string, name: string): Promise<WorkspaceItemSummary | null> {
-    const made = await this.attempt(() => call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind: "page", name, parentId }), "page-inside");
-    if (!made) return null;
-    this.set({
-      groups: this.state.groups.map((group) => {
-        const items = itemsOf(group);
-        if (group.id !== groupId || items === null || items.some((each) => each.id === made.id)) return group;
-        // The workspace's design systems, listed after its pages, stay as they are.
-        return { ...group, items: [...items, made, ...group.items.filter((each) => each.kind !== "page")] } as GroupView;
-      }),
-    });
-    return made;
   }
 
   private noticeIds = 0;
@@ -2472,7 +2457,7 @@ class Store {
     // A design system deleted from its row while it is open leaves its screen for the Artifacts place.
     if (this.state.page === "groups" && this.state.openDesignSystem !== null && pageIds.includes(this.state.openDesignSystem)) this.openDesignSystem(null, true);
     this.tell(
-      deletedWords(names, inside),
+      deletedWords(names, inside, "artifact"),
       () => {
         this.set({ doneNotice: null });
         void this.undeletePages(pageIds);

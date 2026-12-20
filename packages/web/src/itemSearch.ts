@@ -1,5 +1,5 @@
 import { pageTrail } from "./pageTree";
-import type { WorkspaceItemSummary } from "./workspaceItems";
+import { itemLabel, type WorkspaceItemSummary } from "./workspaceItems";
 
 /*
  * What the search box (the command bar) offers of a workspace's artifacts, its pages and design systems, in one
@@ -23,12 +23,12 @@ export interface ItemHit {
 export function itemHits(workspace: string, items: WorkspaceItemSummary[]): ItemHit[] {
   return items.map((item) => {
     const parents = pageTrail(items, item.id).map((page) => page.name);
-    const system = item.kind === "design_system";
+    const kind = item.kind === "page" ? "" : itemLabel(item);
     return {
       itemId: item.id,
       label: item.name,
-      also: [workspace, ...parents, ...(system ? ["design system"] : [])].join(" "),
-      where: `${[workspace, ...parents].join(" › ")}${system ? " · Design system" : ""}`,
+      also: [workspace, ...parents, ...(kind ? [kind.toLowerCase()] : [])].join(" "),
+      where: `${[workspace, ...parents].join(" › ")}${kind ? ` · ${kind}` : ""}`,
       section: "Artifacts",
     };
   });

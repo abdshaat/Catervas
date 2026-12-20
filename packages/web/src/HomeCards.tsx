@@ -289,7 +289,7 @@ export function PinnedCard({ group }: { group: GroupView }) {
       }
     >
       {shown.length === 0 && !adding && (
-        <PanelEmpty>Nothing pinned yet. Choose Pin to Home in the &ldquo;⋯&rdquo; menu of a page or a design system.</PanelEmpty>
+        <PanelEmpty>Nothing pinned yet. Choose Pin to Home in the &ldquo;⋯&rdquo; menu of an artifact.</PanelEmpty>
       )}
       {shown.length > 0 && (
         <ul>

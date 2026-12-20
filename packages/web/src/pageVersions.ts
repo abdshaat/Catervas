@@ -109,16 +109,16 @@ export function rowLabel(name: string, changed: boolean, insideChanged: boolean)
 }
 
 /** The notice after deleting: "'Cloud plan' and the 2 pages inside it were deleted." It always gives the count. */
-export function deletedWords(names: string[], inside: number): string {
-  const quoted = names.length === 1 ? `‘${names[0]}’` : `${names.length} pages`;
+export function deletedWords(names: string[], inside: number, kind: "page" | "artifact" = "page"): string {
+  const quoted = names.length === 1 ? `‘${names[0]}’` : `${names.length} ${kind}s`;
   if (inside === 0) return `${quoted} ${names.length === 1 ? "was" : "were"} deleted.`;
-  return `${quoted} and the ${inside === 1 ? "page" : `${inside} pages`} inside ${names.length === 1 ? "it" : "them"} were deleted.`;
+  return `${quoted} and the ${inside === 1 ? kind : `${inside} ${kind}s`} inside ${names.length === 1 ? "it" : "them"} were deleted.`;
 }
 
 /** A row of the Deleted list: where the page was and how many were inside it, such as "Was inside Board · 2 pages inside". */
-export function deletedWhere(page: Pick<DeletedPage, "wasInside" | "pagesInside">, workspace: string): string {
+export function deletedWhere(page: Pick<DeletedPage, "wasInside" | "pagesInside">, workspace: string, kind: "page" | "artifact" = "page"): string {
   const where = page.wasInside ? `Was inside ${page.wasInside.name}` : `Was at the top level of ${workspace}`;
-  const inside = page.pagesInside === 0 ? "" : ` · ${page.pagesInside === 1 ? "1 page" : `${page.pagesInside} pages`} inside`;
+  const inside = page.pagesInside === 0 ? "" : ` · ${page.pagesInside === 1 ? `1 ${kind}` : `${page.pagesInside} ${kind}s`} inside`;
   return `${where}${inside}`;
 }
 

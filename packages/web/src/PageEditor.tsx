@@ -13,7 +13,7 @@ import { PageMark } from "./PageMark";
 import { siblingsOf } from "./pageTree";
 import { store, useCatervas } from "./store";
 import { useThemeMode } from "./themeMode";
-import { itemsOf } from "./workspaceItems";
+import { artifactsOf } from "./workspaceItems";
 
 /**
  * The pages inside this one, as a short list at the foot of the page, in their order in the sidebar; each opens its
@@ -22,11 +22,11 @@ import { itemsOf } from "./workspaceItems";
  */
 function PagesInside({ groupId, pageId }: { groupId: string; pageId: string }) {
   const group = useCatervas().groups.find((each) => each.id === groupId);
-  const inside = group ? siblingsOf(itemsOf(group) ?? [], pageId) : [];
+  const inside = group ? siblingsOf(artifactsOf(group), pageId) : [];
   if (inside.length === 0) return null;
   return (
-    <nav aria-label="Pages inside" className="catervas-pages-inside mt-10 border-t border-line pt-3">
-      <h2 className="px-1 pb-1 text-[12px] font-medium text-ink-3">Pages inside</h2>
+    <nav aria-label="Artifacts inside" className="catervas-pages-inside mt-10 border-t border-line pt-3">
+      <h2 className="px-1 pb-1 text-[12px] font-medium text-ink-3">Artifacts inside</h2>
       <ul>
         {inside.map((page) => (
           <li key={page.id}>
@@ -181,8 +181,7 @@ export default function PageEditor({
 
   /** "Page inside": make a new page inside this one, and open it. It shows in the list at this page's foot. */
   const addPageInside = async () => {
-    const made = await store.createPageInside(groupId, pageId, NEW_PAGE_NAME);
-    if (made) store.showItem(groupId, made.id);
+    await store.createItem(groupId, "page", NEW_PAGE_NAME, pageId);
   };
 
   /** "Formula" in the "/" menu: an empty formula where the cursor is, with its LaTeX box open. */

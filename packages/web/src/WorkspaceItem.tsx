@@ -8,11 +8,13 @@ import { useItemSync, type SaveStatus, type SyncNotice } from "./itemSync";
 import { store, useCatervas } from "./store";
 import { Button } from "./ui";
 import { ChangedBand, EarlierVersionBand, VersionButton } from "./Versions";
-import { PageHero } from "./PageHero";
+import { PageMark } from "./PageMark";
+import { PageHero, PageTitle } from "./PageHero";
 import { itemWord, type WorkspaceItemSummary } from "./workspaceItems";
 
 // The editor is large, so it is fetched only the first time a page is opened.
 const PageEditor = lazy(() => import("./PageEditor"));
+const SheetEditor = lazy(() => import("./SheetEditor").then(({ SheetEditor }) => ({ default: SheetEditor })));
 
 function Loading({ what }: { what: string }) {
   return (
@@ -209,7 +211,21 @@ export function WorkspaceItemView(props: {
   // item can ever be saved into the next one opened.
   return (
     <ItemFailure key={props.item.id} what={itemWord(props.item)}>
-      <ItemBody item={props.item} groupId={props.groupId} pageTop={props.pageTop} pageMenu={props.pageMenu} />
+      {props.item.kind === "sheet" ? (
+        <>
+          <div className="page-bar flex h-12 shrink-0 items-center gap-2 border-b border-line px-2 text-[12px] text-ink-3 md:px-4">
+            <div className="flex min-w-0 max-w-[42%] items-center gap-1 overflow-hidden">{props.pageTop}</div>
+            <PageMark page={props.item} size={16} />
+            <PageTitle page={props.item} readOnly={false} />
+            {props.pageMenu}
+          </div>
+          <Suspense fallback={<Loading what="sheet" />}>
+            <SheetEditor id={props.item.id} version={props.item.version} />
+          </Suspense>
+        </>
+      ) : (
+        <ItemBody item={props.item} groupId={props.groupId} pageTop={props.pageTop} pageMenu={props.pageMenu} />
+      )}
     </ItemFailure>
   );
 }
