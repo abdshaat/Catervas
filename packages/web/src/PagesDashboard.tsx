@@ -1,6 +1,6 @@
 import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
 import { ChevronDown, Clock, Layers, Pin as PinIcon, PinOff, Plus, Search, Sparkles, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { makeDesignSystem, useDesignLibrary } from "./DesignSystemLibrary";
 import type { DesignSystemSummary } from "./designSystemApi";
@@ -172,10 +172,32 @@ export function NewArtifactButton({ group }: { group: GroupView }) {
 export function PagesDashboard({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
   const { agents, me, offers } = useCatervas();
   const pins = usePins(group.id);
-  const [query, setQuery] = useState("");
   const chosen = useArtifactKind();
   // A host without design systems shows its pages and sheets, and no chip of kinds it does not have.
   const kind: ArtifactKindChoice = !offers.designSystem && chosen === "design_system" ? "all" : chosen;
+  const search = useRef<HTMLInputElement>(null);
+  const [previous] = useState(() => {
+    const back = store.sheetReturn;
+    return back?.groupId === group.id && back.kind === kind ? back : undefined;
+  });
+  const [query, setQuery] = useState(previous?.query ?? "");
+  useLayoutEffect(() => {
+    store.sheetReturn = undefined;
+    const main = search.current?.closest("main");
+    if (main && previous) main.scrollTop = previous.top;
+  }, [previous]);
+  useLayoutEffect(() => {
+    const field = search.current;
+    const main = field?.closest("main");
+    return () => {
+      const { page, selectedItem, groups } = store.snapshot();
+      if (!field || !main || page !== "item" || selectedItem?.groupId !== group.id) return;
+      const workspace = groups.find((entry) => entry.id === group.id);
+      if (workspace?.items?.some((entry) => entry.id === selectedItem.itemId && entry.kind === "sheet")) {
+        store.sheetReturn = { groupId: group.id, itemId: selectedItem.itemId, kind, query: field.value, top: main.scrollTop };
+      }
+    };
+  }, [group.id, kind]);
   const shownItems = offers.designSystem ? items : items.filter((item) => item.kind !== "design_system");
   const library = useDesignLibrary(group.id, offers.designSystem);
   const systems = useMemo(() => new Map((library?.systems ?? []).map((system) => [system.id, system])), [library]);
@@ -241,7 +263,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
         <label className="relative ml-auto flex w-full items-center sm:w-[220px]">
           <Search size={14} aria-hidden className="pointer-events-none absolute left-2.5 text-ink-3" />
           <span className="sr-only">Find an artifact of {group.name} by its name or where it is</span>
-          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find an artifact" className={`${FIELD} w-full pl-8`} />
+          <input ref={search} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find an artifact" className={`${FIELD} w-full pl-8`} />
         </label>
       </div>
 
