@@ -20,6 +20,7 @@ interface Saved {
   sources: ModelSource[];
   order: string[];
   atLimit: ModelAtLimit;
+  continueAfterLimit: boolean;
 }
 
 /** Where the Model center reads and writes its settings: Catervas's own settings table. */
@@ -27,6 +28,8 @@ export interface ModelCenterStore {
   hostSetting(key: string): string | null;
   setHostSetting(key: string, value: string): void;
 }
+
+const emptyCenter = (): Saved => ({ sources: [], order: [], atLimit: "fallback", continueAfterLimit: true });
 
 const settingKey = (groupId: string) => `model-center/${groupId}`;
 /** Where a source's secret is kept: a key, a token, or for a ChatGPT plan the sign-in file that Goose wrote. */
@@ -49,10 +52,15 @@ export class ModelCenter {
 
   read(groupId: string): Saved {
     const raw = this.store.hostSetting(settingKey(groupId));
-    if (raw === null) return { sources: [], order: [], atLimit: "fallback" };
+    if (raw === null) return emptyCenter();
     const saved = JSON.parse(raw) as Saved;
     const ids = new Set(saved.sources.map((each) => each.id));
-    return { sources: saved.sources, order: saved.order.filter((id) => ids.has(id)), atLimit: saved.atLimit === "stop" ? "stop" : "fallback" };
+    return {
+      sources: saved.sources,
+      order: saved.order.filter((id) => ids.has(id)),
+      atLimit: saved.atLimit === "stop" ? "stop" : "fallback",
+      continueAfterLimit: saved.continueAfterLimit !== false,
+    };
   }
 
   private write(groupId: string, saved: Saved): void {
@@ -152,6 +160,10 @@ export class ModelCenter {
     this.write(groupId, { ...this.read(groupId), atLimit });
   }
 
+  setContinueAfterLimit(groupId: string, continueAfterLimit: boolean): void {
+    this.write(groupId, { ...this.read(groupId), continueAfterLimit });
+  }
+
   /**
    * The maker refused because of a limit: the source rests until the reset time the maker gave, with a few minutes
    * more, or for an hour when it gave none (`limitRestsUntil`). Then it counts as usable again. Until 19 December 2026
@@ -239,7 +251,7 @@ export class ModelCenter {
   /** Forget everything of a workspace that is deleted. */
   removeGroup(groupId: string): void {
     this.vault.removePrefix(`${modelSecretKey(groupId, "")}`);
-    this.store.setHostSetting(settingKey(groupId), JSON.stringify({ sources: [], order: [], atLimit: "fallback" }));
+    this.write(groupId, emptyCenter());
   }
 
   private find(saved: Saved, sourceId: string): ModelSource {

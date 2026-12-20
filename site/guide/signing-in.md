@@ -51,6 +51,10 @@ The list **Order** says which key the agents use. Number 1, with the yellow badg
 
 A key at its limit rests until the time when the maker said that its limit resets, and five minutes more. When the maker gives no time, the key rests for one hour. Then the key counts as ready again. **Try now** ends the rest at once. The conversation says when Catervas tries the key again.
 
+**Continue after a limit** starts on for each workspace. If a limit pauses a conversation, Catervas continues the work in that conversation once a suitable key is ready. With **Stop**, Catervas waits for the same key. With **Next in order**, it can use another key. Catervas must run to continue the work.
+
+If you switch **Continue after a limit** off, Catervas cancels pending continuations. Send a message to continue a paused conversation. The switch does not change whether the agent tries the next key immediately.
+
 When a rest ends, each agent goes back to the main key before its next message. You do not need to restart it. An agent never moves to a later key in the order before a message. Only a limit moves it there.
 
 If every key that an agent can use rests when the agent starts, the agent starts on the key whose rest ends first. If the limit still holds, the maker refuses the reply, and the conversation says so.

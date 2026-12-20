@@ -29,7 +29,7 @@ import {
 } from "@catervas/core";
 import type { GroupView } from "@catervas/daemon";
 import { store, useCatervas } from "./store";
-import { Button, FIELD } from "./ui";
+import { Button, FIELD, Switch } from "./ui";
 
 /*
  * The Model center of a workspace (owner, 12 December 2026), in the workspace's Settings. It keeps any number of keys
@@ -331,6 +331,14 @@ function OrderPart({ group, view, now }: { group: GroupView; view: ModelCenterVi
         />
         <span className="flex-1" />
         <AtLimitSwitch group={group} view={view} />
+        <span className="inline-flex items-center gap-1.5">
+          <span className="text-[12px] text-ink-2">Continue after a limit</span>
+          <Switch label="Continue after a limit" on={view.continueAfterLimit} onChange={(on) => void store.setContinueAfterLimit(group.id, on)} />
+          <Tip label="Continue after a limit" side="end" steps={[
+            "When a conversation pauses at a model limit, Catervas continues it once a suitable key is ready.",
+            "If you switch this off, paused conversations wait for your next message.",
+          ]} />
+        </span>
       </div>
       {order.length === 0 ? (
         <div className="flex items-center gap-2 rounded-xl border border-dashed border-line-mid bg-sunken px-3 py-3 text-[13px] text-ink-3">
@@ -458,7 +466,7 @@ function AtLimitSwitch({ group, view }: { group: GroupView; view: ModelCenterVie
         side="end"
         steps={[
           "Next in order: the agent moves to the next key and sends your message again.",
-          "Stop: the agent waits until the limit resets. A key at its limit rests for one hour.",
+          "Stop: the agent pauses instead of trying another key.",
         ]}
       />
     </span>

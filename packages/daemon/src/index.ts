@@ -444,6 +444,12 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
 
   // Jobs begin only now that agents can reach the daemon to report their steps.
   manager.jobs.boot();
+  let activeLimitCheck: Promise<void> | null = null;
+  const checkLimits = () => {
+    activeLimitCheck ??= manager.tickLimitResumes().catch(error => console.error("Could not check threads after a model limit:", error)).finally(() => { activeLimitCheck = null; });
+  };
+  const limitTimer = setInterval(checkLimits, 30_000).unref();
+  checkLimits();
   // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.
   manager.exports.start(options.exportCheckMs);
   // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments (card kcard_716c18fa97).
@@ -470,6 +476,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     async close() {
       if (closed) return;
       closed = true;
+      clearInterval(limitTimer);
+      await activeLimitCheck;
       updates.stop();
       // Closing stops new connections at once, then waits for open requests to end.
       // Those still open after the grace period are cut, so that closing always ends.

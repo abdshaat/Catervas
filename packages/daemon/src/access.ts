@@ -187,6 +187,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/groups/:id/model-center/sources/:source/test": at("group", "settings"),
   "DELETE /api/groups/:id/model-center/sources/:source": at("group", "settings"),
   "PUT /api/groups/:id/model-center/order": at("group", "settings"),
+  "PUT /api/groups/:id/model-center/continue-after-limit": at("group", "settings"),
   "PUT /api/groups/:id/model-center/at-limit": at("group", "settings"),
   "GET /api/groups/:id/members": at("group", "converse"),
   "GET /api/groups/:id/connection-changes": at("group", "converse"),
