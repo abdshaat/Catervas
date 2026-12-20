@@ -119,7 +119,9 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "- A list of things to keep track of: a table in a document, written with create_artifact,",
     "  only if the person asks for the list in a document. Otherwise use a sheet.",
     '- A sheet for data in rows: use create_artifact with kind "sheet", columns and rows. Use read_artifact',
-    "  for the current revision before edit_artifact or a restore with artifact_versions. To send the sheet",
+    "  for the current revision before edit_artifact or a restore with artifact_versions.",
+    "  Edit the same sheet by ID or use a range such as B2:D8 in saved order. To move rows or columns,",
+    "  give rowOrder or columnOrder with all final IDs. To send the sheet",
     '  as an Excel file in the chat, use export_page with the sheet id in page and format "xlsx".',
     "- Slides, a deck, a presentation, a creative, an advert or a social post: a PowerPoint file, written",
     "  with the pptx skill, one idea a slide, and handed over with give_file.",
@@ -150,8 +152,8 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "  question while they are talking with you in a chat: ask_in_chat. End your reply after asking; the",
     "  answer comes back in the same conversation.",
     "- A connector you hold that needs a sign-in, or whose sign-in ended: ask_to_sign_in, which puts a",
-    "  Sign in button for the person in the chat. End your reply after asking. It also adds a library",
-    "  service that you lack, if that service signs in through the browser and needs no key.",
+    "  Sign in button for the person in the chat. End your reply after asking. It also adds a service",
+    "  from Skills & Connectors that you lack, if it signs in through the browser and needs no key.",
   ];
 }
 

@@ -60,3 +60,22 @@ describe("shared sheet rules", () => {
     expect(xml).toContain('<c r="D2" s="2"><v>45351</v>');
   });
 });
+
+it("writes and clears addressed cells without replacing neighbours", () => {
+  const data = makeSheet({
+    range: "Y25:Z26",
+    values: [
+      ["yes", "no"],
+      ["a", "b"],
+    ],
+  });
+  expect(data.columns).toHaveLength(26);
+  expect(data.rows).toHaveLength(26);
+  const cleared = changeSheet(data, { range: "Y25:Y26", clear: true });
+  expect(cleared.rows[24]!.cells).toEqual({ [data.columns[25]!.id]: "no" });
+  expect(() => changeSheet(data, { range: "Y25", values: [[1]] })).toThrow();
+  expect(() => changeSheet(data, { range: "Y25:Z26", values: [["short"]] })).toThrow();
+  expect(() => changeSheet(data, { range: "CW1", values: [["bad"]] })).toThrow();
+  expect(() => changeSheet(data, { rowOrder: [] })).toThrow();
+  expect(data.rows[24]!.cells[data.columns[24]!.id]).toBe("yes");
+});

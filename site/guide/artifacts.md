@@ -49,14 +49,16 @@ While an artifact is open, your agents stay in the sidebar beside it. To go back
 
 Choose **New artifact** and then **Sheet**. Click the title to rename the sheet. You can also ask an agent to make a sheet. For example, ask for a list of suppliers, their prices and the date of each quote.
 
-1. Press **Column** and choose text, number, date, checkbox or choice. For a choice, enter one option per line.
-2. Press **Row** to add a record, or paste a block of cells into the grid.
+A new sheet shows 25 rows and 25 columns. Unused space at the edges does not count toward the saved size or the Excel export.
+
+1. Select any cell from **A1** to **Y25** and type a value.
+2. Paste a block to fill several cells. The grid expands past Y25 if necessary.
 3. Double-click a cell or press **Enter** to edit it. Press **Escape** to cancel.
 4. Use **Tab** or the arrow keys to move. Hold **Shift** and press an arrow key to extend the selection.
 
-Click a column name to sort. Click again to reverse the order and once more to clear the sort. Drag the edge of a column to change its width. Use **Filter rows** to show only rows that contain a word or value. These views do not change the stored row order.
+Use the menu beside a column name to rename it or choose text, number, date, checkbox or choice. Click a column name to sort. Click again to reverse the order and once more to clear the sort. Drag the edge of a column to change its width. Use **Filter rows** to show only rows that contain a word or value. These views do not change the stored row order.
 
-An agent can read the same sheet, add rows and columns, and change individual cells. For example, ask the agent to update one price without a change to the other quotes. Catervas saves each edit. **Versions** lets you restore an earlier copy without loss of later versions.
+An agent can fill or clear a range, change column settings and move rows or columns. Cell addresses follow the saved order, even after you sort or filter the view. For example, ask the agent to update one price without a change to the other quotes. Catervas saves each edit. **Versions** lets you restore an earlier copy without loss of later versions.
 
 If another edit reaches Catervas first, choose **Compare saved sheet**. Copy any cells you need from your draft before you choose **Use saved sheet**. If the connection fails, keep the sheet open and press **Retry** after the connection returns.
 

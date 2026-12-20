@@ -48,7 +48,7 @@ A ready-made space starts a workspace set up for one kind of work, so that it is
 | **Content generation** | Content brief, Style guide | Writing | Weekly content ideas, Mondays at 09:00 |
 | **Marketing** | Marketing brief, Brand voice | Marketing | Weekly content plan, Mondays at 09:00 |
 
-Fill in the starter pages with the agent first, because the agent reads them before it works. The workspace's agent gets the connectors and skills of one ready-made set from the **Library** that work without a sign-in. You can add the rest of the set from the **Library**.
+Fill in the starter pages with the agent first, because the agent reads them before it works. The workspace's agent gets the connectors and skills of one ready-made set from **Skills & Connectors** that work without a sign-in. You can add the rest of the set from **Skills & Connectors**.
 
 The job is switched off. It does nothing until you switch it on in **Schedule**. You can change its time and its words first. A workspace with no agent gets the pages, but no ready-made set and no job.
 
@@ -65,7 +65,7 @@ The sidebar on the left holds every place of Catervas. From the top down, it has
 - **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New thread** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New thread** starts it first.
 - **The places**, always in this order: **Home**, **Waiting on you**, **Settled**, **[Artifacts](/guide/artifacts)** and **Schedule**. **Waiting on you** shows a pink count: the number of unsettled threads in the workspace. **Settled** lists the threads that are finished. [Threads](/guide/threads) explains both. **Schedule** shows the number of jobs.
 - **Agents**, with a row for each agent of the workspace.
-- **At the foot**: **First steps** while the checklist is on, then **Library**, **Settings** and your own row, with your initial, your name and your email.
+- **At the foot**: **First steps** while the checklist is on, then **Skills & Connectors**, **Settings** and your own row, with your initial, your name and your email.
 
 The sidebar does not show a place that this Catervas does not offer. For agents in no workspace, only **Home** and **Waiting on you** show.
 
@@ -175,7 +175,7 @@ The sidebar lists the workspace's agents under the heading **Agents**. Press the
 - how many connectors and skills it can use
 - the ready-made sets that it has, such as Writing or Research
 
-If an agent has no sets, its row shows **Add a set**. **Add a set** opens the ready-made sets at the top of the **Library**. Press an agent to open its chat.
+If an agent has no sets, its row shows **Add a set**. **Add a set** opens the ready-made sets at the top of **Skills & Connectors**. Press an agent to open its chat.
 
 ## The workspace's Home
 
@@ -311,7 +311,7 @@ Changes wait in a bar at the bottom, **You changed this job**, until you press *
 - **Wakes up**: every day, weekdays, weekends, one day of the week or days you choose, and a time. Times are on the clock of the computer that Catervas runs on. A job made only of code steps can also wake every few minutes.
 - **Effort**: how hard the agent thinks on each step, where its program offers a choice. The line under it says what the chosen level means. **Low** is the default and suits most jobs. A higher level thinks longer, so each run takes longer and costs more. This setting is for the job only, and the agent's own conversations keep their own setting. When the agent's program has no effort setting, the panel says so.
 - **Model**: which model the job's runs use. **Same as the agent** is the default. The other choices are the models that the agent's program offers. They appear after the agent's first conversation. Like the effort, the model is for the job only.
-- **Only for this job**: connectors and skills from the **Library** that the job's runs get, on top of the agent's own. Choose them from **Add a connector or skill…**. Each run gets them when it begins and loses them when it ends. So the agent's ordinary chats never see them. As a result, the cost of a paid connector, such as a search service, stays with this one job.
+- **Only for this job**: connectors and skills from **Skills & Connectors** that the job's runs get, on top of the agent's own. Choose them from **Add a connector or skill…**. Each run gets them when it begins and loses them when it ends. So the agent's ordinary chats never see them. As a result, the cost of a paid connector, such as a search service, stays with this one job.
 
   If a connector needs a key, it asks for the key here after you save the job. Catervas keeps the key for this job alone. You can give a connector that you sign in to through the browser only to an agent, not to a job.
 
