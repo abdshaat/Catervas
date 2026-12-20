@@ -13,8 +13,10 @@ afterAll(async () => { await client.destroyAll(); await client.daemon.close(); f
 const original = "limited-if FAKE_ANTHROPIC_KEY";
 async function thread(name: string) {
   const { id: groupId } = await client.call<GroupView>("POST", "/api/groups", { name });
-  const main = client.daemon.manager.modelCenter.addKey(groupId, { key: `sk-ant-api03-${name}-main` });
-  const { id: agentId } = await client.createAgent({ groupId });
+  // Each agent has a Model center of its own (owner, 20 December 2026): its keys go in before its first start.
+  const { id: agentId } = await client.createAgent({ groupId, start: false });
+  const main = client.daemon.manager.modelCenter.addKey(agentId, { key: `sk-ant-api03-${name}-main` });
+  await client.call("POST", `/api/agents/${agentId}/start`);
   const { id: sessionId } = await client.newSession(agentId);
   const refuse = () => client.ask(agentId, sessionId, original);
   const sent = async () => (await client.events(agentId)).flatMap(({ sessionId: id, event }) =>
@@ -25,31 +27,31 @@ async function thread(name: string) {
 it("waits for the refused source in stop mode, then continues once in the same thread after daemon restart", async () => {
   const t = await thread("Stop");
   let manager = client.daemon.manager;
-  manager.modelCenter.setAtLimit(t.groupId, "stop");
-  manager.modelCenter.addKey(t.groupId, { key: "xai-unused-in-stop" });
+  manager.modelCenter.setAtLimit(t.agentId, "stop");
+  manager.modelCenter.addKey(t.agentId, { key: "xai-unused-in-stop" });
   expect(await t.refuse()).toContain("will continue this thread");
   await manager.tickLimitResumes();
   expect(await t.sent()).toEqual([original]);
   await client.daemon.close();
   client = await boot(home);
   manager = client.daemon.manager;
-  manager.modelCenter.clearLimit(t.groupId, t.main.id);
+  manager.modelCenter.clearLimit(t.agentId, t.main.id);
   await Promise.all([manager.tickLimitResumes(), manager.tickLimitResumes()]);
   await client.waitForEvents(t.agentId, events => events.filter(e => e.sessionId === t.sessionId && e.event.type === "turn.end").length === 2);
   expect(await t.sent()).toEqual([original, CONTINUE_AFTER_LIMIT_TEXT]);
   expect(manager.limitResumes.pending()).toEqual([]);
-  expect(manager.modelCenterView(t.groupId).agents.find(agent => agent.id === t.agentId)?.sourceId).toBe(t.main.id);
+  expect(manager.modelCenterView(t.agentId).agent.sourceId).toBe(t.main.id);
 });
 
 it("can use another compatible key once it becomes available in fallback mode", async () => {
   const t = await thread("Fallback");
   const manager = client.daemon.manager;
   await t.refuse();
-  const fallback = manager.modelCenter.addKey(t.groupId, { key: "xai-ready-after-the-refusal" });
+  const fallback = manager.modelCenter.addKey(t.agentId, { key: "xai-ready-after-the-refusal" });
   await manager.tickLimitResumes();
   await client.waitForEvents(t.agentId, events => events.filter(e => e.sessionId === t.sessionId && e.event.type === "turn.end").length === 2);
   expect(await t.sent()).toEqual([original, CONTINUE_AFTER_LIMIT_TEXT]);
-  expect(manager.modelCenterView(t.groupId).agents.find(agent => agent.id === t.agentId)?.sourceId).toBe(fallback.id);
+  expect(manager.modelCenterView(t.agentId).agent.sourceId).toBe(fallback.id);
 });
 
 it("forgets a wait when the person writes or stops the agent", async () => {
@@ -62,7 +64,7 @@ it("forgets a wait when the person writes or stops the agent", async () => {
   await t.refuse();
   expect(manager.limitResumes.pending()).toHaveLength(1);
   await manager.stop(t.agentId);
-  manager.modelCenter.clearLimit(t.groupId, t.main.id);
+  manager.modelCenter.clearLimit(t.agentId, t.main.id);
   await manager.tickLimitResumes();
   expect(manager.get(t.agentId).state).toBe("stopped");
   expect(await t.sent()).toEqual([original, "New instructions", original]);
@@ -73,10 +75,10 @@ it("does not revive a wait if a person disables continuation then enables it bef
   const t = await thread("Switch");
   const manager = client.daemon.manager;
   await t.refuse();
-  const route = `/api/groups/${t.groupId}/model-center/continue-after-limit`;
+  const route = `/api/agents/${t.agentId}/model-center/continue-after-limit`;
   await client.call("PUT", route, { continueAfterLimit: false });
   await client.call("PUT", route, { continueAfterLimit: true });
-  manager.modelCenter.clearLimit(t.groupId, t.main.id);
+  manager.modelCenter.clearLimit(t.agentId, t.main.id);
   await manager.tickLimitResumes();
   expect(await t.sent()).toEqual([original]);
 });

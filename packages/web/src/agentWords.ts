@@ -10,9 +10,9 @@ export function conversationNote(session: Pick<SessionView, "live" | "resumable"
     : "This conversation ended when the agent was stopped. Your next message starts a new one.";
 }
 
-/** The line above an agent's terminal. Its model comes from the workspace's Model center, so nothing is signed in here. */
+/** The line above an agent's terminal. Its model comes from its own Model center, so nothing is signed in here. */
 export function terminalNote(agent: Pick<AgentView, "name">): string {
-  return `A command line inside ${agent.name}'s own environment. ${agent.name} uses the workspace's Model center, so nothing needs signing in here. A change made here is for this agent only.`;
+  return `A command line inside ${agent.name}'s own environment. ${agent.name} uses its own Model center, so nothing needs signing in here. A change made here is for this agent only.`;
 }
 
 /** The start screen's words. Catervas finds the agent programs installed on the person's own computer. */

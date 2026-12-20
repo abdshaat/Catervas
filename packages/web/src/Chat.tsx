@@ -417,12 +417,12 @@ export function Chat({
   );
 }
 
-/** The button that opens the Model center of the agent's workspace, where every model key of its agents is. */
+/** The button that opens this agent's own Model center, in the workspace's Settings. */
 function OpenModelCenter({ agent }: { agent: AgentView }) {
   const groupId = agent.group?.id;
   if (!groupId) return null;
   return (
-    <Button dense onClick={() => store.showGroup(groupId, "settings")}>
+    <Button dense onClick={() => store.openModelCenter(groupId, agent.id)}>
       Open the Model center
     </Button>
   );
@@ -873,7 +873,7 @@ function ConversationChoices({ agent, session }: { agent: AgentView; session: Se
   const pick = (category: string, id: string) => pickFrom(agent.options, category, id);
   // An open thread's model and effort are its own, with the effort levels its model offers.
   const ofThread = (category: string, id: string) => (session?.options && pickFrom(session.options, category, id)) || pick(category, id);
-  // An agent on the workspace's Model center chooses among every model of every key and subscription there. Its
+  // An agent on its Model center chooses among every model of every key and subscription there. Its
   // place is the harness's own model choice, which the daemon leaves out for such an agent.
   const picks = agent.modelPicks;
   const shown = [pick("mode", "mode"), picks ? pick("model", "model") : ofThread("model", "model"), ofThread("thought_level", "effort")].filter(

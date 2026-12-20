@@ -2,16 +2,28 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelCenterView } from "@catervas/core";
-import type { GroupView } from "@catervas/daemon";
+import type { AgentView, GroupView } from "@catervas/daemon";
 import { ModelCenterSection } from "../src/ModelCenter";
 import { store } from "../src/store";
 
+// The agent's seal reads the live store in a way that only a browser renders; a plain stand-in takes its place here.
+vi.mock("../src/ui", async (original) => ({ ...(await original<typeof import("../src/ui")>()), Seal: () => null }));
+
 const group = { id: "demo", name: "Demo" } as GroupView;
+const agent = { id: "codex-1", name: "Coder", state: "stopped", group: { id: group.id }, harness: { id: "codex" } } as unknown as AgentView;
 const page = "https://auth.openai.com/codex/device";
 
+/** The Model center of one Codex agent, on its own tab (owner, 20 December 2026). */
 function render(signingIn: ModelCenterView["signingIn"]) {
-  const view: ModelCenterView = { sources: [], order: [], agents: [], atLimit: "fallback", continueAfterLimit: false, signingIn };
-  vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), modelCenters: { [group.id]: view } });
+  const view: ModelCenterView = {
+    sources: [],
+    order: [],
+    atLimit: "fallback",
+    continueAfterLimit: false,
+    agent: { id: agent.id, name: agent.name, program: "Codex", kinds: ["chatgpt"], sourceId: null, why: "No key yet. Add one here." },
+    signingIn,
+  };
+  vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), agents: [agent], modelCenters: { [agent.id]: view } });
   return renderToStaticMarkup(createElement(ModelCenterSection, { group }));
 }
 

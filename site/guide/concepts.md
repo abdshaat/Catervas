@@ -24,7 +24,7 @@ A workspace can have several agents that you talk to, and agents that only run i
 
 An **agent program** is the program that gives an AI model its tools, such as Cato, Claude Code, Codex or Hermes. Cato is the default. Cato is Catervas's own agent program, built on the open-source program Goose, and Catervas installs it by itself. Catervas does not include the other agent programs. It runs the ones that are on your computer, and it offers to install a missing program with the command that its makers publish.
 
-An agent needs an AI key or plan of your own, from the company that makes the model. Catervas provides no AI model, and you pay that company directly. You give the keys and plans to a workspace, in its **Model center**, and every agent of the workspace takes its model from there. Cato takes four kinds: an Anthropic API key, a Claude subscription token, a ChatGPT plan or an OpenRouter key. Read more in [Giving agents a model](/guide/signing-in).
+An agent needs an AI key or plan of your own, from the company that makes the model. Catervas provides no AI model, and you pay that company directly. Each agent has its own **Model center**, in the workspace's Settings, and it takes its model only from there. Cato takes four kinds: an Anthropic API key, a Claude subscription token, a ChatGPT plan or an OpenRouter key. Read more in [Giving agents a model](/guide/signing-in).
 
 ### Cato
 

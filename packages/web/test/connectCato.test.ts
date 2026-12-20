@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { CONNECT_CATO_WORDS, catoKeyKind, needsModel } from "../src/connectCato";
 
 const cato = (change: Record<string, unknown> = {}) => ({ id: "agt_1", harness: { id: "goose" }, jobsOnly: false, group: { id: "grp_1", name: "Acme" }, ...change }) as never;
-const center = (sourceId: string | null) => ({ sources: [], order: [], atLimit: "fallback", signingIn: null, agents: [{ id: "agt_1", name: "Acme-agent", sourceId, why: null }] }) as never;
+// The agent's own Model center (owner, 20 December 2026).
+const center = (sourceId: string | null, id = "agt_1") =>
+  ({ sources: [], order: [], atLimit: "fallback", signingIn: null, agent: { id, name: "Acme-agent", program: "Cato", kinds: ["anthropic"], sourceId, why: null } }) as never;
 
 describe("the key field of the panel Connect Cato to a model", () => {
   it("knows an Anthropic key, a Claude token and an OpenRouter key by their start", () => {
@@ -33,13 +35,15 @@ describe("when the chat shows the panel", () => {
     expect(needsModel(cato(), null)).toBe(true);
   });
 
-  it("waits until the workspace's Model center is read", () => {
+  it("waits until the agent's Model center is read", () => {
     expect(needsModel(cato(), undefined)).toBe(false);
   });
 
-  // Every model access is the workspace's (owner, 13 December 2026): only the Model center closes the panel.
-  it("closes only once the workspace's Model center gives the agent a key", () => {
+  // Each agent has a Model center of its own (owner, 20 December 2026): only its own closes the panel.
+  it("closes only once the agent's own Model center gives it a key", () => {
     expect(needsModel(cato(), center("src_1"))).toBe(false);
+    // Another agent's Model center, with a key, does not close it.
+    expect(needsModel(cato(), center("src_1", "agt_other"))).toBe(true);
     // A key of the agent's own from before counts for nothing: the agent view no longer carries one.
     expect(needsModel(cato({ account: { hasKey: true, saved: { id: "acc_1" }, signedIn: { id: "chatgpt" } } }), center(null))).toBe(true);
   });

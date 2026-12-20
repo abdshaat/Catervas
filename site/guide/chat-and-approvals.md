@@ -368,9 +368,9 @@ Every agent has the soul, for every agent program. An agent that already runs ta
 
 ## The agent program's own options
 
-Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from the workspace's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
+Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from each agent's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
 
-A Cato agent on the workspace's Model center lists, at **Model**, every model of every key and subscription there, such as Claude, GPT and Gemini models. [Choose a model in the chat](./signing-in#choose-a-model-in-the-chat) explains it.
+A Cato agent lists, at **Model**, every model of every key and subscription in its own Model center, such as Claude, GPT and Gemini models. [Choose a model in the chat](./signing-in#choose-a-model-in-the-chat) explains it.
 
 The list shows Claude Code's recommended model one time, under its own name, and not also as "Default (recommended)".
 
@@ -381,7 +381,7 @@ If the reply in a conversation is still being written, Catervas refuses a change
 If the model provider still refuses the chosen model, the agent's answer says so in a plain sentence. Then do one of these steps:
 
 - Choose another model under the message box.
-- Ask an Owner to add a key that can use the model, in the Model center of the workspace's **Settings**.
+- Ask an Owner to add a key that can use the model, in the agent's Model center in the workspace's **Settings**.
 
 ## The Terminal tab
 

@@ -46,7 +46,7 @@ Catervas shows only the agent programs that it found on your computer. Check tha
 
 ### An agent says that it has no model
 
-Add a key or a plan in the Model center of the agent's workspace, in the workspace's **Settings**. Every agent takes its model from there, so a sign-in to the program on your own computer does not give an agent a model. See [Giving agents a model](/guide/signing-in).
+Add a key or a plan in the agent's Model center, in the workspace's **Settings**. Each agent takes its model only from its own Model center, so a sign-in to the program on your own computer does not give an agent a model. See [Giving agents a model](/guide/signing-in).
 
 Catervas puts the message that you sent back in the message box. When the workspace has a model, you can send the message again without typing it.
 
@@ -94,11 +94,11 @@ catervas.com answered but did not renew the sign-in. The message gives the reaso
 
 Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Send your message again after that time. If your plan pays for extra usage, the agent goes on working and you do not see this message.
 
-Claude Code can also say "You've hit your 5-hour limit", with the time of the reset on your computer's clock. Catervas takes both messages for a limit. If the workspace's Model center has another key that the agent can use, the agent moves to it and sends your message again. See [The order, and what happens at a limit](/guide/signing-in#the-order-and-what-happens-at-a-limit).
+Claude Code can also say "You've hit your 5-hour limit", with the time of the reset on your computer's clock. Catervas takes both messages for a limit. If the agent's Model center has another key that it can use, the agent moves to it and sends your message again. See [The order, and what happens at a limit](/guide/signing-in#the-order-and-what-happens-at-a-limit).
 
 ### "Could not sign in"
 
-The agent's program refused the message because it has no working sign-in to an AI account. Possibly the workspace's Model center holds no key that the program can use. Or possibly the key or subscription no longer works, for example because its maker ended the token. Open the Model center, check the key, and then send your message again.
+The agent's program refused the message because it has no working sign-in to an AI account. Possibly the agent's Model center holds no key that the program can use. Or possibly the key or subscription no longer works, for example because its maker ended the token. Open the Model center, check the key, and then send your message again.
 
 ### "Catervas has made … calls to … with this sign-in in the last 24 hours"
 

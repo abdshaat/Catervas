@@ -970,52 +970,52 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The owner opened a page: what someone else changed since the owner last saw it, which then counts as seen.
   routes.post<{ Params: Params }>("/api/items/:id/seen", async (request) => manager.items.seen(request.params.id));
 
-  // The workspace's Model center. Only names and the last four characters of each key leave the daemon.
+  // Each agent's own Model center (owner, 20 December 2026). Only names and the last four characters of each key
+  // leave the daemon.
   {
     type SourceParams = Params & { source: string };
-    const changedCenter = (groupId: string) => {
-      manager.emit("model-center", groupId);
-      return manager.modelCenterView(groupId);
+    const center = (agentId: string) => manager.modelCenterAgent(agentId).spec.id;
+    const changedCenter = (agentId: string) => {
+      manager.emitModelCenter(agentId);
+      return manager.modelCenterView(agentId);
     };
-    routes.get<{ Params: Params }>("/api/groups/:id/model-center", async (request) => manager.modelCenterView(request.params.id));
-    routes.post<{ Params: Params }>("/api/groups/:id/model-center/keys", async (request) => {
-      manager.group(request.params.id);
+    routes.get<{ Params: Params }>("/api/agents/:id/model-center", async (request) => manager.modelCenterView(request.params.id));
+    routes.post<{ Params: Params }>("/api/agents/:id/model-center/keys", async (request) => {
       const body = ModelKeyBody.parse(request.body);
-      manager.modelCenter.addKey(request.params.id, { key: body.key, ...(body.kind && { kind: body.kind }), ...(body.label && { label: body.label }) });
-      return changedCenter(request.params.id);
+      return manager.addModelKey(request.params.id, { key: body.key, ...(body.kind && { kind: body.kind }), ...(body.label && { label: body.label }) });
     });
-    routes.post<{ Params: Params }>("/api/groups/:id/model-center/chatgpt", async (request) =>
+    routes.post<{ Params: Params }>("/api/agents/:id/model-center/chatgpt", async (request) =>
       manager.addModelChatGptPlan(request.params.id, ModelPlanBody.parse(request.body ?? {}).label),
     );
-    routes.patch<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source", async (request) => {
-      manager.group(request.params.id);
+    routes.patch<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source", async (request) => {
+      const id = center(request.params.id);
       const body = ModelSourceBody.parse(request.body);
-      if (body.label !== undefined) manager.modelCenter.rename(request.params.id, request.params.source, body.label);
-      if (body.tryAgain) manager.modelCenter.clearLimit(request.params.id, request.params.source);
-      return changedCenter(request.params.id);
+      if (body.label !== undefined) manager.modelCenter.rename(id, request.params.source, body.label);
+      if (body.tryAgain) manager.modelCenter.clearLimit(id, request.params.source);
+      return changedCenter(id);
     });
-    routes.post<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source/test", async (request) =>
+    routes.post<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source/test", async (request) =>
       manager.testModelSource(request.params.id, request.params.source),
     );
-    routes.delete<{ Params: SourceParams }>("/api/groups/:id/model-center/sources/:source", async (request) => {
-      manager.group(request.params.id);
-      manager.removeModelSource(request.params.id, request.params.source);
-      return changedCenter(request.params.id);
+    routes.delete<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source", async (request) => {
+      const id = center(request.params.id);
+      manager.removeModelSource(id, request.params.source);
+      return changedCenter(id);
     });
-    routes.put<{ Params: Params }>("/api/groups/:id/model-center/order", async (request) => {
-      manager.group(request.params.id);
-      manager.modelCenter.setOrder(request.params.id, ModelOrderBody.parse(request.body).order);
-      return changedCenter(request.params.id);
+    routes.put<{ Params: Params }>("/api/agents/:id/model-center/order", async (request) => {
+      const id = center(request.params.id);
+      manager.modelCenter.setOrder(id, ModelOrderBody.parse(request.body).order);
+      return changedCenter(id);
     });
-    routes.put<{ Params: Params }>("/api/groups/:id/model-center/continue-after-limit", async (request) => {
-      manager.group(request.params.id);
-      manager.modelCenter.setContinueAfterLimit(request.params.id, ModelContinueAfterLimitBody.parse(request.body).continueAfterLimit);
-      return changedCenter(request.params.id);
+    routes.put<{ Params: Params }>("/api/agents/:id/model-center/continue-after-limit", async (request) => {
+      const id = center(request.params.id);
+      manager.modelCenter.setContinueAfterLimit(id, ModelContinueAfterLimitBody.parse(request.body).continueAfterLimit);
+      return changedCenter(id);
     });
-    routes.put<{ Params: Params }>("/api/groups/:id/model-center/at-limit", async (request) => {
-      manager.group(request.params.id);
-      manager.modelCenter.setAtLimit(request.params.id, ModelAtLimitBody.parse(request.body).atLimit);
-      return changedCenter(request.params.id);
+    routes.put<{ Params: Params }>("/api/agents/:id/model-center/at-limit", async (request) => {
+      const id = center(request.params.id);
+      manager.modelCenter.setAtLimit(id, ModelAtLimitBody.parse(request.body).atLimit);
+      return changedCenter(id);
     });
   }
   routes.get<{ Params: Params }>("/api/groups/:id/spending-by-month", async (request) => {
@@ -1420,8 +1420,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     };
     manager.on("spending", onSpending);
     // A workspace's Model center changed, such as a key that reached its limit: the dashboard reads it again.
-    const onModelCenter = (groupId: string) => {
-      if (inGroup(groupId)) send({ type: "modelCenter", groupId });
+    const onModelCenter = (groupId: string, agentId: string) => {
+      if (inGroup(groupId)) send({ type: "modelCenter", groupId, agentId });
     };
     manager.on("model-center", onModelCenter);
     // An agent did something the workspace's record notes: the dashboard reads the record again if it shows it.
