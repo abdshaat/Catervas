@@ -137,6 +137,22 @@ export class Threads {
     return text;
   }
 
+  /** Restore a missing request only from the thread's own branch. A later message still needs an answer. */
+  recoverBranch(agentId: string, sessionId: string, pulls: LinkedPullRequest[], openedAt: number): void {
+    if (!pulls.length || this.store.threadRequests(agentId, sessionId).length) return;
+    const facts = this.host.liveFacts(agentId, sessionId);
+    if (facts.busy || facts.helpersWorking || facts.waitsOnStarted || this.host.isRun?.(agentId, sessionId)) return;
+    const marks = this.store.threadMarks(agentId, sessionId);
+    if (!marks.personAt || marks.handledAt >= marks.personAt) return;
+    const id = newId("req");
+    this.store.insertThreadRequest({
+      id, agentId, sessionId, words: (pulls[0]?.title || "Work on the thread's branch").slice(0, MAX_WORDS),
+      code: true, state: "merge", result: null, pullRequests: pulls, createdAt: openedAt, endedAt: null,
+    });
+    if (marks.personAt <= openedAt) this.handled(agentId, sessionId);
+    if (this.applyPullRequests(agentId, id, pulls)?.state === "merge") this.host.changed(agentId, sessionId);
+  }
+
   /** The person sent a message in the thread: it is unsettled until the agent answers it with a request tool. */
   personMessage(agentId: string, sessionId: string): void {
     this.store.setThreadMarks(agentId, sessionId, { personAt: this.now(), nudges: 0 });
@@ -288,8 +304,9 @@ export class Threads {
     if (request.state === "closed") throw new CatervasError(409, `The request "${request.words}" is closed.`);
     if (!pullRequestIn(url)) throw new CatervasError(400, "Give the pull request's address on GitHub, such as https://github.com/acme/site/pull/12.");
     const pullRequests = withPullRequests(request.pullRequests, [url]);
-    const next: ThreadRequest = { ...request, code: true, pullRequests, ...(request.state === "settled" && { state: "merge" as const, endedAt: null }) };
+    const next: ThreadRequest = { ...request, code: true, pullRequests, state: "merge", endedAt: null };
     this.store.updateThreadRequest(next);
+    this.handled(agentId, sessionId);
     this.host.changed(agentId, sessionId);
     return next;
   }
@@ -301,7 +318,7 @@ export class Threads {
   applyPullRequests(agentId: string, id: string, pullRequests: LinkedPullRequest[]): ThreadRequest | null {
     const request = this.store.threadRequest(agentId, id);
     if (!request || !requestIsOpen(request)) return request;
-    const withNews: ThreadRequest = { ...request, pullRequests };
+    const withNews: ThreadRequest = { ...request, code: request.code || pullRequests.length > 0, pullRequests };
     const state = stateAfterPullRequests(withNews);
     let next: ThreadRequest = { ...withNews, state };
     if (state === "settled") {
@@ -337,7 +354,7 @@ export class Threads {
     const open = this.store.threadRequests(agentId, sessionId).filter(requestIsOpen);
     const target = [...open].reverse().find((request) => request.code) ?? open.at(-1);
     if (!target) return;
-    const next: ThreadRequest = { ...target, code: true, pullRequests: withPullRequests(target.pullRequests, [url], state) };
+    const next: ThreadRequest = { ...target, code: true, state: "merge", pullRequests: withPullRequests(target.pullRequests, [url], state) };
     this.store.updateThreadRequest(next);
     this.host.changed(agentId, sessionId);
   }
