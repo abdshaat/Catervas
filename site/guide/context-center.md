@@ -112,6 +112,6 @@ After a merge to the base branch, Catervas checks the code map. A note whose fol
 Press **What agents see** to learn what each agent of the workspace receives from the Context center. The agent program decides what reaches the agent:
 
 - **Cato** receives the project description, the memory and the code map before each conversation, and the workflows as skills.
-- **Claude Code, Codex and the other programs** receive the project description and the memory in the note on the first message of each conversation. They do not receive the code map or the workflows.
+- **Claude Code, Codex and the other programs** receive the project description, the memory, the code map index and the list of workflows in the note on the first message of each conversation. The code map notes and the workflows are Markdown files in the folder `~/.catervas/context` of the agent's home folder, and the note gives the path of each one. Catervas writes nothing in the program's own folders, settings or skills: the agent reads these files only when it needs them.
 
 For a conversation of Cato that runs now, this part also shows each part of Cato's context and its size. The size is in tokens, the pieces of words that the model reads. Choose the conversation from the list. Catervas can count tokens only in a conversation of Cato.

@@ -61,7 +61,7 @@ export const SEES_WORDS = {
   receives: "What each agent receives",
   catoGets: "The project description, the memory and the code map before each conversation, and the workflows as skills.",
   otherGets:
-    "The project description and the memory, in the note on the first message of each conversation. It does not receive the code map or the workflows.",
+    "The project description, the memory, the code map and the list of workflows, in the note on the first message of each conversation. The code map notes and the workflows are files in its folder ~/.catervas/context.",
   noCato:
     "No agent of this workspace runs Cato. Catervas can count tokens only in a conversation of Cato, so this part shows what each agent receives instead.",
   noAgents: "This workspace has no agent yet.",
