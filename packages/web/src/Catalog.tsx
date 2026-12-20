@@ -199,7 +199,7 @@ export function CatalogPicker<T extends PickerEntry = CatalogEntry>({
             <p className="text-[13px] text-ink-3">
               {wanted === "" ? "Nothing here yet." : `Nothing here matches “${query.trim()}”.`}
               {kind === "services" &&
-                " A service that is not in this list can be added by its address with Add, on the Library page."}
+                " A service that is not in this list can be added by its address with Add, on the Skills & Connectors page."}
             </p>
           )}
           {all

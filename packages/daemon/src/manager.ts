@@ -3697,7 +3697,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           const names = held.map((each) => each.config.name);
           throw new CatervasError(
             404,
-            `You hold no connector named "${name}"${names.length > 0 ? `; yours are ${names.join(", ")}` : ""}, and the library has no service of that name that signs in through the browser without a key. To use it, ask the person to add it in your Connectors tab.`,
+            `You hold no connector named "${name}"${names.length > 0 ? `; yours are ${names.join(", ")}` : ""}, and Skills & Connectors has no service of that name that signs in through the browser without a key. To use it, ask the person to add it in your Connectors tab.`,
           );
         }
         let question: ChatQuestion;

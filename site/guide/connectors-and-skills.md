@@ -2,9 +2,9 @@
 
 A **connector** gives an agent an outside service or a local program to use, such as Notion, a database or a web browser. A **skill** is a set of written instructions that an agent can use when a task needs it.
 
-## Finding them in the Library
+## Finding them in Skills & Connectors
 
-The whole library is on the **Library** page, which you open from **Library** at the foot of the sidebar. At the top are a search box, a switch for **All**, **Connectors** or **Skills**, and an **Add** button to add your own. Below them come these parts:
+Every connector and skill is on the **Skills & Connectors** page. Open it from **Skills & Connectors** at the foot of the sidebar. At the top are a search box, a switch for **All**, **Connectors** or **Skills**, and an **Add** button to add your own. Below them come these parts:
 
 - **Yours**, with what you added yourself
 - the **Ready-made sets**
@@ -14,8 +14,8 @@ The four rows are:
 
 - **Most used**: what the agents and workspaces on this Catervas got most often. While they got little, the row shows a few good places to start, and says so.
 - **Trending**: a hand-picked list for the work that people most often give agents now.
-- **New**: what the library got most recently. **Show all** at the end of its heading lists every recent addition.
-- **Categories**: every connector and skill, sorted by what it is for. Each category has its own symbol. Examples are APIs and automation, Finance and legal, Sales and marketing, Servers and cloud, and Notes and memory. Press a category to see everything in it, and **Back to the library** to return.
+- **New**: what Skills & Connectors got most recently. **Show all** at the end of its heading lists every recent addition.
+- **Categories**: every connector and skill, sorted by what it is for. Each category has its own symbol. Examples are APIs and automation, Finance and legal, Sales and marketing, Servers and cloud, and Notes and memory. Press a category to see everything in it, and **Back to Skills & Connectors** to return.
 
 The search box searches every connector and skill at once, by name or by what you need, for example "payments". The switch beside it limits the search and every row to connectors only or skills only.
 
@@ -42,7 +42,7 @@ Behind the directory, Catervas keeps a shared shelf of what people added. Nothin
 
 Because of these copies, two agents can use the same service with two different accounts. Also, a skill stays with an agent even if someone later removes it from the shelf.
 
-You can also give a connector or skill from the agent itself, not only from the Library:
+You can also give a connector or skill from the agent itself, not only from Skills & Connectors:
 
 - a connector in its **Connectors** tab. Its **Settings**, under **Access**, name its connectors, and **Open the Connectors tab** leads there.
 - a skill in its **Skills** tab.
@@ -56,7 +56,7 @@ The agent's **Connectors** tab is laid out like the directory on Home. At the to
 
 The connectors that the agent has from its workspace say so, and you change them on the workspace's screen. Below, **Add a connector** shows the same rows and categories as the directory, with a search box, but only connectors. A row says **Added** when the agent already has that connector. Press one to read about it and add it to this agent.
 
-What you added yourself is listed under **Yours** at the top of the Library, with the agents and workspaces that got each one. For skills, **Yours** shows only the current workspace and its agents. To give one to another agent, press it or the **⋯** button at the end of its row. You can also remove it from the shelf there.
+What you added yourself is listed under **Yours** at the top of Skills & Connectors, with the agents and workspaces that got each one. For skills, **Yours** shows only the current workspace and its agents. To give one to another agent, press it or the **⋯** button at the end of its row. You can also remove it from the shelf there.
 
 ## Connecting a service with the browser
 
@@ -133,7 +133,7 @@ Caution: If you added a domain for email in Catervas, remove its alias rules in 
 
 ## The list of well-known services
 
-The library holds about 150 connectors. Each entry shows the service's logo. Most sign in through the browser, so you type no address and no key. A few need no sign-in at all. Some are programs that run on your computer, such as a browser that the agent can drive. A card says when a connector needs a key, needs a paid plan, or runs on your computer.
+Skills & Connectors holds about 150 connectors. Each entry shows the service's logo. Most sign in through the browser, so you type no address and no key. A few need no sign-in at all. Some are programs that run on your computer, such as a browser that the agent can drive. A card says when a connector needs a key, needs a paid plan, or runs on your computer.
 
 Some examples: Notion, Linear, Jira and Confluence, Basecamp, Vercel, Cloudflare, Supabase, Stripe, Sentry, PostHog, GitLab, Zapier, Hugging Face, Wolfram, Context7 and Playwright.
 
@@ -182,7 +182,7 @@ An agent with the Safety setting **Allow everything** never asks about connector
 
 ## Adding your own connector
 
-On the **Library** page, press **Add** and choose **A connector by its address**. You can also press **Add a connector** in the box at the end of the page. The connector shows under **Yours**, and in the directory under **Made by you**.
+On the **Skills & Connectors** page, press **Add** and choose **A connector by its address**. You can also press **Add a connector** in the box at the end of the page. The connector shows under **Yours**, and in the directory under **Made by you**.
 
 | Kind | What to enter |
 | --- | --- |
@@ -201,7 +201,7 @@ These checks protect your accounts from a connector made to look harmless.
 
 ## Ready-made sets for one kind of work
 
-A ready-made set is a group of connectors and skills chosen for one kind of work. With a ready-made set, a new agent is ready for that work, and you do not choose twenty cards by hand. There are five: **Marketing**, **Software development**, **Writing**, **Research** and **Accounting**. They are near the top of the **Library** page, each with a logo of its own. Press one to see what it holds.
+A ready-made set is a group of connectors and skills chosen for one kind of work. With a ready-made set, a new agent is ready for that work, and you do not choose twenty cards by hand. There are five: **Marketing**, **Software development**, **Writing**, **Research** and **Accounting**. They are near the top of the **Skills & Connectors** page, each with a logo of its own. Press one to see what it holds.
 
 Press one and choose an agent from the current workspace. You see every connector and skill in the set as a tick box. The ones that every agent of that kind needs are ticked already. Each of them works at once, with no sign-in and no account. The others are marked optional, because they depend on the services that you use.
 
@@ -211,7 +211,7 @@ The agent then gets its own copy of each part that you ticked, exactly as if you
 
 A few lines go at the end of the agent's instructions. They say what the agent is for, and which skill to open for which kind of work. You can change these lines in the agent's settings. If you add the same ready-made set again, Catervas does not write the lines twice.
 
-If you tick a connector that signs in through the browser, Catervas adds it without a sign-in. Sign in to it on the agent's **Connectors** tab. Until then, the connector stays unused. You cannot tick a connector that needs a key in a ready-made set. Add such a connector from its own entry in the Library. Many of the services, such as Canva, Replicate and Semrush, need an account of your own, and some are paid.
+If you tick a connector that signs in through the browser, Catervas adds it without a sign-in. Sign in to it on the agent's **Connectors** tab. Until then, the connector stays unused. You cannot tick a connector that needs a key in a ready-made set. Add such a connector from its own entry in Skills & Connectors. Many of the services, such as Canva, Replicate and Semrush, need an account of your own, and some are paid.
 
 The **Accounting** ready-made set is made for firms that sell their people's time, such as agencies and consultancies. Its agent does these tasks:
 
@@ -237,7 +237,7 @@ Catervas comes with about three hundred ready-made skills. Most are copied from 
 - AI and machine learning
 - Science and research.
 
-Each agent has a **Skills** tab, laid out like its **Connectors** tab. At the top, **Switched on for …** lists the skills that the agent has. Each skill has **Switch off**, which removes this agent's copy and nothing else. Below it, **Add a skill** is the same directory as the Library, with only its skills. Search, or browse the rows and the categories, and press a skill to add it to this agent.
+Each agent has a **Skills** tab, laid out like its **Connectors** tab. At the top, **Switched on for …** lists the skills that the agent has. Each skill has **Switch off**, which removes this agent's copy and nothing else. Below it, **Add a skill** is the same directory as Skills & Connectors, with only its skills. Search, or browse the rows and the categories, and press a skill to add it to this agent.
 
 Skills that you wrote yourself are under the category **Made by you**. A skill that the agent has through its workspace says so, and you switch it off on the workspace's screen.
 
@@ -265,7 +265,7 @@ Cato gets the guide when it is made, and an older Cato gets it at its next start
 
 ## Writing your own skill
 
-On the **Library** page, press **Add** and choose **A skill you write**. You can also press **Write a skill** at the end of the page. Then give the skill these parts:
+On the **Skills & Connectors** page, press **Add** and choose **A skill you write**. You can also press **Write a skill** at the end of the page. Then give the skill these parts:
 
 - a name
 - one sentence that says when to use it

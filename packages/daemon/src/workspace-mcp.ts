@@ -162,11 +162,11 @@ const BASE_TOOLS = [
   {
     name: "ask_to_sign_in",
     description:
-      'Ask the person to sign in to one of your connectors, as a card in this chat with a Sign in button that opens the service\'s own sign-in page. Use it when a connector you hold needs a sign-in, or its tools refuse because nobody signed in or the sign-in ended. Name the connector as your Connectors list names it, such as "notion", and say in "reason" in one plain sentence what you will do with it. Waiting on you lists the card too until it is answered. When the person finishes, "I signed in" or "Not now" comes back as their next message in this conversation, so end your reply after asking. The connector works at once after the sign-in. You may also name a service from the Connectors library that you do not hold yet, if it signs in through the browser and needs no key: the card then adds it and signs in, and its tools reach you after your next start. For any other new service, ask the person to add it in your Connectors tab. In a run of a job, use ask_the_person.',
+      'Ask the person to sign in to one of your connectors, as a card in this chat with a Sign in button that opens the service\'s own sign-in page. Use it when a connector you hold needs a sign-in, or its tools refuse because nobody signed in or the sign-in ended. Name the connector as your Connectors list names it, such as "notion", and say in "reason" in one plain sentence what you will do with it. Waiting on you lists the card too until it is answered. When the person finishes, "I signed in" or "Not now" comes back as their next message in this conversation, so end your reply after asking. The connector works at once after the sign-in. You may also name a service from Skills & Connectors that you do not hold yet, if it signs in through the browser and needs no key: the card then adds it and signs in, and its tools reach you after your next start. For any other new service, ask the person to add it in your Connectors tab. In a run of a job, use ask_the_person.',
     inputSchema: {
       type: "object",
       properties: {
-        connector: { type: "string", description: 'The connector\'s name, as your Connectors list or the library names it, such as "notion".' },
+        connector: { type: "string", description: 'The connector\'s name, as your Connectors list or Skills & Connectors names it, such as "notion".' },
         reason: { type: "string", description: 'One plain sentence on why, shown on the card, such as "Sign in to Notion so that I can read your meeting notes." Left out, the card only asks to sign in.' },
       },
       required: ["connector"],
@@ -551,7 +551,7 @@ const DESIGNS_LEFT_TOOLS = [
   "add_picture",
 ];
 const DESIGNS_LEFT =
-  "Slides and creatives left Catervas, and their tools went with them. To make slides, a deck or a creative, write a PowerPoint file (.pptx) in your project folder with the pptx skill, then hand it to the person with give_file. If you do not have the pptx skill, ask an Owner to add it from the library.";
+  "Slides and creatives left Catervas, and their tools went with them. To make slides, a deck or a creative, write a PowerPoint file (.pptx) in your project folder with the pptx skill, then hand it to the person with give_file. If you do not have the pptx skill, ask an Owner to add it from Skills & Connectors.";
 /** The tools of spreadsheets, which left Catervas. A job, a skill or an agent's memory may still name one. */
 const SHEETS_LEFT_TOOLS = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
 const SHEETS_LEFT =
@@ -579,7 +579,7 @@ export const WHITEBOARD_LEFT_CONNECTOR = "catervas-whiteboard";
 const CONNECTIONS_LEFT =
   "Links between pages left Catervas, and read_page_connections went with them: every page stands alone. Find a page by name with search_pages or list_items; read_page lists the pages inside a page under its text.";
 const VISIBILITY_LEFT =
-  "Visibility left Catervas, and its tools went with it. To read how Google finds the site, use the Google Search Console connector (list_sites, query_search_analytics, list_sitemaps, inspect_url), which an Owner adds from the library; write drafts as pages, and make jobs with create_job.";
+  "Visibility left Catervas, and its tools went with it. To read how Google finds the site, use the Google Search Console connector (list_sites, query_search_analytics, list_sitemaps, inspect_url), which an Owner adds from Skills & Connectors; write drafts as pages, and make jobs with create_job.";
 
 /**
  * The tools of the board, its cards and epics, and of the software factory, which left Catervas with threads

@@ -377,7 +377,7 @@ export function App() {
 const PAGE_TITLES: Record<string, string> = {
   home: "Home",
   waiting: "Waiting on you",
-  library: "Library",
+  library: "Skills & Connectors",
   discord: "Discord",
   voice: "Voice typing",
   settings: "Settings",
