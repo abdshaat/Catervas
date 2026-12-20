@@ -151,13 +151,13 @@ describe("the project's context in the note of other programs", () => {
     const lines = projectContextLines({
       project: "",
       memory: "",
-      codemap: "## acme/shop\n\n- web: note ~/.catervas/context/codemap/acme/shop/web.md",
+      codemap: "## catervas/shop\n\n- web: note ~/.catervas/context/codemap/catervas/shop/web.md",
       home: "/home/agent",
       workflows: [{ title: "Fix a bug", description: "Use when you fix a bug.", file: ".catervas/context/workflows/fix-bug.md" }],
     });
     expect(lines).toEqual([
       '- The code map of the Context center: open an area\'s note at the path its line gives. "~" is /home/agent.',
-      "## acme/shop\n\n- web: note ~/.catervas/context/codemap/acme/shop/web.md",
+      "## catervas/shop\n\n- web: note ~/.catervas/context/codemap/catervas/shop/web.md",
       "- The workflows of the Context center: read the one whose use fits your task before you start it.",
       "  - Fix a bug: /home/agent/.catervas/context/workflows/fix-bug.md (Use when you fix a bug.)",
     ]);

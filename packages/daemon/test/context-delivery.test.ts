@@ -284,20 +284,20 @@ describe("the context files in a Cato agent's home folder on the installed versi
     const project = list.files.find((file) => file.kind === "project")!;
     await client.call("PUT", `/api/workspaces/${group.id}/context/files/${project.id}`, { text: "# Plain\n\nA shop.\n\n## Base branch\n\n`trunk`" });
     const context = client.daemon.manager.context;
-    context.saveCodemap(group.id, { kind: "codemap-index", repository: "acme/shop", name: "index", text: "- web: packages/web, note ~/.catervas/context/codemap/acme/shop/web.md", describesCommit: "abc1234" });
-    const saved = context.saveCodemap(group.id, { kind: "codemap-note", repository: "acme/shop", name: "web", text: "- packages/web/main.ts", describesCommit: "abc1234" });
+    context.saveCodemap(group.id, { kind: "codemap-index", repository: "catervas/shop", name: "index", text: "- web: packages/web, note ~/.catervas/context/codemap/catervas/shop/web.md", describesCommit: "abc1234" });
+    const saved = context.saveCodemap(group.id, { kind: "codemap-note", repository: "catervas/shop", name: "web", text: "- packages/web/main.ts", describesCommit: "abc1234" });
     const agent = await client.createAgent({ groupId: group.id });
     const profile = agentPaths(agent.id, home).home;
     const session = await client.newSession(agent.id);
     const note = await client.ask(agent.id, session.id, "workspace");
 
     // What Catervas wrote for the context, and only there.
-    expect(fs.readFileSync(path.join(profile, codemapNotePath("acme/shop", "web")), "utf8")).toBe(`${saved.text.trimEnd()}\n`);
+    expect(fs.readFileSync(path.join(profile, codemapNotePath("catervas/shop", "web")), "utf8")).toBe(`${saved.text.trimEnd()}\n`);
     for (const name of WORKFLOW_NAMES) {
       expect(fs.readFileSync(path.join(profile, workflowFilePath(name)), "utf8")).toBe(workflowFileText(name, DEFAULT_WORKFLOWS[name].text, "trunk"));
     }
     expect(filesIn(profile).filter((file) => file.startsWith(".catervas/context/")).sort()).toEqual(
-      [codemapNotePath("acme/shop", "web"), ...WORKFLOW_NAMES.map((name) => workflowFilePath(name))].sort(),
+      [codemapNotePath("catervas/shop", "web"), ...WORKFLOW_NAMES.map((name) => workflowFilePath(name))].sort(),
     );
     // Catervas wrote nothing in the stand-in program's own folder.
     expect(filesIn(path.join(profile, ".fake")).filter((file) => /fix-bug|new-feature|new-app|codemap/i.test(file))).toEqual([]);
@@ -311,7 +311,7 @@ describe("the context files in a Cato agent's home folder on the installed versi
 
     // The note on the first message names the code map and the workflows, with the home folder that "~" stands for.
     expect(note).toContain("- The code map of the Context center:");
-    expect(note).toContain("- web: packages/web, note ~/.catervas/context/codemap/acme/shop/web.md");
+    expect(note).toContain("- web: packages/web, note ~/.catervas/context/codemap/catervas/shop/web.md");
     expect(note).toContain(`"~" is ${profile}.`);
     expect(note).toContain(`- ${DEFAULT_WORKFLOWS["fix-bug"].title}: ${path.join(profile, workflowFilePath("fix-bug"))}`);
     expect(note.toLowerCase()).not.toContain("goose");
