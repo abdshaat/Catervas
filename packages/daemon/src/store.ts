@@ -1896,6 +1896,14 @@ const MIGRATIONS: string[] = [
      made_by TEXT,
      PRIMARY KEY (item_id, number)
    );`,
+  // The person settles a thread by hand from Waiting on you (owner, 20 December 2026): the moment they did, until their
+  // next message removes the row. A table of its own, so that the step is safe to apply twice.
+  `CREATE TABLE IF NOT EXISTS thread_settles (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     session_id TEXT NOT NULL,
+     settled_at INTEGER NOT NULL,
+     PRIMARY KEY (agent_id, session_id)
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2534,6 +2542,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   sessions: "agent",
   team_accepted: "agent",
   thread_marks: "agent",
+  thread_settles: "agent",
   workspace_notices: "workspace",
   thread_requests: "agent",
   team_conversations: "agent",

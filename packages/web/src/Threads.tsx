@@ -90,6 +90,7 @@ export function ThreadCard({
   requests = thread.requests,
   outcome = false,
   when = thread.lastActiveAt,
+  settle = false,
   children,
 }: {
   thread: WorkspaceThread;
@@ -100,20 +101,42 @@ export function ThreadCard({
   outcome?: boolean;
   /** The moment shown beside the agent's name. */
   when?: number;
+  /** Whether the card offers a Settle button, which settles the whole thread by hand, as Waiting on you does. */
+  settle?: boolean;
   children?: ReactNode;
 }) {
+  const [settling, setSettling] = useState(false);
   const title = threadTitle(thread);
   const detail = thread.state.settled ? null : thread.state.detail;
   return (
     <li className="panel min-w-0 px-4 py-3.5">
-      <button
-        type="button"
-        className="block max-w-full text-left text-[14px] font-medium text-ink underline-offset-2 [overflow-wrap:anywhere] hover:underline"
-        title={`Open the conversation “${title}”`}
-        onClick={() => openThread(thread, onOpen)}
-      >
-        {title}
-      </button>
+      <div className="flex items-start gap-2">
+        <button
+          type="button"
+          className="block min-w-0 flex-1 text-left text-[14px] font-medium text-ink underline-offset-2 [overflow-wrap:anywhere] hover:underline"
+          title={`Open the conversation “${title}”`}
+          onClick={() => openThread(thread, onOpen)}
+        >
+          {title}
+        </button>
+        {settle && !thread.state.settled && (
+          <Button
+            variant="quiet"
+            dense
+            className="-my-0.5 shrink-0"
+            aria-busy={settling || undefined}
+            disabled={settling}
+            title="Settle this thread: its open requests count as finished, and it moves to Settled until you write in it again"
+            aria-label={`Settle the thread “${title}”`}
+            onClick={() => {
+              setSettling(true);
+              void store.settleThread(thread.agentId, thread.sessionId).finally(() => setSettling(false));
+            }}
+          >
+            Settle
+          </Button>
+        )}
+      </div>
       <p className="mt-0.5 text-[12px] text-ink-3">
         {thread.agentName} · {whenWords(when)}
       </p>

@@ -2273,6 +2273,18 @@ class Store {
     if (groupId) await this.loadThreads(groupId, true);
   }
 
+  /**
+   * Settle a whole thread by hand, from Waiting on you: every open request settles, and the thread moves to Settled
+   * until the person writes in it again. The threads of the agent's workspace are read again at once.
+   */
+  async settleThread(agentId: string, sessionId: string): Promise<void> {
+    const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/settle`;
+    const done = await this.attempt(() => call("POST", route).then(() => true), "settleThread");
+    if (!done) return;
+    const groupId = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
+    if (groupId) await this.loadThreads(groupId, true);
+  }
+
   /** What a workspace's agents spent on model use this month and the months before, where this Catervas counts it. */
   loadMonthSpending(groupId: string): Promise<WorkspaceSpending | undefined> {
     if (!this.state.offers.monthSpending) return Promise.resolve(undefined);

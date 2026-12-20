@@ -1121,6 +1121,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return manager.closeRequest(id, session, (request.params as { request: string }).request);
   });
 
+  // The person settles a whole thread by hand from Waiting on you (owner, 20 December 2026).
+  routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/settle", async (request) => {
+    const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
+    return manager.settleThread(id, session);
+  });
+
   routes.get("/api/agents", async (request) => manager.list().filter((agent) => seesAgent(request, agent.id)));
 
   routes.post("/api/agents", async (request, reply) => {
