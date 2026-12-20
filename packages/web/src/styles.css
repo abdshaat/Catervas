@@ -1067,6 +1067,15 @@ summary {
     color: var(--color-ink);
     font-weight: 550;
   }
+  /* The open agent's row on a wide screen, where its conversations are in the second sidebar (ConversationSidebar.tsx). */
+  @media (min-width: 64rem) {
+    .side-row-on-wide,
+    .side-row-on-wide:hover {
+      background: var(--color-active);
+      color: var(--color-ink);
+      font-weight: 550;
+    }
+  }
   .side-row-sub {
     height: 28px;
     font-size: 13px;
