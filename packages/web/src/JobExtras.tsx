@@ -84,7 +84,7 @@ export function JobExtrasSettings({
       <div className="space-y-2">
         <span className="block font-medium">Only for this job</span>
         <p className="text-[12px] text-ink-2">
-          Connectors and skills from the Library, given to this job's runs and taken away when each run ends. The agent's ordinary chats never
+          Connectors and skills from Skills & Connectors, given to this job's runs and taken away when each run ends. The agent's ordinary chats never
           see them, so their cost stays with this job.
         </p>
         <ul className="space-y-2" aria-label="Connectors and skills for this job">
@@ -150,7 +150,7 @@ export function JobExtrasSettings({
           </label>
         )}
         {shelf.connectors.length === 0 && shelf.skills.length === 0 && (
-          <p className="text-[12px] text-ink-3">Nothing is in the Library yet. Add a connector or skill there first.</p>
+          <p className="text-[12px] text-ink-3">Nothing is in Skills & Connectors yet. Add a connector or skill there first.</p>
         )}
       </div>
       )}

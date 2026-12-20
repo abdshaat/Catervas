@@ -219,11 +219,11 @@ export function Library({
   return (
     <main className="fade-in min-h-0 flex-1 overflow-y-auto">
       {/* The thin header of the redesign of 16 December 2026, as every other screen has. */}
-      <PageHeader title="Library" onBack={onBack} alwaysBack={alwaysBack} />
+      <PageHeader title="Skills & Connectors" onBack={onBack} alwaysBack={alwaysBack} />
       <div className={`w-full max-w-[1120px] px-4 pt-6 pb-12 md:px-10 md:pt-8 mx-auto`}>
         <Directory
           headingLevel={1}
-          title="Library"
+          title="Skills & Connectors"
           intro={
             agents.length === 0
               ? "Make an agent to give these to. Each agent gets its own copy and sign-in."
@@ -288,7 +288,7 @@ export function Library({
             shelf ? (
               <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-6 py-5">
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-[15px] font-semibold">Not in the library?</h3>
+                  <h3 className="text-[15px] font-semibold">Not in this list?</h3>
                   <p className="text-[13px] text-ink-2">
                     Add an MCP server or write your own skill.
                   </p>
