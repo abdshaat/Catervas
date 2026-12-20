@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, BookOpen, Check, ChevronDown, FileText, GitBranch, History, Inbox, ListChecks, Lock, Plus, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, ChevronDown, FileCode, FileText, GitBranch, History, Inbox, ListChecks, Lock, Plus, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
 import {
   ALWAYS_LOADED_KINDS,
   DEFAULT_WORKFLOWS,
@@ -532,11 +532,11 @@ export function ContextFileList({
               )}
               <ul>
                 {index ? (
-                  fileRow(index, <FileText size={14} aria-hidden="true" />)
+                  fileRow(index, <FileCode size={14} aria-hidden="true" />)
                 ) : (
                   <li className="px-2 text-[12.5px] text-ink-3">{CONTEXT_WORDS.notBuilt}</li>
                 )}
-                {notePage.rows.map((note) => fileRow(note, <FileText size={14} aria-hidden="true" />))}
+                {notePage.rows.map((note) => fileRow(note, <FileCode size={14} aria-hidden="true" />))}
                 {more(repository, notePage.left, notes.length)}
               </ul>
             </section>
