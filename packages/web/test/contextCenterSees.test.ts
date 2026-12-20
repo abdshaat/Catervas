@@ -68,3 +68,28 @@ describe("What Cato sees", () => {
     expect(render({ conversations: [idle], chosen: idle, report: null })).toContain("Cato · New conversation");
   });
 });
+
+describe("What agents receive, when no conversation of Cato runs", () => {
+  const files = { project: 0, memory: 1138 };
+  it("lists each agent of the workspace with what its program receives", () => {
+    const page = render({ conversations: [], chosen: null, report: null, agents: [{ name: "Builder", cato: false }, { name: "Cato", cato: true }], files });
+    expect(page).toContain(SEES_WORDS.receives);
+    expect(page).toContain("Builder");
+    expect(page).toContain(SEES_WORDS.otherGets);
+    expect(page).toContain(SEES_WORDS.catoGets);
+    expect(page).toContain("Memory 1,138 characters");
+    expect(page).toContain(`Project description ${SEES_WORDS.empty}`);
+  });
+
+  it("says that tokens are counted only for Cato, when no agent runs Cato", () => {
+    const page = render({ conversations: [], chosen: null, report: null, agents: [{ name: "Builder", cato: false }], files });
+    expect(page).toContain(SEES_WORDS.noCato);
+    expect(page).not.toContain(SEES_WORDS.none);
+  });
+
+  it("does not blame Cato when the workspace has no agent", () => {
+    const page = render({ conversations: [], chosen: null, report: null, agents: [], files });
+    expect(page).toContain(SEES_WORDS.none);
+    expect(page).toContain(SEES_WORDS.noAgents);
+  });
+});

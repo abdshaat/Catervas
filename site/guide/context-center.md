@@ -42,6 +42,10 @@ The top of the Context center shows four numbers:
 - **Waiting proposals**: the number of changes that Cato proposed and that wait for your answer.
 - **Repeated faults**: the number of times that a fault came back in a later conversation of this workspace. This number goes down when the context helps Cato avoid a fault.
 
+## Finding a file in a long list
+
+The list on the left scrolls by itself, so the file that you open stays in view. A long list of guides, or of the notes of one repository, shows its first 8 rows. Press **Show 20 more** at its end to see the next rows, and **Show fewer** to fold it again. When the list holds many files, type part of a name in **Find a file by its name** at its top. The list then shows every file whose name holds those letters.
+
 ## Changing a file
 
 1. Choose the file in the list on the left.
@@ -55,6 +59,12 @@ The editor shows the size of the file against its limit while you type. A number
 If someone else saved the file while you edited it, Catervas refuses your save. Your text stays in the editor. Copy what you need, then press **Open the new version**.
 
 Press **Undo changes** to go back to the saved text.
+
+If you open another file before you save, Catervas keeps your text. When you come back to the file, your text is still in the editor. Catervas does not keep it if someone saves the file in the meantime.
+
+Each item of the memory shows its full text, its kind, the day it was written, where it came from and its evidence.
+
+When the project description is empty, the editor says what to write in it. Press **Start from an outline** to fill the editor with one heading for each subject. Then write under each heading and press **Save**.
 
 ## Earlier versions
 
@@ -97,6 +107,11 @@ To build the code map, press **Build the code map** under the repository's name.
 
 After a merge to the base branch, Catervas checks the code map. A note whose folder changed is marked **Old**. Cato proposes new items for an old note the next time its work touches that area. Each build makes every note current again.
 
-## What Cato sees
+## What agents see
 
-Press **What Cato sees** to see the parts of Cato's context in a conversation that runs now, and their size. The size is in tokens, the pieces of words that the model reads. Choose the conversation from the list. When no conversation of Cato runs, this part shows no numbers.
+Press **What agents see** to learn what each agent of the workspace receives from the Context center. The agent program decides what reaches the agent:
+
+- **Cato** receives the project description, the memory and the code map before each conversation, and the workflows as skills.
+- **Claude Code, Codex and the other programs** receive the project description and the memory in the note on the first message of each conversation. They do not receive the code map or the workflows.
+
+For a conversation of Cato that runs now, this part also shows each part of Cato's context and its size. The size is in tokens, the pieces of words that the model reads. Choose the conversation from the list. Catervas can count tokens only in a conversation of Cato.
