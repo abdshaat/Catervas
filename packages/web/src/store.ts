@@ -1,7 +1,7 @@
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type ConversationOverview, type ChatAnswer, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
-import { artifactsOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, guidesOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { movedWords, placeOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
@@ -2398,7 +2398,9 @@ class Store {
    */
   async movePage(groupId: string, pageId: string, parentId: string | null, before: string | null): Promise<boolean> {
     const group = this.state.groups.find((each) => each.id === groupId);
-    const items = group ? artifactsOf(group) : [];
+    // A guide of the Context center moves among the guides (owner, 20 December 2026).
+    const isGuide = group ? guidesOf(group).some((each) => each.id === pageId) : false;
+    const items = group ? (isGuide ? guidesOf(group) : artifactsOf(group)) : [];
     const page = items.find((each) => each.id === pageId);
     const was = placeOf(items, pageId);
     const moved = await this.attempt(() => call<WorkspaceItemSummary>("PATCH", `/api/items/${pageId}`, { parentId, before }), "move-page");
@@ -2413,6 +2415,29 @@ class Store {
       : undefined;
     this.tell(movedWords(items, page.name, parentId, group.name), undo);
     return true;
+  }
+
+  /**
+   * Move a page, with the pages inside it, to the Context center, where it becomes a guide for agents, or back to the
+   * artifacts (owner, 20 December 2026). Its id, text and versions stay.
+   */
+  async movePageToPlace(groupId: string, pageId: string, name: string, to: "context" | "artifacts"): Promise<boolean> {
+    const done = await this.attempt(
+      () => call<{ moved: number }>("POST", `/api/workspaces/${encodeURIComponent(groupId)}/context/guides/${encodeURIComponent(pageId)}/move`, { to }),
+      "move-page-place",
+    );
+    if (!done) return false;
+    this.tell(to === "context" ? `Moved “${name}” to the Context center.` : `Moved “${name}” to Artifacts.`);
+    return true;
+  }
+
+  /** Make a guide append-only, so that agents can only add text at its end, or allow any change again. */
+  async setGuideAppendOnly(groupId: string, pageId: string, appendOnly: boolean): Promise<boolean> {
+    const done = await this.attempt(
+      () => call("PUT", `/api/workspaces/${encodeURIComponent(groupId)}/context/guides/${encodeURIComponent(pageId)}`, { appendOnly }),
+      "guide-append-only",
+    );
+    return done !== undefined;
   }
 
   /** Set a page's emoji, or remove it with null. */

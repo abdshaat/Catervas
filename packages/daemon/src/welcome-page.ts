@@ -34,9 +34,9 @@ An agent thinks with an AI program, such as Claude Code, and that program needs 
 
 ## What your agent should know
 
-The page **Knowledge base** holds what every agent in this workspace should know, so that no conversation has to find it out again. Inside it are "About this workspace", which you can fill in, "Decisions", where Catervas writes down each question you answer on Waiting on you, and "Where things are". When an agent learns something, such as how you like things done, it writes it down there at once and says so in the chat in one short sentence. You can change or remove anything it wrote, and every change is kept.
+The guide **Knowledge base**, in the workspace's **Context center**, holds what every agent in this workspace should know, so that no conversation has to find it out again. Inside it are "About this workspace", which you can fill in, "Decisions", where Catervas writes down each question you answer on Waiting on you, and "Where things are". When an agent learns something, such as how you like things done, it writes it down there at once and says so in the chat in one short sentence. You can change or remove anything it wrote, and every change is kept.
 
-A page whose first line starts with "Use when:" is one of these **knowledge pages**, wherever it sits. At the start of each conversation, every agent is told which knowledge pages there are and what each first line says, and it reads a page when that line fits its task.
+Pages for agents, such as rules, code maps and decision logs, are **guides** of the Context center, not artifacts: Artifacts hold what is for people. When an agent makes a page whose first line starts with "Use when:", the page becomes a guide, and you can move any page there from its ⋯ menu. At the start of each conversation, every agent is told which guides there are and what each first line says, and it reads a guide when that line fits its task.
 
 ## How to begin
 

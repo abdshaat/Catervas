@@ -1904,6 +1904,17 @@ const MIGRATIONS: string[] = [
      settled_at INTEGER NOT NULL,
      PRIMARY KEY (agent_id, session_id)
    );`,
+  // Guides of the Context center (owner, 20 December 2026: every agent-facing page goes to the Context center, not to
+  // Artifacts). A guide is a page, kept with its id, versions and text in the page store; a row here marks it as a
+  // guide, so that it leaves the Artifacts tree and shows in the Context center. `append_only` refuses each change
+  // but an addition at its end, as Decision log needs. A table of its own, so that the step is safe to apply twice.
+  `CREATE TABLE IF NOT EXISTS context_guides (
+     page_id TEXT PRIMARY KEY REFERENCES workspace_items(id) ON DELETE CASCADE,
+     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+     append_only INTEGER NOT NULL DEFAULT 0,
+     marked_at INTEGER NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS context_guides_group ON context_guides(group_id);`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2544,6 +2555,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   thread_marks: "agent",
   thread_settles: "agent",
   workspace_notices: "workspace",
+  context_guides: "workspace",
   thread_requests: "agent",
   team_conversations: "agent",
   // Workspace data.

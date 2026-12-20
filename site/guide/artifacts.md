@@ -158,7 +158,7 @@ Every agent in a workspace must always know some things, such as who your client
 
 > Use when: writing to a client, or answering a question about prices.
 
-Such a page is one of the workspace's **knowledge pages**, wherever it sits. At the start of each conversation, Catervas tells the agent which knowledge pages there are. It also tells the agent what the first line of each one says. The agent reads a page when its line fits the task. Catervas does not list pages without that line. But an agent can still find what they say when it searches the workspace's pages.
+Such a page is a **guide** for agents, and it belongs in the [Context center](/guide/context-center#guides), not in Artifacts. When an agent makes it, it goes there by itself. When you write it yourself, move it with **Move to Context center** in its **⋯** menu. Guides are the workspace's knowledge pages. At the start of each conversation, Catervas tells the agent which knowledge pages there are. It also tells the agent what the first line of each one says. The agent reads a page when its line fits the task. A guide without that line is listed by its name only, so the agent cannot tell when to read it. An agent can still find what any page says when it searches the workspace's pages.
 
 The list also says how long each page is, so the agent can read just one part of a long page. The list also marks pages that hold nothing yet, so the agent does not open them.
 
@@ -166,7 +166,7 @@ Keep each first line short and specific. "Use when: answering anything about ref
 
 ### The knowledge base
 
-A new workspace starts with a page called **Knowledge base**, with three knowledge pages inside it:
+A new workspace starts with a guide called **Knowledge base** in its Context center, with three guides inside it:
 
 - **About this workspace**, with a few headings for you to complete. The headings ask what the workspace is for, how you like things done, and which words you use.
 - **Decisions**. Each time you answer a question of an agent, on **Waiting on you** or in its thread, Catervas writes it here by itself: the day, the question, your answer and who answered. Catervas does not write questions that only asked you to do something, such as to make an app. It also does not write the quick questions that an agent asks you inside a chat.

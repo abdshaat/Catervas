@@ -286,9 +286,12 @@ describe("the workspace's knowledge pages", () => {
     await client.waitForAgent(kit.id, (view) => view.state === "running");
     const note = await client.ask(kit.id, (await client.newSession(kit.id)).id, "workspace");
     expect(note).toContain("use when answering anything about refunds or invoices.");
-    // A page that loses its first line leaves the index.
+    // A guide is one by its place in the Context center (owner, 20 December 2026), so one that loses its first line
+    // stays in the index, with no "use when".
     await tools.call("edit_page", { page: "Billing rules", find: "Use when: answering anything about refunds or invoices.\n\n", replace: "" });
-    expect((await tools.call("read_workspace_overview")) as string).not.toContain("Billing rules");
+    const after = (await tools.call("read_workspace_overview")) as string;
+    expect(after).toContain(`Billing rules (${rules.id})`);
+    expect(after).not.toContain("use when answering anything about refunds");
   });
 
   it("start in a new workspace with the page About this workspace, which the Welcome page explains", async () => {

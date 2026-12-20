@@ -49,6 +49,8 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     "Which tools for which request:",
     // The artifact tools come first (plan "Artifacts", 19 December 2026); the older page tools still work.
     "- A doc, a report, notes, a plan or a summary: a document artifact. Make it with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change it with edit_artifact or rewrite_artifact, and see them all with list_artifacts. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
+    // Agent-facing text goes to the Context center (owner, 20 December 2026), not to the artifacts.
+    "- Text for agents, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from: a guide of the Context center, never an artifact. See them with list_guides, make one with create_guide, move one with move_guide. read_artifact and edit_artifact read and change a guide by its id.",
     // Where the Context center is offered, a lesson about the code goes there and add_knowledge keeps the workspace's
     // facts (owner, 15 December 2026): with both named for every lesson, agents took add_knowledge, which asks no one.
     offers.context
@@ -257,6 +259,41 @@ const BASE_TOOLS = [
         replaces: { type: "string", description: "An exact passage of the page that this lesson replaces, when what was written before no longer holds." },
       },
       required: ["lesson", "source"],
+    },
+  },
+  {
+    name: "list_guides",
+    description:
+      'List the guides of the Context center: the pages for agents, such as code maps, rules, runbooks, decision logs and the plans and specs agents build from (owner, 20 December 2026). Each comes with its id, name, emoji, path, its "Use when" line, its size and whether it is append-only. A guide is a page kept with every version: read it with read_artifact or read_page and change it with edit_artifact or edit_page, by its id. An append-only guide takes only text added at its end, with append_to_page. Guides are not in list_artifacts, which lists what is for people.',
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "create_guide",
+    description:
+      'Make a guide of the Context center: a page for agents, never for people, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from. Start its text with a line "Use when: …" that says when an agent reads it, as each conversation lists the guides by that line. Put it inside another guide with "inside", or at the top of the Context center. With "append_only" true, Catervas refuses every change but an addition at its end, as for a decision log. Example: {"name": "Runbook: failed deploys", "emoji": "🚨", "markdown": "Use when: a deploy fails.\\n\\n## Steps\\n\\n1. …"}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Its name." },
+        markdown: { type: "string", description: 'Its text in Markdown, starting with a line "Use when: …".' },
+        inside: { type: "string", description: "The guide to put it inside, by its id, name or path. Left out, the top of the Context center." },
+        emoji: { type: "string", description: "One emoji, such as 📘." },
+        append_only: { type: "boolean", description: "True to take only additions at its end, as for a decision log." },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "move_guide",
+    description:
+      'Move a page, with every page inside it, between the artifacts and the Context center, keeping its id, text and versions. "to": "context" makes an artifact that is for agents, such as rules or a code map, a guide at the top of the Context center; "artifacts" makes a guide an artifact for people again. To put a guide inside another guide, use move_artifact. Example: {"page": "Agent guide: runbooks", "to": "context"}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        page: pageRef,
+        to: { type: "string", enum: ["context", "artifacts"], description: '"context" for the Context center, "artifacts" for the artifacts.' },
+      },
+      required: ["page", "to"],
     },
   },
   {
@@ -715,6 +752,8 @@ const ITEM_CHANGING_TOOLS = new Set([
   "rewrite_artifact",
   "rename_artifact",
   "move_artifact",
+  "create_guide",
+  "move_guide",
   "create_page",
   "add_knowledge",
   "write_page",
@@ -852,7 +891,7 @@ async function callTool(
   // A page argument, named by id, name or path through its parents.
   const pageArg = (key: string) => items.resolve(groupId, text(args, key)!, "page");
   /** A page as an agent is told of it after a change. */
-  const pageAnswer = (page: { id: string; name: string; emoji?: string | null; parentId?: string | null; path?: string; revision: number }) => ({
+  const pageAnswer = (page: { id: string; name: string; emoji?: string | null; parentId?: string | null; path?: string; revision: number; guide?: boolean }) => ({
     id: page.id,
     name: page.name,
     emoji: page.emoji ?? null,
@@ -860,6 +899,12 @@ async function callTool(
     path: page.path ?? page.name,
     version: items.readPage(groupId, page.id).version,
     revision: page.revision,
+    // A page that starts with "Use when:", or sits inside a guide, is a guide of the Context center: say so, so that the
+    // agent does not look for it among the artifacts.
+    ...(page.guide === true && {
+      guide: true,
+      note: `"${page.name}" is a guide of the Context center, a page for agents${page.parentId ? "" : ", at its top level"}. list_guides lists it; list_artifacts does not.`,
+    }),
   });
   switch (name) {
     case "give_file": {
@@ -967,6 +1012,42 @@ async function callTool(
       const created = items.createPage(groupId, text(args, "name")!, agentName, text(args, "markdown", true) ?? "", parent?.id ?? null, args.emoji ?? null);
       return pageAnswer(created);
     }
+    case "list_guides": {
+      const knowledge = new Map(items.knowledgePages(groupId).map((page) => [page.id, page]));
+      return {
+        guides: items.guides(groupId, agentName).map((guide) => ({
+          id: guide.id,
+          name: guide.name,
+          emoji: guide.emoji ?? null,
+          path: guide.path,
+          inside: guide.parentId ?? null,
+          useWhen: knowledge.get(guide.id)?.useWhen || null,
+          characters: knowledge.get(guide.id)?.characters ?? null,
+          appendOnly: guide.appendOnly === true,
+          ...(guide.changed && guide.changed.seenVersion > 0 && { changedSinceYouRead: true }),
+        })),
+      };
+    }
+    case "create_guide": {
+      const inside = text(args, "inside", true);
+      const parent = inside === undefined || inside.trim() === "" ? null : items.resolve(groupId, inside, "page");
+      if (parent && !items.isGuide(parent.id)) throw new CatervasError(400, `"${parent.name}" is not a guide of the Context center, so a guide cannot go inside it. Leave out "inside", or name a guide from list_guides.`);
+      const created = items.createPage(groupId, text(args, "name")!, agentName, text(args, "markdown", true) ?? "", parent?.id ?? null, args.emoji ?? null, true);
+      if (args.append_only === true) items.setAppendOnly(created.id, true, groupId);
+      return { ...pageAnswer(items.get(created.id)), guide: true, appendOnly: args.append_only === true };
+    }
+    case "move_guide": {
+      const target = pageArg("page");
+      const to = text(args, "to")!;
+      if (to !== "context" && to !== "artifacts") throw new CatervasError(400, '"to" is "context" or "artifacts".');
+      const { moved } = items.moveToPlace(target.id, to, groupId, agentName);
+      const where = to === "context" ? "the Context center" : "the artifacts";
+      return {
+        id: target.id,
+        moved,
+        message: moved === 0 ? `"${target.name}" is already in ${where}.` : `"${target.name}" ${moved > 1 ? `and the ${moved - 1 === 1 ? "page" : `${moved - 1} pages`} inside it are` : "is"} now in ${where}, with the same id, text and versions.${to === "artifacts" ? " A guide that was append-only is not any more." : ""}`,
+      };
+    }
     case "add_knowledge": {
       const source = text(args, "source")!;
       if (source !== "person" && source !== "work" && source !== "outside") throw new CatervasError(400, '"source" is "person", "work" or "outside".');
@@ -994,12 +1075,14 @@ async function callTool(
       const systems = shown.some((each) => each.kind === "design_system");
       return {
         words,
-        pages: shown.map(({ id, name, path, matched, lines, kind, open }) => ({
+        pages: shown.map(({ id, name, path, matched, lines, kind, open, guide }) => ({
           id,
           name,
           path,
           ...(kind === "sheet" && { kind }),
           ...(kind === "design_system" && { kind: "design system", open: `[Open ${name.replace(/[[\]]/g, "")} in the Design System](${open})` }),
+          // A guide of the Context center, a page for agents, says so.
+          ...(guide === true && { guide: true }),
           holds: `${matched} of ${words.length} words`,
           lines,
         })),

@@ -12,7 +12,15 @@ export function itemsOf(group: GroupView): WorkspaceItemSummary[] | null {
 
 /** The full list for the Artifacts place, paths and search. Ignore retired kinds in old workspaces. */
 export function artifactsOf(group: GroupView): WorkspaceItemSummary[] {
-  return Array.isArray(group.items) ? group.items.filter((item) => item.kind === "page" || item.kind === "sheet" || item.kind === "design_system") : [];
+  // A guide of the Context center is a page for agents, not an artifact (owner, 20 December 2026).
+  return Array.isArray(group.items)
+    ? group.items.filter((item) => (item.kind === "page" || item.kind === "sheet" || item.kind === "design_system") && !(item as { guide?: boolean }).guide)
+    : [];
+}
+
+/** A workspace's guides of the Context center, the pages for agents, in the order the daemon lists them. */
+export function guidesOf(group: GroupView): WorkspaceItemSummary[] {
+  return Array.isArray(group.items) ? group.items.filter((item) => (item as { guide?: boolean }).guide === true) : [];
 }
 
 export type Makeable = "page" | "sheet";

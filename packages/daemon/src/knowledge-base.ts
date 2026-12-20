@@ -5,7 +5,7 @@ import { ABOUT_PAGE_EMOJI, ABOUT_PAGE_NAME, aboutPageMarkdown } from "./welcome-
 
 /*
  * How a workspace's knowledge grows (owner, 29 November 2026; design on the page "Workspace knowledge base: how
- * knowledge grows"). Knowledge pages are the pages whose first line starts with "Use when:"; every agent of the
+ * knowledge grows"). Knowledge pages are the guides of the Context center (since 20 December 2026); every agent of the
  * workspace is given an index of them on the first message of each conversation (workspace-context.ts). This file
  * adds what makes them grow without the person writing them by hand:
  *
@@ -66,7 +66,8 @@ export function whereThingsAreMarkdown(): string {
  * workspace", "Decisions" and "Where things are" inside it. Gives the id of the Knowledge base page.
  */
 export function createKnowledgeBase(items: WorkspaceItems, groupId: string, workspaceName: string): string {
-  const base = items.createPage(groupId, KNOWLEDGE_BASE_NAME, null, knowledgeBaseMarkdown(), null, KNOWLEDGE_BASE_EMOJI);
+  // Guides of the Context center (owner, 20 December 2026), as every page inside a guide is one.
+  const base = items.createPage(groupId, KNOWLEDGE_BASE_NAME, null, knowledgeBaseMarkdown(), null, KNOWLEDGE_BASE_EMOJI, true);
   items.createPage(groupId, ABOUT_PAGE_NAME, null, aboutPageMarkdown(workspaceName), base.id, ABOUT_PAGE_EMOJI);
   items.createPage(groupId, DECISIONS_NAME, null, decisionsMarkdown(), base.id, DECISIONS_EMOJI);
   items.createPage(groupId, WHERE_NAME, null, whereThingsAreMarkdown(), base.id, WHERE_EMOJI);
@@ -306,7 +307,8 @@ export function addKnowledge(items: WorkspaceItems, caller: LessonCaller, input:
       throw new CatervasError(400, 'This workspace has no page "Knowledge base". Say with "inside" which page the new knowledge page goes inside, or give "inside" as "" to put it at the top of the workspace.');
     }
     const inside = asked !== undefined ? (asked.trim() === "" ? null : items.resolve(groupId, asked.trim(), "page").id) : base!.id;
-    const created = items.createPage(groupId, name, agentName, `Use when: ${useWhen}\n`, inside, null);
+    // A knowledge page is a guide of the Context center; one asked for inside a document goes to its top level.
+    const created = items.createPage(groupId, name, agentName, `Use when: ${useWhen}\n`, inside, null, true);
     target = items.knowledgePages(groupId).find((page) => page.id === created.id)!;
     made = true;
   } else {
@@ -316,7 +318,7 @@ export function addKnowledge(items: WorkspaceItems, caller: LessonCaller, input:
     const record = items.resolve(groupId, input.page.trim(), "page");
     const found = pages.find((page) => page.id === record.id);
     if (!found) {
-      throw new CatervasError(409, `"${record.name}" is not a knowledge page: its first line does not start with "Use when:". Add the lesson to one of the knowledge pages, or make one with "new_page". To change an ordinary document, use edit_artifact.`);
+      throw new CatervasError(409, `"${record.name}" is not a guide of the Context center. Add the lesson to one of the guides (list_guides), make one with "new_page", or move this page there with move_guide. To change an ordinary document, use edit_artifact.`);
     }
     if (found.useWhen.includes(DECISIONS_MARK)) {
       throw new CatervasError(409, `Catervas writes "${found.path}" itself, from the questions answered on Waiting on you. Add the lesson to another knowledge page.`);

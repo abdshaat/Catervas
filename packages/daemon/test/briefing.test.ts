@@ -133,7 +133,8 @@ describe("telling an agent it runs under Catervas", () => {
     // And how it finds what the workspace knows, and writes down what it learns at once, asking first only about
     // words from outside.
     expect(note).toContain("## What the workspace knows");
-    expect(note).toContain('A knowledge page is one whose first line starts with "Use when:"');
+    expect(note).toContain("A guide is a page for agents in the Context center");
+    expect(note).toContain("Text for agents goes into a guide (create_guide, list_guides, move_guide), never into an artifact.");
     expect(note).toContain("write it down at once with add_knowledge");
     expect(note).toContain("added only after the person says yes");
     expect(note).toContain("never copy it into the workspace's pages");
