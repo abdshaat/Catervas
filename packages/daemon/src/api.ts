@@ -1015,6 +1015,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       const person = manager.people.person(personOf(request).id);
       return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
     },
+    items: (groupId) => {
+      manager.group(groupId);
+      return manager.items;
+    },
   });
   // The code map of each repository the workspace connects (context/codemap/).
   registerCodemapRoutes(routes, {

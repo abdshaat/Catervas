@@ -72,6 +72,13 @@ export interface WorkspaceItemSummary {
   updatedBy: string | null;
   /** The person who saved it last, when a person did and Catervas knew who; `updatedBy` is then null. */
   updatedByPerson?: { id: string; name: string } | null;
+  /**
+   * For a page: true when it is a guide of the Context center, a page for agents (owner, 20 December 2026). A guide
+   * is not among the artifacts: the Context center lists it, and the Artifacts tree does not.
+   */
+  guide?: boolean;
+  /** For a guide: true when Catervas refuses every change but an addition at its end, as for a decision log. */
+  appendOnly?: boolean;
 }
 
 /** A page with its content. */
@@ -188,7 +195,12 @@ function pagePositions(
 
 function summaryOf(store: Store, record: ItemRecord): WorkspaceItemSummary {
   const person = record.updatedBy === null ? store.workspaces.itemPerson(record.id) : null;
-  return { ...summary(record, record.kind === "page" ? pageFacts(store, record) : undefined), updatedByPerson: person };
+  const mark = record.kind === "page" ? store.workspaces.guideMark(record.id) : null;
+  return {
+    ...summary(record, record.kind === "page" ? pageFacts(store, record) : undefined),
+    updatedByPerson: person,
+    ...(mark && { guide: true, appendOnly: mark.appendOnly }),
+  };
 }
 
 /** What a kind of item is called to a person. */
@@ -374,11 +386,26 @@ export class WorkspaceItems extends EventEmitter<{
   summaries(groupId: string, viewer = "", tree = this.pageTree(groupId)): WorkspaceItemSummary[] {
     const records = this.pageRows(groupId);
     const changes = this.store.pages.changesFor(groupId, viewer);
+    const guides = this.store.workspaces.guideMarks(groupId);
     return records.map((record) => {
       const facts = tree.facts(record.id);
       const changed = changes.get(record.id);
-      return summary(record, facts && changed ? { ...facts, changed } : facts);
+      const mark = guides.get(record.id);
+      return { ...summary(record, facts && changed ? { ...facts, changed } : facts), ...(mark && { guide: true, appendOnly: mark.appendOnly }) };
     });
+  }
+
+  /**
+   * The guides of the Context center, in the order of the tree, each as `summaries` gives it (owner, 20 December 2026:
+   * every agent-facing page goes to the Context center). A guide sits only inside another guide or at the top level.
+   */
+  guides(groupId: string, viewer = ""): WorkspaceItemSummary[] {
+    return this.summaries(groupId, viewer).filter((each) => each.guide === true);
+  }
+
+  /** Whether a page is a guide of the Context center. */
+  isGuide(id: string): boolean {
+    return this.store.workspaces.guideMark(id) !== null;
   }
 
   /**
@@ -387,7 +414,7 @@ export class WorkspaceItems extends EventEmitter<{
    * workspace's view gives the dashboard, so that one tree can show both. A design system's last change is the latest
    * change to anything in it.
    */
-  artifacts(groupId: string, viewer = ""): WorkspaceItemSummary[] {
+  artifacts(groupId: string, viewer = "", withGuides = false): WorkspaceItemSummary[] {
     const tree = this.pageTree(groupId);
     const changed = new Map<string, number>();
     for (const row of this.store.designSystemCounts(groupId)) changed.set(row.system_id, Math.max(changed.get(row.system_id) ?? 0, row.changed_at));
@@ -408,7 +435,9 @@ export class WorkspaceItems extends EventEmitter<{
           updatedBy: null,
         };
       });
-    return [...this.summaries(groupId, viewer, tree), ...systems];
+    // A guide belongs to the Context center, not to the Artifacts tree. The dashboard asks for them too, each marked as
+    // a guide, so that it opens a guide's page and lists it in the Context center.
+    return [...this.summaries(groupId, viewer, tree).filter((each) => withGuides || each.guide !== true), ...systems];
   }
 
   /** The workspace of an artifact, a page or a design system, or null when there is none by that id. */
@@ -617,11 +646,20 @@ export class WorkspaceItems extends EventEmitter<{
       .sort((a, b) => (positions.get(a) ?? 0) - (positions.get(b) ?? 0));
   }
 
-  createPage(groupId: string, name: string, by: string | null, markdown = "", inside: string | null = null, emoji: unknown = null): WorkspaceItem {
+  /**
+   * Make a page. It is a guide of the Context center when `guide` asks for one, when it goes inside a guide, or when
+   * its first line starts with "Use when:", which marks a page that agents work from (owner, 20 December 2026). A guide
+   * goes only inside another guide: one asked for inside an artifact goes to the top level of the Context center. A
+   * page that is not a guide cannot go inside a guide.
+   */
+  createPage(groupId: string, name: string, by: string | null, markdown = "", inside: string | null = null, emoji: unknown = null, guide = false): WorkspaceItem {
     const clean = cleanName(name);
     const mark = cleanEmoji(emoji);
     // A page can also go inside a design system.
-    const parent = inside === null ? null : this.artifactRecord(inside, groupId);
+    let parent = inside === null ? null : this.artifactRecord(inside, groupId);
+    const parentIsGuide = parent !== null && this.isGuide(parent.id);
+    const isGuide = guide || parentIsGuide || useWhenOf(markdown) !== null;
+    if (isGuide && parent !== null && !parentIsGuide) parent = null;
     const id = newId("page");
     const record = this.store.inTransaction(() => {
       // A new page goes after the pages beside it, at the top level or at the end of its parent.
@@ -629,6 +667,7 @@ export class WorkspaceItems extends EventEmitter<{
       this.store.pages.create(id, markdownToBlocks(markdown), clean, by, mark);
       if (parent) this.store.pages.place(id, parent.id, by);
       else this.store.pages.placeAtEnd(id);
+      if (isGuide) this.store.workspaces.markGuides(groupId, [id], true);
       return made;
     });
     this.emit("list", groupId);
@@ -871,11 +910,27 @@ export class WorkspaceItems extends EventEmitter<{
    */
   move(id: string, parentId: string | null, groupId?: string, before?: string | null, by: string | null = null): void {
     const record = this.artifactRecord(id, groupId);
+    // Into a guide, it becomes a guide with every page inside it; out of the Context center into an artifact, it
+    // becomes an artifact again. At the top level it stays where it is, in the Context center or among the artifacts.
+    let toGuide: boolean | null = null;
     if (parentId !== null) {
       const parent = this.artifactRecord(parentId, record.groupId);
       if (parent.id === id || this.pagesInside(id).includes(parent.id)) {
         throw new CatervasError(400, `"${record.name}" cannot go inside itself or inside a page or design system that is inside it.`);
       }
+      const parentIsGuide = this.isGuide(parent.id);
+      if (parentIsGuide !== this.isGuide(id)) toGuide = parentIsGuide;
+      if (toGuide === true && record.kind === "design_system") {
+        throw new CatervasError(400, `"${record.name}" is a design system, so it cannot go inside a guide of the Context center.`);
+      }
+    }
+    if (toGuide !== null) {
+      this.store.inTransaction(() => {
+        this.setPlace(record, toGuide!, by);
+        this.store.pages.place(id, parentId, by);
+      });
+      this.emit("list", record.groupId);
+      return;
     }
     // The artifact it is to go before must sit beside it once it has moved.
     if (before !== undefined && before !== null && before !== id) {
@@ -892,6 +947,87 @@ export class WorkspaceItems extends EventEmitter<{
     });
     this.emit("list", record.groupId);
     if (record.kind === "design_system") this.emit("designSystem", record.groupId);
+  }
+
+  /**
+   * Mark a page and every page inside it as guides of the Context center, or as artifacts again. A design system
+   * inside goes to the top level of the artifacts, as no guide holds one. Runs inside the caller's transaction.
+   */
+  private setPlace(record: ItemRecord, guide: boolean, by: string | null): void {
+    const pages: string[] = [record.id];
+    for (const each of this.pagesInside(record.id)) {
+      const row = this.artifactRow(each);
+      if (row?.kind === "page") pages.push(each);
+      else if (row?.kind === "design_system" && guide) this.store.pages.place(each, null, by);
+    }
+    this.store.workspaces.markGuides(record.groupId, pages, guide);
+  }
+
+  /**
+   * Move a page, with every page inside it, to the top level of the Context center (`"context"`), where it becomes a
+   * guide, or to the top level of the artifacts (`"artifacts"`). Its id, text and versions stay, so a page named by
+   * its old id is still found. Gives how many pages moved.
+   */
+  moveToPlace(id: string, place: "context" | "artifacts", groupId?: string, by: string | null = null): { moved: number } {
+    const record = this.pageRecord(id, groupId);
+    const guide = place === "context";
+    const pages = [record.id, ...this.pagesInside(record.id).filter((each) => this.artifactRow(each)?.kind === "page")];
+    if (this.isGuide(record.id) === guide) return { moved: 0 };
+    this.store.inTransaction(() => {
+      this.setPlace(record, guide, by);
+      this.store.pages.place(record.id, null, by);
+    });
+    this.emit("list", record.groupId);
+    return { moved: pages.length };
+  }
+
+  /** Set whether a guide takes only additions at its end. */
+  setAppendOnly(id: string, appendOnly: boolean, groupId?: string): WorkspaceItem {
+    const record = this.pageRecord(id, groupId);
+    if (!this.store.workspaces.setGuideAppendOnly(record.id, appendOnly)) {
+      throw new CatervasError(400, `"${record.name}" is not a guide of the Context center, so it cannot be append-only.`);
+    }
+    this.emit("list", record.groupId);
+    return this.get(record.id);
+  }
+
+  /**
+   * Move each page whose first line starts with "Use when:" into the Context center, with every page inside it, once
+   * for each workspace (owner, 20 December 2026). A page inside another that moves goes with it and keeps its place.
+   * Gives the ids of the pages that moved at the top. A workspace done before is left alone, so a page a person moved
+   * back to the artifacts stays there.
+   */
+  moveKnowledgePagesOnce(groupId: string): string[] {
+    const key = `context-guides-moved/${groupId}`;
+    if (this.store.hostSetting(key) !== null) return [];
+    const records = this.pageRows(groupId).filter((record) => !this.store.pages.isDeleted(record.id) && !this.isGuide(record.id));
+    const first = this.store.pages.firstBlocksIn(groupId, 2);
+    const knowledge = new Set(
+      records.filter((record) => {
+        const blocks = first.get(record.id) ?? [];
+        return /use[\s*_]*when/i.test(JSON.stringify(blocks)) && useWhenOf(blocksToMarkdown(blocks)) !== null;
+      }).map((record) => record.id),
+    );
+    // Only the highest of them move by name; those inside go with them.
+    const topmost = [...knowledge].filter((id) => {
+      const seen = new Set([id]);
+      for (let at = this.store.pages.parentOf(id); at !== null && !seen.has(at); at = this.store.pages.parentOf(at)) {
+        seen.add(at);
+        if (knowledge.has(at)) return false;
+      }
+      return true;
+    });
+    this.store.inTransaction(() => {
+      for (const id of topmost) {
+        const record = this.pageRow(id)!;
+        this.setPlace(record, true, "Catervas");
+        const parent = this.store.pages.parentOf(id);
+        if (parent !== null && !this.isGuide(parent)) this.store.pages.place(id, null, "Catervas");
+      }
+      this.store.setHostSetting(key, String(Date.now()));
+    });
+    if (topmost.length > 0) this.emit("list", groupId);
+    return topmost;
   }
 
   /** Set or remove a page's emoji. A version holds the emoji, so a new emoji is a new version. */
@@ -934,6 +1070,7 @@ export class WorkspaceItems extends EventEmitter<{
     if (JSON.stringify(blocks).length > MAX_CONTENT) {
       throw new CatervasError(413, "That is too large to save; a page may hold up to 8 MB.");
     }
+    this.refuseUnlessAppended(record, blocksToMarkdown(blocks));
     const saved = this.store.inTransaction(() => {
       const bumped = this.store.saveItemContent(record.id, "", by, baseRevision);
       if (bumped) this.store.pages.save(record.id, blocks, bumped.name, by);
@@ -945,6 +1082,20 @@ export class WorkspaceItems extends EventEmitter<{
     // workspace is not sent again (scaling study, step 2); the entry goes with the note that the item changed.
     this.emit("item", item);
     return item;
+  }
+
+  /**
+   * An append-only guide takes only text added at its end: what it held must stay the same, word for word (white
+   * space at the end aside). Anything else is refused, with what to do instead.
+   */
+  private refuseUnlessAppended(record: ItemRecord, next: string): void {
+    if (this.store.workspaces.guideMark(record.id)?.appendOnly !== true) return;
+    const before = this.markdownOf(record).replace(/\s+$/, "");
+    if (next.replace(/\s+$/, "").startsWith(before)) return;
+    throw new CatervasError(
+      409,
+      `"${record.name}" is an append-only guide of the Context center: only text added at its end is kept. Add your text at its end with edit_artifact and \"append\", or with append_to_page.`,
+    );
   }
 
   /** A page's Markdown as it is now: its text alone. */
@@ -1073,6 +1224,7 @@ export class WorkspaceItems extends EventEmitter<{
   restoreVersion(id: string, number: number, groupId?: string, by: string | null = null): { item: WorkspaceItem; restored: number; version: number } {
     const record = this.pageRecord(id, groupId);
     const earlier = this.readVersion(record.id, number, groupId);
+    this.refuseUnlessAppended(record, earlier.content.markdown);
     const latest = this.store.pages.info(record.id)?.version ?? 1;
     if (number === latest) throw new CatervasError(409, `Version ${number} is the current version of "${record.name}", so there is nothing to restore.`);
     const before = this.store.pages.blocks(record.id);
@@ -1125,7 +1277,10 @@ export class WorkspaceItems extends EventEmitter<{
   private readonly knowledgeSizes = new Map<string, { stamp: string; characters: number; empty: boolean }>();
 
   knowledgePages(groupId: string): KnowledgePage[] {
-    const records = this.pageRows(groupId);
+    // Since 20 December 2026 the knowledge pages are the guides of the Context center; a guide with no "Use when"
+    // line is listed with an empty one.
+    const guides = this.store.workspaces.guideMarks(groupId);
+    const records = this.pageRows(groupId).filter((record) => guides.has(record.id) && !this.store.pages.isDeleted(record.id));
     const tree = this.pageTree(groupId);
     const found: KnowledgePage[] = [];
     // Only a page whose first blocks hold the words "use when" can be a knowledge page, so only those are turned into
@@ -1134,8 +1289,7 @@ export class WorkspaceItems extends EventEmitter<{
     const read = this.store.pages.agentReadTimesIn(groupId);
     for (const record of records) {
       const blocks = first.get(record.id) ?? [];
-      const useWhen = /use[\s*_]*when/i.test(JSON.stringify(blocks)) ? useWhenOf(blocksToMarkdown(blocks)) : null;
-      if (useWhen === null) continue;
+      const useWhen = (/use[\s*_]*when/i.test(JSON.stringify(blocks)) ? useWhenOf(blocksToMarkdown(blocks)) : null) ?? "";
       // Only knowledge pages are read whole to measure them, and each only once for each revision.
       const stamp = `${record.revision} ${record.updatedAt}`;
       let measured = this.knowledgeSizes.get(record.id);

@@ -330,7 +330,7 @@ describe("the agents' tools, as the requirements name them", () => {
       // Every tool for pages has "page" in its name, and no other tool does.
       const forPages = /page/.test(tool.name);
       if (!forPages) expect(tool.name).not.toMatch(/page/);
-      if (/version/i.test(text)) expect(tool.name, `${tool.name} speaks of versions`).toMatch(/page|rename_item|artifact/);
+      if (/version/i.test(text)) expect(tool.name, `${tool.name} speaks of versions`).toMatch(/page|rename_item|artifact|guide/);
     }
     const pageTools = tools.filter((tool) => tool.name.includes("page")).map((tool) => tool.name).sort();
     expect(pageTools).toEqual([

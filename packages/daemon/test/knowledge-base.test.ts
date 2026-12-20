@@ -74,7 +74,10 @@ const pages = async (groupId: string) => {
 describe("a new workspace's knowledge base", () => {
   it("starts with a Knowledge base page holding About this workspace, Decisions and Where things are", async () => {
     const { group, tools } = await fresh();
-    expect((await pages(group.id)).map((page) => page.name).sort()).toEqual(["About this workspace", "Decisions", "Knowledge base", "Welcome", "Where things are"]);
+    // The knowledge base is made of guides of the Context center, so only the Welcome page is among the artifacts.
+    expect((await pages(group.id)).map((page) => page.name).sort()).toEqual(["Welcome"]);
+    const guides = (await tools.call("list_guides", {})).guides as { name: string; path: string }[];
+    expect(guides.map((guide) => guide.path).sort()).toEqual(["Knowledge base", "Knowledge base/About this workspace", "Knowledge base/Decisions", "Knowledge base/Where things are"]);
     const base = await tools.call("read_page", { page: "Knowledge base" });
     expect(base.markdown).toMatch(/^Use when: /);
     expect(base.markdown).toContain("↳ About this workspace");
@@ -177,7 +180,7 @@ describe("add_knowledge", () => {
     expect(outside.error).toContain("ask_the_person");
     expect((await tools.call("read_page", { page: "About this workspace" })).markdown).not.toContain("billing@example.com");
     await tools.call("create_page", { name: "Notes", markdown: "Just notes." });
-    expect((await tools.call("add_knowledge", { lesson: "A thing.", page: "Notes", source: "work" })).error).toContain("is not a knowledge page");
+    expect((await tools.call("add_knowledge", { lesson: "A thing.", page: "Notes", source: "work" })).error).toContain("is not a guide of the Context center");
     expect((await tools.call("add_knowledge", { lesson: "A thing.", page: "Decisions", source: "work" })).error).toContain("Catervas writes");
     expect((await tools.call("add_knowledge", { lesson: "x".repeat(KNOWLEDGE_LESSON_LIMITS.lesson + 1), page: "About this workspace", source: "work" })).error).toContain("at most");
     expect((await tools.call("add_knowledge", { lesson: "A thing.", source: "work" })).error).toContain("Knowledge base/About this workspace");
@@ -334,7 +337,7 @@ describe("the parts, one at a time", () => {
     expect(lines.join("\n").length).toBeLessThanOrEqual(KNOWLEDGE_LIMITS.characters + 200);
     expect(lines.some((line) => line.includes("Page 59"))).toBe(true);
     expect(lines.some((line) => line.includes("Page 58"))).toBe(true);
-    expect(lines.at(-1)).toMatch(/^ {2}- and \d+ more knowledge pages, which search_pages finds$/);
+    expect(lines.at(-1)).toMatch(/^ {2}- and \d+ more guides, which list_guides and search_pages find$/);
     const shown = lines.filter((line) => line.startsWith("  - Page")).map((line) => line.slice(4, 11));
     expect(shown).toEqual([...shown].sort());
   });

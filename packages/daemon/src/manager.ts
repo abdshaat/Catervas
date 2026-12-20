@@ -1248,7 +1248,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     try {
       // The conversation the note opens is left out: it has no request yet, and is not news to its own agent.
       const sources = overviewSources(this.items, reader.groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(reader.groupId, sessionId));
-      return workspaceNote(sources, reader);
+      // Cato reads the project description and the memory as files (writeContext); every other program gets them here.
+      const projectContext = getAdapter(spec.harness.id)?.cato
+        ? undefined
+        : () => ({
+            project: this.context.byName(reader.groupId, "project", "project")?.text ?? "",
+            memory: this.context.byName(reader.groupId, "memory", "memory")?.text ?? "",
+          });
+      return workspaceNote({ ...sources, ...(projectContext && { projectContext }) }, reader);
     } catch (error) {
       console.error(`Could not write the workspace note for ${spec.name}: ${(error as Error).message}`);
       return "";
@@ -4695,6 +4702,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       : (this.store.getAgent(assignee)?.spec.name ?? "an agent that is gone"),
     );
     if (archived > 0) console.log(`Catervas kept the board of ${archived === 1 ? "1 workspace" : `${archived} workspaces`} on a page "Board archive", because the board left Catervas.`);
+    // Agent-facing pages go to the Context center (owner, 20 December 2026): each page whose first line starts with
+    // "Use when:" moves there once, with the pages inside it, keeping its id, text and versions.
+    for (const { spec } of this.store.listGroups()) {
+      try {
+        const moved = this.items.moveKnowledgePagesOnce(spec.id);
+        if (moved.length > 0) console.log(`Catervas moved ${moved.length === 1 ? "1 page" : `${moved.length} pages`} for agents into the Context center of "${spec.name}".`);
+      } catch (error) {
+        console.error(`Could not move the pages for agents of "${spec.name}" into the Context center: ${(error as Error).message}`);
+      }
+    }
     const fromBoard = noteJobsFromBoard(this.store, this.jobBook);
     if (fromBoard > 0) console.log(`Catervas switched off ${fromBoard === 1 ? "1 job" : `${fromBoard} jobs`} that woke for a card or ran a health check.`);
     // A new workspace whose default Cato was owed when Catervas went down gets it now, once.

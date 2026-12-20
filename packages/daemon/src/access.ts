@@ -269,6 +269,10 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/workspaces/:id/context/files/:fileId/versions": at("group", "write"),
   "GET /api/workspaces/:id/context/proposals": at("group", "write"),
   "GET /api/workspaces/:id/context/faults": at("group", "write"),
+  // The guides of the Context center: anyone who may change the workspace's pages may list and move them.
+  "GET /api/workspaces/:id/context/guides": at("group", "write"),
+  "POST /api/workspaces/:id/context/guides/:pageId/move": at("group", "write"),
+  "PUT /api/workspaces/:id/context/guides/:pageId": at("group", "write"),
   // What Cato sees: the parts of a running conversation's context, for this workspace's Cato agents only.
   "GET /api/workspaces/:id/context/sees": at("group", "converse"),
   "GET /api/workspaces/:id/context/sees/:agentId/:sessionId": at("group", "converse"),

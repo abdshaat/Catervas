@@ -37,6 +37,12 @@ export interface OverviewSources {
   knowledge?: () => KnowledgePage[];
   /** The workspace's goal as read_goal gives it, where the host offers the goal. */
   goal?: () => { goal: string | null; state?: string; lastReport?: string | null };
+  /**
+   * The project description and the memory of the Context center, for an agent program that does not read them as
+   * files, as Cato does (owner, 20 December 2026: every agent gets the Context center). Only the first message's note
+   * holds them.
+   */
+  projectContext?: () => { project: string; memory: string };
   now?: () => number;
 }
 
@@ -65,11 +71,12 @@ export const KNOWLEDGE_LIMITS = { characters: 6000, useWhen: 200 } as const;
 export function knowledgeLines(pages: KnowledgePage[]): string[] {
   if (pages.length === 0) return [];
   const lines = [
-    `- The workspace's knowledge pages, written by its people and agents. Before you start on a task, read with read_artifact each page whose "use when" fits it (one part of a long page with "section"); search_pages finds anything else the documents and design systems say. When you learn something a later conversation would need, such as how the person likes things done, where something is or why something failed, write it down with add_knowledge instead of leaving it to be found out again. A lesson about a project's code, tests or repository goes to propose_context_change where you have that tool.`,
+    `- The guides of the Context center: the workspace's pages for agents, written by its people and agents. Before you start on a task, read with read_artifact each guide whose "use when" fits it (one part of a long guide with "section"); search_pages finds anything else the guides, documents and design systems say. When you learn something a later conversation would need, such as how the person likes things done, where something is or why something failed, write it down with add_knowledge instead of leaving it to be found out again. Text for agents goes into a guide (create_guide), never into an artifact, which is for people. A lesson about a project's code, tests or repository goes to propose_context_change where you have that tool.`,
   ];
   const lineOf = (page: KnowledgePage) => {
     const size = page.empty ? "nothing written yet" : page.characters !== undefined ? `${page.characters.toLocaleString("en-US")} characters` : null;
-    return `  - ${oneLine(page.path, 120)} (${page.id})${size ? `, ${size}` : ""}, changed ${localTime(page.changedAt).slice(0, 10)}: use when ${oneLine(page.useWhen, KNOWLEDGE_LIMITS.useWhen)}`;
+    const when = page.useWhen.trim() === "" ? "" : `: use when ${oneLine(page.useWhen, KNOWLEDGE_LIMITS.useWhen)}`;
+    return `  - ${oneLine(page.path, 120)} (${page.id})${size ? `, ${size}` : ""}, changed ${localTime(page.changedAt).slice(0, 10)}${when}`;
   };
   // The pages that fit, chosen by when an agent last read them, then by path; written in the order of their paths.
   const byUse = pages
@@ -85,7 +92,7 @@ export function knowledgeLines(pages: KnowledgePage[]): string[] {
   kept.sort((a, b) => a.order - b.order);
   lines.push(...kept.map((each) => each.line));
   const left = pages.length - kept.length;
-  if (left > 0) lines.push(`  - and ${left} more knowledge ${left === 1 ? "page" : "pages"}, which search_pages finds`);
+  if (left > 0) lines.push(`  - and ${left} more ${left === 1 ? "guide" : "guides"}, which list_guides and search_pages find`);
   return lines;
 }
 
@@ -175,13 +182,22 @@ export function workspaceOverview(sources: OverviewSources, reader: OverviewRead
   ].join("\n");
 }
 
+/** The project description and the memory as lines of the note, each under its own title; none when both are empty. */
+export function projectContextLines(context: { project: string; memory: string } | undefined): string[] {
+  if (!context) return [];
+  const parts: string[] = [];
+  if (context.project.trim() !== "") parts.push("- The project description of the Context center:", context.project.trim());
+  if (context.memory.trim() !== "") parts.push("- The memory of the Context center: lasting rules and lessons of this project. Follow them.", context.memory.trim());
+  return parts;
+}
+
 /**
  * The note Catervas adds to the first message of a conversation with an agent in a workspace (see
  * withWorkspaceNote in core), without its marks. Empty when there is nothing to tell, so that a quiet workspace's
  * messages go as they were typed.
  */
 export function workspaceNote(sources: OverviewSources, reader: OverviewReader): string {
-  const lines = overviewLines(sources, reader);
+  const lines = [...overviewLines(sources, reader), ...projectContextLines(sources.projectContext?.())];
   if (lines.length === 0) return "";
   const stamp = localTime(sources.now?.() ?? Date.now()).replace("T", " ");
   return [

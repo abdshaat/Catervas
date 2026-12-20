@@ -314,6 +314,36 @@ export class WorkspaceData {
     });
   }
 
+  // Guides of the Context center: the pages marked as guides, by workspace (items.ts gives them).
+
+  /** The guides of a workspace, each page's id with whether it is append-only. */
+  guideMarks(groupId: string): Map<string, { appendOnly: boolean }> {
+    const rows = this.db.prepare(`SELECT page_id AS id, append_only AS appendOnly FROM context_guides WHERE group_id = ?`).all(groupId) as { id: string; appendOnly: number }[];
+    return new Map(rows.map((row) => [row.id, { appendOnly: row.appendOnly === 1 }]));
+  }
+
+  /** Whether a page is a guide, and append-only, or null when it is not a guide. */
+  guideMark(pageId: string): { appendOnly: boolean } | null {
+    const row = this.db.prepare(`SELECT append_only AS appendOnly FROM context_guides WHERE page_id = ?`).get(pageId) as { appendOnly: number } | undefined;
+    return row ? { appendOnly: row.appendOnly === 1 } : null;
+  }
+
+  /** Mark pages as guides, or as artifacts again with `on` false. A page already marked keeps its append-only mark. */
+  markGuides(groupId: string, pageIds: string[], on: boolean): void {
+    const add = this.db.prepare(`INSERT OR IGNORE INTO context_guides (page_id, group_id, append_only, marked_at) VALUES (?, ?, 0, ?)`);
+    const drop = this.db.prepare(`DELETE FROM context_guides WHERE page_id = ? AND group_id = ?`);
+    const now = Date.now();
+    for (const id of pageIds) {
+      if (on) add.run(id, groupId, now);
+      else drop.run(id, groupId);
+    }
+  }
+
+  /** Set a guide's append-only mark. Gives whether the page is a guide. */
+  setGuideAppendOnly(pageId: string, appendOnly: boolean): boolean {
+    return this.db.prepare(`UPDATE context_guides SET append_only = ? WHERE page_id = ?`).run(appendOnly ? 1 : 0, pageId).changes > 0;
+  }
+
   // Notices from Catervas that belong to no thread (gap 3 of the threads plan), by workspace.
 
   workspaceNotices(groupId: string): WorkspaceNotice[] {

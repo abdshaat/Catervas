@@ -18,7 +18,7 @@ const page = (index: number, useWhen = `doing task number ${index}`) => ({
 describe("the index of knowledge pages", () => {
   it("lists each page with its path, id, last change and when to read it", () => {
     const lines = knowledgeLines([page(1, "writing to a client")]);
-    expect(lines[0]).toContain("knowledge pages, written by its people");
+    expect(lines[0]).toContain("The guides of the Context center: the workspace's pages for agents, written by its people");
     expect(lines[1]).toBe("  - Guides/Guide 1 (page_0000000001), changed 2026-11-29: use when writing to a client");
   });
 
@@ -29,7 +29,7 @@ describe("the index of knowledge pages", () => {
   it("stays within its limit, and counts the pages it has no room for", () => {
     const lines = knowledgeLines(Array.from({ length: 200 }, (_, index) => page(index)));
     expect(lines.join("\n").length).toBeLessThanOrEqual(KNOWLEDGE_LIMITS.characters + 80);
-    expect(lines.at(-1)).toMatch(/^ {2}- and \d+ more knowledge pages, which search_pages finds$/);
+    expect(lines.at(-1)).toMatch(/^ {2}- and \d+ more guides, which list_guides and search_pages find$/);
   });
 
   it("makes a page's own words one short line that cannot pass for the note's marks", () => {
