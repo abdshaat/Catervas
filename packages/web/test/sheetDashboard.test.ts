@@ -14,6 +14,7 @@ import { PagesDashboard } from "../src/PagesDashboard";
 import { artifactsDashboard } from "../src/pagesDashboard";
 import { cannotMoveInto } from "../src/pageTree";
 import { placeToOpen } from "../src/place";
+import { WorkspaceItemView } from "../src/WorkspaceItem";
 import { store } from "../src/store";
 import { artifactsOf } from "../src/workspaceItems";
 
@@ -28,6 +29,20 @@ afterEach(() => {
 });
 
 describe("sheets in the Artifacts place", () => {
+  it("offers a direct return and restores only the originating list", () => {
+    const header = renderToStaticMarkup(createElement(WorkspaceItemView, { groupId, item: sheet }));
+    expect(header).toContain('aria-label="Back to Artifacts"');
+    store.showItem(groupId, sheet.id);
+    store.sheetReturn = { groupId, itemId: sheet.id, kind: "sheet", query: "Bud", top: 480 };
+    store.showArtifacts(groupId);
+    const list = renderToStaticMarkup(createElement(PagesDashboard, { group, items: artifactsOf(group) }));
+    expect(list).toContain('value="Bud"');
+    expect(store.sheetReturn?.top).toBe(480);
+    store.showArtifacts("grp_other");
+    expect(store.sheetReturn).toBeUndefined();
+    store.showArtifacts(groupId);
+  });
+
   it("includes sheets in counts, pins, recent changes, paths, moves and search", () => {
     const items = artifactsOf(group);
     const options = { pins: [{ kind: "item" as const, id: sheet.id }], kind: "sheet" as const, query: "", agentNames: new Map(), myPersonId: null };

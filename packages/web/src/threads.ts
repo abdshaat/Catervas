@@ -63,10 +63,13 @@ export function waitingOnYouCount(threads: readonly WorkspaceThread[] | undefine
   return (threads === undefined ? before : unsettledCount(threads)) + cards;
 }
 
-/** When a settled thread was settled: when its last request ended, or its last change when no request says. */
-export function settledAt(thread: Pick<WorkspaceThread, "requests" | "lastActiveAt">): number {
+/**
+ * When a settled thread was settled: when the person settled it by hand or its last request ended, whichever is later,
+ * or its last change when neither says.
+ */
+export function settledAt(thread: Pick<WorkspaceThread, "requests" | "lastActiveAt" | "settledByPersonAt">): number {
   const ends = thread.requests.map((request) => request.endedAt ?? 0);
-  return Math.max(0, ...ends) || thread.lastActiveAt;
+  return Math.max(0, thread.settledByPersonAt ?? 0, ...ends) || thread.lastActiveAt;
 }
 
 /** The settled threads of one day, under its heading. */

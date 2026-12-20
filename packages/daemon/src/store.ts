@@ -1896,6 +1896,14 @@ const MIGRATIONS: string[] = [
      made_by TEXT,
      PRIMARY KEY (item_id, number)
    );`,
+  // The person settles a thread by hand from Waiting on you (owner, 20 December 2026): the moment they did, until their
+  // next message removes the row. A table of its own, so that the step is safe to apply twice.
+  `CREATE TABLE IF NOT EXISTS thread_settles (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     session_id TEXT NOT NULL,
+     settled_at INTEGER NOT NULL,
+     PRIMARY KEY (agent_id, session_id)
+   );`,
   // Guides of the Context center (owner, 20 December 2026: every agent-facing page goes to the Context center, not to
   // Artifacts). A guide is a page, kept with its id, versions and text in the page store; a row here marks it as a
   // guide, so that it leaves the Artifacts tree and shows in the Context center. `append_only` refuses each change
@@ -2545,6 +2553,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   sessions: "agent",
   team_accepted: "agent",
   thread_marks: "agent",
+  thread_settles: "agent",
   workspace_notices: "workspace",
   context_guides: "workspace",
   thread_requests: "agent",

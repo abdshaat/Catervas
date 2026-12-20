@@ -388,6 +388,9 @@ class Store {
 
   snapshot = (): State => this.state;
 
+  // A single return point in this tab, never persisted or shared across workspaces.
+  sheetReturn?: { groupId: string; itemId: string; kind: ArtifactKindChoice; query: string; top: number };
+
   private set(patch: Partial<State>): void {
     // Whatever opens a workspace, or an agent, also makes its workspace the one on screen.
     if (patch.space === undefined) {
@@ -400,6 +403,12 @@ class Store {
     }
     if (patch.space !== undefined && patch.space !== this.state.space) keepSpace(patch.space);
     this.state = { ...this.state, ...patch };
+    if (this.sheetReturn) {
+      const { page, selectedGroupId, workspaceTab, selectedItem } = this.state;
+      const sameSheet = page === "item" && selectedItem?.itemId === this.sheetReturn.itemId;
+      const list = page === "groups" && workspaceTab === "artifacts";
+      if (selectedGroupId !== this.sheetReturn.groupId || (!sameSheet && !list)) this.sheetReturn = undefined;
+    }
     for (const listener of this.listeners) listener();
     // Once the dashboard is shown, where the person is goes into this tab's storage, for the next reload, and into
     // the address bar. Only a change that moves the person adds a step to the browser's history; a change of what
@@ -1949,9 +1958,10 @@ class Store {
     this.showGroup(groupId, "design-system", systemId);
   }
 
-  /** Open the Artifacts place of a workspace, on the chip of one kind, or of every kind when none is named. */
-  showArtifacts(groupId: string, kind: ArtifactKindChoice = "all"): void {
-    setArtifactKind(kind);
+  /** Return from a sheet to its list. A direct visit without a list starts on All. */
+  showArtifacts(groupId: string, kind?: ArtifactKindChoice): void {
+    const previous = this.sheetReturn?.groupId === groupId ? this.sheetReturn : undefined;
+    setArtifactKind(kind ?? previous?.kind ?? "all");
     this.showGroup(groupId, "artifacts");
   }
 
@@ -2258,6 +2268,18 @@ class Store {
   async closeRequest(agentId: string, sessionId: string, requestId: string): Promise<void> {
     const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/requests/${encodeURIComponent(requestId)}/close`;
     const done = await this.attempt(() => call("POST", route).then(() => true), "closeRequest");
+    if (!done) return;
+    const groupId = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
+    if (groupId) await this.loadThreads(groupId, true);
+  }
+
+  /**
+   * Settle a whole thread by hand, from Waiting on you: every open request settles, and the thread moves to Settled
+   * until the person writes in it again. The threads of the agent's workspace are read again at once.
+   */
+  async settleThread(agentId: string, sessionId: string): Promise<void> {
+    const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/settle`;
+    const done = await this.attempt(() => call("POST", route).then(() => true), "settleThread");
     if (!done) return;
     const groupId = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
     if (groupId) await this.loadThreads(groupId, true);

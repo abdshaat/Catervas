@@ -214,7 +214,14 @@ export function WaitingOnYou({
       // A thread that needs the person also shows its questions asked in the chat, so that they are answered here.
       const questions = group.reason === "needs-you" && agent ? (agent.chatQuestions ?? []).filter((question) => question.sessionId === thread.sessionId) : [];
       return (
-        <ThreadCard key={`${thread.agentId}-${thread.sessionId}`} thread={thread} onOpen={onOpen} requests={thread.requests.filter((request) => request.state !== "closed")}>
+        <ThreadCard
+          key={`${thread.agentId}-${thread.sessionId}`}
+          thread={thread}
+          onOpen={onOpen}
+          requests={thread.requests.filter((request) => request.state !== "closed")}
+          // A thread whose agent works now cannot be settled by hand: the reply would unsettle it again at once.
+          settle={group.reason !== "working"}
+        >
           {agent && questions.length > 0 &&
             questions.map((question) => (
               <ChatQuestions

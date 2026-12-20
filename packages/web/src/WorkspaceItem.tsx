@@ -2,7 +2,7 @@ import type { PageChange, PageVersion } from "@catervas/daemon";
 import { isShared } from "./people";
 import { Markdown } from "./Markdown";
 import { PresenceBar, WritingBand, useOthersHere, useShowingItem } from "./Presence";
-import { LoaderCircle } from "lucide-react";
+import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useItemSync, type SaveStatus, type SyncNotice } from "./itemSync";
 import { store, useCatervas } from "./store";
@@ -215,6 +215,16 @@ export function WorkspaceItemView(props: {
         <>
           <div className="page-bar flex h-12 shrink-0 items-center gap-2 border-b border-line px-2 text-[12px] text-ink-3 md:px-4">
             <div className="flex min-w-0 max-w-[42%] items-center gap-1 overflow-hidden">{props.pageTop}</div>
+            <Button
+              dense
+              variant="quiet"
+              className="shrink-0"
+              icon={<ArrowLeft size={14} aria-hidden />}
+              aria-label="Back to Artifacts"
+              onClick={() => store.showArtifacts(props.groupId)}
+            >
+              Artifacts
+            </Button>
             <PageMark page={props.item} size={16} />
             <PageTitle page={props.item} readOnly={false} />
             {props.pageMenu}
