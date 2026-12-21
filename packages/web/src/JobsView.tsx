@@ -47,7 +47,7 @@ import {
   type DraftStep,
   type EditKind,
 } from "./jobEdit";
-import { JobExtrasSettings } from "./JobExtras";
+import { JobExtrasSettings, modelChoices } from "./JobExtras";
 import { BackToJobs, EFFORT_HELP, everyWords, KindLabel, Label, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { NewJobChat } from "./NewJobChat";
 import { ScheduleList } from "./ScheduleList";
@@ -223,7 +223,8 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
       effort = "low";
       setEffortNote(`${agent?.name ?? "That agent"}'s program has no level called "${draft.effort}", so the effort went back to Low.`);
     } else setEffortNote(null);
-    update({ ...draft, runner: id, effort });
+    const model = modelChoices(detail, agent).some((choice) => choice.value === draft.model) ? draft.model : null;
+    update({ ...draft, runner: id, effort, model });
   };
   const save = async () => {
     setSaving(true);

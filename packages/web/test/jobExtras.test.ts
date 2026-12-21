@@ -22,10 +22,18 @@ describe("a job's own model, connectors and skills on the job screen", () => {
   });
 
   it("offers the models the job heard of, or else those the agent's last conversation listed", () => {
-    const agent = { options: [{ id: "model", name: "Model", category: "model", value: "small", description: null, choices: [{ value: "small", name: "Small", description: null }, { value: "large", name: "", description: null }] }] } as unknown as AgentView;
+    const agent = { id: "ag_1", options: [{ id: "model", name: "Model", category: "model", value: "small", description: null, choices: [{ value: "small", name: "Small", description: null }, { value: "large", name: "", description: null }] }] } as unknown as AgentView;
     expect(modelChoices(null, agent)).toEqual([{ value: "small", label: "Small" }, { value: "large", label: "large" }]);
-    expect(modelChoices({ models: [{ value: "x", label: "X" }] } as JobDetail, agent)).toEqual([{ value: "x", label: "X" }]);
+    expect(modelChoices({ agent: { id: agent.id, name: "Alex" }, models: [{ value: "x", label: "X" }] } as JobDetail, agent)).toEqual([{ value: "x", label: "X" }]);
     expect(modelChoices(null, undefined)).toEqual([]);
+  });
+
+  it("uses the selected agent's models before the job is saved", () => {
+    const detail = { agent: { id: "claude", name: "Claude" }, models: [{ value: "opus", label: "Opus" }] } as JobDetail;
+    const codex = { id: "codex", options: [{ category: "model", choices: [{ value: "gpt", name: "GPT" }] }] } as AgentView;
+    expect(modelChoices(detail, codex)).toEqual([{ value: "gpt", label: "GPT" }]);
+    expect(modelChoices(detail, { ...codex, options: [] })).toEqual([]);
+    expect(modelChoices(detail, { ...codex, id: "claude" })).toEqual(detail.models);
   });
 
   it("offers from the shelf only what the job does not have, and never a connector signed in through the browser", () => {

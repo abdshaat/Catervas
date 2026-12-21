@@ -6,7 +6,7 @@ import { Button, FIELD } from "./ui";
 
 /** The models a job can choose from: those its agent's program offers, as the job or the agent last heard them. */
 export function modelChoices(detail: JobDetail | null, runner: AgentView | undefined): { value: string; label: string }[] {
-  if (detail?.models && detail.models.length > 0) return detail.models;
+  if (runner && detail?.agent?.id === runner.id && detail.models?.length) return detail.models;
   const option = runner?.options.find((each) => each.category === "model");
   return option ? option.choices.map((choice) => ({ value: choice.value, label: choice.name || choice.value })) : [];
 }
