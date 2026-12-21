@@ -60,7 +60,9 @@ The list **Order** says which key the agent uses. Number 1, with the yellow badg
 
 A key at its limit rests until the time when the maker said that its limit resets, and five minutes more. When the maker gives no time, the key rests for one hour. Then the key counts as ready again. **Try now** ends the rest at once. The conversation says when Catervas tries the key again.
 
-**Continue after a limit** starts on for each agent. If a limit pauses a conversation, Catervas continues the work in that conversation once a suitable key is ready. With **Stop**, Catervas waits for the same key. With **Next in order**, it can use another key. Catervas must run to continue the work.
+**Continue after reset** controls automatic restarts for the whole workspace. The gear beside an automatic message opens the same [workspace switches](/guide/chat-and-approvals#automatic-messages-from-catervas).
+
+**Continue after a limit** starts on for each agent. Both switches must be on for that agent to resume. If a limit pauses a conversation, Catervas continues the work in that conversation once a suitable key is ready. With **Stop**, Catervas waits for the same key. With **Next in order**, it can use another key. Catervas must run to continue the work.
 
 If you switch **Continue after a limit** off, Catervas cancels pending continuations. Send a message to continue a paused conversation. The switch does not change whether the agent tries the next key immediately.
 

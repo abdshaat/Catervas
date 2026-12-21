@@ -39,6 +39,9 @@ it("waits for the refused source in stop mode, then continues once in the same t
   await Promise.all([manager.tickLimitResumes(), manager.tickLimitResumes()]);
   await client.waitForEvents(t.agentId, events => events.filter(e => e.sessionId === t.sessionId && e.event.type === "turn.end").length === 2);
   expect(await t.sent()).toEqual([original, CONTINUE_AFTER_LIMIT_TEXT]);
+  expect(await client.events(t.agentId)).toContainEqual(expect.objectContaining({
+    sessionId: t.sessionId, event: expect.objectContaining({ role: "user", automatic: "limitReset" }),
+  }));
   expect(manager.limitResumes.pending()).toEqual([]);
   expect(manager.modelCenterView(t.agentId).agent.sourceId).toBe(t.main.id);
 });
@@ -78,6 +81,20 @@ it("does not revive a wait if a person disables continuation then enables it bef
   const route = `/api/agents/${t.agentId}/model-center/continue-after-limit`;
   await client.call("PUT", route, { continueAfterLimit: false });
   await client.call("PUT", route, { continueAfterLimit: true });
+  manager.modelCenter.clearLimit(t.agentId, t.main.id);
+  await manager.tickLimitResumes();
+  expect(await t.sent()).toEqual([original]);
+});
+
+it("cancels pending resumes across the workspace without changing an agent preference", async () => {
+  const t = await thread("WorkspaceSwitch");
+  await t.refuse();
+  const manager = client.daemon.manager;
+  expect(manager.limitResumes.pending()).toContainEqual(expect.objectContaining({ sessionId: t.sessionId }));
+  await client.call("PATCH", `/api/groups/${t.groupId}`, { resumeAfterReset: false });
+  expect(manager.limitResumes.pending().some(wait => wait.sessionId === t.sessionId)).toBe(false);
+  expect(manager.modelCenter.read(t.agentId).continueAfterLimit).toBe(true);
+  await client.call("PATCH", `/api/groups/${t.groupId}`, { resumeAfterReset: true });
   manager.modelCenter.clearLimit(t.agentId, t.main.id);
   await manager.tickLimitResumes();
   expect(await t.sent()).toEqual([original]);

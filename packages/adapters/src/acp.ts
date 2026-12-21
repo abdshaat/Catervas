@@ -7,7 +7,7 @@ import {
   onLines,
   withoutRecommendedTwin,
   writeLine,
-  type AgentEvent,
+  type AutomaticMessage, type AgentEvent,
   type HarnessOption,
   type McpServerSpec,
   type SignInMethod,
@@ -515,8 +515,8 @@ export class AcpConnection implements HarnessConnection {
     this.emit(sessionId, { type: "options.update", options: after });
   }
 
-  async prompt(sessionId: string, text: string): Promise<void> {
-    this.emit(sessionId, { type: "message.delta", role: "user", text });
+  async prompt(sessionId: string, text: string, automatic?: AutomaticMessage): Promise<void> {
+    this.emit(sessionId, { type: "message.delta", role: "user", text, ...(automatic && { automatic }) });
     this.emit(sessionId, { type: "turn.start" });
     this.prompting.add(sessionId);
     try {
