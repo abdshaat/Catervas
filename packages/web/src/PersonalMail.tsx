@@ -24,7 +24,18 @@ type Review = {
   body?: string;
   replyTo?: string;
 };
-type Status = { address?: string; send: boolean; waiting: boolean; error?: string; review?: Review };
+type AccountWay = "ready" | "sign-in" | "unavailable";
+type Status = {
+  address?: string;
+  send: boolean;
+  waiting: boolean;
+  error?: string;
+  review?: Review;
+  /** How the mailbox was connected: with the person's own app, or with Catervas's app for a Catervas account. */
+  way?: "own" | "account";
+  /** Whether the account way is open to this person. An older service sends none. */
+  ways?: { account: AccountWay };
+};
 type Accounts = Record<Provider, Status>;
 const path = (agent: AgentView) => "/api/agents/" + agent.id + "/personal-mail";
 // A startup check can fail or describe a service that has since restarted.
@@ -140,6 +151,63 @@ function Setup({ agents, provider, close }: { agents: AgentView[]; provider: Pro
     </Modal>
   );
 }
+/**
+ * True when the setup first asks how to connect: with Catervas's own app for a Catervas account, or with the person's
+ * own app (owner, 21 December 2026). Where the account way is not offered, the own-app steps show at once, as before.
+ */
+export function offersAccountWay(status: Status): boolean {
+  return !status.address && !status.waiting && (status.ways?.account === "ready" || status.ways?.account === "sign-in");
+}
+
+/** The first screen when both ways are offered. */
+export function ChooseWay({
+  service,
+  account,
+  busy,
+  connect,
+  signIn,
+  own,
+}: {
+  service: Provider;
+  account: "ready" | "sign-in";
+  busy: boolean;
+  connect: () => void;
+  signIn: () => void;
+  own: () => void;
+}) {
+  const company = service === "gmail" ? "Google" : "Microsoft";
+  return (
+    <div className="mt-4 space-y-4 leading-relaxed">
+      <h3 className="text-lg font-semibold">How do you want to connect {names[service]}?</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <section className="space-y-2 rounded-lg border border-line p-3">
+          <h4 className="font-medium">Sign in to Catervas</h4>
+          <p className="text-[13px] text-ink-2">Use Catervas's own app. One press, no registration. Limits apply to each account.</p>
+          {account === "ready" ? (
+            <Button variant="primary" disabled={busy} onClick={connect}>
+              Connect with your Catervas account
+            </Button>
+          ) : (
+            <>
+              <p className="text-[13px] text-ink-2">After you link this computer, Catervas continues here.</p>
+              <Button variant="primary" onClick={signIn}>
+                Sign in to Catervas
+              </Button>
+            </>
+          )}
+        </section>
+        <section className="space-y-2 rounded-lg border border-line p-3">
+          <h4 className="font-medium">Use your own app</h4>
+          <p className="text-[13px] text-ink-2">
+            Register a free app of your own with {company}, by numbered steps. Your email never passes through catervas.com.
+          </p>
+          <Button onClick={own}>Use your own app</Button>
+        </section>
+      </div>
+    </div>
+  );
+}
+
 function Steps({ agent, service, finish }: { agent: AgentView; service: Provider; finish: () => void }) {
   const google = service === "gmail",
     company = google ? "Google" : "Microsoft";
@@ -162,6 +230,8 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
   const stage = status?.waiting || upgrade ? 3 : connected ? 4 : step;
   const endpoint = path(agent);
   const [missing, setMissing] = useState(false);
+  /** The person chose the own-app steps, or pressed Sign in to Catervas and waits for the link. */
+  const [chose, setChose] = useState<"own" | "signing-in" | null>(null);
   const [attempt, retry] = useState(0);
   function report(problem: unknown) {
     if (problem instanceof HttpError && problem.status === 404 && problem.message === "There is nothing at this address.") {
@@ -195,6 +265,12 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
       clearTimeout(timer);
     };
   }, [endpoint, service, !!status?.waiting, attempt]);
+  // While the person links this computer in another tab, look again every 2 seconds, so that the setup continues here.
+  useEffect(() => {
+    if (chose !== "signing-in" || status?.ways?.account !== "sign-in") return;
+    const timer = window.setInterval(() => retry((n) => n + 1), 2000);
+    return () => clearInterval(timer);
+  }, [chose, status?.ways?.account]);
   useEffect(() => {
     heading.current?.focus();
   }, [stage, !!status, registered]);
@@ -214,14 +290,16 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
     if (!google && work && !guid.test(tenant.trim())) return setError("Copy the Directory (tenant) ID from Overview.");
     move(3);
   }
-  async function act(action: string) {
+  async function act(action: string, way?: "account") {
     setBusy(true);
     setError("");
     try {
       const response = await call<Status & { url?: string }>("POST", endpoint, {
         provider: service,
         action,
-        ...(action === "connect"
+        ...(way === "account"
+          ? { way: "account" }
+          : action === "connect"
           ? { clientId: client.trim(), ...(google ? { secret: secret.trim() } : { tenant: work ? tenant.trim() : "consumers" }) }
           : {}),
       });
@@ -300,6 +378,23 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
           </Button>
         )}
       </div>
+    );
+  if (offersAccountWay(status) && chose !== "own" && local)
+    return (
+      <>
+        <ChooseWay
+          service={service}
+          account={status.ways!.account as "ready" | "sign-in"}
+          busy={busy}
+          connect={() => void act("connect", "account")}
+          signIn={() => {
+            setChose("signing-in");
+            void store.signInAccount();
+          }}
+          own={() => setChose("own")}
+        />
+        {failure && <p role="alert">{failure}</p>}
+      </>
     );
   return (
     <div className="mt-4 space-y-4 leading-relaxed">
