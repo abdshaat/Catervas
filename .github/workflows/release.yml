@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'ashaat-catervas/Catervas'
+    if: github.repository == 'abdshaat/Catervas'
     runs-on: ubuntu-latest
     permissions:
       contents: write
