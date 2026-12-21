@@ -100,6 +100,8 @@ The thread stays settled until you write in it again. A new message makes it an 
 
 **Settled**, under **Waiting on you** in the sidebar, lists the settled threads of the workspace. It shows what the agents finished, day by day. The threads are in groups by the day they settled: **Today**, **Yesterday**, and then the date. The newest is at the top.
 
+Each card shows one request at a time. Press **Show more** to see the next request in that card. Press **Previous** to return to the prior request. If the text exceeds the space in the card, scroll inside the card.
+
 Under each request, **Settled** shows the first line of its result, with its links, such as the merged pull request. A request that you closed shows "Closed by you". Press a thread's title to open it and continue.
 
 ## Helper agents in a thread
