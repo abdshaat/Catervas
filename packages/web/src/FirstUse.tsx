@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { WorkspaceProgram, programFor, useWorkspaceProgram } from "./WorkspaceProgram";
 import { Check, ChevronRight, ListChecks, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -559,13 +560,14 @@ function StepButton({ action, label }: { action: StepAction; label: string }) {
           {programs.length > 1 && (
             <label className="block text-[12px]">
               <span className="block text-ink-2">Its agent program</span>
-              <select className={`${FIELD} mt-1`} value={program} onChange={(event) => setProgram(event.target.value)}>
-                {programs.map((harness) => (
-                  <option key={harness.id} value={harness.id}>
-                    {harness.name}
-                  </option>
-                ))}
-              </select>
+              <Chooser
+                look="field"
+                label="Its agent program"
+                className="mt-1"
+                value={program}
+                onChange={setProgram}
+                choices={programs.map(({ id, name }) => ({ value: id, name, program: id }))}
+              />
             </label>
           )}
           <Button type="submit" variant="primary" disabled={busy} aria-busy={busy}>

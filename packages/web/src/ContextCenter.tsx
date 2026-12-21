@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { request } from "./requestProgress";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, BookOpen, Check, ChevronDown, FileCode, FileText, GitBranch, History, Inbox, ListChecks, Lock, Plus, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
@@ -603,13 +604,15 @@ function ItemRow({
         </Button>
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-ink-3">
-        <select aria-label={`Kind of item ${position}`} className={`${FIELD} h-7 w-auto text-[12px]`} value={item.kind} onChange={(event) => onChange({ ...item, kind: event.target.value as ContextItemKind })}>
-          {kinds.map((kind) => (
-            <option key={kind} value={kind}>
-              {KIND_WORDS[kind]}
-            </option>
-          ))}
-        </select>
+        <Chooser
+          look="field"
+          label={`Kind of item ${position}`}
+          size={16}
+          className="h-7 w-auto text-[12px]"
+          value={item.kind}
+          onChange={(next) => onChange({ ...item, kind: next as ContextItemKind })}
+          choices={kinds.map((value) => ({ value, name: KIND_WORDS[value] }))}
+        />
         {item.date && <span className="tabular-nums">{item.date}</span>}
         {item.source && <span>From {item.source === "person" ? "the person" : item.source}</span>}
       </div>

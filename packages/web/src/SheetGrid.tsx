@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   ArrowDown,
@@ -463,8 +464,8 @@ function CellEditor({
     defaultValue: initial,
     "aria-label": column.name,
     autoComplete: "off",
-    onBlur: (event: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => finish(event.currentTarget.value),
-    onKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) {
+    onBlur: (event: React.FocusEvent<HTMLInputElement>) => finish(event.currentTarget.value),
+    onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
       event.stopPropagation();
       if (event.nativeEvent.isComposing || !["Enter", "Escape", "Tab"].includes(event.key)) return;
       event.preventDefault();
@@ -472,12 +473,15 @@ function CellEditor({
     },
   };
   return column.type === "choice" ? (
-    <select {...props} onChange={(event) => finish(event.target.value, "choose")}>
-      <option value="">None</option>
-      {column.options?.map((option) => (
-        <option key={option}>{option}</option>
-      ))}
-    </select>
+    <Chooser
+      look="field"
+      label={column.name}
+      value={initial}
+      size={16}
+      choices={[{ value: "", name: "None" }, ...(column.options ?? []).map((name) => ({ value: name, name }))]}
+      onChange={(value) => finish(value, "choose")}
+      cell={(key, shift) => finish(undefined, key, shift)}
+    />
   ) : (
     <input {...props} type={column.type === "date" ? "date" : "text"} inputMode={column.type === "number" ? "decimal" : undefined} />
   );
@@ -532,13 +536,13 @@ function ColumnDialog({ data, column, onChange, onClose }: Omit<Props, "readOnly
         </label>
         <label>
           Type
-          <select className={FIELD} value={type} onChange={(event) => setType(event.target.value as SheetColumn["type"])}>
-            {Object.entries(types).map(([key, option]) => (
-              <option key={key} value={key}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          <Chooser
+            look="field"
+            label="Type"
+            value={type}
+            onChange={(next) => setType(next as SheetColumn["type"])}
+            choices={Object.entries(types).map(([value, option]) => ({ value, name: option.label }))}
+          />
         </label>
         {type === "choice" && (
           <label>

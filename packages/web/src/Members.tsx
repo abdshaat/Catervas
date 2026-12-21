@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { Users, UserPlus } from "lucide-react";
 import { useState } from "react";
 import type { GroupView } from "@catervas/daemon";
@@ -66,17 +67,16 @@ export function MembersView({
                 </div>
                 <div>
                   {manages ? (
-                    <select
-                      aria-label={`Role of ${member.name}`}
+                    <Chooser
+                      look="field"
+                      label={`Role of ${member.name}`}
                       value={member.role}
                       disabled={last}
                       title={last ? "The last Owner stays an Owner. Make someone else an Owner first." : undefined}
-                      className={`${FIELD} w-32`}
-                      onChange={(event) => void store.setRole(group.id, member.personId, event.target.value as Role)}
-                    >
-                      <option value="owner">Owner</option>
-                      <option value="member">Member</option>
-                    </select>
+                      className="w-32"
+                      onChange={(next) => void store.setRole(group.id, member.personId, next as Role)}
+                      choices={[{ value: "owner", name: "Owner" }, { value: "member", name: "Member" }]}
+                    />
                   ) : (
                     <span className="text-[13px] text-ink-2">{roleWord(member.role)}</span>
                   )}
@@ -205,10 +205,15 @@ function Invite({ group }: { group: GroupView }) {
         <label htmlFor="invite-role" className="sr-only">
           Role
         </label>
-        <select id="invite-role" value={role} onChange={(event) => setRole(event.target.value as Role)} className={`${FIELD} w-32`}>
-          <option value="member">Member</option>
-          <option value="owner">Owner</option>
-        </select>
+        <Chooser
+          look="field"
+          label="Role"
+          id="invite-role"
+          value={role}
+          onChange={(next) => setRole(next as Role)}
+          className="w-32"
+          choices={[{ value: "member", name: "Member" }, { value: "owner", name: "Owner" }]}
+        />
         <Button type="submit" variant={ready ? "primary" : "plain"} disabled={!ready || busy}>
           Add to {group.name}
         </Button>

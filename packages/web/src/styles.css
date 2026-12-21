@@ -377,7 +377,7 @@ summary {
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(var(--pop-shift, -3px));
   }
 }
 @keyframes fade-in {
@@ -446,9 +446,13 @@ summary {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .bn-suggestion-menu,
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"],
+  [data-slot="select-content"],
   .pop:not([data-played]),
   .pop-in:not([data-played]) {
-    animation: pop-in 140ms var(--ease-out);
+    animation: pop-in 120ms var(--ease-out);
     transform-origin: top;
   }
   .fade-in {
@@ -637,11 +641,36 @@ summary {
   border-radius: 12px;
 }
 /* Level 2: a popover or menu attached to what opened it. */
-.pop {
+/* Editor menus use their own portal, so they do not inherit .catervas-doc. */
+.pop,
+.bn-suggestion-menu,
+[data-slot="dropdown-menu-content"],
+[data-slot="dropdown-menu-sub-content"],
+[data-slot="select-content"] {
   background: var(--color-raised);
   border: 1px solid var(--color-line);
   border-radius: 12px;
   box-shadow: var(--shadow-pop);
+}
+.bn-suggestion-menu [role="option"],
+[data-slot="select-item"],
+[data-slot="dropdown-menu-item"],
+[data-slot="dropdown-menu-sub-trigger"],
+[data-slot="dropdown-menu-checkbox-item"],
+[data-slot="dropdown-menu-radio-item"] {
+  border-radius: 6px;
+  min-height: 36px;
+}
+@media (pointer: coarse) {
+  :is(.bn-suggestion-menu, [data-slot="select-content"], [data-slot^="dropdown-menu-"]) :is([role="option"], [role^="menuitem"]) {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bn-suggestion-menu, [data-slot="select-content"], [data-slot^="dropdown-menu-"] {
+    animation: none;
+    transition: none;
+  }
 }
 /* The dark notice at the bottom after a page is deleted, with Undo (connected pages, stage 4). It is dark in both
    looks, with the dark look's own colours inside it, so its buttons read as they do on a dark page. */

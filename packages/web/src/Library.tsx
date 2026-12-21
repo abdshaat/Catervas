@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
 import { ChevronDown, MoreHorizontal } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -23,6 +24,7 @@ function words(text: string): string[] {
 
 /** An agent or a group, as someone a connector or a skill can be given to. */
 interface Target {
+  workspace?: boolean;
   id: string;
   name: string;
 }
@@ -79,20 +81,16 @@ function GiveTo({
       <label htmlFor={`${id}-target`} className="block text-[12px] font-medium">
         Which agent is {what} for?
       </label>
-      <select
+      <Chooser
+        look="field"
+        label={`Which agent is ${what} for?`}
+        placeholder="Choose an agent…"
         id={`${id}-target`}
         value={target}
-        required
-        className={`${FIELD} w-full`}
-        onChange={(event) => setTarget(event.target.value)}
-      >
-        <option value="">Choose an agent…</option>
-        {targets.map((each) => (
-          <option key={each.id} value={each.id}>
-            {each.name}
-          </option>
-        ))}
-      </select>
+        className="w-full"
+        onChange={setTarget}
+        choices={targets.map((each) => ({ value: each.id, name: each.name, agent: each.workspace ? undefined : each }))}
+      />
       {keys.length > 0 && note && <p className="text-[12px] text-ink-2">{note}</p>}
       {keys.map((key) => (
         <div key={key} className="flex items-center gap-2">
@@ -185,6 +183,7 @@ export function Library({
     ...groups.map((group) => ({
       id: group.id,
       name: `${group.name} (workspace)`,
+      workspace: true,
       connectors: group.connectors.map((own) => own.name),
       skills: group.skills,
     })),

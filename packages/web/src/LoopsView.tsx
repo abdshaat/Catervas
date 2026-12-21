@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { ArrowLeft, ArrowRight, ArrowUp, CornerLeftUp, MessageSquare, Pencil, Play, Repeat, Square } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AgentView, LoopSettings, LoopSymbol, LoopTemplateView, LoopView } from "@catervas/daemon";
@@ -735,17 +736,14 @@ function LoopEditor({
 
       <label className="block space-y-1 text-[13px]">
         <span className="block font-medium">Conversations</span>
-        <select
-          className={`${FIELD} w-full sm:w-72`}
+        <Chooser
+          look="field"
+          label="Conversations"
+          className="w-full sm:w-72"
           value={draft.conversations}
-          onChange={(event) => change({ conversations: event.target.value === "one" ? "one" : "each" })}
-        >
-          {CONVERSATION_CHOICES.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
+          onChange={(next) => change({ conversations: next === "one" ? "one" : "each" })}
+          choices={CONVERSATION_CHOICES.map(({ value, label }) => ({ value, name: label }))}
+        />
         <span className="block text-[12px] text-ink-3">
           {draft.conversations === "each"
             ? "Each round starts clean, without the words of earlier rounds. What carries between rounds goes on the board, in pages or in git."
@@ -755,13 +753,14 @@ function LoopEditor({
 
       <label className="block space-y-1 text-[13px]">
         <span className="block font-medium">How hard it thinks</span>
-        <select className={`${FIELD} w-full sm:w-72`} value={draft.effort} onChange={(event) => change({ effort: event.target.value })}>
-          {effortChoices(loop).map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
+        <Chooser
+          look="field"
+          label="How hard it thinks"
+          className="w-full sm:w-72"
+          value={draft.effort}
+          onChange={(next) => change({ effort: next })}
+          choices={effortChoices(loop).map(({ value, label }) => ({ value, name: label }))}
+        />
       </label>
 
       {refused && (

@@ -1,7 +1,8 @@
+import { Chooser } from "./Chooser";
 import { useState } from "react";
 import { useCatervas } from "./store";
 import { programOf } from "./cato";
-import { Cato, FIELD } from "./ui";
+import { Cato } from "./ui";
 import { NO_AGENT, catoProgram, defaultWorkspaceProgram, workspacePrograms } from "./workspaceProgram";
 
 /**
@@ -34,22 +35,18 @@ export function WorkspaceProgram({ value, onChange, className = "" }: { value: s
   const programs = workspacePrograms(harnesses);
   const cato = catoProgram(harnesses);
   const list = (label: string) => (
-    <select aria-label={label} className={`${FIELD} h-9 w-auto min-w-0`} value={value} onChange={(event) => onChange(event.target.value)}>
-      {programs.map((harness) => (
-        <option key={harness.id} value={harness.id}>
-          {harness.name}
-        </option>
-      ))}
-      <option value={NO_AGENT}>No agent for now</option>
-    </select>
+    <Chooser
+      look="field"
+      label={label}
+      className="h-9 w-auto min-w-0"
+      value={value}
+      onChange={onChange}
+      choices={[...programs.map(({ id, name }) => ({ value: id, name, program: id })), { value: NO_AGENT, name: "No agent for now" }]}
+    />
   );
   if (cato === null) {
     return (
       <label className={`flex items-center gap-1.5 text-[13px] text-ink-2 ${className}`}>
-        {/* Cato stands for the words "Its agent", which stay as its tooltip and as the dropdown's label. */}
-        <span className="inline-flex shrink-0" title="Its agent">
-          <Cato program={value === NO_AGENT ? "other" : programOf(value)} size={22} />
-        </span>
         {list("The agent program of the workspace's agent")}
       </label>
     );
@@ -58,7 +55,7 @@ export function WorkspaceProgram({ value, onChange, className = "" }: { value: s
   return (
     <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] ${className}`}>
       <span className="inline-flex min-w-0 items-center gap-2" title="Its agent">
-        <Cato program={value === NO_AGENT ? "other" : programOf(value)} size={26} />
+        {onCato && !open && <Cato program={programOf(value)} size={26} />}
         {onCato ? (
           <span className="min-w-0">
             <span className="font-semibold">{cato.name}</span>
