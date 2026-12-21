@@ -1015,6 +1015,13 @@ async function runPrompt(sessionId, text) {
       setTimeout(() => selfTurn(sessionId, "woke", null), delay);
       return "end_turn";
     }
+    case "/compact": {
+      const call = { toolCallId: `manual-${nextRun}`, _meta: { claudeCode: { toolName: "compact" } } };
+      update(sessionId, { ...call, sessionUpdate: "tool_call", title: "Compact conversation", kind: "think", status: "in_progress" });
+      update(sessionId, { ...call, sessionUpdate: "tool_call_update", status: "completed" });
+      update(sessionId, { ...call, sessionUpdate: "tool_call_update", rawOutput: { postTokens: 120 } });
+      return "end_turn";
+    }
     case "idle-compact": {
       // Like Claude Code's bridge when a conversation has been left for most of an hour: it sends /compact by itself,
       // shows it as a step, sends the step's token counts in an update without a status after the one that finished
@@ -1026,8 +1033,10 @@ async function runPrompt(sessionId, text) {
         const toolCallId = `compact-${Date.now()}`;
         const _meta = { claudeCode: { toolName: "compact" } };
         update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "Compact conversation", kind: "think", status: "in_progress", _meta });
-        update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed", _meta });
-        update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, rawOutput: { trigger: "idle", preTokens: 500, postTokens: 50 }, _meta });
+        if (rest[1] !== "abandon") {
+          update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed", _meta });
+          update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, rawOutput: { trigger: "idle", preTokens: 500, postTokens: 50 }, _meta });
+        }
         update(sessionId, { sessionUpdate: "usage_update", used: 50, size: 100 });
       }, delay);
       return "end_turn";
