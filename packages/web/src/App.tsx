@@ -762,7 +762,7 @@ function AgentPage({
           ) : tab === "loops" && offers.loops ? (
             <LoopsView agent={agent} />
           ) : tab === "skills" ? (
-            <SkillsPage agent={agent} shelf={skills} catalog={skillCatalog} restartWaiting={restartWaiting} />
+            <SkillsPage key={agent.id} agent={agent} shelf={skills} catalog={skillCatalog} restartWaiting={restartWaiting} />
           ) : (
             <>
               {/* On a phone the header has no room for the conversation, so it keeps its own bar there. */}

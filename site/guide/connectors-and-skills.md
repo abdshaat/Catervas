@@ -310,7 +310,13 @@ Catervas comes with about three hundred ready-made skills. Most are copied from 
 - AI and machine learning
 - Science and research.
 
-Each agent has a **Skills** tab, laid out like its **Connectors** tab. At the top, **Switched on for …** lists the skills that the agent has. Each skill has **Switch off**, which removes this agent's copy and nothing else. Below it, **Add a skill** is the same directory as Skills & Connectors, with only its skills. Search, or browse the rows and the categories, and press a skill to add it to this agent.
+Each agent has a **Skills** tab, laid out like its **Connectors** tab. At the top, **Switched on for …** lists the skills that the agent has.
+
+If the agent has more than six skills, use **Next** and **Previous** to see six at a time. Choose **View all included skills** above the list to see every skill, including those from the workspace. **Back to pages** returns you to the same page.
+
+**Switch off** removes the agent's own copy of a skill. To remove a shared skill, change the skill in the workspace.
+
+Below the list, **Add a skill** is the same directory as Skills & Connectors, with only its skills. Search, or browse the rows and the categories, and press a skill to add it to this agent.
 
 Skills that you wrote yourself are under the category **Made by you**. A skill that the agent has through its workspace says so, and you switch it off on the workspace's screen.
 
