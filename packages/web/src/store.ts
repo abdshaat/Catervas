@@ -2147,6 +2147,36 @@ class Store {
     }
     if (tab) tab.location.href = started.url;
     else window.location.href = started.url;
+    this.watchAccountLink();
+  }
+
+  /** The look at this computer while a sign-in is under way, or null. */
+  private accountWatch: ReturnType<typeof setInterval> | null = null;
+
+  /**
+   * While the person confirms the link in the other tab, look at this computer every 2 seconds, for at most ten
+   * minutes, and stop as soon as it is linked. A browser does not always say when the person comes back to this tab,
+   * for example when the sign-in opened in a window of its own. Each look asks only this computer.
+   */
+  private watchAccountLink(): void {
+    if (this.accountWatch) clearInterval(this.accountWatch);
+    const until = Date.now() + 10 * 60_000;
+    this.accountWatch = setInterval(() => {
+      if (Date.now() >= until) return this.stopAccountWatch();
+      void call<AccountView>("GET", "/api/account")
+        .then(async (view) => {
+          this.set({ account: view });
+          if (!view.linked) return;
+          this.stopAccountWatch();
+          await this.loadAccount();
+        })
+        .catch(() => undefined);
+    }, 2_000);
+  }
+
+  private stopAccountWatch(): void {
+    if (this.accountWatch) clearInterval(this.accountWatch);
+    this.accountWatch = null;
   }
 
   /** Sign out of the Catervas account on this computer. */

@@ -68,6 +68,55 @@ describe("signing in and out", () => {
     expect(tab.close).not.toHaveBeenCalled();
   });
 
+  it("watches this computer while the sign-in is under way, and stops once the computer is linked", async () => {
+    vi.useFakeTimers();
+    try {
+      const tab = { location: { href: "about:blank" }, close: vi.fn() };
+      vi.stubGlobal("window", { open: () => tab, location: { href: "" } });
+      const answers: Record<string, unknown> = { "POST /api/account/sign-in": { url: "https://accounts.catervas.example/link?state=x" }, "GET /api/account": none };
+      const asked: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const key = `${init?.method ?? "GET"} ${String(input)}`;
+          asked.push(key);
+          return Response.json(answers[key] ?? { error: "none" }, { status: key in answers ? 200 : 404 });
+        }),
+      );
+      await store.signInAccount();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(asked.filter((each) => each === "GET /api/account")).toHaveLength(1);
+      expect(store.snapshot().account).toEqual(none);
+      // The person confirmed in the other tab: the next look finds the link, and the watch ends.
+      answers["GET /api/account"] = linked;
+      answers["POST /api/account/refresh"] = linked;
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(store.snapshot().account).toEqual(linked);
+      const looks = asked.filter((each) => each === "GET /api/account").length;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(asked.filter((each) => each === "GET /api/account")).toHaveLength(looks);
+      // Only this computer was asked while the watch ran; the account service was asked once, after the link.
+      expect(asked.filter((each) => each === "POST /api/account/refresh")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops watching after ten minutes when the person never confirmed", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("window", { open: () => ({ location: { href: "" }, close: vi.fn() }), location: { href: "" } });
+      const asked = daemon({ "POST /api/account/sign-in": { url: "https://accounts.catervas.example/link?state=x" }, "GET /api/account": none });
+      await store.signInAccount();
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      const looks = asked.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(asked).toHaveLength(looks);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("closes the tab again when the sign-in cannot start", async () => {
     const tab = { location: { href: "about:blank" }, close: vi.fn() };
     vi.stubGlobal("window", { open: () => tab, location: { href: "" } });
@@ -98,7 +147,8 @@ describe("the section in Settings", () => {
     const html = section();
     expect(html).toContain("Catervas account");
     expect(html).toContain("Not signed in");
-    expect(html).toContain("Optional.");
+    // The section's hint says "Optional" once; the line under the state does not say it again.
+    expect(html.match(/Optional/g)).toHaveLength(1);
     expect(html).toMatch(/<button[^>]*>Sign in<\/button>/);
     expect(html).not.toContain("Account page");
   });
