@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import { JoiningNotice } from "./JoiningNotice";
 import { UpdateNotice } from "./UpdateNotice";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { pending, watchRequests } from "./requestProgress";
 import { useFadeOnChange, useSlidingPill } from "./motion";
 import type { AgentView, DeletedPage, GroupView } from "@catervas/daemon";
 import { Chat } from "./Chat";
@@ -58,6 +59,15 @@ import { DeletedList, DeletedPageView } from "./DeletedPages";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import { FirstUseQuestion, useFirstUseTicks } from "./FirstUse";
 import { OwnAppSetup } from "./OwnAppSetup";
+
+function RequestProgress() {
+  const active = useSyncExternalStore(watchRequests, pending, pending);
+  return active ? (
+    <div role="status" className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-0.5 bg-focus">
+      <span className="sr-only">Request in progress</span>
+    </div>
+  ) : null;
+}
 
 export function App() {
   const state = useCatervas();
@@ -143,7 +153,7 @@ export function App() {
 
   if (state.phase === "loading") {
     return (
-      <main aria-busy className="fade-in-late flex h-full items-center justify-center">
+      <main aria-busy className="flex h-full items-center justify-center">
         <LogoMark size={36} className="pulse text-ink-3" />
         <span className="sr-only">Loading Catervas…</span>
       </main>
@@ -223,6 +233,7 @@ export function App() {
       {!noRail && !railHidden && historyShown && state.offers.agents && state.page === "agents" && agent && !agent.jobsOnly && (
         <ConversationSidebar key={agent.id} agent={agent} onShown={() => setNarrow("agent")} className="slide-from-left hidden lg:flex" />
       )}
+      <RequestProgress />
       {state.working && (
         <div
           role="status"
@@ -281,6 +292,13 @@ export function App() {
             alwaysBack={noRail}
             onBack={() => (noRail ? store.showPage("agents") : setNarrow("list"))}
           />
+        ) : state.page === "item" && itemGroup && state.selectedItem?.itemId.startsWith("opening-") ? (
+          <main className="flex min-h-0 flex-1 flex-col gap-3 px-4 py-3">
+            <Button variant="quiet" className="self-start" onClick={() => store.showArtifacts(itemGroup.id)}>Back to Artifacts</Button>
+            <p role="status" className="text-[13px] text-ink-2">
+              {state.selectedItem.itemId.startsWith("opening-sheet-") ? "Opening the sheet…" : "Opening the page…"}
+            </p>
+          </main>
         ) : state.page === "item" && itemGroup && item ? (
           <ItemPage group={itemGroup} item={item} onBack={() => setNarrow("list")} />
         ) : state.page === "item" && itemGroup && deletedItem && deletedItem.kind !== "page" ? (

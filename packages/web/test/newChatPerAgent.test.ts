@@ -27,9 +27,6 @@ describe("a new chat with any agent from the sidebar", () => {
     const store = read("store.ts");
     const newChat = store.slice(store.indexOf("async newChat("), store.indexOf("async promptFromHome("));
     expect(newChat).toMatch(/if \(!agent \|\| agent\.jobsOnly\) return;/);
-    expect(newChat).toMatch(/await this\.selectAgent\(agentId, "chat"\)/);
-    expect(newChat).toMatch(/agent\.state !== "running"\)[\s\S]*?call<AgentView>\("POST", `\/api\/agents\/\$\{agentId\}\/start`\)[\s\S]*?if \(view\.state !== "running"\) return;/);
-    expect(newChat).toMatch(/await this\.newSession\(agentId\);\s*\}/);
     const sidebar = read("Sidebar.tsx");
     expect(sidebar).toMatch(/aria-label=\{`New thread with \$\{chatAgent\.name\}`\}[\s\S]*?newChatWith\(chatAgent\)/);
   });

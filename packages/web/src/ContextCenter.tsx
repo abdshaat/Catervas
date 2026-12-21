@@ -1,3 +1,4 @@
+import { request } from "./requestProgress";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, BookOpen, Check, ChevronDown, FileCode, FileText, GitBranch, History, Inbox, ListChecks, Lock, Plus, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
 import {
@@ -322,7 +323,7 @@ class RouteError extends Error {
 }
 
 async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
-  const response = await fetch(route, {
+  const response = await request(route, {
     method,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -881,6 +882,7 @@ export function ProposalsView({
   details,
   settings,
   settingsError,
+  settingPending,
   busy,
   errors,
   onSetting,
@@ -893,6 +895,7 @@ export function ProposalsView({
   details: Record<string, ContextFile>;
   settings: ContextSettingsView | null;
   settingsError: string | null;
+  settingPending?: boolean;
   busy: string | null;
   errors: Record<string, string>;
   onSetting: (on: boolean) => void;
@@ -911,7 +914,7 @@ export function ProposalsView({
             </p>
           )}
         </div>
-        <Switch on={settings?.acceptLessons ?? false} disabled={settings === null} label={CONTEXT_WORDS.acceptLessons} onChange={onSetting} />
+        <Switch on={settings?.acceptLessons ?? false} disabled={settings === null || settingPending} label={CONTEXT_WORDS.acceptLessons} onChange={onSetting} />
       </div>
       {proposals !== null && proposals.length === 0 && <EmptyNote>{CONTEXT_WORDS.noWaiting}</EmptyNote>}
       <ul className="space-y-3">
@@ -1117,12 +1120,19 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
     setBuilding(null);
   };
 
+  const [settingPending, setSettingPending] = useState(false);
   const setting = async (on: boolean) => {
+    if (!settings || settingPending) return;
+    setSettingPending(true);
+    setSettings({ ...settings, acceptLessons: on });
     setSettingsError(null);
     try {
       setSettings(await call<ContextSettingsView>("PUT", `${base}/settings`, { acceptLessons: on }));
     } catch (error) {
+      setSettings(settings);
       setSettingsError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSettingPending(false);
     }
   };
 
@@ -1166,6 +1176,7 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
                 details={details}
                 settings={settings}
                 settingsError={settingsError}
+                settingPending={settingPending}
                 busy={busy}
                 errors={errors}
                 onSetting={(on) => void setting(on)}

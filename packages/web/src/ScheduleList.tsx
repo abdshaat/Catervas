@@ -1,7 +1,7 @@
 import { CalendarDays, ChevronRight, Clock, Eye, History, MessageSquare, MoreHorizontal, Play, Plus, Repeat, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentView, JobSummary } from "@catervas/daemon";
-import { showJob, wakesWords, type JobsOwner } from "./JobParts";
+import { showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { JobQuestion } from "./JobQuestion";
 import { FloatingMenu, MenuItem, anchorBelow } from "./Menu";
 import { ago, wakeWords } from "./overview";
@@ -22,7 +22,7 @@ import {
   type Today,
 } from "./scheduleLogic";
 import { store, useCatervas } from "./store";
-import { Button, EmptyNote, Seal, Switch } from "./ui";
+import { Button, EmptyNote, Seal } from "./ui";
 
 /*
  * The Schedule place, drawn again on 20 December 2026 (design "Proposal: Schedule" in the Catervas dashboard design
@@ -336,7 +336,7 @@ function JobRow({ owner, job, agents, now, need }: { owner: JobsOwner; job: JobS
           <WhenWords job={job} now={now} need={need} />
         </span>
         <span className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
-          <Switch on={job.on} disabled={!job.ready && !job.on} label={`${job.name}, ${job.on ? "switched on" : "switched off"}`} onChange={(on) => void store.switchJobById(job.id, on)} />
+          <JobSwitch job={job} compact />
           <Button ref={opener} variant="quiet" iconOnly aria-label={`More for ${job.name}`} title="More" onClick={() => setMenu(true)}>
             <MoreHorizontal size={16} aria-hidden />
           </Button>

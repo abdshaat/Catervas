@@ -1,10 +1,11 @@
+import { request } from "./requestProgress";
 import type { DesignComment, DesignEntry, DesignLibraryView, DesignSection, DesignSystemSummary, DesignSystemView } from "@catervas/daemon";
 
 export type { DesignComment, DesignEntry, DesignLibraryView, DesignSection, DesignSystemSummary, DesignSystemView };
 
 /** One call to the daemon for the Design System's screens: the answer, or an error with the daemon's plain words. */
 export async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
-  const response = await fetch(route, { method, headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await request(route, { method, headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await response.json().catch(() => undefined);
   if (!response.ok) throw new Error(data?.error ?? "Something went wrong.");
   return data as T;
@@ -156,3 +157,14 @@ export const DEVICE_WIDTHS = [
   { id: "desktop", label: "Desktop", width: 1280 },
 ] as const;
 export type DeviceWidth = (typeof DEVICE_WIDTHS)[number]["id"];
+
+/** Apply a drag to the current list so a refresh can still add or remove entries. */
+export function placeEntry<T extends { id: string }>(rows: T[], id: string, before: string | null): T[] {
+  const picked = rows.find(row => row.id === id);
+  if (!picked || id === before) return rows;
+  const rest = rows.filter(row => row.id !== id);
+  const at = before === null ? rest.length : rest.findIndex(row => row.id === before);
+  if (at < 0) return rows;
+  rest.splice(at, 0, picked);
+  return rest;
+}
