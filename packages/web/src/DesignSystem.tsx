@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Check, Code2, Copy, Download, ExternalLink, LayoutTemplate, Maximize2, MessageSquare, MessageSquarePlus, Pencil, Plus, Send, Trash2, Upload, X } from "lucide-react";
 import type { GroupView } from "@catervas/daemon";
@@ -1790,13 +1791,13 @@ function FieldInput({ field, value, onChange }: { field: FieldSpec; value: strin
     return (
       <label className="block">
         {label}
-        <select className="field" value={value} onChange={(event) => onChange(event.target.value)}>
-          {field.options!.map((option) => (
-            <option key={option} value={option}>
-              {option === "" ? "Not set" : option}
-            </option>
-          ))}
-        </select>
+        <Chooser
+          look="field"
+          label={field.label}
+          value={value}
+          onChange={onChange}
+          choices={field.options!.map((value) => ({ value, name: value || "Not set" }))}
+        />
         {hint}
       </label>
     );

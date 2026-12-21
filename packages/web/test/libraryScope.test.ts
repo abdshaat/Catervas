@@ -12,6 +12,12 @@ import { LOOSE_SPACE } from "../src/space";
 
 // The animated agent portrait needs a browser.
 vi.mock("../src/ui", async (load) => ({ ...await load<typeof import("../src/ui")>(), Seal: () => null }));
+// A closed chooser mounts its options only after a click. Render the supplied
+// choices here so the scope test still checks every recipient, including hidden ones.
+vi.mock("../src/Chooser", () => ({
+  Chooser: ({ choices }: { choices: { value: string; name: string }[] }) =>
+    choices.map(({ value, name }) => createElement("span", { key: value }, name)),
+}));
 const agents = ["Ada", "Ben", "Cy", "LooseAgent"].map((name) => ({ id: name, name, skills: [], connectors: [] } as unknown as AgentView));
 const group = (name: string, members: string[]) => ({ id: name, name, members, skills: [], connectors: [] } as unknown as GroupView);
 const groups = [group("EastTeam", ["Ada"]), group("WestTeam", ["Ben", "Cy"]), group("EmptyTeam", [])];

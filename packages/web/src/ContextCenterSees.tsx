@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button, EmptyNote, StatusPill } from "./ui";
@@ -208,18 +209,22 @@ export function CatoSeesPanel({
           <label className="text-[12.5px] text-ink-3" htmlFor="cato-sees-conversation">
             {SEES_WORDS.choose}
           </label>
-          <select
+          <Chooser
+            look="field"
+            label={SEES_WORDS.choose}
+            size={20}
+            summary={conversationName(chosen)}
             id="cato-sees-conversation"
-            className="field h-8 min-w-0 flex-1 text-[13px]"
+            className="h-8 min-w-0 flex-1 text-[13px]"
             value={`${chosen.agentId}/${chosen.sessionId}`}
-            onChange={(event) => onChoose(event.target.value)}
-          >
-            {conversations.map((each) => (
-              <option key={`${each.agentId}/${each.sessionId}`} value={`${each.agentId}/${each.sessionId}`}>
-                {conversationName(each)}
-              </option>
-            ))}
-          </select>
+            onChange={onChoose}
+            choices={conversations.map((each) => ({
+              value: `${each.agentId}/${each.sessionId}`,
+              name: each.agentName,
+              description: each.title ?? "New conversation",
+              agent: { id: each.agentId, name: each.agentName },
+            }))}
+          />
           <StatusPill status={chosen.busy ? { label: "Working", tone: "work", pulse: false } : { label: "Ready", tone: "run", pulse: false }} />
         </div>
         {report?.state === "ended" && <p className="mt-3 text-[13px] text-ink-2">{SEES_WORDS.ended}</p>}

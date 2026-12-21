@@ -1,5 +1,6 @@
-import { ArrowUp, CalendarClock, ChevronDown, Flag, ListOrdered, Play, Square } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Chooser } from "./Chooser";
+import { ArrowUp, CalendarClock, Flag, ListOrdered, Play, Square } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { AgentView, JobDetail } from "@catervas/daemon";
 import { Chat } from "./Chat";
 import { modelChoices } from "./JobExtras";
@@ -7,7 +8,7 @@ import { BackToJobs, EFFORT_HELP, KindLabel, showJob, wakesWords, JobSwitch, typ
 import { DAY_CHOICES, dayChoice, draftOf, jobLine, numbers, previewOf, routeSummary, SHORT_DAYS } from "./jobEdit";
 import { finishedCalls, jobMadeIn, newJobMessage, settingsFix, writerFor, type JobChatSettings } from "./newJobChat";
 import { store, useCatervas } from "./store";
-import { Button, Seal } from "./ui";
+import { Button } from "./ui";
 
 /**
  * New job on the Schedule page, as a chat (owner, 30 November 2026). Before anything is sent, the page is a message
@@ -66,33 +67,6 @@ export function NewJobChat({ owner, agents }: { owner: JobsOwner; agents: AgentV
         </div>
       )}
     </div>
-  );
-}
-
-/** One setting along the bottom of the message box: its words, with the browser's own list laid invisibly over them. */
-function Chip({ label, words, icon, children, value, onChange, disabled }: {
-  label: string;
-  words: string;
-  icon?: ReactNode;
-  children: ReactNode;
-  value: string;
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}) {
-  const id = useId();
-  return (
-    <span className="relative inline-flex h-8 items-center gap-1.5 rounded-lg border border-line pr-7 pl-2 text-[13px] text-ink-2 hover:bg-hover pointer-coarse:h-11">
-      <label htmlFor={id} className="sr-only">
-        {label}
-      </label>
-      {icon}
-      <span className="text-ink-3">{label}</span>
-      <span className="max-w-44 truncate font-medium text-ink">{words}</span>
-      <ChevronDown size={14} aria-hidden className="pointer-events-none absolute right-2 text-ink-3" />
-      <select id={id} value={value} disabled={disabled} className="absolute inset-0 cursor-pointer opacity-0" onChange={(event) => onChange(event.target.value)}>
-        {children}
-      </select>
-    </span>
   );
 }
 
@@ -184,53 +158,35 @@ function JobPrompt({
         />
         <div className="mt-2 flex items-end gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="group" aria-label="The job's settings">
-          <Chip
+          <Chooser
             label="Runs as"
-            words={`${runner.name} · ${programOf(runner)}`}
-            icon={<Seal agent={runner} size={18} />}
             value={runner.id}
             disabled={sending}
             onChange={chooseRunner}
-          >
-            {members.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name} · {programOf(agent)}
-              </option>
-            ))}
-          </Chip>
-          <Chip
+            look="chip"
+            choices={members.map((agent) => ({ value: agent.id, name: `${agent.name} · ${programOf(agent)}`, agent }))}
+          />
+          <Chooser
             label="Model"
-            words={settings.model === null ? "Agent's own" : (models.find((each) => each.value === settings.model)?.label ?? settings.model)}
             value={settings.model ?? ""}
             disabled={sending}
             onChange={(value) => onSettings({ ...settings, model: value === "" ? null : value })}
-          >
-            <option value="">Agent's own</option>
-            {models.map((each) => (
-              <option key={each.value} value={each.value}>
-                {each.label}
-              </option>
-            ))}
-          </Chip>
+            look="chip"
+            choices={[{ value: "", name: "Agent's own" }, ...models.map(({ value, label }) => ({ value, name: label }))]}
+          />
           {efforts && efforts.length > 0 && (
-            <Chip
+            <Chooser
               label="Effort"
-              words={efforts.find((level) => level.value === settings.effort)?.label ?? settings.effort}
               value={settings.effort}
               disabled={sending}
               onChange={(value) => onSettings({ ...settings, effort: value })}
-            >
-              {efforts.map((level) => (
-                <option key={level.value} value={level.value}>
-                  {level.label}
-                </option>
-              ))}
-            </Chip>
+              look="chip"
+              choices={efforts.map(({ value, label }) => ({ value, name: label }))}
+            />
           )}
-          <Chip
+          <Chooser
             label="Runs"
             icon={<CalendarClock size={14} aria-hidden className="text-ink-3" />}
-            words={dayWords}
             value={dayValue}
             disabled={sending}
             onChange={(value) => {
@@ -241,14 +197,10 @@ function JobPrompt({
               setOwnDays(false);
               onSettings({ ...settings, days: DAY_CHOICES.find((each) => each.value === value)!.days });
             }}
-          >
-            {DAY_CHOICES.map((each) => (
-              <option key={each.value} value={each.value}>
-                {each.label}
-              </option>
-            ))}
-            <option value="chosen">Days I choose</option>
-          </Chip>
+            look="chip"
+            summary={dayWords}
+            choices={[...DAY_CHOICES.map(({ value, label }) => ({ value, name: label })), { value: "chosen", name: "Days I choose" }]}
+          />
           <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2 text-[13px] text-ink-2 pointer-coarse:h-11">
             <span className="text-ink-3">at</span>
             <input

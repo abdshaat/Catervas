@@ -1,4 +1,5 @@
-import { ArrowUp, ChevronDown, FileText, MessageSquare, Plus, X } from "lucide-react";
+import { Chooser } from "./Chooser";
+import { ArrowUp, FileText, MessageSquare, Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { acceptedExtensions, acceptedKinds, attachmentSize } from "@catervas/core";
@@ -18,7 +19,7 @@ import {
 import { useNeedsModel } from "./ConnectCato";
 import { CONNECT_CATO_WORDS } from "./connectCato";
 import { store, useCatervas } from "./store";
-import { Button, LogoMark, Seal } from "./ui";
+import { Button, LogoMark } from "./ui";
 import { ScheduleSymbol } from "./placeSymbols";
 
 /** The symbol of what each way to start makes: a page in its blue, and a job as on the rail. */
@@ -69,7 +70,6 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
   // How many dragged things are over the page: leaving a child element counts as leaving once more.
   const [over, setOver] = useState(0);
   const boxId = useId();
-  const pickId = useId();
   const chooser = useRef<HTMLInputElement>(null);
   // The files themselves stay in the browser while the page is open, so that they can be uploaded again when
   // the person picks another agent.
@@ -270,32 +270,23 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
         >
           <Plus size={16} aria-hidden />
         </Button>
-        <label htmlFor={pickId} className="sr-only">
-          Which agent
-        </label>
-        <span className="relative inline-flex h-8 items-center gap-2 rounded-lg pr-7 pl-1.5 text-[13px] font-medium text-ink-2 hover:bg-hover">
-          <Seal agent={agent} size={20} />
-          <span className="max-w-48 truncate">{agent.name}</span>
-          <ChevronDown size={14} aria-hidden className="pointer-events-none absolute right-2 text-ink-3" />
-          {/* The real choice is the browser's own list, laid invisibly over the agent's name. */}
-          <select
-            id={pickId}
-            value={agent.id}
-            disabled={sending !== null}
-            className="absolute inset-0 cursor-pointer opacity-0"
-            onChange={(event) => {
-              setChosen(event.target.value);
-              rememberAgent(event.target.value);
-            }}
-          >
-            {candidates.map((each) => (
-              <option key={each.id} value={each.id}>
-                {each.name}
-                {each.state === "running" ? "" : " (stopped)"}
-              </option>
-            ))}
-          </select>
-        </span>
+        <Chooser
+          label="Which agent"
+          look="field"
+          className="w-auto max-w-56 border-transparent bg-transparent px-1.5 font-medium hover:bg-hover"
+          value={agent.id}
+          disabled={sending !== null}
+          choices={candidates.map((each) => ({
+            value: each.id,
+            name: each.name,
+            agent: each,
+            description: each.state === "running" ? null : "Stopped",
+          }))}
+          onChange={(id) => {
+            setChosen(id);
+            rememberAgent(id);
+          }}
+        />
         <p role="status" className="min-w-0 flex-1 truncate text-[12px] text-ink-3">
           {sending === "starting"
             ? `Starting ${agent.name}…`

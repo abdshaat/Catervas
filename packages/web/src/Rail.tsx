@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import type { WorkspaceColour } from "@catervas/core";
 import { ArrowDown, ArrowUp, ArrowUpRight, FileText, MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -452,19 +453,15 @@ export function NewAgent({
                   <label htmlFor={`new-agent-group-${variant}`} className="block text-[12px] text-ink-2">
                     Workspace
                   </label>
-                  <select
+                  <Chooser
+                    look="field"
+                    label="Workspace"
                     id={`new-agent-group-${variant}`}
                     value={groupId ?? ""}
-                    className={`${FIELD} mt-1 w-full`}
-                    onChange={(event) => setChosenGroup(event.target.value)}
-                  >
-                    <option value="">None</option>
-                    {groups.map((each) => (
-                      <option key={each.id} value={each.id}>
-                        {each.name}
-                      </option>
-                    ))}
-                  </select>
+                    className="mt-1 w-full"
+                    onChange={setChosenGroup}
+                    choices={[{ value: "", name: "None" }, ...groups.map(({ id, name }) => ({ value: id, name }))]}
+                  />
                   <p className="mt-1 text-[12px] text-ink-3">This cannot be changed after the agent is made.</p>
                 </div>
               )}

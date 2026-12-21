@@ -307,7 +307,7 @@ Changes wait in a bar at the bottom, **You changed this job**, until you press *
 
 **Settings** has:
 
-- **Runs as**: the agent of the workspace that does the job.
+- **Runs as**: the agent of the workspace that does the job. Each name has the same symbol as in the sidebar. A check marks the current agent. Type the first letters of a name to find it. Press Enter to choose it or Escape to keep the current agent.
 - **Wakes up**: every day, weekdays, weekends, one day of the week or days you choose, and a time. Times are on the clock of the computer that Catervas runs on. A job made only of code steps can also wake every few minutes.
 - **Effort**: how hard the agent thinks on each step, where its program offers a choice. The line under it says what the chosen level means. **Low** is the default and suits most jobs. A higher level thinks longer, so each run takes longer and costs more. This setting is for the job only, and the agent's own conversations keep their own setting. When the agent's program has no effort setting, the panel says so.
 - **Model**: which model the job's runs use. **Same as the agent** is the default. The other choices are the models that the agent's program offers. When you change **Runs as**, the list changes at once. If the new agent does not list the selected model, the job uses **Same as the agent**. The models appear after the agent's first conversation. Like the effort, the model is for the job only.

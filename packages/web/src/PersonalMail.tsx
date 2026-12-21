@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, CheckCircle, ChevronRight, Mail, MailOpen } from "lucide-react";
 import type { AgentView } from "@catervas/daemon";
@@ -111,13 +112,14 @@ function Setup({ agents, provider, close }: { agents: AgentView[]; provider: Pro
           {agents.length > 1 ? (
             <label className="mt-4 block">
               Agent in {agent.group?.name}
-              <select className={FIELD + " mt-1 w-full"} value={id} onChange={(e) => setId(e.target.value)}>
-                {agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
+              <Chooser
+                look="field"
+                label={`Agent in ${agent.group?.name}`}
+                className="mt-1 w-full"
+                value={agent.id}
+                onChange={setId}
+                choices={agents.map((agent) => ({ value: agent.id, name: agent.name, agent }))}
+              />
             </label>
           ) : (
             <p className="mt-3 text-ink-2">
@@ -447,14 +449,14 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
               {!google && (
                 <label className="block">
                   Account type
-                  <select
-                    className={FIELD + " mt-1 w-full"}
+                  <Chooser
+                    look="field"
+                    label="Account type"
+                    className="mt-1 w-full"
                     value={work ? "work" : "personal"}
-                    onChange={(e) => setWork(e.target.value === "work")}
-                  >
-                    <option value="personal">Personal</option>
-                    <option value="work">Work or school</option>
-                  </select>
+                    onChange={(next) => setWork(next === "work")}
+                    choices={[{ value: "personal", name: "Personal" }, { value: "work", name: "Work or school" }]}
+                  />
                 </label>
               )}
               {field(google ? "Client ID" : "Application (client) ID", client, setClient)}

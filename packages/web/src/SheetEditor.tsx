@@ -51,7 +51,7 @@ export function SheetEditor({ id, version }: { id: string; version?: number }) {
             return;
           }
           // Never displace an unfinished cell or column edit.
-          if (root.current?.querySelector('.sg-cell input:not([type="checkbox"]), .sg-cell select, dialog[open], .sg-cell textarea')) setLatest(s);
+          if (root.current?.querySelector('.sg-cell input:not([type="checkbox"]), .sg-cell button[aria-haspopup=listbox], dialog[open], .sg-cell textarea')) setLatest(s);
           else accept(s);
         })
         .catch((e) => {

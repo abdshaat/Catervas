@@ -1,7 +1,8 @@
+import { Chooser } from "./Chooser";
 import { useEffect, useId, useState } from "react";
 import type { AgentView, CatalogEntry, EcosystemAdded, EcosystemOffer, SkillCatalogEntry } from "@catervas/daemon";
 import { store } from "./store";
-import { Button, FIELD } from "./ui";
+import { Button } from "./ui";
 
 /**
  * The ready-made bundles of connectors and skills, one for each kind of work.
@@ -165,20 +166,16 @@ export function AddEcosystem({
         <label htmlFor={`${id}-agent`} className="block text-[12px] font-medium">
           Which agent is the {ecosystem.title} ready-made set for?
         </label>
-        <select
+        <Chooser
+          look="field"
+          label={`Which agent is the ${ecosystem.title} ready-made set for?`}
+          placeholder="Choose an agent…"
           id={`${id}-agent`}
           value={agent?.id ?? ""}
-          required
-          className={`${FIELD} mt-1 w-full`}
-          onChange={(event) => setAgentId(event.target.value)}
-        >
-          <option value="">Choose an agent…</option>
-          {agents.map((each) => (
-            <option key={each.id} value={each.id}>
-              {each.name}
-            </option>
-          ))}
-        </select>
+          className="mt-1 w-full"
+          onChange={setAgentId}
+          choices={agents.map((agent) => ({ value: agent.id, name: agent.name, agent }))}
+        />
       </div>
       <Choices
         legend="Connectors"

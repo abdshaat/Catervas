@@ -1843,31 +1843,36 @@ function FormControl({
 }) {
   if (field.kind === "toggle") {
     return (
-      <select
+      <Chooser
+        look="field"
+        label={field.label}
         id={id}
         value={value === undefined ? "" : value === true ? "on" : "off"}
-        className={FIELD}
-        onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value === "on")}
-      >
-        <option value="">Program default</option>
-        <option value="on">On</option>
-        <option value="off">Off</option>
-      </select>
+        onChange={(next) => onChange(next === "" ? undefined : next === "on")}
+        choices={[
+          { value: "", name: "Program default" },
+          { value: "on", name: "On" },
+          { value: "off", name: "Off" },
+        ]}
+      />
     );
   }
   if (field.kind === "choice") {
     const chosen = typeof value === "string" ? value : "";
     const choices = field.choices ?? [];
     return (
-      <select id={id} value={chosen} className={FIELD} onChange={(event) => onChange(event.target.value || undefined)}>
-        <option value="">Program default</option>
-        {choices.map((choice) => (
-          <option key={choice.value} value={choice.value}>
-            {choice.label}
-          </option>
-        ))}
-        {chosen !== "" && !choices.some((choice) => choice.value === chosen) && <option value={chosen}>{chosen}</option>}
-      </select>
+      <Chooser
+        look="field"
+        label={field.label}
+        id={id}
+        value={chosen}
+        onChange={(next) => onChange(next || undefined)}
+        choices={[
+          { value: "", name: "Program default" },
+          ...choices.map(({ value, label }) => ({ value, name: label })),
+          ...(chosen && !choices.some((choice) => choice.value === chosen) ? [{ value: chosen, name: chosen }] : []),
+        ]}
+      />
     );
   }
   if (field.kind === "text") {
@@ -2052,43 +2057,35 @@ function ContainerLimits({ agent }: { agent: AgentView }) {
         <label htmlFor="limit-memory" className="block text-[13px] font-medium">
           Most memory it may use
         </label>
-        <select
+        <Chooser
+          look="field"
+          label="Most memory it may use"
           id="limit-memory"
           value={memory}
-          className={`${FIELD} mt-1 w-72 max-w-full`}
-          onChange={(event) =>
-            void store.update(agent.id, { limits: { memory: event.target.value || null } })
+          className="mt-1 w-72 max-w-full"
+          onChange={(next) =>
+            void store.update(agent.id, { limits: { memory: next || null } })
           }
-        >
-          {withCurrent(MEMORY_CHOICES, memory, memory).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+          choices={withCurrent(MEMORY_CHOICES, memory, memory).map(([value, name]) => ({ value, name }))}
+        />
       </div>
       <div>
         <label htmlFor="limit-processors" className="block text-[13px] font-medium">
           Most processor time it may use
         </label>
-        <select
+        <Chooser
+          look="field"
+          label="Most processor time it may use"
           id="limit-processors"
           value={processors}
-          className={`${FIELD} mt-1 w-72 max-w-full`}
-          onChange={(event) =>
+          className="mt-1 w-72 max-w-full"
+          onChange={(next) =>
             void store.update(agent.id, {
-              limits: { cpus: event.target.value === "" ? null : Number(event.target.value) },
+              limits: { cpus: next === "" ? null : Number(next) },
             })
           }
-        >
-          {withCurrent(PROCESSOR_CHOICES, processors, `${processors} processors`).map(
-            ([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ),
-          )}
-        </select>
+          choices={withCurrent(PROCESSOR_CHOICES, processors, `${processors} processors`).map(([value, name]) => ({ value, name }))}
+        />
       </div>
       <p className="text-[12px] text-ink-3" aria-live="polite">
         {!running
@@ -2524,18 +2521,15 @@ export function AgentProgramOptions({ agent }: { agent: AgentView }) {
                 <label htmlFor={`option-${option.id}`} className="block text-[13px] font-medium">
                   {option.name}
                 </label>
-                <select
+                <Chooser
+                  look="field"
+                  label={option.name}
                   id={`option-${option.id}`}
                   value={option.value}
-                  className={`${FIELD} mt-1 w-72 max-w-full`}
-                  onChange={(event) => void store.setOption(agent.id, option.id, event.target.value)}
-                >
-                  {option.choices.map((choice) => (
-                    <option key={choice.value} value={choice.value}>
-                      {choice.name}
-                    </option>
-                  ))}
-                </select>
+                  className="mt-1 w-72 max-w-full"
+                  onChange={(next) => void store.setOption(agent.id, option.id, next)}
+                  choices={option.choices}
+                />
                 {option.choices.find((choice) => choice.value === option.value)?.description && (
                   <p className="mt-1 text-[12px] text-ink-3">
                     {option.choices.find((choice) => choice.value === option.value)!.description}
