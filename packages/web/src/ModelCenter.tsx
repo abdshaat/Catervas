@@ -30,6 +30,7 @@ import {
   type ModelSourceKind,
 } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
+import { AutomaticSwitches } from "./AutomaticMessages";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal, Switch } from "./ui";
 
@@ -258,6 +259,10 @@ export function ModelCenterSection({ group }: { group: GroupView }) {
           text={`Each agent of ${group.name} has its own keys and subscriptions. Choose an agent, then add the keys it thinks with. Other agents do not get them. Catervas includes no AI model: each use is paid to its maker.`}
         />
       </div>
+      <div className="mt-3 max-w-sm rounded-lg border border-line md:ml-[26px]">
+        <AutomaticSwitches group={group} />
+      </div>
+      <p className="mt-1 text-xs text-ink-3 md:pl-[26px]">After a reset, only agents that allow continuation can resume. If you disable resets, paused threads will wait for you.</p>
       {members.length === 0 || agent === null ? (
         <p className="mt-3 text-[13px] text-ink-3 md:pl-[26px]">This workspace has no agent yet. Each agent gets its own Model center here.</p>
       ) : (

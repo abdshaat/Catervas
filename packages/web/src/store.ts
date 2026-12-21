@@ -2918,7 +2918,11 @@ class Store {
     return true;
   }
 
-  private patchGroup(id: string, patch: Partial<Pick<GroupView, "name" | "colour" | "logo">>) {
+  setAutomaticMessage(id: string, key: "resumeAfterReset" | "continueOpenRequests", value: boolean) {
+    return this.patchGroup(id, { [key]: value });
+  }
+
+  private patchGroup(id: string, patch: Partial<Pick<GroupView, "name" | "colour" | "logo" | "resumeAfterReset" | "continueOpenRequests">>) {
     return this.edit("group:" + id, state => ({
       groups: state.groups.map(group => group.id === id ? { ...group, ...patch } : group),
     }), () => call("PATCH", `/api/groups/${id}`, patch));

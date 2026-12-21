@@ -405,6 +405,8 @@ export class WorkspaceManager {
     this.store.saveGroup({
       ...spec,
       goal,
+      ...(input.continueOpenRequests !== undefined && { continueOpenRequests: input.continueOpenRequests }),
+      ...(input.resumeAfterReset !== undefined && { resumeAfterReset: input.resumeAfterReset }),
       ...(input.name !== undefined && { name: input.name }),
       ...(input.logo !== undefined && { logo: input.logo }),
       ...(input.colour !== undefined && { colour: input.colour }),

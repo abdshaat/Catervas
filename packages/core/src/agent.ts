@@ -346,6 +346,8 @@ function fromOlderGroup(value: unknown): unknown {
  * Secret values are kept in the vault under the group, never here.
  */
 export const GroupSpec = z.preprocess(fromOlderGroup, z.object({
+  continueOpenRequests: z.boolean().optional(),
+  resumeAfterReset: z.boolean().optional(),
   id: z.string(),
   ownerId: z.string(),
   name: GroupName,
@@ -412,6 +414,8 @@ export const CreateGroupInput = z.object({
 export type CreateGroupInput = z.infer<typeof CreateGroupInput>;
 
 export const UpdateGroupInput = z.object({
+  continueOpenRequests: z.boolean().optional(),
+  resumeAfterReset: z.boolean().optional(),
   name: GroupName.optional(),
   /** A new logo, or null to take the logo away and show the workspace's first letter again. */
   logo: WorkspaceLogo.nullable().optional(),

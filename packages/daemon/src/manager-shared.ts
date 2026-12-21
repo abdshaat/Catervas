@@ -56,6 +56,8 @@ export type ConnectorView = ConnectorConfig & {
 
 /** A group as the dashboard sees it. Secret values are never included. */
 export interface GroupView {
+  continueOpenRequests?: boolean;
+  resumeAfterReset?: boolean;
   id: string;
   name: string;
   /** Its logo as the text of a small picture ("data:image/png;base64,…"), or null to show its first letter. */

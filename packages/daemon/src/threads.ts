@@ -36,6 +36,7 @@ export interface ThreadsHost {
   /** A thread's requests or marks changed. */
   changed(agentId: string, sessionId: string): void;
   /** Send the agent a message in the thread, as Catervas. Left out where Catervas cannot, and then it never continues a thread. */
+  canContinue?(agentId: string): boolean;
   prompt?(agentId: string, sessionId: string, text: string): Promise<void>;
   /** Whether a conversation is a run of a job or a loop, whose steps Catervas sends itself. */
   isRun?(agentId: string, sessionId: string): boolean;
@@ -115,7 +116,7 @@ export class Threads {
 
   /** Send "Continue" if the thread still needs it, and say what was sent, or null. */
   async continueIfNeeded(agentId: string, sessionId: string): Promise<string | null> {
-    if (!this.host.prompt || this.host.isRun?.(agentId, sessionId)) return null;
+    if (!this.host.prompt || this.host.isRun?.(agentId, sessionId) || this.host.canContinue?.(agentId) === false) return null;
     const facts = this.host.liveFacts(agentId, sessionId);
     // A question, a reply that goes on, something it started, an error, a usage limit or the person's stop: no message.
     if (facts.asking || facts.busy || facts.waitsOnStarted || facts.helpersWorking || facts.agentFailed || facts.lastEnd !== "done") return null;

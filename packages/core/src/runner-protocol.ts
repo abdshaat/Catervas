@@ -1,4 +1,4 @@
-import type { AgentEvent, StoredEvent } from "./events.js";
+import type { AutomaticMessage, AgentEvent, StoredEvent } from "./events.js";
 import type { ApprovalPolicy, SignInMethod } from "./agent.js";
 
 /**
@@ -85,7 +85,7 @@ export type RunnerRequest =
        */
       params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; extraServers?: McpServerSpec[]; /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */ force?: string[] };
     }
-  | { method: "session.prompt"; params: { sessionId: string; text: string } }
+  | { method: "session.prompt"; params: { sessionId: string; text: string; automatic?: AutomaticMessage } }
   /**
    * Give a conversation's turn that is going a message, which the harness reads at its next pause and works on
    * without stopping. The answer's `outcome` is "injected" when the harness took it, "idle" when no turn was going

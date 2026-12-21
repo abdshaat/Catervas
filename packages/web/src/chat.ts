@@ -1,4 +1,4 @@
-import { catervasOpening, withoutWorkspaceNote, notionLinks, type OutsideLink, personOpening, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
+import { catervasOpening, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, personOpening, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
 import { readNewJobMessage } from "./newJobChat";
 
 /** One thing shown in a conversation. Built from the stream of events for one session. */
@@ -8,6 +8,7 @@ export type ChatItem =
       key: number;
       text: string;
       /** Set once the message has ended, when Catervas wrote it for the agent and the person did not type it. */
+      automatic?: AutomaticMessage;
       fromCatervas?: CatervasOpening;
       /** The person who wrote it, when Catervas knows: kept since several people could share a workspace. */
       author?: { personId: string; name: string };
@@ -172,6 +173,12 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.role === "user") for (const card of cards.values()) if (card.answers === undefined) card.passed = true;
         const latest = items[items.length - 1];
         // A message sent into the agent's work arrives whole, and is never part of the message before it.
+        if (event.role === "user" && event.automatic) {
+          items.push({ kind: "user", key: seq, text: event.text, automatic: event.automatic });
+          newBubble = true;
+          nextAuthor = null;
+          break;
+        }
         if (event.role === "user" && event.steer) {
           items.push({ kind: "user", key: seq, text: event.text, steered: true, ...(nextAuthor && { author: nextAuthor }) });
           nextAuthor = null;

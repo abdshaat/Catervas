@@ -17,6 +17,9 @@ export const ToolKind = z.enum([
 ]);
 export type ToolKind = z.infer<typeof ToolKind>;
 
+export const AutomaticMessage = z.enum(["limitReset", "openRequests"]);
+export type AutomaticMessage = z.infer<typeof AutomaticMessage>;
+
 export const PermissionOption = z.object({
   id: z.string(),
   label: z.string(),
@@ -71,6 +74,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("message.delta"),
     role: z.enum(["assistant", "user"]),
+    automatic: AutomaticMessage.optional(),
     text: z.string(),
     /** A person's message that reached the agent in the middle of its work, which it read without stopping. */
     steer: z.literal(true).optional(),

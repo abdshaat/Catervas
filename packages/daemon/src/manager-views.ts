@@ -68,6 +68,8 @@ export class ManagerViews {
       id: spec.id,
       name: spec.name,
       logo: spec.logo,
+      continueOpenRequests: spec.continueOpenRequests !== false,
+      resumeAfterReset: spec.resumeAfterReset !== false,
       colour: workspaceColourOf(spec),
       connectors: spec.connectors.map((connector) => ({
         ...this.connectorView(spec.id, connector),
