@@ -1,4 +1,4 @@
-import { PersonalMail, type MailScope } from "./personal-mail.js";
+import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
 import { operation, provider, type Provider } from "./mail-provider.js";
 import { codexLogin, codexPlan } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
@@ -346,6 +346,8 @@ export interface EcosystemAdded {
 }
 
 export interface ManagerOptions {
+  /** The account way of Personal email: the sign-in relay and this copy's Catervas account. Left out, only own apps. */
+  mailByAccount?: MailByAccount;
   catervasHome: string;
   /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
   threadContinueMs?: number;
@@ -589,7 +591,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.host = options.host;
     this.library = options.library;
     this.vault = options.vault;
-    this.mail = new PersonalMail(this.vault);
+    this.mail = new PersonalMail(this.vault, fetch, options.mailByAccount);
     this.limits = options.limits ?? noLimits;
     this.costs = options.usage ?? new LoggedUsage(daemonPaths(options.catervasHome).logs);
     this.signIn = options.signIn;

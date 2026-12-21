@@ -358,6 +358,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       : new CallLimits(options.callLimits ?? {});
   const manager = new AgentManager({
     callLimits,
+    mailByAccount: { relay: () => signInRelay, account },
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),

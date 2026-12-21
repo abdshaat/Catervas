@@ -79,6 +79,12 @@ export class FakeAccounts {
     this.computers.delete(computer);
   }
 
+  /** Check a computer's proof as the real account service does, for the relay's stand-in. */
+  verify(computer: string, proof: string, expected: { htm: string; htu: string; bh: string }): "ok" | "late" | "bad" | "unlinked" {
+    const known = this.computers.get(computer);
+    return known ? this.proven(known.publicJwk, proof, { iss: computer, ...expected }) : "unlinked";
+  }
+
   private proven(publicJwk: JsonWebKey, proof: string, expected: { iss: string; htm: string; htu: string; bh: string }): "ok" | "late" | "bad" {
     const [head, payload, signature] = proof.split(".");
     if (!head || !payload || !signature) return "bad";
@@ -144,5 +150,103 @@ export class FakeAccounts {
       return json(200, { ended: true });
     }
     json(404, { error: "not-found" });
+  }
+}
+
+type MailState = "off" | "testers" | "open";
+
+/**
+ * A stand-in for the sign-in relay's mail by account (catervas-ops `auth-relay/`). It asks the account service's
+ * stand-in to check each computer's proof, as the real relay asks the real one, and skips Microsoft's and Google's own
+ * pages: a start goes straight back to Catervas with a one-time code and the connection. What the mail provider
+ * answers is set in `token`.
+ */
+export class FakeMailRelay {
+  origin = "";
+  mail: { outlook: MailState; gmail: MailState } = { outlook: "open", gmail: "off" };
+  /** A refusal the account service gives to every start and renewal, or null to admit them. */
+  refuse: { status: number; reason: string; words: string; retryAfter?: number } | null = null;
+  /** The relay itself cannot reach the account service. */
+  down = false;
+  /** What the mail provider answers a sign-in or a renewal with. */
+  token: Record<string, unknown> = { access_token: "AT-1", refresh_token: "RT-1", expires_in: 3600, scope: "offline_access User.Read Mail.Read" };
+  readonly starts: URLSearchParams[] = [];
+  readonly renewals: Array<{ provider: string; connection: string; refresh: string }> = [];
+  private counter = 0;
+  private readonly handovers = new Map<string, string>();
+  private readonly server = http.createServer((request, response) => void this.handle(request, response));
+
+  constructor(private readonly accounts: FakeAccounts) {}
+
+  async start(): Promise<this> {
+    await new Promise<void>((resolve) => this.server.listen(0, "127.0.0.1", resolve));
+    this.origin = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    return this;
+  }
+
+  stop(): Promise<void> {
+    return new Promise((resolve) => {
+      this.server.close(() => resolve());
+      this.server.closeAllConnections();
+    });
+  }
+
+  private async handle(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
+    const url = new URL(request.url ?? "/", this.origin);
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const text = Buffer.concat(chunks).toString("utf8");
+    const json = (status: number, body: unknown, by: "relay" | "provider") => {
+      response.writeHead(status, { "content-type": "application/json", "x-catervas-relay": by });
+      response.end(JSON.stringify(body));
+    };
+    if (url.pathname === "/apps") return json(200, { microsoft: false, google: false, slack: false, github: null, mail: this.mail }, "relay");
+
+    if (url.pathname === "/start") {
+      this.starts.push(url.searchParams);
+      const provider = url.searchParams.get("provider");
+      const bh = sha(new URLSearchParams([...url.searchParams].filter(([name]) => name !== "proof").sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))).toString());
+      const proven = this.accounts.verify(url.searchParams.get("computer") ?? "", url.searchParams.get("proof") ?? "", { htm: "GET", htu: `${this.origin}/start`, bh });
+      const refusal = this.down ? { status: 503, words: "catervas.com could not check your Catervas account." } : proven !== "ok" ? { status: 403, words: `Refused: ${proven}.` } : this.refuse;
+      if (refusal || (provider !== "microsoft-mail" && provider !== "google-mail")) {
+        response.writeHead(refusal?.status ?? 400, { "content-type": "text/html" });
+        return void response.end(refusal?.words ?? "Unknown provider.");
+      }
+      const code = `handover-${++this.counter}`;
+      this.handovers.set(code, url.searchParams.get("challenge")!);
+      const back = new URL(url.searchParams.get("return")!);
+      back.searchParams.set("code", code);
+      back.searchParams.set("state", url.searchParams.get("state")!);
+      back.searchParams.set("relay", "1");
+      back.searchParams.set("connection", `con_${this.counter}`);
+      response.writeHead(302, { location: back.href });
+      return void response.end();
+    }
+
+    if (request.method === "POST" && url.pathname === "/collect") {
+      const body = JSON.parse(text) as { code: string; verifier: string };
+      const challenge = this.handovers.get(body.code);
+      this.handovers.delete(body.code);
+      if (!challenge) return json(404, { relayError: "This sign-in has expired, or was already collected." }, "relay");
+      if (sha(body.verifier) !== challenge) return json(403, { relayError: "This sign-in belongs to another Catervas." }, "relay");
+      return json(200, this.token, "provider");
+    }
+
+    if (request.method === "POST" && url.pathname === "/renew") {
+      const body = JSON.parse(text) as { provider: string; refresh_token: string; connection?: string };
+      const computer = (request.headers["x-catervas-computer"] as string | undefined) ?? "";
+      const proof = (request.headers["x-catervas-proof"] as string | undefined) ?? "";
+      if (!computer || !proof || !body.connection) return json(400, { relayError: "Send the computer, its proof and the email connection." }, "relay");
+      if (this.down) return json(503, { relayError: "catervas.com could not check your Catervas account. Try again in a few minutes." }, "relay");
+      const proven = this.accounts.verify(computer, proof, { htm: "POST", htu: `${this.origin}/renew`, bh: sha(text) });
+      if (proven !== "ok") return json(403, { relayError: `Refused: ${proven}.`, accountError: proven === "late" ? "late" : proven === "unlinked" ? "unlinked" : "bad-proof" }, "relay");
+      if (this.refuse) {
+        const { status, reason, words, retryAfter } = this.refuse;
+        return json(status, { relayError: words, accountError: reason, ...(retryAfter !== undefined && { retryAfter }) }, "relay");
+      }
+      this.renewals.push({ provider: body.provider, connection: body.connection, refresh: body.refresh_token });
+      return json(200, this.token, "provider");
+    }
+    json(404, { relayError: "There is nothing at this address." }, "relay");
   }
 }
