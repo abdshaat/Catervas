@@ -119,7 +119,8 @@ export function Chat({
     panelAvailable(showPanel);
     return () => panelAvailable(false);
   }, [showPanel, embedded]);
-  const running = agent.state === "running";
+  // Files can be attached for a stopped agent too: they wait in Catervas, and the message that names them wakes it up.
+  const canAttach = !agent.jobsOnly;
   // Documents the person is attaching to the message they are writing, and a sentence about one refused.
   const [attached, setAttached] = useState<Attached[]>([]);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -158,7 +159,7 @@ export function Chat({
     setAttached(next);
     void upload(again);
   };
-  const dropping = overChat > 0 && running;
+  const dropping = overChat > 0 && canAttach;
   const waitingForAnswer = transcript.items.some(
     (item) => item.kind === "permission" && item.choice === undefined,
   );
@@ -257,7 +258,7 @@ export function Chat({
         if (!dragHoldsFiles(event.dataTransfer?.types)) return;
         // Without this the browser would open the file instead of letting it be dropped.
         event.preventDefault();
-        event.dataTransfer.dropEffect = running ? "copy" : "none";
+        event.dataTransfer.dropEffect = canAttach ? "copy" : "none";
       }}
       onDragLeave={(event) => {
         if (!dragHoldsFiles(event.dataTransfer?.types)) return;
@@ -267,7 +268,7 @@ export function Chat({
         if (!dragHoldsFiles(event.dataTransfer?.types)) return;
         event.preventDefault();
         setOverChat(0);
-        if (!running) return;
+        if (!canAttach) return;
         void takeChosen(droppedFiles(event.dataTransfer));
       }}
     >
@@ -347,7 +348,9 @@ export function Chat({
               </p>
             )}
             {session && !session.live && transcript.items.length > 0 && (
-              <p className="border-t border-line pt-3 text-[13px] text-ink-2">{conversationNote(session)}</p>
+              <p className="border-t border-line pt-3 text-[13px] text-ink-2">
+                {conversationNote(session, agent.state === "running" ? undefined : agent.name)}
+              </p>
             )}
           </div>
         </div>
@@ -509,27 +512,25 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
     return (
       <div className="panel flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-[13px]">
         <p className="min-w-0 flex-1 text-ink-2 [overflow-wrap:anywhere]">
-          {agent.name} stopped with a problem{agent.error ? `: ${agent.error}` : "."}
+          {agent.name} stopped with a problem{agent.error ? `: ${agent.error}` : "."} A message below starts it again too.
         </p>
         <Button onClick={() => void store.lifecycle(agent.id, "start")}>Start it again</Button>
       </div>
     );
   }
-  if (agent.state !== "running") {
-    return (
-      <div className="panel flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-[13px]">
-        <p className="min-w-0 flex-1 text-ink-2">{agent.name} is stopped. Start it to begin a conversation.</p>
-        <Button onClick={() => void store.lifecycle(agent.id, "start")}>Start</Button>
-      </div>
-    );
-  }
+  // A stopped agent needs no Start first: the first message wakes it up (owner, 21 December 2026).
+  const asleep = agent.state !== "running";
   return (
     <div className="fade-in flex flex-col items-center px-4 pt-[12vh] pb-6 text-center">
-      <Seal agent={agent} size={64} alive />
+      <Seal agent={agent} size={64} alive={!asleep} />
       <p className="mt-3 text-[15px] font-medium">Start a conversation with {agent.name}</p>
       <p className="mt-1 max-w-sm text-[13px] text-ink-2">
         {needsModel
           ? "First connect it to a model below. Then you can write to it."
+          : agent.state === "starting"
+          ? `${agent.name} is waking up. Type a message below, and it goes as soon as ${agent.name} is ready.`
+          : asleep
+          ? `${agent.name} is asleep. Type a message below and press Enter: ${agent.name} wakes up and answers it.`
           : "Type a message below. Press Enter to send it, and Shift and Enter for a new line."}
       </p>
     </div>
@@ -1022,11 +1023,13 @@ function Composer({
     if (pendingFiles.current.length > 0) onGiveBack(pendingFiles.current);
     pendingFiles.current = [];
   }, [items]);
-  const running = canWrite(agent) || store.isLocal(sessionId);
+  // A stopped agent can be written to as well: sending wakes it up (owner, 21 December 2026), so there is no Start
+  // to press first. Only its slash commands and the Stop button wait for it to run.
+  const awake = canWrite(agent);
   // While the agent is busy, a message waits here and is sent once it is free.
-  const later = busy && sessionId !== null;
+  const later = busy && sessionId !== null && awake;
   // A message waits for its files to reach Catervas before it can go.
-  const canSend = running && (text.trim() !== "" || attached.length > 0) && allUploaded(attached);
+  const canSend = (text.trim() !== "" || attached.length > 0) && allUploaded(attached);
   const waiting = useCatervas().waiting[`${agent.id} ${sessionId}`] ?? [];
   const box = useRef<HTMLTextAreaElement>(null);
   // Opening an agent puts the keyboard in its message box, when there is a mouse. On a touch
@@ -1040,7 +1043,7 @@ function Composer({
   // The harness's slash commands, offered while a slash and the start of a name are typed.
   const [picked, setPicked] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const query = running ? commandQuery(text) : null;
+  const query = awake || store.isLocal(sessionId) ? commandQuery(text) : null;
   const matches = useMemo(
     () => (query === null ? [] : matchCommands(agent.commands ?? [], query)),
     [agent.commands, query],
@@ -1077,6 +1080,10 @@ function Composer({
     setText("");
     setAttached([]);
     onRefusal(null);
+    if (!canWrite(agent)) {
+      void store.wakeAndSend(agent.id, sessionId, message, files);
+      return;
+    }
     if (sessionId && (later || store.isLocal(sessionId) || store.snapshot().submitting[draftKey])) {
       store.wait(agent.id, sessionId, message, files);
       return;
@@ -1159,7 +1166,8 @@ function Composer({
           agentName={agent.name}
           messages={waiting}
           local={store.isLocal(sessionId)}
-          canSteer={busy && agent.canSteer === true}
+          asleep={!awake}
+          canSteer={later && agent.canSteer === true}
           onSteer={(id) => store.steerWaiting(agent.id, sessionId, id)}
           onRemove={(id) => store.unwait(agent.id, sessionId, id)}
           onEdit={(id) => {
@@ -1232,7 +1240,6 @@ function Composer({
           variant="quiet"
           aria-label="Attach a file"
           title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the chat.`}
-          disabled={!running}
           onClick={() => chooser.current?.click()}
         >
           <Plus size={16} aria-hidden />
@@ -1245,9 +1252,8 @@ function Composer({
           ref={box}
           rows={1}
           value={text}
-          disabled={!running}
           placeholder={
-            running
+            awake
               ? later
                 ? agent.canSteer === true
                   ? `Message ${agent.name}. Send now, or it waits for the end…`
@@ -1255,7 +1261,7 @@ function Composer({
                 : (agent.commands ?? []).length > 0
                 ? `Message ${agent.name}, or type / for commands…`
                 : `Message ${agent.name}…`
-              : `Start ${agent.name} to send a message`
+              : `Message ${agent.name}. It wakes up when you send…`
           }
           role={menuOpen ? "combobox" : undefined}
           aria-expanded={menuOpen ? true : undefined}
@@ -1300,7 +1306,6 @@ function Composer({
         />
         <VoiceButton
           recorder={recorder}
-          disabled={!running}
           unset={unset}
           onUnset={() => setAsk(true)}
         />
@@ -1350,6 +1355,7 @@ function Composer({
  */
 function WaitingList({
   local,
+  asleep,
   agentName,
   messages,
   canSteer,
@@ -1359,6 +1365,8 @@ function WaitingList({
 }: {
   agentName: string;
   local: boolean;
+  /** Whether the agent is not running yet, so that the messages wait for it to wake up. */
+  asleep: boolean;
   messages: { id: number; text: string; attachments?: unknown[] }[];
   /** Whether a message can go into the agent's work now, where its program reads one at its next pause. */
   canSteer: boolean;
@@ -1369,7 +1377,7 @@ function WaitingList({
   return (
     <section aria-label="Messages waiting to be sent" className="mb-2 space-y-1">
       <p className="px-1.5 text-[12px] text-ink-3">
-        {local ? "Waiting for the new thread" : `Waiting for ${agentName} to finish`}
+        {local ? "Waiting for the new thread" : asleep ? `Waiting for ${agentName} to wake up` : `Waiting for ${agentName} to finish`}
       </p>
       <ul className="space-y-1">
         {messages.map((message) => (
@@ -1488,12 +1496,12 @@ type Recorder = VoiceInput;
  */
 function VoiceButton({
   recorder,
-  disabled,
+  disabled = false,
   unset,
   onUnset,
 }: {
   recorder: Recorder;
-  disabled: boolean;
+  disabled?: boolean;
   /** Voice typing has no speech service yet. */
   unset: boolean;
   onUnset: () => void;

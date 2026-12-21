@@ -422,9 +422,8 @@ export function ConversationBar({
           variant="quiet"
           dense
           icon={<SquarePen size={14} aria-hidden />}
-          disabled={!running}
           aria-label="New conversation"
-          title={running ? (agent.state === "running" ? "Begin a new conversation" : `Begin a new conversation. ${agent.name} wakes up for it.`) : `Start ${agent.name} to begin a conversation`}
+          title={running ? "Begin a new conversation" : `Begin a new conversation. ${agent.name} wakes up for it.`}
           onClick={() => {
             void store.newSession(agent.id);
             onPick();
@@ -481,7 +480,7 @@ export function ConversationBar({
               )}
               {sessions.length === 0 && !agent.jobsOnly && (
                 <p className="px-2 py-1.5 text-[13px] text-ink-3">
-                  {running ? "No conversations yet." : `No conversations yet. Start ${agent.name} to begin one.`}
+                  {running ? "No conversations yet." : `No conversations yet. Your first message wakes ${agent.name} up.`}
                 </p>
               )}
               {sessions.length > 0 && groups.working.length === 0 && groups.bands.length === 0 && (
