@@ -25,7 +25,9 @@ const GOOSE_RELEASE = "https://github.com/aaif-goose/goose/releases/download/v1.
  * Claude Code 2.x keeps its program in an optional package for each kind of computer and puts it in place with
  * `install.cjs`. The helper is installed without the copy of Claude Code it would bring, and is pointed at this one.
  */
-const CLAUDE_CODE_FOR_CATO = { package: "@anthropic-ai/claude-code", version: "2.1.329", optional: true, setup: "install.cjs", env: "CLAUDE_CODE_EXECUTABLE" };
+// Claude Code 2.1.354 (21 December 2026) is the first that knows Claude Opus 5.6 and Claude Sonnet 5.6: its "opus",
+// "sonnet" and "default" go to them, where 2.1.329 sent Claude Opus 5.5 and Claude Sonnet 5.5.
+const CLAUDE_CODE_FOR_CATO = { package: "@anthropic-ai/claude-code", version: "2.1.354", optional: true, setup: "install.cjs", env: "CLAUDE_CODE_EXECUTABLE" };
 const CLAUDE_ACP_FOR_CATO = { package: "@agentclientprotocol/claude-agent-acp", version: "0.102.0" };
 
 /** The instruction files Cato reads from its settings folder, in this order (Context center spec, "Shared names"). */
@@ -111,6 +113,10 @@ const MANIFESTS: HarnessManifestInput[] = [
         proxy: { hostEnv: "ANTHROPIC_HOST", upstream: "https://api.anthropic.com", auth: "x-api-key", keyStart: "sk-ant-api03-" },
         models: [
           { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+          // Claude Opus 5.6 and Claude Sonnet 5.6 came out on 21 December 2026. Goose 1.62.0 does not list them but
+          // sends their names to Anthropic as they are. The 5.5 models stay, because each thread keeps its model.
+          { value: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
+          { value: "claude-opus-5-6", name: "Claude Opus 5.6" },
           { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
           { value: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
         ],
@@ -149,6 +155,8 @@ const MANIFESTS: HarnessManifestInput[] = [
         proxy: { hostEnv: "OPENROUTER_HOST", upstream: "https://openrouter.ai", auth: "bearer", keyStart: "sk-or-v1-" },
         models: [
           { value: "anthropic/claude-sonnet-5.5", name: "Claude Sonnet 5.5" },
+          { value: "anthropic/claude-sonnet-5.6", name: "Claude Sonnet 5.6" },
+          { value: "anthropic/claude-opus-5.6", name: "Claude Opus 5.6" },
           { value: "anthropic/claude-opus-5.5", name: "Claude Opus 5.5" },
           { value: "google/gemini-3.5-flash", name: "Gemini 3.5 Flash" },
         ],

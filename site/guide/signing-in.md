@@ -112,7 +112,9 @@ Cato is the default agent program. It is built on the open-source program Goose.
 - With a ChatGPT plan, Cato starts on the model GPT-6.2 Sol.
 - With an OpenRouter key, Cato reaches the models of many makers through OpenRouter.
 
-You can choose another model in the chat, under **Model**. On a ChatGPT plan, the list holds GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra and GPT-6 Luna. GPT-5.6 Sol, GPT-5.6 Terra and GPT-5.6 Luna are also in the list. OpenAI decides which models each plan gets. For example, the Free and Go plans get GPT-6 Luna only. If OpenAI refuses a model for your plan, the chat shows its message, and you can choose another model. Catervas does not offer GPT-5.6, GPT-5.5 or GPT-5.4 on a ChatGPT plan, because OpenAI refuses them there.
+You can choose another model in the chat, under **Model**. With an Anthropic API key, the list holds Claude Sonnet 5.5, Claude Sonnet 5.6, Claude Opus 5.6, Claude Opus 5.5 and Claude Haiku 5.5. With an OpenRouter key, the list also holds Claude Sonnet 5.6 and Claude Opus 5.6. On a Claude subscription, Claude Sonnet and Claude Opus in the list are Claude Sonnet 5.6 and Claude Opus 5.6.
+
+On a ChatGPT plan, the list holds GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra and GPT-6 Luna. GPT-5.6 Sol, GPT-5.6 Terra and GPT-5.6 Luna are also in the list. OpenAI decides which models each plan gets. For example, the Free and Go plans get GPT-6 Luna only. If OpenAI refuses a model for your plan, the chat shows its message, and you can choose another model. Catervas does not offer GPT-5.6, GPT-5.5 or GPT-5.4 on a ChatGPT plan, because OpenAI refuses them there.
 
 Goose downloads a list of AI models from models.dev each time that it starts. No setting stops this download. Goose sends no usage data about your work, because Catervas starts it with its usage data switched off.
 

@@ -30,7 +30,7 @@ describe("Cato, the built-in program goose", () => {
     expect(env).toBe("CLAUDE_CODE_OAUTH_TOKEN");
     expect(extra).toMatchObject({ GOOSE_PROVIDER: "claude-acp", GOOSE_MODEL: "default", CLAUDE_CONFIG_DIR: "{{profile}}/.claude" });
     expect(helpers.map((each) => `${each.package}@${each.version}`)).toEqual([
-      "@anthropic-ai/claude-code@2.1.329",
+      "@anthropic-ai/claude-code@2.1.354",
       "@agentclientprotocol/claude-agent-acp@0.102.0",
     ]);
     expect(helpers[0]).toMatchObject({ optional: true, setup: "install.cjs", env: "CLAUDE_CODE_EXECUTABLE" });
@@ -57,6 +57,14 @@ describe("Cato, the built-in program goose", () => {
     // Each kind lists the models the chat offers, the first being the one Goose starts on.
     expect(kinds.chatgpt?.models?.[0]?.value).toBe("gpt-6.2-sol");
     expect(kinds.anthropic?.models?.[0]?.value).toBe("claude-sonnet-5-5");
+    // Claude Opus 5.6 and Claude Sonnet 5.6 (21 December 2026) are in the chat's list, with the 5.5 models kept,
+    // because each thread keeps the model chosen for it.
+    expect(kinds.anthropic?.models?.map((each) => each.value)).toEqual(
+      expect.arrayContaining(["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]),
+    );
+    expect(kinds.openrouter?.models?.map((each) => each.value)).toEqual(
+      expect.arrayContaining(["anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5.5", "anthropic/claude-sonnet-5.5"]),
+    );
     expect(kinds.google?.models?.map((each) => each.value)).toContain("gemini-2.5-pro");
     // On a Claude subscription, Claude Code would read an Anthropic key first, so none is at hand.
     expect(kinds.claude?.notWith).toEqual(["anthropic"]);
