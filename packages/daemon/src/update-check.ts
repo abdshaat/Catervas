@@ -13,9 +13,9 @@ import { fileURLToPath } from "node:url";
 import { setting } from "@catervas/core";
 
 /** GitHub's answer for the newest release that is neither a draft nor a pre-release. */
-export const RELEASES_URL = "https://api.github.com/repos/ashaat-catervas/Catervas/releases/latest";
+export const RELEASES_URL = "https://api.github.com/repos/abdshaat/Catervas/releases/latest";
 /** Where a release's files are downloaded from. A package from anywhere else is never installed. */
-const DOWNLOADS = "https://github.com/ashaat-catervas/Catervas/releases/download/";
+const DOWNLOADS = "https://github.com/abdshaat/Catervas/releases/download/";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** A release note longer than this is cut, so that a broken answer cannot fill the dashboard. */

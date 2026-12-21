@@ -21,10 +21,10 @@ function answer(version: string, notes = "Pages open faster.") {
   return {
     tag_name: `v${version}`,
     body: notes,
-    html_url: `https://github.com/ashaat-catervas/Catervas/releases/tag/v${version}`,
+    html_url: `https://github.com/abdshaat/Catervas/releases/tag/v${version}`,
     published_at: "2026-12-12T23:10:00Z",
     assets: [
-      { name: `catervas-${version}.tgz`, browser_download_url: `https://github.com/ashaat-catervas/Catervas/releases/download/v${version}/catervas-${version}.tgz` },
+      { name: `catervas-${version}.tgz`, browser_download_url: `https://github.com/abdshaat/Catervas/releases/download/v${version}/catervas-${version}.tgz` },
     ],
   };
 }
@@ -68,13 +68,28 @@ describe("versions", () => {
 });
 
 describe("reading a release", () => {
+  it("keeps the release job and package links on the official repository", () => {
+    const root = new URL("../../../", import.meta.url);
+    const workflow = fs.readFileSync(new URL(".github/workflows/release.yml", root), "utf8");
+    expect(workflow).toContain("if: github.repository == 'abdshaat/Catervas'");
+    const project = JSON.parse(fs.readFileSync(new URL("package.json", root), "utf8"));
+    expect(project.repository.url).toBe("git+https://github.com/abdshaat/Catervas.git");
+    expect(project.bugs.url).toBe("https://github.com/abdshaat/Catervas/issues");
+  });
+
+  it("refuses a package from the former owner", () => {
+    const release = answer("0.1.3");
+    release.assets[0]!.browser_download_url = "https://github.com/ashaat-catervas/Catervas/releases/download/v0.1.3/catervas-0.1.3.tgz";
+    expect(parseRelease(release)?.packageUrl).toBeNull();
+  });
+
   it("takes the version, the note, the page and the package from GitHub's answer", () => {
     expect(parseRelease(answer("0.1.3"))).toEqual({
       version: "0.1.3",
       notes: "Pages open faster.",
-      url: "https://github.com/ashaat-catervas/Catervas/releases/tag/v0.1.3",
+      url: "https://github.com/abdshaat/Catervas/releases/tag/v0.1.3",
       publishedAt: "2026-12-12T23:10:00Z",
-      packageUrl: "https://github.com/ashaat-catervas/Catervas/releases/download/v0.1.3/catervas-0.1.3.tgz",
+      packageUrl: "https://github.com/abdshaat/Catervas/releases/download/v0.1.3/catervas-0.1.3.tgz",
     });
   });
 
@@ -96,7 +111,7 @@ describe("the daily check", () => {
     const news = await check.check();
     expect(news.latest).toMatchObject({ version: "0.1.3", notes: "Pages open faster." });
     expect(news.checkedAt).toBe(1_000_000);
-    expect(asked).toEqual(["https://api.github.com/repos/ashaat-catervas/Catervas/releases/latest"]);
+    expect(asked).toEqual(["https://api.github.com/repos/abdshaat/Catervas/releases/latest"]);
 
     now += 23 * HOUR;
     await check.check();
