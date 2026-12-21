@@ -2,7 +2,7 @@
 
 A Catervas account is optional. Catervas works on your computer without one, and no feature that you use today needs one.
 
-An account is for one purpose now: to connect an email account with Catervas's own app, in one press. Without an account, you connect email with an app of your own, by numbered steps. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+An account is for one purpose now: to connect an email account with Catervas's own app, in one press. See **Two ways to connect** in [Connectors and skills](/guide/connectors-and-skills#two-ways-to-connect). Without an account, you connect email with an app of your own, by numbered steps. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
 
 Your agents, files and chats stay on your computer in both cases.
 
