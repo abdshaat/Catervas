@@ -9,7 +9,13 @@ import type { ThreadMarks } from "../src/store-agent.js";
 function memoryStore() {
   const requests = new Map<string, ThreadRequest>();
   const marks = new Map<string, ThreadMarks>();
+  const reviews = new Map<string, string>();
   const store = {
+    requestReview: (agent: string, id: string) => reviews.get(`${agent} ${id}`),
+    setRequestReview: (agent: string, id: string, value: string | null) => {
+      if (value === null) reviews.delete(`${agent} ${id}`);
+      else reviews.set(`${agent} ${id}`, value);
+    },
     unrecordedThreads: (agentId: string) => [...marks].flatMap(([key, mark]) => {
       const [owner, sessionId] = key.split(" ");
       if (owner !== agentId || mark.personAt <= mark.handledAt || store.threadRequests(agentId, sessionId).length) return [];
@@ -178,7 +184,9 @@ describe("faults of threads (gap 2)", () => {
     const { threads, faults } = withFaults(() => ({ status: 200, body: [] }));
     const request = threads.add("alice", "s1", "Write the notes", false);
     threads.settle("alice", "s1", request.id, "Page: Notes");
-    threads.reopen("alice", "s1", request.id);
+    threads.review("alice", "s1", request.id, "updated");
+    const reopened = threads.reopen("alice", "s1", request.id);
+    expect(threads.reviewStatus(reopened)).toBeUndefined();
     expect(faults).toEqual([{ key: "reopened", text: 'The person opened the request "Write the notes" again. Its result was: Page: Notes' }]);
   });
 

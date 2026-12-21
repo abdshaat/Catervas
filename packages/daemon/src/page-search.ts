@@ -215,6 +215,7 @@ export function nearestPassage(markdown: string, find: string): { kind: "spacing
 
 /** A knowledge page: one whose first line says when to read it. */
 export interface KnowledgePage {
+  revision?: number;
   id: string;
   name: string;
   path: string;
@@ -239,7 +240,7 @@ export function holdsNothing(markdown: string): boolean {
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  return rest.slice(1).every((line) => /^#{1,6}\s/.test(line) || /^↳/.test(line) || /^(\*[^*]+\*|_[^_]+_)$/.test(line));
+  return rest.slice(useWhenOf(markdown) ? 1 : 0).every((line) => /^#{1,6}\s/.test(line) || /^↳/.test(line) || /^(\*[^*]+\*|_[^_]+_)$/.test(line));
 }
 
 /**

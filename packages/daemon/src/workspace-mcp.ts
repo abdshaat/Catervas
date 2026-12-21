@@ -12,7 +12,7 @@ import { registerMcpServer, type McpTool } from "./mcp-server.js";
 import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
-import { workspaceOverview, type OverviewSources, type OverviewThread } from "./workspace-context.js";
+import { requiredGuide, workspaceOverview, type ProjectContext, type OverviewSources, type OverviewThread } from "./workspace-context.js";
 import type { ProjectFolder } from "./project-folder.js";
 import { callJobTool, JOB_STEPS_SCHEMA, JOB_TOOL_NAMES, JOB_TOOLS, type JobCaller } from "./workspace-jobs.js";
 import type { JobBook } from "./job-book.js";
@@ -724,6 +724,8 @@ export interface WorkspaceCaller {
   proposalOrigin?: () => Promise<ProposalOrigin>;
   /** The workspace's threads that are not settled, for the overview. Left out where the host keeps no threads. */
   unsettledThreads?: () => OverviewThread[];
+  projectContext?: () => ProjectContext;
+  guideReads?: Map<string, number>;
 }
 
 /**
@@ -1025,6 +1027,7 @@ async function callTool(
           path: guide.path,
           inside: guide.parentId ?? null,
           useWhen: knowledge.get(guide.id)?.useWhen || null,
+          ...(knowledge.has(guide.id) && requiredGuide(knowledge.get(guide.id)!) && { required: true }),
           characters: knowledge.get(guide.id)?.characters ?? null,
           appendOnly: guide.appendOnly === true,
           ...(guide.changed && guide.changed.seenVersion > 0 && { changedSinceYouRead: true }),
@@ -1283,6 +1286,16 @@ export async function registerWorkspaceMcp(
     authorise,
     call: async (caller, name, args) => {
       if (name === mailTool.name && caller.personalMail && !caller.inRun) return caller.personalMail(args);
+      // A section, an outline or an older version is not a receipt for the current guide.
+      if (caller.guideReads && !caller.inRun && (changesItem(name, args) ||
+          /^(delete_|create_|update_|write_|comment_|save_|move_|rename_|propose_|report_|hand_to_agent|settle_request)/.test(name))) {
+        for (const page of items.knowledgePages(caller.groupId)) {
+          if (!requiredGuide(page) || page.empty) continue;
+          if (caller.guideReads.get(page.id) !== items.pageVersionOf(caller.groupId, page.id)?.version || !caller.guideReads.has(page.id)) {
+            throw new CatervasError(409, `Read the required guide ${page.id} in full with read_artifact (whole: true), then retry ${name}.`);
+          }
+        }
+      }
       const before = pageBefore(items, caller, name, args);
       const result =
         name === ASK_PERSON_TOOL.name && caller.askPerson
@@ -1304,8 +1317,15 @@ export async function registerWorkspaceMcp(
                 : designSystem && name === "comment_on_design_system"
                   ? designSystem.commentForAgent(caller.groupId, caller.agentName, args)
             : name === "read_workspace_overview"
-              ? workspaceOverview(overviewSources(items, caller.groupId, caller.book, notices && (() => notices.readGoal(caller)), caller.unsettledThreads), caller)
+              ? workspaceOverview({ ...overviewSources(items, caller.groupId, caller.book, notices && (() => notices.readGoal(caller)), caller.unsettledThreads), projectContext: caller.projectContext }, caller)
               : await callTool(items, files, caller, name, args, designSystem);
+      if ((name === "read_page" || name === "read_artifact") && caller.guideReads) {
+        const read = result as Args;
+        if (typeof read.id === "string" && typeof read.version === "number" && typeof read.markdown === "string" &&
+            !read.section && !read.currentVersion && items.isGuide(read.id)) {
+          caller.guideReads.set(read.id, read.version);
+        }
+      }
       showChange(items, caller, name, args, result, before);
       // Whatever arrived for the agent while it was working comes with the answer, so that it need not wait for the reply to end.
       const arrived = notices?.arrived(caller) ?? "";

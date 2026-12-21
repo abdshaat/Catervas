@@ -114,7 +114,7 @@ beforeAll(async () => {
   await client.ask(agent.id, session.id, "Order the boxes");
   await tool("add_request", { words: "Order the boxes" });
   const counted = /req_[a-z0-9]+/.exec(await tool("add_request", { words: "Count the old ones" }))![0];
-  await tool("settle_request", { request: counted, result: "Ask two suppliers." });
+  await tool("settle_request", { request: counted, review: "unchanged", result: "Ask two suppliers." });
   // A file the agent gave the person (give_file); before threads a person attached it to a card.
   await client.daemon.manager.files.give(group.id, "quote.txt", new TextEncoder().encode("Quote: 120 boxes."), agent.name);
 });

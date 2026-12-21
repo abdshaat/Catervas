@@ -39,3 +39,14 @@ describe("the index of knowledge pages", () => {
     expect(oneLine("a\u0007b c")).toBe("a b c");
   });
 });
+
+it("reserves space for required guides before recently read topics", () => {
+  const lines = knowledgeLines([
+    ...Array.from({ length: 200 }, (_, i) => ({ ...page(i), readAt: i + 1 })),
+    { ...page(201), name: "About this workspace" },
+    { ...page(202), name: "Agent guide: standing rules" },
+    page(203, "every task"),
+  ]).join("\n");
+  for (const i of [201, 202, 203]) expect(lines).toContain("Required: Guides/Guide " + i);
+  expect(lines.length).toBeLessThanOrEqual(KNOWLEDGE_LIMITS.characters + 80);
+});

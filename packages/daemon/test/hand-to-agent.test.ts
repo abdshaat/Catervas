@@ -46,7 +46,7 @@ describe("hand_to_agent", () => {
     expect((firstWords?.event as { text: string }).text).toMatch(/ada, another agent of this workspace, hands you this work/);
 
     const request = (await client.ask(bob.id, handed!.sessionId, `workspace-tool read_requests {}`)).match(/req_[a-z0-9]+/)![0];
-    await tool(bob.id, handed!.sessionId, "settle_request", { request, result: "The totals match." });
+    await tool(bob.id, handed!.sessionId, "settle_request", { request, review: "unchanged", result: "The totals match." });
     await client.waitForEvents(ada.id, (events) =>
       events.some((stored) => stored.sessionId === mine.id && stored.event.type === "message.delta" && stored.event.role === "user" && stored.event.text.startsWith("From Catervas: bob finished")),
     );

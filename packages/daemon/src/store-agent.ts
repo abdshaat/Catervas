@@ -355,6 +355,21 @@ export class AgentData {
       ORDER BY m.person_at DESC`).all(agentId) as { sessionId: string; personAt: number }[];
   }
 
+  requestReview(agentId: string, requestId: string): string | undefined {
+    const row = this.db.prepare("SELECT outcome FROM request_reviews WHERE agent_id = ? AND request_id = ?")
+      .get(agentId, requestId) as { outcome: string } | undefined;
+    return row?.outcome;
+  }
+
+  setRequestReview(agentId: string, requestId: string, outcome: string | null): void {
+    if (outcome === null) {
+      this.db.prepare("DELETE FROM request_reviews WHERE agent_id = ? AND request_id = ?").run(agentId, requestId);
+    } else {
+      this.db.prepare(`INSERT INTO request_reviews (agent_id, request_id, outcome) VALUES (?, ?, ?)
+        ON CONFLICT(agent_id, request_id) DO UPDATE SET outcome = excluded.outcome`).run(agentId, requestId, outcome);
+    }
+  }
+
   /** The requests of one conversation, oldest first, or of every conversation of the agent when no conversation is named. */
   threadRequests(agentId: string, sessionId?: string): ThreadRequest[] {
     const rows = (

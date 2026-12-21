@@ -1915,6 +1915,14 @@ const MIGRATIONS: string[] = [
      marked_at INTEGER NOT NULL
    );
    CREATE INDEX IF NOT EXISTS context_guides_group ON context_guides(group_id);`,
+  // Keep review outcomes separate from shared memory. A settled request without one needs review.
+  `CREATE TABLE IF NOT EXISTS request_reviews (
+     agent_id TEXT NOT NULL,
+     request_id TEXT NOT NULL,
+     outcome TEXT NOT NULL,
+     PRIMARY KEY (agent_id, request_id),
+     FOREIGN KEY (agent_id, request_id) REFERENCES thread_requests(agent_id, id) ON DELETE CASCADE
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2557,6 +2565,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   workspace_notices: "workspace",
   context_guides: "workspace",
   thread_requests: "agent",
+  request_reviews: "agent",
   team_conversations: "agent",
   // Workspace data.
   artifact_order: "workspace",
