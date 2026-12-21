@@ -17,6 +17,7 @@ import { PullRequestSymbol } from "./PullRequestSymbol";
 import { buttonTitle, conversationGroups, isWorking, shownSessions, UNTITLED } from "./conversationMenu";
 import { remoteMark, statusMark, type RemoteMark, type StatusMark } from "./conversationMarks";
 import { store, useCatervas } from "./store";
+import { newChatWith } from "./Menu";
 import { choosePanel, usePanelChoice } from "./chatPanelChoice";
 import { canWrite } from "./agentState";
 import { ScheduleSymbol } from "./placeSymbols";
@@ -426,7 +427,7 @@ export function ConversationBar({
           aria-label="New conversation"
           title={running ? (agent.state === "running" ? "Begin a new conversation" : `Begin a new conversation. ${agent.name} wakes up for it.`) : `Start ${agent.name} to begin a conversation`}
           onClick={() => {
-            void store.newSession(agent.id);
+            newChatWith(agent);
             onPick();
           }}
         >

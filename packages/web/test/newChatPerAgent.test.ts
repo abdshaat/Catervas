@@ -30,4 +30,10 @@ describe("a new chat with any agent from the sidebar", () => {
     const sidebar = read("Sidebar.tsx");
     expect(sidebar).toMatch(/aria-label=\{`New thread with \$\{chatAgent\.name\}`\}[\s\S]*?newChatWith\(chatAgent\)/);
   });
+
+  it("opens a thread from the line above the chat in the same way, so a double click makes one thread there too", () => {
+    const bar = read("Conversations.tsx");
+    expect(bar).toMatch(/aria-label="New conversation"[\s\S]*?newChatWith\(agent\)/);
+    expect(bar).not.toContain("store.newSession(");
+  });
 });
