@@ -1,3 +1,4 @@
+import { useGitHubSignIn } from "./GitHubSignIn";
 import { GitHubMark } from "./WorkspaceGitHub";
 import {
   AgentProgramSymbol,
@@ -622,9 +623,8 @@ function TerminalSetup({ agent }: { agent: AgentView }) {
   );
 }
 
-export function GitHubSection({ agent, github }: { agent: Holder; github: State["github"] }) {
+export function GitHubSection({ agent, github, autoStart = false }: { agent: Holder; github: State["github"]; autoStart?: boolean }) {
   const { groups } = useCatervas();
-  const [attempt, setAttempt] = useState<{ id: string; userCode: string; verificationUri: string } | null>(null);
   const [repos, setRepos] = useState<{ fullName: string }[] | null>(null);
   const [cloning, setCloning] = useState(false);
   // Counts sign-ins renewed here, so that the repositories are asked for again afterwards.
@@ -632,22 +632,10 @@ export function GitHubSection({ agent, github }: { agent: Holder; github: State[
   const accountId = agent.github?.id;
   const hasWorkspace = agent.repositories !== undefined;
 
-  // While a sign-in is in progress, keep asking whether it has been confirmed.
-  useEffect(() => {
-    if (!attempt) return;
-    const timer = setInterval(async () => {
-      const now = await store.checkGitHubSignIn(attempt.id);
-      if (!now || now.status === "waiting") return;
-      clearInterval(timer);
-      setAttempt(null);
-      if (now.status !== "done" || !now.account) return;
-      // Signing in again as the account already in use renews its sign-in in
-      // place, for every agent and workspace that uses it; nothing else changes.
-      if (now.account.id === accountId) setRenewed((count) => count + 1);
-      else void store.actAs(agent.id, now.account.id);
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [attempt, agent.id, accountId]);
+  const { panel, begin, chooseAccount } = useGitHubSignIn(account => {
+    if (account.id === accountId) setRenewed(count => count + 1);
+    else void store.actAs(agent.id, account.id);
+  }, autoStart);
 
   useEffect(() => {
     setRepos(null);
@@ -655,33 +643,7 @@ export function GitHubSection({ agent, github }: { agent: Holder; github: State[
     if (accountId && hasWorkspace) void store.repositories(accountId).then((list) => setRepos(list ?? []));
   }, [accountId, hasWorkspace, renewed]);
 
-  async function begin() {
-    const started = await store.beginGitHubSignIn();
-    if (started) setAttempt(started);
-  }
-
-  // The way to give this holder an account: a code to confirm while a sign-in is under way,
-  // otherwise the accounts already known and a way to connect another.
-  const chooser = attempt ? (
-      <div className="rounded-md bg-sunken px-3.5 py-3">
-        <p className="text-[13px]">Enter this code on GitHub to connect:</p>
-        <p className="mt-1.5 font-mono text-[22px] font-medium tracking-[0.12em]">{attempt.userCode}</p>
-        <div className="mt-2.5 flex items-center gap-3">
-          <a
-            href={attempt.verificationUri}
-            target="_blank"
-            rel="noreferrer"
-            className={buttonClass({ variant: "primary" })}
-          >
-            Open GitHub
-          </a>
-          <span className="flex items-center gap-2 text-[13px] text-ink-3" aria-live="polite">
-            <span className="pulse inline-block size-2 rounded-full bg-wait" />
-            Waiting for you to confirm…
-          </span>
-        </div>
-      </div>
-  ) : (
+  const chooser = panel ?? (
     <div className="space-y-2">
       {github.accounts.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -689,7 +651,7 @@ export function GitHubSection({ agent, github }: { agent: Holder; github: State[
             // The account the agent already has from its group is not offered as a different one.
             .filter((account) => !(agent.githubInherited && account.id === agent.github?.id))
             .map((account) => (
-            <Button key={account.id} onClick={() => void store.actAs(agent.id, account.id)}>
+            <Button key={account.id} onClick={() => chooseAccount(account)}>
               Use {account.login}
             </Button>
           ))}
@@ -728,7 +690,7 @@ export function GitHubSection({ agent, github }: { agent: Holder; github: State[
             )}
             <span className="block truncate text-[12px] text-ink-3">{agent.github.email}</span>
           </p>
-          {github.available && !attempt && (
+          {github.available && !panel && (
             <Button variant="quiet" onClick={() => void begin()}>
               Sign in again
             </Button>
@@ -741,7 +703,7 @@ export function GitHubSection({ agent, github }: { agent: Holder; github: State[
         </div>
         {/* The code to confirm while the account is being signed in again; an
             inherited account shows it in the chooser further down instead. */}
-        {attempt && !agent.githubInherited && chooser}
+        {panel && !agent.githubInherited && chooser}
         {repositories !== undefined && repositories.length > 0 && (
           <ul className="divide-y divide-line">
             {repositories.map((name) => (

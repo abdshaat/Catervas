@@ -329,4 +329,6 @@ export interface WorkspaceRepositories {
   repositories: RepositoryConnection[];
   /** Where on github.com Catervas's app is given more repositories, when the account signed in through it. */
   appSettingsUrl: string | null;
+  /** The list reflects GitHub grants without a narrower workspace selection. */
+  fromInstallation?: boolean;
 }

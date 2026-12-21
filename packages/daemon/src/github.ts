@@ -77,6 +77,9 @@ export interface SignInAttempt {
   error?: string;
 }
 
+// Public client ID of github.com/apps/catervas. A custom app must never send a person to our installation.
+const CATERVAS_APP_ID = "Iv23li8L4ohtrjzwxLzk";
+
 const SCOPES = "repo read:user user:email";
 
 /** How long before GitHub ends a sign-in Catervas renews it, so that a push started just before the end still works. */
@@ -216,15 +219,14 @@ export class GitHub {
   private keep(accountId: string, answer: Record<string, unknown>, app: string): void {
     const key = (name: string) => `account/${accountId}/${name}`;
     this.vault.set(key("token"), String(answer.access_token));
+    this.vault.set(key("app"), app);
     const lifetime = Number(answer.expires_in);
     if (typeof answer.refresh_token === "string" && answer.refresh_token.length > 0 && Number.isFinite(lifetime) && lifetime > 0) {
       this.vault.set(key("refresh"), answer.refresh_token);
       this.vault.set(key("ends"), String(this.now() + lifetime * 1000));
-      this.vault.set(key("app"), app);
     } else {
       this.vault.removePrefix(key("refresh"));
       this.vault.removePrefix(key("ends"));
-      this.vault.removePrefix(key("app"));
     }
   }
 
@@ -417,6 +419,62 @@ export class GitHub {
     return { fullName, ok: false, reason: "GitHub did not answer about it. Try again in a moment." };
   }
 
+  private async catervasInstallations(accountId: string) {
+    const token = await this.signedIn(accountId);
+    if (!this.isAppSignIn(token) || this.vault.get(`account/${accountId}/app`) !== CATERVAS_APP_ID) return null;
+    const ids: number[] = [];
+    for (let page = 1; ; page++) {
+      const answer = await this.get(`/user/installations?per_page=100&page=${page}`, token);
+      this.refuseLostSignIn(answer.status);
+      const list = answer.body?.installations;
+      if (answer.status !== 200 || !Array.isArray(list) || list.some(item => item?.app_slug !== "catervas" || !Number.isSafeInteger(item.id))) {
+        throw new CatervasError(502, "GitHub did not confirm the Catervas installation. Try again.");
+      }
+      for (const item of list) if (!item.suspended_at) ids.push(item.id);
+      if (list.length < 100) {
+        if (!ids.length && (list.length || page > 1)) {
+          throw new CatervasError(409, "GitHub suspended the app. Ask the account owner to restore access.");
+        }
+        return { ids, token };
+      }
+    }
+  }
+
+  async installation(accountId: string): Promise<{ installUrl: string | null }> {
+    const app = await this.catervasInstallations(accountId);
+    return { installUrl: app && !app.ids.length ? this.installUrl("catervas") : null };
+  }
+
+  private installUrl(slug: string): string {
+    return `${this.config.webUrl}/apps/${encodeURIComponent(slug)}/installations/new`;
+  }
+
+  /** Only the grants for this app count, even if the user can see other repositories on GitHub. */
+  async grantedRepositories(accountId: string): Promise<RepositoryCheck[] | null> {
+    const app = await this.catervasInstallations(accountId);
+    if (!app) return null;
+    const checks: RepositoryCheck[] = [];
+    for (const id of app.ids) {
+      for (let page = 1; ; page++) {
+        const answer = await this.get(`/user/installations/${id}/repositories?per_page=100&page=${page}`, app.token);
+        this.refuseLostSignIn(answer.status);
+        const repos = answer.body?.repositories;
+        if (answer.status !== 200 || !Array.isArray(repos)) {
+          throw new CatervasError(502, "GitHub did not list the repositories for Catervas. Try again.");
+        }
+        for (const repo of repos) {
+          const fullName = repo.full_name;
+          if (repo.archived) checks.push({ fullName, ok: false, reason: "GitHub marks this repository as archived." });
+          else if (repo.permissions?.push === true) checks.push({ fullName, ok: true, private: repo.private === true });
+          else if (repo.permissions?.push === false) checks.push({ fullName, ok: false, reason: "This account only has read access." });
+          else checks.push(await this.checkRepository(accountId, fullName));
+        }
+        if (repos.length < 100) break;
+      }
+    }
+    return checks;
+  }
+
   /**
    * Where on github.com the person gives Catervas's GitHub app more repositories, when the account signed in through a
    * GitHub App. Such a sign-in reaches only the repositories the app was given, whatever the person can reach
@@ -425,10 +483,11 @@ export class GitHub {
   async appSettingsUrl(accountId: string): Promise<string | null> {
     const token = await this.token(accountId);
     if (!token || !this.isAppSignIn(token)) return null;
+    if (this.vault.get(`account/${accountId}/app`) === CATERVAS_APP_ID) return this.installUrl("catervas");
     const answer = await this.get("/user/installations", token);
     const installations = Array.isArray(answer.body?.installations) ? answer.body.installations : [];
     const slug = installations.find((each: any) => typeof each?.app_slug === "string")?.app_slug;
-    return typeof slug === "string" ? `${this.config.webUrl}/apps/${encodeURIComponent(slug)}/installations/new` : null;
+    return typeof slug === "string" ? this.installUrl(slug) : null;
   }
 
   /** A sign-in through a GitHub App starts "ghu_"; one through an OAuth app starts "gho_". */

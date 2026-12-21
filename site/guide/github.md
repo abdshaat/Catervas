@@ -1,12 +1,23 @@
 # GitHub
 
-Every agent can have its own GitHub account and its own name on its commits, and you do not paste a token. One agent can push as your work account while another agent pushes as a bot account. Neither agent ever sees the credentials of the other.
+## Connect a workspace
 
-## Connecting an agent
+1. Select **Connect** beside the GitHub logo at the top of the workspace.
+2. If Catervas lists an account, select **Use** beside it or select **Connect a different account**.
+3. For a new sign-in, select **Open GitHub**.
+4. Enter the code from Catervas on GitHub and approve the sign-in.
+5. If the Catervas app needs installation, choose the account and repositories on GitHub.
+6. Review the permissions and approve the installation.
 
-1. Open the agent's **Settings**, then **Access**, and press **Connect GitHub**.
-2. Catervas shows a short one-time code. Press **Open GitHub**.
-3. Enter the code on github.com and approve. The agent is connected, and Catervas records the account's name and email as the agent's commit identity.
+Catervas opens the installation page in the GitHub tab. If the tab closes or the browser blocks the page, select **Install Catervas** in Catervas. If your organization requires approval, an administrator must approve the installation.
+
+When you return, Catervas checks access and updates the list. If GitHub needs more time, select **Check again**. A repository that allows only read access does not allow agents to push changes.
+
+To limit the workspace to fewer repositories, select **Choose repositories**. Changes on GitHub do not remove limits you already set in Catervas.
+
+## Connect an agent
+
+To use a different account for one agent, open the agent’s **Settings** and select **Access**. Select **Connect GitHub** and follow the same approval steps. Catervas uses the account’s name and email for the agent’s commits.
 
 This sign-in is GitHub's device sign-in, the same way that the `gh` command line signs in. GitHub hands the credential to Catervas directly, and Catervas stores it encrypted. You never see or handle the credential. The agent never holds it either, because Catervas gives it to git at the moment that git needs it.
 
