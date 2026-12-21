@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let store: typeof import("../src/store").store;
 const old = { id: "old", live: true, createdAt: 1 };
@@ -357,4 +357,119 @@ it("preserves an unsaved draft if the list response arrives before creation", as
   await opened;
   expect(readChatDraft(chatDraftKey("a", "saved"))).toBe("unsent");
   expect(store.snapshot().selectedSession.a).toBe("saved");
+});
+
+// Owner, 21 December 2026: a double click on New thread made two empty threads.
+describe("New thread pressed more than once", () => {
+  const made = () => calls.filter(call => call === "POST " + list).length;
+  const rows = () => store.snapshot().sessions.a!.map(row => row.id);
+  const ready = () => {
+    let count = 0;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push(init.method + " " + url);
+      if (init.method !== "POST") return Response.json(init.method === "GET" ? [old] : {});
+      return Response.json({ ...old, id: "saved-" + ++count });
+    });
+  };
+  const at = (time: number) => vi.spyOn(Date, "now").mockReturnValue(time);
+  afterEach(() => vi.restoreAllMocks());
+
+  it("opens one thread for a double click while the service still opens it", async () => {
+    const first = store.newChat("a");
+    const second = store.newChat("a");
+    expect(rows()).toHaveLength(2);
+    finish(Response.json({ ...old, id: "saved" }));
+    await Promise.all([first, second]);
+    expect(made()).toBe(1);
+    expect(store.snapshot().selectedSession.a).toBe("saved");
+  });
+
+  it("opens one thread when the second click comes just after the service opened it", async () => {
+    ready();
+    at(10_000);
+    await store.newChat("a");
+    at(10_400);
+    await store.newChat("a");
+    expect(made()).toBe(1);
+    expect(store.snapshot().selectedSession.a).toBe("saved-1");
+  });
+
+  it("counts the short time from the last click, so a run of clicks opens one thread", async () => {
+    ready();
+    for (const time of [10_000, 10_700, 11_400, 12_100]) {
+      at(time);
+      await store.newChat("a");
+    }
+    expect(made()).toBe(1);
+  });
+
+  it("opens another thread for a later click", async () => {
+    ready();
+    at(10_000);
+    await store.newChat("a");
+    at(11_500);
+    await store.newChat("a");
+    expect(made()).toBe(2);
+    expect(store.snapshot().selectedSession.a).toBe("saved-2");
+  });
+
+  it("opens one thread for later clicks while a slow agent still starts", async () => {
+    at(10_000);
+    const first = store.newChat("a");
+    at(15_000);
+    const second = store.newChat("a");
+    finish(Response.json({ ...old, id: "saved" }));
+    await Promise.all([first, second]);
+    expect(made()).toBe(1);
+  });
+
+  it("opens another thread once a message waits in the first one", async () => {
+    void store.newChat("a");
+    const id = store.snapshot().selectedSession.a!;
+    store.wait("a", id, "hello");
+    void store.newChat("a");
+    expect(store.snapshot().selectedSession.a).not.toBe(id);
+    await vi.waitFor(() => expect(made()).toBe(2));
+  });
+
+  it("opens another thread after the person left the first one", async () => {
+    ready();
+    at(10_000);
+    await store.newChat("a");
+    store.selectSession("a", "old");
+    await store.newChat("a");
+    expect(made()).toBe(2);
+  });
+
+  it("opens another thread after the person deleted the first one", async () => {
+    ready();
+    at(10_000);
+    await store.newChat("a");
+    await store.deleteSession("a", "saved-1");
+    await store.newChat("a");
+    expect(made()).toBe(2);
+    expect(store.snapshot().selectedSession.a).toBe("saved-2");
+  });
+
+  it("opens another thread once words are typed in the first one", async () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value), removeItem: (key: string) => data.delete(key) });
+    ready();
+    at(10_000);
+    await store.newChat("a");
+    const { chatDraftKey, keepChatDraft } = await import("../src/chatDrafts");
+    keepChatDraft(chatDraftKey("a", "saved-1"), "half a sentence");
+    await store.newChat("a");
+    expect(made()).toBe(2);
+  });
+
+  it("opens one thread for each agent", async () => {
+    ready();
+    store.snapshot().agents = [agent, { ...agent, id: "b" }] as never;
+    at(10_000);
+    await store.newChat("a");
+    await store.newChat("b");
+    expect(calls.filter(call => /^POST .*\/sessions$/.test(call))).toEqual(["POST " + list, "POST /api/agents/b/sessions"]);
+  });
 });
