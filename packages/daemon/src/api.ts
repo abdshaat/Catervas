@@ -512,6 +512,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.removeGitHubAccount(request.params.id);
     return reply.code(204).send();
   });
+  routes.get<{ Params: Params }>("/api/github/accounts/:id/installation", async (request) =>
+    github.installation(request.params.id),
+  );
   routes.get<{ Params: Params }>("/api/github/accounts/:id/repositories", async (request) =>
     github.repositories(request.params.id),
   );

@@ -60,7 +60,7 @@ export function GitHubHeading({ login }: { login: string | null }) {
             {login}
           </>
         ) : (
-          <span className="text-ink-2">Not signed in</span>
+          <span className="text-ink-2">Connect an account</span>
         )}
       </h2>
     </div>
@@ -106,7 +106,7 @@ export function WorkspaceGitHubButton({ group, github }: { group: GroupView; git
       </button>
       {open && (
         <Modal label={`GitHub for ${group.name}`} onClose={() => setOpen(false)}>
-          <WorkspaceGitHubPanel group={group} github={github} />
+          <WorkspaceGitHubPanel group={group} github={github} autoStart />
         </Modal>
       )}
     </>
@@ -114,14 +114,15 @@ export function WorkspaceGitHubButton({ group, github }: { group: GroupView; git
 }
 
 /** The account a workspace acts as on GitHub, and the repositories its agents work on. */
-export function WorkspaceGitHubPanel({ group, github }: { group: GroupView; github: State["github"] }) {
+export function WorkspaceGitHubPanel({ group, github, autoStart = false }: { group: GroupView; github: State["github"]; autoStart?: boolean }) {
   const [changing, setChanging] = useState(false);
+  useEffect(() => setChanging(false), [group.github?.id]);
   return (
     <div className="space-y-4 pr-8">
       <GitHubHeading login={group.github?.login ?? null} />
       {group.github && !changing ? (
         <>
-          <Repositories group={group} accountId={group.github.id} login={group.github.login} />
+          <Repositories key={group.github.id} group={group} accountId={group.github.id} login={group.github.login} />
           <div className="border-t border-line pt-3">
             <Button variant="quiet" onClick={() => setChanging(true)}>
               Change the account
@@ -130,8 +131,8 @@ export function WorkspaceGitHubPanel({ group, github }: { group: GroupView; gith
         </>
       ) : (
         <div className="space-y-2">
-          <p className="text-ink-2">{withGitHubMarks("The agents act as this account on GitHub.")}</p>
-          <GitHubSection agent={group} github={github} />
+          <p className="text-ink-2">{withGitHubMarks("The agents will use this account on GitHub.")}</p>
+          <GitHubSection agent={group} github={github} autoStart={autoStart && github.available && !github.accounts.length} />
           {changing && (
             <Button variant="quiet" onClick={() => setChanging(false)}>
               Back to the repositories
@@ -154,19 +155,27 @@ function Repositories({ group, accountId, login }: { group: GroupView; accountId
   const [busy, setBusy] = useState(false);
   const connectedNames = group.connectedRepositories ?? null;
 
-  async function load() {
-    setProblem(null);
-    const result = await store.workspaceRepositories(group.id);
-    if ("error" in result) setProblem(result.error);
-    else setState(result.answer);
-  }
+  const [refresh, setRefresh] = useState(0);
+  const reload = () => setRefresh(value => value + 1);
+  const selection = connectedNames?.join(" ") ?? null;
 
-  // Asked again when the account changes, or when another tab changed the choice.
   useEffect(() => {
-    setState(null);
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [group.id, accountId, (connectedNames ?? ["(every one)"]).join(" ")]);
+    let current = true;
+    setProblem(null);
+    void store.workspaceRepositories(group.id).then(result => {
+      if (!current) return;
+      if ("error" in result) {
+        setState(null);
+        setProblem(result.error);
+      } else setState(result.answer);
+    });
+    // Return from GitHub after changing the app's grants, including while the picker is open.
+    window.addEventListener("focus", reload);
+    return () => {
+      current = false;
+      window.removeEventListener("focus", reload);
+    };
+  }, [group.id, accountId, selection, refresh]);
 
   /** Send the whole new list, and keep what GitHub refused beside the list. */
   async function save(next: string[] | null, tried: string[] = []) {
@@ -202,15 +211,26 @@ function Repositories({ group, accountId, login }: { group: GroupView; accountId
     <section aria-label="Repositories the agents work on" className="space-y-3">
       <div className="flex items-baseline gap-2">
         <h3 className="flex-1 text-[14px] font-semibold">Repositories the agents work on</h3>
-        <Button variant="quiet" iconOnly aria-label="Check again with GitHub" title="Check again with GitHub" onClick={() => void load()}>
+        <Button variant="quiet" iconOnly aria-label="Check again with GitHub" title="Check again with GitHub" onClick={reload}>
           <RefreshCw size={14} aria-hidden />
         </Button>
       </div>
-      {!chosen ? (
-        <p className="rounded-md bg-sunken px-3 py-2.5 text-ink-2">Until you choose, the agents may work on every repository {login} can reach.</p>
-      ) : (
+      {!chosen && state?.fromInstallation ? (
+        state.repositories.length ? (
+          <>
+            <p className="text-[12px] text-ink-3">GitHub controls which repositories the agents can use.</p>
+            <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-md border border-line">
+              {state.repositories.map(check => (
+                <RepositoryRow key={check.fullName} name={check.fullName} check={check} checking={false} disabled={busy} />
+              ))}
+            </ul>
+          </>
+        ) : <p role="status">GitHub has not granted access to any repositories yet.</p>
+      ) : !chosen && !problem && state ? (
+        <p className="rounded-md bg-sunken px-3 py-2.5 text-ink-2">Until you choose, the agents can use every repository that {login} can access.</p>
+      ) : chosen ? (
         <p className="text-[12px] text-ink-3">The agents can reach only these repositories.</p>
-      )}
+      ) : null}
 
       {problem && (
         <p role="alert" className="flex items-start gap-2 rounded-md bg-fail-soft px-3 py-2 text-fail-ink">
@@ -265,6 +285,7 @@ function Repositories({ group, accountId, login }: { group: GroupView; accountId
       {adding ? (
         <AddRepositories
           accountId={accountId}
+          refresh={refresh}
           already={connectedNames ?? []}
           busy={busy}
           onCancel={() => setAdding(false)}
@@ -318,7 +339,7 @@ function RepositoryRow({
   check: RepositoryConnection | null;
   checking: boolean;
   disabled: boolean;
-  onRemove: () => void;
+  onRemove?: () => void;
 }) {
   return (
     <li className="flex items-center gap-2 px-3 py-2">
@@ -344,15 +365,18 @@ function RepositoryRow({
       ) : (
         <span className="shrink-0 text-[12px] text-ink-3">{checking ? "Checking…" : ""}</span>
       )}
-      <Button variant="quiet" iconOnly aria-label={`Disconnect ${name}`} title={`Disconnect ${name}`} disabled={disabled} onClick={onRemove}>
-        <X size={14} aria-hidden />
-      </Button>
+      {onRemove && (
+        <Button variant="quiet" iconOnly aria-label={`Disconnect ${name}`} title={`Disconnect ${name}`} disabled={disabled} onClick={onRemove}>
+          <X size={14} aria-hidden />
+        </Button>
+      )}
     </li>
   );
 }
 
 /** The account's repositories to tick, with a search, and a way to type one that is not listed. */
 function AddRepositories({
+  refresh,
   accountId,
   already,
   busy,
@@ -360,6 +384,7 @@ function AddRepositories({
   onConnect,
 }: {
   accountId: string;
+  refresh: number;
   already: string[];
   busy: boolean;
   onCancel: () => void;
@@ -371,11 +396,15 @@ function AddRepositories({
   const [picked, setPicked] = useState<string[]>([]);
 
   useEffect(() => {
+    let current = true;
+    setListProblem(null);
     void store.repositories(accountId).then((list) => {
+      if (!current) return;
       if (list) setRepos(list);
       else setListProblem("GitHub did not list the repositories. You can still type one below, as owner/name.");
     });
-  }, [accountId]);
+    return () => { current = false; };
+  }, [accountId, refresh]);
 
   const taken = new Set(already.map((name) => name.toLowerCase()));
   const offered = useMemo(() => {

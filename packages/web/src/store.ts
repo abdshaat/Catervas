@@ -3255,6 +3255,10 @@ class Store {
     await this.attempt(() => call("PATCH", base(agentId), { githubAccountId: accountId }));
   }
 
+  githubInstallation(accountId: string) {
+    return this.inPlace(() => call<{ installUrl: string | null }>("GET", `/api/github/accounts/${accountId}/installation`));
+  }
+
   repositories(accountId: string): Promise<{ fullName: string; private: boolean }[] | undefined> {
     return this.attempt(() => call("GET", `/api/github/accounts/${accountId}/repositories`));
   }

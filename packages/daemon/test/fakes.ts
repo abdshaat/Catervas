@@ -321,6 +321,8 @@ export class FakeGitHub {
     this.reach.set(login, repos);
   }
 
+  readonly installationState = new Map<string, "missing" | "error" | "suspended">();
+
   /** `login`'s next sign-ins go through a GitHub App, which GitHub has installed under the name "catervas". */
   signInThroughApp(login: string): void {
     this.throughApp.add(login);
@@ -520,7 +522,16 @@ export class FakeGitHub {
       );
     }
     switch (request.url?.split("?")[0]) {
+      case "/user/installations/1/repositories": {
+        if (!login) return json({}, 401);
+        const page = Number(new URL(request.url!, this.origin).searchParams.get("page") ?? 1);
+        return json({ repositories: this.repositoriesOf(login).slice((page - 1) * 100, page * 100)
+          .map(repo => ({ full_name: repo.fullName, private: repo.private, archived: repo.archived, permissions: { push: repo.push !== false } })) });
+      }
       case "/user/installations":
+        if (login && this.installationState.get(login) === "error") return json({}, 503);
+        if (login && this.installationState.get(login) === "missing") return json({ total_count: 0, installations: [] });
+        if (login && this.installationState.get(login) === "suspended") return json({ installations: [{ id: 1, app_slug: "catervas", suspended_at: "today" }] });
         return login && this.throughApp.has(login)
           ? json({ total_count: 1, installations: [{ id: 1, app_slug: "catervas" }] })
           : json({ total_count: 0, installations: [] });
