@@ -29,17 +29,19 @@ Catervas runs on your computer. Give each project a workspace and connect the ac
 
 ---
 
-## Three projects on one computer
+## Same services, separate accounts
 
-Two clients ask, “Can you check the latest Vercel deployment?” Open the workspace for the client who asked. Its agent uses the Vercel account you connected there.
+Each workspace chooses its own accounts for each service. For example, two clients can both use Vercel and Cloudflare on the same computer:
 
-| Example workspace | GitHub connection | Other connections | What you can ask |
-| --- | --- | --- | --- |
-| Orchard storefront | Orchard’s GitHub account | Orchard’s Vercel account and Supabase project | “Check the storefront preview and the database changes for this release.” |
-| Harbor API | Harbor’s GitHub account | Harbor’s Cloudflare account | “Check the latest Workers deployment.” |
-| Field Notes website | Field Notes’ GitHub account | Field Notes’ Vercel account | “Find the preview I can send to the editor.” |
+| What belongs to the workspace | Orchard storefront | Harbor website |
+| --- | --- | --- |
+| GitHub account | Orchard’s GitHub account | Harbor’s GitHub account |
+| Vercel account | Orchard’s Vercel account | Harbor’s Vercel account |
+| Cloudflare account | Orchard’s Cloudflare account | Harbor’s Cloudflare account |
+| Supabase connection | Orchard’s database | None |
+| Shared project context | Orchard’s rule: check the database before release. | Harbor’s rule: send the preview to the editor. |
 
-Orchard and Field Notes both use the Vercel connector. Each workspace has its own sign-in. Harbor can use Cloudflare without a Vercel connection.
+Ask “What needs to happen before release?” in either workspace. All agents in Orchard can use Orchard’s release rule. All agents in Harbor can use Harbor’s rule. Each workspace keeps its project context private from other workspaces.
 
 ## What stays with the project
 
