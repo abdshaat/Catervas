@@ -258,11 +258,11 @@ export function contextFolderFiles(context: ContextCenter, groupId: string): Con
 }
 
 /** The workflows that have text, for the note: each with its title, when to use it, and its file. */
-export function workflowsForNote(context: ContextCenter, groupId: string): { title: string; description: string; file: string }[] {
+export function workflowsForNote(context: ContextCenter, groupId: string, cato = false): { title: string; description: string; file: string }[] {
   return WORKFLOW_NAMES.filter((workflow) => (context.byName(groupId, "workflow", workflow)?.text ?? "").trim() !== "").map((workflow) => ({
     title: DEFAULT_WORKFLOWS[workflow].title,
     description: DEFAULT_WORKFLOWS[workflow].description.replace(/\s*\n\s*/g, " "),
-    file: workflowFilePath(workflow),
+    file: cato ? workflowSkillPath(workflow) : workflowFilePath(workflow),
   }));
 }
 

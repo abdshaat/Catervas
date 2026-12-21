@@ -87,6 +87,7 @@ describe("threads", () => {
     });
     await watch.tick();
     expect(await thread(session.id)).toMatchObject({ state: { settled: true }, requests: [{ state: "settled", pullRequests: [{ state: "merged" }] }] });
+    expect(await tool(session.id, "read_requests")).toContain("Context review: pending");
     await client.ask(agent.id, session.id, "Also fix the footer");
     await watch.tick();
     expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
@@ -97,9 +98,9 @@ describe("threads", () => {
     const id = idOf(await tool(session.id, "add_request", { words: "Write the pricing page" }));
     expect(id).not.toBe("");
     expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
-    const refused = await tool(session.id, "settle_request", { request: id, result: "  " });
+    const refused = await tool(session.id, "settle_request", { request: id, review: "unchanged", result: "  " });
     expect(refused).toMatch(/Give/);
-    const reply = await tool(session.id, "settle_request", { request: id, result: "Page: Pricing" });
+    const reply = await tool(session.id, "settle_request", { request: id, review: "unchanged", result: "Page: Pricing" });
     expect(reply).toMatch(/Settled the request/);
     const row = await thread(session.id);
     expect(row.state).toEqual({ settled: true });
@@ -109,7 +110,7 @@ describe("threads", () => {
   it("opens a settled thread again with a new message, until the agent answers it", async () => {
     const session = await client.newSession(agent.id);
     const id = idOf(await tool(session.id, "add_request", { words: "Answer a question" }));
-    await tool(session.id, "settle_request", { request: id, result: "Answered in the chat." });
+    await tool(session.id, "settle_request", { request: id, review: "unchanged", result: "Answered in the chat." });
     expect((await thread(session.id)).state).toEqual({ settled: true });
     await client.ask(agent.id, session.id, "thanks");
     expect((await thread(session.id)).state).toEqual({ settled: false, reason: "idle", detail: "A message has no request yet." });
@@ -120,9 +121,9 @@ describe("threads", () => {
   it("never settles a code request by a tool: with a pull request it waits for the merge", async () => {
     const session = await client.newSession(agent.id);
     const id = idOf(await tool(session.id, "add_request", { words: "Add a dark mode", code: true }));
-    const refused = await tool(session.id, "settle_request", { request: id, result: "Built it." });
+    const refused = await tool(session.id, "settle_request", { request: id, review: "unchanged", result: "Built it." });
     expect(refused).toMatch(/settles only when its pull request is merged/);
-    const reply = await tool(session.id, "settle_request", { request: id, result: "Built it.", pull_requests: ["https://github.com/catervas/site/pull/12"] });
+    const reply = await tool(session.id, "settle_request", { request: id, review: "unchanged", result: "Built it.", pull_requests: ["https://github.com/catervas/site/pull/12"] });
     expect(reply).toMatch(/waits for the merge/);
     const row = await thread(session.id);
     expect(row.state).toEqual({ settled: false, reason: "merge", detail: "Waiting for the merge of PR 12." });
@@ -142,7 +143,7 @@ describe("threads", () => {
     const session = await client.newSession(agent.id);
     const first = idOf(await tool(session.id, "add_request", { words: "Research rivals" }));
     const second = idOf(await tool(session.id, "add_request", { words: "Write a summary" }));
-    await tool(session.id, "settle_request", { request: first, result: "Page: Rivals" });
+    await tool(session.id, "settle_request", { request: first, review: "unchanged", result: "Page: Rivals" });
     expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
     await client.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/requests/${second}/close`);
     expect((await thread(session.id)).state).toEqual({ settled: true });
@@ -172,7 +173,7 @@ describe("threads", () => {
     const one = await client.newSession(agent.id);
     const two = await client.newSession(agent.id);
     const id = idOf(await tool(one.id, "add_request", { words: "Only here" }));
-    expect(await tool(two.id, "settle_request", { request: id, result: "No." })).toMatch(/This thread has no request/);
+    expect(await tool(two.id, "settle_request", { request: id, review: "unchanged", result: "No." })).toMatch(/This thread has no request/);
   });
 
   it("reads the thread's requests and state", async () => {
@@ -226,7 +227,7 @@ describe("a thread runs until the work is finished", () => {
   it("sends nothing once every request is settled", async () => {
     const session = await own.newSession(worker.id);
     const id = idOf(await own.ask(worker.id, session.id, `workspace-tool add_request ${JSON.stringify({ words: "Say hello" })}`));
-    await own.ask(worker.id, session.id, `workspace-tool settle_request ${JSON.stringify({ request: id, result: "Said hello." })}`);
+    await own.ask(worker.id, session.id, `workspace-tool settle_request ${JSON.stringify({ request: id, review: "unchanged", result: "Said hello." })}`);
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(await continues(session.id)).toBeLessThanOrEqual(1);
     const before = await continues(session.id);
@@ -252,4 +253,65 @@ describe("ask_the_person in a thread", () => {
     const session = await client.newSession(agent.id);
     expect(await tool(session.id, "ask_the_person", { question: "Hm?", kind: "maybe" })).toMatch(/"kind" is "text", "choice", "yes-no" or "action"/);
   });
+});
+
+it("records a task review, resets it on reopen and tracks automatic completion", async () => {
+  const { id } = await client.newSession(agent.id);
+  const request = idOf(await tool(id, "add_request", { words: "Check the total" }));
+  expect(await tool(id, "settle_request", { request, result: "Checked" })).toContain("Give a context review");
+  expect((await thread(id)).requests[0]?.state).toBe("open");
+  await tool(id, "settle_request", { request, result: "Checked", review: "unchanged" });
+  expect(await tool(id, "read_requests")).toContain("Context review: unchanged");
+  await tool(id, "reopen_request", { request });
+  client.daemon.manager.threads.settleByPerson(agent.id, id);
+  expect(await tool(id, "read_requests")).toContain("Context review: pending");
+  await tool(id, "review_request", { request, review: "updated" });
+  expect(await tool(id, "read_requests")).toContain("Context review: updated");
+  expect(await tool((await client.newSession(agent.id)).id, "review_request", { request, review: "unchanged" })).toContain("no request");
+});
+
+it("refreshes the current rules after a command and on a later task, without crossing workspaces", async () => {
+  const group = await client.call<GroupView>("POST", "/api/groups", { name: "Review" });
+  const first = await client.createAgent({ name: "first", groupId: group.id });
+  const { id } = await client.newSession(first.id);
+  const memory = client.daemon.manager.context.byName(group.id, "memory", "memory")!;
+  const save = (text: string) => client.call("PUT", `/api/workspaces/${group.id}/context/files/${memory.id}`, { items: [{ kind: "person-rule", text }] });
+  await save("Use violet labels.");
+  expect(await client.ask(first.id, id, "/echo test")).toBe("test");
+  expect(await client.ask(first.id, id, "workspace")).toContain("Use violet labels.");
+  await save("Use orange labels.");
+  const refreshed = await client.ask(first.id, id, "workspace");
+  expect(refreshed).toContain("Use orange labels.");
+  expect(refreshed).not.toContain("Use violet labels.");
+  expect(refreshed).not.toContain("The workflows of the Context center");
+  expect(await client.ask(first.id, id, "workspace-tool read_workspace_overview {}")).toContain("Use orange labels.");
+  const second = await client.createAgent({ name: "second", groupId: group.id });
+  expect(await client.ask(second.id, (await client.newSession(second.id)).id, "workspace")).toContain("Use orange labels.");
+  expect(await tool((await client.newSession(agent.id)).id, "read_workspace_overview")).not.toContain("Use orange labels.");
+});
+
+it("requires the current guide in each thread before a workspace change", async () => {
+  const { id } = await client.newSession(agent.id);
+  const name = "Release rules";
+  await tool(id, "create_guide", { name, markdown: "Use when: every task\n\n## Rules\n\nUse blue." });
+  const write = (session: string) => tool(session, "create_page", { name: "A receipt" });
+  expect(await write(id)).toContain("Read the required guide");
+  await tool(id, "read_artifact", { artifact: name, section: "Rules" });
+  expect(await write(id)).toContain("Read the required guide");
+  await tool(id, "read_artifact", { artifact: name });
+  expect(await write(id)).toContain("page_");
+  expect(await write((await client.newSession(agent.id)).id)).toContain("Read the required guide");
+  await tool(id, "edit_artifact", { artifact: name, find: "Use blue.", replace: "Use red." });
+  expect(await write(id)).toContain("Read the required guide");
+});
+
+it("keeps a completed job pending until a review and ignores duplicate reviews", async () => {
+  const { id } = await client.newSession(agent.id);
+  const threads = client.daemon.manager.threads;
+  threads.runMoment(agent.id, id, "Reports", "opened");
+  threads.runMoment(agent.id, id, "Reports", "done");
+  const request = threads.view(agent.id, id).requests[0]!;
+  expect(threads.reviewStatus(request)).toBe("pending");
+  for (let i = 0; i < 2; i++) threads.review(agent.id, id, request.id, "unchanged");
+  expect(threads.reviewStatus(request)).toBe("unchanged");
 });

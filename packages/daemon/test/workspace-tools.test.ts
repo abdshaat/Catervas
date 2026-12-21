@@ -159,7 +159,7 @@ describe("the workspace's overview", () => {
     const finished = await client.newSession(ada.id);
     await client.ask(ada.id, finished.id, "Old work");
     const done = /req_[a-z0-9]+/.exec(await tool(ada, finished.id, "add_request", { words: "Finished work" }))![0];
-    await tool(ada, finished.id, "settle_request", { request: done, result: "Done." });
+    await tool(ada, finished.id, "settle_request", { request: done, review: "unchanged", result: "Done." });
     const asking = await client.newSession(ada.id);
     await client.ask(ada.id, asking.id, "Prices");
     expect(await tool(ada, asking.id, "ask_the_person", { question: "Which price should the plan have?", kind: "text" })).toMatch(/in this chat/);

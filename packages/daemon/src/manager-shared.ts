@@ -268,6 +268,8 @@ export interface SessionView {
 
 /** What the daemon keeps in memory about one agent while it runs. */
 export interface Live {
+  /** One current stamp and guide receipts per conversation, discarded on restart. */
+  contextSessions: Map<string, { stamp?: Record<string, string>; guides: Map<string, number> }>;
   client: RunnerClient | null;
   busy: Set<string>;
   /** What each conversation still waits on after its reply ended, by conversation, as the harness last said. */

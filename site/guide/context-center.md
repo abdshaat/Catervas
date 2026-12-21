@@ -1,6 +1,6 @@
 # Context center
 
-The Context center holds what Cato knows about the project of a workspace. Cato reads these files in each conversation of the workspace, so you do not tell it the same things again. Each workspace has its own context, and nothing in it reaches another workspace.
+The Context center gives each agent the same project rules, guides and lessons. New agents receive the current context at the first ordinary message. Each workspace has its own context, and nothing in it reaches another workspace.
 
 The Context center also holds the workspace's **guides**: the pages for agents, such as rules, code maps, runbooks, decision logs and the plans that agents build from. Pages for people stay in Artifacts. See [Guides](#guides) below.
 
@@ -16,12 +16,31 @@ The context has four kinds of file:
 A guide is a page for the agents of the workspace, not for people. Every agent program reads guides: Cato, Claude Code, Codex and Hermes. A guide keeps every version, as any page does.
 
 - **Where guides show.** The Context center lists the guides under **Guides**. Press a guide to open it in the page editor. Guides do not show in Artifacts.
-- **What the agents know.** At the start of each conversation, Catervas tells the agent which guides there are and what the first line of each one says. Start that line with **Use when:**, for example "Use when: a deploy fails." The agent reads a guide when its line fits the task.
+- **Required guides come first.** Start a guide with `Use when: every task.` to make it required. Catervas also recognises **About this workspace**, **Standing rules** and **Agent guide: standing rules**. Keep required guides short. Put detailed steps in separate guides for specific tasks.
+- **Other guides depend on the task.** The first message includes a short list. Agents can search all guides. For example, a guide can start with `Use when: a release fails.`
 - **New guides.** When an agent makes a page whose first line starts with "Use when:", the page becomes a guide. A page that you or an agent make inside a guide is a guide too. A page that you write in the editor stays in Artifacts until you move it. Agents make guides for their own notes, rules and plans.
 - **Moving a page.** To move a page to the Context center, open its **⋯** menu and choose **Move to Context center**. To move a guide back, choose **Move to Artifacts**. The pages inside it move with it, and it keeps its text and versions.
 - **Append-only guides.** A guide can be append-only, such as a decision log. Agents can then only add text at its end, and you can still change any part of it. To switch this on or off, open the guide's **⋯** menu. A guide that moves back to Artifacts stops being append-only.
 
 When you update Catervas, it moves each page whose first line starts with "Use when:" to the Context center one time, with the pages inside it. A page that you move back to Artifacts after that stays there.
+
+## How agents receive changes
+
+Catervas checks the current project context before each ordinary message. A command keeps its own arguments. If a command starts the thread, the next ordinary message receives the context.
+
+A change to memory sends the current memory to the agent on its next ordinary message. Cato reads its current files directly. Older versions remain available for recovery.
+
+In an ordinary thread, Catervas checks that the agent read each nonempty required guide before it changes workspace pages or settles a request. A change to a required guide requires a new read. This check applies to the workspace connection. It cannot check every local command or prove that an agent followed each instruction.
+
+## What happens after a task
+
+Before an agent settles a request, it must report one of three outcomes.
+
+- **Updated** means the agent reports that it saved a fact or corrected a guide.
+- **Proposed** means the agent reports that it proposed a code lesson. The usual approval rules still apply.
+- **Unchanged** means the agent found no new lesson. Catervas adds nothing to project memory.
+
+The agent can record the review before a merge. If a merge, a person or a job ends the task first, the review stays pending in the thread. The agent can check pending reviews through `read_requests` and record one through `review_request`. A review alone never adds text to shared memory.
 
 ## Opening the Context center
 

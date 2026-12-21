@@ -199,6 +199,17 @@ export class Threads {
     return request;
   }
 
+  reviewStatus(request: ThreadRequest): string | undefined {
+    return this.store.requestReview(request.agentId, request.id) ??
+      (request.state === "settled" || request.state === "merge" ? "pending" : undefined);
+  }
+
+  review(agentId: string, sessionId: string, id: string, outcome: string): void {
+    const request = this.own(agentId, sessionId, id);
+    if (request.state === "closed") throw new CatervasError(409, "This request was cancelled.");
+    this.store.setRequestReview(agentId, id, outcome);
+  }
+
   /**
    * Settle a request with its result. A request that changes code is never settled here: with a pull request it
    * waits for the merge, and Catervas settles it when GitHub says that every linked pull request is merged.
@@ -269,6 +280,7 @@ export class Threads {
   reopen(agentId: string, sessionId: string, id: string): ThreadRequest {
     const request = this.own(agentId, sessionId, id);
     if (request.state === "open") throw new CatervasError(409, `The request "${request.words}" is open already.`);
+    this.store.setRequestReview(agentId, id, null);
     // A merged pull request stays a part of the history, but no longer settles the request by itself.
     const next: ThreadRequest = {
       ...request,

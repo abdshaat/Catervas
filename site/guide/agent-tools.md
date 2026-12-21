@@ -29,7 +29,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 
 | Tool | What it does |
 | --- | --- |
-| `read_workspace_overview` | Reads what goes on in the workspace now: the goal, the threads that are not settled, the jobs that wake up soon and the guides of the Context center. |
+| `read_workspace_overview` | Reads the current goal, open threads, upcoming jobs, guides, project description, memory, code map and workflows. |
 | `read_goal` | Reads the goal that the person set for the workspace, and how it stands. |
 | `report_goal` | Reports how the goal stands: done, blocked or still in work. |
 | `ask_the_person` | Asks the person one question, decision or task. It waits in the thread that asked it, on Waiting on you and in the chat. |
@@ -107,7 +107,8 @@ Each conversation is a thread. The agent records each request of the person, and
 | Tool | What it does |
 | --- | --- |
 | `add_request` | Records one request of the person in this thread, before its work starts. A request that changes code is marked as such, and it settles only when its pull request is merged. |
-| `settle_request` | Settles a finished request, with its result and links. A request that changes code waits for the merge instead, and Catervas settles it by itself. |
+| `settle_request` | Requires the result and a context review of `updated`, `proposed` or `unchanged`. Code requests wait for a merge. |
+| `review_request` | Records a [context review](./context-center.md#what-happens-after-a-task) before a merge or after automatic completion. |
 | `reopen_request` | Opens a finished request again, when the person says that its result is wrong or not finished. |
 | `close_request` | Closes a request that the person no longer wants, only when the person asks for it. |
 | `no_new_request` | Says that the person's newest message asks for nothing new, such as "thanks". |

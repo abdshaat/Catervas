@@ -130,6 +130,9 @@ describe("add_knowledge", () => {
   it("adds a second lesson under the first, finds a repeat, and says what is close", async () => {
     const { tools } = await fresh();
     await tools.call("add_knowledge", { lesson: "Invoices go out on the first Monday of each month.", page: "About this workspace", section: "How we like things done", source: "person" });
+    const blocked = await tools.call("add_knowledge", { lesson: "A new fact.", page: "About this workspace", source: "work" });
+    expect(blocked.error).toContain("Read the required guide");
+    await tools.call("read_page", { page: "About this workspace" });
     const second = await tools.call("add_knowledge", { lesson: "Invoices for the Catervas client go out on the second Monday of each month.", page: "About this workspace", section: "How we like things done", source: "work" });
     expect(second.added).toBe(true);
     expect(second.similar).toEqual([expect.objectContaining({ page: "Knowledge base/About this workspace", line: "- Invoices go out on the first Monday of each month." })]);
@@ -321,6 +324,7 @@ describe("the parts, one at a time", () => {
   it("marks a page with nothing written yet", () => {
     expect(holdsNothingFor("Use when: x\n\n# About\n\n## Part\n\n*Write here.*\n\n↳ Inner")).toBe(true);
     expect(holdsNothingFor("Use when: x\n\n## Part\n\n- A lesson.")).toBe(false);
+    expect(holdsNothingFor("Always check the invoice.")).toBe(false);
   });
 
   it("keeps the pages agents read most lately when the index has no room for all, in the order of their paths", () => {

@@ -1387,6 +1387,7 @@ export class WorkspaceItems extends EventEmitter<{
         name: record.name,
         path: tree.facts(record.id)?.path ?? record.name,
         useWhen,
+        revision: record.revision,
         changedAt: record.updatedAt,
         characters: measured.characters,
         empty: measured.empty,

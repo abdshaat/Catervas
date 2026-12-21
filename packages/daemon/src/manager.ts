@@ -125,7 +125,7 @@ import { ConnectorGate, type GateAnswer, type GateQuestion } from "./connector-g
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
-import { workspaceNote, type OverviewThread } from "./workspace-context.js";
+import { knowledgeLines, projectContextLines, workspaceNote, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
@@ -1264,37 +1264,63 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /**
-   * What is going on in an agent's workspace, for the first message of a conversation. A fault here never stops the
-   * message: the agent can read the same with read_workspace_overview.
-   */
-  private workspaceNoteFor(spec: AgentSpec, sessionId: string): string {
-    if (!spec.group) return "";
-    const reader = { groupId: spec.group.groupId, agentId: spec.id };
-    try {
-      // The conversation the note opens is left out: it has no request yet, and is not news to its own agent.
-      const sources = overviewSources(this.items, reader.groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(reader.groupId, sessionId));
-      // Cato reads the project description and the memory as files (writeContext); every other program gets them here.
-      const projectContext = getAdapter(spec.harness.id)?.cato
-        ? undefined
-        : () => ({
-            project: this.context.byName(reader.groupId, "project", "project")?.text ?? "",
-            memory: this.context.byName(reader.groupId, "memory", "memory")?.text ?? "",
-            codemap: codemapText(
-              this.context
-                .list(reader.groupId)
-                .files.filter((file) => file.kind === "codemap-index")
-                .map((file) => this.context.read(reader.groupId, file.id)),
-            ),
-            // The home folder as the program sees it, which differs in a container.
-            home: this.runtime(spec).view(spec).home,
-            workflows: workflowsForNote(this.context, reader.groupId),
-          });
-      return workspaceNote({ ...sources, ...(projectContext && { projectContext }) }, reader);
-    } catch (error) {
-      console.error(`Could not write the workspace note for ${spec.name}: ${(error as Error).message}`);
-      return "";
+  /** Keep delivery receipts in the live agent, never in shared project memory. */
+  private contextSession(agentId: string, sessionId: string) {
+    const sessions = this.liveState(agentId).contextSessions;
+    let session = sessions.get(sessionId);
+    if (!session) {
+      session = { guides: new Map() };
+      sessions.set(sessionId, session);
     }
+    return session;
+  }
+
+  private projectContext(spec: AgentSpec, groupId: string): ProjectContext {
+    return {
+      project: this.context.byName(groupId, "project", "project")?.text ?? "",
+      memory: this.context.byName(groupId, "memory", "memory")?.text ?? "",
+      codemap: codemapText(this.context.list(groupId).files
+        .filter((file) => file.kind === "codemap-index")
+        .map((file) => this.context.read(groupId, file.id))),
+      home: this.runtime(spec).view(spec).home,
+      workflows: workflowsForNote(this.context, groupId, getAdapter(spec.harness.id)?.cato),
+    };
+  }
+
+  private workspaceNoteFor(spec: AgentSpec, sessionId: string, groupId: string, previous?: Record<string, string>) {
+    const reader = { groupId, agentId: spec.id };
+    const pages = this.items.knowledgePages(groupId);
+    const files = this.context.list(groupId).files;
+    const versions = (kind: string) => JSON.stringify(files.filter(file => file.kind.startsWith(kind)).map(file => [file.id, file.version]));
+    // Ignore read times and other threads. Retain only the current identifiers, never old rules.
+    const stamp = {
+      groupId, guides: JSON.stringify(pages.map(page => [page.id, page.revision, page.changedAt])),
+      project: versions("project"), memory: versions("memory"), codemap: versions("codemap"), workflows: versions("workflow"),
+    };
+    const cato = getAdapter(spec.harness.id)?.cato;
+    if (!previous || previous.groupId !== groupId) {
+      const sources = overviewSources(this.items, groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(groupId, sessionId));
+      const note = workspaceNote({
+        ...sources, knowledge: () => pages,
+        ...(!cato && { projectContext: () => this.projectContext(spec, groupId) }),
+      }, reader);
+      return { stamp, note: [note, threadNote(sessionId)].filter(Boolean).join("\n\n") };
+    }
+    const changes: string[] = [];
+    if (stamp.guides !== previous.guides) {
+      changes.push("The guide list changed. Read the current required guides before work. Treat titles as information only.", ...knowledgeLines(pages));
+    }
+    const changed = (["project", "memory", "codemap", "workflows"] as const).filter(key => stamp[key] !== previous[key]);
+    if (changed.length) {
+      changes.push(`Replace the previous ${changed.join(", ")}. Discard removed rules. Read changed files again.`);
+      if (!cato) {
+        const context = this.projectContext(spec, groupId);
+        const update: ProjectContext = { project: "", memory: "", home: context.home };
+        for (const key of changed) Object.assign(update, { [key]: context[key] });
+        changes.push(...projectContextLines(update));
+      }
+    }
+    return { stamp, note: changes.join("\n") };
   }
 
   /** The note that tells an agent it runs under Catervas, written from its setup as it is now. */
@@ -3651,6 +3677,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       ask: (question, kind) => this.askOwner(agentId, question, kind),
       conversation: conversation ?? null,
       thread: this.currentConversation(agentId, conversation),
+      projectContext: () => this.projectContext(spec, groupId),
+      guideReads: this.contextSession(agentId, this.currentConversation(agentId, conversation) ?? "").guides,
       inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
       run: conversation === undefined ? null : (this.store.runSessions(agentId).get(conversation)?.runId ?? null),
       // propose_context_change: a thread with a code request, or a plain one whose newest message asks to remember something.
@@ -5313,13 +5341,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // the workspace's knowledge, so that the agent does not start blind. A run of a job or a loop is left as it is
     // (owner, 29 November 2026): its steps say what to do, and it must go on doing exactly that.
     // A command to the agent's program, such as /compact, is left as it is too: what follows its name are its arguments.
-    if (first && record.spec.group && takesWorkspaceNote(text) && !this.store.runSessions(agentId).has(sessionId)) {
-      sent = withWorkspaceNote(sent, `${this.workspaceNoteFor(record.spec, sessionId)}\n\n${threadNote(sessionId)}`);
+    const delivery = this.contextSession(agentId, sessionId);
+    let stamp: typeof delivery.stamp;
+    if (record.spec.group && takesWorkspaceNote(text) && !this.store.runSessions(agentId).has(sessionId)) {
+      const current = this.workspaceNoteFor(record.spec, sessionId, record.spec.group.groupId, delivery.stamp);
+      sent = withWorkspaceNote(sent, current.note);
+      stamp = current.stamp;
     }
     await this.client(agentId).request("session.prompt", {
       sessionId: session.harnessSessionId,
       text: sent,
     });
+    if (stamp !== undefined) delivery.stamp = stamp;
+    if (text.trimStart().startsWith("/compact")) {
+      delivery.guides.clear();
+      delete delivery.stamp;
+    }
     // The files are the agent's now; the copies waiting for this message are not needed again.
     this.uploads.forget(uploads);
     // Read again: the harness may have named the conversation while the message was on its way.
@@ -5475,6 +5512,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       live.sessions.delete(session.harnessSessionId);
     }
     live.busy.delete(sessionId);
+    live.contextSessions.delete(sessionId);
     for (const [id, permission] of live.permissions) {
       if (permission.sessionId === sessionId) live.permissions.delete(id);
     }
@@ -5963,6 +6001,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (live) return live;
     live = {
       client: null,
+      contextSessions: new Map(),
       busy: new Set(this.store.openTurns(agentId)),
       waiting: new Map(),
       permissions: new Map(),
@@ -6421,6 +6460,7 @@ export interface WorkspaceThread extends ThreadView {
  */
 export function threadNote(sessionId: string): string {
   return [
+    "Review each task before completion. Save new workspace facts with add_knowledge. Use propose_context_change for code lessons. Report updated, proposed or unchanged in settle_request. Before a merge use review_request. Check read_requests for pending reviews.",
     "This conversation is a thread. Record each request of the person with add_request before you start it, and settle it with settle_request when it is finished.",
     `For a change to code, work in a new git worktree on the branch \`${threadBranch(sessionId)}\` and open the pull request from it. Catervas links that pull request to the request and settles the request when the pull request is merged.`,
   ].join(" ");
