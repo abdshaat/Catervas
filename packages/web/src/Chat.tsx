@@ -120,7 +120,8 @@ export function Chat({
     return () => panelAvailable(false);
   }, [showPanel, embedded]);
   // Files can be attached for a stopped agent too: they wait in Catervas, and the message that names them wakes it up.
-  const canAttach = !agent.jobsOnly;
+  // An agent that only runs jobs is not woken by a message, because nothing would stop it again.
+  const canAttach = agent.state === "running" || !agent.jobsOnly;
   // Documents the person is attaching to the message they are writing, and a sentence about one refused.
   const [attached, setAttached] = useState<Attached[]>([]);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -1026,10 +1027,12 @@ function Composer({
   // A stopped agent can be written to as well: sending wakes it up (owner, 21 December 2026), so there is no Start
   // to press first. Only its slash commands and the Stop button wait for it to run.
   const awake = canWrite(agent);
+  // An agent that only runs jobs is not woken by a message, because nothing would stop it again after the reply.
+  const writable = awake || store.isLocal(sessionId) || !agent.jobsOnly;
   // While the agent is busy, a message waits here and is sent once it is free.
   const later = busy && sessionId !== null && awake;
   // A message waits for its files to reach Catervas before it can go.
-  const canSend = (text.trim() !== "" || attached.length > 0) && allUploaded(attached);
+  const canSend = writable && (text.trim() !== "" || attached.length > 0) && allUploaded(attached);
   const waiting = useCatervas().waiting[`${agent.id} ${sessionId}`] ?? [];
   const box = useRef<HTMLTextAreaElement>(null);
   // Opening an agent puts the keyboard in its message box, when there is a mouse. On a touch
@@ -1240,6 +1243,7 @@ function Composer({
           variant="quiet"
           aria-label="Attach a file"
           title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the chat.`}
+          disabled={!writable}
           onClick={() => chooser.current?.click()}
         >
           <Plus size={16} aria-hidden />
@@ -1252,8 +1256,11 @@ function Composer({
           ref={box}
           rows={1}
           value={text}
+          disabled={!writable}
           placeholder={
-            awake
+            !writable
+              ? `${agent.name} only runs jobs, so it wakes up for its jobs, not for a message`
+              : awake
               ? later
                 ? agent.canSteer === true
                   ? `Message ${agent.name}. Send now, or it waits for the end…`
@@ -1306,6 +1313,7 @@ function Composer({
         />
         <VoiceButton
           recorder={recorder}
+          disabled={!writable}
           unset={unset}
           onUnset={() => setAsk(true)}
         />

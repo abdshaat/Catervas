@@ -903,7 +903,7 @@ class Store {
         // does not start a new conversation because the list was out of date.
         const restarted = before !== undefined && before.state !== "running";
         if (restarted && Object.keys(this.state.waiting).some((key) => key.startsWith(`${agent.id} `))) {
-          void this.loadSessions(agent.id).then(sendAll);
+          void this.readFreshSessions(agent.id).then(sendAll);
         } else sendAll();
       }
     } else if (message.type === "groups") {
@@ -1528,20 +1528,40 @@ class Store {
       this.wait(agentId, sessionId, text, attachments);
       return (await this.openLocal(agentId, sessionId)) !== undefined;
     }
+    // One wake for each agent: a message written while it wakes only joins the waiting list and the same wake.
     this.waking.add(agentId);
     this.wait(agentId, sessionId, text, attachments);
+    let wake = this.wakes.get(agentId);
+    if (!wake) {
+      wake = this.wake(agentId);
+      this.wakes.set(agentId, wake);
+    }
+    return await wake;
+  }
+
+  /** The wake of each agent now in progress, so that several messages share one. */
+  private wakes = new Map<string, Promise<boolean>>();
+
+  private async wake(agentId: string): Promise<boolean> {
     let woke = false;
     try {
       woke = await this.ensureStarted(agentId);
-      // Another reading can overtake this one, such as the one the live connection asks for when the agent runs, and
-      // the message must not go before a list from after the start is kept. A few tries are enough; after them the
-      // message goes all the same, and at worst opens a new thread, as before.
-      for (let tries = 0; woke && tries < 5; tries += 1) if (await this.loadSessions(agentId)) break;
+      if (woke) await this.readFreshSessions(agentId);
     } finally {
+      this.wakes.delete(agentId);
       this.waking.delete(agentId);
     }
     if (woke) this.sendAllWaiting(agentId);
     return woke;
+  }
+
+  /**
+   * Read an agent's thread list until a reading is kept. Another reading can overtake one, such as one the live
+   * connection asks for when the agent runs, and a waiting message must not go before a list from after the start is
+   * kept. A few tries are enough; after them the message goes all the same, and at worst opens a new thread.
+   */
+  private async readFreshSessions(agentId: string): Promise<void> {
+    for (let tries = 0; tries < 5; tries += 1) if (await this.loadSessions(agentId)) return;
   }
 
   /** Send what waits in each of an agent's threads, where it is free. */

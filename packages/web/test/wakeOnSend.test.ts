@@ -119,6 +119,25 @@ it("sends two messages written during the wake once each, in order", async () =>
   expect(store.snapshot().waiting["a old"]).toBeUndefined();
 });
 
+it("sends two messages written during one slow wake into the same thread, with one start", async () => {
+  // Every answer of the service takes a moment, as in a browser, so that the two sends overlap.
+  const plain = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return plain(url, init);
+  });
+  const first = store.wakeAndSend("a", "old", "one");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const second = store.wakeAndSend("a", "old", "two");
+  expect(await Promise.all([first, second])).toEqual([true, true]);
+  expect(calls.filter((each) => each === "POST /api/agents/a/start")).toHaveLength(1);
+  await vi.waitFor(() => expect(prompts()).toEqual(["POST " + list + "/old/prompt"]));
+  event("old", "turn.start");
+  event("old", "turn.end");
+  await vi.waitFor(() => expect(prompts()).toEqual(["POST " + list + "/old/prompt", "POST " + list + "/old/prompt"]));
+  expect(calls).not.toContain("POST " + list);
+});
+
 it("keeps the message in the waiting list, and says why, when the agent cannot wake", async () => {
   startAnswer = () => Response.json({ error: "This workspace has reached its limit of running agents." }, { status: 403 });
   expect(await store.wakeAndSend("a", "old", "hello")).toBe(false);
@@ -141,6 +160,7 @@ describe("the chat of a stopped agent", () => {
 
   it("lets the person write, attach and speak without pressing Start", () => {
     expect(composer).not.toMatch(/disabled=\{!running\}/);
+    expect(composer).toContain("const writable = awake || store.isLocal(sessionId) || !agent.jobsOnly;");
     expect(composer).not.toContain("to send a message`");
     expect(composer).toContain("It wakes up when you send…");
     expect(chat).not.toContain("Start it to begin a conversation.");
