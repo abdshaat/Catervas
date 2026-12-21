@@ -3,10 +3,11 @@ import type { AgentView, SkillCatalogEntry, SkillInfo } from "@catervas/daemon";
 import { CatalogPicker } from "./Catalog";
 import { CategoryMark, Directory, RowGrid, Shelf } from "./Directory";
 import { DIRECTORY_CATEGORIES, directoryCategory } from "./directory";
+import { pageOf } from "./paging";
 import type { Holder } from "./Settings";
 import { skillLibrary, type LibrarySkill } from "./skillLibrary";
 import { store } from "./store";
-import { Button, ConfirmButton, Switch } from "./ui";
+import { Button, ConfirmButton, Pager, Switch } from "./ui";
 
 /**
  * Every skill one agent or workspace could have, under its headings, each
@@ -114,6 +115,9 @@ export function SkillsPage({
   restartWaiting: boolean;
 }) {
   const held = skillLibrary({ catalog, shelf, own: agent.skills, inherited: agent.inheritedSkills }).filter((entry) => entry.state !== "off");
+  const [pageNumber, setPageNumber] = useState(1);
+  const [showAll, setShowAll] = useState(false);
+  const page = pageOf(held, pageNumber, 6);
   const fromWorkspace = held.filter((entry) => entry.state === "workspace").length;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -140,9 +144,21 @@ export function SkillsPage({
                 }`
           }
         >
+          {page.pages > 1 && (
+            <div className="flex flex-col gap-2 py-1 @2xl:flex-row @2xl:items-center @2xl:gap-4">
+              <Button dense variant="primary" onClick={() => setShowAll(!showAll)}>
+                {showAll ? "Back to pages" : "View all included skills"}
+              </Button>
+              {showAll ? (
+                <span role="status" className="text-[12px] text-ink-2">All {held.length} skills</span>
+              ) : (
+                <Pager page={page} label="included skills" onPage={setPageNumber} className="flex-1" />
+              )}
+            </div>
+          )}
           {held.length > 0 && (
             <RowGrid>
-              {held.map((entry) => (
+              {(showAll ? held : page.items).map((entry) => (
                 <HeldSkill key={entry.name} agent={agent} entry={entry} />
               ))}
             </RowGrid>
