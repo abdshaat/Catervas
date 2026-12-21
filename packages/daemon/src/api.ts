@@ -27,6 +27,7 @@ import type { Toolchain } from "@catervas/runtimes";
 import { createBackup, listBackups } from "./backup.js";
 import { catalogOffered, skillCatalogEntries } from "./catalog.js";
 import { pageTextAnswer } from "./page-search.js";
+import type { CatervasAccount } from "./catervas-account.js";
 import { isAppProvider, type AppProvider, type OwnApps } from "./own-apps.js";
 import type { SignInRelay } from "./sign-in-relay.js";
 import { ECOSYSTEMS } from "./ecosystems.js";
@@ -104,6 +105,12 @@ export interface ApiOptions {
   ownApps?: OwnApps;
   /** Catervas's sign-in relay, which signs people in with Catervas's own apps where they registered none. */
   signInRelay?: SignInRelay;
+  /** The optional Catervas account of this copy. Left out, no account is offered. */
+  account?: CatervasAccount;
+  /** Where the account service sends the browser back to, on this computer. */
+  accountReturn?: () => string;
+  /** The name this computer is known by on the person's account page. */
+  computerName?: () => string;
 }
 
 const PromptBody = z
@@ -338,7 +345,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // protects it instead.
   const needsSignIn = (path: string) =>
     path.startsWith("/api/") &&
-    !["/api/health", "/api/auth", "/api/oauth/callback"].includes(path);
+    !["/api/health", "/api/auth", "/api/oauth/callback", "/api/account/callback"].includes(path);
   // Who made a call. A person seen for the first time is kept, and their invitations become memberships.
   const caller = async (headers: Record<string, string | string[] | undefined>): Promise<Person | null> => {
     const person = await identity.who(callOf(headers));
@@ -482,6 +489,30 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
 
   routes.get("/api/github", async () => ({ available: github.offered, accounts: github.accounts() }));
+
+  // The optional Catervas account (owner, 21 December 2026). Reading it calls nothing: `view` knows only what this
+  // computer keeps. Only Sign in, a refresh of a linked copy and Sign out reach the account service.
+  const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, tester: false, page: null, problem: null };
+  routes.get("/api/account", async () => options.account?.view() ?? NO_ACCOUNT);
+  routes.post("/api/account/sign-in", async () => {
+    if (!options.account || !options.accountReturn) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");
+    return options.account.begin(options.accountReturn(), options.computerName?.() ?? "This computer");
+  });
+  routes.post("/api/account/refresh", async () => (await options.account?.refresh()) ?? NO_ACCOUNT);
+  routes.post("/api/account/sign-out", async () => (await options.account?.signOut()) ?? NO_ACCOUNT);
+  // Where the account service sends the browser back to after the person confirmed the link. The browser comes from
+  // another site and carries no sign-in of the dashboard; the one-time state protects this address instead.
+  routes.get<{ Querystring: { code?: string; state?: string } }>("/api/account/callback", async (request, reply) => {
+    const { code, state } = request.query;
+    try {
+      if (!options.account || typeof code !== "string" || typeof state !== "string") throw new CatervasError(400, "The link was not complete. Go back to Catervas and select Sign in again.");
+      await options.account.finish(code, state);
+    } catch (error) {
+      reply.code(error instanceof CatervasError && error.status >= 400 && error.status < 500 ? 400 : 502);
+      return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.");
+    }
+    return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.");
+  });
 
   // The apps the person registered with Microsoft, Google, Slack and GitHub, for this copy of Catervas only.
   const ownApps = (): OwnApps => {
