@@ -59,7 +59,7 @@ export default defineConfig({
     // The stand-ins for Microsoft, Google and Slack answer at once and are asked far more often than a person would,
     // so Catervas's limits on calls are off, except in call-limits.test.ts, which gives its own.
     // No test daemon asks GitHub whether a newer release of Catervas exists; update-check.test.ts gives its own stand-in.
-    env: { CATERVAS_UPDATE_CHECK: "off", CATERVAS_KEYCHAIN: "off", CATERVAS_SIGN_IN_RELAY: "off", CATERVAS_CALL_LIMITS: "off", CATERVAS_PORT_BASE: String(portWindow()) },
+    env: { CATERVAS_UPDATE_CHECK: "off", CATERVAS_KEYCHAIN: "off", CATERVAS_SIGN_IN_RELAY: "off", CATERVAS_ACCOUNTS: "off", CATERVAS_CALL_LIMITS: "off", CATERVAS_PORT_BASE: String(portWindow()) },
     include: ["packages/*/test/**/*.test.ts"],
     exclude: ["**/node_modules/**"],
     testTimeout: 30_000,
