@@ -34,7 +34,7 @@ async function signIn(email = "sam@example.com") {
 
 describe("Catervas account in Settings", () => {
   it("says that this computer has no account, to the person at this computer only", async () => {
-    expect(await view()).toEqual({ offered: true, linked: false, email: null, computer: null, tester: false, problem: null });
+    expect(await view()).toEqual({ offered: true, linked: false, email: null, computer: null, tester: false, page: accounts.origin, problem: null });
     const stranger = await fetch(`${client.daemon.url}/api/account`);
     expect(stranger.status).toBe(401);
   });
@@ -84,7 +84,7 @@ describe("Catervas account in Settings", () => {
 
   it("signs out: the account service forgets this computer, and so does Catervas", async () => {
     await fetch((await signIn()).back);
-    expect(await client.call<AccountView>("POST", "/api/account/sign-out")).toEqual({ offered: true, linked: false, email: null, computer: null, tester: false, problem: null });
+    expect(await client.call<AccountView>("POST", "/api/account/sign-out")).toEqual({ offered: true, linked: false, email: null, computer: null, tester: false, page: accounts.origin, problem: null });
     expect(accounts.computers.size).toBe(0);
   });
 });
@@ -97,7 +97,7 @@ describe("a copy of Catervas where the account service is switched off", () => {
   afterEach(() => off.destroyAll());
 
   it("offers no account and starts no sign-in", async () => {
-    expect(await off.call<AccountView>("GET", "/api/account")).toMatchObject({ offered: false, linked: false });
+    expect(await off.call<AccountView>("GET", "/api/account")).toMatchObject({ offered: false, linked: false, page: null });
     await expect(off.call("POST", "/api/account/sign-in")).rejects.toMatchObject({ status: 404 });
   });
 });

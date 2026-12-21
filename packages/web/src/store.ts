@@ -67,6 +67,7 @@ import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
 import { firstPage, hostOffers, startReads } from "./hostOffers";
+import type { AccountView } from "./catervasAccount";
 import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
@@ -108,6 +109,8 @@ export interface State {
    * computer. Null until read, and where it does not ask.
    */
   ownApps: OwnAppView[] | null;
+  /** This copy's optional Catervas account, or null until Settings read it. */
+  account: AccountView | null;
   /** What Catervas last learned about a newer release of itself. Null until read, and where the host tells nothing. */
   update: UpdateNews | null;
   /** The service whose numbered steps for registering an app are shown, or null. */
@@ -331,6 +334,7 @@ class Store {
     containers: false,
     github: { available: false, accounts: [] },
     ownApps: null,
+    account: null,
     update: null,
     appSetup: null,
     groups: [],
@@ -2114,6 +2118,42 @@ class Store {
   }
 
 
+
+  /* ---------- The optional Catervas account ---------- */
+
+  /**
+   * Read this copy's account. A linked copy also asks the account service, so that Settings learns when the person
+   * removed this computer on their account page. A copy with no account asks only this computer.
+   */
+  async loadAccount(): Promise<void> {
+    const view = await call<AccountView>("GET", "/api/account").catch(() => null);
+    if (!view) return;
+    this.set({ account: view });
+    if (!view.linked) return;
+    const fresh = await call<AccountView>("POST", "/api/account/refresh").catch(() => null);
+    if (fresh) this.set({ account: fresh });
+  }
+
+  /**
+   * Sign in to a Catervas account: the account service's page opens in a new tab, and the person confirms the link
+   * there. The tab is opened at once, while the press still counts as the person's.
+   */
+  async signInAccount(): Promise<void> {
+    const tab = window.open("about:blank", "_blank");
+    const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in"), "signInAccount");
+    if (!started) {
+      tab?.close();
+      return;
+    }
+    if (tab) tab.location.href = started.url;
+    else window.location.href = started.url;
+  }
+
+  /** Sign out of the Catervas account on this computer. */
+  async signOutAccount(): Promise<void> {
+    const view = await this.attempt(() => call<AccountView>("POST", "/api/account/sign-out"), "signOutAccount");
+    if (view) this.set({ account: view });
+  }
 
   /* ---------- The person's own apps with each service ---------- */
 

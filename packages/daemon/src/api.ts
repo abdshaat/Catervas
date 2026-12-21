@@ -492,7 +492,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   // The optional Catervas account (owner, 21 December 2026). Reading it calls nothing: `view` knows only what this
   // computer keeps. Only Sign in, a refresh of a linked copy and Sign out reach the account service.
-  const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, tester: false, problem: null };
+  const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, tester: false, page: null, problem: null };
   routes.get("/api/account", async () => options.account?.view() ?? NO_ACCOUNT);
   routes.post("/api/account/sign-in", async () => {
     if (!options.account || !options.accountReturn) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");

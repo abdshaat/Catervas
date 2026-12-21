@@ -26,6 +26,8 @@ export interface AccountView {
   computer: string | null;
   /** True when the owner invited this account to mail providers that are not open to everybody yet. */
   tester: boolean;
+  /** The person's account page at the account service, for the browser, or null where no account is offered. */
+  page: string | null;
   /** What the person should know, such as that the link was removed, or null. */
   problem: string | null;
 }
@@ -106,6 +108,7 @@ export class CatervasAccount {
       email: link?.email ?? null,
       computer: link?.name ?? null,
       tester: link?.tester ?? false,
+      page: this.url,
       problem: this.problem,
     };
   }

@@ -14,6 +14,8 @@ Catervas opens in Light until you choose. Catervas remembers your choice only in
 
 These Settings hold no AI model. Each agent keeps its keys and plans in its own Model center, in the workspace's **Settings**. See [Giving agents a model](/guide/signing-in).
 
+**Catervas account** is optional. It links this computer to an account at catervas.com, so that you can connect an email account with Catervas's own app. **Sign in** opens a page of catervas.com in a new tab. After you sign in, the section shows your email address, the name of this computer, a link to your **Account page** and **Sign out…**. See [Catervas account](/guide/catervas-account).
+
 **GitHub accounts** are the accounts that your agents and workspaces can act as on GitHub. Each one says which workspaces and agents use it. **Connect a GitHub account** adds one account. Catervas shows a short code, and you enter it on GitHub. Then the account appears in the list.
 
 When you connect an account here, Catervas only knows about it. To let an agent use the account, choose it in that agent's Settings, under Access. Or choose it in **Shared access**, in the workspace's **Settings**.
