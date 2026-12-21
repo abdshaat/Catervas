@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentEvent } from "@catervas/core";
 import { AcpConnection } from "../src/acp.js";
 
@@ -129,5 +129,21 @@ describe("a Cato helper that asks", () => {
     connection.resolvePermission(asked!.id, "allow_once");
     await replying;
     expect(events.filter((event) => event.type === "tool.update" && event.id === delegate.id).at(-1)).toMatchObject({ status: "ok" });
+  });
+});
+
+describe("Claude Code compaction", () => {
+  it.each(["complete", "abandon"])("keeps a finished conversation idle when the bridge starts maintenance (%s)", async (outcome) => {
+    const { connection, sessionId, events } = await open("claude-code");
+    await connection.prompt(sessionId, `idle-compact 25 ${outcome}`);
+    // The size report follows the idle call, even when the bridge omits its final status.
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "raw", payload: { sessionUpdate: "usage_update", used: 50, size: 100 } })));
+    expect(events.filter((event) => event.type === "waiting.update" || event.type === "tool.call" || event.type === "tool.update")).toEqual([]);
+  });
+
+  it("shows a requested compaction and keeps it complete when the token counts arrive", async () => {
+    const { connection, sessionId, events } = await open("claude-code");
+    await connection.prompt(sessionId, "/compact");
+    expect(events.filter((event) => event.type === "tool.update").map((event) => event.status)).toEqual(["running", "ok", "ok"]);
   });
 });

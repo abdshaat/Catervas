@@ -786,6 +786,12 @@ export class AcpConnection implements HarnessConnection {
       this.optionsChanged(sessionId, update);
       return;
     }
+    // Claude's bridge can compact an idle conversation on its own. It can abandon the call without a
+    // final update, so it must not open a chat step or a turn. Keep late results for a prompted /compact.
+    if (sessionId !== null && update._meta?.claudeCode?.toolName === "compact") {
+      if (update.sessionUpdate === "tool_call" && !this.prompting.has(sessionId)) return;
+      if (update.sessionUpdate === "tool_call_update" && !this.statusKnown.has(String(update.toolCallId))) return;
+    }
     if (sessionId !== null) this.noteWaiting(sessionId, update);
     if (sessionId !== null) this.noteRateLimit(sessionId, update);
     const events = this.withParent(update, this.translate(update, sessionId));
@@ -858,16 +864,6 @@ export class AcpConnection implements HarnessConnection {
     }
     if (kind === "agent_message_chunk" || kind === "agent_thought_chunk" || kind === "tool_call") {
       this.waiting.activity(sessionId, this.prompting.has(sessionId));
-    }
-    // A compaction the bridge starts by itself, when a conversation has been left long enough for Claude's memory
-    // of it to run out, is a turn of its own with no cost at its end: it is over once its step has finished.
-    if (
-      (kind === "tool_call" || kind === "tool_call_update") &&
-      claudeCode?.toolName === "compact" &&
-      (update.status === "completed" || update.status === "failed") &&
-      !this.prompting.has(sessionId)
-    ) {
-      this.waiting.cycleEnded(sessionId);
     }
     if (kind === "usage_update" && update.cost !== undefined) {
       const origin = update._meta?.["_claude/origin"];
