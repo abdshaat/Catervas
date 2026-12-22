@@ -107,8 +107,8 @@ describe("linking this computer", () => {
     expect(Buffer.from(new URL(url).searchParams.get("key")!, "base64url").toString()).not.toContain('"d"');
     const back = new URL(accounts.confirm(url, "sam@example.com"));
     await account.finish(back.searchParams.get("code")!, back.searchParams.get("state")!);
-    expect(vault.names()).toEqual(["account/link"]);
-    expect(JSON.parse(vault.get("account/link")!).privateJwk.d).toBeTruthy();
+    expect(vault.names()).toEqual(["catervas-account/link"]);
+    expect(JSON.parse(vault.get("catervas-account/link")!).privateJwk.d).toBeTruthy();
   });
 
   it("refuses a return that does not carry the state of the link it started", async () => {
@@ -217,5 +217,62 @@ describe("a linked computer", () => {
     expect((await account.signOut()).linked).toBe(false);
     expect(vault.names()).toEqual([]);
     accounts = await new FakeAccounts().start();
+  });
+
+  it("leaves every other sign-in of this computer alone when its link ends, in whichever way", async () => {
+    // GitHub accounts and saved keys are kept under "account/<id>/" in the same vault.
+    vault.set("account/acc_1/token", "ghu_token");
+    vault.set("account/acc_1/refresh", "ghr_key");
+    vault.set("account/acct_2/key", "sk-key");
+    const others = ["account/acc_1/token", "account/acc_1/refresh", "account/acct_2/key"];
+    await link();
+    await account.signOut();
+    expect(vault.names()).toEqual(others);
+    await link();
+    accounts.remove(account.computer!);
+    expect((await account.refresh()).linked).toBe(false);
+    expect(vault.names()).toEqual(others);
+  });
+
+  /** An account whose next answer from the service waits until the test lets it through. */
+  function held() {
+    let release!: () => void;
+    let arrived!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const waiting = new Promise<void>((resolve) => (arrived = resolve));
+    let hold = false;
+    const slow = new CatervasAccount(vault, accounts.origin, INSTALLATION, async (input, init) => {
+      const answer = await fetch(input, init);
+      if (hold && String(input).endsWith("/me")) {
+        arrived();
+        await gate;
+      }
+      return answer;
+    });
+    return { slow, waiting, release, holdNext: () => (hold = true) };
+  }
+
+  it("stays signed out when an earlier question to the service is answered after the sign-out", async () => {
+    const { slow, waiting, release, holdNext } = held();
+    await link("sam@example.com", slow);
+    holdNext();
+    const asked = slow.refresh();
+    await waiting;
+    await slow.signOut();
+    release();
+    expect((await asked).linked).toBe(false);
+    expect(vault.names()).toEqual([]);
+  });
+
+  it("keeps a new link when the answer about the earlier one arrives late", async () => {
+    const { slow, waiting, release, holdNext } = held();
+    await link("sam@example.com", slow);
+    accounts.remove(slow.computer!);
+    holdNext();
+    const asked = slow.refresh();
+    await waiting;
+    await link("kim@example.com", slow);
+    release();
+    expect(await asked).toMatchObject({ linked: true, email: "kim@example.com", problem: null });
   });
 });
