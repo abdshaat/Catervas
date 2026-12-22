@@ -146,6 +146,15 @@ try {
     await page.getByText("This answer came through the whole of Catervas").first().waitFor({ timeout: 120_000 });
     mark("the agent answered");
     console.log(`        from the press on Connect to the sign-in page: ${((said - pressed) / 1000).toFixed(1)} s; from the approval to the answer: ${((Date.now() - said) / 1000).toFixed(1)} s`);
+    // Where the seconds after the approval went.
+    const events = await page.evaluate(async () => {
+      const [agent] = await (await fetch("/api/agents")).json();
+      const events = await (await fetch(`/api/agents/${agent.id}/events?after=0&limit=200`)).json();
+      return events.map(({ at, ts, time, event }) => [at ?? ts ?? time, event.type]);
+    });
+    const seen = new Set();
+    console.log(`        events: ${events.filter(([, type]) => !seen.has(type) && seen.add(type)).map(([at, type]) => `${type} ${((new Date(at).getTime() - said) / 1000).toFixed(1)}`).join(", ")}`);
+    console.log(`        ${inside("head -n 1 /tmp/walk-claude.log | cut -c1-24; for d in ~/.catervas/bridges/*; do date -u -r $d/package-lock.json +helper:%T; done; date -u -r ~/.catervas/daemon.json +daemon:%T").replaceAll("\n", "  ")}  approved:${new Date(said).toISOString().slice(11, 19)}`);
     await sleep(800);
     await shoot(page, "07-answer");
   }

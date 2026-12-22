@@ -163,7 +163,7 @@ async function main(): Promise<void> {
     openDashboard(next);
   }
 
-  function openDashboard(address: string): void {
+  function openDashboard(address: string, visible = !HIDDEN): void {
     const window = new BrowserWindow({ ...place(), ...LOOK, backgroundColor: colour(), show: false, webPreferences: { ...SAFE, session: pages } });
     dashboard = window;
     window.webContents.setUserAgent(`${window.webContents.getUserAgent().replace(/ (catervas-desktop|Catervas|Electron)\/\S+/g, "")} CatervasDesktop/${app.getVersion()}`);
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
     const reveal = () => {
       if (window.isDestroyed() || window.isVisible()) return;
       note("dashboard shown");
-      if (!HIDDEN || first?.isVisible()) window.show();
+      if (visible || first?.isVisible()) window.show();
       first?.destroy();
     };
     // The dashboard names its background as the colour of its window. White is its light look.
@@ -244,6 +244,8 @@ async function main(): Promise<void> {
 
   function show(): void {
     const window = dashboard ?? first;
+    // The page of the dashboard is gone, but the connection is there.
+    if (!window && origin && catervas.ready) return openDashboard(origin, true);
     if (!window) {
       showFirst();
       return void catervas.open();
