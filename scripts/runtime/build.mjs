@@ -61,6 +61,11 @@ const OWN = ["core", "adapters", "runner", "runtimes", "daemon", "cli"];
 const modules = path.join(stage, "app", "node_modules");
 const plan = planModules(OWN.map((part) => ({ name: `@catervas/${part}`, source: path.join(root, "packages", part) })));
 writeModules(plan, modules, target);
+// node-pty's helper for a Mac comes without the permission to run.
+for (const folder of ["build/Release", `prebuilds/${target}`]) {
+  const helper = path.join(modules, "node-pty", folder, "spawn-helper");
+  if (fs.existsSync(helper)) fs.chmodSync(helper, 0o755);
+}
 // The dashboard is already built into plain files, so its own libraries are not needed.
 fs.cpSync(path.join(root, "packages", "web", "dist"), path.join(modules, "@catervas", "web", "dist"), { recursive: true });
 fs.writeFileSync(path.join(stage, "app", "package.json"), `${JSON.stringify({ name: "catervas", version, private: true, license: "MIT", ready: true }, null, 2)}\n`);

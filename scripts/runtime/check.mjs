@@ -56,6 +56,9 @@ try {
   }
   if (!reply.includes("echo: hello")) throw new Error(`The agent said: ${reply}`);
   console.log("An agent answers.");
+  // A program in a terminal of its own, as the sign-in to Claude needs, with the library of the archive.
+  const said = execFileSync(path.join(place, "node", "bin", "node"), ["-e", `const p = require("node:module").createRequire(${JSON.stringify(path.join(place, "app/node_modules/@catervas/runtimes/dist/index.js"))})("node-pty").spawn("/bin/echo", ["from a terminal"], {}); p.onData((d) => process.stdout.write(d)); p.onExit(() => process.exit(0))`], { encoding: "utf8" });
+  if (!said.includes("from a terminal")) throw new Error(`A terminal said: ${said}`);
   await call("POST", `/api/agents/${agent.id}/stop`);
 } finally {
   const stopped = new Promise((resolve) => tunnel.once("message", resolve));

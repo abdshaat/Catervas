@@ -5,10 +5,12 @@ on:
   pull_request:
     paths: ["desktop/**", "scripts/runtime/**", "packages/**", "pnpm-lock.yaml", ".github/workflows/desktop.yml"]
   workflow_dispatch:
+  # A release uses the same build and the same walk (release.yml), so what people download is what was tried.
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   # The parts that need no other computer: the app's own tests, and those of what it stands on in the repository.

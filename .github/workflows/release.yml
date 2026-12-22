@@ -26,6 +26,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      made: ${{ steps.version.outputs.made }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - name: Read the version, and whether it has a release
@@ -74,3 +77,24 @@ jobs:
             --title "Catervas $VERSION" \
             --latest \
             "$@"
+
+  # The desktop app joins the release only when a maintainer switched it on with the repository variable
+  # DESKTOP_RELEASE=yes, because an app without a signature makes Windows and macOS warn the people who open it.
+  desktop:
+    needs: release
+    if: needs.release.outputs.made == 'no' && vars.DESKTOP_RELEASE == 'yes'
+    uses: ./.github/workflows/desktop.yml
+  desktop-files:
+    needs: [release, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "Catervas-*", path: files, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          cd files && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+          gh release upload "v$VERSION" ./* --repo "$GITHUB_REPOSITORY"
