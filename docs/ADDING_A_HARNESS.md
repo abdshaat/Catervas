@@ -79,6 +79,7 @@ Only `id`, `displayName`, `binaries` and `launch` are required. Everything else 
 | `directories` | Folders to create before the harness starts, for harnesses that do not create their own. |
 | `skillsDir` | Where the harness looks for skills. Catervas copies an agent's skills there. |
 | `extraFilesDir` | A folder where the harness reads every Markdown file as more instructions, such as Claude Code's `{{profile}}/.claude/rules`. People add files there, such as `RULES.md`, from the agent's Customize tab. Leave it out when the harness reads only its one instructions file. |
+| `signedInArgs` | Arguments that make the harness say whether the person is signed in to it, such as `["login", "status"]`, with exit code 0 for yes. The start page then offers that harness first. Catervas reads only the exit code. |
 | `files` | The harness's own instructions and settings files. The agent's Settings show each one as text that can be changed, so nobody has to go and find a file. Give `"format": "json"` for a JSON file, and Catervas refuses to save text the harness could not read. Each file must be inside `{{profile}}`. |
 | `keyEnv` | The variable through which the harness accepts a key, for people who use one. With it, the agent's Settings offer a field for a key. |
 | `keyEnvFor` | For a harness that takes more than one kind of key in different variables, such as a pay-as-you-go key and a long-lived sign-in. Each entry gives how such a key begins and the variable it belongs in. A key that matches none goes in `keyEnv`. |
