@@ -65,6 +65,13 @@ describe("text over the encrypted channel", () => {
     expect(() => to.receive(frames[1]!)).toThrow(/too long/);
   });
 
+  it("refuses pieces with next to nothing in them, which would fill the memory below the limit", () => {
+    const { phone, computer } = transports();
+    const to = new SecureChannel(computer, () => {}, 1024 * 1024);
+    const empty = phone.send.encrypt(new Uint8Array(0), new Uint8Array([1]));
+    expect(() => to.receive(empty)).toThrow(/not understood/);
+  });
+
   it("does not read a frame sent the other way", () => {
     const { frames, from } = pair();
     from.send("hello");

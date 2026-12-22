@@ -63,6 +63,10 @@ export class FakeAccounts {
   readonly away = new Set<string>();
   /** Called before `GET /me` is answered, to try what happens while the question is open. */
   beforeMe: (() => Promise<void>) | null = null;
+  /** Called after `GET /me` made its answer and before it sends it, to let a newer answer overtake it. */
+  afterMe: (() => Promise<void>) | null = null;
+  /** Phones that a service in the wrong hands names beside the true ones. */
+  readonly falsePhones: unknown[] = [];
   /** Seconds to add to this service's clock, to try a computer whose clock is wrong. */
   clockSkewSeconds = 0;
   private counter = 0;
@@ -238,7 +242,11 @@ export class FakeAccounts {
       const proven = this.proven(computer.publicJwk, proof, { iss: computer.id, htm: request.method!, htu, bh });
       if (proven !== "ok") return json(401, { error: proven === "late" ? "late" : "bad-proof", words: "catervas.com could not confirm this request." });
       if (url.pathname === "/me") {
-        return json(200, { account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email), phoneRelay: this.phonesOpen.has(computer.email) ? this.relay : null, phones: this.phonesOf(computer) });
+        const answer = JSON.stringify({ account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email), phoneRelay: this.phonesOpen.has(computer.email) ? this.relay : null, phones: [...this.phonesOf(computer), ...this.falsePhones] });
+        const { afterMe } = this;
+        this.afterMe = null;
+        await afterMe?.();
+        return json(200, JSON.parse(answer));
       }
       if (url.pathname === "/phones") {
         if (this.refusePhones) return json(this.refusePhones.status, { error: "refused", words: this.refusePhones.words });

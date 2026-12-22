@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { PhoneAgent, PhonePermission } from "@catervas/remote";
-import { readAccount, readComputers, withAccountComputers, withComputer } from "../../src/computers";
+import { readAccount, readComputers, underAnotherKey, withAccountComputers, withComputer } from "../../src/computers";
 import type { PhoneThread } from "../../src/phone";
-import { ago, agentState, answered, answeredWords, linkWords, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, withSteps, type ToolItem } from "../../src/words";
+import { ago, agentState, answered, answeredWords, isPlan, linkWords, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, withSteps, type ToolItem } from "../../src/words";
 
 const agent: PhoneAgent = { id: "ag_1", name: "Website-agent", program: "claude-code", groupId: "grp_1", state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [] };
 const permission: PhonePermission = {
@@ -42,6 +42,15 @@ describe("what the app says", () => {
 
   it("puts the answer for this time first, and the lasting one last", () => {
     expect(orderedOptions(permission).map((option) => option.label)).toEqual(["Allow", "Deny", "Always allow"]);
+  });
+
+  it("asks for no yes to a plan that the person cannot see", () => {
+    expect(isPlan({ ...permission, toolKind: "switch_mode" })).toBe(true);
+    expect(isPlan(permission)).toBe(false);
+  });
+
+  it("names the code of a phone that waits", () => {
+    expect(linkWords("waiting", "Desk", "4831 0927")!.detail).toContain("4831 0927");
   });
 
   it("sends a card only when each question has an answer", () => {
@@ -109,9 +118,16 @@ describe("the computers in the keychain", () => {
     const account = { accounts: "https://accounts.catervas.com", phone: "phn_a", email: "sam@example.com", name: "", channelSecret: "s", signingSecret: "t" };
     const own = (id: string, key = "k") => ({ ...computer, id, key, phone: "phn_a" });
     expect(withAccountComputers([computer, own("cmp_old"), own("cmp_2")], account, [own("cmp_2"), own("cmp_3")])).toEqual([computer, own("cmp_2"), own("cmp_3")]);
-    expect(withAccountComputers([own("cmp_2")], account, [own("cmp_2", "another key")])).toEqual([]);
+    // The key it knows stays, also after the second answer. Without it, the second answer would be taken for a new computer.
+    const once = withAccountComputers([own("cmp_2")], account, [own("cmp_2", "another key")]);
+    expect(withAccountComputers(once, account, [own("cmp_2", "another key")])).toEqual([own("cmp_2")]);
     expect(readAccount(JSON.stringify(account))).toEqual(account);
     expect([readAccount(null), readAccount("{"), readAccount('{"phone":"x"}')]).toEqual([null, null, null]);
+  });
+  it("takes no code that names a known computer with another key", () => {
+    expect(underAnotherKey([computer], { computer: "cmp_1", key: "another key" })).toBe("Desk");
+    expect(underAnotherKey([computer], { computer: "cmp_1", key: "k" })).toBeNull();
+    expect(underAnotherKey([computer], { computer: "cmp_9", key: "another key" })).toBeNull();
   });
   it("replaces a computer that is paired anew", () => {
     expect(withComputer([computer], { ...computer, phone: "phn_2" })).toEqual([{ ...computer, phone: "phn_2" }]);

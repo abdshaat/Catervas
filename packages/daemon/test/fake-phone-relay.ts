@@ -29,6 +29,8 @@ export class FakePhoneRelay {
   readonly frames: { from: "computer" | "phone"; bytes: Buffer }[] = [];
   /** A change to make to the next frame to a phone, to try a relay that cheats. */
   spoil: ((bytes: Buffer) => Buffer) | null = null;
+  /** Let every phone in, whatever the account service says, as a relay in the wrong hands could. */
+  letsAllIn = false;
   private channel = 0;
   private readonly meetings = new Map<string, Meeting>();
   private readonly sockets = new WebSocketServer({ noServer: true });
@@ -50,7 +52,7 @@ export class FakePhoneRelay {
         const id = url.searchParams.get("id") ?? "";
         const computer = url.searchParams.get("computer") ?? "";
         const proven = this.accounts.verifyPhone(id, computer, url.searchParams.get("proof") ?? "", { htm: "GET", htu: `${this.origin}/phone`, bh: sha(`computer=${computer}&id=${id}`) });
-        return accept((ws) => (proven ? this.phone(computer, ws, id) : ws.close(4403)));
+        return accept((ws) => (proven || this.letsAllIn ? this.phone(computer, ws, id) : ws.close(4403)));
       }
       if (url.pathname === "/pair") {
         const computer = url.searchParams.get("computer") ?? "";
@@ -96,6 +98,11 @@ export class FakePhoneRelay {
   /** Say that a phone was removed, though it was not, as a relay in the wrong hands could. */
   claimRemoved(phone: string): void {
     for (const { computer } of this.meetings.values()) computer.send(JSON.stringify({ type: "removed", phone }));
+  }
+
+  /** Say something to every computer, in any words. */
+  tell(text: string): void {
+    for (const { computer } of this.meetings.values()) computer.send(text);
   }
 
   /** Give the computer a frame that no phone sent, as a relay in the wrong hands could. */
