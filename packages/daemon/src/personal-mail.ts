@@ -20,6 +20,8 @@ type Account = Partial<Registration> & {
   way?: "own" | "account";
   /** For the account way: the connection the account service counts, which each renewal names. */
   connection?: string;
+  /** For the account way: the link of this computer that the connection belongs to. It ends with that link. */
+  computer?: string;
   address: string;
   identity: string;
   send: boolean;
@@ -27,7 +29,22 @@ type Account = Partial<Registration> & {
   refresh: string;
   expires: number;
 };
-type Review = Operation & { idOfReview: string; address: string; google?: string };
+/** What the person knows an email by. It comes from the email itself, so it is shown as plain words only. */
+type About = { subject: string; from?: string };
+type Review = Operation & { idOfReview: string; address: string; google?: string; about?: About };
+/** How long a question about an email waits for the person. */
+const REVIEW_MS = 10 * 60_000;
+/** The emails of a search result, by their id, so that a later question can name one. */
+function emailsIn(value: unknown): Array<[string, About]> {
+  if (!value || typeof value !== "object") return [];
+  const lists = Object.values(value).filter(Array.isArray) as unknown[][];
+  return lists.flat().flatMap((each) => {
+    const { id, subject, from, sender } = (each ?? {}) as { id?: unknown; subject?: unknown; from?: { emailAddress?: { name?: unknown; address?: unknown } }; sender?: unknown };
+    if (typeof id !== "string" || typeof subject !== "string" || !subject.trim()) return [];
+    const who = from?.emailAddress?.name || from?.emailAddress?.address || sender;
+    return [[id, { subject: subject.slice(0, 200), ...(typeof who === "string" && who && { from: who.slice(0, 100) }) }] as [string, About]];
+  });
+}
 const opaque = () => randomBytes(32).toString("base64url");
 const fail = () => new CatervasError(403, "Check your account and reconnect in Skills & Connectors.");
 function registration(service: Provider, input: unknown) {
@@ -75,6 +92,7 @@ export interface MailByAccount {
 }
 
 const ACCOUNT_AGAIN = "Sign in to your Catervas account again in Settings, then reconnect.";
+const CONNECT_AGAIN = "The Catervas account of this computer changed. Connect this mailbox again.";
 const SIGN_IN_FIRST = "Sign in to your Catervas account under Settings first, or use your own app.";
 const NOT_OFFERED = "Email with a Catervas account is not available for this account yet. Use your own app instead.";
 const OWNER_ONLY = "Only the owner of this computer can connect email with a Catervas account. Use your own app instead.";
@@ -127,6 +145,11 @@ export class PersonalMail {
     return state === "open" ? "sign-in" : "unavailable";
   }
 
+  /** Whether the mailbox was connected through a link of this computer that ended: its sign-in cannot renew any more. */
+  private outlived(account: Account | undefined): boolean {
+    return account?.way === "account" && account.computer !== undefined && account.computer !== (this.byAccount?.account.computer ?? null);
+  }
+
   /** Note what the person should know about this connection, and give the error for the agent. */
   private refused(key: string, status: number, words: string) {
     this.problems.set(key, words);
@@ -174,7 +197,11 @@ export class PersonalMail {
   }
   private sessions = new Map<string, () => void>();
   private problems = new Map<string, string>();
-  private pending = new Map<string, { thread: string; review: Review; resolve: (answer: boolean) => void }>();
+  private pending = new Map<string, { thread: string; review: Review; resolve: (answer: boolean | null) => void }>();
+  /** The chats in which the person allowed every search and read, as "<mailbox> <thread>". Forgotten at a restart. */
+  private readable = new Set<string>();
+  /** The emails that a search found last, for each mailbox. */
+  private found = new Map<string, Map<string, About>>();
   private account(s: MailScope): Account | undefined {
     const saved = this.vault.get(mailKey(s));
     return saved ? JSON.parse(saved) : undefined;
@@ -187,7 +214,8 @@ export class PersonalMail {
       send: !!a?.send,
       way: a ? (a.way ?? "own") : undefined,
       waiting: this.sessions.has(key),
-      error: this.problems.get(key),
+      error: this.problems.get(key) ?? (this.outlived(a) ? CONNECT_AGAIN : undefined),
+      again: this.outlived(a),
       ways: { account: this.accountWay(s.provider, owner) },
     };
   }
@@ -202,7 +230,9 @@ export class PersonalMail {
     const connection = this.account(s)?.connection;
     if (connection) this.endConnection(s.agent, connection);
     this.cancel(s);
-    this.pending.get(key)?.resolve(false);
+    this.pending.get(key)?.resolve(null);
+    for (const each of this.readable) if (each.startsWith(key + " ")) this.readable.delete(each);
+    this.found.delete(key);
     this.vault.removePrefix(key);
   }
   /** The connections of an agent, kept beside its mailboxes, because the vault cannot list what it holds. */
@@ -221,6 +251,10 @@ export class PersonalMail {
   /** The agent is deleted: its connections stop counting at the account service. Its secrets go with the agent. */
   forgetAgent(agent: string) {
     for (const id of this.connections(agent)) this.endConnection(agent, id);
+  }
+  /** The reply that asked ended, or the question was taken away: nothing it asked about happens. */
+  withdraw(agent: string, thread: string) {
+    for (const [key, entry] of this.pending) if (entry.thread === thread && key.startsWith(`agent/${agent}/`)) entry.resolve(null);
   }
   private async exchange(reg: Registration, params: Record<string, string>) {
     const response = await this.http(urls(reg).token, {
@@ -249,6 +283,8 @@ export class PersonalMail {
     const key = mailKey(s),
       old = this.account(s);
     if (!valid() || (send && !old)) throw fail();
+    // Connected again after the account changed: the person keeps what they allowed before.
+    if (old?.send && this.outlived(old)) send = true;
     const viaAccount = old ? old.way === "account" : (input as { way?: unknown } | null)?.way === "account";
     let reg: Registration | null = null;
     if (viaAccount) {
@@ -326,11 +362,12 @@ export class PersonalMail {
           key,
           JSON.stringify(
             viaAccount
-              ? { way: "account", connection, token: grant.token, expires: grant.expires, refresh, address, identity, send }
+              ? { way: "account", connection, computer: this.byAccount!.account.computer, token: grant.token, expires: grant.expires, refresh, address, identity, send }
               : { ...reg, token: grant.token, expires: grant.expires, refresh, address, identity, send },
           ),
         );
         kept = true;
+        this.problems.delete(key);
         if (connection) this.keepConnection(s.agent, connection);
         // A new sign-in by account is a new connection: the one it replaces stops counting.
         if (viaAccount && old?.connection && old.connection !== connection) this.endConnection(s.agent, old.connection);
@@ -398,32 +435,47 @@ export class PersonalMail {
     const entry = this.pending.get(mailKey(s));
     return entry?.thread === thread ? entry.review : undefined;
   }
-  answer(s: MailScope, thread: string, id: string, allow: boolean) {
+  /** `always` allows every search and read in this chat. It means nothing for a send, which asks each time. */
+  answer(s: MailScope, thread: string, id: string, allow: boolean, always = false) {
     if (this.review(s, thread)?.idOfReview !== id) throw new CatervasError(409, "This review expired.");
-    this.pending.get(mailKey(s))!.resolve(allow);
+    const { review, resolve } = this.pending.get(mailKey(s))!;
+    if (allow && always && review.action !== "send") this.readable.add(`${mailKey(s)} ${thread}`);
+    resolve(allow);
   }
-  async use(s: MailScope, thread: string, op: Operation, valid: () => boolean) {
+  /**
+   * `shown` tells that a question waits and gives back what to call with its answer: true, false, or null when nobody
+   * answered it.
+   */
+  async use(s: MailScope, thread: string, op: Operation, valid: () => boolean, shown?: (review: Review) => (answer: boolean | null) => void) {
     const key = mailKey(s),
       account = this.account(s);
     if (!valid() || !account) throw fail();
     if (op.action === "send" && !account.send)
       throw new CatervasError(403, "Open Skills & Connectors, choose the email account, then select Enable sending. Keep the draft in chat.");
+    if (this.outlived(account)) throw new CatervasError(403, `${CONNECT_AGAIN} Ask the person to do this in Skills & Connectors, under Personal email.`);
     const current = () => valid() && this.account(s)?.token === account.token;
     const ask = (google?: string) => {
       if (!current() || this.pending.has(key))
         throw new CatervasError(409, "Check the account or finish the current review first.");
       return new Promise<boolean>((done) => {
-        const resolve = (answer: boolean) => {
+        const resolve = (answer: boolean | null) => {
+          if (this.pending.get(key)?.review !== review) return;
           clearTimeout(timer);
           this.pending.delete(key);
-          done(answer);
+          answered?.(answer);
+          done(answer === true);
         };
-        const timer = setTimeout(() => resolve(false), 180000);
+        const timer = setTimeout(() => resolve(null), REVIEW_MS);
         timer.unref();
-        this.pending.set(key, { thread, review: { ...op, address: account.address, idOfReview: randomUUID(), google }, resolve });
+        const id = op.action === "read" ? op.id : op.action === "send" ? op.replyTo : undefined;
+        const about = id === undefined ? undefined : this.found.get(key)?.get(id);
+        const review: Review = { ...op, address: account.address, idOfReview: randomUUID(), google, ...(about && { about }) };
+        this.pending.set(key, { thread, review, resolve });
+        const answered = shown?.(review);
       }).then((answer) => answer && current());
     };
-    if (!(await ask())) throw new CatervasError(403, "The email action stopped.");
+    const allowed = op.action !== "send" && this.readable.has(`${key} ${thread}`);
+    if (!allowed && !(await ask())) throw new CatervasError(403, "The person did not allow this, or did not answer. Nothing happened. Do not try again by yourself.");
     if (account.expires < Date.now() + 60000) {
       const grant =
         account.way === "account"
@@ -443,6 +495,7 @@ export class PersonalMail {
     const result = await mailRequest(s.provider, account.token, op, this.http, ask, current, inTurn);
     if (!current()) throw fail();
     if (op.action === "send") this.vault.set(key + "attempt", JSON.stringify({ time: Date.now(), result: "accepted" }));
+    if (op.action === "search") this.found.set(key, new Map(emailsIn(result)));
     return result;
   }
 }

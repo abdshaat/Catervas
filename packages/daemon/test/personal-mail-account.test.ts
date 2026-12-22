@@ -251,6 +251,25 @@ describe("renewing Outlook by account", () => {
   });
 });
 
+describe("a mailbox by account after the account of this computer changed", () => {
+  it("says at once that it must be connected again, and works again after that", async () => {
+    await linkAccount();
+    await connectByAccount();
+    expect(mail.status(outlook, true)).toMatchObject({ again: false, address: "sam@outlook.example" });
+    await account.signOut();
+    expect(mail.status(outlook, true)).toMatchObject({ again: true, error: "The Catervas account of this computer changed. Connect this mailbox again." });
+    await linkAccount("kim@example.com");
+    expect(mail.status(outlook, true)).toMatchObject({ again: true, ways: { account: "ready" } });
+    graph.mockClear();
+    await expect(mail.use(outlook, "thread", { action: "search", query: "hello" }, () => true)).rejects.toThrow("Connect this mailbox again");
+    expect(graph).not.toHaveBeenCalled();
+    await connectByAccount();
+    const now = mail.status(outlook, true);
+    expect(now).toMatchObject({ again: false, address: "sam@outlook.example" });
+    expect(now.error).toBeUndefined();
+  });
+});
+
 describe("Catervas's limits on calls to a mailbox by account", () => {
   /** One read of a mailbox, approved by the person. */
   async function read(scope = outlook) {

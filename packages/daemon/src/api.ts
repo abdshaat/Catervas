@@ -1568,8 +1568,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s), owner);
     }
     if (body.action === "answer") {
-      const { thread, id, allow } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean() }).parse(request.body);
-      manager.mail.answer(s, thread, id, allow);
+      const { thread, id, allow, always } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean(), always: z.boolean().optional() }).parse(request.body);
+      manager.mail.answer(s, thread, id, allow, always);
     } else if (body.action === "cancel") manager.mail.cancel(s);
     else manager.mail.disconnect(s);
     return manager.mail.status(s, manager.rights.mayReachMachine(personOf(request).id));

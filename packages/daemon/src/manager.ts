@@ -1,5 +1,5 @@
 import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
-import { operation, provider, type Provider } from "./mail-provider.js";
+import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
 import { codexLogin, codexPlan } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
 import { codemapText, contextFolderFiles, workflowsForNote, writeContextFolder } from "./context/delivery.js";
@@ -3623,7 +3623,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         const scope = this.mailScope(agentId, spec.ownerId, provider.parse(name));
         return this.mail.use(scope, thread, operation.parse(input), () =>
           this.mailAccess(scope) && this.currentConversation(agentId, conversation) === thread &&
-          this.liveState(agentId).busy.has(thread) && !this.store.runSessions(agentId).has(thread));
+          this.liveState(agentId).busy.has(thread) && !this.store.runSessions(agentId).has(thread),
+          this.mailQuestion(agentId, thread, scope.provider));
       },
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
@@ -3970,6 +3971,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       else signal.addEventListener("abort", () => this.settleOwnerQuestion(id, null), { once: true });
     }
     return answer;
+  }
+
+  /**
+   * Show that a question about an email waits: in its place in the chat, in the counts and on Waiting on you. It says
+   * nothing of the email itself. The card in the chat reads the details and answers through the email route.
+   */
+  private mailQuestion(agentId: string, thread: string, provider: "gmail" | "outlook"): (review: { idOfReview: string; action: "search" | "read" | "send" }) => (answer: boolean | null) => void {
+    return ({ idOfReview, action }) => {
+      const id = `${OWNER_QUESTION}${idOfReview}`;
+      const mail = provider === "gmail" ? "Gmail" : "Outlook";
+      const tool = action === "search" ? `search your ${mail} email` : action === "read" ? `read an email in ${mail}` : `send an email from ${mail}`;
+      // Closed from outside, such as when the agent stops: the review ends with it.
+      this.ownerQuestions.set(id, { agentId, sessionId: thread, resolve: () => this.mail.withdraw(agentId, thread) });
+      this.append(agentId, thread, { type: "permission.request", id, tool, toolKind: action === "send" ? "fetch" : "read", options: [], review: "email" });
+      return (answer) => this.settleOwnerQuestion(id, answer === null ? null : answer ? "allow" : "reject");
+    };
   }
 
   /** Ask the person about one connector tool call at Ask, with the three answers the spec names. */
@@ -5404,6 +5421,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.liveState(agentId).busy.has(sessionId)) {
       this.store.noteInterrupted(agentId, sessionId, "person", null);
     }
+    this.mail.withdraw(agentId, sessionId);
     // Stopping the reply of a job's run ends the run, or it would send the step again.
     this.jobs.onCancelled(agentId, sessionId);
     await this.endTurn(agentId, sessionId);
@@ -5469,7 +5487,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!this.ownerQuestions.has(permissionId)) {
         throw new CatervasError(404, "That approval request is no longer waiting.");
       }
-      const asked = this.liveState(agentId).permissions.get(permissionId)?.sessionId ?? null;
+      const question = this.liveState(agentId).permissions.get(permissionId);
+      if (question?.review === "email") throw new CatervasError(409, "Open the chat to see this email and answer there.");
+      const asked = question?.sessionId ?? null;
       this.settleOwnerQuestion(permissionId, optionId);
       this.noteAnswer(agentId, asked, permissionId, optionId, by);
       return;
@@ -5976,6 +5996,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           tool: event.tool,
           toolKind: event.toolKind,
           options: event.options,
+          ...(event.review && { review: event.review }),
           askFirst: this.firstReader(agentId, sessionId),
           askedAt: stored.ts,
         });
@@ -6011,7 +6032,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // The runner numbers its events by itself. Each one is moved up by the
     // number of events Catervas has added to the history since the runner
     // started, so that the two never claim the same number.
-    this.commit(agentId, live, { ...raw, seq: raw.seq + this.store.seqOffset(agentId), sessionId });
+    const event: AgentEvent = raw.event.type === "permission.request" && this.answerOfCatervas(agentId, raw.event) ? { ...raw.event, auto: true } : raw.event;
+    this.commit(agentId, live, { ...raw, event, seq: raw.seq + this.store.seqOffset(agentId), sessionId });
     // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
     // the maker's reason, which the error alone often does not (such as only "Authentication required").
     if (raw.event.type === "error" && this.modelInUse.has(agentId)) {
@@ -6095,6 +6117,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.jobs.onEvent(agentId, stored);
     if (stored.sessionId !== null && AgentManager.THREAD_EVENTS.has(stored.event.type)) this.tellThreads(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "turn.end") this.threads.onTurnEnd(agentId, stored.sessionId);
+    if (stored.sessionId !== null && stored.event.type === "turn.end") this.mail.withdraw(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "plan.update") this.threads.onProgress(agentId, stored.sessionId);
     const news = turnNews(stored);
     if (news) this.notices.onEvent(agentId, news);
@@ -6109,26 +6132,32 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /**
    * A harness that is set to ask does so before it uses one of Catervas's own
    * tools that change nothing outside Catervas, such as report_goal, give_file,
-   * ask_in_chat and the Design System's tools. Catervas answers yes itself, as it does for a job's
+   * ask_in_chat and the Design System's tools. The email tool is one too: Catervas asks the person about each email
+   * itself, so the harness's question would be a second one for the same thing. Catervas answers yes itself, as it does for a job's
    * finish_step, or each would wait on Waiting on you for the person. A harness
    * that does not give a tool's own name gets no such answer, and the person is
    * asked, which is the safe side to err on.
    */
   private allowCatervasTool(agentId: string, stored: StoredEvent): void {
-    const { event } = stored;
-    if (event.type !== "permission.request") return;
-    if (this.allowConnectorTool(agentId, event)) return;
-    if (!this.store.getAgent(agentId)?.spec.group) return;
+    if (stored.event.type !== "permission.request") return;
+    const allow = this.answerOfCatervas(agentId, stored.event);
+    if (allow) void this.resolvePermission(agentId, stored.event.id, allow.id).catch(() => undefined);
+  }
+
+  /** The answer Catervas itself gives to a harness's question, or null when the person is asked. */
+  private answerOfCatervas(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): PermissionOption | null {
+    // Once only: an answer that holds for good is the person's to give.
+    const allow = event.options.find((option) => option.kind === "allow_once") ?? null;
+    if (this.isConnectorTool(agentId, event)) return allow;
+    if (!this.store.getAgent(agentId)?.spec.group) return null;
     // Only the tool's own name counts, which the harness gives apart from the words it shows.
     // The words shown are no proof: for a shell command they are the command itself, so a
     // command that merely contained the tool's name would otherwise be allowed without the person.
-    const own = isGoalToolName(event.toolName) || isGiveFileToolName(event.toolName) || isAskInChatToolName(event.toolName) || isDesignSystemToolName(event.toolName) || isThreadToolName(event.toolName);
-    if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input)) return;
+    const own = isGoalToolName(event.toolName) || isGiveFileToolName(event.toolName) || isAskInChatToolName(event.toolName) || isDesignSystemToolName(event.toolName) || isThreadToolName(event.toolName) || isMailToolName(event.toolName);
+    if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input)) return null;
     // Such a tool changes no file and runs no command, so a request of such a kind is not one.
-    if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return;
-    // Once only: an answer that holds for good is the person's to give.
-    const allow = event.options.find((option) => option.kind === "allow_once");
-    if (allow) void this.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
+    if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return null;
+    return allow;
   }
 
   /**
@@ -6153,16 +6182,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * question is answered yes here, once, and the person is asked at most once. Only the tool's own name counts, and
    * only for a connector this agent has: every one of them reaches the agent program through Catervas's check.
    */
-  private allowConnectorTool(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): boolean {
+  private isConnectorTool(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): boolean {
     if (event.id.startsWith(OWNER_QUESTION) || typeof event.toolName !== "string") return false;
     const match = /^mcp__([a-z0-9-]+)__([A-Za-z0-9_.-]+)$/.exec(event.toolName);
     if (!match) return false;
     const spec = this.store.getAgent(agentId)?.spec;
-    if (!spec || !this.uses(spec).connectors.some((each) => each.config.name === match[1])) return false;
-    const allow = event.options.find((option) => option.kind === "allow_once");
-    if (!allow) return false;
-    void this.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
-    return true;
+    return spec !== undefined && this.uses(spec).connectors.some((each) => each.config.name === match[1]);
   }
 
   /** Add an event of the daemon's own making to an agent's history. */
