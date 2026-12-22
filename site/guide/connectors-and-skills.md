@@ -228,7 +228,7 @@ A connector often has many tools, and they do very different things. For example
 | Ask | The agent stops and asks you first, on **Waiting on you** and in the chat. If the agent is connected to Discord or Slack, the question also arrives there with buttons. You can allow the use once, refuse it, or always allow that category for this agent. |
 | Always allow | The agent uses these tools with no question. |
 
-Catervas does this check itself, outside the agent program. So the levels apply in the same way to every agent program, such as Claude Code, Codex and Hermes.
+Catervas does this check itself, outside the agent program. So the levels apply in the same way to every agent program, such as Claude Code and Codex.
 
 To set the levels for one agent, follow these steps:
 
@@ -335,12 +335,6 @@ These skills use small Python programs, which the agent installs the first time 
 - change a Word or PowerPoint file into a PDF.
 
 Catervas does not install LibreOffice for you. When a task needs LibreOffice and it is not there, the agent says so and tells you what to install.
-
-### The Catervas guide, for Cato
-
-An agent on Cato also gets the skill **Catervas guide** (`catervas-guide`). It tells Cato which Catervas tool fits each request. For example, a report becomes a page, a list becomes a table in a page, and each request of the person is recorded in the thread. It also tells Cato how to use the workspace's knowledge pages. Agents on other programs do not get it.
-
-Cato gets the guide when it is made, and an older Cato gets it at its next start. Each start brings the guide up to date with Catervas. If you switch it off, Catervas does not add it again.
 
 ## Writing your own skill
 

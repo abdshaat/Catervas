@@ -35,8 +35,8 @@ describe("an agent program that left Catervas", () => {
 
   it("is named nowhere else in the product or its guide", () => {
     const root = path.join(import.meta.dirname, "..", "..", "..");
-    // Files whose words must stay: the list itself, credits for text and pictures taken over, and this test's own kind.
-    const allowed = new Set(["packages/adapters/src/builtin.ts", "packages/core/src/soul.ts", "packages/web/src/logos.ts"]);
+    // Files whose words must stay: the list itself, credits for text and pictures, and what the guide tells their owners.
+    const allowed = new Set(["packages/adapters/src/builtin.ts", "packages/core/src/soul.ts", "packages/web/src/logos.ts", "site/guide/signing-in.md"]);
     const files = [...["packages", "site/guide", "scripts"].flatMap((folder) => listed(root, folder)), "README.md"];
     const named = files
       .filter((file) => /\.(ts|tsx|mjs|css|md|mts)$/.test(file) && !/\/(test|dist|node_modules|skill-catalog)\//.test(file) && !allowed.has(file))

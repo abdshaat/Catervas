@@ -56,6 +56,6 @@ The check runs when you open the section. After you fix something, **Check again
 
 ## An agent program's own settings file
 
-Under **Instructions** in an agent's Settings, you can also change the agent program's own settings file for that agent. This file is `settings.json` for Claude Code, `config.toml` for Codex and `config.yaml` for Hermes. Codex's and Hermes's files open in a plain box, exactly as written.
+Under **Instructions** in an agent's Settings, you can also change the agent program's own settings file for that agent. This file is `settings.json` for Claude Code and `config.toml` for Codex. Codex's file opens in a plain box, exactly as written.
 
 Catervas checks the text before it saves it. If Catervas finds a mistake that will stop the program from starting, it says which line has the mistake. Then it saves nothing. An example of such a mistake is a quotation that is not closed.
