@@ -24,7 +24,9 @@ When the key is in your keyring, start Catervas from your desktop session. If yo
 2. Choose **Backups**.
 3. Press **Make a backup now**.
 
-The same section lists every backup with its date and size. This command in a terminal does the same:
+Catervas first counts the files. Then a bar shows how much of the backup is ready. You can leave the page and continue to work, because Catervas makes the backup on its own. To end a backup early, press **Stop**. Catervas then removes the unfinished copy.
+
+The same section lists every finished backup with its date and size. This command in a terminal does the same:
 
 ```bash
 catervas backup
@@ -38,9 +40,13 @@ A backup holds these items:
 - the shelf of connectors and skills
 - each agent's own folder.
 
-You can make a backup while agents work.
+You can make a backup while agents work. Catervas makes one backup at a time.
 
 A backup does not include project folders, because they can be large. Also, the code in them belongs in its repository. Push your agents' work before you rely on a backup.
+
+A backup also leaves out the downloads that programs keep in an agent's own folder, such as `.cache` and `.npm`. Programs download these files again when they need them. If you restore a backup, Catervas does not remove the downloads that are there.
+
+Catervas checks the room on your disk before it copies. If the backup would leave less than 1 GB free, Catervas does not start it, and tells you so.
 
 ::: warning A backup is as sensitive as Catervas itself
 Treat each copy of a backup as you treat a password. A backup contains the key that opens your saved keys and sign-ins. It contains this key even when your computer's password store also keeps the key. As a result, you can restore the backup on its own. Catervas keeps the backup inside its own folder.

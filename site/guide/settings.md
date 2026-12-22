@@ -30,9 +30,9 @@ This section sets how long a loop can continue before it stops and asks you whet
 
 ## Backups
 
-**Make a backup now** copies your agents, conversations, keys, sign-ins, connectors and skills into Catervas's own folder. You can safely make a backup while agents work. The list below shows every backup, newest first, with its date and size.
+**Make a backup now** copies your agents, conversations, keys, sign-ins, connectors and skills into Catervas's own folder. You can safely make a backup while agents work. A bar shows how much of the backup is ready, and **Stop** ends it early. The list below shows every backup, newest first, with its date and size.
 
-A backup does not include project folders. So push your agents' work before you rely on a backup. [Your data and backups](/guide/data-and-backups) tells more about what a backup holds.
+A backup does not include project folders or the downloads that programs keep for themselves. So push your agents' work before you rely on a backup. [Your data and backups](/guide/data-and-backups) tells more about what a backup holds.
 
 A restore replaces what Catervas holds now. So you restore a backup from a terminal, while Catervas is stopped:
 

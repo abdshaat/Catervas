@@ -92,6 +92,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/doctor": machine,
   "GET /api/update": machine,
   "GET /api/backups": machine,
+  "GET /api/backups/progress": machine,
+  "DELETE /api/backups/progress": machine,
   "GET /api/loop-settings": machine,
   "PUT /api/loop-settings": machine,
   "POST /api/backups": machine,

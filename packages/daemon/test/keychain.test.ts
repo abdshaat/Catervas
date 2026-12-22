@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { macKeychainStore, secretToolStore, systemKeyStore, type KeyStore } from "../src/keychain.js";
 import { loadVaultKey, Vault } from "../src/vault.js";
 import { startDaemon, type LibraryConnector } from "../src/index.js";
-import { Client, tempHome } from "./helpers.js";
+import { Client, backUp, tempHome } from "./helpers.js";
 
 /** A keychain kept in memory, which can be told to refuse or to give back the wrong key. */
 function memoryStore(options: { refuse?: boolean; garble?: boolean } = {}): KeyStore & { value: string | null } {
@@ -201,7 +201,7 @@ describe("a backup when the key is in the keychain", () => {
         secrets: { DB_PASSWORD: "hunter2" },
       });
       expect(fs.existsSync(keyFile)).toBe(false);
-      const made = await client.call<{ name: string }>("POST", "/api/backups");
+      const made = await backUp(client);
       const saved = path.join(home, "backups", made.name);
       expect(fs.readFileSync(path.join(saved, "vault.key"), "utf8")).toBe(store.value);
       // The backup opens with no keychain at all.

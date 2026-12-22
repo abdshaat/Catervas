@@ -24,7 +24,7 @@ import {
   type StoredEvent,
 } from "@catervas/core";
 import type { Toolchain } from "@catervas/runtimes";
-import { createBackup, listBackups } from "./backup.js";
+import { listBackups, type Backups } from "./backup.js";
 import { catalogOffered, skillCatalogEntries } from "./catalog.js";
 import { pageTextAnswer } from "./page-search.js";
 import type { CatervasAccount } from "./catervas-account.js";
@@ -86,8 +86,8 @@ export interface ApiOptions {
   webDir: string | null;
   /** Catervas's own folder. */
   home: string;
-  /** The key that locks the vault, written into a backup when it is kept in the keychain. */
-  vaultKey: Buffer;
+  /** Makes the backups that the dashboard asks for, one at a time. */
+  backups: Backups;
   /** Whether a newer release of Catervas exists. Left out, nothing is said about updates. */
   updates?: UpdateCheck;
   /**
@@ -460,9 +460,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // What Catervas last learned about a newer release. It never asks GitHub here: the daily check does.
   routes.get("/api/update", async () => options.updates?.news() ?? NO_UPDATE_NEWS);
   routes.get("/api/backups", async () => listBackups(options.home));
-  routes.post("/api/backups", async (_request, reply) =>
-    reply.code(201).send(await createBackup(options.home, options.vaultKey)),
-  );
+  // A backup can take minutes, so this answers at once. The dashboard then asks how far it is.
+  routes.post("/api/backups", async (_request, reply) => reply.code(202).send(options.backups.start()));
+  routes.get("/api/backups/progress", async () => options.backups.state());
+  routes.delete("/api/backups/progress", async () => options.backups.stop());
 
   // GitHub accounts. One sign-in can be given to any number of agents.
   // Discord, as a second way to reach agents. The bot is the owner's own.
