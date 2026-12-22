@@ -89,6 +89,8 @@
   --color-wait: #e0336e;
   --color-wait-soft: #ffe5ee;
   --color-wait-ink: #9c1846;
+  /* Words on the full wait colour, such as the number beside Waiting on you. */
+  --color-on-wait: #ffffff;
   --color-work: #1a86cf;
   --color-work-soft: #e0f1fc;
   --color-work-ink: #0a5687;
@@ -219,6 +221,7 @@
   --color-wait: #ff5c8a;
   --color-wait-soft: #3a1c27;
   --color-wait-ink: #ffa3bd;
+  --color-on-wait: #14161a;
   --color-work: #3fb6ff;
   --color-work-soft: #162a39;
   --color-work-ink: #93d4ff;
@@ -1140,7 +1143,7 @@ summary {
     border-radius: 999px;
     padding: 0 5px;
     background: var(--color-wait);
-    color: #fff;
+    color: var(--color-on-wait);
     font-size: 11px;
     font-weight: 650;
   }

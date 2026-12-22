@@ -24,7 +24,7 @@ import { Button, ConfirmButton, EmptyNote, FIELD, SymbolTile } from "./ui";
 
 /**
  * The Loops tab of an agent, beside Skills: work the agent repeats round after round until its yes-or-no question
- * is answered no, as "take the most urgent card and do it, as long as there are cards in To do". A loop is written
+ * is answered no, as "take the most urgent open issue and fix it, as long as there are open issues". A loop is written
  * here by hand, as a small drawing of its two steps whose words are changed in place, or described in words for the
  * agent to write. It stops by itself at its limit and asks the person whether to go on. See loops.ts for the words.
  */
@@ -460,7 +460,7 @@ function Describe({ agent, onScratch }: { agent: AgentView; onScratch: () => voi
         id="loop-words"
         rows={2}
         className="bare block max-h-60 min-h-12 w-full resize-none bg-transparent text-[15px] leading-6 outline-none placeholder:text-ink-3 [field-sizing:content]"
-        placeholder={`Describe a loop for ${agent.name}, such as: do the cards in To do by urgency until none are left.`}
+        placeholder={`Describe a loop for ${agent.name}, such as: fix the open issues, one each round, until none are left.`}
         value={words}
         maxLength={4000}
         disabled={sending}
@@ -683,7 +683,7 @@ function LoopEditor({
             <textarea
               aria-label="The yes-or-no question the agent answers after each round"
               className={`${FIELD} min-h-36 w-full`}
-              placeholder="Are there still cards in To do?"
+              placeholder="Are there still open issues?"
               value={draft.goOn}
               onChange={(event) => change({ goOn: event.target.value })}
             />

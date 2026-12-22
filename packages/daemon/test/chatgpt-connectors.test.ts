@@ -187,6 +187,25 @@ describe("an agent's ChatGPT connectors", { timeout: 120_000 }, () => {
     await expect(allow(agent.id, "connector_linear", true)).rejects.toMatchObject({ status: 404 });
   });
 
+  it("are off for an agent that starts or runs, also when Catervas stops right after the switch", async () => {
+    const agent = await make(false);
+    plan(agent, "ada");
+    await post(agent.id, "refresh");
+    await allow(agent.id, "connector_gmail", true);
+    const starting = client.call("POST", `/api/agents/${agent.id}/start`);
+    await vi.waitFor(async () => expect((await client.agent(agent.id)).state).not.toBe("stopped"), { interval: 5 });
+    await allow(agent.id, "connector_gmail", false);
+    await starting;
+    await until(agent, "features.apps=false");
+
+    await allow(agent.id, "connector_gmail", true);
+    await until(agent, '"connector_gmail"={enabled=true}');
+    await allow(agent.id, "connector_gmail", false);
+    await client.daemon.close();
+    client = await boot(home);
+    await until(agent, "features.apps=false");
+  });
+
   it("give a connector and the plugin of the same name one switch, and a plugin over many services none of them", async () => {
     has([app("Linear", ["Linear", "Data Analytics"]), app("Slack", ["Data Analytics"])], ["Linear", "Data Analytics"]);
     const agent = await make(false);

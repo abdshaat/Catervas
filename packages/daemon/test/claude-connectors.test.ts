@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
 import type { ClaudeConnectorsView, ModelCenterView } from "@catervas/core";
 import type { AgentView, GroupView } from "../src/index.js";
-import { connectorKey, connectorKeyOfTool, readAuthStatus, readConnectors } from "../src/claude-connectors.js";
+import { ClaudeConnectors, connectorKey, connectorKeyOfTool, readAuthStatus, readConnectors } from "../src/claude-connectors.js";
 import { Client, boot, send, tempHome } from "./helpers.js";
 
 /**
@@ -38,6 +38,39 @@ describe("what Claude Code prints", () => {
     expect(connectorKeyOfTool("mcp__claude_ai_Microsoft_365__get_me")).toBe("claude_ai_Microsoft_365");
     expect(connectorKeyOfTool("mcp__catervas-workspace__create_page")).toBeNull();
     expect(connectorKeyOfTool("Bash")).toBeNull();
+  });
+});
+
+describe("a switch pressed while Catervas reads the account", () => {
+  const AUTH = JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "ada@example.com", subscriptionType: "max" });
+  const LIST = JSON.stringify({ type: "system", subtype: "init", mcp_servers: [{ name: "claude.ai Gmail", status: "connected" }] });
+  it("stays as the person left it", async () => {
+    const kept = new Map<string, string>();
+    let signedIn: () => void = () => undefined;
+    const run = (args: string[]) =>
+      args[0] === "auth"
+        ? new Promise<{ code: number; output: string }>((resolve) => (signedIn = () => resolve({ code: 0, output: AUTH })))
+        : Promise.resolve({ code: 0, output: LIST });
+    const claude = new ClaudeConnectors({
+      hostSetting: (key: string) => kept.get(key) ?? null,
+      setHostSetting: (key: string, value: string) => void kept.set(key, value),
+      run: (_agent: string, args: string[]) => run(args),
+      addSource: () => undefined, removeSource: () => null, useSource: () => undefined, source: () => ({ otherKey: false, limitedUntil: null }),
+      changed: () => undefined, restart: () => undefined, gateCommand: "gate",
+    } as unknown as ConstructorParameters<typeof ClaudeConnectors>[0]);
+    const on = () => claude.view("a").connectors.filter((each) => each.on).map((each) => each.name);
+    const look = async (during: () => void) => {
+      const done = claude.refresh("a");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      during();
+      signedIn();
+      await done;
+    };
+    await look(() => undefined);
+    await look(() => void claude.allow("a", "Gmail", true));
+    expect(on()).toEqual(["Gmail"]);
+    await look(() => void claude.allow("a", "Gmail", false));
+    expect(on()).toEqual([]);
   });
 });
 

@@ -438,7 +438,7 @@ export const ConnectRepositoriesInput = z.object({
    * Every repository the workspace's agents are to work on, as "owner/name": the ones already connected that stay,
    * and new ones to connect. null lets them use every repository the account reaches again.
    */
-  repositories: z.array(RepositoryName).max(100).nullable(),
+  repositories: z.array(RepositoryName).max(100, "Tick at most 100 repositories, or choose all of them.").nullable(),
 });
 export type ConnectRepositoriesInput = z.infer<typeof ConnectRepositoriesInput>;
 

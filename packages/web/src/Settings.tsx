@@ -489,15 +489,17 @@ export function Settings({
           <Button onClick={() => void store.exportAgent(agent)}>Save {agent.name} as a file</Button>
         </Section>
 
-        <Section
-          title="Duplicate"
-          icon={<Copy size={15} aria-hidden />}
-          hint="Same settings, fresh history, empty project folder."
-        >
-          <Button onClick={() => void store.duplicate(agent.id)}>
-            Duplicate {agent.name}
-          </Button>
-        </Section>
+        {agent.retired === undefined && (
+          <Section
+            title="Duplicate"
+            icon={<Copy size={15} aria-hidden />}
+            hint="Same settings, fresh history, empty project folder."
+          >
+            <Button onClick={() => void store.duplicate(agent.id)}>
+              Duplicate {agent.name}
+            </Button>
+          </Section>
+        )}
 
         <div className="pt-6">
           <Section
