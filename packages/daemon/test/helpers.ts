@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { DB_NAME, type StoredEvent } from "@catervas/core";
-import { startDaemon, type AgentView, type Daemon, type SessionView } from "../src/index.js";
+import { startDaemon, type AgentView, type BackupInfo, type BackupState, type Daemon, type SessionView } from "../src/index.js";
 import { STAND_IN_HEADER } from "../src/sockets.js";
 import { Store } from "../src/store.js";
 
@@ -245,6 +245,17 @@ export async function boot(
   more: Partial<Parameters<typeof startDaemon>[0]> = {},
 ): Promise<Client> {
   return new Client(await startDaemon({ home, port: 0, hostHome, ...more }));
+}
+
+/** Make a backup from the dashboard and wait until it is finished, as a person does. */
+export async function backUp(client: Client): Promise<BackupInfo> {
+  await client.call("POST", "/api/backups");
+  for (;;) {
+    const state = await client.call<BackupState>("GET", "/api/backups/progress");
+    if (state.phase === "done") return state.backup;
+    if (state.phase !== "running") throw new Error(`The backup ended as ${JSON.stringify(state)}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 export function isAlive(pid: number): boolean {

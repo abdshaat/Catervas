@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { AgentView, Finding, GroupView } from "@catervas/daemon";
 import {
+  backupEndWords,
+  backupProgressWords,
+  backupSizeWords,
   findingSummary,
   forgetQuestion,
   gitHubAccountUsers,
@@ -126,5 +129,32 @@ describe("the setup check", () => {
     );
     expect(findingSummary([{ level: "problem", text: "x" }])).toBe("1 thing needs your attention.");
     expect(findingSummary([])).toBe("The check found nothing to report.");
+  });
+});
+
+describe("a backup on its way", () => {
+  const running = { phase: "running" as const, startedAt: 0, files: 1200, totalFiles: 4000, bytes: 1_500_000_000, totalBytes: 6_000_000_000 };
+
+  it("says how much is copied, and rounds down so that it never says 100% before the end", () => {
+    expect(backupProgressWords({ ...running, stage: "copying", done: 0.2567 })).toEqual({ percent: 25, words: "1.5 GB of 6.0 GB copied" });
+    expect(backupProgressWords({ ...running, stage: "copying", done: 0.9999 }).percent).toBe(99);
+  });
+
+  it("gives no percentage while it still counts the files", () => {
+    expect(backupProgressWords({ ...running, stage: "counting", done: 0 })).toEqual({ percent: null, words: "Counting your files: 1,200 so far" });
+  });
+
+  it("says how it ended, with the files that it could not read", () => {
+    const backup = { name: "20261222-140000", createdAt: 0, bytes: 6_000_000_000, unread: 0 };
+    expect(backupEndWords({ phase: "done", backup })).toBe("Backup made, 6.0 GB.");
+    expect(backupEndWords({ phase: "done", backup: { ...backup, unread: 2 } })).toBe("Backup made, 6.0 GB. Catervas could not read 2 files, so the backup does not hold them.");
+    expect(backupEndWords({ phase: "failed", error: "The disk is full." })).toBe("The backup was not made. The disk is full.");
+    expect(backupEndWords({ phase: "stopped" })).toBe("You stopped the backup. Catervas removed its unfinished copy.");
+    expect(backupEndWords({ phase: "idle" })).toBe("");
+  });
+
+  it("says so when an earlier version did not write down a backup's size", () => {
+    expect(backupSizeWords(null)).toBe("Size not known");
+    expect(backupSizeWords(1_500_000)).toBe("1.5 MB");
   });
 });
