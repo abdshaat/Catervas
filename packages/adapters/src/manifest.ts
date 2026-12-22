@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { MODEL_SOURCE_KINDS } from "@catervas/core";
-import { ensureBridge } from "./bridges.js";
+import { ensureBridge, helpersFolder } from "./bridges.js";
 import { ContextRules, importContext, inspectContext } from "./context.js";
 import { detectBinary, answersYes } from "./detect.js";
 import { NODE_COMMAND, type HarnessAdapter, type MaterializeContext } from "./types.js";
@@ -384,7 +384,7 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
         env,
         cwd: ctx.paths.workspace,
         // The helper lives in Catervas's folder on this machine.
-        mounts: [path.join(ctx.catervasHome, "bridges")],
+        mounts: [helpersFolder(ctx.catervasHome, entry)],
       };
     },
   };

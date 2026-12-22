@@ -154,7 +154,7 @@ try {
     });
     const seen = new Set();
     console.log(`        events: ${events.filter(([, type]) => !seen.has(type) && seen.add(type)).map(([at, type]) => `${type} ${((new Date(at).getTime() - said) / 1000).toFixed(1)}`).join(", ")}`);
-    console.log(`        ${inside("head -n 1 /tmp/walk-claude.log | cut -c1-24; for d in ~/.catervas/bridges/*; do date -u -r $d/package-lock.json +helper:%T; done; date -u -r ~/.catervas/daemon.json +daemon:%T").replaceAll("\n", "  ")}  approved:${new Date(said).toISOString().slice(11, 19)}`);
+    console.log(`        ${inside("head -n 1 /tmp/walk-claude.log | cut -c1-24; ls ~/.catervas/bridges 2>/dev/null; date -u -r ~/.catervas/daemon.json +daemon:%T").replaceAll("\n", "  ")}  approved:${new Date(said).toISOString().slice(11, 19)}`);
     await sleep(800);
     await shoot(page, "07-answer");
   }

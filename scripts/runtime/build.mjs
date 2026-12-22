@@ -12,6 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { bridgeName } from "../../packages/adapters/dist/index.js";
 import { planModules, writeModules } from "./layout.mjs";
 import { tryIt } from "./try.mjs";
 
@@ -77,6 +78,32 @@ const packed = path.join(release, `catervas-${version}.tgz`);
 if (process.env.CATERVAS_PACKED !== "yes") execFileSync(process.execPath, [path.join(root, "scripts", "pack.mjs")], { stdio: ["ignore", "ignore", "inherit"] });
 execFileSync("tar", ["-xzf", packed, "-C", stage, "--strip-components", "1", "package/THIRD_PARTY_NOTICES.md"]);
 
+// The helper programs that connect Catervas to Claude Code and Codex, at the versions and checksums of the lock files
+// in helpers/. A package whose licence does not let others hand it out stays out. Catervas fetches it from its makers.
+const FREE = /^\(?(MIT|ISC|Apache-2\.0|BSD-2-Clause|BSD-3-Clause|0BSD|BlueOak-1\.0\.0|Unlicense|CC0-1\.0)( (OR|AND) [\w.-]+)*\)?$/;
+for (const helper of fs.readdirSync(path.join(here, "helpers"))) {
+  const work = path.join(release, "helpers", helper);
+  fs.rmSync(work, { recursive: true, force: true });
+  fs.cpSync(path.join(here, "helpers", helper), work, { recursive: true });
+  execFileSync(path.join(stage, "node", "bin", "npm"), ["ci", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: work, stdio: "inherit" });
+  const [[name, helperVersion]] = Object.entries(read(path.join(work, "package.json")).dependencies);
+  const lock = read(path.join(work, "package-lock.json")).packages;
+  const plan = planModules([{ name, source: path.join(work, "node_modules", name) }]);
+  const missing = [];
+  for (const place of [...plan.keys()]) {
+    const { name: of, license } = read(path.join(plan.get(place), "package.json"));
+    if (FREE.test(typeof license === "string" ? license : "")) continue;
+    if (place !== of) throw new Error(`${of} must be fetched from its makers, but it is needed at ${place}.`);
+    const { resolved, integrity } = lock[`node_modules/${of}`];
+    missing.push({ name: of, resolved, integrity });
+    plan.delete(place);
+  }
+  const place = path.join(stage, "helpers", bridgeName({ package: name, version: helperVersion }));
+  writeModules(plan, path.join(place, "node_modules"), target);
+  fs.writeFileSync(path.join(place, "missing.json"), `${JSON.stringify(missing, null, 2)}\n`);
+  console.log(`The helper ${name} ${helperVersion}, without ${missing.map((each) => each.name).join(", ") || "nothing"}.`);
+}
+
 fs.writeFileSync(
   path.join(stage, "bin", "catervas"),
   `#!/bin/sh
@@ -89,6 +116,7 @@ done
 top=$(cd "$(dirname "$self")/.." && pwd -P)
 # Node.js keeps the code it prepared here, so that the next start is quicker.
 export NODE_COMPILE_CACHE="$top/cache" NODE_COMPILE_CACHE_PORTABLE=1
+export CATERVAS_HELPERS="$top/helpers"
 exec "$top/node/bin/node" "$top/app/node_modules/@catervas/cli/dist/main.js" "$@"
 `,
   { mode: 0o755 },
@@ -102,7 +130,7 @@ fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }
 if (!fs.existsSync(path.join(stage, "cache"))) throw new Error("Node.js kept no prepared code.");
 
 const file = path.join(release, `catervas-runtime-${version}-${target}.tar.gz`);
-execFileSync("tar", ["-czf", file, "-C", stage, "node", "app", "bin", "cache", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"], {
+execFileSync("tar", ["-czf", file, "-C", stage, "node", "app", "bin", "cache", "helpers", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"], {
   env: { ...process.env, GZIP: "-9", COPYFILE_DISABLE: "1" },
 });
 const about = { version, target, node: node.version, sha256: sha256(file), bytes: fs.statSync(file).size };

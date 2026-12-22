@@ -24,7 +24,7 @@ jobs:
         with: { node-version: 24, cache: pnpm, cache-dependency-path: "**/pnpm-lock.yaml" }
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm vitest run packages/core/test/tunnel.test.ts packages/cli/test packages/adapters/test/detect.test.ts packages/daemon/test/browser-sign-in.test.ts packages/daemon/test/plan-sign-in.test.ts packages/daemon/test/codex-plan.test.ts packages/web/test/quickStart.test.ts packages/web/test/connectModel.test.ts packages/web/test/modelCenter.test.ts
+      - run: pnpm vitest run packages/core/test/tunnel.test.ts packages/cli/test packages/adapters/test packages/daemon/test/browser-sign-in.test.ts packages/daemon/test/plan-sign-in.test.ts packages/daemon/test/codex-plan.test.ts packages/web/test/quickStart.test.ts packages/web/test/connectModel.test.ts packages/web/test/modelCenter.test.ts
       - run: pnpm install --frozen-lockfile
         if: always()
         working-directory: desktop

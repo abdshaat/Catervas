@@ -59,6 +59,11 @@ describe("the libraries of the ready-made Catervas", () => {
     const write = (manifest: object) => fs.writeFileSync(path.join(app, "package.json"), JSON.stringify(manifest));
     write({ name: "@catervas/app", optionalDependencies: { mac: "1" } });
     expect([...planModules([{ name: "@catervas/app", source: app }]).keys()]).toEqual(["@catervas/app"]);
+    // A library that another one only uses when it is there is taken when it is there.
+    const zod = pack("zod", "4.0.0");
+    write({ name: "@catervas/app", peerDependencies: { zod: "4", gone: "1" } });
+    link(app, "zod", zod, false);
+    expect([...planModules([{ name: "@catervas/app", source: app }]).keys()]).toEqual(["@catervas/app", "zod"]);
     write({ name: "@catervas/app", dependencies: { lost: "1" } });
     expect(() => planModules([{ name: "@catervas/app", source: app }])).toThrow(/lost/);
   });
