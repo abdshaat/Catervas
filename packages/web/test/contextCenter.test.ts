@@ -355,6 +355,9 @@ describe("a waiting proposal", () => {
     expect(card("Answer in `plain` words.")).toMatch(/<strong[^>]*>three<\/strong>/);
     expect(card("Answer in `plain` words.")).not.toContain("<pre");
     expect(words(card(null))).toContain(CONTEXT_WORDS.gone);
+    // Catervas refuses to approve such a proposal, so only Refuse can be pressed.
+    expect(card(null).match(/<button[^>]*\sdisabled=""/g)).toHaveLength(2);
+    expect(card("Answer in `plain` words.")).not.toMatch(/<button[^>]*\sdisabled=""/);
     // The file is not read yet: the card does not say that the item is gone.
     expect(words(card(undefined))).not.toContain(CONTEXT_WORDS.gone);
   });
@@ -364,6 +367,7 @@ describe("a waiting proposal", () => {
     expect(proposalHeading({ action: "remove", item: "ctx_aaaaaaaa" }, summary(memory))).toBe("Remove an item of Memory");
     expect(proposalBefore({ action: "change", item: "Base branch" }, project)).toBe("## Base branch\n\n`main`");
     expect(proposalBefore({ action: "add", item: null }, project)).toBeNull();
+    expect(proposalBefore({ action: "change", item: "" }, { ...project, text: "Sells shoes.\n\n## Base branch\n\nmain" })).toBe("Sells shoes.");
   });
 });
 

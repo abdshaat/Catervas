@@ -63,7 +63,7 @@ The top of the Context center shows four numbers:
 
 ## Finding a file in a long list
 
-The list on the left scrolls by itself, so the file that you open stays in view. A long list of guides, or of the notes of one repository, shows its first 8 rows. Press **Show 20 more** at its end to see the next rows, and **Show fewer** to fold it again. When the list holds many files, type part of a name in **Find a file by its name** at its top. The list then shows every file whose name holds those letters.
+The list on the left scrolls by itself, so the file that you open stays in view. A long list of guides, or of the notes of one repository, shows its first 8 rows. Press the button at its end, such as **Show 20 more**, to see the next rows, and **Show fewer** to fold it again. When the list holds many files, type part of a name in **Find a file by its name** at its top. The list then shows every file whose name holds those letters.
 
 On a phone, the list and the open file take turns. Press **All files** above a file to go back to the list.
 
@@ -72,17 +72,6 @@ On a phone, the list and the open file take turns. Press **All files** above a f
 Choose a file or a guide in the list. It opens as formatted text, with its headings, lists, tables and code. The line under its name shows its version, who saved it and when. For a file, this line also shows its size against its limit.
 
 A note of the code map shows its lessons first. The part that Catervas writes from the code, **Structure**, comes after them.
-
-## The base branch and the workflows
-
-Each workflow tells the agent which branch new work starts from. Catervas reads this branch from the project description:
-
-- For one branch in the whole project, write a line such as ``Base branch: `development` ``.
-- When repositories use different branches, write one line for each repository, such as ``- `catervas/shop`, base branch `development` ``.
-
-When the project description names no branch, the workflow tells the agent to look for it in the repository's own rules.
-
-The three workflows start with a text from Catervas. When an update of Catervas brings a better text, a workflow that you never changed gets it. A workflow that you changed stays as you wrote it.
 
 ## Changing a file
 
@@ -106,6 +95,17 @@ If you open another file or a guide before you save, Catervas keeps your text. W
 Each item of the memory shows its full text, its kind, the day it was written, where it came from and its evidence.
 
 When the project description is empty, the page says what to write in it. Press **Start from an outline** to fill the editor with one heading for each subject. Then write under each heading and press **Save**.
+
+## The base branch and the workflows
+
+Each workflow tells the agent which branch new work starts from. Catervas reads this branch from the project description:
+
+- For one branch in the whole project, write a line such as ``Base branch: `development` ``.
+- When repositories use different branches, write one line for each repository, such as ``- `catervas/shop`, base branch `development` ``.
+
+When the project description names no branch, the workflow tells the agent to look for it in the repository's own rules.
+
+The three workflows start with a text from Catervas. When an update of Catervas brings a better text, a workflow that you never changed gets it. A workflow that you changed stays as you wrote it.
 
 ## Earlier versions
 

@@ -320,9 +320,10 @@ export function proposalHeading(proposal: Pick<ContextProposal, "action" | "item
 
 /** The text that a change or a removal touches, as the file holds it now; null for an addition or a part that is gone. */
 export function proposalBefore(proposal: Pick<ContextProposal, "action" | "item">, file: ContextFile | null): string | null {
-  if (proposal.action === "add" || !proposal.item || !file) return null;
+  if (proposal.action === "add" || !file) return null;
   if (file.kind === "project") {
-    const wanted = proposal.item.replace(/^#+\s*/, "").trim().toLowerCase();
+    // The text before the first heading is the section with no name.
+    const wanted = (proposal.item ?? "").replace(/^#+\s*/, "").trim().toLowerCase();
     return projectSections(file.text).find((section) => section.heading.toLowerCase() === wanted)?.text.trim() ?? null;
   }
   return file.items?.find((item) => item.id === proposal.item)?.text ?? null;
@@ -1010,6 +1011,8 @@ export function ProposalCard({
   onRefuse: () => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  // The server refuses to approve a change to a part that the file does not hold any more.
+  const gone = proposal.action !== "add" && before === null;
   return (
     <li className="panel px-4 py-3">
       <header className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -1064,11 +1067,11 @@ export function ProposalCard({
         </p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button variant="primary" disabled={busy} aria-busy={busy} icon={<Check size={14} aria-hidden="true" />} onClick={() => onApprove(editing ?? undefined)}>
+        <Button variant="primary" disabled={busy || gone} aria-busy={busy} icon={<Check size={14} aria-hidden="true" />} onClick={() => onApprove(editing ?? undefined)}>
           {CONTEXT_WORDS.approve}
         </Button>
         {proposal.action !== "remove" && editing === null && (
-          <Button variant="plain" disabled={busy} onClick={() => setEditing(proposal.text)}>
+          <Button variant="plain" disabled={busy || gone} onClick={() => setEditing(proposal.text)}>
             {CONTEXT_WORDS.changeAndApprove}
           </Button>
         )}

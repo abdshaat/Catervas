@@ -69,8 +69,8 @@ const STAND_IN = 0xe000;
 const PAGE_ESCAPES = /(`+)(?:[^`]|[^`].*?[^`])\1|\\([!-/:-@[-`{-~])|&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|nbsp));|<(https?:\/\/[^\s<>]+|[^\s<>@]+@[^\s<>@]+)>/gi;
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
 
-const standIn = (character: string) => (character.length === 1 && character.charCodeAt(0) < 0x80 ? String.fromCharCode(STAND_IN + character.charCodeAt(0)) : character);
-const putBack = (text: string) => text.replace(/[\ue000-\ue07f]/g, (each) => String.fromCharCode(each.charCodeAt(0) - STAND_IN));
+const standIn = (character: string) => (/^[ -~]$/.test(character) ? String.fromCharCode(STAND_IN + character.charCodeAt(0)) : character);
+const putBack = (text: string) => text.replace(/[\ue020-\ue07e]/g, (each) => String.fromCharCode(each.charCodeAt(0) - STAND_IN));
 
 /** The Markdown of a page as parseBlocks reads it, with the page editor's escapes outside code read as the characters they stand for. */
 export function pageMarkdown(source: string): string {
