@@ -1520,7 +1520,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const status = (provider: "gmail" | "outlook") => {
       const s = manager.mailScope(request.params.id, personOf(request).id, provider);
       const { thread } = z.object({ thread: z.string().optional() }).parse(request.query);
-      return { ...manager.mail.status(s), reviews: thread ? manager.mail.reviews(s, thread) : [], drafts: thread ? manager.mail.drafts.of(s, thread) : undefined };
+      return { ...manager.mail.status(s), reviews: thread ? manager.mail.reviews(s, thread) : [], drafts: thread ? manager.mail.batches(s, thread) : [] };
     };
     return { gmail: status("gmail"), outlook: status("outlook") };
   });
@@ -1528,11 +1528,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     reply.header("cache-control", "no-store");
     const body = z.object({
       provider: mailProvider,
-      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer", "send-drafts", "discard-drafts", "edit-draft"]),
+      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer", "send-drafts", "discard-drafts", "edit-draft", "allow-drafts", "save-drafts", "keep-in-chat"]),
     }).parse(request.body);
     const s = manager.mailScope(request.params.id, personOf(request).id, body.provider);
-    if (body.action === "connect" || body.action === "enable") {
-      return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s));
+    if (body.action === "connect" || body.action === "enable" || body.action === "allow-drafts") {
+      return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s), body.action === "allow-drafts");
     }
     if (body.action === "answer") {
       const { thread, id, allow, always } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean(), always: z.boolean().optional() }).parse(request.body);
@@ -1542,6 +1542,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (body.action === "discard-drafts") manager.mail.drafts.discard(s, thread, ids);
       // The emails go out one after the other. The card reads how far that is.
       else void manager.mail.drafts.send(s, thread, ids, (draft) => manager.mail.deliver(s, draft, () => manager.mailAccess(s)));
+    } else if (body.action === "save-drafts" || body.action === "keep-in-chat") {
+      const { thread } = z.object({ thread: z.string() }).parse(request.body);
+      if (body.action === "keep-in-chat") manager.mail.keepInChat(s, thread);
+      else void manager.mail.saveWaiting(s, () => manager.mailAccess(s), thread);
     } else if (body.action === "edit-draft") {
       const { thread, id } = z.object({ thread: z.string(), id: z.string() }).parse(request.body);
       manager.mail.drafts.edit(s, thread, id, DraftEdit.parse(request.body));
