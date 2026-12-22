@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Copy,
   Info,
+  Cable,
   MessageSquare,
   MoreHorizontal,
   Play,
@@ -239,6 +240,7 @@ export function FloatingMenu({
 const TAB_ICONS: Record<AgentTab, ReactNode> = {
   chat: <MessageSquare size={14} />,
   connectors: <ConnectorsSymbol size={16} />,
+  "claude-connectors": <Cable size={14} />,
   skills: <SkillsSymbol size={16} />,
   loops: <Repeat size={14} />,
   terminal: <SquareTerminal size={14} />,

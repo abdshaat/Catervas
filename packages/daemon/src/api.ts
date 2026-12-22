@@ -117,6 +117,8 @@ const SteerBody = z.object({ text: z.string().refine((text) => text.trim() !== "
 /** The name of a file being uploaded, given in the address because the body is the file itself. */
 const UploadQuery = z.object({ name: z.string().min(1).max(300) });
 const OptionBody = z.object({ value: z.string().min(1) });
+const ClaudeCodeBody = z.object({ code: z.string().trim().min(4).max(2000) });
+const ClaudeAllowedBody = z.object({ name: z.string().min(1).max(200), on: z.boolean() });
 const SlackBody = z.object({ appToken: z.string().min(1), botToken: z.string().min(1) });
 const PermissionBody = z.object({
   optionId: z.string().nullable(),
@@ -1003,7 +1005,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     );
     routes.delete<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source", async (request) => {
       const id = center(request.params.id);
-      manager.removeModelSource(id, request.params.source);
+      await manager.removeModelSource(id, request.params.source);
       return changedCenter(id);
     });
     routes.put<{ Params: Params }>("/api/agents/:id/model-center/order", async (request) => {
@@ -1020,6 +1022,23 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       const id = center(request.params.id);
       manager.modelCenter.setAtLimit(id, ModelAtLimitBody.parse(request.body).atLimit);
       return changedCenter(id);
+    });
+  }
+  // The connectors of the person's own Claude account (owner, 22 December 2026). Claude Code signs in and keeps the
+  // sign-in: only the account's email, its plan and the names of its connectors pass here.
+  {
+    const claude = manager.claudeConnectors;
+    const of = (request: { params: Params }) => manager.claudeAgent(request.params.id);
+    routes.get<{ Params: Params }>("/api/agents/:id/claude-connectors", async (request) => claude.view(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/sign-in", async (request) => claude.signIn(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/code", async (request) => claude.code(of(request), ClaudeCodeBody.parse(request.body).code));
+    routes.delete<{ Params: Params }>("/api/agents/:id/claude-connectors/sign-in", async (request) => claude.cancel(of(request)));
+    routes.delete<{ Params: Params }>("/api/agents/:id/claude-connectors/account", async (request) => claude.signOut(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/choose", async (request) => claude.choose(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/refresh", async (request) => claude.refresh(of(request)));
+    routes.put<{ Params: Params }>("/api/agents/:id/claude-connectors/allowed", async (request) => {
+      const { name, on } = ClaudeAllowedBody.parse(request.body);
+      return claude.allow(of(request), name, on);
     });
   }
   routes.get<{ Params: Params }>("/api/groups/:id/spending-by-month", async (request) => {
@@ -1408,6 +1427,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(groupId)) send({ type: "modelCenter", groupId, agentId });
     };
     manager.on("model-center", onModelCenter);
+    const onClaudeConnectors = (agentId: string) => {
+      if (seesAgentId(agentId)) send({ type: "claudeConnectors", agentId });
+    };
+    manager.on("claude-connectors", onClaudeConnectors);
     // An agent did something the workspace's record notes: the dashboard reads the record again if it shows it.
     const onActivity = (groupId: string) => {
       if (inGroup(groupId)) send({ type: "activity", groupId });
@@ -1468,6 +1491,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.off("groups", onGroups);
       manager.off("spending", onSpending);
       manager.off("model-center", onModelCenter);
+      manager.off("claude-connectors", onClaudeConnectors);
       manager.off("activity", onActivity);
       manager.off("threads", onThreads);
       manager.off("notices", onNotices);

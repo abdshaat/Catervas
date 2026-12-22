@@ -213,7 +213,7 @@ export class Client {
  * a request could go out on a connection the stopped Catervas had already cut, and failed with "fetch failed /
  * ECONNRESET" (job tests in full runs side by side, 21 to 23 November 2026).
  */
-function send(url: string, method: string, headers: Record<string, string>, body?: string): Promise<{ status: number; text: string }> {
+export function send(url: string, method: string, headers: Record<string, string>, body?: string): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
     const request = http.request(url, { method, headers: body === undefined ? headers : { ...headers, "content-length": String(Buffer.byteLength(body)) }, agent: false }, (response) => {
       const chunks: Buffer[] = [];

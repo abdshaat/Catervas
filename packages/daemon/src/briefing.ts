@@ -107,7 +107,7 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "  answer comes back in the same conversation.",
     "- A connector you hold that needs a sign-in, or whose sign-in ended: ask_to_sign_in, which puts a",
     "  Sign in button for the person in the chat. End your reply after asking. It also adds a service",
-    "  from Skills & Connectors that you lack, if it signs in through the browser and needs no key.",
+    "  from Catervas Skills & Connectors that you lack, if it signs in through the browser and needs no key.",
   ];
 }
 

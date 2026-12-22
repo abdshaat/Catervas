@@ -140,6 +140,8 @@ export const HarnessManifest = z.object({
   keyExtraEnv: z.record(z.string(), z.string()).optional(),
   /** The harness's own options that the dashboard does not show. See HarnessAdapter.hideOptions. */
   hideOptions: z.array(z.string()).optional(),
+  /** See HarnessAdapter.claudeAccount. */
+  claudeAccount: z.literal(true).optional(),
   /** The ways to sign in that Catervas offers itself. See HarnessAdapter.signIns. */
   signIns: z
     .array(
@@ -293,6 +295,7 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     ...(manifest.reopenOptions && { reopenOptions: manifest.reopenOptions }),
     ...(manifest.fallbackEnv && { fallbackEnv: manifest.fallbackEnv }),
     ...(manifest.keyExtraEnv && { keyExtraEnv: manifest.keyExtraEnv }),
+    ...(manifest.claudeAccount && { claudeAccount: true as const }),
     ...(manifest.signIns && { signIns: manifest.signIns }),
     ...(manifest.hideOptions && { hideOptions: manifest.hideOptions }),
     askMode: manifest.askMode,

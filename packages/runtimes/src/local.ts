@@ -278,6 +278,7 @@ export class LocalRuntime implements RuntimeDriver {
       approvals: agent.approvals,
       mcpServers: options.mcpServers,
       ...(options.systemPrompt !== undefined && { systemPrompt: options.systemPrompt }),
+      ...(options.programSettings !== undefined && { programSettings: options.programSettings }),
     };
     fs.writeFileSync(paths.launch, JSON.stringify(runnerLaunch), { mode: 0o600 });
 

@@ -135,6 +135,8 @@ export interface AgentView {
    * Secret values are never included.
    */
   connectors: ConnectorView[];
+  /** Set where the agent can use the connectors of the person's own Claude account: its tab Claude Connectors. */
+  claudeConnectors?: true;
   /** The agent's own skills. */
   skills: string[];
   /** Skills it has from its group, leaving out any it has a copy of itself. */

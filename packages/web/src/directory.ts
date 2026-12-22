@@ -30,7 +30,7 @@ export const DIRECTORY_CATEGORIES = [
   { id: "ai", title: "AI and agents", icon: "sparkles", about: "AI models, prompts, and ways for agents to plan and work together." },
   { id: "browser", title: "Browser and computer", icon: "globe", about: "A real browser and small tools that run on this computer." },
   { id: "yours", title: "Made by you", icon: "user", about: "Connectors and skills you added yourself." },
-  { id: "more", title: "More", icon: "shapes", about: "Everything else in Skills & Connectors." },
+  { id: "more", title: "More", icon: "shapes", about: "Everything else in Catervas Skills & Connectors." },
 ] as const;
 
 export type DirectoryCategoryId = (typeof DIRECTORY_CATEGORIES)[number]["id"];

@@ -125,7 +125,7 @@ function offered(page: string, offers: HostOffers): boolean {
  */
 export function placeToOpen(
   place: Place | null,
-  known: { agents: (Pick<AgentView, "id"> & Partial<Pick<AgentView, "group">>)[]; groups: GroupView[]; offers: HostOffers },
+  known: { agents: (Pick<AgentView, "id"> & Partial<Pick<AgentView, "group" | "claudeConnectors">>)[]; groups: GroupView[]; offers: HostOffers },
 ): (Partial<Whereabouts> & { askingFirstUse?: boolean; artifactKind?: ArtifactKindChoice }) | null {
   if (!place) return null;
   // A whiteboard, kept for this tab before whiteboards left Catervas in December 2026, can no longer be shown.
@@ -135,7 +135,7 @@ export function placeToOpen(
       const agent = known.agents.find((each) => each.id === place.agentId);
       if (!agent) return null;
       // A tab the agent does not have, such as Jobs for an agent in a workspace, opens the chat instead.
-      const tab = place.tab && agentTabsFor({ group: agent.group ?? null }, known.offers).includes(place.tab) ? place.tab : undefined;
+      const tab = place.tab && agentTabsFor({ group: agent.group ?? null, claudeConnectors: agent.claudeConnectors }, known.offers).includes(place.tab) ? place.tab : undefined;
       return { page: "agents", selectedAgentId: place.agentId, ...(tab && { agentTab: tab }) };
     }
     case "agent-list":

@@ -56,7 +56,7 @@ The agent needs your own AI key or plan. It goes in the agent's own Model center
 
 1. On the checklist, press **Add a model** at the step **Give the workspace an AI model**. The agent's chat opens.
 2. In the box that asks you to connect the agent to a model, do the step for its program:
-   - For Claude Code, paste a Claude subscription token or an Anthropic API key in the field. Then press **Connect**.
+   - For Claude Code, press **Sign in to Claude** and sign in on Anthropic's page. If you have an Anthropic API key instead, paste it in the field and press **Connect**.
    - For Codex, press **Sign in with ChatGPT**.
 
 **You see:** the box closes, and the message box takes its place. The step ticks itself on the checklist.

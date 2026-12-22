@@ -423,6 +423,7 @@ export class DockerRuntime implements RuntimeDriver {
       approvals: agent.approvals,
       mcpServers: options.mcpServers,
       ...(options.systemPrompt !== undefined && { systemPrompt: options.systemPrompt }),
+      ...(options.programSettings !== undefined && { programSettings: options.programSettings }),
     };
     fs.writeFileSync(paths.launch, JSON.stringify(runnerLaunch), { mode: 0o600 });
     const address: RunnerAddress = { kind: "tcp", host: "127.0.0.1", port: hostPort, token };
