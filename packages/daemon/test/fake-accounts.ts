@@ -37,6 +37,8 @@ export class FakeAccounts {
   /** Seconds to add to this service's clock, to try a computer whose clock is wrong. */
   clockSkewSeconds = 0;
   private counter = 0;
+  /** The names of the people, by email address. One who signs in by email code has none. */
+  readonly names = new Map<string, string>();
   private readonly links = new Map<string, { email: string; installation: string; publicJwk: JsonWebKey; name: string; challenge: string }>();
   private readonly server = http.createServer((request, response) => void this.handle(request, response));
 
@@ -129,7 +131,7 @@ export class FakeAccounts {
       if (proven === "late") return json(403, { error: "late", words: "The time of this request does not match the time of catervas.com. Try again." });
       const id = `cmp_${String(++this.counter).padStart(20, "0")}`;
       this.computers.set(id, { id, email: waiting.email, name: waiting.name, publicJwk: waiting.publicJwk, installation: waiting.installation });
-      return json(200, { computer: id, account: { id: `user_${waiting.email}`, email: waiting.email } });
+      return json(200, { computer: id, account: { id: `user_${waiting.email}`, email: waiting.email, name: this.names.get(waiting.email) ?? "" } });
     }
 
     const ended = /^\/connections\/([A-Za-z0-9_-]+)\/end$/.exec(url.pathname);
@@ -140,7 +142,7 @@ export class FakeAccounts {
       const proven = this.proven(computer.publicJwk, proof, { iss: computer.id, htm: request.method!, htu, bh });
       if (proven !== "ok") return json(401, { error: proven === "late" ? "late" : "bad-proof", words: "catervas.com could not confirm this request." });
       if (url.pathname === "/me") {
-        return json(200, { account: { email: computer.email }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email) });
+        return json(200, { account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email) });
       }
       if (url.pathname === "/unlink") {
         this.computers.delete(computer.id);

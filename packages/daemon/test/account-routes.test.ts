@@ -34,7 +34,7 @@ async function signIn(email = "sam@example.com") {
 
 describe("Catervas account in Settings", () => {
   it("says that this computer has no account, to the person at this computer only", async () => {
-    expect(await view()).toEqual({ offered: true, linked: false, email: null, computer: null, tester: false, page: accounts.origin, problem: null });
+    expect(await view()).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: accounts.origin, problem: null });
     const stranger = await fetch(`${client.daemon.url}/api/account`);
     expect(stranger.status).toBe(401);
   });
@@ -52,8 +52,10 @@ describe("Catervas account in Settings", () => {
     // The browser comes back from another site, so it carries no sign-in of the dashboard.
     const page = await fetch(back);
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain("This computer is linked");
-    expect(await view()).toMatchObject({ linked: true, email: "sam@example.com", computer: os.hostname(), problem: null });
+    const words = await page.text();
+    expect(words).toContain("This computer is linked");
+    expect(words).toContain('<main class="good">');
+    expect(await view()).toMatchObject({ linked: true, email: "sam@example.com", name: null, computer: os.hostname(), problem: null });
     expect(accounts.computers.size).toBe(1);
   });
 
@@ -63,7 +65,9 @@ describe("Catervas account in Settings", () => {
     forged.searchParams.set("state", "a-state-this-computer-did-not-make");
     const page = await fetch(forged);
     expect(page.status).toBe(400);
-    expect(await page.text()).toContain("could not be linked");
+    const words = await page.text();
+    expect(words).toContain("could not be linked");
+    expect(words).not.toContain('<main class="good">');
     expect((await view()).linked).toBe(false);
     expect(accounts.computers.size).toBe(0);
   });
@@ -84,7 +88,7 @@ describe("Catervas account in Settings", () => {
 
   it("signs out: the account service forgets this computer, and so does Catervas", async () => {
     await fetch((await signIn()).back);
-    expect(await client.call<AccountView>("POST", "/api/account/sign-out")).toEqual({ offered: true, linked: false, email: null, computer: null, tester: false, page: accounts.origin, problem: null });
+    expect(await client.call<AccountView>("POST", "/api/account/sign-out")).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: accounts.origin, problem: null });
     expect(accounts.computers.size).toBe(0);
   });
 });

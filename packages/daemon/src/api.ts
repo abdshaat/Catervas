@@ -509,7 +509,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       await options.account.finish(code, state);
     } catch (error) {
       reply.code(error instanceof CatervasError && error.status >= 400 && error.status < 500 ? 400 : 502);
-      return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.");
+      return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.", false);
     }
     return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.");
   });
@@ -586,7 +586,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     "/api/oauth/callback",
     async (request, reply) => {
       const { code, state, error, iss } = request.query;
-      const page = (title: string, detail: string) => signInResultPage(reply, title, detail);
+      const page = (title: string, detail: string) => signInResultPage(reply, title, detail, title === "Connected");
       if (error !== undefined || code === undefined || state === undefined) {
         return page("Not connected", "The sign-in was not completed. You can close this tab and press Connect again.");
       }
@@ -1705,21 +1705,30 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 const safe = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 /** The small page a browser sees when it comes back from a sign-in on another site. */
-function signInResultPage(reply: RouteReply, rawTitle: string, rawDetail: string) {
+/**
+ * The page a browser shows at the end of a sign-in, in the look of the account pages at accounts.catervas.com. It
+ * loads nothing. `good` draws Cato happy with the line joined; otherwise the line is broken and the words say what to do.
+ */
+function signInResultPage(reply: RouteReply, rawTitle: string, rawDetail: string, good = true) {
   const title = safe(rawTitle);
   const detail = safe(rawDetail);
+  const tuft = "M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78Z";
+  const face = good
+    ? `<path d="M-15 2Q-9.5-7-4 2M4 2Q9.5-7 15 2" fill="none" stroke="#14161A" stroke-width="4" stroke-linecap="round"/>`
+    : `<g fill="#14161A"><rect x="-14" y="0" width="9" height="4.5" rx="2.2"/><rect x="5" y="0" width="9" height="4.5" rx="2.2"/></g>`;
   return reply
     .type("text/html")
     .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'")
     .send(
-      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>` +
-        // Brand kit v2 colours; this page is shown outside the dashboard, so it carries its own small style.
-        `<style>body{margin:0;background:#0C0E10;color:#E6E4DF;font:16px/1.5 system-ui,sans-serif}` +
-        `main{max-width:28rem;margin:18vh auto 0;padding:0 1.5rem}` +
-        `h1{font-size:1.6rem;letter-spacing:-.02em;margin:2rem 0 .5rem}p{color:#B5B8B9;margin:0}` +
-        `.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;font-size:1.2rem;letter-spacing:-.02em}</style>` +
-        `<main><div class="brand"><svg aria-hidden="true" viewBox="0 0 100 100" height="22" width="22" fill="#E6E4DF">` +
-        `<path d="M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78ZM54 64Q54 54 64 54L90 54Q100 54 100 64L100 90Q100 100 90 100L64 100Q54 100 54 90Z"/></svg>Catervas</div>` +
-        `<h1>${title}</h1><p>${detail}</p></main>`,
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>` +
+        // The colours of the design system "Catervas website"; this page is shown outside the dashboard, so it carries its own small style.
+        `<style>:root{color-scheme:light dark;--ink:light-dark(#14161A,#F7F4EE);--page:light-dark(#fff,#0E0F12)}` +
+        `body{margin:0;min-height:100dvh;display:flex;flex-direction:column;background:radial-gradient(50% 45% at 12% 0,light-dark(#007F8A24,#1A8C9630),transparent 75%),radial-gradient(45% 45% at 92% 6%,light-dark(#7951CA20,#8E6DD22c),transparent 75%),radial-gradient(60% 40% at 50% 104%,#FFC23D2b,transparent 75%),var(--page);color:light-dark(#575B63,#A7ABB3);font:17px/1.5 Geist,ui-sans-serif,system-ui,sans-serif}` +
+        `.brand{display:flex;align-items:center;gap:.6rem;padding:2rem 2.5rem;font-weight:650;letter-spacing:-.02em;color:var(--ink)}` +
+        `main{margin:auto;padding:0 1.5rem 14vh;max-width:28rem;text-align:center}h1{margin:1.75rem 0 .6rem;font:600 clamp(1.9rem,5vw,2.4rem)/1.1 "Schibsted Grotesk",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.025em;color:var(--ink);text-wrap:balance}p{margin:0;text-wrap:balance}` +
+        `.cato{width:104px;height:118px}@media(prefers-reduced-motion:no-preference){.good .cato{animation:hop .7s cubic-bezier(.2,0,0,1) .1s both}@keyframes hop{0%{transform:translateY(10px)}45%{transform:translateY(-12px)}100%{transform:none}}}</style>` +
+        `<div class="brand"><svg aria-hidden="true" viewBox="0 0 100 100" height="24" width="24"><path fill="currentColor" d="${tuft}"/><rect x="55" y="55" width="44" height="44" rx="9" fill="#FFC23D" stroke="#9A6600" stroke-width="3"/></svg>Catervas</div>` +
+        `<main${good ? ` class="good"` : ""}><svg class="cato" viewBox="-42 -68 84 110" aria-hidden="true"><path transform="translate(-40 -66) scale(.36)" fill="light-dark(#007F8A,#1A8C96)" d="${tuft}"/><rect x="-40" y="-40" width="80" height="80" rx="22" fill="#FFC23D"/>${face}</svg>` +
+        `<h1>${title}</h1><p>${detail}</p></main></html>`,
     );
 }

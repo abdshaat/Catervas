@@ -163,4 +163,4 @@ Find the last lines that the terminal printed in this table.
 
 ## Next step
 
-The dashboard asks for the name of your first project and its kind, and gives you a checklist from there. [Your first agent](/guide/first-agent) explains it.
+The dashboard first offers an optional [Catervas account](/guide/catervas-account), which you can skip. It then asks for the name of your first project and its kind, and gives you a checklist from there. [Your first agent](/guide/first-agent) explains it.

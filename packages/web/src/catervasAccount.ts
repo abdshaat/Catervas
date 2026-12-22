@@ -4,12 +4,16 @@
  * before. The daemon's side is `catervas-account.ts`.
  */
 
+import type { Me } from "./people";
+
 /** What the daemon says about this copy's account, as `GET /api/account` gives it. */
 export interface AccountView {
   /** False where no account is offered: Settings then shows nothing about accounts. */
   offered: boolean;
   linked: boolean;
   email: string | null;
+  /** The person's name, or null for an account without one. */
+  name: string | null;
   /** The name this computer has on the person's account page. */
   computer: string | null;
   /** True when the owner invited this account to try email with Catervas's app. */
@@ -46,10 +50,53 @@ export function accountWords(view: AccountView | null): AccountWords {
   }
   return {
     shown: true,
-    line: view.email ?? "Signed in",
-    detail: `This computer is linked as ${view.computer ?? "this computer"}.${view.tester ? " You are invited to try email with Catervas's app." : ""}`,
+    line: view.name ?? view.email ?? "Signed in",
+    detail: `${view.name && view.email ? `${view.email}. ` : ""}This computer is linked as ${view.computer ?? "this computer"}.${view.tester ? " You are invited to try email with Catervas's app." : ""}`,
     problem: view.problem,
     action: "sign-out",
     page: view.page,
   };
+}
+
+/** The person at the foot of the sidebar: their account, the offer to sign in, or just the person. */
+export interface AccountPerson {
+  state: "account" | "sign-in" | "person";
+  name: string;
+  detail: string | null;
+}
+
+/**
+ * Who the foot of the sidebar shows (owner, 21 December 2026: "Owner" gives way to the person's account). The account
+ * belongs to whoever owns this computer's Catervas, so anyone else who uses it sees their own name.
+ */
+export function accountPerson(me: Me | null, account: AccountView | null): AccountPerson {
+  if (me && !me.ownsThisCatervas) return { state: "person", name: me.name, detail: me.email === me.name ? null : me.email };
+  if (me && account?.linked) {
+    return account.name ? { state: "account", name: account.name, detail: account.email } : { state: "account", name: account.email ?? "Signed in", detail: "Catervas account" };
+  }
+  if (me && account?.offered) return { state: "sign-in", name: "Sign in", detail: "Optional" };
+  return { state: "person", name: "You", detail: null };
+}
+
+/** Whether the first start asks for an account, before the first project. The person may always continue without one. */
+export function asksForAccount(me: Me | null, account: AccountView | null, later: boolean): boolean {
+  return me?.ownsThisCatervas === true && account !== null && account.offered && !account.linked && !later;
+}
+
+const LATER_KEY = "catervas-account-later";
+
+/** Whether the person chose to continue without an account in this browser. */
+export function readAccountLater(): boolean {
+  try {
+    return localStorage.getItem(LATER_KEY) === "yes";
+  } catch {
+    return false;
+  }
+}
+export function keepAccountLater(): void {
+  try {
+    localStorage.setItem(LATER_KEY, "yes");
+  } catch {
+    // A browser that keeps nothing asks again at the next start, while there is still no project.
+  }
 }

@@ -6,7 +6,7 @@ import { CatervasAccountSection } from "../src/CatervasAccount";
 import type { AccountView } from "../src/catervasAccount";
 import { store } from "../src/store";
 
-const none: AccountView = { offered: true, linked: false, email: null, computer: null, tester: false, page: "https://accounts.catervas.example", problem: null };
+const none: AccountView = { offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: "https://accounts.catervas.example", problem: null };
 const linked: AccountView = { ...none, linked: true, email: "sam@example.com", computer: "Sam's laptop" };
 
 /** A stand-in for the daemon: it answers each address as told and keeps what was asked. */

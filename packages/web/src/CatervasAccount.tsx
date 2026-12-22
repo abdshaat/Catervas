@@ -1,6 +1,7 @@
 import { CircleUserRound } from "lucide-react";
 import { useEffect } from "react";
 import { accountWords } from "./catervasAccount";
+import { PersonMark } from "./PersonMark";
 import { Section } from "./Settings";
 import { store, useCatervas } from "./store";
 import { Button, ConfirmButton } from "./ui";
@@ -32,7 +33,7 @@ export function CatervasAccountSection() {
     <Section
       title="Catervas account"
       icon={<CircleUserRound size={15} aria-hidden />}
-      hint="Optional. Sign in to connect Outlook with Catervas's own app."
+      hint={account?.linked ? "This computer uses your Catervas account." : "Optional. An account puts your computers in one place."}
       info="A Catervas account is optional. Your agents, files and chats stay on this computer either way. With an account, you connect Outlook, and later Gmail, with one press, with Catervas's own app and limits for each account. Without an account, you use an app of your own, by numbered steps. Catervas keeps your email address and the name of this computer at catervas.com, and no email."
     >
       {words.problem && (
@@ -41,6 +42,7 @@ export function CatervasAccountSection() {
         </p>
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
+        {account?.linked && <PersonMark personId={account.email ?? "you"} name={account.name ?? account.email ?? "You"} size={32} />}
         <span className="min-w-0 flex-1 basis-56">
           <span className="block truncate text-[13px] font-medium">{words.line}</span>
           <span className="block text-[12px] text-ink-3 [overflow-wrap:anywhere]">{words.detail}</span>

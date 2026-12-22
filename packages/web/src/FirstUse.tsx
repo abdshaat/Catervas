@@ -1,3 +1,5 @@
+import { AccountStart } from "./AccountStart";
+import { asksForAccount, keepAccountLater, readAccountLater } from "./catervasAccount";
 import { Chooser } from "./Chooser";
 import { WorkspaceProgram, programFor, useWorkspaceProgram } from "./WorkspaceProgram";
 import { Check, ChevronRight, ListChecks, X } from "lucide-react";
@@ -38,7 +40,7 @@ import { workspacePrograms } from "./workspaceProgram";
  * describe the project in their own words; Catervas keeps them.
  */
 export function FirstUseQuestion({ again = false }: { again?: boolean }) {
-  const { groups, firstUse, offers } = useCatervas();
+  const { groups, firstUse, offers, me, account, accountRead } = useCatervas();
   // Decided once, when the page opens: making the workspace adds one, and the page must not change its questions then.
   const [first] = useState(() => !again && groups.length === 0);
   const [askedAgain] = useState(again);
@@ -51,6 +53,14 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
   const [words, setWords] = useState("");
   const [busy, setBusy] = useState(false);
   const [workspaceProgram, setWorkspaceProgram] = useWorkspaceProgram();
+  // The optional account comes first (owner, 21 December 2026). Once it is on screen it stays until the person moves on,
+  // so that they see that the sign-in worked.
+  const [accountStep, setAccountStep] = useState<"undecided" | "shown" | "done">("undecided");
+  const [later] = useState(readAccountLater);
+  const asks = first && asksForAccount(me, account, later);
+  useEffect(() => {
+    if (asks && accountStep === "undecided") setAccountStep("shown");
+  }, [asks, accountStep]);
   const nameId = useId();
   const wordsId = useId();
   const github = first ? gitHubWay(offers) : null;
@@ -101,6 +111,19 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
     store.askFirstUse(false);
     if (groupId) store.showGroup(groupId, "overview");
     else store.showPage("home");
+  }
+
+  // Nothing is drawn for the moment in which Catervas learns who is here.
+  if (first && !accountRead) return <main className="h-full" aria-busy />;
+  if (accountStep === "shown" || (asks && accountStep === "undecided")) {
+    return (
+      <AccountStart
+        onDone={(signedIn) => {
+          if (!signedIn) keepAccountLater();
+          setAccountStep("done");
+        }}
+      />
+    );
   }
 
   return (

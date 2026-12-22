@@ -111,6 +111,8 @@ export interface State {
   ownApps: OwnAppView[] | null;
   /** This copy's optional Catervas account, or null until Settings read it. */
   account: AccountView | null;
+  /** Whether who is here and their account were asked for, so that the first start does not change under the person. */
+  accountRead: boolean;
   /** What Catervas last learned about a newer release of itself. Null until read, and where the host tells nothing. */
   update: UpdateNews | null;
   /** The service whose numbered steps for registering an app are shown, or null. */
@@ -337,6 +339,7 @@ class Store {
     github: { available: false, accounts: [] },
     ownApps: null,
     account: null,
+    accountRead: false,
     update: null,
     appSetup: null,
     groups: [],
@@ -747,7 +750,8 @@ class Store {
     // The workspaces' goals are not needed to show the dashboard, and a host that keeps none leaves them empty.
     if (offered["/api/goals"]) void this.loadGoals();
     // Who is here, and who else is in each workspace. Neither is needed to show the dashboard.
-    void this.loadPeople(got.groups.map((group) => group.id));
+    // An account that is not linked is read from this computer alone: nothing is asked of catervas.com.
+    void Promise.all([this.loadPeople(got.groups.map((group) => group.id)), this.loadAccount()]).finally(() => this.set({ accountRead: true }));
     // With agents the first page is Home; with none it is the first-run screen.
     // "Try again" on a dashboard that was already open leaves the person where they were.
     // Where agents are not offered, the first page is the first workspace.
@@ -2167,16 +2171,17 @@ class Store {
    * Sign in to a Catervas account: the account service's page opens in a new tab, and the person confirms the link
    * there. The tab is opened at once, while the press still counts as the person's.
    */
-  async signInAccount(): Promise<void> {
+  async signInAccount(): Promise<boolean> {
     const tab = window.open("about:blank", "_blank");
     const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in"), "signInAccount");
     if (!started) {
       tab?.close();
-      return;
+      return false;
     }
     if (tab) tab.location.href = started.url;
     else window.location.href = started.url;
     this.watchAccountLink();
+    return true;
   }
 
   /** The look at this computer while a sign-in is under way, or null. */
