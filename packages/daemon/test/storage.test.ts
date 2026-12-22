@@ -170,7 +170,7 @@ describe("the deletion of old data", () => {
     fs.chmodSync(locked, 0o555);
     const later = new Storage(
       home,
-      { oldConversations: async () => ({ old: [], kept: 0 }), conversationBytes: async () => new Map(), deleteConversation: async () => undefined, giveBackRoom: async () => 0, backingUp: () => false },
+      { oldConversations: async () => ({ old: [], kept: 0 }), conversationBytes: async () => new Map(), deleteConversation: async () => undefined, giveBackRoom: async () => ({ later: 0, reused: 0 }), backingUp: () => false },
       () => Date.now() + 40 * DAY,
     );
     later.clean(30, ["downloads"]);
@@ -245,7 +245,7 @@ describe("the size of the database", () => {
     const before = size(dbFile(home));
     expect(before).toBeGreaterThan(20_000_000);
     const view = await clean(30, "conversations");
-    expect(view.cleaned).toMatchObject({ failed: 0, later: 0 });
+    expect(view.cleaned).toMatchObject({ failed: 0, later: 0, reused: 0 });
     expect(view.cleaned!.bytes).toBeGreaterThan(20_000_000);
     expect(before - size(dbFile(home))).toBeGreaterThan(20_000_000);
   });

@@ -51,9 +51,30 @@ export interface SqlStatement {
 const STATEMENTS = 2000;
 
 /** Free room in a database from before 22 December 2026 that makes it worth writing it anew. */
-const COMPACT_FROM = 200_000_000;
+const COMPACT_FROM = 50_000_000;
 /** Above this size of what is left, writing it anew would hold up the start of Catervas for too long. */
 const COMPACT_TO = 6_000_000_000;
+
+/** How much room the next start gives back to the disk by writing the database anew, or 0 when it will not. */
+function compacts(db: Database.Database, file: string): number {
+  if (db.pragma("auto_vacuum", { simple: true }) !== 0) return 0;
+  const page = db.pragma("page_size", { simple: true }) as number;
+  const free = (db.pragma("freelist_count", { simple: true }) as number) * page;
+  const left = (db.pragma("page_count", { simple: true }) as number) * page - free;
+  const disk = fs.statfsSync(path.dirname(file));
+  // SQLite writes the new one beside the old one, and then over it by way of its journal.
+  return free < COMPACT_FROM || left > COMPACT_TO || disk.bavail * disk.bsize < left * 2 + 1_000_000_000 ? 0 : free;
+}
+
+/** The same for a database that Catervas uses now. */
+export function compactsAtStart(file: string): number {
+  const db = new Database(file, { readonly: true });
+  try {
+    return compacts(db, file);
+  } finally {
+    db.close();
+  }
+}
 
 /**
  * Give the free room of a database back to the disk, by writing it anew without that room. SQLite keeps the room of
@@ -64,13 +85,8 @@ export function compactDatabase(file: string): void {
   if (!fs.existsSync(file) || fs.statSync(file).size < COMPACT_FROM) return;
   const db = new Database(file);
   try {
-    if (db.pragma("auto_vacuum", { simple: true }) !== 0) return;
-    const page = db.pragma("page_size", { simple: true }) as number;
-    const free = (db.pragma("freelist_count", { simple: true }) as number) * page;
-    const left = (db.pragma("page_count", { simple: true }) as number) * page - free;
-    const disk = fs.statfsSync(path.dirname(file));
-    // SQLite writes the new one beside the old one, and then over it by way of its journal.
-    if (free < COMPACT_FROM || left > COMPACT_TO || disk.bavail * disk.bsize < left * 2 + 1_000_000_000) return;
+    const free = compacts(db, file);
+    if (free === 0) return;
     console.log(`Catervas gives ${Math.round(free / 1_000_000)} MB of its database back to the disk. This start takes a little longer.`);
     db.pragma("auto_vacuum = INCREMENTAL");
     db.exec("VACUUM");

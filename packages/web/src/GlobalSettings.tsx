@@ -616,8 +616,6 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
         </div>
       </Section>
 
-      <StorageSection onDeleted={onReload} />
-
       <Section
         title="Putting a backup back"
         icon={<RotateCcw size={15} aria-hidden />}
@@ -636,6 +634,8 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
           conversations, is replaced by the backup&rsquo;s copy.
         </p>
       </Section>
+
+      <StorageSection onDeleted={onReload} />
     </>
   );
 }

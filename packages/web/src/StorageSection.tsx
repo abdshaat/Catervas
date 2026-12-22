@@ -63,7 +63,7 @@ export function StorageSection({ onDeleted }: { onDeleted: () => void }) {
   return (
     <>
       <Section
-        title="Room on this computer"
+        title="Data on this computer"
         icon={<HardDrive size={15} aria-hidden />}
         hint="How much Catervas and your agents keep in Catervas's folder."
         info="Catervas counts the room that each file takes on the disk. A file that has several names counts one time. Large project folders take a while, so their number comes last."

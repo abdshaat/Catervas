@@ -45,8 +45,11 @@ export interface StorageView {
   /** What is old, for each age. Null until it is measured. */
   old: Record<OldDays, OldThings[]> | null;
   cleaning: { days: OldDays; done: number; total: number } | null;
-  /** What the last deletion since Catervas started came to. */
-  cleaned: { days: OldDays; bytes: number; things: { kind: OldKind; count: number; bytes: number }[]; failed: number; later: number } | null;
+  /**
+   * What the last deletion since Catervas started came to. `later` is what the database gives back at the next start,
+   * and `reused` is what it keeps for new conversations.
+   */
+  cleaned: { days: OldDays; bytes: number; things: { kind: OldKind; count: number; bytes: number }[]; failed: number; later: number; reused: number } | null;
   /** Why the last measuring or deletion ended early. */
   problem: string | null;
 }
@@ -65,8 +68,8 @@ export interface StorageHost {
   /** How many bytes each conversation holds in the database, by agent and conversation id. */
   conversationBytes(): Promise<Map<string, number>>;
   deleteConversation(conversation: OldConversation): Promise<void>;
-  /** Give the room of deleted rows back to the disk. Answers how much goes back only at the next start of Catervas. */
-  giveBackRoom(): Promise<number>;
+  /** Give the room of deleted rows back to the disk. Answers what does not go back now. */
+  giveBackRoom(): Promise<{ later: number; reused: number }>;
   /** Whether a backup is made now. */
   backingUp(): boolean;
 }
@@ -398,8 +401,8 @@ export class Storage {
       done += item.bytes;
       this.set({ cleaning: { days, done, total } });
     }
-    const later = things.some((each) => each.kind === "conversations" && each.count > 0) ? await this.host.giveBackRoom() : 0;
-    this.set({ cleaning: null, cleaned: { days, bytes: things.reduce((sum, each) => sum + each.bytes, 0), things, failed, later } });
+    const later = things.some((each) => each.kind === "conversations" && each.count > 0) ? await this.host.giveBackRoom() : { later: 0, reused: 0 };
+    this.set({ cleaning: null, cleaned: { days, bytes: things.reduce((sum, each) => sum + each.bytes, 0), things, failed, ...later } });
     await this.measureAll();
   }
 }

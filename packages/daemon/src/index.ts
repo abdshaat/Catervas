@@ -10,7 +10,7 @@ import { catervasHome, daemonPaths, DEFAULT_OWNER, setting } from "@catervas/cor
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
 import { Backups } from "./backup.js";
-import { compactDatabase } from "./sql.js";
+import { compactDatabase, compactsAtStart } from "./sql.js";
 import { Storage } from "./storage.js";
 import type { Sockets } from "./sockets.js";
 import { DiscordLink, type SurfaceFactory } from "./discord-bridge.js";
@@ -436,7 +436,11 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     oldConversations: (before) => manager.oldConversations(before),
     conversationBytes: () => manager.conversationBytes(),
     deleteConversation: (conversation) => manager.deleteOldConversation(conversation),
-    giveBackRoom: () => manager.giveBackRoom(),
+    giveBackRoom: async () => {
+      const free = await manager.giveBackRoom();
+      const later = free > 0 ? compactsAtStart(paths.db) : 0;
+      return { later, reused: later > 0 ? 0 : free };
+    },
     backingUp: () => backups.state().phase === "running",
   });
   const { app, answer, routes } = await buildApi({

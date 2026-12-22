@@ -149,6 +149,7 @@ export function cleanedWords(cleaned: NonNullable<StorageView["cleaned"]>): stri
   if (count === 0 && cleaned.failed === 0) return "There was nothing to delete.";
   const parts = [`Catervas deleted ${sizeWords(cleaned.bytes)}.`];
   if (cleaned.later >= 1_000_000) parts.push(`${sizeWords(cleaned.later)} of it is free again after the next start of Catervas.`);
+  if (cleaned.reused >= 1_000_000) parts.push(`The database keeps ${sizeWords(cleaned.reused)} of it for new conversations.`);
   if (cleaned.failed > 0) parts.push(`${cleaned.failed === 1 ? "1 thing stays" : `${cleaned.failed} things stay`}, because Catervas could not delete ${cleaned.failed === 1 ? "it" : "them"} or somebody used ${cleaned.failed === 1 ? "it" : "them"} in the meantime.`);
   return parts.join(" ");
 }

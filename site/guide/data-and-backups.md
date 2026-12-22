@@ -69,6 +69,42 @@ catervas restore <name>
 
 Stop Catervas and its agents before you restore a backup. The **Copy command** button beside each backup in Settings copies its `catervas restore` command for you.
 
+## Seeing how much data Catervas keeps
+
+In **Settings**, under **Backups**, the section **Data on this computer** shows how much Catervas and your agents keep in Catervas's folder. Each part has its own number:
+
+- **Backups**: the finished backups.
+- **Copies from updates**: copies of the database that Catervas made before an update changed it.
+- **Conversations and pages**: the database.
+- **Downloads of programs**: files that your agents' programs download again when they need them.
+- **Agents' own folders**: settings, sign-ins, skills and the programs' own records of each conversation.
+- **Project folders**: the work of your agents.
+- **Everything else**: pictures, attached files, connectors and logs.
+
+Catervas measures the data when you open the section for the first time. Large project folders take a while. To get new numbers, press **Measure again**.
+
+## Deleting old data
+
+1. In **Settings**, open **Backups** and go to **Delete old data**.
+2. Choose **30 days** or **60 days**.
+3. Tick what to delete. Each line shows how many things are that old and how much room they take.
+4. Press **Delete**. The button shows the whole amount.
+5. Read the question, then press **Delete** again.
+
+Warning: You cannot get deleted data back. Make a copy of a backup in another place before you delete it, if you possibly need it.
+
+These things always stay, however old they are:
+
+- the newest backup
+- each conversation that waits for you or holds open work
+- pages, sheets and design systems
+- keys and sign-ins
+- project folders.
+
+A conversation counts as old when nobody wrote in it for that long. The records that the agent's program keeps of the conversation go with it. A download counts as old when no file in it was used for that long.
+
+If your Catervas is older than this feature, the database gets smaller at the next start of Catervas, and that start takes a little longer. After that, it gets smaller at once.
+
 ## Exporting a workspace to your own storage
 
 A backup stays on your computer, because it holds the key that opens every password and sign-in that Catervas keeps. To keep your own copy of a workspace in a different place, prepare an **export** instead. An export holds the workspace's content. It holds no passwords, keys or sign-ins.

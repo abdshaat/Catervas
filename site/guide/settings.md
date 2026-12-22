@@ -44,6 +44,8 @@ A restore replaces what Catervas holds now. So you restore a backup from a termi
 4. Paste the command into the terminal and run it. The command looks like `catervas restore 20261114-1402`.
 5. Start Catervas again with `catervas start`.
 
+**Data on this computer** shows how much Catervas keeps on your disk, and **Delete old data** deletes what is older than 30 or 60 days. [Your data and backups](/guide/data-and-backups#deleting-old-data) tells what goes and what always stays.
+
 ## Setup check
 
 Catervas checks your computer and says what works and what needs attention. It checks these items:

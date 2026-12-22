@@ -5876,7 +5876,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     await this.deleteSession(agentId, sessionId);
   }
 
-  /** Give the room of deleted rows back to the disk, in small steps. Answers how many bytes go back only at the next start. */
+  /** Give the room of deleted rows back to the disk, in small steps. Answers how many bytes stay free in the database. */
   async giveBackRoom(): Promise<number> {
     for (;;) {
       const { free, more } = this.store.giveBackRoom(500);
