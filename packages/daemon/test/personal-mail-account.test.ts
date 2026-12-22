@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CallLimits, NO_LIMITS } from "../src/call-limits.js";
 import { CatervasAccount } from "../src/catervas-account.js";
 import { PersonalMail, mailKey, type MailScope } from "../src/personal-mail.js";
 import { SignInRelay } from "../src/sign-in-relay.js";
@@ -43,7 +44,7 @@ beforeEach(async () => {
   await signInRelay.apps();
   // Microsoft Graph's stand-in: the profile of the signed-in mailbox.
   graph = vi.fn<typeof fetch>(async () => Response.json({ id: "graph-user-1", mail: "sam@outlook.example" }));
-  mail = new PersonalMail(vault, graph, { relay: () => signInRelay, account });
+  mail = new PersonalMail(vault, graph, { relay: () => signInRelay, account, limits: NO_LIMITS });
 });
 afterEach(async () => {
   await relay.stop();
@@ -99,7 +100,7 @@ describe("the ways to connect Outlook", () => {
   it("offers nothing where the relay offers no mail, or where Catervas has no relay", async () => {
     await linkAccount();
     expect(mail.status({ ...outlook, provider: "gmail" }, true).ways).toEqual({ account: "unavailable" });
-    const without = new PersonalMail(vault, graph, { relay: () => null, account });
+    const without = new PersonalMail(vault, graph, { relay: () => null, account, limits: NO_LIMITS });
     expect(without.status(outlook, true).ways).toEqual({ account: "unavailable" });
     expect(new PersonalMail(vault, graph).status(outlook, true).ways).toEqual({ account: "unavailable" });
   });
@@ -224,6 +225,59 @@ describe("renewing Outlook by account", () => {
     mail.disconnect(outlook);
     await vi.waitFor(() => expect(accounts.ended).toEqual(["con_1"]));
     expect(vault.get(mailKey(outlook))).toBeUndefined();
+  });
+});
+
+describe("Catervas's limits on calls to a mailbox by account", () => {
+  /** One read of a mailbox, approved by the person. */
+  async function read(scope = outlook) {
+    const task = mail.use(scope, "thread", { action: "search", query: "hello" }, () => true);
+    await vi.waitFor(() => expect(mail.review(scope, "thread")).toBeTruthy());
+    mail.answer(scope, "thread", mail.review(scope, "thread")!.idOfReview, true);
+    return task;
+  }
+  const mailCalls = () => graph.mock.calls.filter(([url]) => String(url).includes("/messages")).length;
+
+  it("counts one mailbox together for all agents, and asks Microsoft nothing over the day's limit", async () => {
+    const limits = new CallLimits({ limits: { microsoft: { perDay: 2 } } });
+    mail = new PersonalMail(vault, graph, { relay: () => signInRelay, account, limits });
+    const second = { ...outlook, agent: "second-agent" };
+    await linkAccount();
+    await connectByAccount();
+    await connectByAccount(second);
+    await read();
+    await read(second);
+    await expect(read()).rejects.toThrow("Catervas has made 2 calls to Microsoft with this sign-in in the last 24 hours");
+    await expect(read(second)).rejects.toThrow("Catervas has made 2 calls to Microsoft with this sign-in in the last 24 hours");
+    expect(mailCalls()).toBe(2);
+  });
+
+  it("asks Microsoft nothing when the person disconnects while a call waits for its turn", async () => {
+    let turn!: () => void;
+    const waiting = new Promise<void>((resolve) => (turn = resolve));
+    const run = vi.fn(async (_service: string, _who: string, call: () => Promise<unknown>) => {
+      await waiting;
+      return call();
+    });
+    mail = new PersonalMail(vault, graph, { relay: () => signInRelay, account, limits: { run } as unknown as CallLimits });
+    await linkAccount();
+    await connectByAccount();
+    const task = read();
+    const stopped = expect(task).rejects.toThrow("Email access changed. The action stopped.");
+    await vi.waitFor(() => expect(run).toHaveBeenCalled());
+    mail.disconnect(outlook);
+    turn();
+    await stopped;
+    expect(mailCalls()).toBe(0);
+  });
+
+  it("does not count the person's own app, which has an allowance of its own", async () => {
+    const limits = new CallLimits({ limits: { microsoft: { perDay: 1 } } });
+    mail = new PersonalMail(vault, graph, { relay: () => signInRelay, account, limits });
+    vault.set(mailKey(outlook), JSON.stringify({ clientId: "00001111-aaaa-2222-bbbb-3333cccc4444", tenant: "consumers", address: "sam@outlook.example", identity: "graph-user-1", send: false, token: "AT", refresh: "RT", expires: Date.now() + 3_600_000 }));
+    await read();
+    await read();
+    expect(mailCalls()).toBe(2);
   });
 });
 

@@ -12,6 +12,7 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      "expo-web-browser",
       ["expo-camera", { "cameraPermission": "Catervas uses the camera to scan the code on your computer.", "recordAudioAndroid": false, "barcodeScannerEnabled": true }]
     ]
   }

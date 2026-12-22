@@ -29,7 +29,7 @@ export default function Layout() {
         }}
       >
         <Stack.Screen name="index" options={{ title: "Catervas" }} />
-        <Stack.Screen name="add" options={{ title: "Add a computer" }} />
+        <Stack.Screen name="add" options={{ title: "Use a code" }} />
         <Stack.Screen name="computers" options={{ title: "Computers" }} />
         <Stack.Screen name="agent/[agent]" options={{ title: "" }} />
         <Stack.Screen name="thread/[agent]/[session]" options={{ title: "" }} />

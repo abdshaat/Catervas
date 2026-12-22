@@ -10,13 +10,14 @@ import type { PhonesView, PhoneView } from "@catervas/daemon";
 export function phonesLine(view: PhonesView): string {
   if (!view.linked) return "Sign in to your Catervas account first. Your phone finds this computer through it.";
   if (!view.on) return "Off. No phone can reach this computer.";
-  if (view.phones.length === 0) return "On. Add your phone to begin.";
   if (view.online === false) return "On, but this computer cannot reach catervas.com now. It tries again by itself.";
+  if (view.phones.length === 0) return `On. In the Catervas app on your phone, sign in${view.email ? ` as ${view.email}` : ""}. This computer then shows there.`;
   return "On. Your phone reaches this computer while it is awake and online.";
 }
 
 /** When a phone was last here, in words. */
 export function phoneSeen(phone: PhoneView, now: number): string {
+  if (!phone.allowed) return "Waits for your yes";
   if (phone.connected) return "Connected now";
   if (phone.lastSeenAt === null) return "Not used yet";
   const minutes = Math.floor((now - phone.lastSeenAt) / 60_000);

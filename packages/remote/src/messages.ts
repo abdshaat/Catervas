@@ -60,4 +60,6 @@ export const CLOSED = {
   tooMuch: 4429,
   /** Something in the encrypted channel could not be read or understood. A new connection begins afresh. */
   broken: 4400,
+  /** The person asked this computer to wait for their yes before a new phone connects. */
+  waiting: 4401,
 } as const;

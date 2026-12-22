@@ -27,7 +27,7 @@ export function LinkBar() {
             </Words>
           </View>
           {words.retry && <Button onPress={() => phone.retry()}>Try again</Button>}
-          {link === "removed" && <Button onPress={() => router.push("/add")}>Add</Button>}
+          {link === "removed" && <Button onPress={() => router.push("/computers")}>Open</Button>}
         </View>
       )}
       {problem && (

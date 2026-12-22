@@ -16,8 +16,10 @@ export function linkWords(state: LinkState, computer: string): { title: string; 
       return { title: `${computer} is away`, detail: "It is off, asleep or offline. The phone connects again by itself.", retry: true };
     case "no-network":
       return { title: "No connection", detail: "Check the internet connection of this phone.", retry: true };
+    case "waiting":
+      return { title: "Allow this phone on the computer", detail: `On ${computer}, open Settings, Accounts, Phones, and select Allow.`, retry: true };
     case "removed":
-      return { title: "This phone was removed", detail: `${computer} does not know this phone any more. Add the computer again.`, retry: false };
+      return { title: "This phone was removed", detail: `${computer} does not know this phone any more. Sign in again, or use a new code.`, retry: false };
   }
 }
 

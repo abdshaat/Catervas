@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PhoneAgent, PhonePermission } from "@catervas/remote";
-import { readComputers, withComputer } from "../../src/computers";
+import { readAccount, readComputers, withAccountComputers, withComputer } from "../../src/computers";
 import { ago, agentState, answered, linkWords, mergeEvents, orderedOptions, waitingOf } from "../../src/words";
 
 const agent: PhoneAgent = { id: "ag_1", name: "Website-agent", program: "claude-code", groupId: "grp_1", state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [] };
@@ -29,6 +29,7 @@ describe("what the app says", () => {
   it("says nothing while the computer is connected, and what to do otherwise", () => {
     expect(linkWords("online", "Desk")).toBeNull();
     expect(linkWords("computer-away", "Desk")).toMatchObject({ title: "Desk is away", retry: true });
+    expect(linkWords("waiting", "Desk")).toMatchObject({ title: "Allow this phone on the computer", retry: true });
     expect(linkWords("removed", "Desk")).toMatchObject({ retry: false });
   });
 
@@ -65,6 +66,14 @@ describe("the computers in the keychain", () => {
   const computer = { id: "cmp_1", name: "Desk", relay: "https://remote.catervas.com", key: "k", phone: "phn_1", channelSecret: "s", signingSecret: "t" };
   it("leaves out an entry that is missing or damaged", () => {
     expect(readComputers([JSON.stringify(computer), null, "{", JSON.stringify({ id: "cmp_2" })])).toEqual([computer]);
+  });
+  it("follows the account, keeps a computer with a code, and trusts no changed key", () => {
+    const account = { accounts: "https://accounts.catervas.com", phone: "phn_a", email: "sam@example.com", name: "", channelSecret: "s", signingSecret: "t" };
+    const own = (id: string, key = "k") => ({ ...computer, id, key, phone: "phn_a" });
+    expect(withAccountComputers([computer, own("cmp_old"), own("cmp_2")], account, [own("cmp_2"), own("cmp_3")])).toEqual([computer, own("cmp_2"), own("cmp_3")]);
+    expect(withAccountComputers([own("cmp_2")], account, [own("cmp_2", "another key")])).toEqual([]);
+    expect(readAccount(JSON.stringify(account))).toEqual(account);
+    expect([readAccount(null), readAccount("{"), readAccount('{"phone":"x"}')]).toEqual([null, null, null]);
   });
   it("replaces a computer that is paired anew", () => {
     expect(withComputer([computer], { ...computer, phone: "phn_2" })).toEqual([{ ...computer, phone: "phn_2" }]);

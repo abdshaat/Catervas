@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run test/unit",
     "walk": "vitest run test/walk",
-    "bundle": "expo export --platform all --output-dir dist"
+    "bundle:phones": "expo export --platform ios --platform android --output-dir dist-phones",
+    "bundle:web": "expo export --platform web --output-dir dist"
   },
   "dependencies": {
     "expo": "~58.1.4",
@@ -22,6 +23,7 @@
     "expo-secure-store": "~58.0.4",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
+    "expo-web-browser": "~58.1.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",

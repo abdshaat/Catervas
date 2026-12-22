@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Secrets } from "./vault.js";
 import { CatervasError } from "./errors.js";
 import { mailRequest, type Operation, type Provider } from "./mail-provider.js";
+import type { CallLimits } from "./call-limits.js";
 import type { CatervasAccount } from "./catervas-account.js";
 import { ANSWERED_BY, type SignInRelay } from "./sign-in-relay.js";
 
@@ -68,6 +69,8 @@ export type AccountWay = "ready" | "sign-in" | "unavailable";
 export interface MailByAccount {
   relay: () => SignInRelay | null;
   account: CatervasAccount;
+  /** Everybody shares Catervas's mail apps, so each call to a mailbox connected with them is counted here first. */
+  limits: Pick<CallLimits, "run">;
 }
 
 const ACCOUNT_AGAIN = "Sign in to your Catervas account again in Settings, then reconnect.";
@@ -410,7 +413,10 @@ export class PersonalMail {
     }
     if (!current()) throw fail();
     if (op.action === "send") this.vault.set(key + "attempt", JSON.stringify({ time: Date.now(), result: "unknown" }));
-    const result = await mailRequest(s.provider, account.token, op, this.http, ask, current);
+    // Counted for the mailbox, not for the agent: two agents on one mailbox share its allowance.
+    const limits = account.way === "account" ? this.byAccount?.limits : undefined;
+    const inTurn = <T>(call: () => Promise<T>) => (limits ? limits.run(s.provider === "gmail" ? "google" : "microsoft", `mail|${account.identity}`, call) : call());
+    const result = await mailRequest(s.provider, account.token, op, this.http, ask, current, inTurn);
     if (!current()) throw fail();
     if (op.action === "send") this.vault.set(key + "attempt", JSON.stringify({ time: Date.now(), result: "accepted" }));
     return result;

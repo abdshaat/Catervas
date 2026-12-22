@@ -23,10 +23,10 @@ import { ConnectorSignIn, appReturnAddress } from "./oauth.js";
 import { OwnApps, type AppProvider, type OwnApp } from "./own-apps.js";
 import { SLACK_READ_SCOPES } from "./slack-messages.js";
 import { ACCOUNTS_URL, CatervasAccount } from "./catervas-account.js";
-import { PHONE_RELAY_URL, Phones } from "./phones/phones.js";
+import { Phones } from "./phones/phones.js";
 import type { LinkTimes } from "./phones/relay-link.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "./sign-in-relay.js";
-import { CallLimits, type CallLimitsOptions } from "./call-limits.js";
+import { CallLimits, NO_LIMITS, type CallLimitsOptions } from "./call-limits.js";
 import { MICROSOFT_ENDPOINTS, MicrosoftApp, type MicrosoftClient, type MicrosoftEndpoints } from "./microsoft.js";
 import { GOOGLE_ENDPOINTS, GoogleApp, type GoogleClient, type GoogleEndpoints } from "./google.js";
 import { SLACK_ENDPOINTS, SlackApp, type SlackClient, type SlackEndpoints } from "./slack-app.js";
@@ -165,7 +165,7 @@ export interface DaemonOptions {
   accounts?: string | null;
   /**
    * The address of the phone relay, such as a test's stand-in, or null for none. Left out, the setting
-   * CATERVAS_PHONE_RELAY, or else catervas.com's. A copy with phones switched off never calls it.
+   * CATERVAS_PHONE_RELAY, or else none: Settings then shows nothing about phones.
    */
   phoneRelay?: string | null;
   /** How long the connection to the phone relay waits and how often it checks itself. Tests make it short. */
@@ -368,7 +368,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       : new CallLimits(options.callLimits ?? {});
   const manager = new AgentManager({
     callLimits,
-    mailByAccount: { relay: () => signInRelay, account },
+    mailByAccount: { relay: () => signInRelay, account, limits: callLimits ?? NO_LIMITS },
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
@@ -434,7 +434,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     home,
     vaultKey: vault.key,
   });
-  const phoneRelay = options.phoneRelay === undefined ? (setting("PHONE_RELAY") ?? PHONE_RELAY_URL) : options.phoneRelay;
+  const phoneRelay = options.phoneRelay === undefined ? (setting("PHONE_RELAY") ?? null) : options.phoneRelay;
   phones = new Phones({
     vault,
     account,
@@ -444,7 +444,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     answer,
     newestEvent: (agentId) => (store.agents.getAgent(agentId) ? manager.lastEventNumber(agentId) : null),
     own: () => ({ url: baseUrl(), token }),
-    ...(options.phoneTimes && { times: options.phoneTimes }),
+    ...(options.phoneTimes && { times: options.phoneTimes, againMs: options.phoneTimes.pingMs }),
   });
   await app.listen({ port, host: "127.0.0.1" });
   port = (app.server.address() as AddressInfo).port;

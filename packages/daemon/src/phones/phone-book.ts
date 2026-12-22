@@ -1,7 +1,7 @@
 import { fromBase64url, keyPairOf, makeKeyPair, toBase64url, type KeyPair } from "@catervas/remote";
 import type { Secrets } from "../vault.js";
 
-/** A phone that the person paired with this computer. */
+/** A phone that may reach this computer: one signed in to the same account, or one paired with a code shown here. */
 export interface PairedPhone {
   /** The id the account service gave it. */
   id: string;
@@ -9,19 +9,30 @@ export interface PairedPhone {
   platform: "ios" | "android" | "web";
   /** Its public key for the encrypted channel. This key, and nothing the relay says, decides who the phone is. */
   key: string;
+  way: "account" | "code";
+  /** False while the person has not said yes to it, where they asked to be asked. */
+  allowed: boolean;
   addedAt: number;
   lastSeenAt: number | null;
 }
 
 interface Kept {
+  /** On until the person switches it off: a computer that is signed in lets the phones of its account in (owner, 22 December 2026). */
   on: boolean;
+  /** Whether a new phone waits for the person's yes on this computer. */
+  askFirst: boolean;
   /** The computer's id at the account service when the phones were paired. */
   computer: string | null;
   /** The computer's private key for the encrypted channel. */
   secret: string | null;
   phones: PairedPhone[];
+  /** Phones removed here that the account service possibly still lists, because it could not be reached. */
+  removed: string[];
+  /** The key the account service last took for this computer: null for "no phone may come", undefined before it was told. */
+  published?: string | null;
 }
 
+const NOTHING: Kept = { on: true, askFirst: false, computer: null, secret: null, phones: [], removed: [] };
 const KEY = "phones/book";
 
 /**
@@ -33,7 +44,7 @@ export class PhoneBook {
 
   private read(): Kept {
     const kept = this.vault.get(KEY);
-    return kept ? (JSON.parse(kept) as Kept) : { on: false, computer: null, secret: null, phones: [] };
+    return kept ? { ...NOTHING, ...(JSON.parse(kept) as Partial<Kept>) } : { ...NOTHING };
   }
 
   private write(kept: Kept): void {
@@ -44,8 +55,36 @@ export class PhoneBook {
     return this.read().on;
   }
 
-  switch(on: boolean): void {
-    this.write({ ...this.read(), on });
+  get askFirst(): boolean {
+    return this.read().askFirst;
+  }
+
+  choose(choice: { on?: boolean | undefined; askFirst?: boolean | undefined }): void {
+    const kept = this.read();
+    this.write({ ...kept, on: choice.on ?? kept.on, askFirst: choice.askFirst ?? kept.askFirst });
+  }
+
+  get removed(): readonly string[] {
+    return this.read().removed;
+  }
+
+  stillRemoved(ids: string[]): void {
+    this.write({ ...this.read(), removed: ids });
+  }
+
+  get published(): string | null | undefined {
+    return this.read().published;
+  }
+
+  setPublished(published: string | null): void {
+    this.write({ ...this.read(), published });
+  }
+
+  allow(id: string): boolean {
+    const kept = this.read();
+    if (!kept.phones.some((each) => each.id === id)) return false;
+    this.write({ ...kept, phones: kept.phones.map((each) => (each.id === id ? { ...each, allowed: true } : each)) });
+    return true;
   }
 
   phones(computer: string | null): PairedPhone[] {
@@ -58,7 +97,7 @@ export class PhoneBook {
     const kept = this.read();
     if (kept.computer === computer && kept.secret) return keyPairOf(fromBase64url(kept.secret));
     const made = makeKeyPair();
-    this.write({ ...kept, computer, secret: toBase64url(made.secretKey), phones: [] });
+    this.write({ on: kept.on, askFirst: kept.askFirst, computer, secret: toBase64url(made.secretKey), phones: [], removed: [] });
     return made;
   }
 
@@ -73,15 +112,18 @@ export class PhoneBook {
     this.write({ ...kept, phones: kept.phones.map((each) => (each.id === id ? { ...each, lastSeenAt: at } : each)) });
   }
 
-  remove(id: string): PairedPhone | null {
+  /** Take a phone out. `tell` remembers it until the account service heard that it was removed here. */
+  remove(id: string, tell: boolean): PairedPhone | null {
     const kept = this.read();
     const phone = kept.phones.find((each) => each.id === id) ?? null;
-    if (phone) this.write({ ...kept, phones: kept.phones.filter((each) => each.id !== id) });
+    if (phone) this.write({ ...kept, phones: kept.phones.filter((each) => each.id !== id), removed: tell ? [...kept.removed.filter((each) => each !== id), id].slice(-20) : kept.removed });
     return phone;
   }
 
-  /** The account link ended: forget every phone and the key they knew this computer by. The switch goes off too. */
+  /** The account link ended: forget every phone and the key they knew this computer by. The person's choices stay. */
   forget(): void {
-    this.vault.removePrefix("phones/");
+    const { on, askFirst } = this.read();
+    if (on && !askFirst) this.vault.removePrefix("phones/");
+    else this.write({ ...NOTHING, on, askFirst });
   }
 }

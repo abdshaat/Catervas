@@ -114,6 +114,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/phones/pairing": machine,
   "DELETE /api/phones/pairing": machine,
   "DELETE /api/phones/:id": machine,
+  "POST /api/phones/:id/allow": machine,
   "GET /api/own-apps": machine,
   "PUT /api/own-apps/:provider": machine,
   "DELETE /api/own-apps/:provider": machine,

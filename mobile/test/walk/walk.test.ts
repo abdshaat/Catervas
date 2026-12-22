@@ -11,8 +11,9 @@ import { FakePhoneRelay } from "../../../packages/daemon/test/fake-phone-relay";
 import { boot, tempHome, type Client } from "../../../packages/daemon/test/helpers";
 
 /*
- * The whole way as a person goes it, in real browsers: Settings on the computer shows the code, the app (its web build,
- * at the size of a phone) pairs with it, and then talks to an agent. The daemon and the app are the real ones. The
+ * The whole way as a person goes it, in real browsers: the app (its web build, at the size of a phone) signs in to the
+ * same account as the computer, finds the computer by itself, and talks to an agent. Then a second way in, with the code
+ * that Settings shows. The daemon and the app are the real ones. The
  * agent is the scripted stand-in, and the relay and the account service are stand-ins that follow the same rules.
  * Each step leaves a picture in walk-shots/.
  */
@@ -79,39 +80,25 @@ afterAll(async () => {
   await accounts?.stop();
 });
 
-it("goes from the code on the computer to a conversation on the phone, and ends with the phone removed", async () => {
-  // On the computer: switch phones on and show the code.
+it("goes from the sign-in on the phone to a conversation, and ends with the phone removed", async () => {
+  // On the computer there is nothing to do: it is signed in, so phones are on.
   await desk.goto(`${client.daemon.url}/settings/accounts#token=${client.daemon.token}`);
-  await desk.getByRole("switch", { name: "Let phones reach this computer" }).click();
-  await desk.getByRole("button", { name: "Add a phone" }).click();
-  const code = desk.getByRole("img", { name: "Code to scan with the Catervas app" });
-  await code.waitFor();
-  await code.scrollIntoViewIfNeeded();
-  await shot(desk, "computer-code");
-  // Read the code from the picture on the screen, as a camera does.
-  const picture = PNG.sync.read(await code.screenshot());
-  const read = jsQR(new Uint8ClampedArray(picture.data), picture.width, picture.height);
-  expect(read?.data).toMatch(/^catervas-pair:1:/);
+  await desk.getByText("sign in as sam@example.com").waitFor();
+  expect(await desk.getByRole("switch", { name: "Let phones reach this computer" }).getAttribute("aria-checked")).toBe("true");
+  await shot(desk, "computer-ready");
 
-  // On the phone: the first screen, then the code. The test browser has no camera, so the text is pasted.
-  await phone.goto(app);
+  // On the phone: sign in to the same account, in a window of the browser.
+  await phone.goto(`${app}/?accounts=${encodeURIComponent(accounts.origin)}`);
   await phone.getByText("Your agents, from your phone").waitFor();
   await shot(phone, "phone-welcome");
-  await phone.getByRole("button", { name: "Add a computer" }).click();
-  await phone.getByRole("button", { name: "Paste the code as text" }).click();
-  await phone.getByLabel("The code as text").fill("https://example.com");
-  await phone.getByRole("button", { name: "Add this computer" }).click();
-  await phone.getByText("This is not a code from Catervas.").waitFor();
-  await shot(phone, "phone-wrong-code");
-  await phone.getByLabel("The code as text").fill(read!.data);
-  await phone.getByRole("button", { name: "Add this computer" }).click();
+  const [page] = await Promise.all([phone.waitForEvent("popup"), phone.getByRole("button", { name: "Sign in", exact: true }).click()]);
+  await page.getByRole("link", { name: "Sign in on this phone" }).click();
 
-  // The computer shows the phone, and the code is gone.
+  // The computer shows by itself.
   await phone.getByRole("button", { name: /^Bakery-agent/ }).waitFor();
   await phone.getByText("Nothing waits on you.").waitFor();
   await shot(phone, "phone-home");
-  await desk.getByText("Connected now").waitFor();
-  await expect.poll(() => code.count()).toBe(0);
+  await desk.getByText("Connected now").waitFor({ timeout: 20_000 });
   await shot(desk, "computer-phone-listed");
 
   // Talk to the agent.
@@ -164,12 +151,38 @@ it("goes from the code on the computer to a conversation on the phone, and ends 
   await shot(phone, "phone-home-dark");
   await phone.emulateMedia({ colorScheme: "light" });
 
-  // The person removes the phone on the computer.
+  // The account and its computer.
+  await phone.getByRole("button", { name: "Computers" }).last().click();
+  await phone.getByText("sam@example.com").last().waitFor();
+  await shot(phone, "phone-computers");
+
+  // The person removes the phone on the computer, which signs it out.
   await desk.getByRole("button", { name: /^Remove / }).click();
   await desk.getByRole("button", { name: "Remove", exact: true }).click();
-  await seen("This phone was removed").waitFor();
-  await shot(phone, "phone-removed");
-  await expect.poll(() => desk.getByText("On. Add your phone to begin.").count()).toBe(1);
+  await seen(/signed out of your Catervas account/).waitFor();
+  await shot(phone, "phone-signed-out");
+  await phone.goto(app);
+  await phone.getByText("Your agents, from your phone").waitFor();
+
+  // The second way in: the code on the computer's screen, read from its picture as a camera does.
+  await desk.getByRole("button", { name: "Add a phone with a code" }).click();
+  const code = desk.getByRole("img", { name: "Code to scan with the Catervas app" });
+  await code.waitFor();
+  await code.scrollIntoViewIfNeeded();
+  await shot(desk, "computer-code");
+  const picture = PNG.sync.read(await code.screenshot());
+  const read = jsQR(new Uint8ClampedArray(picture.data), picture.width, picture.height);
+  expect(read?.data).toMatch(/^catervas-pair:1:/);
+  await phone.getByRole("button", { name: "Use a code from the computer" }).click();
+  await phone.getByRole("button", { name: "Paste the code as text" }).click();
+  await phone.getByLabel("The code as text").fill("https://example.com");
+  await phone.getByRole("button", { name: "Add this computer" }).click();
+  await phone.getByText("This is not a code from Catervas.").waitFor();
+  await shot(phone, "phone-wrong-code");
+  await phone.getByLabel("The code as text").fill(read!.data);
+  await phone.getByRole("button", { name: "Add this computer" }).click();
+  await phone.getByRole("button", { name: /^Bakery-agent/ }).last().waitFor();
+  await expect.poll(() => code.count()).toBe(0);
 
   expect(faults).toEqual([]);
 }, 180_000);
