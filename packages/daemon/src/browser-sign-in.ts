@@ -59,18 +59,24 @@ function profile(root: string) {
   const opener = path.join(bin, "open");
   fs.writeFileSync(opener, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
   for (const name of ["xdg-open", "wslview", "sensible-browser"]) fs.symlinkSync("open", path.join(bin, name));
-  const env: Record<string, string> = { HOME: dir, BROWSER: opener, TERM: "xterm-256color" };
-  for (const name of PASSED) if (process.env[name] !== undefined) env[name] = process.env[name]!;
-  // A program that a tool such as Volta or asdf starts looks for that tool in the home folder, which is another here.
-  for (const toolchain of detectToolchains(os.homedir(), process.env)) Object.assign(env, toolchain.env);
-  // Without the folders of Windows, so that no program there opens the page by itself.
-  const dirs = (process.env.PATH ?? "").split(":").filter((each) => each !== "" && !/^\/mnt\/[a-z](\/|$)/i.test(each));
-  env.PATH = [bin, ...dirs].join(":");
+  const own = programEnv();
+  const env: Record<string, string> = { ...own, HOME: dir, BROWSER: opener, TERM: "xterm-256color", PATH: `${bin}:${own.PATH}` };
   return {
     dir,
     env,
     remove: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
   };
+}
+
+/** What a program that Catervas runs for itself sees of the environment: how to run, and nothing of the person's keys. */
+export function programEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of PASSED) if (process.env[name] !== undefined) env[name] = process.env[name]!;
+  // A program that a tool such as Volta or asdf starts looks for that tool in the home folder, which is another here.
+  for (const toolchain of detectToolchains(os.homedir(), process.env)) Object.assign(env, toolchain.env);
+  // Without the folders of Windows, so that no program there opens the page by itself.
+  env.PATH = (process.env.PATH ?? "").split(":").filter((each) => each !== "" && !/^\/mnt\/[a-z](\/|$)/i.test(each)).join(":");
+  return env;
 }
 
 const stopped = () => new CatervasError(409, "The sign-in was stopped.");

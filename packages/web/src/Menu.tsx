@@ -241,6 +241,7 @@ const TAB_ICONS: Record<AgentTab, ReactNode> = {
   chat: <MessageSquare size={14} />,
   connectors: <ConnectorsSymbol size={16} />,
   "claude-connectors": <Cable size={14} />,
+  "chatgpt-connectors": <Cable size={14} />,
   skills: <SkillsSymbol size={16} />,
   loops: <Repeat size={14} />,
   terminal: <SquareTerminal size={14} />,
