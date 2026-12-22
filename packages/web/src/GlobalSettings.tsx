@@ -36,6 +36,7 @@ import {
   type GlobalSection,
 } from "./globalSettingsLogic";
 import { Section } from "./Settings";
+import { StorageSection } from "./StorageSection";
 import { store, useCatervas, type State } from "./store";
 import { choiceOf } from "./firstUseLogic";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
@@ -633,6 +634,8 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
           conversations, is replaced by the backup&rsquo;s copy.
         </p>
       </Section>
+
+      <StorageSection onDeleted={onReload} />
     </>
   );
 }

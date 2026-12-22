@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { AgentView, Finding, GroupView } from "@catervas/daemon";
 import {
   backupEndWords,
+  chosenOld,
+  cleanedWords,
+  deleteOldQuestion,
+  oldThingsWords,
   backupProgressWords,
   backupSizeWords,
   findingSummary,
@@ -156,5 +160,40 @@ describe("a backup on its way", () => {
   it("says so when an earlier version did not write down a backup's size", () => {
     expect(backupSizeWords(null)).toBe("Size not known");
     expect(backupSizeWords(1_500_000)).toBe("1.5 MB");
+  });
+});
+
+describe("old data", () => {
+  const things = [
+    { kind: "copies" as const, count: 1, bytes: 2_000_000_000, kept: 0 },
+    { kind: "backups" as const, count: 2, bytes: 1_000_000_000, kept: 1 },
+    { kind: "downloads" as const, count: 0, bytes: 0, kept: 0 },
+    { kind: "conversations" as const, count: 14, bytes: 500_000_000, kept: 3 },
+  ];
+
+  it("says how much there is of each kind, and what stays although it is old", () => {
+    expect(things.map(oldThingsWords)).toEqual([
+      "1 copy.",
+      "2 backups. The newest backup stays.",
+      "Nothing this old.",
+      "14 conversations. 3 conversations stay, because they wait for you or hold open work.",
+    ]);
+    expect(oldThingsWords({ kind: "conversations", count: 0, kept: 1 })).toBe("Nothing this old. 1 conversation stays, because it waits for you or holds open work.");
+  });
+
+  it("adds up only what the person ticked, and names all of it in the question", () => {
+    const chosen = new Set(["copies", "backups", "downloads"] as const);
+    expect(chosenOld(things, chosen)).toEqual({ count: 3, bytes: 3_000_000_000, kinds: ["copies", "backups"] });
+    expect(deleteOldQuestion(things, chosen)).toBe("Delete 1 copy and 2 backups for good? You cannot get them back.");
+    expect(deleteOldQuestion(things, new Set(["copies", "backups", "conversations"] as const))).toBe("Delete 1 copy, 2 backups and 14 conversations for good? You cannot get them back.");
+  });
+
+  it("says what went, and what does not leave the disk at once", () => {
+    const cleaned = { days: 30 as const, bytes: 3_500_000_000, things: [{ kind: "conversations" as const, count: 14, bytes: 3_500_000_000 }], failed: 0, later: 0, reused: 0 };
+    expect(cleanedWords(cleaned)).toBe("Catervas deleted 3.5 GB.");
+    expect(cleanedWords({ ...cleaned, later: 500_000_000 })).toBe("Catervas deleted 3.5 GB. 500 MB of it is free again after the next start of Catervas.");
+    expect(cleanedWords({ ...cleaned, reused: 20_000_000 })).toBe("Catervas deleted 3.5 GB. The database keeps 20 MB of it for new conversations.");
+    expect(cleanedWords({ ...cleaned, failed: 1 })).toContain("1 thing stays, because Catervas could not delete it");
+    expect(cleanedWords({ ...cleaned, bytes: 0, things: [] })).toBe("There was nothing to delete.");
   });
 });

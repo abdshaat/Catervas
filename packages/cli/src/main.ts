@@ -115,7 +115,12 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
     stdio: ["ignore", log, log],
   });
   child.unref();
-  for (let attempt = 0; attempt < 100; attempt++) {
+  let ended = false;
+  child.once("exit", () => (ended = true));
+  // A start can take longer than usual, such as after an update that changes the database, or when the database is
+  // written anew to give room back to the disk. As long as Catervas works on it, it did not fail.
+  for (let attempt = 0; attempt < 1_800 && !ended; attempt++) {
+    if (attempt === 100) console.log("Catervas still prepares its data. This start takes a little longer.");
     const info = readInfo();
     if (info && (await healthy(info.port))) {
       console.log("Catervas is running.");

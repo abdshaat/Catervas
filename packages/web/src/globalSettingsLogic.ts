@@ -1,4 +1,4 @@
-import type { AgentView, BackupState, Finding, GroupView } from "@catervas/daemon";
+import type { AgentView, BackupState, Finding, GroupView, OldKind, OldThings, StoragePart, StorageView } from "@catervas/daemon";
 
 /** The sections of the Settings page for the whole of Catervas. */
 export type GlobalSection = "appearance" | "accounts" | "loops" | "backups" | "check";
@@ -100,6 +100,58 @@ export function backupEndWords(state: BackupState): string {
   const { bytes, unread } = state.backup;
   const missing = unread === 0 ? "" : ` Catervas could not read ${unread === 1 ? "1 file" : `${unread} files`}, so the backup does not hold ${unread === 1 ? "it" : "them"}.`;
   return `Backup made, ${backupSizeWords(bytes)}.${missing}`;
+}
+
+/** What each part of the room is, in the person's words. */
+export const PART_WORDS: Record<StoragePart, { label: string; about: string }> = {
+  backups: { label: "Backups", about: "The backups in the list above." },
+  copies: { label: "Copies from updates", about: "Copies of the database that Catervas made before an update changed it." },
+  database: { label: "Conversations and pages", about: "The database with your conversations, pages, jobs and settings." },
+  downloads: { label: "Downloads of programs", about: "Files that programs of your agents download again when they need them." },
+  agents: { label: "Agents' own folders", about: "Settings, sign-ins, skills and the programs' own records of each conversation." },
+  projects: { label: "Project folders", about: "Your agents' work. Catervas never deletes anything here." },
+  other: { label: "Everything else", about: "Pictures, attached files, connectors and logs." },
+};
+
+export const OLD_WORDS: Record<OldKind, { label: string; one: string; many: string }> = {
+  copies: { label: "Copies from updates", one: "copy", many: "copies" },
+  backups: { label: "Backups", one: "backup", many: "backups" },
+  downloads: { label: "Downloads of programs that nobody used", one: "folder", many: "folders" },
+  conversations: { label: "Conversations that nobody used", one: "conversation", many: "conversations" },
+};
+
+const counted = (count: number, { one, many }: { one: string; many: string }) => `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+
+/** The line under a kind of old data: how much there is, and what stays although it is old. */
+export function oldThingsWords({ kind, count, kept }: Pick<OldThings, "kind" | "count" | "kept">): string {
+  const stays =
+    kept === 0 ? ""
+    : kind === "backups" ? "The newest backup stays."
+    : `${counted(kept, OLD_WORDS[kind])} ${kept === 1 ? "stays, because it waits for you or holds" : "stay, because they wait for you or hold"} open work.`;
+  return [count === 0 ? "Nothing this old." : `${counted(count, OLD_WORDS[kind])}.`, stays].filter(Boolean).join(" ");
+}
+
+/** What the chosen kinds come to together. */
+export function chosenOld(things: readonly OldThings[], chosen: ReadonlySet<OldKind>): { count: number; bytes: number; kinds: OldKind[] } {
+  const mine = things.filter((each) => chosen.has(each.kind) && each.count > 0);
+  return { count: mine.reduce((sum, each) => sum + each.count, 0), bytes: mine.reduce((sum, each) => sum + each.bytes, 0), kinds: mine.map((each) => each.kind) };
+}
+
+/** The question before the deletion, with everything that goes: "2 backups and 14 conversations". */
+export function deleteOldQuestion(things: readonly OldThings[], chosen: ReadonlySet<OldKind>): string {
+  const names = things.filter((each) => chosen.has(each.kind) && each.count > 0).map((each) => counted(each.count, OLD_WORDS[each.kind]));
+  return `Delete ${names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`} for good? You cannot get them back.`;
+}
+
+/** What the last deletion came to. */
+export function cleanedWords(cleaned: NonNullable<StorageView["cleaned"]>): string {
+  const count = cleaned.things.reduce((sum, each) => sum + each.count, 0);
+  if (count === 0 && cleaned.failed === 0) return "There was nothing to delete.";
+  const parts = [`Catervas deleted ${sizeWords(cleaned.bytes)}.`];
+  if (cleaned.later >= 1_000_000) parts.push(`${sizeWords(cleaned.later)} of it is free again after the next start of Catervas.`);
+  if (cleaned.reused >= 1_000_000) parts.push(`The database keeps ${sizeWords(cleaned.reused)} of it for new conversations.`);
+  if (cleaned.failed > 0) parts.push(`${cleaned.failed === 1 ? "1 thing stays" : `${cleaned.failed} things stay`}, because Catervas could not delete ${cleaned.failed === 1 ? "it" : "them"} or somebody used ${cleaned.failed === 1 ? "it" : "them"} in the meantime.`);
+  return parts.join(" ");
 }
 
 /** The command that puts a backup back, for the person to copy. */

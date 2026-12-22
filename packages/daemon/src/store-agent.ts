@@ -298,6 +298,31 @@ export class AgentData {
       .run(JSON.stringify(remote), agentId, id);
   }
 
+  /**
+   * How many bytes the events of each conversation of an agent hold, for the events after `after`, a part at a time.
+   * Only the lengths are read and not the texts, so that a history of gigabytes is counted quickly. `next` is where
+   * the following part starts, or null at the end.
+   */
+  conversationBytes(agentId: string, after: number, limit: number): { bytes: { sessionId: string; bytes: number }[]; next: number | null } {
+    const end = this.db.prepare(`SELECT seq FROM events WHERE agent_id = ? AND seq > ? ORDER BY seq LIMIT 1 OFFSET ?`).get(agentId, after, limit - 1) as { seq: number } | undefined;
+    const last = end?.seq ?? Number.MAX_SAFE_INTEGER;
+    const bytes = this.db
+      .prepare(`SELECT session_id AS sessionId, SUM(octet_length(payload)) AS bytes FROM events WHERE agent_id = ? AND seq > ? AND seq <= ? AND session_id IS NOT NULL GROUP BY session_id`)
+      .all(agentId, after, last) as { sessionId: string; bytes: number }[];
+    return { bytes, next: end ? end.seq : null };
+  }
+
+  /** Delete some of the events of a conversation that is about to be deleted, so that a long one goes in parts. Answers how many went. */
+  deleteSomeEvents(agentId: string, sessionId: string, limit: number): number {
+    return this.db.transaction(() => {
+      // As in deleteSession: the numbers of deleted events are never used again.
+      this.db.prepare(`UPDATE agents SET seq_floor = ? WHERE id = ?`).run(this.maxSeq(agentId), agentId);
+      return this.db
+        .prepare(`DELETE FROM events WHERE agent_id = ? AND seq IN (SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? LIMIT ?)`)
+        .run(agentId, agentId, sessionId, limit).changes;
+    });
+  }
+
   /** Delete a conversation and every event recorded in it. */
   deleteSession(agentId: string, id: string): void {
     this.db.transaction(() => {
