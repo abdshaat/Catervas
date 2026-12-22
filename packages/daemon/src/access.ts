@@ -55,6 +55,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/health": open,
   "POST /api/auth": open,
   "GET /api/oauth/callback": open,
+  // The browser's return from the account service, protected by its one-time state.
+  "GET /api/account/callback": open,
 
   // What any signed-in person may read: what Catervas offers, and the lists cut to what they may see.
   "GET /api/harnesses": signedIn,
@@ -102,6 +104,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PUT /api/voice": machine,
   "DELETE /api/voice": machine,
   "POST /api/voice/transcribe": machine,
+  // The optional Catervas account belongs to the person whose computer this is.
+  "GET /api/account": machine,
+  "POST /api/account/sign-in": machine,
+  "POST /api/account/refresh": machine,
+  "POST /api/account/sign-out": machine,
   "GET /api/own-apps": machine,
   "PUT /api/own-apps/:provider": machine,
   "DELETE /api/own-apps/:provider": machine,

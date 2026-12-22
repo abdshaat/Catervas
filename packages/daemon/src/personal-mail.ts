@@ -5,11 +5,24 @@ import type { Secrets } from "./vault.js";
 import { CatervasError } from "./errors.js";
 import { MailDrafts, type Delivery, type DraftBatch, type DraftPlace, type MailDraft } from "./mail-drafts.js";
 import { mailRequest, type MailAction, type Operation, type Provider } from "./mail-provider.js";
+import type { CallLimits } from "./call-limits.js";
+import type { CatervasAccount } from "./catervas-account.js";
+import { ANSWERED_BY, type SignInRelay } from "./sign-in-relay.js";
 
 export type MailScope = { agent: string; person: string; group: string; provider: Provider };
+const connectionsKey = (agent: string) => `agent/${agent}/mail-connections`;
 export const mailKey = (s: MailScope) => ["agent", s.agent, "personal-mail", s.group, s.person, s.provider, ""].join("/");
 type Registration = { clientId: string; secret?: string; tenant?: string };
-type Account = Registration & {
+type Account = Partial<Registration> & {
+  /**
+   * How the mailbox was connected: with the person's own app, or with Catervas's own mail app through the sign-in
+   * relay, for a Catervas account (owner, 21 December 2026). A saved account without it is the person's own app.
+   */
+  way?: "own" | "account";
+  /** For the account way: the connection the account service counts, which each renewal names. */
+  connection?: string;
+  /** For the account way: the link of this computer that the connection belongs to. It ends with that link. */
+  computer?: string;
   address: string;
   identity: string;
   send: boolean;
@@ -80,6 +93,46 @@ function urls(reg: Registration) {
         profile: "https://gmail.googleapis.com/gmail/v1/users/me/profile",
       };
 }
+function profileUrl(service: Provider) {
+  return service === "gmail" ? "https://gmail.googleapis.com/gmail/v1/users/me/profile" : "https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName";
+}
+/** The relay's provider for Catervas's own mail app with each service. */
+const relayProvider = (service: Provider) => (service === "gmail" ? "google-mail" : "microsoft-mail") as "google-mail" | "microsoft-mail";
+
+/** What a person can do with the account way for one provider, as Personal email shows it. */
+export type AccountWay = "ready" | "sign-in" | "unavailable";
+
+/** What the account way needs: the sign-in relay, which holds Catervas's mail apps, and this copy's account. */
+export interface MailByAccount {
+  relay: () => SignInRelay | null;
+  account: CatervasAccount;
+  /** Everybody shares Catervas's mail apps, so each call to a mailbox connected with them is counted here first. */
+  limits: Pick<CallLimits, "run">;
+}
+
+const ACCOUNT_AGAIN = "Sign in to your Catervas account again in Settings, then reconnect.";
+const CONNECT_AGAIN = "The Catervas account of this computer changed. Connect this mailbox again.";
+const SIGN_IN_FIRST = "Sign in to your Catervas account under Settings first, or use your own app.";
+const NOT_OFFERED = "Email with a Catervas account is not available for this account yet. Use your own app instead.";
+const OWNER_ONLY = "Only the owner of this computer can connect email with a Catervas account. Use your own app instead.";
+const BLOCKED = "Your Catervas account cannot use Catervas's app for email. Use your own app instead.";
+const TESTERS_ONLY = "Email with a Catervas account is open to invited people only for now. Use your own app instead.";
+const CLOCK = "Check the clock of this computer, then try again.";
+const RENEW_UNREACHABLE = "Catervas could not reach catervas.com to renew the email sign-in. Try again in a few minutes.";
+
+/** The provider's answer to a sign-in or a renewal, read the same way whichever way it came. */
+async function grantOf(response: Response) {
+  if (!response.ok) throw fail();
+  const grant = await response.json();
+  if (!grant.access_token) throw fail();
+  return {
+    token: grant.access_token as string,
+    refresh: grant.refresh_token as string | undefined,
+    expires: Date.now() + Number(grant.expires_in ?? 3600) * 1000,
+    scope: String(grant.scope ?? ""),
+  };
+}
+
 function scopes(service: Provider, send: boolean, drafts: boolean) {
   return service === "gmail"
     ? "https://www.googleapis.com/auth/gmail.readonly" + (send ? " https://www.googleapis.com/auth/gmail.send" : "") + (drafts ? " https://www.googleapis.com/auth/gmail.compose" : "")
@@ -94,6 +147,8 @@ export class PersonalMail {
   constructor(
     private vault: Secrets,
     private http: typeof fetch = fetch,
+    /** The account way. Left out, only the person's own app is offered. */
+    private byAccount?: MailByAccount,
   ) {
     this.drafts = new MailDrafts(vault, {
       opened: (...given) => this.host?.opened(...given),
@@ -116,6 +171,74 @@ export class PersonalMail {
   readonly toMailbox: MailDrafts;
   /** What the agent wrote in the reply that goes on, as "<mailbox> <thread>": the emails on a card, and the count. */
   private written = new Map<string, { onCard: string[]; saved: number; noAddress: number }>();
+
+  /**
+   * Whether the account way is open to this person for this provider. Only the copy's owner may use it, because the
+   * Catervas account belongs to the owner. "sign-in" asks a person with no account to sign in first; a provider open
+   * to invited accounts only is offered to an invited, linked account alone.
+   */
+  accountWay(service: Provider, owner: boolean): AccountWay {
+    const relay = this.byAccount?.relay();
+    if (!this.byAccount || !relay || !owner) return "unavailable";
+    // The relay's answer is kept for a few minutes; asking again in the background keeps it fresh.
+    void relay.apps();
+    const state = relay.last.mail[service === "gmail" ? "gmail" : "outlook"];
+    const view = this.byAccount.account.view();
+    if (!view.offered) return "unavailable";
+    if (view.linked) return state === "open" || (state === "testers" && view.tester) ? "ready" : "unavailable";
+    return state === "open" ? "sign-in" : "unavailable";
+  }
+
+  /** Whether the mailbox was connected through a link of this computer that ended: its sign-in cannot renew any more. */
+  private outlived(account: Account | undefined): boolean {
+    return account?.way === "account" && account.computer !== undefined && account.computer !== (this.byAccount?.account.computer ?? null);
+  }
+
+  /** Note what the person should know about this connection, and give the error for the agent. */
+  private refused(key: string, status: number, words: string) {
+    this.problems.set(key, words);
+    return new CatervasError(status, words);
+  }
+
+  /** Renew a sign-in made with Catervas's own mail app: through the relay, which asks the account service first. */
+  private async renewByAccount(s: MailScope, account: Account) {
+    const key = mailKey(s);
+    const by = this.byAccount;
+    const relay = by?.relay();
+    if (!by || !relay || !account.connection) throw this.refused(key, 403, ACCOUNT_AGAIN);
+    const linked = by.account.computer;
+    let response: Response;
+    try {
+      response = await relay.renewMail(relayProvider(s.provider), account.refresh, account.connection, (body) => {
+        const computer = by.account.computer;
+        const proof = by.account.proof("POST", `${relay.url}/renew`, body);
+        return computer && proof ? { computer, proof } : null;
+      });
+    } catch {
+      throw this.refused(key, 502, RENEW_UNREACHABLE);
+    }
+    if (response.headers.get(ANSWERED_BY) !== "relay") return grantOf(response);
+    // The relay answered as itself: the sign-in is kept, and the person is told what to do.
+    const refusal = (await response.json().catch(() => ({}))) as { relayError?: string; accountError?: string };
+    switch (refusal.accountError) {
+      case "unlinked":
+      case "bad-proof":
+        by.account.forget(linked);
+        throw this.refused(key, 403, ACCOUNT_AGAIN);
+      case "no-connection":
+        throw this.refused(key, 403, ACCOUNT_AGAIN);
+      case "blocked":
+        throw this.refused(key, 403, BLOCKED);
+      case "not-open":
+        throw this.refused(key, 403, TESTERS_ONLY);
+      case "late":
+        throw this.refused(key, 403, CLOCK);
+      case "over-limit":
+        throw this.refused(key, 429, refusal.relayError ?? "Your Catervas account reached a limit for email. Try again later.");
+      default:
+        throw this.refused(key, 502, RENEW_UNREACHABLE);
+    }
+  }
   private sessions = new Map<string, () => void>();
   private problems = new Map<string, string>();
   private pending = new Map<string, { key: string; thread: string; review: Review; late: boolean; resolve: (answer: boolean | null) => void }>();
@@ -129,10 +252,19 @@ export class PersonalMail {
     const saved = this.vault.get(mailKey(s));
     return saved ? JSON.parse(saved) : undefined;
   }
-  status(s: MailScope) {
+  status(s: MailScope, owner = false) {
     const a = this.account(s),
       key = mailKey(s);
-    return { address: a?.address, send: !!a?.send, mayDraft: a?.drafts === true, waiting: this.sessions.has(key), error: this.problems.get(key) };
+    return {
+      address: a?.address,
+      send: !!a?.send,
+      mayDraft: a?.drafts === true,
+      way: a ? (a.way ?? "own") : undefined,
+      waiting: this.sessions.has(key),
+      error: this.problems.get(key) ?? (this.outlived(a) ? CONNECT_AGAIN : undefined),
+      again: this.outlived(a),
+      ways: { account: this.accountWay(s.provider, owner) },
+    };
   }
   cancel(s: MailScope) {
     const key = mailKey(s);
@@ -141,11 +273,31 @@ export class PersonalMail {
   }
   disconnect(s: MailScope) {
     const key = mailKey(s);
+    // A connection made with Catervas's mail app stops counting at the account service.
+    const connection = this.account(s)?.connection;
+    if (connection) this.endConnection(s.agent, connection);
     this.cancel(s);
     for (const entry of [...this.pending.values()]) if (entry.key === key) entry.resolve(null);
     for (const each of this.readable) if (each.startsWith(key + " ")) this.readable.delete(each);
     this.found.delete(key);
     this.vault.removePrefix(key);
+  }
+  /** The connections of an agent, kept beside its mailboxes, because the vault cannot list what it holds. */
+  private connections(agent: string): string[] {
+    return JSON.parse(this.vault.get(connectionsKey(agent)) ?? "[]") as string[];
+  }
+  private keepConnection(agent: string, id: string) {
+    this.vault.set(connectionsKey(agent), JSON.stringify([...this.connections(agent), id]));
+  }
+  private endConnection(agent: string, id: string) {
+    const left = this.connections(agent).filter((each) => each !== id);
+    if (left.length > 0) this.vault.set(connectionsKey(agent), JSON.stringify(left));
+    else this.vault.removePrefix(connectionsKey(agent));
+    void this.byAccount?.account.endConnection(id);
+  }
+  /** The agent is deleted: its connections stop counting at the account service. Its secrets go with the agent. */
+  forgetAgent(agent: string) {
+    for (const id of this.connections(agent)) this.endConnection(agent, id);
   }
   /**
    * The reply that asked ended, or the question was taken away: nothing it asked about happens. With `replyEnded`, a
@@ -173,7 +325,12 @@ export class PersonalMail {
     };
   }
 
-  async begin(s: MailScope, input: unknown, send: boolean, valid: () => boolean, drafts = false) {
+  /**
+   * Start a sign-in to the mailbox. `input.way === "account"` uses Catervas's own mail app through the sign-in relay,
+   * for the copy's owner with a linked Catervas account; anything else uses the person's own app, as before. A
+   * connected mailbox keeps its way when it asks for more, such as sending.
+   */
+  async begin(s: MailScope, input: unknown, send: boolean, valid: () => boolean, owner = false, drafts = false) {
     const key = mailKey(s),
       old = this.account(s);
     if (!valid() || ((send || drafts) && !old)) throw fail();
@@ -182,12 +339,19 @@ export class PersonalMail {
       send ||= old.send;
       drafts ||= old.drafts === true;
     }
-    const reg: Registration = registration(s.provider, old ?? input);
+    const viaAccount = old ? old.way === "account" : (input as { way?: unknown } | null)?.way === "account";
+    let reg: Registration | null = null;
+    if (viaAccount) {
+      const way = this.accountWay(s.provider, owner);
+      if (way !== "ready") throw new CatervasError(409, !owner ? OWNER_ONLY : way === "sign-in" || !this.byAccount?.account.view().linked ? SIGN_IN_FIRST : NOT_OFFERED);
+    } else reg = registration(s.provider, old ?? input);
     this.cancel(s);
     const state = opaque(),
       verifier = opaque(),
       google = s.provider === "gmail";
-    const host = google ? "127.0.0.1" : "localhost";
+    // The relay sends a sign-in back only to /api/oauth/callback on this computer.
+    const host = viaAccount || google ? "127.0.0.1" : "localhost";
+    const path = viaAccount ? "/api/oauth/callback" : "/";
     let redirect = "",
       used = false;
     const server = createServer(async (req, res) => {
@@ -199,7 +363,7 @@ export class PersonalMail {
         !callback ||
         used ||
         req.method !== "GET" ||
-        callback.pathname !== "/" ||
+        callback.pathname !== path ||
         callback.searchParams.get("state") !== state ||
         req.headers.host !== new URL(redirect).host
       ) {
@@ -207,16 +371,22 @@ export class PersonalMail {
         return;
       }
       used = true;
+      // The relay already counts this connection. It gives its place back unless the sign-in is kept.
+      const connection = viaAccount ? callback.searchParams.get("connection") : null;
+      let kept = false;
       let message = "Sign-in stopped. Return to Catervas and check the account, permissions and app details.";
       try {
         const code = callback.searchParams.get("code");
         if (!code || !valid()) throw fail();
-        const grant = await this.exchange(reg, {
-          code,
-          grant_type: "authorization_code",
-          redirect_uri: redirect,
-          code_verifier: verifier,
-        });
+        const grant = viaAccount
+          ? await grantOf(await this.byAccount!.relay()!.collect(code, verifier))
+          : await this.exchange(reg!, {
+              code,
+              grant_type: "authorization_code",
+              redirect_uri: redirect,
+              code_verifier: verifier,
+            });
+        if (viaAccount && !connection) throw fail();
         const permissions = grant.scope
           .toLowerCase()
           .split(" ")
@@ -227,7 +397,7 @@ export class PersonalMail {
           (drafts && !permissions.includes(google ? "gmail.compose" : "mail.readwrite"))
         )
           throw fail();
-        const response = await this.http(urls(reg).profile, {
+        const response = await this.http(profileUrl(s.provider), {
           headers: { Authorization: "Bearer " + grant.token },
           redirect: "error",
           signal: AbortSignal.timeout(15000),
@@ -245,11 +415,21 @@ export class PersonalMail {
         if (!refresh) throw fail();
         this.vault.set(
           key,
-          JSON.stringify({ ...reg, token: grant.token, expires: grant.expires, refresh, address, identity, send, drafts }),
+          JSON.stringify(
+            viaAccount
+              ? { way: "account", connection, computer: this.byAccount!.account.computer, token: grant.token, expires: grant.expires, refresh, address, identity, send, drafts }
+              : { ...reg, token: grant.token, expires: grant.expires, refresh, address, identity, send, drafts },
+          ),
         );
+        kept = true;
+        this.problems.delete(key);
+        if (connection) this.keepConnection(s.agent, connection);
+        // A new sign-in by account is a new connection: the one it replaces stops counting.
+        if (viaAccount && old?.connection && old.connection !== connection) this.endConnection(s.agent, old.connection);
         if (drafts) void this.saveWaiting(s, valid);
         res.end("Connected. Return to Catervas. You can close this tab.");
       } catch {
+        if (connection && !kept) void this.byAccount?.account.endConnection(connection);
         if (this.sessions.get(key) === stop) this.problems.set(key, message);
         res.writeHead(400).end(message);
       } finally {
@@ -275,9 +455,23 @@ export class PersonalMail {
       const address = server.address();
       if (!address || typeof address === "string" || this.sessions.get(key) !== stop) throw fail();
       server.unref();
-      redirect = "http://" + host + ":" + address.port + "/";
+      redirect = "http://" + host + ":" + address.port + path;
+      if (viaAccount) {
+        const relay = this.byAccount!.relay()!;
+        const account = this.byAccount!.account;
+        const start = new URL(
+          relay.startUrl(relayProvider(s.provider), scopes(s.provider, send, drafts).split(" "), redirect, createHash("sha256").update(verifier).digest("base64url"), state, {
+            computer: account.computer ?? "",
+          }),
+        );
+        // The proof is over this very request, and the account service checks it through the relay.
+        const proof = account.proof("GET", start.href);
+        if (!proof) throw fail();
+        start.searchParams.set("proof", proof);
+        return { url: start.href };
+      }
       const params = new URLSearchParams({
-        client_id: reg.clientId,
+        client_id: reg!.clientId,
         response_type: "code",
         scope: scopes(s.provider, send, drafts),
         redirect_uri: redirect,
@@ -287,7 +481,7 @@ export class PersonalMail {
         prompt: google ? "consent" : "select_account",
         ...(google ? { access_type: "offline" } : {}),
       });
-      return { url: urls(reg).auth + "?" + params };
+      return { url: urls(reg!).auth + "?" + params };
     } catch {
       stop();
       throw fail();
@@ -345,7 +539,7 @@ export class PersonalMail {
     if (email.to.length === 0) now.noAddress++;
     const missing = now.noAddress === 0 ? "" : ` ${now.noAddress} of them ${now.noAddress === 1 ? "has" : "have"} no address: say in the same sentence that the person must add it.`;
     const name = mailName(s.provider);
-    if (!account.drafts) {
+    if (!account.drafts || this.outlived(account)) {
       const { waiting } = this.toMailbox.add(s, thread, email, this.about(s, email.replyTo));
       return `This email waits, ${waiting} in all. ${name} must allow drafts one time, and a card in the chat asks the person for it. After that, Catervas puts all of them into the Drafts folder by itself. When you wrote all emails, say this in one or two sentences and end your reply.${missing}`;
     }
@@ -356,10 +550,11 @@ export class PersonalMail {
   private async save(s: MailScope, email: Email, valid: () => boolean): Promise<Delivery> {
     const account = this.account(s);
     if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Catervas Skills & Connectors." };
+    if (this.outlived(account)) return { sent: false, problem: CONNECT_AGAIN };
     const current = () => valid() && this.account(s)?.identity === account.identity;
     try {
       await this.renew(s, account, current);
-      await mailRequest(s.provider, account.token, { action: "draft", ...email }, this.http, async () => false, current);
+      await mailRequest(s.provider, account.token, { action: "draft", ...email }, this.http, async () => false, current, this.inTurn(s, account));
       return { sent: true };
     } catch (error) {
       return { sent: false, problem: (error as Error).message };
@@ -386,6 +581,7 @@ export class PersonalMail {
   async deliver(s: MailScope, draft: MailDraft, valid: () => boolean): Promise<Delivery> {
     const account = this.account(s);
     if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Catervas Skills & Connectors, then send the email." };
+    if (this.outlived(account)) return { sent: false, problem: CONNECT_AGAIN };
     if (!account.send) return { sent: false, problem: "This mailbox does not allow sending yet." };
     if (draft.to.length === 0) return { sent: false, problem: "Add an address first." };
     const { id: _, state: _state, problem: _problem, asks, about: _about, ...email } = draft;
@@ -398,12 +594,17 @@ export class PersonalMail {
     };
     try {
       await this.renew(s, account, current);
-      await mailRequest(s.provider, account.token, { action: "send", ...email }, this.http, google, current);
+      await mailRequest(s.provider, account.token, { action: "send", ...email }, this.http, google, current, this.inTurn(s, account));
       return { sent: true };
     } catch (error) {
       if (question !== undefined && question !== asks) return { sent: false, problem: "Google asks one more question before it sends this email.", asks: question };
       return { sent: false, problem: (error as Error).message };
     }
+  }
+  /** Counted for the mailbox, not for the agent: two agents on one mailbox share its allowance. */
+  private inTurn(s: MailScope, account: Account) {
+    const limits = account.way === "account" ? this.byAccount?.limits : undefined;
+    return <T>(call: () => Promise<T>) => (limits ? limits.run(s.provider === "gmail" ? "google" : "microsoft", `mail|${account.identity}`, call) : call());
   }
   /** Renew the sign-in when it is near its end. */
   private async renew(s: MailScope, account: Account, current: () => boolean) {
@@ -422,9 +623,12 @@ export class PersonalMail {
   }
   private readonly renewing = new Map<string, Promise<void>>();
   private async renewNow(s: MailScope, account: Account, current: () => boolean) {
-    const grant = await this.exchange(account, { grant_type: "refresh_token", refresh_token: account.refresh }).catch(() => {
-      throw fail();
-    });
+    const grant =
+      account.way === "account"
+        ? await this.renewByAccount(s, account)
+        : await this.exchange(account as Registration, { grant_type: "refresh_token", refresh_token: account.refresh }).catch(() => {
+            throw fail();
+          });
     if (!current()) throw fail();
     Object.assign(account, { token: grant.token, expires: grant.expires, refresh: grant.refresh ?? account.refresh });
     this.vault.set(mailKey(s), JSON.stringify(account));
@@ -445,6 +649,7 @@ export class PersonalMail {
       const { action: _, ...email } = op;
       return this.file(s, thread, account, email, valid);
     }
+    if (this.outlived(account)) throw new CatervasError(403, `${CONNECT_AGAIN} Ask the person to do this in Catervas Skills & Connectors, under Personal email.`);
     const place = `${key} ${thread}`;
     const same = `${place} ${JSON.stringify(op)}`;
     const current = () => valid() && this.account(s)?.identity === account.identity;
@@ -484,7 +689,7 @@ export class PersonalMail {
     }
     await this.renew(s, account, current);
     if (!current()) throw fail();
-    const result = await mailRequest(s.provider, account.token, op, this.http, async (words) => (await ask(words)) === true && current(), current);
+    const result = await mailRequest(s.provider, account.token, op, this.http, async (words) => (await ask(words)) === true && current(), current, this.inTurn(s, account));
     if (!current()) throw fail();
     if (op.action === "search") this.found.set(key, new Map(emailsIn(result)));
     return result;

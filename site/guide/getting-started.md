@@ -167,4 +167,4 @@ Find the last lines that the terminal printed in this table.
 
 ## Next step
 
-The dashboard asks for the name of your first project and its kind, and gives you a checklist from there. [Your first agent](/guide/first-agent) explains it.
+The dashboard asks what your agent must do first. The [quick start](/guide/quick-start) shows the steps. An optional [Catervas account](/guide/catervas-account) is in **Settings**, and you can leave it out. [Your first agent](/guide/first-agent) explains it.

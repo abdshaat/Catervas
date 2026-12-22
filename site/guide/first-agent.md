@@ -2,7 +2,9 @@
 
 ## The first question, and your checklist
 
-While you have no workspace, the dashboard opens on **Set up your first project**. Every project gets its own workspace and its own agent, so give each product or client a project of its own. The page has three parts:
+A new Catervas opens on the [quick start](/guide/quick-start). If you press **Set up step by step** there, Catervas first shows **Welcome to Catervas**. On that page, you can sign in to an optional [Catervas account](/guide/catervas-account) or press **Continue without an account**.
+
+The next page is **Set up your first project**. Every project gets its own workspace and its own agent, so give each product or client a project of its own. The page has three parts:
 
 1. **What is the project called?** Type the name of one product or one client, such as "Catervas website". The workspace takes this name, and you can rename it later.
 2. **What kind of project is it?** Choose one of six kinds: **Software product**, **Financial management**, **Content generation**, **Marketing**, **Client work** or **Something else**. The first four are [ready-made spaces](/guide/workspaces#ready-made-spaces): the workspace starts with starter pages, a ready-made set of skills and connectors, and a job for that kind of work.

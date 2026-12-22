@@ -22,8 +22,9 @@ import type { NoticeLimits } from "./notices.js";
 import { ConnectorSignIn, appReturnAddress } from "./oauth.js";
 import { OwnApps, type AppProvider, type OwnApp } from "./own-apps.js";
 import { SLACK_READ_SCOPES } from "./slack-messages.js";
+import { ACCOUNTS_URL, CatervasAccount } from "./catervas-account.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "./sign-in-relay.js";
-import { CallLimits, type CallLimitsOptions } from "./call-limits.js";
+import { CallLimits, NO_LIMITS, type CallLimitsOptions } from "./call-limits.js";
 import { MICROSOFT_ENDPOINTS, MicrosoftApp, type MicrosoftClient, type MicrosoftEndpoints } from "./microsoft.js";
 import { GOOGLE_ENDPOINTS, GoogleApp, type GoogleClient, type GoogleEndpoints } from "./google.js";
 import { SLACK_ENDPOINTS, SlackApp, type SlackClient, type SlackEndpoints } from "./slack-app.js";
@@ -154,6 +155,11 @@ export interface DaemonOptions {
    * CATERVAS_SIGN_IN_RELAY, or else catervas.com's.
    */
   signInRelay?: string | null;
+  /**
+   * The address of Catervas's account service, such as a test's stand-in, or null for none. Left out, the setting
+   * CATERVAS_ACCOUNTS, or else catervas.com's. A copy with no linked account never calls it.
+   */
+  accounts?: string | null;
   /**
    * Catervas's limits on calls to the services it reaches with Catervas's own apps, or null for none. A test gives
    * its own; the setting CATERVAS_CALL_LIMITS=off switches them off.
@@ -320,6 +326,10 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   const signInRelay =
     relayAddress === null || relayAddress === "off" ? null : new SignInRelay(relayAddress.replace(/\/$/, ""), undefined, undefined, installation);
   void signInRelay?.apps();
+  // The optional Catervas account (owner, 21 December 2026). Making this calls nothing: only a linked copy, or a
+  // person who selects Sign in, reaches the account service. "off" switches it off, as the tests do.
+  const accountsAddress = options.accounts === undefined ? (setting("ACCOUNTS") ?? ACCOUNTS_URL) : options.accounts;
+  const account = new CatervasAccount(vault, accountsAddress === null || accountsAddress === "off" ? null : accountsAddress.replace(/\/$/, ""), installation);
   const github = new GitHub(
     {
       // GitHub's sign-in needs only the app's public ID: the person's own, or the one the relay gives.
@@ -351,6 +361,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       : new CallLimits(options.callLimits ?? {});
   const manager = new AgentManager({
     callLimits,
+    mailByAccount: { relay: () => signInRelay, account, limits: callLimits ?? NO_LIMITS },
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
@@ -408,6 +419,9 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     slackReady: () => slackApp.offered,
     ownApps,
     ...(signInRelay && { signInRelay }),
+    account,
+    accountReturn: () => `${baseUrl()}/api/account/callback`,
+    computerName: () => os.hostname(),
     home,
     vaultKey: vault.key,
   });

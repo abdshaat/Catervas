@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { PersonalMail, mailKey, type MailScope } from "../src/personal-mail.js";
-import { mailRequest, operation } from "../src/mail-provider.js";
+import { mailRequest, mailTool, operation } from "../src/mail-provider.js";
 const scope: MailScope = { agent: "agent", group: "group", person: "owner", provider: "gmail" };
 function setup() {
   const data = new Map<string, string>();
@@ -466,6 +466,16 @@ it("takes an email that leaves the address out, and still refuses an address tha
   expect(operation.safeParse({ action: "draft", to: ["Kim"], ...email }).success).toBe(false);
 });
 
+it("tells the agent to write drafts without an address, and never to ask for one", () => {
+  const words = mailTool.description!;
+  // A real agent asked for the addresses first, and wrote no draft, until the tool said this.
+  expect(words).toContain("Never ask for an address");
+  expect(words).toContain("or an email to a person whose address you do not know, call draft");
+  expect((mailTool.inputSchema as { properties: { to: { description: string } } }).properties.to.description).toContain("Leave it out");
+  // Older versions of Claude Code cut the description of a tool after 2,048 characters.
+  expect(words.length).toBeLessThan(2048);
+});
+
 it("leaves the address out for Google when there is none", async () => {
   const { data, http, box } = setup();
   data.set(mailKey(scope), JSON.stringify({ ...credentials, address: "me@example.org", identity: "x", token: "token", refresh: "r", expires: Date.now() + 3600000, send: true, drafts: true }));
@@ -512,7 +522,7 @@ it("asks one time for the Drafts folder, and then puts the emails there by itsel
   expect(cards).toEqual(["open true"]);
   expect(box.batches(scope, "t")).toMatchObject([{ mailbox: true, drafts: [{}, {}, {}] }]);
   expect(http).not.toHaveBeenCalled();
-  const { url } = await box.begin(scope, {}, false, () => true, true);
+  const { url } = await box.begin(scope, {}, false, () => true, false, true);
   const params = new URL(url).searchParams;
   // The new permission comes on top of the ones from before.
   expect(params.get("scope")!.split(" ").map((each) => each.split("/").pop())).toEqual(["gmail.readonly", "gmail.send", "gmail.compose"]);
