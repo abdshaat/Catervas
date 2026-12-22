@@ -1,11 +1,12 @@
-import { AlertCircle, Check, ExternalLink, Lock, Plus, RefreshCw, X } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { GroupView, RepositoryConnection, WorkspaceRepositories } from "@catervas/daemon";
+import { AlertCircle, ExternalLink, Lock, RefreshCw } from "lucide-react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { GroupView, ListedRepository } from "@catervas/daemon";
 import { Modal } from "./Directory";
 import { LOGOS } from "./logos";
+import { ChoiceSaver, orderedNames, repositoryRows, tick, type ChoiceView, type RepositoryChoiceRow } from "./repositoryChoice";
 import { GitHubSection } from "./Settings";
 import { store, type State } from "./store";
-import { Button, ConfirmButton, FIELD } from "./ui";
+import { Button } from "./ui";
 
 /**
  * GitHub's mark, in the interface's own ink. With `label`, the mark stands for the word "GitHub" (owner, 7 December
@@ -73,12 +74,6 @@ export function repositoryCountWords(connected: string[] | null): string | null 
   return connected.length === 1 ? "1 repository" : `${connected.length} repositories`;
 }
 
-/** A repository typed by hand, as "owner/name", or nothing when the words are not one. */
-export function typedRepository(words: string): string | null {
-  const trimmed = words.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, "");
-  return /^[\w.-]+\/[\w.-]+$/.test(trimmed) ? trimmed : null;
-}
-
 /**
  * The GitHub button at the right end of a workspace's row of tabs: GitHub's mark with the account the workspace acts
  * as, or the mark with "Connect" while it has none (the full words stay as its label and tooltip). It opens the
@@ -122,7 +117,7 @@ export function WorkspaceGitHubPanel({ group, github, autoStart = false }: { gro
       <GitHubHeading login={group.github?.login ?? null} />
       {group.github && !changing ? (
         <>
-          <Repositories key={group.github.id} group={group} accountId={group.github.id} login={group.github.login} />
+          <Repositories key={group.github.id} group={group} accountId={group.github.id} />
           <div className="border-t border-line pt-3">
             <Button variant="quiet" onClick={() => setChanging(true)}>
               Change the account
@@ -144,93 +139,114 @@ export function WorkspaceGitHubPanel({ group, github, autoStart = false }: { gro
   );
 }
 
-/** A repository the person tried to connect that GitHub refused, kept on screen until they close it. */
-type Refusal = { fullName: string; reason: string };
-
-function Repositories({ group, accountId, login }: { group: GroupView; accountId: string; login: string }) {
-  const [state, setState] = useState<WorkspaceRepositories | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [refused, setRefused] = useState<Refusal[]>([]);
-  const [adding, setAdding] = useState(false);
-  const [busy, setBusy] = useState(false);
+/**
+ * The repositories the agents work on: one list, on screen as soon as the account is connected, with a tick for each
+ * repository that is saved at once (owner, 22 December 2026: a second list behind a button showed the same ones again).
+ */
+function Repositories({ group, accountId }: { group: GroupView; accountId: string }) {
   const connectedNames = group.connectedRepositories ?? null;
-
+  const [view, setView] = useState<ChoiceView | null>(null);
+  const [saver] = useState(
+    () => new ChoiceSaver(connectedNames, (choice) => store.connectRepositories(group.id, choice), setView),
+  );
+  const { choice, saving, saved, refused, checks, problem: saveProblem } = view ?? saver.view;
+  const [repos, setRepos] = useState<ListedRepository[] | null>(null);
+  const [order, setOrder] = useState<string[]>([]);
+  const [appSettingsUrl, setAppSettingsUrl] = useState<string | null>(null);
+  const [loadProblem, setLoadProblem] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  // The list keeps its height while a search makes it shorter, so that the window does not move under the pointer.
+  const list = useRef<HTMLUListElement>(null);
+  const [fullHeight, setFullHeight] = useState(0);
+  // "Only the ones I tick" is pressed, and nothing is ticked yet, so nothing is saved either.
+  const [narrowing, setNarrowing] = useState(false);
+  const lastTicked = useRef<string[]>([]);
   const [refresh, setRefresh] = useState(0);
-  const reload = () => setRefresh(value => value + 1);
-  const selection = connectedNames?.join(" ") ?? null;
+  const name = useId();
 
   useEffect(() => {
     let current = true;
-    setProblem(null);
-    void store.workspaceRepositories(group.id).then(result => {
+    const version = saver.version;
+    void Promise.all([store.repositoriesToChoose(accountId), store.workspaceRepositories(group.id)]).then(([list, state]) => {
       if (!current) return;
-      if ("error" in result) {
-        setState(null);
-        setProblem(result.error);
-      } else setState(result.answer);
+      setLoadProblem("error" in list ? list.error : "error" in state ? state.error : null);
+      if ("answer" in state) {
+        saver.loaded(state.answer, version);
+        setAppSettingsUrl(state.answer.appSettingsUrl);
+      }
+      const listed = "answer" in list ? list.answer : null;
+      if (listed) setRepos(listed);
+      setOrder((before) => (listed ? orderedNames(before, listed, saver.view.choice) : before));
     });
-    // Return from GitHub after changing the app's grants, including while the picker is open.
-    window.addEventListener("focus", reload);
     return () => {
       current = false;
-      window.removeEventListener("focus", reload);
     };
-  }, [group.id, accountId, selection, refresh]);
+  }, [group.id, accountId, refresh, saver]);
 
-  /** Send the whole new list, and keep what GitHub refused beside the list. */
-  async function save(next: string[] | null, tried: string[] = []) {
-    setBusy(true);
-    setProblem(null);
-    const result = await store.connectRepositories(group.id, next);
-    setBusy(false);
-    if ("error" in result) {
-      setProblem(result.error);
-      // Every repository tried could not be connected, for the same reason.
-      setRefused((before) => [...before, ...tried.map((fullName) => ({ fullName, reason: result.error }))]);
-      return false;
-    }
-    setState(result.answer);
-    const triedKeys = new Set(tried.map((name) => name.toLowerCase()));
-    const newlyRefused = result.answer.repositories
-      .filter((each): each is Extract<RepositoryConnection, { status: "failed" }> => each.status === "failed")
-      .filter((each) => triedKeys.has(each.fullName.toLowerCase()))
-      .map((each) => ({ fullName: each.fullName, reason: each.reason }));
-    setRefused((before) => [
-      ...before.filter((each) => !triedKeys.has(each.fullName.toLowerCase())),
-      ...newlyRefused,
-    ]);
-    return true;
-  }
+  useEffect(() => {
+    // The person comes back from GitHub, where they gave the app more repositories.
+    const reload = () => setRefresh((value) => value + 1);
+    window.addEventListener("focus", reload);
+    return () => {
+      window.removeEventListener("focus", reload);
+      saver.flush();
+    };
+  }, [saver]);
 
-  const shown = (state?.repositories ?? []).filter(
-    (each) => connectedNames?.some((name) => name.toLowerCase() === each.fullName.toLowerCase()) ?? false,
-  );
-  const chosen = connectedNames !== null;
+  // The choice changed somewhere else, such as in another window.
+  const selection = connectedNames?.join(" ") ?? null;
+  useEffect(() => {
+    if (saver.isNews(connectedNames)) setRefresh((value) => value + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection, saver]);
+
+  const choose = (next: string[] | null) => {
+    if (choice?.length) lastTicked.current = choice;
+    setNarrowing(false);
+    saver.choose(next);
+  };
+  const every = choice === null && !narrowing;
+  const rows = repositoryRows({ order, repos: repos ?? [], choice, checks, refused, search });
+  const usable = (repos ?? []).filter((repo) => !repo.reason).length;
+  const problem = saveProblem ?? loadProblem;
 
   return (
     <section aria-label="Repositories the agents work on" className="space-y-3">
-      <div className="flex items-baseline gap-2">
+      <div className="flex items-center gap-2">
         <h3 className="flex-1 text-[14px] font-semibold">Repositories the agents work on</h3>
-        <Button variant="quiet" iconOnly aria-label="Check again with GitHub" title="Check again with GitHub" onClick={reload}>
+        <span role="status" className="text-[12px] text-ink-3">
+          {saving ? "Saving…" : saved ? "Saved" : ""}
+        </span>
+        <Button
+          variant="quiet"
+          iconOnly
+          aria-label="Check again with GitHub"
+          title="Check again with GitHub"
+          onClick={() => setRefresh((value) => value + 1)}
+        >
           <RefreshCw size={14} aria-hidden />
         </Button>
       </div>
-      {!chosen && state?.fromInstallation ? (
-        state.repositories.length ? (
-          <>
-            <p className="text-[12px] text-ink-3">GitHub controls which repositories the agents can use.</p>
-            <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-md border border-line">
-              {state.repositories.map(check => (
-                <RepositoryRow key={check.fullName} name={check.fullName} check={check} checking={false} disabled={busy} />
-              ))}
-            </ul>
-          </>
-        ) : <p role="status">GitHub has not granted access to any repositories yet.</p>
-      ) : !chosen && !problem && state ? (
-        <p className="rounded-md bg-sunken px-3 py-2.5 text-ink-2">Until you choose, the agents can use every repository that {login} can access.</p>
-      ) : chosen ? (
-        <p className="text-[12px] text-ink-3">The agents can reach only these repositories.</p>
-      ) : null}
+
+      <div role="radiogroup" aria-label="Which repositories" className="space-y-1">
+        <label className="flex cursor-pointer items-start gap-2 py-0.5">
+          <input type="radio" name={name} className="mt-[3px]" checked={every} onChange={() => (choice === null ? setNarrowing(false) : choose(null))} />
+          <span>
+            All repositories{repos && usable > 0 ? ` (${usable})` : ""}
+            <span className="block text-[12px] text-ink-3">This includes the ones that you add later.</span>
+          </span>
+        </label>
+        <label className="flex cursor-pointer items-start gap-2 py-0.5">
+          <input
+            type="radio"
+            name={name}
+            className="mt-[3px]"
+            checked={!every}
+            onChange={() => (lastTicked.current.length > 0 ? choose(lastTicked.current) : setNarrowing(true))}
+          />
+          <span>Only the ones that I tick{choice?.length ? ` (${choice.length})` : ""}</span>
+        </label>
+      </div>
 
       {problem && (
         <p role="alert" className="flex items-start gap-2 rounded-md bg-fail-soft px-3 py-2 text-fail-ink">
@@ -239,80 +255,54 @@ function Repositories({ group, accountId, login }: { group: GroupView; accountId
         </p>
       )}
 
-      {chosen && (
-        <ul className="divide-y divide-line rounded-md border border-line">
-          {connectedNames.length === 0 && (
-            <li className="px-3 py-2.5 text-ink-3">{withGitHubMarks("No repositories connected, so the agents cannot reach any on GitHub.")}</li>
-          )}
-          {connectedNames.map((name) => {
-            const check = shown.find((each) => each.fullName.toLowerCase() === name.toLowerCase());
-            return (
-              <RepositoryRow
-                key={name}
-                name={check?.fullName ?? name}
-                check={check ?? null}
-                checking={state === null && problem === null}
-                disabled={busy}
-                onRemove={() => void save(connectedNames.filter((each) => each !== name))}
-              />
-            );
-          })}
-        </ul>
-      )}
-
-      {refused.length > 0 && (
-        <ul aria-label="Repositories that could not be connected" className="space-y-2">
-          {refused.map((each) => (
-            <li key={each.fullName} role="alert" className="flex items-start gap-2 rounded-md bg-fail-soft px-3 py-2 text-fail-ink">
-              <AlertCircle size={15} aria-hidden className="mt-0.5 shrink-0" />
-              <span className="min-w-0 flex-1">
-                <span className="font-medium">{each.fullName} cannot be connected.</span> {each.reason}
-              </span>
-              <button
-                type="button"
-                aria-label={`Close the message about ${each.fullName}`}
-                title="Close"
-                className="shrink-0 rounded p-0.5 hover:bg-hover"
-                onClick={() => setRefused((before) => before.filter((other) => other.fullName !== each.fullName))}
-              >
-                <X size={14} aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {adding ? (
-        <AddRepositories
-          accountId={accountId}
-          refresh={refresh}
-          already={connectedNames ?? []}
-          busy={busy}
-          onCancel={() => setAdding(false)}
-          onConnect={async (picked) => {
-            const done = await save([...(connectedNames ?? []), ...picked], picked);
-            if (done) setAdding(false);
+      <div className="overflow-hidden rounded-md border border-line bg-raised">
+        <input
+          type="search"
+          aria-label="Find a repository"
+          placeholder="Find a repository, or type owner/name"
+          value={search}
+          onChange={(event) => {
+            if (!search) setFullHeight(list.current?.offsetHeight ?? 0);
+            setSearch(event.target.value);
           }}
+          className="block h-9 w-full border-b border-line bg-transparent px-3 text-[13px] placeholder:text-ink-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         />
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="primary" onClick={() => setAdding(true)} disabled={busy}>
-            <Plus size={15} aria-hidden />
-            {chosen ? "Connect more repositories" : "Choose repositories"}
-          </Button>
-          {chosen && (
-            <ConfirmButton confirmLabel="Let them use every repository" onConfirm={() => void save(null)}>
-              Let the agents use every repository
-            </ConfirmButton>
+        <ul
+          ref={list}
+          aria-label="Repositories"
+          style={search ? { minHeight: fullHeight } : undefined}
+          className="more-below max-h-72 overflow-y-auto py-1"
+        >
+          {rows.map((row) => (
+            <RepositoryRow key={row.fullName.toLowerCase()} row={row} onTick={() => choose(tick(choice, row.fullName))} />
+          ))}
+          {rows.length === 0 && (
+            <li className="px-3 py-2 text-ink-3">
+              {repos === null
+                ? problem
+                  ? "Type a repository as owner/name to add it."
+                  : withGitHubMarks("Asking GitHub for the repositories…")
+                : search.trim()
+                  ? "No repository matches. Type the whole name as owner/name."
+                  : withGitHubMarks("GitHub has not given Catervas any repositories yet.")}
+            </li>
           )}
-        </div>
-      )}
+        </ul>
+      </div>
 
-      {state?.appSettingsUrl && (
+      {narrowing ? (
+        <p className="text-[12px] text-ink-3">Tick a repository. Until then, the agents can use all of them.</p>
+      ) : choice?.length === 0 ? (
+        <p role="status" className="text-[12px] text-ink-2">
+          {withGitHubMarks("Nothing is ticked, so the agents cannot use any repository on GitHub.", 12)}
+        </p>
+      ) : null}
+
+      {appSettingsUrl && (
         <p className="text-[12px] text-ink-3">
           Missing a repository?{" "}
           <a
-            href={state.appSettingsUrl}
+            href={appSettingsUrl}
             target="_blank"
             rel="noreferrer"
             title="Give Catervas's GitHub app more repositories on GitHub"
@@ -328,159 +318,36 @@ function Repositories({ group, accountId, login }: { group: GroupView; accountId
   );
 }
 
-function RepositoryRow({
-  name,
-  check,
-  checking,
-  disabled,
-  onRemove,
-}: {
-  name: string;
-  check: RepositoryConnection | null;
-  checking: boolean;
-  disabled: boolean;
-  onRemove?: () => void;
-}) {
+function RepositoryRow({ row, onTick }: { row: RepositoryChoiceRow; onTick: () => void }) {
+  const reasonId = useId();
   return (
-    <li className="flex items-center gap-2 px-3 py-2">
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
-          <span className="truncate font-mono text-[12px]">{name}</span>
-          {check?.status === "connected" && check.private && <Lock size={12} aria-label="Private" className="shrink-0 text-ink-3" />}
+    <li>
+      <label
+        className={`flex items-start gap-2 px-3 py-1.5 pointer-coarse:py-2.5 ${row.blocked ? "cursor-not-allowed" : "cursor-pointer hover:bg-hover"}`}
+      >
+        <input
+          type="checkbox"
+          className="mt-[2px] shrink-0"
+          checked={row.ticked}
+          disabled={row.blocked}
+          onChange={onTick}
+          aria-describedby={row.reason ? reasonId : undefined}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className={`truncate font-mono text-[12px] ${row.blocked ? "text-ink-3" : ""}`} title={row.fullName}>
+              {row.fullName}
+            </span>
+            {row.private && <Lock size={12} aria-label="Private" className="shrink-0 text-ink-3" />}
+            {row.typed && <span className="shrink-0 text-[12px] text-ink-3">not in the list</span>}
+          </span>
+          {row.reason && (
+            <span id={reasonId} className={`mt-0.5 block text-[12px] ${row.blocked ? "text-ink-3" : "text-fail-ink"}`}>
+              {row.reason}
+            </span>
+          )}
         </span>
-        {check?.status === "failed" && (
-          <span className="mt-0.5 block text-[12px] text-fail-ink">This repository cannot be connected. {check.reason}</span>
-        )}
-      </span>
-      {check?.status === "connected" ? (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-run-soft px-2 py-0.5 text-[12px] font-medium text-run-ink">
-          <Check size={12} aria-hidden />
-          Connected
-        </span>
-      ) : check?.status === "failed" ? (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-fail-soft px-2 py-0.5 text-[12px] font-medium text-fail-ink">
-          <AlertCircle size={12} aria-hidden />
-          Not connected
-        </span>
-      ) : (
-        <span className="shrink-0 text-[12px] text-ink-3">{checking ? "Checking…" : ""}</span>
-      )}
-      {onRemove && (
-        <Button variant="quiet" iconOnly aria-label={`Disconnect ${name}`} title={`Disconnect ${name}`} disabled={disabled} onClick={onRemove}>
-          <X size={14} aria-hidden />
-        </Button>
-      )}
+      </label>
     </li>
-  );
-}
-
-/** The account's repositories to tick, with a search, and a way to type one that is not listed. */
-function AddRepositories({
-  refresh,
-  accountId,
-  already,
-  busy,
-  onCancel,
-  onConnect,
-}: {
-  accountId: string;
-  refresh: number;
-  already: string[];
-  busy: boolean;
-  onCancel: () => void;
-  onConnect: (picked: string[]) => Promise<void>;
-}) {
-  const [repos, setRepos] = useState<{ fullName: string; private: boolean }[] | null>(null);
-  const [listProblem, setListProblem] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
-
-  useEffect(() => {
-    let current = true;
-    setListProblem(null);
-    void store.repositories(accountId).then((list) => {
-      if (!current) return;
-      if (list) setRepos(list);
-      else setListProblem("GitHub did not list the repositories. You can still type one below, as owner/name.");
-    });
-    return () => { current = false; };
-  }, [accountId, refresh]);
-
-  const taken = new Set(already.map((name) => name.toLowerCase()));
-  const offered = useMemo(() => {
-    const words = search.trim().toLowerCase();
-    return (repos ?? [])
-      .filter((repo) => !taken.has(repo.fullName.toLowerCase()))
-      .filter((repo) => words === "" || repo.fullName.toLowerCase().includes(words));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repos, search, already.join(" ")]);
-  const typed = typedRepository(search);
-  const typedIsNew =
-    typed !== null &&
-    !taken.has(typed.toLowerCase()) &&
-    !(repos ?? []).some((repo) => repo.fullName.toLowerCase() === typed.toLowerCase());
-  const toggle = (name: string) =>
-    setPicked((before) => (before.includes(name) ? before.filter((each) => each !== name) : [...before, name]));
-
-  return (
-    <div className="space-y-2 rounded-md border border-line p-3">
-      <input
-        type="search"
-        autoFocus
-        aria-label="Find a repository"
-        placeholder="Find a repository, or type owner/name"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        className={`${FIELD} w-full`}
-      />
-      {listProblem && <p className="text-[12px] text-fail-ink">{withGitHubMarks(listProblem, 12)}</p>}
-      <div role="group" aria-label="Repositories to connect" className="max-h-64 overflow-y-auto">
-        {repos === null && !listProblem && <p className="px-1 py-2 text-ink-3">{withGitHubMarks("Asking GitHub for the repositories…")}</p>}
-        {typedIsNew && (
-          <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1.5 hover:bg-hover">
-            <input type="checkbox" checked={picked.includes(typed)} onChange={() => toggle(typed)} />
-            <span className="font-mono text-[12px]">{typed}</span>
-            <span className="text-[12px] text-ink-3">typed, not in the list</span>
-          </label>
-        )}
-        {offered.map((repo) => (
-          <label key={repo.fullName} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1.5 hover:bg-hover">
-            <input type="checkbox" checked={picked.includes(repo.fullName)} onChange={() => toggle(repo.fullName)} />
-            <span className="min-w-0 flex-1 truncate font-mono text-[12px]">{repo.fullName}</span>
-            {repo.private && <Lock size={12} aria-label="Private" className="shrink-0 text-ink-3" />}
-          </label>
-        ))}
-        {repos !== null && offered.length === 0 && !typedIsNew && (
-          <p className="px-1 py-2 text-ink-3">
-            {repos.length === 0
-              ? withGitHubMarks("GitHub lists no repositories for this account. Type one as owner/name to try it.")
-              : search.trim() === ""
-                ? "Every repository this account reaches is connected already."
-                : "No repository matches. Type the whole name as owner/name to try one that is not listed."}
-          </p>
-        )}
-      </div>
-      {/* What is ticked stays in sight while the search shows other repositories. */}
-      {picked.length > 0 && (
-        <ul aria-label="Ticked to connect" className="flex flex-wrap gap-1.5 border-t border-line pt-2">
-          {picked.map((name) => (
-            <li key={name} className="inline-flex items-center gap-1 rounded-full bg-sunken py-0.5 pr-1 pl-2 font-mono text-[12px]">
-              {name}
-              <button type="button" aria-label={`Untick ${name}`} title={`Untick ${name}`} className="rounded-full p-0.5 hover:bg-hover" onClick={() => toggle(name)}>
-                <X size={12} aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex items-center gap-2 border-t border-line pt-2">
-        <Button variant="primary" disabled={picked.length === 0 || busy} onClick={() => void onConnect(picked)}>
-          {busy ? "Connecting…" : picked.length <= 1 ? "Connect" : `Connect ${picked.length}`}
-        </Button>
-        <Button variant="quiet" onClick={onCancel} disabled={busy}>
-          Cancel
-        </Button>
-      </div>
-    </div>
   );
 }
