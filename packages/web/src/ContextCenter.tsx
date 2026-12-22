@@ -301,12 +301,20 @@ export function saveBody(file: ContextFile, draft: Draft): Record<string, unknow
 }
 
 /**
- * The editor after an answer to a save. A saved file replaces the draft with what the server kept. A refusal keeps
- * every word the person wrote and shows the server's sentence.
+ * The editor after an answer to a save. `sent` is what was saved, and `now` is what the editor shows when the answer
+ * comes: a person goes on to type, or opens another file, while a save is on its way. A saved file replaces the draft
+ * only when nothing was typed since. A refusal keeps every word the person wrote and shows the server's sentence. For
+ * another file on the screen this answers null, because nothing of it may change.
  */
-export function afterSave(draft: Draft, answer: { file: ContextFile } | { error: string }): { file?: ContextFile; draft: Draft; error: string | null; saved: boolean } {
-  if ("error" in answer) return { draft, error: answer.error, saved: false };
-  return { file: answer.file, draft: draftOf(answer.file), error: null, saved: true };
+export function afterSave(
+  sent: { file: Pick<ContextFile, "id">; draft: Draft },
+  now: { file: Pick<ContextFile, "id"> | null; draft: Draft | null },
+  answer: { file: ContextFile } | { error: string },
+): { file?: ContextFile; draft: Draft; error: string | null; saved: boolean } | null {
+  if (now.file?.id !== sent.file.id || now.draft === null) return null;
+  if ("error" in answer) return { draft: now.draft, error: answer.error, saved: false };
+  const more = now.draft !== sent.draft;
+  return { file: answer.file, draft: more ? now.draft : draftOf(answer.file), error: null, saved: !more };
 }
 
 /** The heading of a proposal: what it does to which file. */
@@ -1067,7 +1075,7 @@ export function ProposalCard({
         </p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button variant="primary" disabled={busy || gone} aria-busy={busy} icon={<Check size={14} aria-hidden="true" />} onClick={() => onApprove(editing ?? undefined)}>
+        <Button variant="primary" disabled={busy || gone || editing?.trim() === ""} aria-busy={busy} icon={<Check size={14} aria-hidden="true" />} onClick={() => onApprove(editing ?? undefined)}>
           {CONTEXT_WORDS.approve}
         </Button>
         {proposal.action !== "remove" && editing === null && (
@@ -1279,6 +1287,10 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
     if (draftChanged(now.file, now.draft)) kept.current[now.file.id] = { version: now.file.version, draft: now.draft };
     else delete kept.current[now.file.id];
   };
+  // Leaving for another place of Catervas keeps the text too, as opening another file does.
+  const keepOnLeave = useRef(keepDraft);
+  keepOnLeave.current = keepDraft;
+  useEffect(() => () => keepOnLeave.current(), []);
 
   const bringIntoView = () => {
     const part = shownPart.current;
@@ -1314,7 +1326,15 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
     setChosen(choice);
     setOpened(true);
     requestAnimationFrame(bringIntoView);
-    if (choice.kind === "file") void openFile(choice.id).catch((error) => setSaveError(error instanceof Error ? error.message : String(error)));
+    if (choice.kind !== "file") return;
+    void openFile(choice.id).catch((error) => {
+      // The person can choose another file before this answer comes. Otherwise the file before it goes off the screen,
+      // because its text under the name of this one would be wrong.
+      if (SHOWN_BY_WORKSPACE.get(group.id) !== choice) return;
+      setFile(null);
+      setDraft(null);
+      setSaveError(error instanceof Error ? error.message : String(error));
+    });
   };
 
   const save = async () => {
@@ -1327,19 +1347,28 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
     } catch (error) {
       answer = { error: error instanceof Error ? error.message : String(error) };
     }
-    const next = afterSave(draft, answer);
+    setSaving(false);
+    const next = afterSave({ file, draft }, editing.current, answer);
+    if (!next) {
+      // The person reads another file now. What they typed in this one stays kept only when it was not saved.
+      if ("file" in answer) {
+        if (kept.current[file.id]?.draft === draft) delete kept.current[file.id];
+        else if (kept.current[file.id]) kept.current[file.id] = { ...kept.current[file.id]!, version: answer.file.version };
+      } else setSaveError(`${fileTitle(file)} was not saved, and your words are kept there. ${answer.error}`);
+      void refresh();
+      return;
+    }
     if (next.saved) delete kept.current[file.id];
     setDraft(next.draft);
     setSaveError(next.error);
     setSaved(next.saved);
     if (next.file) {
       setFile(next.file);
-      setMode(undefined);
+      if (next.saved) setMode(undefined);
       const history = await call<{ versions: ContextVersion[] }>("GET", `${base}/files/${encodeURIComponent(next.file.id)}/versions`).catch(() => null);
-      if (history) setVersions(history.versions);
+      if (history && editing.current.file?.id === next.file.id) setVersions(history.versions);
       void refresh();
     }
-    setSaving(false);
   };
 
   const decide = async (proposal: ContextProposal, how: "approve" | "refuse", text?: string) => {

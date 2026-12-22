@@ -191,7 +191,7 @@ describe("the editor", () => {
   it("keeps the person's text after a refused save and shows the server's sentence", () => {
     const long: Draft = { text: "x".repeat(4100) };
     const refusal = "The project description can hold at most 4,000 characters, and this text has 4,100. Make it shorter and save again.";
-    const next = afterSave(long, { error: refusal });
+    const next = afterSave({ file: project, draft: long }, { file: project, draft: long }, { error: refusal })!;
     expect(next.draft).toBe(long);
     expect(next.saved).toBe(false);
     const page = editor({ file: project, draft: next.draft, error: next.error });
@@ -201,10 +201,27 @@ describe("the editor", () => {
 
   it("takes the saved file after a save that passed", () => {
     const savedFile = { ...memory, version: 4 };
-    const next = afterSave(draftOf(memory), { file: savedFile });
+    const draft = draftOf(memory);
+    const next = afterSave({ file: memory, draft }, { file: memory, draft }, { file: savedFile })!;
     expect(next.file).toBe(savedFile);
     expect(next.saved).toBe(true);
     expect(next.error).toBeNull();
+  });
+
+  it("keeps the words that the person typed while the save was on its way", () => {
+    const sent: Draft = { text: "First line" };
+    const typed: Draft = { text: "First line, and more" };
+    const next = afterSave({ file: project, draft: sent }, { file: project, draft: typed }, { file: { ...project, version: 9, text: "First line" } })!;
+    expect(next.draft).toBe(typed);
+    expect(next.file?.version).toBe(9);
+    expect(next.saved).toBe(false);
+  });
+
+  it("changes nothing on the screen when the person opened another file meanwhile", () => {
+    const sent = { file: project, draft: { text: "x" } as Draft };
+    const now = { file: memory, draft: draftOf(memory) };
+    expect(afterSave(sent, now, { file: { ...project, version: 9 } })).toBeNull();
+    expect(afterSave(sent, now, { error: "Too long." })).toBeNull();
   });
 
   it("shows a note's Structure and the index as text Catervas writes, with no Save", () => {

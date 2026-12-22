@@ -354,3 +354,33 @@ describe("building the code map of a connected repository", () => {
     expect(sizes.alwaysLoaded.characters).toBeLessThan(10800);
   });
 });
+
+describe("the note of an area with very many files", () => {
+  // One flat folder, as generated code often has.
+  const map = (count: number) => {
+    const files = Array.from({ length: count }, (_, at) => `generated/model_${at}.py`);
+    return buildCodemap({
+      repository: "catervas/shop",
+      branch: "main",
+      commit: "a".repeat(40),
+      files: files.map((file) => ({ path: file, size: 10, text: null })),
+      parsed: new Map(files.map((file, at) => [file, { names: [`alpha${at}`, `beta${at}`], imports: [] }])),
+      indexBudget: 4000,
+      structureBudget: () => STRUCTURE_MAX,
+      notePath: (area) => `notes/${area}.md`,
+    }).notes[0]!.structure;
+  };
+
+  it("is made at once, because Catervas answers nobody meanwhile", () => {
+    const began = performance.now();
+    const text = map(20_000);
+    expect(performance.now() - began).toBeLessThan(2_000);
+    expect(text.length).toBeLessThanOrEqual(STRUCTURE_MAX);
+    expect(text).toMatch(/And \d+ more files\.$/);
+  });
+
+  it("still names every file where they fit", () => {
+    const text = map(60);
+    for (let at = 0; at < 60; at++) expect(text).toContain(`model_${at}`);
+  });
+});
