@@ -248,7 +248,8 @@ const TAB_ICONS: Record<AgentTab, ReactNode> = {
 
 /**
  * Opens a new conversation with an agent, from the sidebar's New thread buttons and from the agent's menu. A stopped
- * agent is started first (owner, 19 December 2026), so one press always gives a new conversation.
+ * agent is started first (owner, 19 December 2026), so one press always gives a new conversation, and a double click
+ * gives one too.
  */
 export function newChatWith(agent: AgentView): void {
   void store.newChat(agent.id);

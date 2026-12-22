@@ -6,10 +6,10 @@
   "homepage": "https://docs.catervas.com",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ashaat-catervas/Catervas.git"
+    "url": "git+https://github.com/abdshaat/Catervas.git"
   },
   "bugs": {
-    "url": "https://github.com/ashaat-catervas/Catervas/issues"
+    "url": "https://github.com/abdshaat/Catervas/issues"
   },
   "type": "module",
   "packageManager": "pnpm@10.28.0",

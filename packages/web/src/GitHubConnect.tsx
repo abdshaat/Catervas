@@ -17,13 +17,13 @@ export function gitHubWay(offers: { github: boolean }): "computer" | null {
  * The GitHub sign-in of a workspace, shown in place: on the start page right after the workspace is made, so that the
  * person signs in before they leave it (owner, 6 December 2026). `onConnected` is called once the workspace is signed in.
  */
-export function GitHubConnectPanel({ group, onConnected }: { group: GroupView; onConnected?: () => void }) {
+export function GitHubConnectPanel({ group, onConnected, autoStart }: { group: GroupView; autoStart?: boolean; onConnected?: () => void }) {
   const { offers, github } = useCatervas();
   const connected = group.github != null;
   useEffect(() => {
     if (connected) onConnected?.();
   }, [connected, onConnected]);
-  if (gitHubWay(offers) === "computer") return <WorkspaceGitHubPanel group={group} github={github} />;
+  if (gitHubWay(offers) === "computer") return <WorkspaceGitHubPanel group={group} github={github} autoStart={autoStart ?? false} />;
   return null;
 }
 
@@ -44,7 +44,7 @@ export function GitHubConnectButton({ group, label, onConnected }: { group: Grou
       </Button>
       {open && (
         <Modal label={`GitHub for ${group.name}`} onClose={() => setOpen(false)}>
-          <GitHubConnectPanel group={group} onConnected={onConnected} />
+          <GitHubConnectPanel group={group} onConnected={onConnected} autoStart />
         </Modal>
       )}
     </>

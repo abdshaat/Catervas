@@ -122,7 +122,7 @@ beforeAll(async () => {
     await startDaemon({
       home,
       port: 0,
-      github: { clientId: "test-client", webUrl: github.origin, apiUrl: github.origin, cloneUrl: github.origin },
+      github: { clientId: "Iv23li8L4ohtrjzwxLzk", webUrl: github.origin, apiUrl: github.origin, cloneUrl: github.origin },
     }),
   );
 });
@@ -270,6 +270,55 @@ describe("choosing a workspace's repositories", () => {
     const space = await newGroup("no account");
     await expect(connect(space.id, ["catervas/billing"])).rejects.toMatchObject({ status: 409 });
     await expect(connect(space.id, ["not a name"])).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("offers installation before the first grant and checks access after approval", async () => {
+    const login = "first-install";
+    github.signInThroughApp(login);
+    github.installationState.set(login, "missing");
+    const { space, agent } = await workspaceAs(login);
+    const before = await repositoriesOf(space.id);
+    const route = `/api/github/accounts/${before.account!.id}/installation`;
+    const url = `${github.origin}/apps/catervas/installations/new`;
+    expect(before.appSettingsUrl).toBe(url);
+    expect(await client.call("GET", route)).toEqual({ installUrl: url });
+    github.installationState.set(login, "error");
+    await expect(client.call("GET", route)).rejects.toMatchObject({ status: 502 });
+    github.installationState.set(login, "suspended");
+    await expect(client.call("GET", route)).rejects.toMatchObject({ status: 409 });
+    github.installationState.delete(login);
+    github.setRepositories(login, [
+      { fullName: "team/code", private: true },
+      { fullName: "team/docs", private: false, push: false },
+      { fullName: "team/old", private: false, archived: true },
+    ]);
+    expect(await client.call("GET", route)).toEqual({ installUrl: null });
+    expect((await repositoriesOf(space.id)).repositories).toMatchObject([
+      { fullName: "team/code", status: "connected" },
+      { fullName: "team/docs", status: "failed" },
+      { fullName: "team/old", status: "failed" },
+    ]);
+    await connect(space.id, ["team/code"]);
+    expect(await gitSignInFor(agent, "team/code")).toContain("username=first-install");
+    expect(await gitSignInFor(agent, "team/docs")).toBe("");
+    expect((await repositoriesOf(space.id)).repositories.map(r => r.fullName)).toEqual(["team/code"]);
+  });
+
+  it("checks later pages and notices changes to the installation without a second sign-in", async () => {
+    const login = "large-install";
+    github.signInThroughApp(login);
+    github.setRepositories(login, Array.from({ length: 105 }, (_, n) => ({ fullName: `team/project-${n}`, private: true })));
+    const { space } = await workspaceAs(login);
+    const answer = await repositoriesOf(space.id);
+    expect(answer.repositories).toHaveLength(105);
+    expect(answer.repositories.at(-1)?.fullName).toBe("team/project-104");
+    github.setRepositories(login, []);
+    expect((await repositoriesOf(space.id)).repositories).toEqual([]);
+  });
+
+  it("does not send an OAuth sign-in to the Catervas App", async () => {
+    const account = await signInAs("oauth-no-install");
+    expect(await client.call("GET", `/api/github/accounts/${account.id}/installation`)).toEqual({ installUrl: null });
   });
 
   it("says where to give Catervas's GitHub app more repositories, for a sign-in through it", async () => {

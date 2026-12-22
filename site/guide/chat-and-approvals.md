@@ -161,7 +161,22 @@ Press a pull request's mark to open it on GitHub. Point at any mark to read what
 
 Catervas notices a push or a pull request when it reads the commands that the agent runs. Then it asks GitHub for the state of the pull request, with the GitHub account that you gave the agent. As a result, a pull request that you merge on GitHub turns purple here the next time the list loads. An agent with no GitHub account in Catervas still gets the mark. But the mark stays as it was when the agent opened the pull request.
 
+## Automatic messages from Catervas
+
+The Catervas logo and name show when Catervas asks the agent to continue. The message gives the reason.
+
+1. Select the gear beside **Catervas**.
+2. Check the workspace name. Both switches apply to all threads in that workspace.
+3. Disable **Continue open requests** to stop automatic prompts when an agent ends a reply before it finishes a request.
+4. If you also want to cancel automatic restarts after a usage limit, disable **Continue after reset**.
+
+You can change either switch independently. Neither switch stops work in progress. The same switches appear in **Settings** under **Model center**.
+
+If you disable **Continue after reset**, paused threads wait for your next message. If you enable it again, the change applies to future pauses. Each agent also needs **Continue after a limit** in its own Model center.
+
 ## The agent program's own commands
+
+Claude Code can shorten a conversation after a reply ends. This automatic step leaves the chat idle. If you send `/compact` yourself, the chat shows the step.
 
 Agent programs understand short commands at the start of a message. Examples are `/compact`, which shortens a long conversation, and `/model`, which switches models. Type `/` in the message box. A list of the commands that the agent's program understands then shows above the box. Type more letters to make the list shorter.
 

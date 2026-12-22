@@ -216,12 +216,29 @@ describe("a thread runs until the work is finished", () => {
     await own.waitForEvents(worker.id, (events) => counted(events, session.id) >= 3, 20_000);
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(await continues(session.id)).toBe(3);
+    expect(await own.events(worker.id)).toContainEqual(expect.objectContaining({
+      sessionId: session.id, event: expect.objectContaining({ role: "user", automatic: "openRequests" }),
+    }));
     const { threads } = await own.call<{ threads: ThreadRow[] }>("GET", `/api/groups/${group.id}/threads`);
     expect(threads.find((each) => each.sessionId === session.id)?.state).toEqual({
       settled: false,
       reason: "idle",
       detail: "The agent stopped three times without progress.",
     });
+  });
+
+  it("leaves open requests idle when the workspace disables reminders", async () => {
+    const url = `/api/groups/${group.id}`;
+    const session = await own.newSession(worker.id);
+    await own.call("PATCH", url, { continueOpenRequests: false });
+    try {
+      await own.ask(worker.id, session.id, 'workspace-tool add_request {"words":"Review the menu"}');
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      expect(await continues(session.id)).toBe(0);
+      expect(await own.call("PATCH", url, { resumeAfterReset: false })).toMatchObject({ continueOpenRequests: false, resumeAfterReset: false });
+    } finally {
+      await own.call("PATCH", url, { continueOpenRequests: true, resumeAfterReset: true });
+    }
   });
 
   it("sends nothing once every request is settled", async () => {

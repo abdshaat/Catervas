@@ -1,3 +1,4 @@
+import { AutomaticNotice } from "./AutomaticMessages";
 import { ChatMail } from "./PersonalMail";
 import { conversationNote } from "./agentWords";
 import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
@@ -559,6 +560,7 @@ function Item({
 }) {
   switch (item.kind) {
     case "user":
+      if (item.automatic) return <AutomaticNotice reason={item.automatic} groupId={agent.group?.id} />;
       // What Catervas wrote for the agent is set apart from what the person typed: it sits on the other side, under
       // a line that says it is from Catervas. A message one agent sent another, in a chat saved before a workspace
       // held one agent, keeps the line that names its sender.
