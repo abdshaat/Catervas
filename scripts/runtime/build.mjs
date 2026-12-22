@@ -88,6 +88,8 @@ for (const helper of fs.readdirSync(path.join(here, "helpers"))) {
   execFileSync(path.join(stage, "node", "bin", "npm"), ["ci", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: work, stdio: "inherit" });
   const [[name, helperVersion]] = Object.entries(read(path.join(work, "package.json")).dependencies);
   const lock = read(path.join(work, "package-lock.json")).packages;
+  // Libraries that a package names only as peers stay out. The Claude helper's own library brings what it needs of
+  // them inside its files, and with them the helper is ten times as large.
   const plan = planModules([{ name, source: path.join(work, "node_modules", name) }]);
   const missing = [];
   for (const place of [...plan.keys()]) {

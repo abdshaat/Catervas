@@ -38,12 +38,11 @@ export function planModules(roots) {
     const place = waiting.shift();
     const source = plan.get(place);
     const manifest = readManifest(source);
-    // A peer is a library that the package uses but leaves to others to install, so it counts when it is there.
-    const optional = { ...manifest.optionalDependencies, ...manifest.peerDependencies };
+    const optional = manifest.optionalDependencies ?? {};
     for (const name of Object.keys({ ...manifest.dependencies, ...optional }).sort()) {
       const wanted = installed(name, source);
       if (wanted === null) {
-        if (name in optional && !(name in (manifest.dependencies ?? {}))) continue;
+        if (name in optional) continue;
         throw new Error(`${manifest.name} needs ${name}, which is not installed. Run "pnpm install" first.`);
       }
       let seen = null;
