@@ -1,9 +1,12 @@
-import type { ChatAnswer, StoredEvent, ThreadState } from "@catervas/core";
+import { connectorTool, type ChatAnswer, type StoredEvent, type ThreadReason, type ThreadState } from "@catervas/core";
 import type { LinkState, PhoneAgent, PhonePermission, PhoneQuestion } from "@catervas/remote";
+import type { ChatItem } from "../../packages/web/src/chat";
+import { stepWords } from "../../packages/web/src/chatSteps";
+import type { PhoneThread } from "./phone";
 
 /** The words and the pure choices of the screens, apart from their drawing, so that they are tested by themselves. */
 
-export type Tone = "quiet" | "working" | "waiting" | "ready" | "problem";
+export type Tone = "quiet" | "working" | "waiting" | "ready" | "merge" | "problem";
 
 /** What the line at the top says while the computer cannot be used, or null while it can. */
 export function linkWords(state: LinkState, computer: string): { title: string; detail: string; retry: boolean } | null {
@@ -19,7 +22,7 @@ export function linkWords(state: LinkState, computer: string): { title: string; 
     case "waiting":
       return { title: "Allow this phone on the computer", detail: `On ${computer}, open Settings, Accounts, Phones, and select Allow.`, retry: true };
     case "removed":
-      return { title: "This phone was removed", detail: `${computer} does not know this phone any more. Sign in again, or use a new code.`, retry: false };
+      return { title: `${computer} does not let this phone in`, detail: "The phone was removed there, or phones are switched off. If it was removed, use a new code.", retry: true };
   }
 }
 
@@ -40,7 +43,7 @@ export function threadState(state: ThreadState): { words: string; tone: Tone } {
     case "working":
       return { words: "Working", tone: "working" };
     case "merge":
-      return { words: "Waiting for merge", tone: "ready" };
+      return { words: "Waiting for merge", tone: "merge" };
     case "idle":
       return { words: "Idle", tone: "quiet" };
   }
@@ -70,6 +73,59 @@ const ORDER = { allow_once: 0, reject_once: 1, allow_always: 2, reject_always: 3
 export function orderedOptions(permission: PhonePermission): PhonePermission["options"] {
   return [...permission.options].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
 }
+
+/** What the person answered to an approval, told where the question was. */
+export function saidWords(kind: PhonePermission["options"][number]["kind"]): string {
+  return { allow_once: "You said yes", allow_always: "You said yes, also for the next times", reject_once: "You said no", reject_always: "You said no, also for the next times" }[kind];
+}
+
+/** The same for a card of questions. */
+export function answeredWords(answers: readonly ChatAnswer[]): string {
+  return `You answered: ${answers.map((each) => [...each.picked, each.own?.trim() ?? ""].filter(Boolean).join(", ")).join(". ")}`;
+}
+
+/** A thread that needs the person without a question of its own on a card, such as a pull request that was closed. */
+export function needsYou(threads: readonly PhoneThread[], waiting: readonly Waiting[]): PhoneThread[] {
+  return threadsOf(threads, "needs-you").filter((thread) => !waiting.some((each) => each.agent.id === thread.agentId && each.sessionId === thread.sessionId));
+}
+
+/** The unsettled threads of one reason, newest change first. */
+export function threadsOf(threads: readonly PhoneThread[], reason: ThreadReason): PhoneThread[] {
+  return threads.filter((thread) => !thread.state.settled && thread.state.reason === reason).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+}
+
+export type ToolItem = Extract<ChatItem, { kind: "tool" }>;
+/** What a thread shows: its items, with the steps that follow one another told as one line. */
+export type Shown = Exclude<ChatItem, { kind: "tool" }> | { kind: "steps"; key: number; tools: ToolItem[] };
+
+export function withSteps(items: readonly ChatItem[]): Shown[] {
+  const shown: Shown[] = [];
+  for (const item of items) {
+    const last = shown[shown.length - 1];
+    if (item.kind !== "tool") shown.push(item);
+    else if (last?.kind === "steps") last.tools.push(item);
+    else shown.push({ kind: "steps", key: item.key, tools: [item] });
+  }
+  return shown;
+}
+
+const RUNS = { read: ["Read", "file"], edit: ["Changed", "file"], execute: ["Ran", "command"] } as const;
+
+/** The steps of one line in few words, such as "Read 4 files, changed 1 file". */
+export function stepsWords(tools: readonly ToolItem[]): string {
+  const counts = new Map<keyof typeof RUNS, number>();
+  const others: string[] = [];
+  for (const tool of tools) {
+    const run = connectorTool(tool.name) === null && tool.toolKind in RUNS ? (tool.toolKind as keyof typeof RUNS) : null;
+    if (run) counts.set(run, (counts.get(run) ?? 0) + 1);
+    else others.push(stepWords(tool));
+  }
+  const parts = [...counts].map(([run, count]) => `${RUNS[run][0]} ${count} ${RUNS[run][1]}${count === 1 ? "" : "s"}`);
+  if (others.length === 1) parts.push(others[0]!);
+  else if (others.length > 1) parts.push(`${others.length} ${parts.length > 0 ? "other " : ""}steps`);
+  return parts.map((part, index) => (index === 0 ? part : part.charAt(0).toLowerCase() + part.slice(1))).join(", ");
+}
+export { stepWords };
 
 /** Whether each question on a card has an answer, so that it can be sent. */
 export function answered(questions: readonly PhoneQuestion[], answers: readonly ChatAnswer[]): boolean {

@@ -130,6 +130,38 @@ describe("the threads of the app", () => {
     expect(phone.get().chats[`${agentId}/${own.id}`]).toMatchObject({ read: true, loading: false });
   });
 
+  it("shows its open thread again after phones were switched off and on, when the person tries again", async () => {
+    const own = await client.newSession(agentId);
+    await client.ask(agentId, own.id, "echo before");
+    // A phone with a code: nothing but the person makes it try again, because the computer refused it.
+    const { text } = await client.call<{ text: string }>("POST", "/api/phones/pairing");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const coded = make();
+    await coded.pair(text, me);
+    await expect.poll(() => coded.get().link, { timeout: 10_000 }).toBe("online");
+    await coded.openChat(agentId, own.id);
+    try {
+      await client.call("PUT", "/api/phones", { on: false });
+      // First the computer is away. The next try finds that it lets no phone in.
+      await expect.poll(() => coded.get().link, { timeout: 20_000 }).toBe("removed");
+    } finally {
+      await client.call("PUT", "/api/phones", { on: true });
+    }
+    await expect.poll(async () => (await client.call<{ online: boolean }>("GET", "/api/phones")).online, { timeout: 10_000 }).toBe(true);
+    // The computer names its key again a moment after it is back, so the person possibly tries more than once.
+    await expect
+      .poll(async () => (coded.get().link === "removed" && coded.retry(), JSON.stringify(coded.get().chats[`${agentId}/${own.id}`]?.events ?? [])), { timeout: 20_000, interval: 300 })
+      .toContain("before");
+    await coded.forget(coded.get().current!);
+  });
+
+  it("starts a stopped agent for a new thread", async () => {
+    await client.call("POST", `/api/agents/${agentId}/stop`);
+    await expect.poll(() => phone.get().agents.find((each) => each.id === agentId)?.state, { timeout: 10_000 }).toBe("stopped");
+    expect(await phone.newThread(agentId)).toMatch(/./);
+    expect(phone.get().problem).toBeNull();
+  });
+
   it("sends the same words once when the answer was lost", async () => {
     const own = await client.newSession(agentId);
     const [first, second] = await Promise.all([phone.send(agentId, own.id, "echo one time"), phone.send(agentId, own.id, "echo one time")]);

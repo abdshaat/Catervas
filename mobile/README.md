@@ -10,6 +10,8 @@ One app for iPhone and Android, made with Expo. It controls the agents of a Cate
 | --- | --- |
 | `app/` | the screens, one file for each address |
 | `src/phone.ts` | what the app knows, in memory only, and what it asks the computer |
+| `app/(tabs)/` | the three places at the bottom: Waiting on you, Agents and Computers |
+| `src/ui.tsx`, `src/screen.tsx`, `src/drawings.tsx`, `src/theme.ts` | the parts of every screen, as the design system "Catervas dashboard" draws them |
 | `src/words.ts`, `src/markdown.ts`, `src/computers.ts` | the pure parts, with tests in `test/unit` |
 | `src/keychain.ts` | the computers and keys of this phone, in the phone's keychain |
 | `../packages/remote` | the encrypted channel, shared with the computer |
@@ -22,12 +24,14 @@ The app is installed apart from the rest of the repository (`mobile/pnpm-workspa
 ```sh
 pnpm install && pnpm build   # at the top of the repository, for the shared packages
 cd mobile && pnpm install
-pnpm start                   # Expo's own server: scan its code with a development build
+pnpm start                   # Expo's own server: scan its code with Expo Go or a development build
 pnpm typecheck && pnpm test
 pnpm bundle:web && pnpm walk # the web build, then the whole way in a browser; pictures land in walk-shots/
 ```
 
 The repository keeps no PNG, so the app has no icon file here yet. The icon for the stores is made from the logo when the app is built for them.
+
+Inside Expo Go the sign-in to an account is not offered, because the browser cannot come back to the app there. A code from the computer works. In a browser, `?code-only=1` shows the same.
 
 ## Rules
 
