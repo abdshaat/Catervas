@@ -59,8 +59,6 @@ import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
 import { registerContextRoutes } from "./context/context-routes.js";
 import { registerCodemapRoutes } from "./context/codemap/routes.js";
-import { registerCatoSeesRoutes } from "./context/sees.js";
-import { getAdapter } from "@catervas/adapters";
 import { registerJobsMcp } from "./jobs-mcp.js";
 import { parseLoopSave, parseLoopSettings, parseLoopTemplateDetails } from "./loop-book.js";
 import { parseJobSave } from "./job-book.js";
@@ -1081,7 +1079,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
     },
   });
-  // The Context center (context/): the context files Cato reads in each conversation, their versions and proposals.
+  // The Context center (context/): the context files the agents read in each conversation, their versions and proposals.
   registerContextRoutes(routes, {
     context: (groupId) => {
       manager.group(groupId);
@@ -1102,26 +1100,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.group(groupId);
       return manager.codemap;
     },
-  });
-  // "What Cato sees" (context/sees.ts): only this workspace's Cato agents that the caller may see, and only what
-  // their programs have open now.
-  const catoOf = (groupId: string, agentId: string, request: RouteRequest) => {
-    const agent = manager.workspaces.members(groupId).find((member) => member.id === agentId);
-    return agent !== undefined && getAdapter(agent.harness.id)?.cato === true && seesAgent(request, agentId);
-  };
-  registerCatoSeesRoutes(routes, {
-    conversations: async (groupId, request) => {
-      manager.group(groupId);
-      return manager.workspaces
-        .members(groupId)
-        .filter((member) => catoOf(groupId, member.id, request))
-        .flatMap((member) => manager.openConversations(member.id).map((open) => ({ agentId: member.id, agentName: member.name, ...open })));
-    },
-    report: async (groupId, agentId, sessionId, request) => {
-      manager.group(groupId);
-      return catoOf(groupId, agentId, request) ? manager.contextReport(agentId, sessionId) : null;
-    },
-    delivered: (_groupId, agentId) => ({ write: manager.contextFilesRead(agentId) }),
   });
   // A workspace's export on a schedule into storage the company owns. Only an Owner sets it; agents have no tool for it.
   routes.get<{ Params: Params }>("/api/groups/:id/export", async (request) => {

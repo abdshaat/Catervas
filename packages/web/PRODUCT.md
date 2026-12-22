@@ -14,7 +14,7 @@ Their job: keep each product's work moving in its own workspace, with its own ac
 
 ## Product Purpose
 
-Catervas keeps each product's work in its own workspace on one machine: its own GitHub account, connectors, skills, credentials, files and history, and nothing crosses between workspaces. A workspace holds one agent the person talks to, and beside it any number of agents that only run jobs. An agent can be any harness (Claude Code, Codex, Hermes, or one described by a manifest) and can run as a local process or in a Docker container.
+Catervas keeps each product's work in its own workspace on one machine: its own GitHub account, connectors, skills, credentials, files and history, and nothing crosses between workspaces. A workspace holds one agent the person talks to, and beside it any number of agents that only run jobs. An agent can be any harness (Claude Code, Codex, or one described by a manifest) and can run as a local process or in a Docker container.
 
 The dashboard is where the person creates agents, talks to them in one chat view that looks the same whichever harness is behind it, answers their approval questions, and manages connectors and skills. Success means the person can keep ten workspaces going without ten tabs to watch, and never has to edit a file, type a path, paste a credential or open a terminal for ordinary use.
 

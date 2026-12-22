@@ -18,7 +18,7 @@ const view = (on: boolean, kinds: ModelSourceKind[] = ["anthropic", "claude"]): 
   order: [],
   atLimit: "stop",
   continueAfterLimit: on,
-  agent: { id: "a", name: "Builder", program: "Claude Code", kinds, sourceId: null, why: "No key yet. Add one here." },
+  agent: { id: "a", name: "Builder", program: "Claude Code", kinds, otherKinds: ["chatgpt"], sourceId: null, why: "No key yet. Add one here." },
   signingIn: null,
 });
 
@@ -41,6 +41,8 @@ it("shows a tab for the agent, names what its program can use, and the kinds it 
   expect(html).toContain("Builder runs on Claude Code, which can use an Anthropic key and a Claude subscription.");
   expect(html).toContain("Claude Code cannot use:");
   expect(html).toContain("ChatGPT plan");
+  // Kinds that no agent program here can use are not named at all.
+  expect(html).not.toContain("OpenRouter");
   // Only the kinds it can use have a place to add one.
   expect(html).toContain('aria-label="Add a key for Anthropic"');
   expect(html).not.toContain('aria-label="Add a key for OpenAI"');
@@ -52,4 +54,13 @@ it("says so when the agent's program cannot use the Model center at all", () => 
   const html = renderToStaticMarkup(createElement(ModelCenterSection, { group }));
   expect(html).toContain("Builder runs on Codex, which cannot use the Model center yet.");
   expect(html).not.toContain('aria-label="At a limit"');
+});
+
+it("says why an agent whose program left Catervas has no place for a key", () => {
+  const group = { id: "g", name: "Team" } as GroupView;
+  const why = "Catervas no longer runs Cato.";
+  vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), agents: [agent], modelCenters: { a: { ...view(true, []), agent: { ...view(true, []).agent, program: "Cato", retired: true, why } } } });
+  const html = renderToStaticMarkup(createElement(ModelCenterSection, { group }));
+  expect(html).toContain(why);
+  expect(html).not.toContain("a setup of its own");
 });

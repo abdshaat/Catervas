@@ -116,6 +116,8 @@ export interface AgentView {
   id: string;
   name: string;
   harness: AgentSpec["harness"];
+  /** Set for an agent whose program left Catervas: the program's name, and why the agent cannot start, for the person. */
+  retired?: { program: string; why: string };
   runtime: AgentSpec["runtime"];
   settings: AgentSpec["settings"];
   toolchains: AgentSpec["toolchains"];
@@ -169,8 +171,8 @@ export interface AgentView {
    */
   canSteer?: boolean;
   /**
-   * A setup that the harness runs itself in a terminal, as Hermes's is, offered while the agent runs. Hermes keeps its
-   * model in its own settings, because it cannot use the workspace's Model center yet.
+   * A setup that the harness runs itself in a terminal, offered while the agent runs. It is for a program
+   * that keeps its model in its own settings and cannot use the Model center.
    */
   setup?: SignInMethod[];
   state: AgentState;
@@ -205,10 +207,8 @@ export interface HarnessFileView {
 export interface HarnessView {
   id: string;
   name: string;
-  /** One sentence on what the harness is, such as Cato's "built on Goose". Absent when it has none. */
+  /** One sentence on what the harness is. Absent when it has none. */
   description?: string;
-  /** True for Cato, Catervas's own agent, which Catervas installs itself when an agent first needs it. */
-  cato?: true;
   installed: boolean;
   version: string | null;
   /** False when agents cannot be created on it yet; `reason` says why. */
@@ -257,7 +257,7 @@ export interface SessionView {
   fromCatervas: boolean;
   /**
    * The choices the person made in this thread alone, by the harness's option id, such as Claude Code's "model".
-   * `catervas.model` is a Cato thread's choice from the Model center list. Left out when the thread follows the
+   * `catervas.model` is a thread's choice from the Model center list. Left out when the thread follows the
    * agent's own choices.
    */
   choices?: Record<string, string>;

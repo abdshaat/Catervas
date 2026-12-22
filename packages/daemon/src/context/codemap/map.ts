@@ -391,7 +391,7 @@ export interface CodemapInput {
   indexBudget: number;
   /** The most characters the "Structure" part of an area's note may have. */
   structureBudget(area: string): number;
-  /** The path of an area's note as Cato reads it, from its home folder, with "~/" before it. */
+  /** The path of an area's note as an agent reads it, from its home folder, with "~/" before it. */
   notePath(area: string): string;
 }
 

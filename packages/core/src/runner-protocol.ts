@@ -34,18 +34,6 @@ export type McpServerSpec =
  */
 export const CONVERSATION_PLACEHOLDER = "{{catervas-conversation}}";
 
-/**
- * The parts of a connector's address that carry the agent's secret and the conversation's id for a harness whose
- * headers do not reach the program that calls the connector. Goose 1.62.0 on a Claude subscription hands each
- * connector to Claude Code with every header value replaced by a name such as `${GOOSE_CLIENT_SECRET_…}`, which
- * Claude Code cannot fill in, so Catervas's own connectors refused it and Claude Code said they "failed to start".
- * The address reaches Claude Code unchanged, and the daemon reads these parts before the headers.
- */
-export const CONNECTOR_SECRET_PARAM = "catervas_key";
-export const CONNECTOR_CONVERSATION_PARAM = "catervas_conversation";
-/** The harnesses whose connectors also carry the secret and the conversation in their address. */
-export const HEADERS_IN_ADDRESS_HARNESSES: readonly string[] = ["goose"];
-
 /** Written by the daemon, read by the runner when it starts. */
 export interface RunnerLaunch {
   agentId: string;
@@ -93,8 +81,6 @@ export type RunnerRequest =
    * has no way to take one. A runner from before this request refuses it.
    */
   | { method: "session.steer"; params: { sessionId: string; text: string } }
-  /** Goose's report of what fills the conversation's context, part by part (`_goose/unstable/context/report`). */
-  | { method: "session.contextReport"; params: { sessionId: string } }
   | { method: "session.cancel"; params: { sessionId: string } }
   | { method: "session.setOption"; params: { sessionId: string; configId: string; value: string } }
   | { method: "permission.resolve"; params: { id: string; optionId: string | null } }

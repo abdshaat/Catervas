@@ -398,7 +398,7 @@ export class DiscordLink {
 
   /** The workspace's agent, which a tag of the bot in the workspace's channel talks to. */
   private workspaceAgent(groupId: string): AgentView | null {
-    return this.manager.list().find((agent) => agent.group?.id === groupId && !agent.jobsOnly) ?? null;
+    return this.manager.list().find((agent) => agent.group?.id === groupId && !agent.jobsOnly && agent.retired === undefined) ?? null;
   }
 
   private forget(agentId: string): void {

@@ -39,7 +39,7 @@ export interface OverviewSources {
   goal?: () => { goal: string | null; state?: string; lastReport?: string | null };
   /**
    * The project description and the memory of the Context center, for an agent program that does not read them as
-   * files, as Cato does (owner, 20 December 2026: every agent gets the Context center). The live overview also includes them.
+   * files (owner, 20 December 2026: every agent gets the Context center). The live overview also includes them.
    */
   projectContext?: () => ProjectContext;
   now?: () => number;
@@ -191,7 +191,7 @@ export function workspaceOverview(sources: OverviewSources, reader: OverviewRead
 }
 
 /**
- * The Context center for a program that is not Cato: the project description and the memory, and since 20 December
+ * The Context center as the note gives it: the project description and the memory, and since 20 December
  * 2026 (owner) the code map index and the workflows, with `home`, the agent's home folder as its program sees it, so
  * that the paths in "~/" can be opened.
  */

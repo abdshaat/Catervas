@@ -103,7 +103,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       const running = agent.state === "running";
       // An agent that is starting or stopping is offered neither, until it has finished.
       const changing = ["starting", "stopping", "provisioning"].includes(agent.state);
-      if (!changing) {
+      if (!changing && agent.retired === undefined) {
         list.push({
           id: `toggle-${agent.id}`,
           label: `${running ? "Stop" : "Start"} ${agent.name}`,

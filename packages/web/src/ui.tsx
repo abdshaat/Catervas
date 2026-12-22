@@ -188,7 +188,7 @@ export function Seal({ agent, size = 28, alive = false }: { agent: Pick<AgentVie
   const colours = useMemo(() => agentColours(agents), [agents]);
   const full = agents.find((candidate) => candidate.id === agent.id);
   const workspaceColour = full?.group ? groups.find((group) => group.id === full.group!.id)?.colour : undefined;
-  const programName = full ? (harnesses.find((harness) => harness.id === full.harness.id)?.name ?? full.harness.id) : undefined;
+  const programName = full ? (harnesses.find((harness) => harness.id === full.harness.id)?.name ?? full.retired?.program ?? full.harness.id) : undefined;
   return (
     <span className="inline-flex shrink-0" role={programName ? "img" : undefined} aria-label={programName} title={programName}>
       <Cato
@@ -345,8 +345,9 @@ export function Button({
  * the harness's id. The id is shown only while the list of harnesses is loading.
  */
 export function useHarnessName(): (id: string) => string {
-  const { harnesses } = useCatervas();
-  return (id) => harnesses.find((harness) => harness.id === id)?.name ?? id;
+  const { harnesses, agents } = useCatervas();
+  // An agent whose program left Catervas carries the program's name itself.
+  return (id) => harnesses.find((harness) => harness.id === id)?.name ?? agents.find((agent) => agent.harness.id === id)?.retired?.program ?? id;
 }
 
 /**

@@ -228,7 +228,7 @@ describe("a Cato helper and telling subagents apart", () => {
     expect(second).toMatchObject({ state: "stopped" });
   });
 
-  it("from before 17 December 2026 shows no answer for Goose's note that it delegated", () => {
+  it("from before 17 December 2026 shows no answer for Cato's note that it delegated", () => {
     const old: AgentEvent[] = [
       { type: "tool.call", id: "d1", name: "delegate", kind: "other", input: { instructions: "Count." } },
       { type: "tool.update", id: "d1", status: "ok", output: { content: [{ type: "content", content: { type: "text", text: "Delegated to subagent 20261217_2" } }] } },

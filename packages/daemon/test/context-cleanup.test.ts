@@ -9,7 +9,7 @@ import { Client, tempHome } from "./helpers.js";
 
 /*
  * The job context-cleanup and the count of faults that repeat (card kcard_a3c2b48cfb, spec "Context center: each
- * project's context for Cato", "How the context improves itself", 5 and 7). The clean-up's proposals are made as the
+ * project's context", "How the context improves itself", 5 and 7). The clean-up's proposals are made as the
  * run's agent makes them: through the workspace connector, with the run's conversation in the header.
  */
 

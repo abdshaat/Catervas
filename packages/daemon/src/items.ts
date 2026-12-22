@@ -1490,7 +1490,7 @@ export class WorkspaceItems extends EventEmitter<{
 
 /**
  * A name or id as an agent gave it, without the spaces at its ends and the characters that show as nothing, such as
- * a zero-width space. A Cato agent in the cloud sent "page_369e78794b" followed by a space and two zero-width spaces
+ * a zero-width space. An agent sent "page_369e78794b" followed by a space and two zero-width spaces
  * (12 December 2026), so that its first read_page found nothing.
  */
 export function withoutInvisible(given: string): string {

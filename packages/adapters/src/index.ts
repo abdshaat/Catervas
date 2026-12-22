@@ -1,4 +1,4 @@
-import { builtinAdapters } from "./builtin.js";
+import { builtinAdapters, RETIRED_PROGRAMS } from "./builtin.js";
 import { fakeAdapter } from "./fake.js";
 import type { HarnessAdapter } from "./types.js";
 
@@ -21,6 +21,14 @@ export function registerAdapter(adapter: HarnessAdapter): void {
 
 export function getAdapter(id: string): HarnessAdapter | undefined {
   return adapters.get(id);
+}
+
+/**
+ * The name of the program that left Catervas which an agent was made on, or null for an agent that can still run. A
+ * person who describes that program in a manifest of their own brings its agents back.
+ */
+export function retiredProgram(id: string): string | null {
+  return adapters.has(id) ? null : (RETIRED_PROGRAMS[id] ?? null);
 }
 
 export function listAdapters(): HarnessAdapter[] {

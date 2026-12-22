@@ -352,7 +352,7 @@ function Workspace({
           <div className="@container">
             {/* The greeting and the message box come first, in the middle (the owner's design of 25 November 2026). */}
             <div className="mb-8">
-              <HomeHero agents={members} workspaceName={group.name} />
+              <HomeHero agents={members} workspaceName={group.name} newAgent={<NewAgent variant="group" group={group} harnesses={harnesses} containers={containers} />} />
             </div>
             <div className="home-lists mx-auto max-w-[720px]">
             {/* The first-use checklist sits under the message box, on the Home of the workspace it is about. */}

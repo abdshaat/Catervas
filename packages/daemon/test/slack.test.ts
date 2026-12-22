@@ -233,7 +233,7 @@ describe("a message from Slack while the agent works", () => {
   }
 
   /** An agent whose stand-in harness steers the way `kind` says, or the usual way, as `steer.test.ts` makes them. */
-  async function agentThatSteers(name: string, kind?: "goose-steer" | "no-steer"): Promise<AgentView> {
+  async function agentThatSteers(name: string, kind?: "no-steer"): Promise<AgentView> {
     const made = await client.createAgent({ name });
     if (!kind) return made;
     const fake = path.join(agentPaths(made.id, home).home, ".fake");
@@ -243,23 +243,21 @@ describe("a message from Slack while the agent works", () => {
     return client.waitForAgent(made.id, (each) => each.state === "running" && each.canSteer === (kind !== "no-steer"));
   }
 
-  for (const kind of [undefined, "goose-steer"] as const) {
-    it(`goes into the agent's work when its program can read it there, without a stop${kind ? " (as Goose steers)" : ""}`, async () => {
-      const name = kind ? "goose" : "steered";
-      const agent = await agentThatSteers(name, kind);
-      const app = slack.addApp(name);
-      await paired(agent, app);
-      await startSteps(agent, app, 5);
-      slack.dm(app, "owner", "skip the rest");
-      await shows(app, "owner", `Sent into ${name}'s work.`);
-      await shows(app, "owner", "steered: skip the rest");
-      await shows(app, "owner", "done after");
-      // The message reached the reply that was going, and is not shown back in Slack as if typed elsewhere.
-      const events = await client.events(agent.id);
-      expect(events.some((stored) => stored.event.type === "message.delta" && stored.event.role === "user" && stored.event.steer === true)).toBe(true);
-      expect(slack.said(app, "owner").filter((each) => each.includes("skip the rest") && !each.includes("steered: skip the rest"))).toEqual([]);
-    });
-  }
+  it("goes into the agent's work when its program can read it there, without a stop", async () => {
+    const name = "steered";
+    const agent = await agentThatSteers(name);
+    const app = slack.addApp(name);
+    await paired(agent, app);
+    await startSteps(agent, app, 5);
+    slack.dm(app, "owner", "skip the rest");
+    await shows(app, "owner", `Sent into ${name}'s work.`);
+    await shows(app, "owner", "steered: skip the rest");
+    await shows(app, "owner", "done after");
+    // The message reached the reply that was going, and is not shown back in Slack as if typed elsewhere.
+    const events = await client.events(agent.id);
+    expect(events.some((stored) => stored.event.type === "message.delta" && stored.event.role === "user" && stored.event.steer === true)).toBe(true);
+    expect(slack.said(app, "owner").filter((each) => each.includes("skip the rest") && !each.includes("steered: skip the rest"))).toEqual([]);
+  });
 
   it("waits for the end of the reply when the agent's program cannot read it during its work, and then goes", async () => {
     const agent = await agentThatSteers("waiter", "no-steer");

@@ -89,9 +89,11 @@ export interface ModelCenterView {
   /**
    * The agent whose Model center this is: its program's name, the kinds of key that program can use (none for a
    * program that cannot use the Model center yet), the source it uses now or starts on next, and why when that needs
-   * saying.
+   * saying. `otherKinds` are those that only another program of this Catervas can use, `retired` marks an agent
+   * whose program left Catervas, and `answered` one that finished a reply before. Such an agent had a model, possibly
+   * by a sign-in of its program's own that Catervas does not see.
    */
-  agent: { id: string; name: string; program: string; kinds: ModelSourceKind[]; sourceId: string | null; why: string | null };
+  agent: { id: string; name: string; program: string; kinds: ModelSourceKind[]; otherKinds?: ModelSourceKind[]; retired?: true; answered?: boolean; sourceId: string | null; why: string | null };
   /** An active ChatGPT sign-in, with the page to open once it is known. Only Codex supplies a device code. */
   signingIn: { page: string | null; code?: string } | null;
 }
@@ -261,7 +263,7 @@ export function pickModelSource(
 
 /**
  * The agent setting that keeps the model a person chose in the chat's model list: a Model center source and one of
- * its models (owner, 12 December 2026: one Cato runs every model of the Model center).
+ * its models (owner, 12 December 2026: one agent runs every model of the Model center).
  */
 export const MODEL_PICK_SETTING = "catervas.model";
 

@@ -12,7 +12,7 @@ You need these things:
 
 - A computer with Linux or macOS, or Windows with WSL2 (Windows Subsystem for Linux).
 - Node.js 22 or newer, and Git. [Install Catervas](/guide/getting-started#new-to-the-terminal-prepare-your-computer-first) shows how to get them.
-- Nothing else for the agent: Catervas installs Cato, its own agent, when it makes your first workspace. Other agent programs, such as Claude Code, stay as choices.
+- An agent program: Claude Code or Codex. If neither is on your computer, Catervas offers to install one in step 2.
 - Your own AI account or key, such as a Claude or ChatGPT account. Catervas provides no AI model, and you pay the model's maker directly.
 
 Docker is optional. You need it only to run an agent inside its own container.
@@ -39,7 +39,7 @@ A workspace holds the work for one project, such as one product or one client. I
 
 1. Under **What is the project called?**, type the name of one product or one client.
 2. Under **What kind of project is it?**, choose the closest kind, such as **Software product** or **Client work**.
-3. Under the kinds, check that the agent is **Cato**. To use another agent program, press **Other agent programs**.
+3. Beside **Its agent**, choose **Claude Code** or **Codex**. If neither is on your computer, press **Install** beside the program that you want, and confirm.
 4. Press **Make the workspace**.
 5. Under **Connect**, with GitHub's logo, sign the workspace in to GitHub. If the project has no code, skip this step.
 6. Press **Open the workspace**.
@@ -55,9 +55,9 @@ Read more in [Your first agent](/guide/first-agent) and [Where agents run](/guid
 The agent needs your own AI key or plan. It goes in the agent's own Model center, in the workspace's Settings.
 
 1. On the checklist, press **Add a model** at the step **Give the workspace an AI model**. The agent's chat opens.
-2. In the box **Connect Cato to a model**, use one of these ways:
-   - Press **Sign in with ChatGPT** to use your ChatGPT plan.
-   - Paste an Anthropic API key, a Claude subscription token or an OpenRouter key in the field, then press **Connect**.
+2. In the box that asks you to connect the agent to a model, do the step for its program:
+   - For Claude Code, paste a Claude subscription token or an Anthropic API key in the field. Then press **Connect**.
+   - For Codex, press **Sign in with ChatGPT**.
 
 **You see:** the box closes, and the message box takes its place. The step ticks itself on the checklist.
 

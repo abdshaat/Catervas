@@ -28,8 +28,6 @@
 //   use-connector         call the first connector this conversation was given
 //   exists <path>         say whether a file or folder can be seen at that path
 //   listen                start a small web server on PORT and reply with the port
-//   What are you?         answer with the name that a line "Your name is <name>." in its instructions file or its
-//                         system prompt gives, as Goose does with Cato's name line, or else "I am the stand-in harness."
 //   listen-with-helper    the same, plus a helper port outside the agent's block, as
 //                         dev tools open for a debugger; replies "<PORT> <helper port>"
 //   spend <dollars>       report what the conversation has cost so far, a running total, as Claude Code's bridge does
@@ -40,13 +38,6 @@
 //   subagent-background <ms> [fail]  start a subagent in the background: the Agent call finishes at once with an agent
 //                         id, the reply ends, the subagent works for <ms>, then its end is written to the conversation's
 //                         record and the harness takes the conversation up by itself; with "fail" its command fails
-//   delegate <ms> [model] [fail|stop]  start a helper as Cato's (goose-acp 1.62.0's) delegate tool does: the call
-//                         finishes at once with "Delegated to subagent <id>" and _meta.goose.subagentSessionId, the helper
-//                         works for <ms> while the turn waits, its steps go only into its record, which
-//                         _goose/unstable/session/export gives, and its start and end come as Goose's own status notices
-//                         to a client that declared them; "fail" ends it failed, "stop" ends the turn with no end notice,
-//                         "ask" makes the helper ask before its command, in the lead's conversation under a call id of
-//                         its own, as goose-acp 1.62.0 forwards a helper's question in mode "approve"
 //   plan-steps <a> | <b>  report a list of steps, as a harness's plan does; "[x] a" is done and "[>] a" under way
 //   remember <words>      keep the words as part of this conversation
 //   recall                reply with everything this conversation was told to remember
@@ -134,7 +125,7 @@ const fakeHome = path.join(process.env.HOME ?? "", ".fake");
 const sessionsDir = path.join(fakeHome, "sessions");
 const canLoad = !fs.existsSync(path.join(fakeHome, "no-resume"));
 // A file named "no-system-prompt" makes the harness say it takes no system prompt, as Codex does.
-// A file named "needs-setup" makes it behave as Hermes does before anyone has
+// A file named "needs-setup" makes it behave as a harness does before anyone has
 // chosen its model: it offers a setup that runs in a terminal, and refuses to
 // open a conversation with "Internal error", giving the reason beside it.
 // Started with "--setup" in a terminal, it asks for Enter and is then set up.
@@ -153,15 +144,12 @@ const offersSetup = fs.existsSync(needsSetup);
 const takesSystemPrompt = !fs.existsSync(path.join(fakeHome, "no-system-prompt"));
 // Steering, a message that reaches a turn while it is going. By default the stand-in steers as claude-agent-acp
 // 0.102.0 and codex-acp 2.6.0 do: it says so at the handshake (`_meta.steering.supported`) and takes the request
-// `_session/steering`. A file named "goose-steer" makes it steer as goose-acp 1.62.0 does instead: it names itself
-// "goose", says nothing at the handshake, tells the client each turn's run id in a session_info_update, and takes
-// `_goose/unstable/session/steer` with that run id. A file named "no-steer" makes it a harness that cannot steer.
-const steerKind = fs.existsSync(path.join(fakeHome, "no-steer")) ? null : fs.existsSync(path.join(fakeHome, "goose-steer")) ? "goose" : "standard";
+// `_session/steering`. A file named "no-steer" makes it a harness that cannot steer.
+const steers = !fs.existsSync(path.join(fakeHome, "no-steer"));
 /** The messages steered into each conversation's turn and not yet read, oldest first. */
 const steered = new Map();
-/** The run id of each conversation's turn that is going, as Goose keeps one. */
-const activeRuns = new Map();
-let nextRun = 1;
+/** The conversations whose turn is going. */
+const activeRuns = new Set();
 /** The system prompt each conversation was opened or picked up with. */
 const systemPrompts = new Map();
 /** The folder each conversation was opened in, as the daemon asked, and the `_meta` it was opened with. */
@@ -179,7 +167,7 @@ const modes = new Map();
 let signedInWith = null;
 
 /**
- * The model a new conversation starts on: as Goose starts on GOOSE_MODEL, the one the Model center gave in FAKE_MODEL;
+ * The model a new conversation starts on: the one the Model center gave in FAKE_MODEL;
  * else the "default" entry.
  */
 function startModel() {
@@ -193,9 +181,9 @@ function model(sessionId) {
 }
 
 /**
- * As Goose keeps the service and the model in each conversation: the service a conversation runs on, from FAKE_SERVICE
+ * It keeps the service and the model in each conversation: the service a conversation runs on, from FAKE_SERVICE
  * when it opened, changed by its "provider" option. Kept beside the conversation's record, so that picking it up
- * again needs that service's key, as Goose 1.62.0 does ("Failed to get provider while loading ACP session").
+ * again needs that service's key.
  */
 const services = new Map();
 const SERVICE_KEYS = {
@@ -273,15 +261,6 @@ function configOptions(sessionId) {
   ];
 }
 const waiting = new Map();
-/** Whether the client declared Goose's own notices at the handshake (clientCapabilities._meta.goose.customNotifications). */
-let gooseNotices = false;
-/** Each helper's record, as goose-acp 1.62.0's _goose/unstable/session/export gives it, by the helper's id. */
-const helperRecords = new Map();
-
-function gooseUpdate(sessionId, body) {
-  if (gooseNotices) send({ method: "_goose/unstable/session/update", params: { sessionId, update: body } });
-}
-
 function send(message) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 }
@@ -529,7 +508,7 @@ function checkIdsAfter(text, heading) {
 }
 
 /**
- * Catervas's judge, as Cato would be one: a line "judge: <verdict>, <verdict the next time>, ..." in the card's text
+ * Catervas's judge, as an agent would be one: a line "judge: <verdict>, <verdict the next time>, ..." in the card's text
  * (refuse or accept), counted by the card, says what to answer; with none it accepts. It names as met each check, and as
  * needing a screen each check whose words say "screen". Then it reports the step.
  */
@@ -559,7 +538,7 @@ async function judgeStep(sessionId, text, code) {
 }
 
 /**
- * Catervas's evaluator, as Cato would be one: for each check to test it saves a screenshot in its project folder and
+ * Catervas's evaluator, as an agent would be one: for each check to test it saves a screenshot in its project folder and
  * marks the check passed, or failed when the check's words say "finds it failed". Then it reports the step.
  */
 async function evaluatorStep(sessionId, text, code) {
@@ -822,17 +801,6 @@ async function runPrompt(sessionId, text) {
     say(sessionId, authors.has(sessionId) ? `from ${authors.get(sessionId)}` : "from nobody named");
     return "end_turn";
   }
-  if (/^what are you\??$/i.test(text.trim())) {
-    // As a model reads its instructions: the name line wins wherever it is, in the file or in the system prompt.
-    const instructions = path.join(fakeHome, "INSTRUCTIONS.md");
-    const given = [
-      fs.existsSync(instructions) ? fs.readFileSync(instructions, "utf8") : "",
-      ...(systemPrompts.get(sessionId)?.content ?? []).map((block) => block.text ?? ""),
-    ].join("\n");
-    const name = /\bYour name is ([A-Z][\w-]*)\./.exec(given)?.[1];
-    say(sessionId, name ? `I am ${name}.` : "I am the stand-in harness.");
-    return "end_turn";
-  }
   if (text.trim() === "people") {
     say(sessionId, peopleNotes.get(sessionId) ?? "no one told me");
     return "end_turn";
@@ -921,62 +889,6 @@ async function runPrompt(sessionId, text) {
       say(sessionId, "The helper found 2 files.");
       return "end_turn";
     }
-    case "delegate": {
-      // As goose-acp 1.62.0 runs a helper (wire capture, 17 December 2026, card kcard_f47c6ac7d5).
-      const ms = Number(rest[0] ?? 100);
-      const model = rest[1] && rest[1] !== "-" ? rest[1] : null;
-      const ending = rest[2] ?? "done";
-      const call = `toolu_delegate_${Date.now().toString(36)}`;
-      const child = `20261217_${helperRecords.size + 2}`;
-      const instructions = "Count the files in the folder and report the number.";
-      const input = { instructions, ...(model && { model }) };
-      const gooseMeta = { goose: { toolCall: { toolName: "delegate", extensionName: "summon" } } };
-      say(sessionId, "I give this to a helper.");
-      update(sessionId, { sessionUpdate: "tool_call", toolCallId: call, title: "delegate", rawInput: input, _meta: gooseMeta });
-      gooseUpdate(sessionId, { sessionUpdate: "usage_update", used: 15, contextLimit: 1000000, accumulatedInputTokens: 10, accumulatedOutputTokens: 5 });
-      const conversation = [
-        { id: `msg_${child}_task`, role: "user", created: 1, content: [{ type: "text", text: `Subagent ID: ${child}\n\n${instructions}` }], metadata: { userVisible: true, agentVisible: true } },
-        { id: `msg_${child}_ctx`, role: "user", created: 1, content: [{ type: "text", text: "<turn-context></turn-context>" }], metadata: { userVisible: false, agentVisible: true, turnContext: true } },
-      ];
-      helperRecords.set(child, { id: child, session_type: "sub_agent", provider_name: "anthropic", model_config: { model_name: model ?? "claude-sonnet-5-5" }, parent_session_id: sessionId, conversation });
-      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: call, status: "completed", content: [{ type: "content", content: { type: "text", text: `Delegated to subagent ${child}` } }], _meta: { goose: { subagentSessionId: child } } });
-      gooseUpdate(sessionId, { sessionUpdate: "status_message", status: { type: "notice", message: `Running subagent ${child} (${instructions})` } });
-      conversation.push({ id: `msg_${child}_a1`, role: "assistant", created: 2, content: [{ type: "text", text: "I look at the folder." }, { type: "toolRequest", id: "toolu_h1", toolCall: { status: "success", value: { name: "shell", arguments: { command: "ls" } } } }], metadata: { userVisible: true, agentVisible: true } });
-      if (ending === "ask") {
-        // As goose-acp 1.62.0 forwards it: the lead's conversation, a fresh call id, the step's title and input.
-        await sleep(30);
-        const answer = await ask("session/request_permission", {
-          sessionId,
-          toolCall: { toolCallId: `perm-${Date.now().toString(36)}`, kind: "other", status: "pending", title: "shell · ls", rawInput: { command: "ls" } },
-          options: [
-            { optionId: "allow_once", name: "allow_once", kind: "allow_once" },
-            { optionId: "reject_once", name: "reject_once", kind: "reject_once" },
-          ],
-        });
-        if (answer?.outcome?.optionId !== "allow_once") {
-          gooseUpdate(sessionId, { sessionUpdate: "status_message", status: { type: "notice", message: `Subagent ${child} failed: the step was refused` } });
-          say(sessionId, "The helper was refused.");
-          return "end_turn";
-        }
-      }
-      await sleep(ms);
-      const failed = ending === "fail";
-      conversation.push({ id: `msg_${child}_r1`, role: "user", created: 3, content: [{ type: "toolResponse", id: "toolu_h1", toolResult: { status: "success", value: { content: [{ type: "text", text: failed ? "ls: permission denied" : "a.txt\nb.txt" }], isError: failed } } }], metadata: { userVisible: true, agentVisible: true } });
-      if (ending === "stop") return "cancelled";
-      if (failed) {
-        await sleep(20);
-        gooseUpdate(sessionId, { sessionUpdate: "status_message", status: { type: "notice", message: `Subagent ${child} failed: the folder could not be read` } });
-        say(sessionId, "The helper failed.");
-        return "end_turn";
-      }
-      conversation.push({ id: `msg_${child}_a2`, role: "assistant", created: 4, content: [{ type: "toolRequest", id: "toolu_h2", toolCall: { status: "success", value: { name: "final_output", arguments: { summary: "The folder holds 2 files." } } } }], metadata: { userVisible: true, agentVisible: true } });
-      conversation.push({ id: `msg_${child}_r2`, role: "user", created: 4, content: [{ type: "toolResponse", id: "toolu_h2", toolResult: { status: "success", value: { content: [{ type: "text", text: "Final output successfully collected." }], isError: false } } }], metadata: { userVisible: true, agentVisible: true } });
-      conversation.push({ id: `msg_${child}_a3`, role: "assistant", created: 4, content: [{ type: "text", text: '{"summary":"The folder holds 2 files."}' }], metadata: { userVisible: true, agentVisible: true } });
-      await sleep(20);
-      gooseUpdate(sessionId, { sessionUpdate: "status_message", status: { type: "notice", message: `Subagent ${child} completed` } });
-      say(sessionId, "The helper reported back: 2 files.");
-      return "end_turn";
-    }
     case "subagent-background": {
       const agentCall = `toolu_agent_${Date.now().toString(36)}`;
       const agentId = `a${Math.random().toString(16).slice(2, 12)}`;
@@ -1016,7 +928,7 @@ async function runPrompt(sessionId, text) {
       return "end_turn";
     }
     case "/compact": {
-      const call = { toolCallId: `manual-${nextRun}`, _meta: { claudeCode: { toolName: "compact" } } };
+      const call = { toolCallId: `manual-${Date.now()}`, _meta: { claudeCode: { toolName: "compact" } } };
       update(sessionId, { ...call, sessionUpdate: "tool_call", title: "Compact conversation", kind: "think", status: "in_progress" });
       update(sessionId, { ...call, sessionUpdate: "tool_call_update", status: "completed" });
       update(sessionId, { ...call, sessionUpdate: "tool_call_update", rawOutput: { postTokens: 120 } });
@@ -1413,8 +1325,6 @@ async function runPrompt(sessionId, text) {
         const heard = steered.get(sessionId) ?? [];
         steered.delete(sessionId);
         for (const message of heard) {
-          // Goose shows a steered message once it reads it, marked as a steer.
-          if (steerKind === "goose") update(sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text: message }, _meta: { goose: { steer: true } } });
           say(sessionId, `steered: ${message}. `);
         }
         if (heard.some((message) => message.includes("skip the rest"))) break;
@@ -1617,13 +1527,11 @@ async function handle(message) {
   const { id, method, params } = message;
   switch (method) {
     case "initialize":
-      gooseNotices = params?.clientCapabilities?._meta?.goose?.customNotifications === true;
       send({
         id,
         result: {
           protocolVersion: 1,
-          ...(steerKind === "goose" && { agentInfo: { name: "goose", version: "1.62.0" } }),
-          ...(steerKind === "standard" && { _meta: { steering: { supported: true } } }),
+          ...(steers && { _meta: { steering: { supported: true } } }),
           agentCapabilities: {
             loadSession: canLoad,
             mcpCapabilities: { http: true },
@@ -1692,7 +1600,7 @@ async function handle(message) {
       return;
     }
     case "_fake/sign-in": {
-      // Like Goose's ChatGPT sign-in (its request _goose/unstable/providers/config/authenticate): the harness opens
+      // A sign-in that the harness runs itself (HarnessAdapter.signIns, via "harness"): the harness opens
       // the sign-in page through the BROWSER program, after a page elsewhere that Catervas must not show, waits for
       // the browser to come back, keeps the sign-in in a file of its own and answers that the service is set up.
       if (process.env.BROWSER) {
@@ -1754,7 +1662,7 @@ async function handle(message) {
         return;
       }
       // "limited-if NAME": as a model's maker at its limit, when the variable NAME is set: the reply is refused with a
-      // rate-limit error, as Goose passes on a 429. Otherwise the message is answered as any other.
+      // rate-limit error, as a harness passes on a 429. Otherwise the message is answered as any other.
       // The refusal comes from the service the conversation runs on, so a key that is only at hand for picking
       // conversations up again (see `services`) is not refused.
       // Words after the name are the maker's own refusal, such as Claude Code's for a subscription at its limit:
@@ -1772,14 +1680,10 @@ async function handle(message) {
         send({ id, error: { code: -32000, message: "Authentication required" } });
         return;
       }
-      // Goose tells the client the turn's run id as it starts, and that none is going once it ends.
-      const runId = `run-${nextRun++}`;
-      activeRuns.set(sessionId, runId);
-      if (steerKind === "goose") update(sessionId, { sessionUpdate: "session_info_update", _meta: { goose: { activeRunId: runId } } });
+      activeRuns.add(sessionId);
       const stopReason = await runPrompt(sessionId, text).finally(() => {
         activeRuns.delete(sessionId);
         steered.delete(sessionId);
-        if (steerKind === "goose") update(sessionId, { sessionUpdate: "session_info_update", _meta: { goose: { activeRunId: null } } });
       });
       if (typeof stopReason === "object" && stopReason?.refused) {
         send({ id, error: { code: -32603, message: "Internal error", data: { details: stopReason.refused } } });
@@ -1792,7 +1696,7 @@ async function handle(message) {
       cancelled.add(params.sessionId);
       return;
     case "_session/steering": {
-      if (steerKind !== "standard") {
+      if (!steers) {
         send({ id, error: { code: -32601, message: `Unknown method ${method}` } });
         return;
       }
@@ -1805,74 +1709,6 @@ async function handle(message) {
       }
       steered.set(params.sessionId, [...(steered.get(params.sessionId) ?? []), text]);
       send({ id, result: { outcome: "injected" } });
-      return;
-    }
-    case "_goose/unstable/session/steer": {
-      if (steerKind !== "goose") {
-        send({ id, error: { code: -32601, message: `Unknown method ${method}` } });
-        return;
-      }
-      const text = (params.prompt ?? []).filter((block) => block.type === "text").map((block) => block.text).join(" ");
-      const running = activeRuns.get(params.sessionId);
-      // As goose-acp 1.62.0 answers: invalid params with the reason in data.
-      if (!running) {
-        send({ id, error: { code: -32602, message: "Invalid params", data: "no active run to steer" } });
-        return;
-      }
-      if (running !== params.expectedRunId) {
-        send({ id, error: { code: -32602, message: "Invalid params", data: { message: `expected active run id \`${params.expectedRunId}\` but found \`${running}\``, expectedRunId: params.expectedRunId, actualRunId: running } } });
-        return;
-      }
-      steered.set(params.sessionId, [...(steered.get(params.sessionId) ?? []), text]);
-      send({ id, result: { runId: running, messageId: `steer_${Date.now()}` } });
-      return;
-    }
-    case "_goose/unstable/session/export": {
-      const saved = helperRecords.get(params.sessionId);
-      if (!saved) send({ id, error: { code: -32603, message: "Internal error", data: `Session not found: ${params.sessionId}` } });
-      else send({ id, result: { data: JSON.stringify(saved, null, 2) } });
-      return;
-    }
-    case "_goose/unstable/context/report": {
-      // As goose-acp 1.62.0 answers (crates/goose/src/agents/context_report.rs), with no call to the model and also
-      // while a turn is going: the instruction files of its settings folder as one segment "Hint files", joined as
-      // Goose joins them, beside its own prompt and the conversation. Tokens are counted as a quarter of the characters,
-      // where Goose uses its own tokenizer. A file named "no-context-report" makes it a harness that does not know the
-      // request, and "provider-context" one whose model service keeps the conversation itself (Claude Code).
-      if (fs.existsSync(path.join(fakeHome, "no-context-report"))) {
-        send({ id, error: { code: -32601, message: `Unknown method ${method}` } });
-        return;
-      }
-      if (!connectors.has(params.sessionId)) {
-        send({ id, error: { code: -32603, message: "Internal error", data: `Session not found: ${params.sessionId}` } });
-        return;
-      }
-      const model = { provider: "stand-in", modelName: "stand-in-model", contextLimit: 200000 };
-      if (fs.existsSync(path.join(fakeHome, "provider-context"))) {
-        send({ id, result: { model, totalTokens: 0, segments: [], providerManagesContext: true, autoCompactionPending: false } });
-        return;
-      }
-      const settings = path.join(process.env.GOOSE_PATH_ROOT ?? path.join(process.env.HOME ?? "", ".goose"), "config");
-      // Catervas names the files in CONTEXT_FILE_NAMES for Goose; a stand-in started without it reads the same list.
-      let names = [".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"];
-      try {
-        if (process.env.CONTEXT_FILE_NAMES) names = JSON.parse(process.env.CONTEXT_FILE_NAMES);
-      } catch {}
-      const read = names.map((name) => path.join(settings, name)).filter((file) => fs.existsSync(file)).map((file) => fs.readFileSync(file, "utf8"));
-      const tokens = (text) => Math.ceil([...text].length / 4);
-      const preview = (text) => {
-        const all = [...text];
-        return all.length <= 2000 ? text : `${all.slice(0, 2000).join("")}… (+${all.length - 2000} more chars)`;
-      };
-      const segments = [{ category: "system_prompt", label: "Base system prompt", source: "prompts/system.md", tokenCount: 180, contentPreview: "You are the stand-in." }];
-      if (read.length > 0) {
-        const hints = `\n### Global Hints\nThese are my global goose hints.\n${read.join("\n")}`;
-        segments.push({ category: "additional_instructions", label: "Hint files", tokenCount: tokens(hints), contentPreview: preview(hints) });
-      }
-      segments.push({ category: "tool_definitions", label: "developer", source: "5 tools", tokenCount: 379, parts: [] });
-      segments.push({ category: "messages", label: "User messages", tokenCount: 12, parts: [] });
-      const totalTokens = segments.reduce((sum, segment) => sum + segment.tokenCount, 0);
-      send({ id, result: { model, totalTokens, segments, providerManagesContext: false, autoCompactionPending: false } });
       return;
     }
     default:
