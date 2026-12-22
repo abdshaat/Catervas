@@ -249,7 +249,8 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
       const now = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
       expect(now.agent).toMatchObject({ sourceId: center.sources[0]!.id, why: null });
     }, { timeout: 20_000, interval: 200 });
-    expect(await env(agent, "ANTHROPIC_API_KEY")).toBe("(unset)");
+    // The sign-in starts the agent again, so the source can show a moment before the agent runs.
+    await until(agent, "ANTHROPIC_API_KEY", "(unset)");
     // Taking the source out of the Model center signs the program itself out.
     const left = await client.call<ModelCenterView>("DELETE", `/api/agents/${agent.id}/model-center/sources/${center.sources[0]!.id}`);
     expect(left.sources).toEqual([]);
