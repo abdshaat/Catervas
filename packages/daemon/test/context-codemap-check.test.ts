@@ -225,6 +225,48 @@ describe("the check after a merge", () => {
     expect(results).toEqual([{ repository: "me/Shop", from, to, old: [{ area: "tools", why: "folder changed", path: "tools/report.py" }], gone: [] }]);
   });
 
+  it("follows a repository that moved to a new owner, with the lessons in its notes, and never mixes two repositories", async () => {
+    const choose = (repositories: string[]) => client.call("PUT", `/api/groups/${space.id}/repositories`, { repositories });
+    const mapped = async () => (await client.call<ContextList>("GET", `/api/workspaces/${space.id}/context`)).files.filter((file) => file.kind.startsWith("codemap"));
+    const text = async (id: string) => client.call<ContextFile>("GET", `/api/workspaces/${space.id}/context/files/${id}`);
+    await client.call("POST", `/api/workspaces/${space.id}/context/codemap/build`, { repository: "me/Shop" });
+    const core = (await mapped()).find((file) => file.name === "packages-core")!;
+    await client.call("PUT", `/api/workspaces/${space.id}/context/files/${core.id}`, { items: [{ kind: "trap", text: "Prices are in cents." }] });
+    github.setRepositories("me", [
+      { fullName: "me/Shop", private: true },
+      { fullName: "catervas/Shop", private: true },
+      { fullName: "catervas/other", private: true },
+    ]);
+    github.setCode("catervas/Shop", "main", commit(tip), code);
+
+    // While the workspace connects both, neither is the other.
+    await choose(["me/Shop", "catervas/Shop"]);
+    await check();
+    expect(new Set((await mapped()).map((file) => file.repository))).toEqual(new Set(["me/Shop"]));
+
+    // The old name is gone from the workspace: the map goes to the new one, and the check goes on from its commit.
+    await choose(["catervas/Shop", "catervas/other"]);
+    expect(await check()).toEqual([{ repository: "catervas/Shop", skipped: "No new commit on the base branch." }]);
+    const moved = await mapped();
+    expect(new Set(moved.map((file) => file.repository))).toEqual(new Set(["catervas/Shop"]));
+    const index = await text(moved.find((file) => file.kind === "codemap-index")!.id);
+    expect(index.text).toContain("~/.catervas/context/codemap/catervas/Shop/packages-core.md");
+    expect(index.text).not.toContain("me/Shop");
+    expect((await text(core.id)).items!.map((item) => item.text)).toEqual(["Prices are in cents."]);
+    merge({ "tools/report.py": "def build():\n    return 4\n" });
+    github.setCode("catervas/Shop", "main", commit(tip), code);
+    expect(await check()).toEqual([expect.objectContaining({ repository: "catervas/Shop", to: commit(tip), old: [expect.objectContaining({ area: "tools" })] })]);
+
+    // It moves back, and a repository of another name takes nothing.
+    await choose(["me/Shop"]);
+    await check();
+    expect(new Set((await mapped()).map((file) => file.repository))).toEqual(new Set(["me/Shop"]));
+    await choose(["catervas/other"]);
+    await check();
+    expect(new Set((await mapped()).map((file) => file.repository))).toEqual(new Set(["me/Shop"]));
+    await choose(["me/Shop"]);
+  });
+
   it("leaves alone a repository the workspace no longer connects, and one with no code map", async () => {
     await client.call("POST", `/api/workspaces/${space.id}/context/codemap/build`, { repository: "me/Shop" });
     merge({ "packages/core/src/index.ts": "export function price(n: number): number { return n * 2; }\n" });

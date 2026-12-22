@@ -46,7 +46,7 @@ export interface CodemapTreeSource extends Pick<CodemapSource, "commitOf"> {
 /** What the check needs from its host. */
 export interface CodemapCheckHost {
   context: ContextCenter;
-  builder: Pick<CodemapBuilder, "build" | "connected">;
+  builder: Pick<CodemapBuilder, "build" | "connected" | "followMoved">;
   /** Every workspace, by id. */
   workspaces(): string[];
   /** Where the check reads the code of a workspace's repositories, with its GitHub account. */
@@ -245,6 +245,7 @@ export class CodemapCheck {
   async checkWorkspace(groupId: string): Promise<CodemapCheckResult[]> {
     let repositories: string[];
     try {
+      for (const { from, to } of this.host.builder.followMoved(groupId)) this.host.log?.(`${CODEMAP_CHECK_JOB}: the code map of ${from} in ${groupId} now belongs to ${to}`);
       repositories = [
         ...new Set(this.host.context.list(groupId).files.filter((file) => file.kind === "codemap-index" && file.repository).map((file) => file.repository!)),
       ];

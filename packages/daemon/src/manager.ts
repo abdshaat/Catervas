@@ -110,7 +110,7 @@ import { WorkspaceItems, type DeletedPage, type WorkspaceItemSummary } from "./i
 import type { GoogleApp } from "./google.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { ARTIFACT_TOOL_NAMES, artifactCallIsForDesignSystem } from "./artifact-tools.js";
-import { proposalOrigin } from "./context/proposals.js";
+import { addWaitingLessons, proposalOrigin } from "./context/proposals.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
 import { ContextLearn } from "./context/learn.js";
 import { CodemapBuilder } from "./context/codemap/builder.js";
@@ -696,7 +696,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A saved or approved change of a code map note or a workflow reaches the files of each running agent at once.
     this.context.onChanged((groupId) => this.writeContextOfWorkspace(groupId));
     // context-cleanup starts itself when a context file nears its limit, run by an agent of the workspace (context/cleanup.ts).
-    this.contextCleanup = new ContextCleanup(this.context, { book: this.jobBook, runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)) });
+    this.contextCleanup = new ContextCleanup(this.context, {
+      book: this.jobBook,
+      runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)),
+      wakeupsFor: timerWakeups(this.store),
+    });
+    this.contextCleanup.start();
+    // A lesson that found its file full is added once a clean-up or a person made room (context/proposals.ts).
+    this.context.onChanged((groupId) => void addWaitingLessons(this.context, groupId));
     // context-learn looks once a week at the conversations that failed, set off by the first fault (context/learn.ts).
     this.contextLearn = new ContextLearn(this.context, {
       book: this.jobBook,
@@ -5028,6 +5035,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.threadPullRequests.close();
     this.threads.stop();
     this.contextLearn.close();
+    this.contextCleanup.close();
     this.codemapCheck.close();
     this.notices.close();
     this.detaching = true;
