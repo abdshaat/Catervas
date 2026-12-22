@@ -616,7 +616,7 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
                   <p>{status.send ? "Read access and approval for each send" : "Read access · Drafts stay in chat"}</p>
                 </div>
               </div>
-              <p>Check the address before you continue. If it differs, disconnect this account.</p>
+              {!status.again && <p>Check the address before you continue. If it differs, disconnect this account.</p>}
               {status.again && status.ways?.account === "ready" && (
                 <Button variant="primary" disabled={busy} onClick={() => void act("connect", "account")}>
                   Connect again
@@ -640,7 +640,7 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
           {failure}
         </p>
       )}
-      {!google && status.error && (
+      {!google && status.error && !status.again && (
         <Button
           onClick={() =>
             void navigator.clipboard
