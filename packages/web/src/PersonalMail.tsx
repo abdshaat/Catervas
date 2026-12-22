@@ -3,34 +3,21 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, CheckCircle, ChevronRight, Mail, MailOpen } from "lucide-react";
 import type { AgentView } from "@catervas/daemon";
 import { Modal, Shelf } from "./Directory";
+import type { MailReview } from "./MailApproval";
 import { Button, FIELD } from "./ui";
 import { call, HttpError, store, useCatervas } from "./store";
 import { agentsOn, workspaceOnScreen } from "./space";
 
 const names = { gmail: "Gmail", outlook: "Outlook" };
-type Provider = keyof typeof names;
+export type Provider = keyof typeof names;
 const providers = Object.keys(names) as Provider[];
-type Review = {
-  idOfReview: string;
-  address: string;
-  action: "search" | "read" | "send";
-  query?: string;
-  id?: string;
-  google?: string;
-  to?: string[];
-  cc?: string[];
-  bcc?: string[];
-  subject?: string;
-  body?: string;
-  replyTo?: string;
-};
-type Status = { address?: string; send: boolean; waiting: boolean; error?: string; review?: Review };
+type Status = { address?: string; send: boolean; waiting: boolean; error?: string; review?: MailReview };
 type Accounts = Record<Provider, Status>;
-const path = (agent: AgentView) => "/api/agents/" + agent.id + "/personal-mail";
+export const mailPath = (agent: AgentView) => "/api/agents/" + agent.id + "/personal-mail";
 // A startup check can fail or describe a service that has since restarted.
 export async function loadMailAccounts(agent: AgentView, thread?: string): Promise<Accounts> {
   const query = thread ? "?thread=" + encodeURIComponent(thread) : "";
-  const accounts = await call<Accounts>("GET", path(agent) + query);
+  const accounts = await call<Accounts>("GET", mailPath(agent) + query);
   if (!accounts?.gmail || !accounts.outlook) throw new Error("Catervas did not return the email accounts. Try again.");
   return accounts;
 }
@@ -67,7 +54,7 @@ export function MailLibrary({ query = "" }: { query?: string }) {
   const services = matchesMail(query);
   if (!services.length) return null;
   return (
-    <Shelf title="Personal email" note="Choose one agent in a private workspace. You approve each message.">
+    <Shelf title="Personal email" note="Choose one agent in a private workspace. It asks you in the chat before it reads or sends.">
       <div className="grid gap-3 md:grid-cols-2">
         {services.map((k) => (
           <button
@@ -160,7 +147,7 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   const connected = !!status?.address;
   const stage = status?.waiting || upgrade ? 3 : connected ? 4 : step;
-  const endpoint = path(agent);
+  const endpoint = mailPath(agent);
   const [missing, setMissing] = useState(false);
   const [attempt, retry] = useState(0);
   function report(problem: unknown) {
@@ -491,7 +478,7 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
                 <p>
                   {upgrade
                     ? "Use " + status.address + ". Permission to send does not send a message. You still approve each message."
-                    : "Catervas checks your address. You approve each search and read. This step grants no send access."}
+                    : "Catervas checks your address. The agent asks you in the chat before it searches or reads. This step grants no send access."}
                 </p>
                 {upgrade && !google && (
                   <p>
@@ -570,87 +557,5 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
         </Button>
       )}
     </div>
-  );
-}
-
-export function ChatMail({ agent, thread, busy }: { agent: AgentView; thread: string | null; busy: boolean }) {
-  const [accounts, setAccounts] = useState<Accounts>(),
-    [error, setError] = useState(""),
-    [locked, lock] = useState(false);
-  useEffect(() => {
-    if (!thread || !busy) return;
-    let active = true,
-      timer: number;
-    async function check() {
-      try {
-        const data = await loadMailAccounts(agent, thread!);
-        if (active) setAccounts(data);
-      } catch (problem) {
-        if (active) setAccounts(undefined);
-        if (problem instanceof HttpError && [401, 403, 404].includes(problem.status)) return;
-      }
-      if (active) timer = window.setTimeout(check, 1500);
-    }
-    void check();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      setAccounts(undefined);
-    };
-  }, [agent.id, thread, busy]);
-  const provider = busy && providers.find((p) => accounts?.[p].review);
-  const review = provider && accounts?.[provider].review;
-  async function answer(allow: boolean) {
-    if (!review || locked) return;
-    lock(true);
-    try {
-      await call("POST", path(agent), { action: "answer", provider, thread, id: review.idOfReview, allow });
-      setAccounts(undefined);
-      setError("");
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      lock(false);
-    }
-  }
-  return (
-    <>
-      {review && provider && (
-        <Modal label="Review email" onClose={() => void answer(false)}>
-          <h2 className="mb-3 text-base font-semibold">
-            {names[provider]} ·{" "}
-            {review.action === "send" ? "Review message" : review.action === "read" ? "Read email" : "Search email"}
-          </h2>
-          <p className="break-all">Account · {review.address}</p>
-          {review.action === "send" ? (
-            <div className="my-3 space-y-2 break-words">
-              <p>To · {review.to?.join(", ")}</p>
-              <p>Cc · {review.cc?.join(", ") || "None"}</p>
-              <p>Bcc · {review.bcc?.join(", ") || "None"}</p>
-              {review.replyTo && <p className="break-all">Reply to message · {review.replyTo}</p>}
-              <strong>{review.subject}</strong>
-              <p className="whitespace-pre-wrap rounded-lg bg-sunken p-3">{review.body}</p>
-            </div>
-          ) : (
-            <p className="my-3 break-all">{review.query || review.id}</p>
-          )}
-          {review.google && <p className="my-3 whitespace-pre-wrap break-words">{review.google}</p>}
-          <p className="mb-3 text-ink-3">
-            {review.action === "send"
-              ? "To edit the draft, cancel and ask for a change."
-              : "Only approve mail from a trusted source. The model can receive the text."}
-          </p>
-          {error && <p role="alert">{error}</p>}
-          <div className="flex justify-between">
-            <Button disabled={locked} onClick={() => void answer(false)}>
-              Cancel
-            </Button>
-            <Button disabled={locked} variant="primary" onClick={() => void answer(true)}>
-              {review.google ? "Allow once" : review.action === "send" ? "Send" : "Allow once"}
-            </Button>
-          </div>
-        </Modal>
-      )}
-    </>
   );
 }

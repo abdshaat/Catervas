@@ -39,6 +39,8 @@ export type ChatItem =
       id: string;
       tool: string;
       options: PermissionOption[];
+      /** A question about the person's email, drawn by MailApproval, which reads the details itself. */
+      review?: "email";
       /**
        * For a request to change the harness's mode, such as leaving plan mode:
        * the text that comes with it, which is the plan to be approved.
@@ -242,12 +244,15 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       }
       case "permission.request": {
+        // Catervas answered this one itself, at once. The person never saw it, so nothing says that they allowed it.
+        if (event.auto) break;
         const permission: Extract<ChatItem, { kind: "permission" }> = {
           kind: "permission",
           key: seq,
           id: event.id,
           tool: event.tool,
           options: event.options,
+          ...(event.review && { review: event.review }),
           ...(event.askedBy !== undefined && { askedBy: event.askedBy }),
         };
         if (event.toolKind === "switch_mode" && event.toolCallId !== undefined) {
