@@ -1,5 +1,5 @@
 import type { HarnessView } from "@catervas/daemon";
-import type { ModelSignIn } from "@catervas/core";
+import type { ClaudeConnectorsView, ModelSignIn } from "@catervas/core";
 
 /**
  * The rules and the words of the start page (QuickStart.tsx): the first thing a person sees in a new Catervas. The
@@ -83,8 +83,23 @@ export const QUICK_WORDS = {
   stop: "Cancel",
 };
 
+/** A sign-in that waits for the person, as PlanSignIn shows it. */
+export interface WaitingSignIn extends Pick<ModelSignIn, "page" | "code"> {
+  /** Claude's page that shows a code to paste here, for a browser that cannot come back to this computer. */
+  codePage?: string | null;
+}
+
+/**
+ * How an agent's sign-in to Claude ended: null when the agent has the account, else the reason, and undefined while it
+ * goes on. The account counts at once, although Claude Code still reads the account's connectors then.
+ */
+export function claudeOutcome(view: Pick<ClaudeConnectorsView, "account" | "signingIn" | "problem">): string | null | undefined {
+  if (view.account !== null) return null;
+  return view.signingIn !== null ? undefined : (view.problem ?? SIGN_IN_STOPPED);
+}
+
 /** Whether the page to open changed, so that each page opens once and by itself. */
-export function pageToOpen(signingIn: ModelSignIn | null | undefined, opened: string | null): string | null {
+export function pageToOpen(signingIn: WaitingSignIn | null | undefined, opened: string | null): string | null {
   const page = signingIn?.page ?? null;
   return page !== null && page !== opened ? page : null;
 }

@@ -33,7 +33,8 @@ const keepDraft = (text: string) => {
  * `onSteps` opens the longer start page, which asks for the project's name, its kind and its GitHub account.
  */
 export function QuickStart({ onSteps }: { onSteps: () => void }) {
-  const { harnesses } = useCatervas();
+  const state = useCatervas();
+  const { harnesses } = state;
   const [signedIn, setSignedIn] = useState<Record<string, boolean>>({});
   const [chosen, setChosen] = useState<string | null>(null);
   const [text, setText] = useState(readDraft);
@@ -54,7 +55,8 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
 
   const programs = startPrograms(harnesses, signedIn);
   const program = programs.find((each) => each.id === chosen) ?? programs[0] ?? null;
-  const signingIn = useCatervas().modelCenters[made?.agentId ?? ""]?.signingIn ?? null;
+  const claude = program?.plan === "claude";
+  const signingIn = (claude ? state.claudeConnectors[made?.agentId ?? ""] : state.modelCenters[made?.agentId ?? ""])?.signingIn ?? null;
   const busy = step !== null;
 
   /** The workspace and its agent, made once. Another program after a stopped try gets a new agent. */
@@ -102,7 +104,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
       return;
     }
     setStep("approve");
-    const refused = await store.signInPlan(ready.agentId, program.plan, way);
+    const refused = await (program.plan === "claude" ? store.waitForClaude(ready.agentId) : store.signInChatGpt(ready.agentId, way));
     if (stopped()) return;
     if (refused) {
       setProblem(refused);
@@ -129,7 +131,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
   async function stop() {
     attempt.current++;
     setStep(null);
-    if (made) await store.stopPlanSignIn(made.agentId);
+    if (made) await (claude ? store.cancelClaudeSignIn(made.agentId) : store.stopPlanSignIn(made.agentId));
     box.current?.focus();
   }
 

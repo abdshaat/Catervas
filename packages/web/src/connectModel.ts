@@ -25,10 +25,12 @@ export function pastedKeyKind(key: string): PastedKeyKind | null {
 export const CONNECT_WORDS = {
   title: (agent: string) => `Connect ${agent} to a model`,
   lead: (agent: string) => `Catervas includes no AI model. ${agent} thinks with your own account, and you pay its maker.`,
-  signIn: { claude: "Sign in with Claude", chatgpt: "Sign in with ChatGPT" },
-  claude: "Use your Claude plan. Your browser opens, and you approve on Claude's page.",
+  signInChatGpt: "Sign in with ChatGPT",
   chatgpt: "Use your ChatGPT plan. Your browser opens, and you approve on OpenAI's page.",
-  keyLabel: "Or paste a Claude token or an Anthropic key",
+  claude: "Use your Claude plan. You sign in on Anthropic's page.",
+  /** The field beside the button Sign in to Claude, and the one of an agent in a container, which cannot sign in. */
+  apiKeyLabel: "Or paste an Anthropic API key",
+  keyLabel: "Paste a Claude token or an Anthropic key",
   /** Where the account goes. */
   shared: (agent: string) => `It goes in ${agent}'s own Model center, in the workspace's Settings. Other agents do not get it.`,
   claudeWhere: "A Claude token starts with sk-ant-oat. With a Claude plan, the command claude setup-token prints one.",

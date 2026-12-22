@@ -1,13 +1,10 @@
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ModelSignIn } from "@catervas/core";
 import { CopyButton } from "./GlobalSettings";
-import { QUICK_WORDS as WORDS, pageToOpen } from "./quickStart";
+import { inDesktopApp } from "./desktopApp";
+import { QUICK_WORDS as WORDS, pageToOpen, type WaitingSignIn } from "./quickStart";
 import { store } from "./store";
 import { Button, buttonClass, FIELD } from "./ui";
-
-/** Whether the dashboard is in the window of the desktop app, which opens links in the person's own browser. */
-export const inDesktopApp = () => typeof navigator !== "undefined" && navigator.userAgent.includes("CatervasDesktop/");
 
 /**
  * A sign-in to a Claude or ChatGPT plan while it waits for the person: it opens the maker's page once, says what to
@@ -17,7 +14,7 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
   agentId: string;
   /** The plan, such as "Claude". */
   name: string;
-  signingIn: ModelSignIn | null;
+  signingIn: WaitingSignIn | null;
   /** Starts again with a code to type, for a ChatGPT plan. */
   onUseCode?: () => void;
 }) {
@@ -26,7 +23,7 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
   const [refused, setRefused] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [code, setCode] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
   const codeId = useId();
   const page = signingIn?.page ?? null;
 
@@ -42,10 +39,8 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
   }, [signingIn]);
 
   async function send() {
-    setProblem(null);
-    const refusal = await store.sendSignInCode(agentId, code.trim());
-    if (refusal) setProblem(refusal);
-    else setCode("");
+    setSent(true);
+    if (!(await store.sendClaudeCode(agentId, code.trim()))) setSent(false);
   }
 
   if (page === null) {
@@ -77,7 +72,7 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
           {refused ? "Open the sign-in page" : WORDS.again}
           <ExternalLink size={12} aria-hidden />
         </a>
-        {signingIn?.pastePage && !pasting && (
+        {signingIn?.codePage && !pasting && (
           <Button variant="quiet" onClick={() => setPasting(true)}>
             {WORDS.noReturn}
           </Button>
@@ -88,7 +83,7 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
           </Button>
         )}
       </div>
-      {pasting && signingIn?.pastePage && (
+      {pasting && signingIn?.codePage && (
         <form
           className="pop-in mt-2.5"
           onSubmit={(event) => {
@@ -98,21 +93,16 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
         >
           <label htmlFor={codeId} className="block text-[12px] font-medium">
             {WORDS.paste}.{" "}
-            <a href={signingIn.pastePage} target="_blank" rel="noreferrer" className="font-normal text-ink-2 underline underline-offset-2">
+            <a href={signingIn.codePage} target="_blank" rel="noreferrer" className="font-normal text-ink-2 underline underline-offset-2">
               Open the page that shows a code
             </a>
           </label>
           <span className="mt-1 flex gap-2">
-            <input id={codeId} type="password" autoComplete="off" spellCheck={false} autoFocus value={code} onChange={(event) => setCode(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
-            <Button type="submit" disabled={code.trim() === ""}>
+            <input id={codeId} type="password" autoComplete="off" spellCheck={false} autoFocus value={code} disabled={sent} onChange={(event) => setCode(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
+            <Button type="submit" disabled={code.trim().length < 4 || sent} aria-busy={sent}>
               Continue
             </Button>
           </span>
-          {problem && (
-            <p role="alert" className="mt-1 text-[12px] text-fail-ink">
-              {problem}
-            </p>
-          )}
         </form>
       )}
     </div>

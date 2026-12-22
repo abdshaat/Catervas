@@ -1,6 +1,7 @@
 import { KeyRound, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { AgentView } from "@catervas/daemon";
+import { ClaudeSignInButton, ClaudeSignInState } from "./ClaudeSignIn";
 import { CONNECT_WORDS as WORDS, connectableKinds, needsModel, pastedKeyKind } from "./connectModel";
 import { PlanSignIn } from "./PlanSignIn";
 import { store, useCatervas } from "./store";
@@ -63,7 +64,7 @@ export function ConnectModel({
   const [key, setKey] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [signInProblem, setSignInProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState<null | "claude" | "chatgpt" | "key">(null);
+  const [busy, setBusy] = useState<null | "chatgpt" | "key">(null);
   const attempt = useRef(0);
   const titleId = useId();
   const keyId = useId();
@@ -71,15 +72,23 @@ export function ConnectModel({
   const center = useCatervas().modelCenters[agent.id];
   const signingIn = center?.signingIn ?? null;
   const kinds = connectableKinds(center);
+  // An agent on this computer signs in to Claude itself. One in a container still takes a pasted token.
+  const signsIn = center?.agent.claudeSignIn === true;
+  const claudeWaits = useCatervas().claudeConnectors[agent.id]?.signingIn != null;
   const takesKey = kinds.includes("claude") || kinds.includes("anthropic");
 
-  /** Sign in to the person's plan in the browser. The plan joins the agent's Model center, and the agent starts on it. */
-  async function signIn(plan: "claude" | "chatgpt", way: "browser" | "code" = "browser") {
+  // A sign-in that began before this page was loaded goes on, and shows here.
+  useEffect(() => {
+    if (signsIn) void store.loadClaudeConnectors(agent.id);
+  }, [signsIn, agent.id]);
+
+  /** Sign in to the person's ChatGPT plan in the browser. The plan joins the agent's Model center, and the agent starts on it. */
+  async function signIn(way: "browser" | "code" = "browser") {
     const mine = ++attempt.current;
     setProblem(null);
-    setBusy(plan);
+    setBusy("chatgpt");
     onBusy(true);
-    const refused = await store.signInPlan(agent.id, plan, way);
+    const refused = await store.signInChatGpt(agent.id, way);
     // A sign-in that was stopped answers late, and the one that took its place goes on.
     if (mine !== attempt.current) return;
     if (refused) setSignInProblem(refused);
@@ -128,29 +137,39 @@ export function ConnectModel({
         </div>
       </header>
 
-      {(["claude", "chatgpt"] as const)
-        .filter((plan) => kinds.includes(plan))
-        .map((plan) => (
-          <div key={plan} className="flex flex-col items-start gap-1 px-4 pt-3 last-of-type:pb-1">
-            <Button variant="primary" disabled={busy !== null || signingIn !== null} aria-busy={busy === plan} onClick={() => void signIn(plan)}>
-              {WORDS.signIn[plan]}
-            </Button>
-            <p className="text-[12px] text-pretty text-ink-3">{WORDS[plan]}</p>
-          </div>
-        ))}
+      {kinds.includes("chatgpt") && (
+        <div className="flex flex-col items-start gap-1 px-4 pt-3 last-of-type:pb-1">
+          <Button variant="primary" disabled={busy !== null || signingIn !== null} aria-busy={busy === "chatgpt"} onClick={() => void signIn()}>
+            {WORDS.signInChatGpt}
+          </Button>
+          <p className="text-[12px] text-pretty text-ink-3">{WORDS.chatgpt}</p>
+        </div>
+      )}
       {signInProblem && !signingIn && (
         <p role="alert" className="mx-4 mt-2 text-[12px] text-pretty text-fail-ink">
           {signInProblem}
         </p>
       )}
 
+      {signsIn && (
+        <div className="space-y-2.5 px-4 pt-3">
+          {!claudeWaits && (
+            <div className="flex flex-col items-start gap-1">
+              <ClaudeSignInButton agentId={agent.id} disabled={busy !== null} />
+              <p className="text-[12px] text-pretty text-ink-3">{WORDS.claude}</p>
+            </div>
+          )}
+          <ClaudeSignInState agentId={agent.id} />
+        </div>
+      )}
+
       {signingIn && (
         <div className="mx-4 mt-3 rounded-md border border-line bg-sunken px-3 py-2.5">
           <PlanSignIn
             agentId={agent.id}
-            name={signingIn.kind === "claude" ? "Claude" : "ChatGPT"}
+            name="ChatGPT"
             signingIn={signingIn}
-            {...(signingIn.kind === "chatgpt" && { onUseCode: () => void stopSignIn().then(() => signIn("chatgpt", "code")) })}
+            {...(signingIn.kind === "chatgpt" && { onUseCode: () => void stopSignIn().then(() => signIn("code")) })}
           />
           {signingIn.kind && (
             <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void stopSignIn()}>
@@ -170,7 +189,7 @@ export function ConnectModel({
         >
           <label htmlFor={keyId} className="flex items-center gap-1.5 text-[13px] font-medium">
             <KeyRound size={14} aria-hidden className="text-ink-3" />
-            {WORDS.keyLabel}
+            {signsIn ? WORDS.apiKeyLabel : WORDS.keyLabel}
           </label>
           <div className="mt-1.5 flex items-center gap-2">
             <input
@@ -205,7 +224,7 @@ export function ConnectModel({
             </p>
           )}
           <ul id={`${keyId}-where`} className="mt-2 space-y-0.5 text-[12px] text-pretty text-ink-3">
-            <li>{WORDS.claudeWhere}</li>
+            {!signsIn && <li>{WORDS.claudeWhere}</li>}
             <li>{WORDS.anthropicWhere}</li>
           </ul>
         </form>

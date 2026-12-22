@@ -186,6 +186,8 @@ export class AcpConnection implements HarnessConnection {
     private readonly systemPrompt?: string,
     /** The folder where the harness keeps its records of conversations, to learn when what they wait on has ended. */
     recordsDir: string | null = null,
+    /** Settings of the program itself, which its helper joins to those in its settings files. */
+    private readonly programSettings?: Record<string, unknown>,
   ) {
     this.waiting = new WaitingTracker((sessionId, items) => this.emit(sessionId, { type: "waiting.update", items }), recordsDir);
     onLines(input, (line) => this.onLine(line));
@@ -273,9 +275,15 @@ export class AcpConnection implements HarnessConnection {
    * Claude Code's helper passes on what a subagent says only when asked to, with the session option
    * `forwardSubagentText` (claude-agent-acp 0.102.0). Without it the person sees a subagent's steps and never its words
    * (card kcard_e92066c12f). Each piece comes marked with the subagent's Agent call, so it is kept out of the main reply.
+   * The session option `settings` carries what Catervas sets for this agent, such as which connectors of the person's
+   * Claude account stay off, so that nothing is written into the program's own settings file.
    */
-  private subagentTextParams(): { _meta?: { claudeCode: { options: { forwardSubagentText: true } } } } {
-    return this.harnessId === "claude-code" ? { _meta: { claudeCode: { options: { forwardSubagentText: true } } } } : {};
+  private claudeCodeParams(): { _meta?: { claudeCode: { options: Record<string, unknown> } } } {
+    const options = {
+      ...(this.harnessId === "claude-code" && { forwardSubagentText: true }),
+      ...(this.programSettings && { settings: this.programSettings }),
+    };
+    return Object.keys(options).length > 0 ? { _meta: { claudeCode: { options } } } : {};
   }
 
   /** Open a conversation. */
@@ -289,7 +297,7 @@ export class AcpConnection implements HarnessConnection {
       cwd,
       mcpServers: this.usableServers(conversation, extraServers),
       ...this.systemPromptParams(),
-      ...this.subagentTextParams(),
+      ...this.claudeCodeParams(),
     });
     if (!result || typeof result.sessionId !== "string") {
       throw new Error("The harness did not return a session id.");
@@ -321,7 +329,7 @@ export class AcpConnection implements HarnessConnection {
         cwd,
         mcpServers: this.usableServers(conversation, extraServers),
         ...this.systemPromptParams(),
-        ...this.subagentTextParams(),
+        ...this.claudeCodeParams(),
       });
     } finally {
       this.replaying.delete(sessionId);

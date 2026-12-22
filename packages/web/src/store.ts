@@ -1,4 +1,4 @@
-import { SIGN_IN_STOPPED } from "./quickStart";
+import { claudeOutcome, SIGN_IN_STOPPED } from "./quickStart";
 import { localThread, recoverLocal, rememberLocal } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
@@ -63,7 +63,7 @@ import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waiting";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
-import type { ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/core";
+import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
@@ -71,6 +71,7 @@ import { firstPage, hostOffers, startReads } from "./hostOffers";
 import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
+import { inDesktopApp } from "./desktopApp";
 import { checkedSignInPage } from "./signInPage";
 
 export interface Toolchain {
@@ -129,6 +130,8 @@ export interface State {
   people: Record<string, Members>;
   /** Each agent's own Model center, by agent, once read. */
   modelCenters: Record<string, ModelCenterView>;
+  /** The Claude account of each agent and its connectors, by agent, once read. */
+  claudeConnectors: Record<string, ClaudeConnectorsView>;
   /** The agent whose Model center each workspace's Settings show, by workspace. */
   modelCenterAgents: Record<string, string>;
   /** Who else has each open page open, by the item's id, as the live stream last said. */
@@ -345,6 +348,7 @@ class Store {
     openAgentJob: null,
     spendingChanges: {},
     modelCenters: {},
+    claudeConnectors: {},
     modelCenterAgents: {},
     activityChanges: {},
     threads: {},
@@ -935,6 +939,9 @@ class Store {
     } else if (message.type === "modelCenter") {
       const agentId = message.agentId as string;
       if (this.state.modelCenters[agentId]) void this.loadModelCenter(agentId);
+    } else if (message.type === "claudeConnectors") {
+      const agentId = message.agentId as string;
+      if (this.state.claudeConnectors[agentId]) void this.loadClaudeConnectors(agentId);
     } else if (message.type === "spending") {
       const groupId = message.groupId as string;
       this.set({ spendingChanges: { ...this.state.spendingChanges, [groupId]: (this.state.spendingChanges[groupId] ?? 0) + 1 } });
@@ -2329,6 +2336,93 @@ class Store {
     this.set({ modelCenters: { ...this.state.modelCenters, [agentId]: view } });
   }
 
+  /* ---------- The connectors of the person's own Claude account (the tab Claude Connectors) ---------- */
+
+  async loadClaudeConnectors(agentId: string): Promise<ClaudeConnectorsView | null> {
+    const view = await call<ClaudeConnectorsView>("GET", `/api/agents/${agentId}/claude-connectors`).catch(() => null);
+    if (view) this.keepClaudeConnectors(agentId, view);
+    return view;
+  }
+
+  private keepClaudeConnectors(agentId: string, view: ClaudeConnectorsView): void {
+    this.set({ claudeConnectors: { ...this.state.claudeConnectors, [agentId]: view } });
+  }
+
+  private async changeClaude(agentId: string, method: string, what: string, body?: unknown): Promise<ClaudeConnectorsView | undefined> {
+    const view = await this.attempt(() => call<ClaudeConnectorsView>(method, `/api/agents/${agentId}/claude-connectors/${what}`, body), `claude:${what}`);
+    if (view) this.keepClaudeConnectors(agentId, view);
+    return view;
+  }
+
+  /** Sign an agent in to Claude: Claude Code gives Anthropic's page, which opens in the tab that the press made. */
+  async signInClaude(agentId: string): Promise<void> {
+    // The window of the desktop app has no tabs. It hands each page to the person's own browser.
+    const app = inDesktopApp();
+    const tab = app ? null : window.open("about:blank", "_blank");
+    // Every screen that offers the sign-in shows its state from here on.
+    if (!this.state.claudeConnectors[agentId]) void this.loadClaudeConnectors(agentId);
+    const view = await this.changeClaude(agentId, "POST", "sign-in", {});
+    const page = view?.signingIn?.page;
+    // Without a page yet, or with tabs blocked, the tab Claude Connectors shows a link to it.
+    if (page && tab) tab.location.href = checkedSignInPage(page);
+    else if (page && app) window.open(checkedSignInPage(page), "_blank");
+    else tab?.close();
+  }
+
+  /**
+   * The same sign-in for the start page, which opens the page itself and waits until the person is done. Gives null
+   * when the agent has the account, else the reason.
+   */
+  async waitForClaude(agentId: string): Promise<string | null> {
+    let view: ClaudeConnectorsView;
+    try {
+      view = await call<ClaudeConnectorsView>("GET", `/api/agents/${agentId}/claude-connectors`);
+      if (view.account === null) view = await call<ClaudeConnectorsView>("POST", `/api/agents/${agentId}/claude-connectors/sign-in`, {});
+    } catch (error) {
+      if (isSignedOut(error)) this.set({ phase: "signed-out" });
+      return (error as Error).message;
+    }
+    this.keepClaudeConnectors(agentId, view);
+    if (claudeOutcome(view) !== undefined) return claudeOutcome(view)!;
+    return new Promise((resolve) => {
+      // Each change arrives through the live connection. Reading it again covers a connection that is down for a moment.
+      const reading = setInterval(() => void this.loadClaudeConnectors(agentId), 1500);
+      const stop = this.subscribe(() => {
+        const now = this.state.claudeConnectors[agentId];
+        const outcome = now && claudeOutcome(now);
+        if (outcome === undefined) return;
+        clearInterval(reading);
+        stop();
+        resolve(outcome);
+      });
+    });
+  }
+
+  async sendClaudeCode(agentId: string, code: string): Promise<boolean> {
+    return (await this.changeClaude(agentId, "POST", "code", { code })) !== undefined;
+  }
+
+  async cancelClaudeSignIn(agentId: string): Promise<void> {
+    await this.changeClaude(agentId, "DELETE", "sign-in");
+  }
+
+  async signOutClaude(agentId: string): Promise<void> {
+    await this.changeClaude(agentId, "DELETE", "account");
+  }
+
+  async refreshClaude(agentId: string): Promise<void> {
+    await this.changeClaude(agentId, "POST", "refresh", {});
+  }
+
+  /** The person goes to claude.ai to choose connectors for this agent. */
+  async chooseClaude(agentId: string): Promise<void> {
+    await this.changeClaude(agentId, "POST", "choose", {});
+  }
+
+  async allowClaude(agentId: string, names: string[], on: boolean): Promise<void> {
+    for (const name of names) await this.changeClaude(agentId, "PUT", "allowed", { name, on });
+  }
+
   /** Open the Model center in the workspace's Settings on this agent's tab. */
   openModelCenter(groupId: string, agentId: string): void {
     this.set({ modelCenterAgents: { ...this.state.modelCenterAgents, [groupId]: agentId } });
@@ -2358,22 +2452,22 @@ class Store {
     }
   }
 
-  /** Add a plan from the Model center. The page to open shows there while the person signs in. */
-  async addPlan(agentId: string, plan: "claude" | "chatgpt", way: "browser" | "code" = "browser"): Promise<void> {
-    const refused = await this.signInPlan(agentId, plan, way);
+  /** Add a ChatGPT plan from the Model center. The page to open shows there while the person signs in. */
+  async addChatGptPlan(agentId: string, way: "browser" | "code" = "browser"): Promise<void> {
+    const refused = await this.signInChatGpt(agentId, way);
     // The person stopped it themselves, so there is nothing to tell.
-    if (refused && refused !== SIGN_IN_STOPPED) this.raise(refused, "addPlan");
+    if (refused && refused !== SIGN_IN_STOPPED) this.raise(refused, "addChatGptPlan");
   }
 
   /**
-   * Sign in to the person's Claude or ChatGPT plan for an agent, and wait until they finish in the browser. The page
-   * to open arrives in the agent's Model center meanwhile. Gives null when the plan is there, else the reason.
+   * Sign in to the person's ChatGPT plan for an agent, and wait until they finish in the browser. The page to open
+   * arrives in the agent's Model center meanwhile. Gives null when the plan is there, else the reason.
    */
-  async signInPlan(agentId: string, plan: "claude" | "chatgpt", way: "browser" | "code" = "browser"): Promise<string | null> {
+  async signInChatGpt(agentId: string, way: "browser" | "code" = "browser"): Promise<string | null> {
     // The page comes through the live connection. Reading it again covers a connection that is down for a moment.
     const reading = setInterval(() => void this.loadModelCenter(agentId), 1500);
     try {
-      this.keepModelCenter(agentId, await call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/${plan}`, plan === "chatgpt" ? { way } : {}));
+      this.keepModelCenter(agentId, await call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/chatgpt`, { way }));
       return null;
     } catch (error) {
       if (isSignedOut(error)) this.set({ phase: "signed-out" });
@@ -2386,14 +2480,6 @@ class Store {
   /** Stop a sign-in that the person no longer wants. */
   async stopPlanSignIn(agentId: string): Promise<void> {
     await call("POST", `/api/agents/${agentId}/model-center/sign-in/stop`).catch(() => undefined);
-  }
-
-  /** Hand on the code that the sign-in page showed. Gives the reason when it was not taken. */
-  async sendSignInCode(agentId: string, code: string): Promise<string | null> {
-    return call("POST", `/api/agents/${agentId}/model-center/sign-in/code`, { code }).then(
-      () => null,
-      (error: Error) => error.message,
-    );
   }
 
   /** Which agent programs the person is signed in to on this computer. Nothing when it cannot be read. */

@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import pty from "node-pty";
+import { readyPty } from "./pty.js";
 import { NODE_COMMAND, type LaunchSpec } from "@catervas/adapters";
 import {
   agentPaths,
@@ -423,6 +423,7 @@ export class DockerRuntime implements RuntimeDriver {
       approvals: agent.approvals,
       mcpServers: options.mcpServers,
       ...(options.systemPrompt !== undefined && { systemPrompt: options.systemPrompt }),
+      ...(options.programSettings !== undefined && { programSettings: options.programSettings }),
     };
     fs.writeFileSync(paths.launch, JSON.stringify(runnerLaunch), { mode: 0o600 });
     const address: RunnerAddress = { kind: "tcp", host: "127.0.0.1", port: hostPort, token };
@@ -601,7 +602,7 @@ export class DockerRuntime implements RuntimeDriver {
           ...rest,
           ...program,
         ]);
-    const terminal = pty.spawn("docker", args, {
+    const terminal = readyPty().spawn("docker", args, {
       name: "xterm-256color",
       cols: options.cols,
       rows: options.rows,

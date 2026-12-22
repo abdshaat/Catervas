@@ -58,6 +58,11 @@ export interface ModelSource {
   limitedUntil: number | null;
   /** The maker's own words when it last refused, shortened, for the person to read. */
   lastProblem: string | null;
+  /**
+   * Set for the agent's own Claude sign-in (`claude auth login`, owner, 22 December 2026), which Claude Code keeps
+   * itself: Catervas has no secret of it, and the agent starts on it with no key in its environment.
+   */
+  signIn?: true;
   /** What the last connection test showed: signed in, called a tool, renewal, isolation. Left out until it has run. */
   capability?: ModelCapability;
 }
@@ -91,22 +96,21 @@ export interface ModelCenterView {
    * program that cannot use the Model center yet), the source it uses now or starts on next, and why when that needs
    * saying. `otherKinds` are those that only another program of this Catervas can use, `retired` marks an agent
    * whose program left Catervas, and `answered` one that finished a reply before. Such an agent had a model, possibly
-   * by a sign-in of its program's own that Catervas does not see.
+   * by a sign-in of its program's own that Catervas does not see. `claudeSignIn` marks one that can sign in to
+   * a Claude account itself, in place of a pasted Claude token.
    */
-  agent: { id: string; name: string; program: string; kinds: ModelSourceKind[]; otherKinds?: ModelSourceKind[]; retired?: true; answered?: boolean; sourceId: string | null; why: string | null };
-  /** An active sign-in to a plan, with the page to open once it is known. */
+  agent: { id: string; name: string; program: string; kinds: ModelSourceKind[]; otherKinds?: ModelSourceKind[]; retired?: true; answered?: boolean; claudeSignIn?: true; sourceId: string | null; why: string | null };
+  /** An active sign-in to a ChatGPT plan, with the page to open once it is known. */
   signingIn: ModelSignIn | null;
 }
 
 export interface ModelSignIn {
-  /** The plan being signed in to. Left out where a program with a sign-in of its own runs it. */
-  kind?: "claude" | "chatgpt";
+  /** Set where Catervas runs the sign-in, which it can then stop. Left out where a program with its own sign-in runs it. */
+  kind?: "chatgpt";
   /** The maker's page, or null until it is known. */
   page: string | null;
   /** A code to type on that page. */
   code?: string;
-  /** A page that shows a code to paste in Catervas, for a browser that cannot come back to this computer. */
-  pastePage?: string;
 }
 
 /** How long a source counts as at its limit after a refusal, when the maker does not say. */

@@ -59,9 +59,7 @@ if (WINDOWS && given.toLowerCase().endsWith(".exe") && path.basename(given).incl
 // ---- open ---------------------------------------------------------------------
 const debug = 9333;
 function openApp(...more) {
-  const env = { ...process.env, ...(model && { CATERVAS_MODEL_UPSTREAM: "http://127.0.0.1:28555", WSLENV: "CATERVAS_MODEL_UPSTREAM" }) };
-  const child = spawn(program, [`--remote-debugging-port=${debug}`, ...more], { env, stdio: ["ignore", "inherit", "inherit"] });
-  return child;
+  return spawn(program, [`--remote-debugging-port=${debug}`, ...more], { stdio: ["ignore", "inherit", "inherit"] });
 }
 async function browserOf() {
   for (let tries = 0; ; tries++) {

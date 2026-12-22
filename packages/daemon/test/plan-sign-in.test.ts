@@ -7,22 +7,20 @@ import type { GroupView, HarnessView } from "../src/index.js";
 import { boot, sleep, tempHome, type Client } from "./helpers.js";
 
 /**
- * The start page connects a new agent to the person's own plan with one press: the workspace's agent is made without
- * a start, and the installed Claude Code or Codex runs the sign-in. Stand-ins play both programs.
+ * The start page connects a new agent to the person's own ChatGPT plan with one press: the workspace's agent is made
+ * without a start, and the installed Codex runs the sign-in. Stand-ins play the programs. The sign-in to Claude is in
+ * claude-connectors.test.ts.
  */
 let home: string;
 let client: Client;
 const originalPath = process.env.PATH;
-const TOKEN = `sk-ant-oat01-${"plan".repeat(20)}`;
 
 const CLAUDE = `#!${process.execPath}
-const { execFileSync } = require("node:child_process"), http = require("node:http"), fs = require("node:fs");
+const fs = require("node:fs");
 const old = __dirname + "/old";
 if (process.argv[2] === "--version") { console.log((fs.existsSync(old) ? "2.0.1" : "2.1.354") + " (Claude Code)"); process.exit(0); }
 if (process.argv[2] === "auth") process.exit(0);
 if (process.argv[2] === "update") { fs.rmSync(old); process.exit(0); }
-const server = http.createServer((q, a) => { a.end(); console.log("${TOKEN}"); setTimeout(() => process.exit(0), 50); });
-server.listen(0, "127.0.0.1", () => execFileSync(process.env.BROWSER, ["https://claude.com/cai/oauth/authorize?redirect_uri=" + encodeURIComponent("http://127.0.0.1:" + server.address().port + "/callback")]));
 `;
 const jwt = (body: object) => `x.${Buffer.from(JSON.stringify(body)).toString("base64url")}.x`;
 const CODEX = `#!${process.execPath}
@@ -69,34 +67,23 @@ async function agentOn(program: string): Promise<string> {
 }
 
 describe("connecting a new agent to the person's plan", () => {
-  it("makes the agent without a start, signs in to Claude in the browser, and keeps the plan for that agent", async () => {
-    const agentId = await agentOn("claude-code");
-    expect((await client.agent(agentId)).state).toBe("stopped");
-    const signIn = client.call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/claude`, {});
-    const address = await page(agentId);
-    expect((await center(agentId)).signingIn).toMatchObject({ kind: "claude", page: address });
-    await expect(client.call("POST", `/api/agents/${agentId}/model-center/claude`, {})).rejects.toMatchObject({ status: 409 });
-    approve(address);
-    const view = await signIn;
-    expect(view.sources).toMatchObject([{ kind: "claude", end: TOKEN.slice(-4) }]);
-    expect(view.agent.sourceId).toBe(view.sources[0]!.id);
-    expect(view.signingIn).toBeNull();
-    expect(JSON.stringify(view)).not.toContain(TOKEN);
-  });
-
   it("signs in to ChatGPT in the browser without a code", async () => {
     const agentId = await agentOn("codex");
+    expect((await client.agent(agentId)).state).toBe("stopped");
     const signIn = client.call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/chatgpt`, { way: "browser" });
     const address = await page(agentId);
-    expect((await center(agentId)).signingIn?.code).toBeUndefined();
+    expect((await center(agentId)).signingIn).toEqual({ kind: "chatgpt", page: address });
+    await expect(client.call("POST", `/api/agents/${agentId}/model-center/chatgpt`, { way: "browser" })).rejects.toMatchObject({ status: 409 });
     approve(address);
-    expect((await signIn).sources).toMatchObject([{ kind: "chatgpt" }]);
-    await expect(client.call("POST", `/api/agents/${agentId}/model-center/claude`, {})).rejects.toMatchObject({ status: 400 });
+    const view = await signIn;
+    expect(view.sources).toMatchObject([{ kind: "chatgpt" }]);
+    expect(view.agent.sourceId).toBe(view.sources[0]!.id);
+    expect(view.signingIn).toBeNull();
   });
 
   it("stops a sign-in that the person no longer wants, and can begin again", async () => {
-    const agentId = await agentOn("claude-code");
-    const signIn = client.call("POST", `/api/agents/${agentId}/model-center/claude`, {}).then(
+    const agentId = await agentOn("codex");
+    const signIn = client.call("POST", `/api/agents/${agentId}/model-center/chatgpt`, { way: "browser" }).then(
       () => "signed in",
       (error: Error) => error.message,
     );
@@ -105,15 +92,13 @@ describe("connecting a new agent to the person's plan", () => {
     expect(await signIn).toBe("The sign-in was stopped.");
     // The stop answers once the old sign-in is over, so the next one can begin at once, and be stopped at once too.
     expect((await center(agentId)).signingIn).toBeNull();
-    const next = client.call("POST", `/api/agents/${agentId}/model-center/claude`, {}).then(
+    const next = client.call("POST", `/api/agents/${agentId}/model-center/chatgpt`, { way: "browser" }).then(
       () => "signed in",
       (error: Error) => error.message,
     );
     await sleep(5);
     await client.call("POST", `/api/agents/${agentId}/model-center/sign-in/stop`);
     expect(await next).toBe("The sign-in was stopped.");
-    await expect(client.call("POST", `/api/agents/${agentId}/model-center/sign-in/code`, { code: "abcd#efgh" })).rejects.toMatchObject({ status: 409 });
-    await expect(client.call("POST", `/api/agents/${agentId}/model-center/sign-in/code`, { code: "ab\u0003cd" })).rejects.toMatchObject({ status: 400 });
   });
 });
 

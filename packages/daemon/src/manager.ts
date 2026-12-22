@@ -1,6 +1,6 @@
 import { PersonalMail, type MailScope } from "./personal-mail.js";
 import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
-import { claudeLogin, codexBrowserLogin, type SignInPrompt } from "./browser-sign-in.js";
+import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
 import { LESSON_LIMITS, codemapForNote, contextFolderFiles, lessonLines, noteLessons, workflowsForNote, writeContextFolder } from "./context/delivery.js";
@@ -95,7 +95,7 @@ import {
   type ActivityPage,
   type WorkspaceActivity,
 } from "@catervas/core";
-import type { AgentTerminal, AgentUsage, RuntimeDriver } from "@catervas/runtimes";
+import type { AgentTerminal, AgentUsage, RunResult, RuntimeDriver } from "@catervas/runtimes";
 import { CatervasError } from "./errors.js";
 import { ActivityNotes } from "./activity-notes.js";
 import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop } from "./attachments.js";
@@ -132,6 +132,7 @@ import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.
 import { changedGuideLines, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
+import { ClaudeConnectors } from "./claude-connectors.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
 import { agentChatGptFile, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
 import type { ConnectorSignIn } from "./oauth.js";
@@ -323,6 +324,8 @@ interface ManagerEvents {
   /** A workspace's Model center changed: a key added, moved or resting at its limit. */
   /** An agent's Model center changed: its workspace, for the dashboards that show it, and the agent. */
   "model-center": [groupId: string, agentId: string];
+  /** The Claude account of an agent, its connectors or a sign-in under way changed. */
+  "claude-connectors": [agentId: string];
   /** An agent of a workspace did something that the workspace's record notes (card kcard_0ccf1ad774). */
   activity: [groupId: string];
   /** What the agent does with a card changed, so that an open card reads its work again (card kcard_4c5aa5ade1). */
@@ -391,6 +394,8 @@ export interface ManagerOptions {
 
 const DETECTION_TTL_MS = 30_000;
 const JUST_FOUND_MS = 5_000;
+/** How long a switch of a Claude connector waits for the next one, before the agent starts again. */
+const CLAUDE_RESTART_WAIT_MS = 1_500;
 const HARNESS_SIGN_IN_TIMEOUT_MS = 15 * 60_000;
 /**
  * Where agents' blocks of ports begin. This sits below the range operating
@@ -536,6 +541,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly baseUrl: () => string;
   /** Each agent's keys and subscriptions, and the order it uses them in. See ModelCenter. */
   readonly modelCenter: ModelCenter;
+  /** The connectors of the person's own Claude account that each agent may use. See ClaudeConnectors. */
+  readonly claudeConnectors: ClaudeConnectors;
+  /** Agents about to start again for a change of those connectors, so that several switches give one restart. */
+  private readonly claudeRestarts = new Map<string, ReturnType<typeof setTimeout>>();
   readonly limitResumes: LimitResumes;
   private checkingLimitResumes = false;
   /** The Model center source each running agent was started with, by agent. */
@@ -610,6 +619,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.credentialHelper = options.credentialHelper;
     this.baseUrl = options.baseUrl;
     this.modelCenter = new ModelCenter(this.store, this.vault);
+    this.claudeConnectors = new ClaudeConnectors({
+      hostSetting: (key) => this.store.hostSetting(key),
+      setHostSetting: (key, value) => this.store.setHostSetting(key, value),
+      run: (agentId, args, timeoutMs, env) => this.runClaude(agentId, args, timeoutMs, env),
+      signIn: (agentId) => this.openClaudeSignIn(agentId),
+      addSource: (agentId, account, place) => {
+        if (!this.claudeSource(agentId)) this.modelCenter.addSignIn(agentId, account, place);
+      },
+      removeSource: (agentId) => this.dropClaudeSource(agentId),
+      useSource: (agentId) => {
+        const { order } = this.modelCenter.read(agentId);
+        const own = this.claudeSource(agentId);
+        if (own && !order.includes(own.id)) this.modelCenter.setOrder(agentId, [...order, own.id]);
+      },
+      source: (agentId) => {
+        const own = this.claudeSource(agentId);
+        const rests = own?.limitedUntil ?? null;
+        return { otherKey: this.hasOtherModelKey(agentId), limitedUntil: rests !== null && rests > Date.now() ? rests : null };
+      },
+      changed: (agentId) => {
+        this.emit("claude-connectors", agentId);
+        // The Model center and the chat say which access the agent thinks with.
+        this.emitModelCenter(agentId);
+      },
+      restart: (agentId, why) => this.restartForClaude(agentId, why),
+      gateCommand: `"${process.execPath}" "${path.join(path.dirname(options.credentialHelper), "claude-connector-gate.mjs")}"`,
+    });
     this.on("model-center", (_groupId, agentId) => {
       // Clear now, not on the timer: a person can switch off and on between two checks.
       if (!this.modelCenter.read(agentId).continueAfterLimit) this.limitResumes.clearAgent(agentId);
@@ -633,6 +669,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         jobQuestions: (agentId) => this.jobQuestions(agentId),
         chatQuestions: (agentId) => this.chatQuestions(agentId),
         modelPicks: (spec) => this.modelPicks(spec),
+        offersClaudeConnectors: (spec) => this.offersClaudeConnectors(spec),
         get workspaces() {
           return workspaces();
         },
@@ -2115,6 +2152,89 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
+  // ---- the connectors of a person's own Claude account ---------------------------
+
+  /** Whether an agent has the tab Claude Connectors: on this computer, on a program that can use a Claude account. */
+  offersClaudeConnectors(spec: AgentSpec): boolean {
+    return spec.runtime.type === "local" && getAdapter(spec.harness.id)?.claudeAccount === true;
+  }
+
+  /** The same for a call that needs it, with the reason when it does not. Answers the agent's id. */
+  claudeAgent(agentId: string): string {
+    const { spec } = this.record(agentId);
+    if (!this.offersClaudeConnectors(spec)) throw new CatervasError(400, "Claude connectors work only for an agent on Claude Code on this computer.");
+    return agentId;
+  }
+
+  /** The agent's own Claude sign-in among the sources of its Model center. */
+  private claudeSource(agentId: string): ModelSource | undefined {
+    return this.modelCenter.read(agentId).sources.find((each) => each.signIn);
+  }
+
+  private dropClaudeSource(agentId: string): number | null {
+    const own = this.claudeSource(agentId);
+    if (!own) return null;
+    const place = this.modelCenter.read(agentId).order.indexOf(own.id);
+    this.modelCenter.remove(agentId, own.id);
+    return place === -1 ? null : place;
+  }
+
+  /** The sign-in's source while a connector of its account is on, which then goes before every other key. */
+  private neededClaudeSource(spec: AgentSpec): string | undefined {
+    return this.offersClaudeConnectors(spec) && this.claudeConnectors.needsPlan(spec.id) ? this.claudeSource(spec.id)?.id : undefined;
+  }
+
+  /** Whether the Model center holds a key beside the sign-in that the agent could think with. */
+  private hasOtherModelKey(agentId: string): boolean {
+    const spec = this.store.getAgent(agentId)?.spec;
+    const adapter = spec ? getAdapter(spec.harness.id) : undefined;
+    if (!spec?.group || !adapter) return false;
+    const { sources, order } = this.modelCenter.read(agentId);
+    const kinds = this.modelKindsOf(adapter);
+    return sources.some((each) => !each.signIn && kinds.has(each.kind) && order.includes(each.id));
+  }
+
+  /** What Claude Code's own commands run with: the agent's profile, and none of its Model center keys. */
+  private async claudeProgram(agentId: string): Promise<{ spec: AgentSpec; command: string; cwd: string; env: Record<string, string> }> {
+    const { spec } = this.record(this.claudeAgent(agentId));
+    const { adapter, detected } = await this.usable(spec.harness.id, spec.runtime.type);
+    await this.runtime(spec).prepare(spec);
+    const paths = agentPaths(agentId, this.catervasHome);
+    return { spec, command: detected.path, cwd: paths.workspace, env: { ...adapter.profileEnv?.(paths, detected), ...this.agentEnv(spec) } };
+  }
+
+  private async runClaude(agentId: string, args: string[], timeoutMs: number, more: Record<string, string> = {}): Promise<RunResult> {
+    const { spec, command, cwd, env } = await this.claudeProgram(agentId);
+    return this.runtime(spec).run(spec, command, args, { cwd, env: { ...env, ...more }, timeoutMs, outputLimit: 400_000 });
+  }
+
+  /** Claude Code's sign-in, which hands the page to open to a program of Catervas's in place of a browser. */
+  private async openClaudeSignIn(agentId: string): Promise<{ terminal: AgentTerminal; pages: string }> {
+    const { spec, command, env } = await this.claudeProgram(agentId);
+    const { program, pages } = this.browserProgram(agentId);
+    fs.writeFileSync(pages, "");
+    // Wide, so that no address or reason is broken over two lines.
+    const terminal = await this.runtime(spec).openTerminal(spec, { cols: 500, rows: 40, env: { ...env, BROWSER: program }, run: { command, args: ["auth", "login"] } });
+    return { terminal, pages };
+  }
+
+  /** Start a running agent again for a change of its Claude connectors, a moment later, once for several changes. */
+  private restartForClaude(agentId: string, why?: "new-plan"): void {
+    // A restart that already waits takes the new plan too.
+    if (why === "new-plan" && this.claudeRestarts.has(agentId)) return;
+    clearTimeout(this.claudeRestarts.get(agentId));
+    const timer = setTimeout(() => {
+      this.claudeRestarts.delete(agentId);
+      if (this.detaching) return;
+      // An agent that was started after the sign-in thinks with the plan already, and possibly writes its first reply.
+      const plan = this.claudeSource(agentId);
+      if (why === "new-plan" && plan && this.modelInUse.get(agentId)?.sourceId === plan.id) return;
+      void this.restartToConnect(agentId, ["the connectors of the person's Claude account"]).catch(() => undefined);
+    }, CLAUDE_RESTART_WAIT_MS);
+    timer.unref?.();
+    this.claudeRestarts.set(agentId, timer);
+  }
+
   // ---- the workspace's Model center ----------------------------------------------
 
   /** The kinds of a Model center that this harness can think with. */
@@ -2160,7 +2280,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.checkAgentSecret(agentId, secret);
     const source = this.modelCenter.read(agentId).sources.find((each) => each.id === sourceId);
     const key = source?.kind === kind ? this.vault.get(modelSecretKey(agentId, sourceId)) : undefined;
-    if (key === undefined) throw new CatervasError(409, "That key is no longer in this agent's Model center. Restart the agent.");
+    if (key === undefined || source?.signIn) throw new CatervasError(409, "That key is no longer in this agent's Model center. Restart the agent.");
     return { upstream: proxy.upstream, auth: proxy.auth, key };
   }
 
@@ -2180,7 +2300,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // plain folder.
     if (spec.runtime.type !== "local") kinds.delete("chatgpt");
     const chosen = readModelPick(spec.settings[MODEL_PICK_SETTING]);
-    return this.modelCenter.pick(spec.id, kinds, undefined, prefer ?? chosen?.sourceId, orResting);
+    return this.modelCenter.pick(spec.id, kinds, undefined, prefer ?? this.neededClaudeSource(spec) ?? chosen?.sourceId, orResting);
   }
 
   /**
@@ -2212,7 +2332,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const order = this.modelCenter.read(agentId).order;
       const chosen = readModelPick(record.spec.settings[MODEL_PICK_SETTING]);
       const now = order.indexOf(inUse.sourceId);
-      const better = chosen?.sourceId === ready.source.id || now === -1 || order.indexOf(ready.source.id) < now;
+      // A connector of the person's Claude account needs that account's plan, wherever it stands in the order.
+      const better = this.neededClaudeSource(record.spec) === ready.source.id || chosen?.sourceId === ready.source.id || now === -1 || order.indexOf(ready.source.id) < now;
       if (!better) return;
     }
     if ((this.live.get(agentId)?.busy.size ?? 0) > 0 || this.waitingAfterReply(agentId).length > 0) return;
@@ -2380,7 +2501,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // Marks the file as the Model center's, so that the next start gives it back instead of keeping it.
       fs.writeFileSync(`${file}.catervas-model-center`, chosen.source.id, { mode: 0o600 });
       Object.assign(launch.env, signIn.env ?? {});
-    } else {
+    } else if (!chosen.source.signIn) {
+      // The agent's own Claude sign-in needs nothing here: Claude Code finds it in the agent's folder, and any key in
+      // the environment would go before it.
       this.giveModelKey(spec, chosen.source, way, launch, chosen.secret);
       for (const [name, value] of Object.entries(way.extraEnv ?? {})) launch.env[name] = fill(value);
       for (const helper of way.helpers ?? []) {
@@ -2588,7 +2711,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Remove a source from an agent's Model center. A Codex agent that runs on it loses the plan's sign-in file at
    * once, because Codex reads it before each call.
    */
-  removeModelSource(agentId: string, sourceId: string): void {
+  async removeModelSource(agentId: string, sourceId: string): Promise<void> {
+    if (this.claudeSource(agentId)?.id === sourceId) {
+      // Claude Code keeps this sign-in, so it signs out itself. That takes the source away too.
+      const { problem } = await this.claudeConnectors.signOut(agentId);
+      if (problem !== null) throw new CatervasError(502, problem);
+      return;
+    }
     this.modelCenter.remove(agentId, sourceId);
     const use = this.modelInUse.get(agentId);
     if (use?.centerId !== agentId || use.sourceId !== sourceId) return;
@@ -2601,14 +2730,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Model center ChatGPT sign-ins under way, by the agent whose Model center gets the plan: the agent whose harness runs it. */
   private readonly modelSignIns = new Map<string, string>();
-  /** Sign-ins that Catervas runs through an installed Claude Code or Codex, by the agent whose Model center gets the plan. */
-  private readonly planSignIns = new Map<string, { kind: "claude" | "chatgpt"; stop: AbortController; prompt: SignInPrompt | null; send: ((code: string) => void) | null; ended: Promise<void> }>();
+  /** Sign-ins that Catervas runs through the installed Codex, by the agent whose Model center gets the plan. */
+  private readonly planSignIns = new Map<string, { stop: AbortController; prompt: SignInPrompt | null; ended: Promise<void> }>();
 
   /** Run one sign-in for an agent's Model center, with its page shown there while it waits for the person. */
-  private async planSignIn<T>(agentId: string, kind: "claude" | "chatgpt", run: (under: { signal: AbortSignal; show: (prompt: SignInPrompt) => void; takesCode: (send: (code: string) => void) => void }) => Promise<T>): Promise<T> {
+  private async planSignIn<T>(agentId: string, run: (under: SignInHandle) => Promise<T>): Promise<T> {
     if (this.modelSignIns.has(agentId)) throw new CatervasError(409, "A sign-in is already under way for this agent.");
     let end = () => {};
-    const under = { kind, stop: new AbortController(), prompt: null as SignInPrompt | null, send: null as ((code: string) => void) | null, ended: new Promise<void>((resolve) => (end = resolve)) };
+    const under = { stop: new AbortController(), prompt: null as SignInPrompt | null, ended: new Promise<void>((resolve) => (end = resolve)) };
     this.modelSignIns.set(agentId, agentId);
     this.planSignIns.set(agentId, under);
     this.emitModelCenter(agentId);
@@ -2619,7 +2748,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           under.prompt = prompt;
           this.emitModelCenter(agentId);
         },
-        takesCode: (send) => (under.send = send),
       });
     } finally {
       this.planSignIns.delete(agentId);
@@ -2629,36 +2757,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /**
-   * Add the person's Claude plan to an agent's Model center, by a sign-in that the installed Claude Code runs in an
-   * empty profile. The person approves in the browser and copies nothing.
-   */
-  async addModelClaudePlan(agentId: string, label?: string): Promise<ModelCenterView> {
-    const target = this.modelCenterAgent(agentId);
-    const adapter = getAdapter(target.spec.harness.id);
-    if (!adapter || !this.modelKindsOf(adapter).has("claude")) throw new CatervasError(400, `${adapter?.displayName ?? "This agent's program"} cannot use a Claude plan.`);
-    // The look for the program is part of the sign-in, so that a person can stop it from the first moment.
-    const token = await this.planSignIn(agentId, "claude", async (under) => {
-      const { detected } = await this.usable("claude-code", "local");
-      return claudeLogin(this.catervasHome, detected.path, under);
-    });
-    return this.addModelKey(agentId, { key: token, kind: "claude", ...(label?.trim() && { label: label.trim() }) });
-  }
-
   /** Stop a sign-in under way that the person no longer wants. It is over when this ends, so a new one can begin. */
   async stopModelSignIn(agentId: string): Promise<void> {
     this.modelCenterAgent(agentId);
     const under = this.planSignIns.get(agentId);
     under?.stop.abort();
     await under?.ended;
-  }
-
-  /** Hand on the code that the maker's page showed, for a browser that could not come back to this computer. */
-  sendModelSignInCode(agentId: string, code: string): void {
-    this.modelCenterAgent(agentId);
-    const send = this.planSignIns.get(agentId)?.send;
-    if (!send) throw new CatervasError(409, "No sign-in is waiting for a code. Start it again.");
-    send(code);
   }
 
   /**
@@ -2688,7 +2792,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         ? target
         : this.store.listAgents().find(({ spec }) => spec.group?.groupId === groupId && spec.runtime.type === "local" && spec.harness.id === "codex");
       if (!codex) throw new CatervasError(409, `${targetAdapter.displayName} runs the ChatGPT sign-in itself. Start ${target.spec.name}, or create a local Codex agent in this workspace, then try again.`);
-      const tokens = await this.planSignIn(agentId, "chatgpt", async (under) => {
+      const tokens = await this.planSignIn(agentId, async (under) => {
         const { detected } = await this.usable("codex", "local");
         if (page === "browser") {
           const file = await codexBrowserLogin(this.catervasHome, detected.path, under);
@@ -2806,10 +2910,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const otherKinds = MODEL_SOURCE_KINDS.filter((each) => anywhere.has(each) && !kinds.has(each));
     const helper = this.modelSignIns.get(agentId);
     const plan = this.planSignIns.get(agentId);
-    const signingIn = plan ? { kind: plan.kind, page: null, ...plan.prompt } : helper === undefined ? null : { page: this.ownSignInsUnderWay.get(helper)?.page ?? null };
+    const signingIn = plan ? { kind: "chatgpt" as const, page: null, ...plan.prompt } : helper === undefined ? null : { page: this.ownSignInsUnderWay.get(helper)?.page ?? null };
     return {
       ...saved,
-      agent: { id: agentId, name: record.spec.name, program, kinds: MODEL_SOURCE_KINDS.filter((each) => kinds.has(each)), otherKinds, ...(retiredProgram(record.spec.harness.id) !== null && { retired: true as const }), answered: this.store.hasFinishedReply(agentId), sourceId, why },
+      agent: { id: agentId, name: record.spec.name, program, kinds: MODEL_SOURCE_KINDS.filter((each) => kinds.has(each)), otherKinds, ...(retiredProgram(record.spec.harness.id) !== null && { retired: true as const }), answered: this.store.hasFinishedReply(agentId), ...(this.offersClaudeConnectors(record.spec) && { claudeSignIn: true as const }), sourceId, why },
       signingIn,
     };
   }
@@ -3854,7 +3958,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           const names = held.map((each) => each.config.name);
           throw new CatervasError(
             404,
-            `You hold no connector named "${name}"${names.length > 0 ? `; yours are ${names.join(", ")}` : ""}, and Skills & Connectors has no service of that name that signs in through the browser without a key. To use it, ask the person to add it in your Connectors tab.`,
+            `You hold no connector named "${name}"${names.length > 0 ? `; yours are ${names.join(", ")}` : ""}, and Catervas Skills & Connectors has no service of that name that signs in through the browser without a key. To use it, ask the person to add it in your Connectors tab.`,
           );
         }
         let question: ChatQuestion;
@@ -4788,6 +4892,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (spec.runtime.type === "local" && adapter.signIns?.some((each) => each.via === "harness")) {
           launch.env.BROWSER = this.browserProgram(id).program;
         }
+        const claude = this.offersClaudeConnectors(spec) ? this.claudeConnectors.launch(id) : null;
+        if (claude) Object.assign(launch.env, claude.env);
         // The new runner numbers its events on from the last one in the history.
         this.store.setSeqOffset(id, 0);
         await runtime.start(spec, launch, {
@@ -4796,6 +4902,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           startSeq: this.store.maxSeq(id),
           mcpServers: this.mcpServers(spec),
           ...(adapter.briefing === "session" && { systemPrompt: note }),
+          ...(claude && { programSettings: claude.settings }),
           install: adapter.docker?.install(detected.version) ?? [],
         });
         // This start was given the tool a job's run reports through.
@@ -5025,6 +5132,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       await this.runtime(record.spec).destroy(record.spec);
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
+      this.claudeConnectors.forget(id);
       this.store.setHostSetting(reopenOnlyKey(id), "[]");
       this.live.delete(id);
       this.store.deleteAgent(id);
@@ -5152,6 +5260,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Called when the daemon stops. Disconnects from every agent and leaves them running. */
   shutdown(): void {
     clearInterval(this.planRenewal);
+    for (const timer of this.claudeRestarts.values()) clearTimeout(timer);
+    this.claudeConnectors.close();
     this.uploads.close();
     this.jobs.close();
     this.exports.close();

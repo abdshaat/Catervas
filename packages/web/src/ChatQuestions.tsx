@@ -261,7 +261,7 @@ function SignInQuestion({
       // On a person's own computer the library's entry is put on the shelf, given to the agent, and signed in to, with
       // the tab opened at once as on the Connectors tab.
       const entry = state.catalog.find((each) => each.name === connector.name);
-      if (!entry) return setProblem(`${connector.title} is not in Skills & Connectors of this Catervas. Add it on the agent's Connectors tab.`);
+      if (!entry) return setProblem(`${connector.title} is not in Catervas Skills & Connectors here. Add it on the agent's Connectors tab.`);
       setOpening(true);
       const added = await store.connectFromCatalog(agent.id, entry, {});
       setOpening(false);

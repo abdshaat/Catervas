@@ -195,7 +195,7 @@ export function DraftsCard({ agentName, service, batch, address, canSend, busy, 
               <Button variant="primary" disabled={busy || !address} onClick={acts.allowSending}>
                 Allow sending…
               </Button>
-              <span className="min-w-0 flex-1 text-[12px] text-ink-3">{address ? `${service === "gmail" ? "Google" : "Microsoft"} asks you one time. The drafts stay here.` : `Connect ${NAMES[service]} under Skills & Connectors first. The drafts stay here.`}</span>
+              <span className="min-w-0 flex-1 text-[12px] text-ink-3">{address ? `${service === "gmail" ? "Google" : "Microsoft"} asks you one time. The drafts stay here.` : `Connect ${NAMES[service]} under Catervas Skills & Connectors first. The drafts stay here.`}</span>
             </>
           ) : (
             !one && (
@@ -237,7 +237,7 @@ export function MailboxCard({ service, batch, mayDraft, address, busy, error, ac
         <>
           <p className="mt-1.5 pl-[26px] text-[13px] text-ink-2">
             {!address
-              ? `Connect ${NAMES[service]} under Skills & Connectors first. The emails stay here.`
+              ? `Connect ${NAMES[service]} under Catervas Skills & Connectors first. The emails stay here.`
               : failed
                 ? failed.problem
                 : `${company} asks you one time. Its page says that Catervas can read and change your email. Catervas only adds drafts.`}

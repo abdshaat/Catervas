@@ -240,6 +240,11 @@ export interface HarnessAdapter {
    */
   signIns?: HarnessSignIn[];
   /**
+   * Whether this harness is Claude Code, which can sign in to a person's Claude account and use the connectors of
+   * that account (`claude auth`). Its agents then have the tab Claude Connectors.
+   */
+  claudeAccount?: true;
+  /**
    * The harness's own options that the dashboard does not show, such as a choice of service that follows
    * the sign-in instead.
    */

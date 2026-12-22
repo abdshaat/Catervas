@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessView } from "@catervas/daemon";
-import { START_IDEAS, pageToOpen, startPrograms } from "../src/quickStart";
+import { SIGN_IN_STOPPED, START_IDEAS, claudeOutcome, pageToOpen, startPrograms } from "../src/quickStart";
 
 const harness = (id: string, change: Partial<HarnessView> = {}) =>
   ({ id, name: id === "codex" ? "Codex" : "Claude Code", installed: true, supported: true, install: { command: "x", docs: "https://example.com" }, context: [], ...change }) as unknown as HarnessView;
@@ -29,6 +29,16 @@ it("opens each sign-in page once", () => {
   expect(pageToOpen({ page: null }, null)).toBeNull();
   expect(pageToOpen({ page: "https://a.example" }, null)).toBe("https://a.example");
   expect(pageToOpen({ page: "https://a.example" }, "https://a.example")).toBeNull();
+});
+
+it("goes on as soon as the agent has the Claude account, and tells what went wrong", () => {
+  const account = { email: "ada@example.com", plan: "max", endsAt: null };
+  const waiting = { page: "https://claude.com/x", codePage: null };
+  expect(claudeOutcome({ account: null, signingIn: waiting, problem: null })).toBeUndefined();
+  // Claude Code still reads the connectors of the account here, and nobody waits for them.
+  expect(claudeOutcome({ account, signingIn: waiting, problem: null })).toBeNull();
+  expect(claudeOutcome({ account: null, signingIn: null, problem: "That code wasn't accepted." })).toBe("That code wasn't accepted.");
+  expect(claudeOutcome({ account: null, signingIn: null, problem: null })).toBe(SIGN_IN_STOPPED);
 });
 
 it("gives every idea a whole request", () => {

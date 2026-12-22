@@ -95,7 +95,7 @@ async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "
     if (reload) {
       // The page is loaded again in the middle. The sign-in goes on, and the message waits in the agent's chat.
       await page.reload();
-      await page.getByText("Claude asks in your browser").waitFor({ timeout: 15_000 });
+      await page.getByText("Finish the sign-in on Claude's page").waitFor({ timeout: 15_000 });
       await page.waitForTimeout(500);
       await page.screenshot({ path: name("7-reloaded") });
       await fetch(`${back}?code=yes`);

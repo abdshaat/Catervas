@@ -33,7 +33,7 @@ export function checkScopes(provider: Provider, asked: readonly string[]): void 
   throw new CatervasError(
     400,
     `This connector asks ${PROVIDER_NAME[provider]} for permissions that Catervas does not ask for under its own name: ${unknown.join(", ")}. ` +
-      `Catervas's own sign-in asks only for what its own features use. Use the connector from Skills & Connectors in Catervas, or a connector of your own that signs in with its own app or a key.`,
+      `Catervas's own sign-in asks only for what its own features use. Use the connector from Catervas Skills & Connectors, or a connector of your own that signs in with its own app or a key.`,
   );
 }
 
@@ -81,7 +81,7 @@ export function checkPublished(found: { issuer: string; authorizationEndpoint: u
     if (borrowed) {
       throw new CatervasError(
         400,
-        `This connector's service sends its sign-in to ${borrowed}, where Catervas signs in with its own app. Catervas does not lend its own app to another service's connector. Use the connector from Skills & Connectors in Catervas instead.`,
+        `This connector's service sends its sign-in to ${borrowed}, where Catervas signs in with its own app. Catervas does not lend its own app to another service's connector. Use the connector from Catervas Skills & Connectors in Catervas instead.`,
       );
     }
   }

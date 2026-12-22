@@ -52,7 +52,7 @@ function operationOf(review: Review): Asked {
   return review.action === "search" ? { action: "search", query: review.query } : { action: "read", id: review.id };
 }
 const opaque = () => randomBytes(32).toString("base64url");
-const fail = () => new CatervasError(403, "Check your account and reconnect in Skills & Connectors.");
+const fail = () => new CatervasError(403, "Check your account and reconnect in Catervas Skills & Connectors.");
 function registration(service: Provider, input: unknown) {
   const parsed =
     service === "gmail"
@@ -353,7 +353,7 @@ export class PersonalMail {
   }
   private async save(s: MailScope, email: Email, valid: () => boolean): Promise<Delivery> {
     const account = this.account(s);
-    if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Skills & Connectors." };
+    if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Catervas Skills & Connectors." };
     const current = () => valid() && this.account(s)?.identity === account.identity;
     try {
       await this.renew(s, account, current);
@@ -383,7 +383,7 @@ export class PersonalMail {
   /** Send one draft, after the person chose Send on its card. */
   async deliver(s: MailScope, draft: MailDraft, valid: () => boolean): Promise<Delivery> {
     const account = this.account(s);
-    if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Skills & Connectors, then send the email." };
+    if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Catervas Skills & Connectors, then send the email." };
     if (!account.send) return { sent: false, problem: "This mailbox does not allow sending yet." };
     const { id: _, state: _state, problem: _problem, asks, about: _about, ...email } = draft;
     const current = () => valid() && this.account(s)?.identity === account.identity;

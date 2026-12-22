@@ -31,3 +31,4 @@ export * from "./model-ownership.js";
 export * from "./context.js";
 export * from "./thread-state.js";
 export * from "./sheet.js";
+export * from "./claude-connectors.js";

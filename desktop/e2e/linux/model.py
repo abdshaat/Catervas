@@ -1,6 +1,6 @@
 #!/usr/bin/python3
-"""A stand-in for the AI model: it answers every message with one sentence, as a stream. Catervas sends the calls of
-its agents here when CATERVAS_MODEL_UPSTREAM names this address."""
+"""A stand-in for the AI model: it answers every message with one sentence, as a stream. The
+stand-in sign-in (claude.py) sends Claude Code here."""
 import http.server, json, sys
 
 SAY = "Your bakery website is ready. This answer came through the whole of Catervas."

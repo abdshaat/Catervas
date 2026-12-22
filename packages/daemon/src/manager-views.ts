@@ -30,6 +30,8 @@ export interface ViewsHost {
   /** The sign-ins of Catervas's own for an agent's harness (null when it has none), one under way and one it has. */
   /** The chat's model list from the workspace's Model center, for an agent that thinks with it. */
   modelPicks(spec: AgentRecord["spec"]): AgentView["modelPicks"];
+  /** Whether the agent has the tab Claude Connectors. */
+  offersClaudeConnectors(spec: AgentRecord["spec"]): boolean;
 }
 
 export interface ManagerViewsOptions {
@@ -127,6 +129,7 @@ export class ManagerViews {
       autostart: spec.autostart,
       jobsOnly: spec.jobsOnly === true,
       connectors: used.connectors.map((each) => this.connectorView(each.holderId, each.config)),
+      ...(this.host.offersClaudeConnectors(spec) && { claudeConnectors: true as const }),
       skills: spec.skills,
       inheritedSkills: used.skills.filter((skill) => skill.inherited).map((skill) => skill.name),
       ecosystems: spec.ecosystems ?? [],
