@@ -1,0 +1,158 @@
+import { randomBytes } from "node:crypto";
+import { CatervasError } from "./errors.js";
+import type { Operation } from "./mail-provider.js";
+import type { Secrets } from "./vault.js";
+
+/*
+ * The emails that an agent wrote and the person did not send yet (owner, 22 December 2026). An agent never waits for
+ * a yes to a send: agent programs give up on a tool after 60 seconds, and an agent can write many emails at once. It
+ * hands each email over as a draft and goes on. One card in the chat holds all drafts of that chat, and only the
+ * person sends them. They are kept in the vault, because they hold what the person writes to other people.
+ */
+
+type Send = Extract<Operation, { action: "send" }>;
+export type MailDraft = Omit<Send, "action" | "draft"> & {
+  id: string;
+  state: "waiting" | "sending" | "sent" | "failed";
+  /** Why it was not sent, or what to check first. */
+  problem?: string;
+  /** What Google asks before it sends this email. The person's next Send answers it. */
+  asks?: string;
+  /** The subject of the email it replies to. */
+  about?: string;
+};
+/** The drafts of one chat, from the first one until each is sent or discarded. */
+export interface DraftBatch {
+  id: string;
+  thread: string;
+  drafts: MailDraft[];
+  discarded: number;
+}
+export interface DraftHost {
+  /** The first draft of a chat arrived: the card shows. */
+  opened(place: DraftPlace, thread: string, id: string): void;
+  /** Each draft is sent or discarded: the card becomes one line. */
+  closed(place: DraftPlace, thread: string, id: string, sent: number, total: number): void;
+}
+/** One mailbox of one agent. */
+export interface DraftPlace {
+  agent: string;
+  group: string;
+  person: string;
+  provider: "gmail" | "outlook";
+}
+/** What came of one try to send. */
+export type Delivery = { sent: true } | { sent: false; problem: string; asks?: string };
+
+export const DRAFTS_AT_ONCE = 50;
+const UNKNOWN = "Catervas stopped while it sent this email. Check Sent before you send it again.";
+
+export class MailDrafts {
+  /** The drafts that this run of Catervas is sending now. One that says "sending" and is not here was cut off. */
+  private readonly underway = new Set<string>();
+
+  constructor(
+    private readonly vault: Secrets,
+    private readonly host: DraftHost,
+  ) {}
+
+  // Beside the mailbox and not inside it, so that a new connection to the mailbox keeps the drafts.
+  private key(p: DraftPlace) {
+    return ["agent", p.agent, "mail-drafts", p.group, p.person, p.provider].join("/");
+  }
+  private batches(p: DraftPlace): DraftBatch[] {
+    const batches = JSON.parse(this.vault.get(this.key(p)) ?? "[]") as DraftBatch[];
+    for (const batch of batches)
+      for (const draft of batch.drafts) if (draft.state === "sending" && !this.underway.has(draft.id)) Object.assign(draft, { state: "failed", problem: UNKNOWN });
+    return batches;
+  }
+  private keep(p: DraftPlace, batches: DraftBatch[]) {
+    if (batches.length === 0) this.vault.removePrefix(this.key(p));
+    else this.vault.set(this.key(p), JSON.stringify(batches));
+  }
+  /** Change the drafts of a chat. The card closes when nothing in it waits any more. */
+  private change<T>(p: DraftPlace, thread: string, act: (batch: DraftBatch) => T): T {
+    const batches = this.batches(p);
+    const batch = batches.find((each) => each.thread === thread);
+    if (!batch) throw new CatervasError(404, "This chat has no drafts any more.");
+    const result = act(batch);
+    const open = batch.drafts.some((draft) => draft.state !== "sent");
+    this.keep(p, open ? batches : batches.filter((each) => each !== batch));
+    if (!open) this.host.closed(p, thread, batch.id, batch.drafts.length, batch.drafts.length + batch.discarded);
+    return result;
+  }
+
+  of(p: DraftPlace, thread: string): DraftBatch | undefined {
+    return this.batches(p).find((each) => each.thread === thread);
+  }
+
+  /** Keep an email of the agent. With `draft`, it takes the place of that draft, which the person did not send yet. */
+  add(p: DraftPlace, thread: string, { action: _, draft: replaces, ...email }: Send, about?: string): { id: string; waiting: number } {
+    const batches = this.batches(p);
+    let batch = batches.find((each) => each.thread === thread);
+    const first = !batch;
+    if (!batch) batches.push((batch = { id: randomBytes(8).toString("hex"), thread, drafts: [], discarded: 0 }));
+    const next: MailDraft = { ...email, id: replaces ?? `draft_${randomBytes(4).toString("hex")}`, state: "waiting", ...(about && { about }) };
+    if (replaces !== undefined) {
+      const at = batch.drafts.findIndex((each) => each.id === replaces && (each.state === "waiting" || each.state === "failed"));
+      if (at < 0) throw new CatervasError(404, "That draft is not here any more: the person sent it or discarded it.");
+      batch.drafts[at] = next;
+    } else {
+      if (batch.drafts.filter((each) => each.state !== "sent").length >= DRAFTS_AT_ONCE) throw new CatervasError(409, `This chat holds ${DRAFTS_AT_ONCE} drafts, which is the limit. Ask the person to send or discard some first.`);
+      batch.drafts.push(next);
+    }
+    this.keep(p, batches);
+    if (first) this.host.opened(p, thread, batch.id);
+    return { id: next.id, waiting: batch.drafts.filter((each) => each.state !== "sent").length };
+  }
+
+  /** The person changed the words or the recipients of a draft. */
+  edit(p: DraftPlace, thread: string, id: string, email: Pick<Send, "to" | "subject" | "body">): void {
+    this.change(p, thread, (batch) => {
+      const draft = batch.drafts.find((each) => each.id === id && (each.state === "waiting" || each.state === "failed"));
+      if (!draft) throw new CatervasError(409, "This draft cannot change any more.");
+      Object.assign(draft, email, { state: "waiting" });
+      delete draft.problem;
+      delete draft.asks;
+    });
+  }
+
+  discard(p: DraftPlace, thread: string, ids: readonly string[]): void {
+    this.change(p, thread, (batch) => {
+      const left = batch.drafts.filter((each) => !ids.includes(each.id) || each.state === "sending" || each.state === "sent");
+      batch.discarded += batch.drafts.length - left.length;
+      batch.drafts = left;
+    });
+  }
+
+  /**
+   * Send these drafts, one after the other. They are marked at once, so that a second press sends nothing twice. Gives
+   * the work that goes on after that.
+   */
+  send(p: DraftPlace, thread: string, ids: readonly string[], deliver: (draft: MailDraft) => Promise<Delivery>): Promise<void> {
+    const taken = this.change(p, thread, (batch) => {
+      const drafts = batch.drafts.filter((each) => ids.includes(each.id) && (each.state === "waiting" || each.state === "failed"));
+      for (const draft of drafts) {
+        this.underway.add(draft.id);
+        draft.state = "sending";
+      }
+      return drafts.map((draft) => ({ ...draft }));
+    });
+    return (async () => {
+      for (const draft of taken) {
+        const done = await deliver(draft).catch((error: unknown): Delivery => ({ sent: false, problem: (error as Error).message }));
+        this.underway.delete(draft.id);
+        // The agent can be deleted while an email goes out. Its drafts are gone then.
+        if (!this.of(p, thread)) continue;
+        this.change(p, thread, (batch) => {
+          const kept = batch.drafts.find((each) => each.id === draft.id);
+          if (!kept) return;
+          delete kept.problem;
+          delete kept.asks;
+          if (done.sent) kept.state = "sent";
+          else Object.assign(kept, { state: "failed", problem: done.problem, ...(done.asks && { asks: done.asks }) });
+        });
+      }
+    })();
+  }
+}

@@ -468,21 +468,63 @@ function structureText(facts: AreaFacts, parsed: ReadonlyMap<string, ParsedFile>
       a.localeCompare(b),
   );
   const title = "\n\nMain files, most used first:";
-  const lines: string[] = [];
-  let size = text.length + title.length;
-  const more = (n: number) => `\nAnd ${n} more ${n === 1 ? "file" : "files"}.`;
-  for (const [at, file] of ranked.entries()) {
+  const lineOf = (file: string) => {
     const names = parsed.get(file)?.names ?? [];
     const shown = names.slice(0, NAMES_PER_FILE).join(", ");
-    const line = `\n- \`${file}\`${shown ? `: ${shown}` : ""}${names.length > NAMES_PER_FILE ? ` (+${names.length - NAMES_PER_FILE} more)` : ""}`;
-    const rest = ranked.length - at - 1;
-    if (size + line.length + (rest > 0 ? more(rest).length : 0) > budget) break;
-    lines.push(line);
-    size += line.length;
+    return `\n- \`${file}\`${shown ? `: ${shown}` : ""}${names.length > NAMES_PER_FILE ? ` (+${names.length - NAMES_PER_FILE} more)` : ""}`;
+  };
+  // As many main files as leave room for the names of all the others; never fewer than MAIN_FILES, whose names of code
+  // are the most useful part of the note.
+  const room = budget - text.length;
+  const linesFor = (n: number) => ranked.slice(0, n).map(lineOf).join("");
+  let kept = ranked.length;
+  while (kept > MAIN_FILES && title.length + linesFor(kept).length + otherFiles(ranked.slice(kept), area.folder, Number.POSITIVE_INFINITY).length > room) kept -= 1;
+  while (kept > 0 && title.length + linesFor(kept).length + (kept < ranked.length ? moreFiles(ranked.length - kept).length : 0) > room) kept -= 1;
+  if (kept === 0) return text;
+  const main = `${text}${title}${linesFor(kept)}`;
+  return `${main}${otherFiles(ranked.slice(kept), area.folder, budget - main.length)}`;
+}
+
+/** The fewest main files a note lists with their names of code, when they fit. */
+const MAIN_FILES = 8;
+
+const moreFiles = (n: number) => `\nAnd ${n} more ${n === 1 ? "file" : "files"}.`;
+
+/**
+ * The other files of an area by their names only, so that an agent can find a file that is not a main one: without the
+ * folder of the area, grouped by sub-folder, and without the ending when all share one. They stand outside backticks,
+ * because they are not whole paths. What does not fit in `room` is counted. "" when there are none.
+ */
+function otherFiles(files: readonly string[], folder: string, room: number): string {
+  if (files.length === 0) return "";
+  const endings = new Set(files.map(ending));
+  const shared = endings.size === 1 ? [...endings][0]! : "";
+  const groups = new Map<string, string[]>();
+  for (const file of [...files].sort()) {
+    const inside = folder === "" ? file : file.slice(folder.length + 1);
+    const under = folderOf(inside);
+    const name = baseName(inside);
+    groups.set(under, [...(groups.get(under) ?? []), shared === "" ? name : name.slice(0, -shared.length)]);
   }
-  if (lines.length === 0) return text;
-  const rest = ranked.length - lines.length;
-  return `${text}${title}${lines.join("")}${rest > 0 ? more(rest) : ""}`;
+  const head = `\n\nOther files${shared ? ` (all ${shared})` : ""}:`;
+  let out = head;
+  let left = files.length;
+  for (const [under, names] of groups) {
+    let line = `\n- ${under === "" ? "" : `${under}/: `}`;
+    let taken = 0;
+    for (const name of names) {
+      const next = `${taken > 0 ? ", " : ""}${name}`;
+      const rest = left - taken - 1;
+      if (out.length + line.length + next.length + (rest > 0 ? moreFiles(rest).length : 0) > room) break;
+      line += next;
+      taken += 1;
+    }
+    if (taken > 0) out += line;
+    left -= taken;
+    if (taken < names.length) break;
+  }
+  if (left === files.length) return moreFiles(left).length <= room ? moreFiles(left) : "";
+  return `${out}${left > 0 ? moreFiles(left) : ""}`;
 }
 
 /**

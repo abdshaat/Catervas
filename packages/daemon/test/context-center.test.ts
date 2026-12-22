@@ -56,6 +56,43 @@ describe("the Context center on the installed version", () => {
     expect(bug.updatedBy).toBe("Catervas");
   });
 
+  it("moves an untouched default workflow of an earlier Catervas to the text of today, and leaves a changed or emptied one", async () => {
+    const context = client.daemon.manager.context;
+    const old = await client.call<GroupView>("POST", "/api/groups", { name: "Earlier" });
+    const read = (name: string) => context.byName(old.id, "workflow", name)!;
+    // The text of 15 December 2026, as a workspace of that day holds it.
+    const steps = [
+      "# Build a feature",
+      "",
+      "1. Make a new worktree from the card's branch, or from the base branch for new work.",
+      "2. Read the card's handover and its acceptance checks, then the project description, the code map index and the notes of the areas that the work touches.",
+      "3. Run verify once before any change, and fix an old fault first.",
+      "4. Build the feature, one acceptance check at a time.",
+      "5. Write and run unit tests.",
+      "6. If the feature has a screen, open it in Chromium, try it as a person does and save screenshots as evidence.",
+      "7. Commit with a message that describes the work.",
+      "8. Open a pull request against the base branch, with the evidence. Catervas runs verify and the judge first.",
+      "9. Update the handover with `write_card_handover`: what is finished, what is open and what failed.",
+      "10. Propose what the next conversation must know with `propose_context_change`: one item at a time, each with its evidence.",
+    ].join("\n");
+    context.save(old.id, read("new-feature").id, { text: steps }, "Catervas");
+    expect(read("new-feature").text).toBe(DEFAULT_WORKFLOWS["new-feature"].text);
+    expect(read("new-feature").updatedBy).toBe("Catervas");
+    const version = read("new-feature").version;
+    expect(read("new-feature").version).toBe(version);
+    context.save(old.id, read("fix-bug").id, { text: `${steps}\n11. Tell Ada.` }, "Owner");
+    context.save(old.id, read("new-app").id, { text: "" }, "Owner");
+    expect(read("fix-bug").text).toContain("11. Tell Ada.");
+    expect(read("new-app").text).toBe("");
+  });
+
+  it("names no part that left Catervas in its default workflows", () => {
+    for (const { text, description } of Object.values(DEFAULT_WORKFLOWS)) {
+      expect(`${description} ${text}`).not.toMatch(/\bcards?\b|handover|\bepic\b|acceptance check|the judge|\bverify\b/i);
+      expect(text.length).toBeLessThan(CONTEXT_LIMITS.files.workflow);
+    }
+  });
+
   it("makes a new version with each save, and keeps both after the daemon restarts", async () => {
     const project = await idOf(a, "project");
     const saved = await client.call<ContextFile>("PUT", fileUrl(a, project), { text: "# Alpha\n\nA shop for bicycles.", version: 1 });

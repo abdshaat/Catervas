@@ -194,8 +194,8 @@ describe("renewing Outlook by account", () => {
   /** One read of the mailbox, approved by the person, as an agent asks for it. */
   async function read() {
     const task = mail.use(outlook, "thread", { action: "search", query: "hello" }, () => true);
-    await vi.waitFor(() => expect(mail.review(outlook, "thread")).toBeTruthy());
-    mail.answer(outlook, "thread", mail.review(outlook, "thread")!.idOfReview, true);
+    await vi.waitFor(() => expect(mail.reviews(outlook, "thread")[0]).toBeTruthy());
+    mail.answer(outlook, "thread", mail.reviews(outlook, "thread")[0]!.idOfReview, true);
     return task;
   }
 
@@ -274,8 +274,8 @@ describe("Catervas's limits on calls to a mailbox by account", () => {
   /** One read of a mailbox, approved by the person. */
   async function read(scope = outlook) {
     const task = mail.use(scope, "thread", { action: "search", query: "hello" }, () => true);
-    await vi.waitFor(() => expect(mail.review(scope, "thread")).toBeTruthy());
-    mail.answer(scope, "thread", mail.review(scope, "thread")!.idOfReview, true);
+    await vi.waitFor(() => expect(mail.reviews(scope, "thread")[0]).toBeTruthy());
+    mail.answer(scope, "thread", mail.reviews(scope, "thread")[0]!.idOfReview, true);
     return task;
   }
   const mailCalls = () => graph.mock.calls.filter(([url]) => String(url).includes("/messages")).length;
@@ -320,6 +320,28 @@ describe("Catervas's limits on calls to a mailbox by account", () => {
     await read();
     await read();
     expect(mailCalls()).toBe(2);
+  });
+});
+
+describe("drafts of a mailbox by account", () => {
+  it("wait while the account changes, and go out after the mailbox is connected again", async () => {
+    await linkAccount();
+    await connectByAccount();
+    vault.set(mailKey(outlook), JSON.stringify({ ...JSON.parse(vault.get(mailKey(outlook))!), send: true }));
+    await account.signOut();
+    await linkAccount("kim@example.com");
+    // The agent writes on. The email waits in draft, and a send says what to do first.
+    const written = mail.use(outlook, "thread", { action: "send", to: ["kim@example.com"], subject: "Hello", body: "Hi" }, () => true);
+    expect(await written).toContain("in draft");
+    const send = () => mail.drafts.send(outlook, "thread", mail.drafts.of(outlook, "thread")!.drafts.map((each) => each.id), (draft) => mail.deliver(outlook, draft, () => true));
+    graph.mockClear();
+    await send();
+    expect(mail.drafts.of(outlook, "thread")!.drafts).toMatchObject([{ state: "failed", problem: "The Catervas account of this computer changed. Connect this mailbox again." }]);
+    expect(graph).not.toHaveBeenCalled();
+    relay.token = { ...relay.token, scope: "offline_access User.Read Mail.Read Mail.Send" };
+    await connectByAccount();
+    await send();
+    expect(mail.drafts.of(outlook, "thread")).toBeUndefined();
   });
 });
 

@@ -156,6 +156,32 @@ describe("the map from the files", () => {
     expect(tiny.index.length).toBeLessThanOrEqual(narrow.index.length - 1);
   });
 
+  it("names every other file after the main ones, by sub-folder and with no path that the check would look for, within the budget", () => {
+    const names = Array.from({ length: 60 }, (_, n) => `part${String(n).padStart(2, "0")}`);
+    const paths = names.map((name, n) => `app/${n % 3 === 0 ? "deep/" : ""}${name}.ts`);
+    const make = (budget: number) =>
+      buildCodemap({
+        ...input(4000),
+        files: paths.map((path) => ({ path, size: 1, text: null })),
+        parsed: new Map<string, ParsedFile>(paths.map((path) => [path, { names: ["alphaFunction", "betaFunction", "gammaFunction"], imports: [] }])),
+        structureBudget: () => budget,
+      }).notes[0]!.structure;
+    const note = make(1500);
+    expect(note.length).toBeLessThanOrEqual(1500);
+    for (const name of names) expect(note, name).toContain(name);
+    expect(note).toContain("Other files (all .ts):");
+    expect(note).toMatch(/\n- deep\/: part\d\d, /);
+    expect(note.match(/^- `/gm)!.length).toBeGreaterThanOrEqual(8);
+    expect(missingPaths([note], paths.map((path) => ({ path, size: 1, text: null })))).toEqual([]);
+    // With less room, the main files stay and what does not fit is counted.
+    const small = make(900);
+    expect(small.length).toBeLessThanOrEqual(900);
+    expect(small).toMatch(/And \d+ more files\.$/);
+    const listed = names.filter((name) => small.includes(name)).length;
+    expect(Number(/And (\d+) more/.exec(small)![1])).toBe(60 - listed);
+    for (const budget of [0, 40, 120, 300, 5000]) expect(make(budget).length).toBeLessThanOrEqual(budget);
+  });
+
   it("writes paths between backticks and commands after \"test with\", so that each path can be found and checked", () => {
     const text = "Folder `src/`.\nEntry `src/a.ts`, test with `pnpm test`.\nTest with `go test ./...`.\n- `src/b.ts`: B";
     expect(codemapPaths(text)).toEqual(["src", "src/a.ts", "src/b.ts"]);
