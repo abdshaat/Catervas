@@ -73,6 +73,19 @@ describe("the account of the app", () => {
     }
   });
 
+  it("loses nothing when a code, a look at the account and a sign-out overlap", async () => {
+    const { text } = await client.call<{ text: string }>("POST", "/api/phones/pairing");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await Promise.all([phone.findComputers(), phone.pair(text, me), phone.findComputers()]);
+    expect(phone.get().computers.map((each) => each.phone === phone.get().account!.phone)).toEqual([false]);
+    await Promise.all([phone.signOut(), phone.findComputers()]);
+    await phone.findComputers();
+    expect(kept.account).toBeNull();
+    expect(kept.computers).toHaveLength(1);
+    await phone.forget(kept.computers[0]!.id);
+    expect(kept).toEqual({ account: null, computers: [] });
+  });
+
   it("signs out, and forgets the keys and the computers", async () => {
     const id = phone.get().account!.phone;
     await phone.signOut();

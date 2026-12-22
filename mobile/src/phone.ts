@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ChatAnswer, StoredEvent, ThreadRequest, ThreadState } from "@catervas/core";
 import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneGroup } from "@catervas/remote";
-import { withAccountComputers, withComputer, type Keychain } from "./computers";
+import { withAccountComputers, withComputer, type Held, type Keychain } from "./computers";
 import { mergeEvents } from "./words";
 
 /** A thread as the computer lists it (`WorkspaceThread` of the daemon). */
@@ -109,11 +109,22 @@ export class Phone {
     });
   }
 
-  private async keep(change: Partial<Pick<State, "account" | "computers">>): Promise<void> {
-    const { account, computers } = { ...this.state, ...change };
-    await this.keychain.write({ account, computers });
-    this.set(change);
+  /**
+   * Change what the keychain holds. The changes run one after another, and each is made from what is there when its
+   * turn comes, so that two that overlap never undo each other. Null leaves everything as it is.
+   */
+  private keep(change: (now: Held) => Partial<Held> | null): Promise<void> {
+    const turn = this.changes.then(async () => {
+      const now = { account: this.state.account, computers: this.state.computers };
+      const next = change(now);
+      if (next === null) return;
+      await this.keychain.write({ ...now, ...next });
+      this.set(next);
+    });
+    this.changes = turn.catch(() => undefined);
+    return turn;
   }
+  private changes: Promise<void> = Promise.resolve();
 
   /** Sign in to the person's account in the phone's browser. False when the person closed it. */
   async signIn(me: { name: string; platform: PairAsk["platform"] }): Promise<boolean> {
@@ -123,8 +134,14 @@ export class Phone {
     if (back === null) return false;
     const account = await finishSignIn(begun, back, this.service.ask);
     const { account: before } = this.state;
+    try {
+      await this.keep((now) => ({ account, computers: now.computers.filter((each) => each.phone !== now.account?.phone) }));
+    } catch (error) {
+      // The phone could not keep its keys, so it does not stay in the account either.
+      void leaveAccount(account, this.service.ask);
+      throw error;
+    }
     if (before) void leaveAccount(before, this.service.ask);
-    await this.keep({ account, computers: this.state.computers.filter((each) => each.phone !== before?.phone) });
     await this.findComputers();
     return true;
   }
@@ -138,9 +155,14 @@ export class Phone {
   }
 
   private async dropAccount(account: PhoneAccount): Promise<void> {
-    const computers = this.state.computers.filter((each) => each.phone !== account.phone);
-    await this.keep({ account: null, computers });
-    if (!computers.some((each) => each.id === this.state.current)) this.show(computers[0]?.id ?? null);
+    await this.keep((now) => (now.account?.phone === account.phone ? { account: null, computers: now.computers.filter((each) => each.phone !== account.phone) } : null));
+    this.showOneOf();
+  }
+
+  /** Show a computer that is there, when the one on the screen left. */
+  private showOneOf(): void {
+    const { computers, current } = this.state;
+    if (!computers.some((each) => each.id === current) && (current !== null || computers.length > 0)) this.show(computers[0]?.id ?? null);
   }
 
   /**
@@ -152,10 +174,13 @@ export class Phone {
     if (!account || this.finding) return;
     this.finding = true;
     try {
-      const computers = withAccountComputers(this.state.computers, account, await computersOf(account, this.service.ask));
-      if (this.state.account !== account) return;
-      if (JSON.stringify(computers) !== JSON.stringify(this.state.computers)) await this.keep({ computers });
-      if (!computers.some((each) => each.id === this.state.current)) this.show(computers[0]?.id ?? null);
+      const found = await computersOf(account, this.service.ask);
+      await this.keep((now) => {
+        if (now.account?.phone !== account.phone) return null;
+        const computers = withAccountComputers(now.computers, account, found);
+        return JSON.stringify(computers) === JSON.stringify(now.computers) ? null : { computers };
+      });
+      this.showOneOf();
     } catch (error) {
       if (error instanceof RemoteError && error.status === 401 && this.state.account === account) {
         await this.dropAccount(account).catch(() => undefined);
@@ -170,15 +195,14 @@ export class Phone {
   async pair(text: string, me: { name: string; platform: PairAsk["platform"] }): Promise<void> {
     await this.unlocked();
     const computer = await pairWith(text, me, this.connect);
-    await this.keep({ computers: withComputer(this.state.computers, computer) });
+    await this.keep((now) => ({ computers: withComputer(now.computers, computer) }));
     this.show(computer.id);
   }
 
   /** Forget a computer on this phone. The computer still lists the phone until the person removes it there. */
   async forget(id: string): Promise<void> {
-    const computers = this.state.computers.filter((each) => each.id !== id);
-    await this.keep({ computers });
-    if (this.state.current === id) this.show(computers[0]?.id ?? null);
+    await this.keep((now) => ({ computers: now.computers.filter((each) => each.id !== id) }));
+    this.showOneOf();
   }
 
   show(id: string | null): void {

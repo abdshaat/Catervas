@@ -112,10 +112,11 @@ export class PhoneBook {
     this.write({ ...kept, phones: kept.phones.map((each) => (each.id === id ? { ...each, lastSeenAt: at } : each)) });
   }
 
-  remove(id: string): PairedPhone | null {
+  /** Take a phone out. `tell` remembers it until the account service heard that it was removed here. */
+  remove(id: string, tell: boolean): PairedPhone | null {
     const kept = this.read();
     const phone = kept.phones.find((each) => each.id === id) ?? null;
-    if (phone) this.write({ ...kept, phones: kept.phones.filter((each) => each.id !== id), removed: [...kept.removed.filter((each) => each !== id), id].slice(-20) });
+    if (phone) this.write({ ...kept, phones: kept.phones.filter((each) => each.id !== id), removed: tell ? [...kept.removed.filter((each) => each !== id), id].slice(-20) : kept.removed });
     return phone;
   }
 

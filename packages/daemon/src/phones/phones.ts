@@ -60,6 +60,8 @@ export interface PhonesView {
   limit: number;
   /** When the QR code on the screen ends, or null when there is none. */
   pairingUntil: number | null;
+  /** True while catervas.com did not hear yet of a phone that was removed here, which can still reach other computers. */
+  removalWaits: boolean;
 }
 
 export interface PhonesOptions {
@@ -76,6 +78,8 @@ export interface PhonesOptions {
   /** This daemon's own address and secret, for its live stream and its routes. They never leave this computer. */
   own: () => { url: string; token: string };
   times?: LinkTimes;
+  /** How long to wait before the account service is told again what it did not hear. A test makes it short. */
+  againMs?: number;
   now?: () => number;
 }
 
@@ -88,6 +92,7 @@ export class Phones {
   private asking: Promise<AccountView> | null = null;
   private askedForKeyAt = 0;
   private publishing = false;
+  private telling = false;
   private adding = 0;
   private addedAt = 0;
   /** The answers to what phones did one time, by phone and name, for a while. */
@@ -128,19 +133,35 @@ export class Phones {
     this.book.identity(computer);
     const ids = new Set(listed.map((phone) => phone.id));
     // One added after the question was asked is not in the answer yet.
-    for (const phone of this.book.phones(computer)) if (!ids.has(phone.id) && phone.addedAt < askedAt) this.forget(phone.id);
+    for (const phone of this.book.phones(computer)) if (!ids.has(phone.id) && phone.addedAt < askedAt) this.forget(phone.id, false);
     const known = new Set(this.book.phones(computer).map((phone) => phone.id));
     const removed = this.book.removed.filter((id) => ids.has(id));
     this.book.stillRemoved(removed);
     for (const phone of listed) {
       if (known.has(phone.id)) continue;
-      if (removed.includes(phone.id)) void this.options.account.removePhone(phone.id);
+      if (removed.includes(phone.id)) void this.tellRemoved();
       else if (phone.way === "account") {
         this.book.add(computer, { id: phone.id, name: phone.name, platform: phone.platform, key: phone.channel, way: "account", allowed: !this.book.askFirst, addedAt: this.now(), lastSeenAt: null });
       }
       // A phone with a code comes in only through the code itself, never because the account service names it.
       else if (this.adding === 0 && this.addedAt < askedAt) void this.options.account.removePhone(phone.id);
     }
+  }
+
+  /** Tell the account service of the phones that were removed here, and again after a while when it did not hear it. */
+  private async tellRemoved(): Promise<void> {
+    if (this.telling || this.closed || this.options.account.computer === null) return;
+    this.telling = true;
+    for (const id of this.book.removed) {
+      if (await this.options.account.removePhone(id)) this.book.stillRemoved(this.book.removed.filter((each) => each !== id));
+    }
+    this.telling = false;
+    if (this.book.removed.length > 0) this.later(() => void this.tellRemoved());
+  }
+
+  /** Do something again in a while, unless Catervas ends before. */
+  private later(action: () => void): void {
+    setTimeout(() => !this.closed && action(), this.options.againMs ?? 30_000).unref();
   }
 
   /** Ask the account service for its list, once for all who want it at this moment. */
@@ -165,16 +186,19 @@ export class Phones {
   /** Tell the account service the key that phones need for this computer, or that no phone may come. */
   private async publish(): Promise<void> {
     const { account, relay } = this.options;
-    if (relay === null || account.computer === null || this.publishing || this.closed) return;
+    if (relay === null || account.computer === null || this.closed) return;
+    // It goes on already. When it ends, it looks once more, because the switch or the link possibly changed.
+    if (this.publishing) return;
     const wanted = this.book.on ? toBase64url(this.book.identity(account.computer).publicKey) : null;
     if (this.book.published === wanted) return;
     this.publishing = true;
     const { computer } = account;
     const taken = await account.publishChannel(wanted);
     this.publishing = false;
-    if (!taken || account.computer !== computer) return;
-    this.book.setPublished(wanted);
-    // The person possibly changed the switch meanwhile.
+    // Without the key no phone finds this computer, so a lost message is sent again.
+    if (!taken) return this.later(() => void this.publish());
+    if (account.computer === computer) this.book.setPublished(wanted);
+    // The person possibly changed the switch, or signed in anew, meanwhile.
     void this.publish();
   }
 
@@ -182,6 +206,7 @@ export class Phones {
   start(): void {
     this.started = true;
     this.settle();
+    if (this.book.removed.length > 0) void this.tellRemoved();
   }
 
   close(): void {
@@ -205,6 +230,7 @@ export class Phones {
       phones: phones.map(({ id, name, platform, addedAt, lastSeenAt, way, allowed }) => ({ id, name, platform, addedAt, lastSeenAt, way, allowed, connected: connected.has(id) })),
       limit: PHONES_LIMIT,
       pairingUntil: this.pairing?.until ?? null,
+      removalWaits: this.book.removed.length > 0,
     };
   }
 
@@ -250,13 +276,13 @@ export class Phones {
   /** Remove a phone on this computer: its connection ends now, and the account service is told when it can be reached. */
   async remove(id: string): Promise<PhonesView> {
     if (!this.book.phones(this.options.account.computer).some((phone) => phone.id === id)) throw new CatervasError(404, "This computer has no such phone.");
-    this.forget(id);
-    await this.options.account.removePhone(id);
+    this.forget(id, true);
+    await this.tellRemoved();
     return this.view();
   }
 
-  private forget(id: string): void {
-    if (!this.book.remove(id)) return;
+  private forget(id: string, tell: boolean): void {
+    if (!this.book.remove(id, tell)) return;
     this.link.cut(id, CLOSED.refused);
     this.settle();
   }

@@ -204,6 +204,42 @@ describe("a phone that signs in to the same account", () => {
     await until("said again", () => accounts.phones.has(account.phone), (there) => !there);
   });
 
+  it("says when catervas.com did not hear of a removal, and tells it again by itself", async () => {
+    const account = await signInPhone();
+    const { online } = open(await findComputer(account));
+    await online();
+    accounts.away.add("/phones");
+    expect(await client.call("DELETE", `/api/phones/${account.phone}`)).toMatchObject({ phones: [], removalWaits: true });
+    expect(accounts.phones.has(account.phone)).toBe(true);
+    accounts.away.delete("/phones");
+    await until("it is told again", () => accounts.phones.has(account.phone), (there) => !there);
+    expect(await phones()).toMatchObject({ removalWaits: false });
+  });
+
+  it("finds this computer also when the first word about its key was lost", async () => {
+    accounts.away.add("/channel-key");
+    await client.call("POST", "/api/account/sign-out");
+    await signIn();
+    const account = await signInPhone();
+    await sleep(100);
+    expect(await computersOf(account, ask)).toEqual([]);
+    accounts.away.delete("/channel-key");
+    await findComputer(account);
+  });
+
+  it("keeps a new sign-in of the computer when an answer about the old one comes late", async () => {
+    let release = () => {};
+    accounts.beforeMe = () => new Promise<void>((resolve) => (release = resolve));
+    const late = client.call("POST", "/api/account/refresh");
+    await sleep(50);
+    await client.call("POST", "/api/account/sign-out");
+    await signIn();
+    release();
+    await late;
+    expect(await client.call("GET", "/api/account")).toMatchObject({ linked: true, email: "sam@example.com", problem: null });
+    await until("connected", phones, (view) => view.online === true);
+  });
+
   it("does not find a computer whose person switched phones off", async () => {
     const account = await signInPhone();
     await findComputer(account);

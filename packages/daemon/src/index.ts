@@ -444,7 +444,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     answer,
     newestEvent: (agentId) => (store.agents.getAgent(agentId) ? manager.lastEventNumber(agentId) : null),
     own: () => ({ url: baseUrl(), token }),
-    ...(options.phoneTimes && { times: options.phoneTimes }),
+    ...(options.phoneTimes && { times: options.phoneTimes, againMs: options.phoneTimes.pingMs }),
   });
   await app.listen({ port, host: "127.0.0.1" });
   port = (app.server.address() as AddressInfo).port;

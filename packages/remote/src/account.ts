@@ -72,7 +72,9 @@ export async function finishSignIn(begun: SignInBegun, cameBackTo: string, ask: 
   const address = `${begun.accounts}/phone/collect`;
   const body = JSON.stringify({ code: decodeURIComponent(code), verifier: begun.verifier });
   const proof = proofFor("POST", address, body, begun.challenge, signingKeyOf(fromBase64url(begun.signingSecret)), now());
-  const answer = await answerOf(ask(address, { method: "POST", headers: { "content-type": "application/json", "x-catervas-proof": proof }, body }));
+  const collect = () => answerOf(ask(address, { method: "POST", headers: { "content-type": "application/json", "x-catervas-proof": proof }, body }));
+  // A lost answer is asked for once more. The service gives the same phone for the same code and key.
+  const answer = await collect().catch(collect);
   const collected = Collected.safeParse(answer.body);
   if (!answer.ok || !collected.success) throw new RemoteError(answer.status, wordsOf(answer.body, "catervas.com could not finish the sign-in. Try again."));
   const { phone, account } = collected.data;

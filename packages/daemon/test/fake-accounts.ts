@@ -57,6 +57,10 @@ export class FakeAccounts {
   relay: string | null = null;
   /** A refusal for the next phones, or null to register them. */
   refusePhones: { status: number; words: string } | null = null;
+  /** Answers with 503 to these addresses, as when the service is away for them. */
+  readonly away = new Set<string>();
+  /** Called before `GET /me` is answered, to try what happens while the question is open. */
+  beforeMe: (() => Promise<void>) | null = null;
   /** Seconds to add to this service's clock, to try a computer whose clock is wrong. */
   clockSkewSeconds = 0;
   private counter = 0;
@@ -172,6 +176,12 @@ export class FakeAccounts {
       response.end(JSON.stringify(body));
     };
     const htu = this.origin + url.pathname;
+    if ([...this.away].some((path) => url.pathname.startsWith(path))) return json(503, { error: "away" });
+    if (url.pathname === "/me" && this.beforeMe) {
+      const before = this.beforeMe;
+      this.beforeMe = null;
+      await before();
+    }
     if (request.method === "OPTIONS") {
       this.requests.pop();
       response.writeHead(204, open);

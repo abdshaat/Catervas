@@ -254,7 +254,8 @@ export class CatervasAccount {
 
   /** Ask the account service what it knows of this computer. A copy with no account asks nothing. */
   async refresh(): Promise<AccountView> {
-    if (!this.link()) return this.view();
+    const asked = this.link()?.computer;
+    if (!asked) return this.view();
     for (let attempt = 0; attempt < 2; attempt++) {
       const askedAt = this.now();
       let response: Response | null;
@@ -266,6 +267,8 @@ export class CatervasAccount {
       }
       if (!response) return this.view();
       const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean; phones?: unknown[] } | null;
+      // The person signed out, or in again, while the question was open: the answer is about a link that is gone.
+      if (this.link()?.computer !== asked) return this.view();
       if (response.ok && answer?.account?.email) {
         const link = this.link()!;
         this.vault.set(LINK_KEY, JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true }));
@@ -312,9 +315,13 @@ export class CatervasAccount {
     return (await this.signed("POST", "/channel-key", JSON.stringify({ channel })).catch(() => null))?.ok === true;
   }
 
-  /** Tell the account service that a phone was removed on this computer. This computer refuses the phone either way. */
-  async removePhone(id: string): Promise<void> {
-    await this.signed("POST", `/phones/${encodeURIComponent(id)}/remove`, "{}").catch(() => null);
+  /**
+   * Tell the account service that a phone was removed on this computer. Gives whether the phone is gone there: it said
+   * yes, or it knows no such phone. This computer refuses the phone either way.
+   */
+  async removePhone(id: string): Promise<boolean> {
+    const response = await this.signed("POST", `/phones/${encodeURIComponent(id)}/remove`, "{}").catch(() => null);
+    return response !== null && (response.ok || response.status === 404);
   }
 
   /** Sign out on this computer: tell the account service when it can be reached, and forget the key either way. */
