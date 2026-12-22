@@ -59,7 +59,60 @@ export function dashboardLink(href: string): boolean {
 const INLINE =
   /(`+)([^`]|[^`].*?[^`])\1|(?<![\p{L}\p{N}*])\*\*(?!\s)(.+?)(?<!\s)\*\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])__(?=[^_]*[^\p{L}\p{N}_])(?!\s)([^_]+?)(?<!\s)__(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_(?![\s_])(.+?)(?<![\s_])_(?![\p{L}\p{N}_])|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/gu;
 
-export function parseInline(text: string): Inline[] {
+/*
+ * A page's Markdown comes from the page editor, which writes a backslash before a mark that is not formatting and
+ * "&#x20;" for a space beside one. The dashboard's reader shows both as typed, as it must for a chat. pageMarkdown puts
+ * a stand-in from Unicode's private range in place of each such character, so that none of them counts as a mark, and
+ * parseInline puts the character itself back.
+ */
+const STAND_IN = 0xe000;
+const PAGE_ESCAPES = /(`+)(?:[^`]|[^`].*?[^`])\1|\\([!-/:-@[-`{-~])|&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|nbsp));|<(https?:\/\/[^\s<>]+|[^\s<>@]+@[^\s<>@]+)>/gi;
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
+
+const standIn = (character: string) => (/^[ -~]$/.test(character) ? String.fromCharCode(STAND_IN + character.charCodeAt(0)) : character);
+const putBack = (text: string) => text.replace(/[\ue020-\ue07e]/g, (each) => String.fromCharCode(each.charCodeAt(0) - STAND_IN));
+
+/** The Markdown of a page as parseBlocks reads it, with the page editor's escapes outside code read as the characters they stand for. */
+export function pageMarkdown(source: string): string {
+  let fence: string | null = null;
+  return source
+    .split("\n")
+    .map((line) => {
+      const mark = /^\s*(```+|~~~+)/.exec(line)?.[1] ?? null;
+      if (fence !== null) {
+        if (mark?.startsWith(fence)) fence = null;
+        return line;
+      }
+      if (mark !== null) {
+        fence = mark;
+        return line;
+      }
+      return line.replace(PAGE_ESCAPES, (whole, code, escaped, hex, decimal, named, address) => {
+        if (code !== undefined) return whole;
+        if (escaped !== undefined) return standIn(escaped);
+        if (address !== undefined) return address;
+        if (named !== undefined) return standIn(NAMED[named.toLowerCase()]!);
+        const point = hex !== undefined ? Number.parseInt(hex, 16) : Number.parseInt(decimal, 10);
+        return point >= 0x20 && point <= 0x10ffff ? standIn(String.fromCodePoint(point)) : whole;
+      });
+    })
+    .join("\n");
+}
+
+export function parseInline(source: string): Inline[] {
+  return withCharacters(readInline(source));
+}
+
+/** The pieces with each stand-in of pageMarkdown put back as its character. */
+function withCharacters(nodes: Inline[]): Inline[] {
+  return nodes.map((node) => {
+    if (node.kind === "text") return { ...node, text: putBack(node.text) };
+    if (node.kind === "link") return { ...node, href: putBack(node.href) };
+    return node;
+  });
+}
+
+function readInline(text: string): Inline[] {
   const out: Inline[] = [];
   let last = 0;
   for (const match of text.matchAll(INLINE)) {
@@ -76,7 +129,7 @@ export function parseInline(text: string): Inline[] {
       else if (dashboardLink(href)) out.push({ kind: "link", href, children: parseInline(label), inside: true });
       else out.push({ kind: "text", text: whole });
     } else if (bare !== undefined) {
-      out.push({ kind: "link", href: bare, children: [{ kind: "text", text: bare }] });
+      out.push({ kind: "link", href: bare, children: [{ kind: "text", text: putBack(bare) }] });
     }
     last = index + whole.length;
   }

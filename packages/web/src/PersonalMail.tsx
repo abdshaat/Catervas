@@ -4,6 +4,7 @@ import { ArrowUpRight, CheckCircle, ChevronRight, Mail, MailOpen } from "lucide-
 import type { AgentView } from "@catervas/daemon";
 import { Modal, Shelf } from "./Directory";
 import type { MailReview } from "./MailApproval";
+import type { DraftBatch } from "./MailDrafts";
 import { Button, FIELD } from "./ui";
 import { call, HttpError, store, useCatervas } from "./store";
 import { agentsOn, workspaceOnScreen } from "./space";
@@ -17,7 +18,8 @@ type Status = {
   send: boolean;
   waiting: boolean;
   error?: string;
-  review?: MailReview;
+  reviews?: MailReview[];
+  drafts?: DraftBatch;
   /** How the mailbox was connected: with the person's own app, or with Catervas's app for a Catervas account. */
   way?: "own" | "account";
   /** Whether the account way is open to this person. An older service sends none. */

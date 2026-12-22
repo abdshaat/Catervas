@@ -160,6 +160,11 @@ export class ContextData {
     this.db.prepare(`UPDATE context_files SET old = ? WHERE group_id = ? AND id = ?`).run(old ? 1 : 0, groupId, fileId);
   }
 
+  /** Give a code map file to another repository, with no new version: its text says nothing about the repository's name. */
+  moveFile(groupId: string, fileId: string, repository: string): void {
+    this.db.prepare(`UPDATE context_files SET repository = ? WHERE group_id = ? AND id = ?`).run(repository, groupId, fileId);
+  }
+
   private writeItems(groupId: string, fileId: string, items: ContextItem[] | null): void {
     if (items === null) return;
     this.db.prepare(`DELETE FROM context_items WHERE group_id = ? AND file_id = ?`).run(groupId, fileId);

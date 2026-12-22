@@ -1,5 +1,6 @@
 import { AutomaticNotice } from "./AutomaticMessages";
 import { MailApproval } from "./MailApproval";
+import { MailDrafts } from "./MailDrafts";
 import { conversationNote } from "./agentWords";
 import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
@@ -162,7 +163,7 @@ export function Chat({
   };
   const dropping = overChat > 0 && canAttach;
   const waitingForAnswer = transcript.items.some(
-    (item) => item.kind === "permission" && item.choice === undefined,
+    (item) => item.kind === "permission" && item.choice === undefined && item.review !== "drafts",
   );
   // A conversation is read a few turns at a time: the latest when it is
   // opened, and earlier ones only when the reader goes up in it.
@@ -665,6 +666,7 @@ function Item({
     case "tool":
       return <Tool item={item} />;
     case "permission":
+      if (item.review === "drafts") return <MailDrafts item={item} agent={agent} sessionId={sessionId} />;
       if (item.review === "email") return <MailApproval item={item} agent={agent} sessionId={sessionId} />;
       return <Permission item={item} agent={agent} shared={shared} youId={youId} asker={asker} />;
     case "plan":

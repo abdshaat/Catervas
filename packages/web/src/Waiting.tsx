@@ -293,8 +293,8 @@ export function WaitingOnYou({
                           <span className="truncate">{option.label}</span>
                         </Button>
                       ))}
-                      <Button {...(permission.review === "email" ? { variant: "primary" as const } : { variant: "quiet" as const, className: "ml-auto" })} onClick={() => openQuestion(agent, permission, onOpen)}>
-                        {permission.review === "email" ? "Review in the chat" : "Open the conversation"}
+                      <Button {...(permission.review ? { variant: "primary" as const } : { variant: "quiet" as const, className: "ml-auto" })} onClick={() => openQuestion(agent, permission, onOpen)}>
+                        {permission.review ? "Review in the chat" : "Open the conversation"}
                       </Button>
                     </div>
                   </div>

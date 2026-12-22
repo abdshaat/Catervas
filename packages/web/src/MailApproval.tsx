@@ -14,19 +14,13 @@ import { call } from "./store";
 export type MailReview = {
   idOfReview: string;
   address: string;
-  action: "search" | "read" | "send";
+  action: "search" | "read";
   query?: string;
   id?: string;
   /** What Google itself asks, when it wants its own yes for the same action. */
   google?: string;
   /** What the email is known by, from the search that found it. */
   about?: { subject: string; from?: string };
-  to?: string[];
-  cc?: string[];
-  bcc?: string[];
-  subject?: string;
-  body?: string;
-  replyTo?: string;
 };
 export type MailAnswer = { allow: boolean; always?: boolean };
 
@@ -35,11 +29,10 @@ const NAMES = { gmail: "Gmail", outlook: "Outlook" };
 /** What the agent wants to do, after its name. */
 function wish(review: MailReview, service: Provider): string {
   if (review.google) return `needs one more yes, because ${service === "gmail" ? "Google" : "Microsoft"} asks too`;
-  if (review.action === "send") return review.replyTo ? "wants to send this reply" : "wants to send this email";
   return review.action === "read" ? `wants to read an email in ${NAMES[service]}` : `wants to search your ${NAMES[service]} email`;
 }
 
-function Line({ name, children }: { name: string; children: React.ReactNode }) {
+export function Line({ name, children }: { name: string; children: React.ReactNode }) {
   return (
     <div className="flex gap-3">
       <dt className="w-14 shrink-0 text-ink-3">{name}</dt>
@@ -63,7 +56,6 @@ export function MailCard({
   error: string;
   answer: (answer: MailAnswer) => void;
 }) {
-  const send = review.action === "send";
   return (
     <div role="group" aria-label={`Question from ${agentName} about your email`} className="panel pop-in px-4 py-3.5">
       <p className="flex items-start gap-2.5 text-[14px] text-ink">
@@ -75,7 +67,7 @@ export function MailCard({
       </p>
       <div className="mt-3 rounded-lg bg-sunken px-3 py-2.5 text-[13px]">
         <dl className="space-y-1">
-          <Line name={send ? "From" : "Mailbox"}>{review.address}</Line>
+          <Line name="Mailbox">{review.address}</Line>
           {review.action === "search" && <Line name="For">{review.query}</Line>}
           {review.action === "read" && review.about && (
             <>
@@ -83,40 +75,24 @@ export function MailCard({
               {review.about.from && <Line name="From">{review.about.from}</Line>}
             </>
           )}
-          {send && (
-            <>
-              <Line name="To">{review.to?.join(", ")}</Line>
-              {review.cc && review.cc.length > 0 && <Line name="Cc">{review.cc.join(", ")}</Line>}
-              {review.bcc && review.bcc.length > 0 && <Line name="Bcc">{review.bcc.join(", ")}</Line>}
-              {review.replyTo && review.about && <Line name="Reply to">{review.about.subject}</Line>}
-              <Line name="Subject">
-                <span className="font-medium">{review.subject}</span>
-              </Line>
-            </>
-          )}
         </dl>
-        {send && (
-          <p className="mt-2.5 max-h-72 overflow-y-auto border-t border-line-mid pt-2.5 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]" tabIndex={0} aria-label="The text of the email">
-            {review.body}
-          </p>
-        )}
         {review.google && <p className="mt-2.5 border-t border-line pt-2.5 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{review.google}</p>}
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="primary" disabled={busy} onClick={() => answer({ allow: true })}>
-          {send && !review.google ? "Send" : "Allow"}
+          Allow
         </Button>
-        {!send && !review.google && (
+        {!review.google && (
           <Button disabled={busy} onClick={() => answer({ allow: true, always: true })}>
             Allow reading in this chat
           </Button>
         )}
         <Button disabled={busy} onClick={() => answer({ allow: false })}>
-          {send ? "Don't send" : "Don't allow"}
+          Don't allow
         </Button>
       </div>
       <p className="mt-2.5 text-[12px] text-ink-3">
-        {error ? <span role="alert" className="text-fail-ink">{error}</span> : send ? `To change it, choose Don't send and tell ${agentName} what to change.` : `What ${agentName} reads goes to its AI model.`}
+        {error ? <span role="alert" className="text-fail-ink">{error}</span> : `What ${agentName} reads goes to its AI model.`}
       </p>
     </div>
   );
@@ -135,8 +111,8 @@ export function MailApproval({ item, agent, sessionId }: { item: Extract<ChatIte
     loadMailAccounts(agent, sessionId).then(
       (accounts) => {
         if (!active) return;
-        const service = (["gmail", "outlook"] as const).find((each) => accounts[each].review && item.id.endsWith(accounts[each].review.idOfReview));
-        setFound(service ? { service, review: accounts[service].review! } : null);
+        const service = (["gmail", "outlook"] as const).find((each) => accounts[each].reviews?.some((review) => item.id.endsWith(review.idOfReview)));
+        setFound(service ? { service, review: accounts[service].reviews!.find((review) => item.id.endsWith(review.idOfReview))! } : null);
         setError(service ? "" : "Catervas cannot show this email now.");
       },
       (problem: Error) => active && setError(problem.message),
