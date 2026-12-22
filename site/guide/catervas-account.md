@@ -17,7 +17,7 @@ You can sign in from three places:
 There is one path for a new account and for a known one:
 
 1. Press **Sign in or create an account**. In Settings, the button is **Sign in**. A page of catervas.com opens in a new tab.
-2. Choose Google, Microsoft or GitHub, or enter your email address to receive a 6-digit code. The page shows only the ways that are open now.
+2. Choose Google, Microsoft or GitHub, or enter your email address to receive a code. The page shows only the ways that are open now.
 3. If the page asks, accept the terms.
 4. Check the name of your computer on the page.
 5. Press **Link this computer**.
