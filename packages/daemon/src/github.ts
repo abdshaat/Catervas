@@ -103,6 +103,22 @@ export type RepositoryCheck =
   | { fullName: string; ok: true; private: boolean }
   | { fullName: string; ok: false; reason: string };
 
+/** A repository the person can choose from. `reason` says why the agents cannot work on it, when they cannot. */
+export interface ListedRepository {
+  fullName: string;
+  private: boolean;
+  reason?: string;
+}
+
+/** Why nobody can push to a repository with this account, from what GitHub says about it, or nothing. */
+function refusalOf(repo: any, login: string): string | null {
+  if (repo.archived === true) return "It is archived on GitHub, so nothing can be pushed to it.";
+  // GitHub says what this account may do there; an answer without it is taken as allowed, as GitHub Enterprise can
+  // leave it out.
+  if (repo.permissions && repo.permissions.push !== true) return `${login} can read it but not change it on GitHub.`;
+  return null;
+}
+
 export interface AccountStore {
   listAccounts(): GitHubAccount[];
   saveAccount(account: GitHubAccount): void;
@@ -367,11 +383,13 @@ export class GitHub {
 
   /**
    * The repositories an account can reach, most recently changed first. GitHub hands them out a hundred at a time,
-   * so the pages are read one after another, up to ten of them.
+   * so the pages are read one after another, up to ten of them. A sign-in through Catervas's app lists only what the
+   * app was given, because the agents reach nothing else. One that nobody can push to says why.
    */
-  async repositories(accountId: string): Promise<{ fullName: string; private: boolean }[]> {
+  async repositories(accountId: string): Promise<ListedRepository[]> {
     const token = await this.signedIn(accountId);
-    const found: { fullName: string; private: boolean }[] = [];
+    const login = this.account(accountId).login;
+    const found: ListedRepository[] = [];
     for (let page = 1; page <= REPOSITORY_PAGES; page++) {
       const answer = await this.get(`/user/repos?per_page=100&sort=pushed&page=${page}`, token);
       this.refuseLostSignIn(answer.status);
@@ -380,10 +398,30 @@ export class GitHub {
         const said = typeof repos?.message === "string" ? ` GitHub said: ${repos.message}` : "";
         throw new CatervasError(502, `GitHub did not list the repositories.${said}`);
       }
-      found.push(...repos.map((repo: any) => ({ fullName: String(repo.full_name), private: repo.private === true })));
+      for (const repo of repos) {
+        const reason = refusalOf(repo, login);
+        found.push({ fullName: String(repo.full_name), private: repo.private === true, ...(reason && { reason }) });
+      }
       if (repos.length < 100) break;
     }
-    return found;
+    const granted = await this.grantedRepositories(accountId);
+    if (!granted) return found;
+    const checks = new Map(granted.map((check) => [check.fullName.toLowerCase(), check]));
+    const listed: ListedRepository[] = [];
+    for (const repo of found) {
+      const check = checks.get(repo.fullName.toLowerCase());
+      if (!check) continue;
+      checks.delete(repo.fullName.toLowerCase());
+      listed.push({ fullName: repo.fullName, private: repo.private, ...(!check.ok && { reason: check.reason }) });
+    }
+    for (const check of checks.values()) {
+      listed.push(
+        check.ok
+          ? { fullName: check.fullName, private: check.private }
+          : { fullName: check.fullName, private: false, reason: check.reason },
+      );
+    }
+    return listed;
   }
 
   /**
@@ -397,14 +435,8 @@ export class GitHub {
     this.refuseLostSignIn(answer.status);
     if (answer.status === 200 && answer.body && typeof answer.body === "object") {
       const name = typeof answer.body.full_name === "string" ? answer.body.full_name : fullName;
-      if (answer.body.archived === true) {
-        return { fullName: name, ok: false, reason: "It is archived on GitHub, so nothing can be pushed to it." };
-      }
-      // GitHub says what this account may do there; an answer without it is taken as allowed, as GitHub Enterprise
-      // can leave it out.
-      if (answer.body.permissions && answer.body.permissions.push !== true) {
-        return { fullName: name, ok: false, reason: `${login} can read it but not change it on GitHub.` };
-      }
+      const reason = refusalOf(answer.body, login);
+      if (reason) return { fullName: name, ok: false, reason };
       return { fullName: name, ok: true, private: answer.body.private === true };
     }
     if (answer.status === 404 || answer.status === 403) {
