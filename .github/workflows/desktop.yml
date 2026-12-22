@@ -95,8 +95,13 @@ jobs:
         if: always()
         with: { name: walk-mac, path: desktop/e2e/shots, if-no-files-found: warn }
 
+  # Two Windows computers: one as most are, and one where Windows does not carry its browser's connections into Linux
+  # (localhostForwarding=false), so that the app must do it.
   windows:
     needs: runtime
+    strategy:
+      fail-fast: false
+      matrix: { forwarding: ["true", "false"] }
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -112,10 +117,13 @@ jobs:
         working-directory: desktop
         shell: bash
       - uses: actions/upload-artifact@v4
+        if: matrix.forwarding == 'true'
         with: { name: Catervas-Setup, path: "release/desktop/Catervas-Setup-*.exe", retention-days: 14, compression-level: 0 }
       - name: Prepare a Linux system
         shell: pwsh
-        run: ./desktop/e2e/linux.ps1
+        run: |
+          "[wsl2]`nlocalhostForwarding=${{ matrix.forwarding }}" | Set-Content "$env:USERPROFILE\.wslconfig"
+          ./desktop/e2e/linux.ps1
       - name: Walk through the installed app
         working-directory: desktop
         shell: bash
@@ -127,4 +135,4 @@ jobs:
         run: MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u root --exec tail -n 40 /opt/walk/model.log
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: walk-windows, path: desktop/e2e/shots, if-no-files-found: warn }
+        with: { name: "walk-windows-${{ matrix.forwarding }}", path: desktop/e2e/shots, if-no-files-found: warn }

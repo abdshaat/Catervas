@@ -161,6 +161,42 @@ try {
   check("Catervas listens only on this computer", !/(0\.0\.0\.0|\*|\[::\]):47\d\d/.test(listening) && /127\.0\.0\.1:47\d\d/.test(listening));
   check("one Catervas runs", inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
   check("no command line holds the secret", inside(`t=$(sed -n 's/.*"token":"\\([a-f0-9]*\\)".*/\\1/p' ~/.catervas/auth.json); ps -eo args | grep -v grep | grep -c "$t" || true`) === "0");
+
+  // ---- what Linux and Windows do beside the app --------------------------------------
+  if (WINDOWS) {
+    const wsl = (...args) => spawnSync("wsl.exe", args, { encoding: "utf8", env: { ...process.env, WSL_UTF8: "1" } }).stdout;
+    // Nothing but the app holds Linux now. Without a connection, Windows stops it after 15 seconds.
+    if (model) inside("pkill -f /opt/walk/model.py", "root");
+    model?.kill();
+    await sleep(40_000);
+    check("the app keeps Linux awake", wsl("--list", "--running").includes(system));
+
+    began = Date.now();
+    wsl("--terminate", system);
+    await sleep(300);
+    await again.getByText("Lost the connection").first().waitFor({ timeout: 8_000 }).then(() => shoot(again, "09-linux-stopped"), () => console.log("        the page noticed nothing"));
+    let back = false;
+    for (let tries = 0; tries < 120 && !back; tries++) {
+      back = await again.evaluate(() => fetch("/api/agents").then((answer) => answer.ok, () => false)).catch(() => false);
+      if (!back) await sleep(250);
+    }
+    check("the app starts Catervas again after Linux was stopped", back);
+    mark("Catervas is back after Linux was stopped");
+    await sleep(3_000);
+    await shoot(again, "10-back-again");
+  }
+
+  // ---- the window closes, and the app goes on ---------------------------------------------
+  const hidden = () => again.evaluate(() => document.visibilityState).catch(() => "gone");
+  await again.evaluate(() => window.close());
+  await sleep(1_200);
+  check("the app goes on when its window closes", app.exitCode === null && inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
+  console.log(`        the page is ${await hidden()}`);
+  const second = openApp();
+  const ended = await Promise.race([new Promise((resolve) => second.once("exit", () => resolve(true))), sleep(15_000).then(() => false)]);
+  check("a second start only shows the window that is there", ended === true);
+  await sleep(1_000);
+  check("the window shows again", (await hidden()) === "visible");
 } catch (error) {
   failures.push(error.message.split("\n")[0]);
   console.log(error);

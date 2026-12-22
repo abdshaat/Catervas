@@ -72,6 +72,8 @@ async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "
   await page.context().route(/claude\.com|openai\.com/, (route) => route.fulfill({ body: "the maker's page" }));
   await page.getByRole("button", { name: `Connect ${plan}` }).click();
   await page.getByRole("link", { name: /Open the (page again|sign-in page)/ }).waitFor({ timeout: 20_000 });
+  // The maker's page opened in front. A page behind another one does not play its movements.
+  await page.bringToFront();
   await page.waitForTimeout(500);
   await page.screenshot({ path: name("3-approve") });
   if (plan === "Claude") {
