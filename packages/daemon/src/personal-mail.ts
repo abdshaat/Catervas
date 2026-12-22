@@ -18,7 +18,7 @@ type Account = Registration & {
 };
 type Review = Operation & { idOfReview: string; address: string; google?: string };
 const opaque = () => randomBytes(32).toString("base64url");
-const fail = () => new CatervasError(403, "Check your account and reconnect in Skills & Connectors.");
+const fail = () => new CatervasError(403, "Check your account and reconnect in Catervas Skills & Connectors.");
 function registration(service: Provider, input: unknown) {
   const parsed =
     service === "gmail"
@@ -224,7 +224,7 @@ export class PersonalMail {
       account = this.account(s);
     if (!valid() || !account) throw fail();
     if (op.action === "send" && !account.send)
-      throw new CatervasError(403, "Open Skills & Connectors, choose the email account, then select Enable sending. Keep the draft in chat.");
+      throw new CatervasError(403, "Open Catervas Skills & Connectors, choose the email account, then select Enable sending. Keep the draft in chat.");
     const current = () => valid() && this.account(s)?.token === account.token;
     const ask = (google?: string) => {
       if (!current() || this.pending.has(key))

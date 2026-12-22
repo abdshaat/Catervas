@@ -348,7 +348,7 @@ export function Welcome({
             Workspaces
           </Button>
           <Button variant="quiet" onClick={() => onPage("library")}>
-            Skills & Connectors
+            Catervas Skills & Connectors
           </Button>
           {offers.discord && (
             <Button variant="quiet" onClick={() => onPage("discord")}>

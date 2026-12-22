@@ -66,11 +66,11 @@ A **goal** is a larger result that you want the workspace's agent to reach. You 
 
 ### Connector
 
-A **connector** lets an agent use an outside service or a program on your computer. Examples are Notion, a database and a web browser. About 150 connectors are ready to add from **Skills & Connectors**. For people who know the term: a connector is an MCP server, and MCP (Model Context Protocol) is the common standard for extra tools for agents. Read more in [Connectors and skills](/guide/connectors-and-skills).
+A **connector** lets an agent use an outside service or a program on your computer. Examples are Notion, a database and a web browser. About 150 connectors are ready to add from **Catervas Skills & Connectors**. For people who know the term: a connector is an MCP server, and MCP (Model Context Protocol) is the common standard for extra tools for agents. Read more in [Connectors and skills](/guide/connectors-and-skills).
 
 ### Skill
 
-A **skill** is a set of written instructions that an agent uses when a task needs it, for example how to review code. Skills & Connectors holds about three hundred ready-made skills.
+A **skill** is a set of written instructions that an agent uses when a task needs it, for example how to review code. Catervas Skills & Connectors holds about three hundred ready-made skills.
 
 ### GitHub account
 
