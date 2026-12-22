@@ -45,6 +45,23 @@ It keeps no email, no email sign-in, and no name of a workspace or an agent. The
 
 A computer without an account sends nothing to the account service.
 
+## Limits
+
+Everybody with an account shares Catervas's own email apps at Microsoft and Google. These limits keep the apps working for all people:
+
+| What | Limit |
+| --- | --- |
+| Computers linked to one account | 3 |
+| Email connections of one account | 10 |
+| New email sign-ins of one account | 10 in 24 hours |
+| Renewals of email sign-ins of one account | 300 in 24 hours |
+| Calls to one Outlook mailbox | 300 a minute and 20,000 in 24 hours |
+| Calls to one Gmail mailbox | 120 a minute and 5,000 in 24 hours |
+
+If an agent reaches a limit of the minute, Catervas waits for the next free place. If it reaches a limit of the day, Catervas stops the call and says when it can continue. Two agents that use the same mailbox share its limit.
+
+An app of your own does not have these limits. Microsoft and Google apply their own limits to it.
+
 ## Your account page
 
 **Account page** opens your page at catervas.com. On that page you can:
