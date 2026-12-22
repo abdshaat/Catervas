@@ -35,6 +35,7 @@ import {
   type GlobalSection,
 } from "./globalSettingsLogic";
 import { Section } from "./Settings";
+import { StorageSection } from "./StorageSection";
 import { store, useCatervas, type State } from "./store";
 import { choiceOf } from "./firstUseLogic";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
@@ -612,6 +613,8 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
           )}
         </div>
       </Section>
+
+      <StorageSection onDeleted={onReload} />
 
       <Section
         title="Putting a backup back"

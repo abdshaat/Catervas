@@ -10,6 +10,8 @@ import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
 import { Backups } from "./backup.js";
+import { compactDatabase } from "./sql.js";
+import { Storage } from "./storage.js";
 import type { Sockets } from "./sockets.js";
 import { DiscordLink, type SurfaceFactory } from "./discord-bridge.js";
 import { discordSurface } from "./discord.js";
@@ -97,6 +99,7 @@ export {
 } from "./notices.js";
 export type { VoiceService, VoiceStatus } from "./voice.js";
 export { FIRST_USES, type FirstUseChoice, type FirstUseView } from "./first-use.js";
+export { OLD_DAYS, type OldDays, type OldKind, type OldThings, type StoragePart, type StorageView } from "./storage.js";
 export { createBackup, listBackups, restoreBackup, type BackupInfo, type BackupProgress, type BackupState } from "./backup.js";
 export { systemKeyStore, type KeyStore } from "./keychain.js";
 export type { Finding } from "./doctor.js";
@@ -278,6 +281,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   fs.mkdirSync(paths.logs, { recursive: true });
 
+  compactDatabase(paths.db);
   const store = new Store(paths.db);
   const local = new LocalRuntime({ catervasHome: home });
   // Containers are offered only where Docker is installed and running.
@@ -416,8 +420,16 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   // Whether a newer release of Catervas exists, asked of GitHub at most once a day and only told to the person.
   const updates = new UpdateCheck({ home, ...options.updates });
   const backups = new Backups(home, vault.key);
+  const storage = new Storage(home, {
+    oldConversations: (before) => manager.oldConversations(before),
+    conversationBytes: () => manager.conversationBytes(),
+    deleteConversation: (conversation) => manager.deleteOldConversation(conversation),
+    giveBackRoom: () => manager.giveBackRoom(),
+    backingUp: () => backups.state().phase === "running",
+  });
   const { app, answer, routes } = await buildApi({
     backups,
+    storage,
     manager,
     updates,
     library,
@@ -517,6 +529,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       await activeLimitCheck;
       updates.stop();
       await backups.close();
+      await storage.close();
       // Closing stops new connections at once, then waits for open requests to end.
       // Those still open after the grace period are cut, so that closing always ends.
       const cut = setTimeout(() => {

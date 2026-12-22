@@ -58,7 +58,7 @@ const PER_AGENT = ["home", "skills"];
  * 22 of the 49 GB of the backup of 22 December 2026. Only exact places are named: a sign-in, a setting, a
  * conversation or an installed program must never be left out because its folder has a common name.
  */
-const DOWNLOADS = [
+export const DOWNLOADS = [
   ".cache",
   ".npm",
   ".bun/install/cache",
@@ -73,7 +73,7 @@ const DOWNLOADS = [
   "go/pkg/mod",
 ];
 /** The start of the name of a backup that is not finished. It has its process's number at its end. */
-const UNFINISHED = ".unfinished-";
+export const UNFINISHED = ".unfinished-";
 /** What a finished backup says of itself. Backups of earlier versions do not have it. */
 const ABOUT = "backup.json";
 /** Room on the disk that a backup never takes. */
@@ -91,7 +91,7 @@ const CLOSING = "closing";
 /** The unfinished backups of this process. */
 const own = new Set<string>();
 
-function backupsDir(home: string): string {
+export function backupsDir(home: string): string {
   return path.join(home, "backups");
 }
 

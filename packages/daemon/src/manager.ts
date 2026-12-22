@@ -1,5 +1,7 @@
 import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
 import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
+import { conversationKey, type OldConversation } from "./storage.js";
+import { requestIsOpen } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
@@ -5784,6 +5786,77 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (group) for (const each of provider.options) this.mail.forgetThread({ agent: agentId, group: group.groupId, person: ownerId, provider: each }, sessionId);
     this.openChatQuestions.delete(agentId);
     this.changed(agentId);
+  }
+
+  /**
+   * The conversations that nobody used since a moment, for the deletion of old data (storage.ts). One that waits for
+   * the person, works, waits for a merge, has an open request or holds an email in draft stays, however old it is.
+   */
+  async oldConversations(before: number): Promise<{ old: OldConversation[]; kept: number }> {
+    const old: OldConversation[] = [];
+    let kept = 0;
+    for (const { spec } of this.store.listAgents()) {
+      let looked = 0;
+      for (const session of this.store.listSessions(spec.id)) {
+        const lastActiveAt = session.lastActiveAt ?? session.createdAt;
+        if (lastActiveAt >= before) continue;
+        if (this.mayGo(spec, session.id)) old.push({ agentId: spec.id, sessionId: session.id, programId: session.harnessSessionId, lastActiveAt });
+        else kept += 1;
+        if (++looked % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+    return { old, kept };
+  }
+
+  private mayGo(spec: AgentSpec, sessionId: string): boolean {
+    const requests = this.store.threadRequests(spec.id, sessionId);
+    if (requests.some(requestIsOpen)) return false;
+    const state = this.threads.stateOf(spec.id, sessionId, requests);
+    if (!state.settled && state.reason !== "idle") return false;
+    if ([...this.liveState(spec.id).permissions.values()].some((permission) => permission.sessionId === sessionId)) return false;
+    const { group, ownerId } = spec;
+    return !group || !provider.options.some((each) => this.mail.batches({ agent: spec.id, group: group.groupId, person: ownerId, provider: each }, sessionId).length > 0);
+  }
+
+  /** How many bytes each conversation holds in the database, by agent and conversation id. */
+  async conversationBytes(): Promise<Map<string, number>> {
+    const all = new Map<string, number>();
+    for (const { spec } of this.store.listAgents()) {
+      for (let after: number | null = -1; after !== null; ) {
+        const part = this.store.conversationBytes(spec.id, after, 5_000);
+        for (const { sessionId, bytes } of part.bytes) {
+          const key = conversationKey(spec.id, sessionId);
+          all.set(key, (all.get(key) ?? 0) + bytes);
+        }
+        after = part.next;
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+    return all;
+  }
+
+  /** Delete an old conversation, a long one in parts, so that nobody waits for it. Refused when somebody used it meanwhile. */
+  async deleteOldConversation({ agentId, sessionId, lastActiveAt }: OldConversation): Promise<void> {
+    const record = this.store.getAgent(agentId);
+    const session = this.store.listSessions(agentId).find((each) => each.id === sessionId);
+    if (!record || !session) return;
+    if ((session.lastActiveAt ?? session.createdAt) !== lastActiveAt || !this.mayGo(record.spec, sessionId)) {
+      throw new CatervasError(409, "Somebody used this conversation in the meantime, so it stays.");
+    }
+    while (this.store.deleteSomeEvents(agentId, sessionId, 1_000) === 1_000) await new Promise((resolve) => setImmediate(resolve));
+    await this.deleteSession(agentId, sessionId);
+  }
+
+  /** Give the room of deleted rows back to the disk, in small steps. Answers how many bytes go back only at the next start. */
+  async giveBackRoom(): Promise<number> {
+    for (;;) {
+      const { free, more } = this.store.giveBackRoom(500);
+      if (!more) {
+        this.store.emptyJournal();
+        return free;
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   }
 
   async resolvePermission(

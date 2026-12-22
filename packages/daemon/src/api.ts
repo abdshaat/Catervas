@@ -25,6 +25,7 @@ import {
 } from "@catervas/core";
 import type { Toolchain } from "@catervas/runtimes";
 import { listBackups, type Backups } from "./backup.js";
+import { OLD_DAYS, OLD_KINDS, type Storage } from "./storage.js";
 import { catalogOffered, skillCatalogEntries } from "./catalog.js";
 import { pageTextAnswer } from "./page-search.js";
 import type { CatervasAccount } from "./catervas-account.js";
@@ -88,6 +89,8 @@ export interface ApiOptions {
   home: string;
   /** Makes the backups that the dashboard asks for, one at a time. */
   backups: Backups;
+  /** What Catervas keeps on this computer, and the deletion of what is old. */
+  storage: Storage;
   /** Whether a newer release of Catervas exists. Left out, nothing is said about updates. */
   updates?: UpdateCheck;
   /**
@@ -461,9 +464,22 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get("/api/update", async () => options.updates?.news() ?? NO_UPDATE_NEWS);
   routes.get("/api/backups", async () => listBackups(options.home));
   // A backup can take minutes, so this answers at once. The dashboard then asks how far it is.
-  routes.post("/api/backups", async (_request, reply) => reply.code(202).send(options.backups.start()));
+  routes.post("/api/backups", async (_request, reply) => {
+    if (options.storage.cleaning()) throw new CatervasError(409, "Catervas deletes old data now. Make a backup when it is finished.");
+    return reply.code(202).send(options.backups.start());
+  });
   routes.get("/api/backups/progress", async () => options.backups.state());
   routes.delete("/api/backups/progress", async () => options.backups.stop());
+
+  // What Catervas keeps on this computer. Measuring and deleting go on after the answer, and the page asks how far they are.
+  routes.get("/api/storage", async () => options.storage.state());
+  routes.post("/api/storage/measure", async (_request, reply) => reply.code(202).send(options.storage.measure()));
+  routes.post("/api/storage/clean", async (request, reply) => {
+    const { days, kinds } = z
+      .strictObject({ days: z.literal(OLD_DAYS, "Choose 30 or 60 days."), kinds: z.array(z.enum(OLD_KINDS)).min(1, "Choose what to delete.") })
+      .parse(request.body);
+    return reply.code(202).send(options.storage.clean(days, kinds));
+  });
 
   // GitHub accounts. One sign-in can be given to any number of agents.
   // Discord, as a second way to reach agents. The bot is the owner's own.

@@ -42,6 +42,9 @@ import type {
   AgentView,
   BackupInfo,
   BackupState,
+  OldDays,
+  OldKind,
+  StorageView,
   CatalogEntry,
   DiscordStatus,
   Finding,
@@ -2165,6 +2168,26 @@ class Store {
   /** How far the backup is, or how the last one since Catervas started ended. */
   backupProgress(): Promise<BackupState | { error: string }> {
     return this.fetchForPage<BackupState>("/api/backups/progress");
+  }
+
+  /** How much room Catervas takes on this computer, and what of it is old. */
+  storage(): Promise<StorageView | { error: string }> {
+    return this.fetchForPage<StorageView>("/api/storage");
+  }
+
+  measureStorage(): Promise<StorageView | undefined> {
+    return this.attempt(() => call<StorageView>("POST", "/api/storage/measure"));
+  }
+
+  /** Delete what is older than so many days, of these kinds. It is gone for good. */
+  deleteOldData(days: OldDays, kinds: OldKind[]): Promise<StorageView | undefined> {
+    return this.attempt(() => call<StorageView>("POST", "/api/storage/clean", { days, kinds }));
+  }
+
+  /** Conversations were deleted together, so each list that this page read is read again. */
+  readConversationsAgain(): void {
+    for (const agentId of Object.keys(this.state.sessions)) void this.loadSessions(agentId);
+    for (const groupId of Object.keys(this.state.threads)) void this.loadThreads(groupId, true);
   }
 
   /** Stop the backup that is made now. */

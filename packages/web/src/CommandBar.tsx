@@ -179,7 +179,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       {
         id: "settings-backups",
         label: "Backups",
-        also: "backup restore copy",
+        also: "backup restore copy space disk storage size delete old data",
         where: "Settings",
         icon: <SettingsIcon size={15} />,
         section: "Go to",
