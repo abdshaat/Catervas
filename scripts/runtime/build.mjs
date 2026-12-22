@@ -66,8 +66,8 @@ fs.cpSync(path.join(root, "packages", "web", "dist"), path.join(modules, "@cater
 fs.writeFileSync(path.join(stage, "app", "package.json"), `${JSON.stringify({ name: "catervas", version, private: true, license: "MIT", ready: true }, null, 2)}\n`);
 for (const file of ["LICENSE", "NOTICE"]) fs.copyFileSync(path.join(root, file), path.join(stage, file));
 // The licences of the dashboard's libraries, which its build drops (scripts/pack.mjs gathers them).
-execFileSync(process.execPath, [path.join(root, "scripts", "pack.mjs")], { stdio: ["ignore", "ignore", "inherit"] });
-fs.copyFileSync(path.join(release, "stage", "THIRD_PARTY_NOTICES.md"), path.join(stage, "THIRD_PARTY_NOTICES.md"));
+const packed = execFileSync(process.execPath, [path.join(root, "scripts", "pack.mjs")], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim().split("\n").pop();
+execFileSync("tar", ["-xzf", packed, "-C", stage, "--strip-components", "1", "package/THIRD_PARTY_NOTICES.md"]);
 
 fs.writeFileSync(
   path.join(stage, "bin", "catervas"),
