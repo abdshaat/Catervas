@@ -1053,6 +1053,16 @@ summary {
 }
 
 /*
+ * A list that scrolls down shows a soft edge while more rows follow under it. The first layer moves with the rows and
+ * covers the edge at the end of the list.
+ */
+.more-below {
+  background:
+    linear-gradient(to top, var(--color-raised) 24px, transparent 48px) bottom / 100% 48px no-repeat local,
+    linear-gradient(to top, var(--color-line-mid), transparent) bottom / 100% 14px no-repeat scroll;
+}
+
+/*
  * The one sidebar (Sidebar.tsx, redesign of 16 December 2026, design system "Catervas dashboard"): rows of 30 px
  * with a 16 px symbol, a faint tint under the pointer and the Active grey for the open place.
  */

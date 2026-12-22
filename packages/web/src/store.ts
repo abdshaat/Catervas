@@ -46,6 +46,7 @@ import type {
   Finding,
   GitHubAccount,
   GroupView,
+  ListedRepository,
   HarnessFileView,
   HarnessView,
   LibraryConnector,
@@ -3492,8 +3493,13 @@ class Store {
     return this.inPlace(() => call<{ installUrl: string | null }>("GET", `/api/github/accounts/${accountId}/installation`));
   }
 
-  repositories(accountId: string): Promise<{ fullName: string; private: boolean }[] | undefined> {
+  repositories(accountId: string): Promise<ListedRepository[] | undefined> {
     return this.attempt(() => call("GET", `/api/github/accounts/${accountId}/repositories`));
+  }
+
+  /** The same list, for the GitHub panel, which shows a failure in its own place. */
+  repositoriesToChoose(accountId: string): Promise<{ answer: ListedRepository[] } | { error: string }> {
+    return this.inPlace(() => call("GET", `/api/github/accounts/${accountId}/repositories`));
   }
 
   /**

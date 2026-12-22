@@ -333,6 +333,8 @@ export interface WorkspaceRepositories {
   account: GitHubAccount | null;
   /** False while the person has not chosen, and the agents may use every repository the account reaches. */
   chosen: boolean;
+  /** The repositories saved as the choice, or null while the agents may use every one. */
+  connected: string[] | null;
   /** Each repository chosen, with what GitHub said about it just now. */
   repositories: RepositoryConnection[];
   /** Where on github.com Catervas's app is given more repositories, when the account signed in through it. */
