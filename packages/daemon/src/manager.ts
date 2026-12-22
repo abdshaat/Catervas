@@ -390,6 +390,7 @@ export interface ManagerOptions {
 }
 
 const DETECTION_TTL_MS = 30_000;
+const JUST_FOUND_MS = 5_000;
 const HARNESS_SIGN_IN_TIMEOUT_MS = 15 * 60_000;
 /**
  * Where agents' blocks of ports begin. This sits below the range operating
@@ -5722,7 +5723,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (left !== null) throw new CatervasError(400, retiredProgramWords(left));
     if (!adapter) throw new CatervasError(400, `Catervas does not know a harness called "${harnessId}".`);
     if (adapter.unsupported !== undefined) throw new CatervasError(400, adapter.unsupported);
-    const detected = await this.detect(adapter, true);
+    // One press can ask for the same program several times: for the workspace, for its agent and for the sign-in. Each
+    // look starts the program, so one that was found a moment ago is not looked for again.
+    const last = this.detections.get(adapter.id);
+    const detected = last?.found && Date.now() - last.at < JUST_FOUND_MS ? last.found : await this.detect(adapter, true);
     if (runtime === "docker") {
       // In a container the harness is installed into the agent's own image, so
       // it need not be on this machine. If it is, the same version is used.
