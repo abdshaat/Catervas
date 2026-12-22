@@ -1,0 +1,64 @@
+# Builds the desktop app and tries it on real computers of GitHub: on Windows inside a real WSL 2 system.
+# It is apart from CI, so the required check "test" does not wait for it.
+name: Desktop app
+on:
+  pull_request:
+    paths: ["desktop/**", "scripts/runtime/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  look:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Prepare a Linux system
+        run: |
+          $env:WSL_UTF8 = "1"
+          wsl --version
+          $t = [Diagnostics.Stopwatch]::StartNew()
+          wsl --install Ubuntu-24.04 --no-launch --web-download
+          "installed after $($t.Elapsed.TotalSeconds) s, exit $LASTEXITCODE"
+          wsl -d Ubuntu-24.04 -u root --exec sh -c "id; uname -a; useradd -m -s /bin/bash ada; printf '[user]\ndefault=ada\n[boot]\nsystemd=true\n' > /etc/wsl.conf; cat /etc/os-release | head -3; which tar gzip curl git node; ldd --version | head -1"
+          wsl --terminate Ubuntu-24.04
+          wsl -l -v
+      - name: Reach a program that listens only inside Linux
+        run: |
+          $env:WSL_UTF8 = "1"
+          $t = [Diagnostics.Stopwatch]::StartNew()
+          wsl -d Ubuntu-24.04 --exec sh -c "id -un; echo `$HOME"
+          "cold start: $($t.Elapsed.TotalSeconds) s"
+          $t.Restart(); wsl -d Ubuntu-24.04 --exec true; "warm start: $($t.Elapsed.TotalSeconds) s"
+          $p = Start-Process wsl -ArgumentList "-d","Ubuntu-24.04","--exec","python3","-m","http.server","21080","--bind","127.0.0.1" -PassThru -WindowStyle Hidden
+          for ($i = 0; $i -lt 40; $i++) { try { $r = Invoke-WebRequest http://127.0.0.1:21080/ -TimeoutSec 2; "reached after $i tries: $($r.StatusCode)"; break } catch { Start-Sleep -Milliseconds 250 } }
+          try { (Invoke-WebRequest http://localhost:21080/ -TimeoutSec 3).StatusCode } catch { "localhost: $_" }
+          Get-NetTCPConnection -LocalPort 21080 -ErrorAction SilentlyContinue | Format-Table LocalAddress,State,OwningProcess
+          Stop-Process $p.Id
+      - name: When does Linux stop by itself
+        run: |
+          $env:WSL_UTF8 = "1"
+          wsl -d Ubuntu-24.04 --exec sh -c "setsid nohup sleep 900 >/dev/null 2>&1 &"
+          $t = [Diagnostics.Stopwatch]::StartNew()
+          while ($t.Elapsed.TotalSeconds -lt 100) { $l = (wsl -l --running) -join " "; if ($l -notmatch "Ubuntu") { "stopped after $($t.Elapsed.TotalSeconds) s with a background program"; break }; Start-Sleep 3 }
+          wsl -l --running
+          $p = Start-Process wsl -ArgumentList "-d","Ubuntu-24.04","--exec","sleep","900" -PassThru -WindowStyle Hidden
+          Start-Sleep 60; "with an open connection:"; wsl -l --running
+          Stop-Process $p.Id
+      - name: A blank window
+        run: |
+          mkdir spike; cd spike
+          npm init -y | Out-Null; npm i electron@45.8.2 --allow-scripts=electron 2>&1 | Select-Object -Last 3
+          'const {app,BrowserWindow}=require("electron");app.whenReady().then(async()=>{const w=new BrowserWindow({width:900,height:600});await w.loadURL("data:text/html,<h1>Hello</h1>");await new Promise(r=>setTimeout(r,800));require("fs").writeFileSync("w.png",(await w.webContents.capturePage()).toPNG());app.quit()})' | Set-Content main.js
+          npm pkg set main=main.js
+          npx electron . ; for ($i=0;$i -lt 30 -and -not (Test-Path w.png);$i++){Start-Sleep 1}; Get-Item w.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: look, path: spike/w.png, if-no-files-found: warn }
