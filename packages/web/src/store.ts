@@ -768,8 +768,16 @@ class Store {
 
   /** Whether a try to connect again is waiting for its turn. */
   private reconnecting = false;
+  private nextTry: ReturnType<typeof setTimeout> | undefined;
+
+  /** Try again now, without the rest of the wait: the computer is back online, or the desktop app started Catervas again. */
+  private connectNow = (): void => {
+    if (this.reconnecting) this.connect();
+  };
 
   private connect(): void {
+    clearTimeout(this.nextTry);
+    window.addEventListener("online", this.connectNow);
     this.reconnecting = false;
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
     const socket = new WebSocket(`${protocol}://${window.location.host}/api/stream`);
@@ -802,7 +810,7 @@ class Store {
       const wait = retryDelay(this.retry);
       this.retry += 1;
       this.reconnecting = true;
-      setTimeout(() => this.connect(), wait);
+      this.nextTry = setTimeout(() => this.connect(), wait);
     };
   }
 

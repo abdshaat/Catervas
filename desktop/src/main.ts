@@ -157,6 +157,8 @@ async function main(): Promise<void> {
     if (WINDOWS) void ports.open(ready.port).then((how) => note(`port of Catervas: ${how}`));
     if (dashboard && !dashboard.isDestroyed()) {
       if (!same) void dashboard.loadURL(`${next}/`);
+      // Its page waits between its tries to connect again. It need not wait any more.
+      else void dashboard.webContents.executeJavaScript('window.dispatchEvent(new Event("online"))').catch(() => undefined);
       first?.destroy();
       return;
     }

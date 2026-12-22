@@ -198,7 +198,8 @@ try {
     }
     check("the app starts Catervas again after Linux was stopped", back);
     mark("Catervas is back after Linux was stopped");
-    await sleep(3_000);
+    await sleep(1_500);
+    check("the page says no more that it lost Catervas", (await again.getByText("Lost the connection").count()) === 0);
     await shoot(again, "10-back-again");
   }
 
