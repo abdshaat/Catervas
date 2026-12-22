@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listNumbers, parseBlocks, parseInline } from "../src/markdown.js";
+import { listNumbers, pageMarkdown, parseBlocks, parseInline } from "../src/markdown.js";
 
 describe("reading the formatting inside a line", () => {
   it("recognises code, bold, italic and links", () => {
@@ -157,5 +157,33 @@ describe("the numbers before list items", () => {
 
   it("are counted per level, so a note under a step does not use up a number", () => {
     expect(numbers("1. one\n  - note\n2. two")).toEqual([1, 0, 2]);
+  });
+});
+
+describe("the Markdown of a page, which the page editor writes with escapes", () => {
+  const paragraph = (source: string) => {
+    const [first] = parseBlocks(pageMarkdown(source));
+    return first?.kind === "paragraph" ? first.content : first;
+  };
+
+  it("shows an escaped mark as the mark itself, and never as formatting", () => {
+    expect(paragraph("local/\\*.mjs and \\*not italic\\* \\<version>")).toEqual([{ kind: "text", text: "local/*.mjs and *not italic* <version>" }]);
+    expect(paragraph("\\- not a list")).toEqual([{ kind: "text", text: "- not a list" }]);
+  });
+
+  it("reads a written space, so that bold words that end in a space stay bold", () => {
+    expect(paragraph("**The product is&#x20;**`shop`")).toEqual([
+      { kind: "bold", children: [{ kind: "text", text: "The product is " }] },
+      { kind: "code", text: "shop" },
+    ]);
+  });
+
+  it("shows an email address without its angle brackets", () => {
+    expect(paragraph("Write to <hello@example.com>.")).toEqual([{ kind: "text", text: "Write to hello@example.com." }]);
+  });
+
+  it("leaves code as it is written", () => {
+    expect(paragraph("`a\\*b&#x20;`")).toEqual([{ kind: "code", text: "a\\*b&#x20;" }]);
+    expect(parseBlocks(pageMarkdown("```sh\nls \\*.ts\n```"))).toEqual([{ kind: "code", language: "sh", text: "ls \\*.ts" }]);
   });
 });

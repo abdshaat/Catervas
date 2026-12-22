@@ -7,6 +7,7 @@ import {
   ContextFileList,
   ContextSummary,
   FileEditorView,
+  GuideView,
   ProposalCard,
   VersionList,
   LIST_FIRST,
@@ -22,6 +23,7 @@ import {
   draftText,
   proposalBefore,
   proposalHeading,
+  readingText,
   saveBody,
   type ContextFileSummary,
   type ContextListView,
@@ -216,7 +218,104 @@ describe("the editor", () => {
   });
 });
 
+describe("reading a file", () => {
+  const html = (props: Partial<Parameters<typeof FileEditorView>[0]> & { file: ContextFile; draft: Draft }) =>
+    plain(renderToStaticMarkup(createElement(FileEditorView, { list, onDraft: () => undefined, onSave: () => undefined, onUndo: () => undefined, ...props })));
+  const rich = "# Shop\n\nSells **walking** shoes.\n\n| Part | Branch |\n| --- | --- |\n| `shop` | main |\n\n- One\n- Two";
+  const described: ContextFile = { ...project, text: rich };
+
+  it("opens the project description as formatted text, with Edit and with no Save", () => {
+    const page = html({ file: described, draft: draftOf(described) });
+    expect(page).toContain("<table");
+    expect(page).toMatch(/<strong[^>]*>walking<\/strong>/);
+    expect(page).not.toContain("**");
+    expect(page).not.toContain("| --- |");
+    expect(page).not.toContain("<textarea");
+    expect(words(page)).toContain(CONTEXT_WORDS.edit);
+    expect(words(page)).not.toContain(` ${CONTEXT_WORDS.save} `);
+  });
+
+  it("shows the Markdown as it is written once the person presses Edit", () => {
+    const page = html({ file: described, draft: draftOf(described), mode: "edit" });
+    expect(page).toContain("<textarea");
+    expect(page).toContain("Sells **walking** shoes.");
+    expect(words(page)).toContain(` ${CONTEXT_WORDS.save} `);
+  });
+
+  it("opens the editor by itself for text that is not saved, so that kept text is never out of sight", () => {
+    expect(html({ file: described, draft: { text: `${rich}\n- Three` } })).toContain("<textarea");
+    expect(html({ file: described, draft: draftOf(described), error: "Refused." })).toContain("<textarea");
+  });
+
+  it("shows unsaved text formatted when the person presses Read, and keeps Save beside it", () => {
+    const page = html({ file: described, draft: { text: "Now **boots**." }, mode: "read" });
+    expect(page).toMatch(/<strong[^>]*>boots<\/strong>/);
+    expect(page).not.toContain("<textarea");
+    expect(words(page)).toContain(` ${CONTEXT_WORDS.save} `);
+  });
+
+  it("formats the items of the memory and their evidence", () => {
+    const items = [{ ...memory.items![0]!, text: "Run `pnpm test` **first**.", evidence: "Run 12 of `shop.test.ts`." }];
+    const file: ContextFile = { ...memory, items };
+    const page = html({ file, draft: draftOf(file) });
+    expect(page).toMatch(/<code[^>]*>pnpm test<\/code>/);
+    expect(page).toMatch(/<strong[^>]*>first<\/strong>/);
+    expect(page).toMatch(/<code[^>]*>shop\.test\.ts<\/code>/);
+    expect(page).not.toContain("<textarea");
+    expect(html({ file, draft: draftOf(file), mode: "edit" })).toContain("<textarea");
+  });
+
+  it("formats the Structure of a note and the code map index", () => {
+    const page = html({ file: note, draft: draftOf(note) });
+    expect(page).toMatch(/<code[^>]*>packages\/web\/<\/code>/);
+    expect(page).not.toContain("<pre");
+    const index: ContextFile = { ...note, kind: "codemap-index", name: "index", structure: null, items: null, old: false, text: "- web: folder `packages/web/`" };
+    const indexPage = html({ file: index, draft: draftOf(index) });
+    expect(indexPage).toMatch(/<code[^>]*>packages\/web\/<\/code>/);
+    expect(indexPage).not.toContain("<pre");
+    expect(words(indexPage)).not.toContain(` ${CONTEXT_WORDS.edit} `);
+  });
+
+  it("leaves out a first heading that only repeats the file's title", () => {
+    expect(readingText("# Fix a bug\n\n1. Reproduce it.", "Fix a bug")).toBe("1. Reproduce it.");
+    expect(readingText("Use when: a test fails.\n\n# Runbooks\n\nText.", "Runbooks")).toBe("Use when: a test fails.\n\nText.");
+    expect(readingText("# Shop\n\nText.", "Project description")).toBe("# Shop\n\nText.");
+    expect(readingText("```\n# Fix a bug\n```", "Fix a bug")).toBe("```\n# Fix a bug\n```");
+  });
+});
+
+describe("reading a guide", () => {
+  const guide = { id: "page_1", kind: "page" as const, name: "Runbooks", emoji: null, path: "Runbooks", version: 4, updatedAt: Date.now(), createdAt: 0, updatedBy: null, appendOnly: true };
+  const drawGuide = (text: string | null, error: string | null = null) =>
+    plain(renderToStaticMarkup(createElement(GuideView, { guide: guide as never, text, error, onOpen: () => undefined })));
+
+  it("shows the guide formatted in the Context center, with a way to the page editor", () => {
+    const page = drawGuide("Use when: a test fails.\n\n# Runbooks\n\n**The rule is&#x20;**`one`. Read local/\\*.mjs.");
+    expect(page).toMatch(/<strong[^>]*>The rule is <\/strong>/);
+    expect(page).toContain("Read local/*.mjs.");
+    expect(page).not.toContain("&#x20;");
+    expect(words(page)).toContain(CONTEXT_WORDS.openEditor);
+    expect(words(page)).toContain(CONTEXT_WORDS.appendOnly);
+  });
+
+  it("says when it cannot read the guide", () => {
+    expect(words(drawGuide(null, "Not found."))).toContain("Not found.");
+  });
+});
+
 describe("the history", () => {
+  it("shows a version formatted, the items of a list as items", () => {
+    const versions = [
+      { fileId: project.id, version: 1, text: "Sells **shoes**.", structure: null, items: null, savedAt: Date.now(), savedBy: "Ana", proposalId: null },
+      { fileId: memory.id, version: 2, text: memory.text, structure: null, items: [{ ...memory.items![0]!, text: "Use **plain** words." }], savedAt: Date.now(), savedBy: "Ana", proposalId: null },
+    ];
+    const at = (open: number) => plain(renderToStaticMarkup(createElement(VersionList, { versions, open, onOpen: () => undefined })));
+    expect(at(1)).toMatch(/<strong[^>]*>shoes<\/strong>/);
+    expect(at(2)).toMatch(/<strong[^>]*>plain<\/strong>/);
+    expect(at(2)).not.toContain("ctx_aaaaaaaa");
+    expect(at(1)).not.toContain("<pre");
+  });
+
   it("lists the versions newest first and shows the chosen one's text", () => {
     const versions = [
       { fileId: memory.id, version: 1, text: "", structure: null, items: [], savedAt: Date.now(), savedBy: "Catervas", proposalId: null },
@@ -247,6 +346,17 @@ describe("a waiting proposal", () => {
     expect(page).toContain(proposal.text);
     expect(page).toContain(CONTEXT_WORDS.approve);
     expect(page).toContain(CONTEXT_WORDS.refuse);
+  });
+
+  it("shows the text now and the text after formatted, and says when the item is gone", () => {
+    const card = (before: string | null | undefined) =>
+      plain(renderToStaticMarkup(createElement(ProposalCard, { proposal: { ...proposal, text: "Answer in **three** sentences." }, file: summary(memory), before, onApprove: () => undefined, onRefuse: () => undefined })));
+    expect(card("Answer in `plain` words.")).toMatch(/<code[^>]*>plain<\/code>/);
+    expect(card("Answer in `plain` words.")).toMatch(/<strong[^>]*>three<\/strong>/);
+    expect(card("Answer in `plain` words.")).not.toContain("<pre");
+    expect(words(card(null))).toContain(CONTEXT_WORDS.gone);
+    // The file is not read yet: the card does not say that the item is gone.
+    expect(words(card(undefined))).not.toContain(CONTEXT_WORDS.gone);
   });
 
   it("names what a proposal does, and finds a section of the project description by its heading", () => {
