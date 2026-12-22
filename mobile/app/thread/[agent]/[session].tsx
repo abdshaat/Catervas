@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams } from "expo-router";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { buildTranscript, type ChatItem } from "../../../../packages/web/src/chat";
@@ -37,7 +37,7 @@ export default function Thread() {
   const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
   const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
 
-  const box = useRef<TextInput>(null);
+  const box = useRef<ComponentRef<typeof TextInput>>(null);
   const send = async () => {
     const words = text.trim();
     if (words === "" || sending) return;
@@ -81,7 +81,7 @@ export default function Thread() {
             )}
           </View>
         }
-        ListFooterComponent={chat?.loading ? <ActivityIndicator accessibilityLabel="Loading" style={{ margin: 24 }} /> : null}
+        ListFooterComponent={chat?.loading ? <ActivityIndicator accessibilityLabel="Loading" style={{ margin: 24 }} /> : undefined}
       />
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 12, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 12), borderTopWidth: 1, borderTopColor: colours.line }}>
         <TextInput
