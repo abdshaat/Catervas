@@ -1,6 +1,6 @@
 # Giving agents an AI model
 
-Each agent needs an AI model to think with, such as Claude or GPT. Catervas provides no AI model and no account. You bring your own keys and plans, and you pay their makers directly.
+Each agent needs an AI model to think with, such as Claude or GPT. Catervas provides no AI model and no account for one. You bring your own keys and plans, and you pay their makers directly.
 
 Each agent has its own **Model center**, which keeps its keys and plans. An agent uses only the keys in its own Model center. Other agents of the workspace do not get them, so you choose the models of each agent apart.
 

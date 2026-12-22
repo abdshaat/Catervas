@@ -132,6 +132,17 @@ If Catervas cannot reach email setup, check which copy of Catervas you started. 
 
 Warning: Keep your client secret out of chat. Enter it only in the **Client secret** field.
 
+#### Two ways to connect
+
+When Catervas offers Catervas's own email app, the setup first asks how you want to connect:
+
+- **Sign in to Catervas** uses Catervas's own app. You press one button and approve on Microsoft's or Google's page. This way needs an optional [Catervas account](/guide/catervas-account), and limits apply to each account. If you have no account yet, **Sign in to Catervas** opens the sign-in, and the setup continues after you link this computer.
+- **Use your own app** shows the numbered steps below. Your email never passes through catervas.com.
+
+Only the owner of the computer can use the first way. Where Catervas does not offer its own app, for example for Gmail today, the setup shows the numbered steps at once.
+
+With either way, your email goes directly between this computer and Microsoft or Google. With Catervas's app, catervas.com renews the sign-in about once an hour while an agent uses the mailbox. It keeps no email and no sign-in.
+
 #### Connect Gmail
 
 1. Select **Open Google Cloud**. Choose the account that owns your mailbox.
