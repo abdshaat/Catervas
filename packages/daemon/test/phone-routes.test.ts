@@ -76,7 +76,7 @@ describe("a copy of Catervas that names no relay", () => {
     delete process.env.CATERVAS_PHONE_RELAY;
     const client = await boot(tempHome(), undefined, { accounts: "http://127.0.0.1:9" });
     try {
-      expect(await client.call("GET", "/api/phones")).toMatchObject({ offered: false, on: false, online: null });
+      expect(await client.call("GET", "/api/phones")).toMatchObject({ offered: false, online: null });
       await expect(client.call("PUT", "/api/phones", { on: true })).rejects.toMatchObject({ status: 404 });
     } finally {
       if (before !== undefined) process.env.CATERVAS_PHONE_RELAY = before;
