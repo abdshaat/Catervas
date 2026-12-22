@@ -4,6 +4,8 @@ Each agent needs an AI model to think with, such as Claude or GPT. Catervas prov
 
 Each agent has its own **Model center**, which keeps its keys and plans. An agent uses only the keys in its own Model center. Other agents of the workspace do not get them, so you choose the models of each agent apart.
 
+An agent on Claude Code can also sign in to your Claude account itself, in its **Claude Connectors** tab. While one of those connectors is on, the agent thinks with the plan of that account, and the keys in its Model center wait. See [Claude Connectors](/connectors-and-skills#claude-connectors).
+
 ## Each agent's Model center
 
 Open the workspace, then **Settings**. The Model center is the first part. A row of tabs at its top holds one tab for each agent of the workspace. Choose an agent's tab. Everything under the tabs belongs to that agent alone: its keys, its order and what it does at a limit.

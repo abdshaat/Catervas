@@ -35,14 +35,15 @@ describe("the tab", () => {
 describe("before the sign-in", () => {
   it("shows the three steps and one main button", () => {
     const html = draw({});
-    for (const words of ["Sign in to Claude", "Choose on claude.ai", "Rosa"]) expect(html).toContain(words);
+    for (const words of ["Sign in to Claude", "Choose at claude.ai", "Rosa"]) expect(html).toContain(words);
     expect(html).not.toContain('role="switch"');
   });
 
   it("shows the page to open and the box for a code while a sign-in waits", () => {
-    const html = draw({ signingIn: { page: "https://claude.com/cai/oauth/authorize?code=true" } });
+    const html = draw({ signingIn: { page: "https://claude.com/cai/oauth/authorize?code=true", codePage: "https://claude.ai/oauth/authorize?z-abc" } });
     expect(html).toContain('href="https://claude.com/cai/oauth/authorize?code=true"');
-    expect(html).toContain("Paste the code");
+    expect(html).toContain('href="https://claude.ai/oauth/authorize?z-abc"');
+    expect(html).toContain("paste the code");
     expect(html).toContain("Cancel");
   });
 

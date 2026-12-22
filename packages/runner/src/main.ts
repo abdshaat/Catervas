@@ -141,6 +141,7 @@ const connection: HarnessConnection = new AcpConnection(
   launch.systemPrompt,
   // Claude Code keeps its record of each conversation here. It is read to learn when what a conversation waits on has ended.
   launch.env.CLAUDE_CONFIG_DIR ? path.join(launch.env.CLAUDE_CONFIG_DIR, "projects") : null,
+  launch.programSettings,
 );
 
 function writePidFile(): void {

@@ -204,6 +204,35 @@ When Catervas first starts after the removal of the former mailbox, it does thes
 
 Caution: If you added a domain for email in Catervas, remove its alias rules in your own Cloudflare account. Catervas does not change your Cloudflare account, and mail to those addresses now goes back to its sender.
 
+## Claude Connectors
+
+An agent on Claude Code can also use the connectors of your own Claude account. These are the services that you connect at claude.ai, such as Gmail, Google Calendar and Microsoft 365. They need no second setup in Catervas.
+
+You need a Claude plan and an agent that runs on this computer. An agent in a container and an agent on Codex do not have this tab.
+
+### Give an agent your Claude connectors
+
+1. Open the agent, then its **Claude Connectors** tab.
+2. Press **Sign in to Claude**. Anthropic's page opens in a new tab.
+3. Sign in there and approve. The tab in Catervas then shows your account.
+4. Press **Choose at claude.ai**, and connect a service there.
+5. Return to Catervas. The service that you connected is now on for this agent.
+
+If your browser is on another computer than Catervas, press **Get a code from Claude**. Then paste the code in the box.
+
+### Choose what the agent can use
+
+Every connector of your Claude account is off at first. Switch on the ones that this agent needs. Your other agents do not get them, even when they are signed in to the same Claude account.
+
+After you switch a connector on or off, the agent starts again and its task carries on. If you switch one off, Catervas refuses it at once.
+
+- **While a connector is on, the agent thinks with your Claude plan.** The keys in its Model center wait until every Claude connector is off. If the plan reaches its limit, the agent does not move to one of those keys.
+- **The levels of access do not cover these connectors.** Claude Code asks you before it uses one, unless the agent's mode or approvals let it act alone.
+- **The plugins and skills of your Claude account stay out.** Only connectors reach the agent.
+- **Claude Code keeps the sign-in** in the agent's own folder on this computer. Catervas reads your email address, your plan and the names of your connectors, and not the sign-in.
+
+**Sign out** in the same tab removes the sign-in and every choice. To disconnect a service itself, use claude.ai.
+
 ## The list of well-known services
 
 Catervas Skills & Connectors holds about 150 connectors. Each entry shows the service's logo. Most sign in through the browser, so you type no address and no key. A few need no sign-in at all. Some are programs that run on your computer, such as a browser that the agent can drive. A card says when a connector needs a key, needs a paid plan, or runs on your computer.

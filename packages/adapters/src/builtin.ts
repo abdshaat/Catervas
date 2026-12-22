@@ -120,6 +120,7 @@ const MANIFESTS: HarnessManifestInput[] = [
         ],
       },
     ],
+    claudeAccount: true,
     keyEnv: "ANTHROPIC_API_KEY",
     // What "claude setup-token" prints is a long-lived sign-in, which goes in a variable of its own.
     keyEnvFor: [{ prefix: "sk-ant-oat", env: "CLAUDE_CODE_OAUTH_TOKEN" }],

@@ -25,6 +25,7 @@ import { CommandBar } from "./CommandBar";
 import { ConversationBar } from "./Conversations";
 import { Discord } from "./Discord";
 import { AgentConnectors } from "./AgentConnectors";
+import { ClaudeConnectors } from "./ClaudeConnectors";
 import { GlobalSettings } from "./GlobalSettings";
 import { VoiceTyping } from "./VoiceTyping";
 import { Groups } from "./Groups";
@@ -760,6 +761,8 @@ function AgentPage({
             <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} onOpenConnectors={() => setTab("connectors")} />
           ) : tab === "connectors" ? (
             <AgentConnectors agent={agent} />
+          ) : tab === "claude-connectors" && agent.claudeConnectors ? (
+            <ClaudeConnectors key={agent.id} agent={agent} />
           ) : tab === "loops" && offers.loops ? (
             <LoopsView agent={agent} />
           ) : tab === "skills" ? (

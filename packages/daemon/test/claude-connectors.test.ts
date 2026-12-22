@@ -129,6 +129,7 @@ describe("an agent's Claude connectors", () => {
     await client.call<ModelCenterView>("POST", `/api/agents/${agent.id}/model-center/keys`, { key: "sk-ant-api03-test-0001" });
     const started = await post(agent.id, "sign-in");
     expect(started.signingIn?.page).toBe("https://claude.com/cai/oauth/authorize?code=true");
+    await vi.waitFor(async () => expect((await view(agent.id)).signingIn?.codePage).toBe("https://claude.ai/oauth/authorize?z-abc"), { timeout: 5_000, interval: 50 });
     await signedIn(agent);
     const now = await view(agent.id);
     expect(now.account).toMatchObject({ email: "ada@example.com", plan: "max" });
