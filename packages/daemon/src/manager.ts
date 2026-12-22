@@ -19,7 +19,7 @@ import { archiveBoards, noteJobsFromBoard } from "./board-left.js";
 import type { DesignSystem } from "./design-system.js";
 import { EventEmitter } from "node:events";
 import { tomlProblem, yamlProblem } from "./settings-text.js";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -4910,6 +4910,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.startOnSource(id);
   }
 
+  /** A fingerprint of the connectors that an agent gets at a start, to tell whether a later choice changed them. It holds no secret. */
+  private connectionsOf(spec: AgentSpec, planId: string | null, version: string | null): string {
+    const all = [
+      this.mcpServers(spec),
+      this.offersClaudeConnectors(spec) ? this.claudeConnectors.launch(spec.id) : null,
+      this.offersChatGptConnectors(spec) ? this.chatgptConnectors.overrides(spec.id, planId, version) : null,
+    ];
+    return createHash("sha256").update(JSON.stringify(all)).digest("hex");
+  }
+
   private startOnSource(id: string, preferSource?: string): Promise<AgentView> {
     return this.locked(id, async () => {
       const record = this.record(id);
@@ -4973,11 +4983,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           launch.env.BROWSER = this.browserProgram(id).program;
         }
         const claude = this.offersClaudeConnectors(spec) ? this.claudeConnectors.launch(id) : null;
+        const planId = fromCenter?.source.kind === "chatgpt" ? fromCenter.source.id : null;
+        const given = this.connectionsOf(spec, planId, detected.version);
         if (claude) Object.assign(launch.env, claude.env);
         if (adapter.chatgptAccount && spec.runtime.type === "local") {
           // Codex would load every connector and plugin of the ChatGPT account it runs on.
           const start = this.codexStart(id);
-          writeCodexStart(start, detected.path, this.chatgptConnectors.overrides(id, fromCenter?.source.kind === "chatgpt" ? fromCenter.source.id : null, detected.version));
+          writeCodexStart(start, detected.path, this.chatgptConnectors.overrides(id, planId, detected.version));
           launch.env[adapter.chatgptAccount.program] = start;
         }
         // The new runner numbers its events on from the last one in the history.
@@ -5019,9 +5031,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.carryOn(id);
         this.jobs.onStarted(id);
         this.notices.onStarted(id);
-        // A connector changed while it started. After this start, because the restart waits for the same lock.
+        // A connector changed while it started. Most often this start has the change already, and another start would
+        // only cut off a message on its way. The restart comes after this start, because it waits for the same lock.
         const changed = this.restartWhenIdle.get(id);
-        if (changed) void this.restartToConnect(id, changed).catch(() => undefined);
+        if (changed && this.connectionsOf(this.record(id).spec, planId, detected.version) === given) this.restartWhenIdle.delete(id);
+        else if (changed) void this.restartToConnect(id, changed).catch(() => undefined);
       } catch (error) {
         this.restartWhenIdle.delete(id);
         this.live.get(id)?.client?.close();
