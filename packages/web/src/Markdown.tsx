@@ -1,5 +1,5 @@
 import { Fragment, memo, type ReactNode } from "react";
-import { listNumbers, parseBlocks, type Block, type Inline } from "./markdown";
+import { listNumbers, parseBlocks, type Block, type Inline } from "./markdownLogic";
 import { store } from "./store";
 
 function inline(nodes: Inline[]): ReactNode {
@@ -54,13 +54,16 @@ function inline(nodes: Inline[]): ReactNode {
 }
 
 const HEADING = ["text-[19px]", "text-[17px]", "text-[15.5px]", "text-[14.5px]"];
+/** The headings of `small`, for text inside a panel that has a title of its own. */
+const SMALL_HEADING = ["text-[16px]", "text-[15px]", "text-[14px]", "text-[13.5px]"];
 
-function block(node: Block, key: number): ReactNode {
+function block(node: Block, key: number, small: boolean): ReactNode {
   switch (node.kind) {
     case "heading": {
-      const size = HEADING[Math.min(node.level, HEADING.length) - 1];
+      const sizes = small ? SMALL_HEADING : HEADING;
+      const size = sizes[Math.min(node.level, sizes.length) - 1];
       return (
-        <p key={key} role="heading" aria-level={node.level} className={`${size} mt-1 font-semibold tracking-tight`}>
+        <p key={key} role="heading" aria-level={node.level} className={`${size} ${small ? "pt-2 first:pt-0" : "mt-1"} font-semibold tracking-tight`}>
           {inline(node.content)}
         </p>
       );
@@ -132,8 +135,12 @@ function block(node: Block, key: number): ReactNode {
   }
 }
 
-/** An agent's reply, with its headings, lists, code and links shown as such. */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+/** An agent's reply, with its headings, lists, code and links shown as such. `small` is the size of a panel's text. */
+export const Markdown = memo(function Markdown({ text, small = false }: { text: string; small?: boolean }) {
   // A long word, link or path breaks where it must, as the person's own messages do, instead of pushing the chat sideways.
-  return <div className="min-w-0 space-y-3 text-[14.5px] leading-relaxed [overflow-wrap:anywhere]">{parseBlocks(text).map(block)}</div>;
+  return (
+    <div className={`min-w-0 leading-relaxed [overflow-wrap:anywhere] ${small ? "space-y-2.5 text-[13.5px]" : "space-y-3 text-[14.5px]"}`}>
+      {parseBlocks(text).map((node, index) => block(node, index, small))}
+    </div>
+  );
 });

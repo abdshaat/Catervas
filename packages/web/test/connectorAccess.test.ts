@@ -14,7 +14,7 @@ import {
   loosenedBy,
   looseningQuestion,
   sharedLevel,
-} from "../src/connectorAccess.js";
+} from "../src/connectorAccessLogic.js";
 
 const category = (name: string, level: AccessLevel, more: Partial<AccessCategoryView> = {}): AccessCategoryView => ({
   name,

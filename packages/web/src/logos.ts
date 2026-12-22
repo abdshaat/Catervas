@@ -227,6 +227,10 @@ COLOURED_LOGOS["honeycomb"] = "/logos/honeycomb-tile.svg";
 for (const name of ["axiom", "zoominfo", "customerio", "exa"]) COLOURED_LOGOS[name] = `/logos/${name}.svg`;
 // Round 17: Tavily's near-black logo, from tavily-ai/tavily-hermes-plugin (MIT), on a white tile.
 COLOURED_LOGOS["tavily"] = "/logos/tavily-tile.svg";
+// Round 18: six connectors that had only an initial. Canva's mark is Devicon's (MIT) and Firecrawl's is from Lobe Icons
+// (MIT). Granola, Gamma and Fireflies publish theirs in repositories of their own under an open licence (see NOTICE).
+for (const name of ["canva", "firecrawl", "granola", "gamma", "fireflies"]) COLOURED_LOGOS[name] = `/logos/${name}.svg`;
+COLOURED_LOGOS["microsoft-learn"] = "/logos/microsoft.svg";
 // Round 7: connectors named after a tool whose coloured file has the tool's own name.
 Object.assign(COLOURED_LOGOS, {
   "chrome-devtools": "/logos/chrome.svg",

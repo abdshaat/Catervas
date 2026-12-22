@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { GroupView } from "@catervas/daemon";
 import { store, useCatervas } from "./store";
 import { ThreadCard } from "./Threads";
-import { settledAt, settledByDay } from "./threads";
+import { settledAt, settledByDay } from "./threadsLogic";
 import { EmptyNote } from "./ui";
 
 /**

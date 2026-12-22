@@ -13,7 +13,7 @@ Catervas opens the installation page in the GitHub tab. If the tab closes or the
 
 When you return, Catervas checks access and updates the list. If GitHub needs more time, select **Check again**. A repository that allows only read access does not allow agents to push changes.
 
-To limit the workspace to fewer repositories, select **Choose repositories**. Changes on GitHub do not remove limits you already set in Catervas.
+To limit the workspace to fewer repositories, tick them in the list. Changes on GitHub do not remove limits you already set in Catervas.
 
 ## Connect an agent
 
@@ -86,13 +86,14 @@ An agent can have an account of its own, set in its own **Settings**. Such an ag
 
 ## Choosing the repositories the agents work on
 
-Until you choose, the agents of a workspace can work on every repository that its GitHub account can reach. To keep them to a few:
+Until you choose, the agents of a workspace can work on every repository that its GitHub account can reach. The list of these repositories is in the GitHub panel as soon as the workspace is connected. To keep the agents to a few:
 
 1. Press the GitHub button at the right end of the bar at the top.
-2. Press **Choose repositories**, and tick the repositories for the agents. The search box finds a repository by name. To try one that is not in the list, type it as owner/name, such as `catervas/website`.
-3. Press **Connect**.
+2. Tick the repositories for the agents.
 
-Catervas asks GitHub about each repository before it connects it. Catervas marks a repository **Connected** when the account can see it and push to it. Any other repository is not connected, and the panel says why. For example:
+The first tick moves the choice from **All repositories** to **Only the ones that I tick**. Catervas saves each tick at once. The search box finds a repository by name. To try one that is not in the list, type it as owner/name, such as `catervas/website`, and tick it.
+
+Catervas asks GitHub about each repository before it saves it. A repository that the agents cannot work on shows the reason under its name, and does not keep its tick. For example:
 
 - GitHub does not show the repository to the account. The reason is one of these:
   - the repository does not exist
@@ -101,9 +102,11 @@ Catervas asks GitHub about each repository before it connects it. Catervas marks
 - The account can read it but not change it.
 - It is archived on GitHub, so nothing can be pushed to it.
 
-The other repositories that you ticked are connected all the same. Each time you open the panel, Catervas checks the connected repositories with GitHub again. Someone can remove the access to a repository on GitHub. Such a repository then shows as **Not connected**, with the reason. It stays so until you fix it on GitHub or disconnect it with its ✕.
+The other repositories that you ticked are saved all the same. Each time you open the panel, Catervas checks the ticked repositories with GitHub again. Someone can remove the access to a repository on GitHub. Such a repository keeps its tick and shows the reason, until you fix it on GitHub or remove its tick.
 
-After you choose, Catervas gives the GitHub sign-in to the agents' git and `gh` only for the connected repositories. Catervas also offers only those repositories when you copy a repository into an agent. At their next start, Catervas tells the agents which repositories they can use. An agent that needs another repository asks you to connect it. **Let the agents use every repository** removes the choice again.
+If you remove the last tick, the agents cannot use any repository on GitHub.
+
+After you choose, Catervas gives the GitHub sign-in to the agents' git and `gh` only for the ticked repositories. Catervas also offers only those repositories when you copy a repository into an agent. At their next start, Catervas tells the agents which repositories they can use. An agent that needs another repository asks you to connect it. **All repositories** removes the choice again.
 
 ::: tip The firm limit is on GitHub
 Catervas checks the repository each time git asks for the sign-in. This check keeps the agents to the connected repositories in their normal work. GitHub itself limits only what the account, or the app that it signed in through, got there.

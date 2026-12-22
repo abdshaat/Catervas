@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, attachmentNoteLine, type StoredEvent } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, forAnotherAgent, takeBack, uploadChosen, type Attached } from "../src/attach";
-import { buildTranscript } from "../src/chat";
+import { buildTranscript } from "../src/chatLogic";
 
 const file = (name: string, text = "# hi") => new File([text], name);
 /** A file of this many bytes, without holding them, so that a 21 MB file costs nothing to make. */

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AgentView, SkillCatalogEntry, SkillInfo } from "@catervas/daemon";
 import { CatalogPicker } from "./Catalog";
 import { CategoryMark, Directory, RowGrid, Shelf } from "./Directory";
-import { DIRECTORY_CATEGORIES, directoryCategory } from "./directory";
+import { DIRECTORY_CATEGORIES, directoryCategory } from "./directoryLogic";
 import { pageOf } from "./paging";
 import type { Holder } from "./Settings";
 import { skillLibrary, type LibrarySkill } from "./skillLibrary";

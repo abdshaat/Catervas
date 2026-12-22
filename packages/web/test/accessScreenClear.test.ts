@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { splitBySeen, toolWords, unseenWords } from "../src/connectorAccess";
+import { splitBySeen, toolWords, unseenWords } from "../src/connectorAccessLogic";
 import { connectorTitle } from "../src/connectorNames";
 import { connectorsWords, skillsWords } from "../src/Settings";
 

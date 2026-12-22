@@ -107,6 +107,8 @@ describe("what the dashboard shows is the place in the address", () => {
     expect(shownPlace(shown({ ...fresh, page: "agents" }))).toEqual({ page: "start" });
     expect(shownPlace(shown({ firstUse: { asked: true }, askingFirstUse: true, agents: [{}], groups: [] }))).toEqual({ page: "start" });
     expect(shownPlace(shown({ firstUse: { asked: true }, agents: [], groups: [], page: "agents" }))).toEqual({ page: "home" });
+    // The start page waits for a sign-in, over the chat of the agent that it made.
+    expect(shownPlace(shown({ firstUse: { asked: true }, askingFirstUse: true, agentUnderStart: true, agents: [{}], groups: [{}], page: "agents", selectedAgentId: "ag_1" }))).toEqual({ page: "agents", agentId: "ag_1", sessionId: null });
   });
 
   it("is the agent's tab and the Settings section that are open", () => {

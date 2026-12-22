@@ -20,12 +20,12 @@ import {
   stepsFor,
   type Step,
   type StepAction,
-} from "./firstUse";
+} from "./firstUseLogic";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, LogoLockup } from "./ui";
 import { openDirectory } from "./Directory";
 import { suggestedWhere } from "./where";
-import { workspacePrograms } from "./workspaceProgram";
+import { workspacePrograms } from "./workspaceProgramLogic";
 
 /**
  * The start page, shown while a person has no workspace (owner, 6 December 2026): the name of their first project, its

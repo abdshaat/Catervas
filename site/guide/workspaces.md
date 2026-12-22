@@ -29,7 +29,7 @@ A new workspace comes with two things, so that you can begin at once:
 
 - **Its own agent**, named after the workspace with "-agent" at the end, such as "Catervas-agent". You can add more agents later. On the card, **Its agent** asks which agent program the agent must use, Claude Code or Codex. It asks because you cannot change the program after Catervas makes the agent. At first it chooses the program of your most recent agent, or else Claude Code when it is on your computer. Choose **No agent for now** to make the workspace empty and add its agent later.
 
-  Catervas provides no AI model, so a new agent asks for one in its chat. For Claude Code, the box takes an Anthropic API key or a Claude subscription token. For Codex, it takes a ChatGPT plan. The key or plan goes in the agent's own Model center. You pay the model's maker directly. Read more in [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model).
+  Catervas provides no AI model, so a new agent asks for one in its chat. For Claude Code, you sign in to Claude or paste an Anthropic API key. For Codex, it takes a ChatGPT plan. The key or plan goes in the agent's own Model center. You pay the model's maker directly. Read more in [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model).
 
   The agent runs in the same place (this computer or a container) as your most recent agent on the same program. It starts with an empty Model center of its own. Add a key there, or in the box in its chat. If you have no agent on that program, the new agent runs on this computer. Catervas leaves out marks that an agent's name cannot hold, such as `&` or brackets. So "R&D" gets "RD-agent". When the name is taken, Catervas adds a number, as in "Catervas-agent-2".
 
@@ -48,7 +48,7 @@ A ready-made space starts a workspace set up for one kind of work, so that it is
 | **Content generation** | Content brief, Style guide | Writing | Weekly content ideas, Mondays at 09:00 |
 | **Marketing** | Marketing brief, Brand voice | Marketing | Weekly content plan, Mondays at 09:00 |
 
-Fill in the starter pages with the agent first, because the agent reads them before it works. The workspace's agent gets the connectors and skills of one ready-made set from **Skills & Connectors** that work without a sign-in. You can add the rest of the set from **Skills & Connectors**.
+Fill in the starter pages with the agent first, because the agent reads them before it works. The workspace's agent gets the connectors and skills of one ready-made set from **Catervas Skills & Connectors** that work without a sign-in. You can add the rest of the set from **Catervas Skills & Connectors**.
 
 The job is switched off. It does nothing until you switch it on in **Schedule**. You can change its time and its words first. A workspace with no agent gets the pages, but no ready-made set and no job.
 
@@ -65,7 +65,7 @@ The sidebar on the left holds every place of Catervas. From the top down, it has
 - **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New thread** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New thread** starts it first.
 - **The places**, always in this order: **Home**, **Waiting on you**, **Settled**, **[Artifacts](/guide/artifacts)** and **Schedule**. **Waiting on you** shows a pink count: the number of unsettled threads in the workspace. **Settled** lists the threads that are finished. [Threads](/guide/threads) explains both. **Schedule** shows the number of jobs.
 - **Agents**, with a row for each agent of the workspace.
-- **At the foot**: **First steps** while the checklist is on, then **Skills & Connectors**, **Settings** and your own row, with your initial, your name and your email.
+- **At the foot**: **First steps** while the checklist is on, then **Catervas Skills & Connectors**, **Settings** and your own row, with your initial, your name and your email.
 
 The sidebar does not show a place that this Catervas does not offer. For agents in no workspace, only **Home** and **Waiting on you** show.
 
@@ -111,7 +111,7 @@ Under the heading **Catervas** come the parts for the whole of Catervas: **Appea
 
 Every screen has one thin bar at the top. In a place of a workspace, the bar shows the workspace's name, then **›** and the place, such as "Catervas › Pages". At its right end are GitHub's **Connect** button and the workspace's **⋯** menu. When the workspace has a GitHub account, the account's name shows in place of **Connect**. On **Home**, the bar also shows the model use of this month.
 
-An agent's bar shows its Cato, its name and its state, such as **Ready** or **Stopped**. A phone does not show the state. On the **Chat** tab, the bar also shows the name of the open conversation. Press this name to see the agent's other conversations or to search them. The buttons beside it start a new conversation and show the progress panel. Then come the agent's parts as small tabs: **Chat**, **Connectors**, **Skills**, **Loops** and **Customize**. On a screen narrower than 1280 pixels, the tabs show only their symbols. **Start** or **Stop** is at the right end. To see the agent's program, point at its Cato. The agent's **⋯** menu also opens its **Terminal**, where this Catervas offers it.
+An agent's bar shows its Cato, its name and its state, such as **Ready** or **Stopped**. A phone does not show the state. On the **Chat** tab, the bar also shows the name of the open conversation. Press this name to see the agent's other conversations or to search them. The buttons beside it start a new conversation and show the progress panel. Then come the agent's parts as small tabs: **Chat**, **Connectors**, **Skills**, **Loops** and **Customize**. An agent on Claude Code also has **Claude Connectors**. On a screen narrower than 1280 pixels, the tabs show only their symbols. On the **Chat** tab, some tabs of an agent on Claude Code show only their symbols on a wider screen too. **Start** or **Stop** is at the right end. To see the agent's program, point at its Cato. The agent's **⋯** menu also opens its **Terminal**, where this Catervas offers it.
 
 ### On a phone
 
@@ -175,7 +175,7 @@ The sidebar lists the workspace's agents under the heading **Agents**. Press the
 - how many connectors and skills it can use
 - the ready-made sets that it has, such as Writing or Research
 
-If an agent has no sets, its row shows **Add a set**. **Add a set** opens the ready-made sets at the top of **Skills & Connectors**. Press an agent to open its chat.
+If an agent has no sets, its row shows **Add a set**. **Add a set** opens the ready-made sets at the top of **Catervas Skills & Connectors**. Press an agent to open its chat.
 
 ## The workspace's Home
 
@@ -311,7 +311,7 @@ Changes wait in a bar at the bottom, **You changed this job**, until you press *
 - **Wakes up**: every day, weekdays, weekends, one day of the week or days you choose, and a time. Times are on the clock of the computer that Catervas runs on. A job made only of code steps can also wake every few minutes.
 - **Effort**: how hard the agent thinks on each step, where its program offers a choice. The line under it says what the chosen level means. **Low** is the default and suits most jobs. A higher level thinks longer, so each run takes longer and costs more. This setting is for the job only, and the agent's own conversations keep their own setting. When the agent's program has no effort setting, the panel says so.
 - **Model**: which model the job's runs use. **Same as the agent** is the default. The other choices are the models that the agent's program offers. When you change **Runs as**, the list changes at once. If the new agent does not list the selected model, the job uses **Same as the agent**. The models appear after the agent's first conversation. Like the effort, the model is for the job only.
-- **Only for this job**: connectors and skills from **Skills & Connectors** that the job's runs get, on top of the agent's own. Choose them from **Add a connector or skill…**. Each run gets them when it begins and loses them when it ends. So the agent's ordinary chats never see them. As a result, the cost of a paid connector, such as a search service, stays with this one job.
+- **Only for this job**: connectors and skills from **Catervas Skills & Connectors** that the job's runs get, on top of the agent's own. Choose them from **Add a connector or skill…**. Each run gets them when it begins and loses them when it ends. So the agent's ordinary chats never see them. As a result, the cost of a paid connector, such as a search service, stays with this one job.
 
   If a connector needs a key, it asks for the key here after you save the job. Catervas keeps the key for this job alone. You can give a connector that you sign in to through the browser only to an agent, not to a job.
 

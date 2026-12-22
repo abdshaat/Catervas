@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { greetingFor, messageFor, offeredAgent, placeholderFor, promptableAgents, rememberAgent, rememberedAgent } from "../src/homePrompt";
+import { greetingFor, messageFor, offeredAgent, placeholderFor, promptableAgents, rememberAgent, rememberedAgent } from "../src/homePromptLogic";
 
 const agent = (id: string, state: string, jobsOnly = false) => ({ id, state, jobsOnly }) as never as { id: string; state: "running" | "stopped"; jobsOnly: boolean };
 

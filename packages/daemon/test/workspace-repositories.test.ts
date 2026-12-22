@@ -335,6 +335,63 @@ describe("choosing a workspace's repositories", () => {
     expect((await repositoriesOf(plain.id)).appSettingsUrl).toBeNull();
   });
 
+  it("keeps every repository in use when the first one chosen is refused", async () => {
+    github.setRepositories("first-refused", [
+      { fullName: "first-refused/code", private: true },
+      { fullName: "first-refused/handbook", private: false, push: false },
+    ]);
+    const { space, agent } = await workspaceAs("first-refused");
+    const answer = await connect(space.id, ["first-refused/handbook"]);
+    expect(answer).toMatchObject({ chosen: false, connected: null, repositories: [{ status: "failed" }] });
+    expect((await groupView(space.id)).connectedRepositories).toBeNull();
+    expect(await gitSignInFor(agent, "first-refused/code")).toContain("username=first-refused");
+    // An empty choice is still the person's own: then no repository gets the sign-in.
+    expect(await connect(space.id, [])).toMatchObject({ chosen: true, connected: [] });
+  });
+
+  it("says which repositories are saved, apart from the ones refused", async () => {
+    const { space } = await workspaceAs("saved-names");
+    expect(await repositoriesOf(space.id)).toMatchObject({ connected: null });
+    expect((await connect(space.id, ["saved-names/billing", "saved-names/missing"])).connected).toEqual(["saved-names/billing"]);
+    expect((await repositoriesOf(space.id)).connected).toEqual(["saved-names/billing"]);
+    expect((await connect(space.id, null)).connected).toBeNull();
+  });
+
+  it("lists to choose from only what Catervas's app was given, and says which ones cannot be used", async () => {
+    const login = "app-list";
+    github.signInThroughApp(login);
+    github.setRepositories(login, [
+      { fullName: "team/hidden", private: false },
+      { fullName: "team/docs", private: false, push: false },
+      { fullName: "team/code", private: true },
+    ]);
+    github.grantedToApp.set(login, [
+      { fullName: "team/code", private: true },
+      { fullName: "team/docs", private: false, push: false },
+      { fullName: "team/extra", private: false },
+    ]);
+    const account = await signInAs(login);
+    expect(await client.call("GET", `/api/github/accounts/${account.id}/repositories`)).toEqual([
+      { fullName: "team/docs", private: false, reason: "This account only has read access." },
+      { fullName: "team/code", private: true },
+      { fullName: "team/extra", private: false },
+    ]);
+  });
+
+  it("says for an OAuth sign-in too which listed repositories cannot be used", async () => {
+    github.setRepositories("plain-list", [
+      { fullName: "plain-list/code", private: true },
+      { fullName: "plain-list/read", private: false, push: false },
+      { fullName: "plain-list/old", private: false, archived: true },
+    ]);
+    const account = await signInAs("plain-list");
+    expect(await client.call("GET", `/api/github/accounts/${account.id}/repositories`)).toEqual([
+      { fullName: "plain-list/code", private: true },
+      { fullName: "plain-list/read", private: false, reason: "plain-list can read it but not change it on GitHub." },
+      { fullName: "plain-list/old", private: false, reason: "It is archived on GitHub, so nothing can be pushed to it." },
+    ]);
+  });
+
   it("lists more than a hundred repositories to choose from", async () => {
     github.setRepositories(
       "busy",

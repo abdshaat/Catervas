@@ -171,6 +171,12 @@ export interface HarnessAdapter {
   install?: { command: string; docs: string };
   /** Look for a copy of the harness already installed on this machine. */
   detect(host: HostInfo): Promise<DetectedHarness | null>;
+  /** Whether the person is signed in to this harness on this computer. Only yes or no is learned, never who. */
+  signedIn?(detected: DetectedHarness, host: HostInfo): Promise<boolean>;
+  /** The helper program that connects Catervas to this harness, for a host that fetches it before it is needed. */
+  helper?: { package: string; version: string };
+  /** The fixed command that brings a copy that is too old for Catervas up to date, or null when it is new enough. */
+  update?(detected: DetectedHarness): string | null;
   /**
    * Write the harness's own config for this agent into its profile and say how
    * to launch it.
@@ -233,6 +239,11 @@ export interface HarnessAdapter {
    * the harness lists only a setup in a terminal.
    */
   signIns?: HarnessSignIn[];
+  /**
+   * Whether this harness is Claude Code, which can sign in to a person's Claude account and use the connectors of
+   * that account (`claude auth`). Its agents then have the tab Claude Connectors.
+   */
+  claudeAccount?: true;
   /**
    * The harness's own options that the dashboard does not show, such as a choice of service that follows
    * the sign-in instead.

@@ -4,7 +4,7 @@ import { withoutWorkspaceNote, type StoredEvent } from "@catervas/core";
 import { startDaemon, type AgentView, type Daemon, type GroupView } from "../src/index.js";
 import { StandInPeople } from "../src/sockets.js";
 import { Client, tempHome } from "./helpers.js";
-import { buildTranscript } from "../../web/src/chat.js";
+import { buildTranscript } from "../../web/src/chatLogic.js";
 
 /**
  * Authors on what people write, and the agent told who wrote: rule 3 of "People in a workspace" in the cloud

@@ -1,5 +1,6 @@
 import { AutomaticNotice } from "./AutomaticMessages";
-import { ChatMail } from "./PersonalMail";
+import { MailApproval } from "./MailApproval";
+import { MailDrafts } from "./MailDrafts";
 import { conversationNote } from "./agentWords";
 import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
@@ -13,7 +14,7 @@ import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
 import { subagentsOf, type Subagent } from "./subagents";
-import { threadOf as findThread } from "./threads";
+import { threadOf as findThread } from "./threadsLogic";
 import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
@@ -22,13 +23,13 @@ import {
   buildTranscript,
   refusedMessage,
   type ChatItem,
-} from "./chat";
+} from "./chatLogic";
 import { Chooser } from "./Chooser";
 import { Markdown } from "./Markdown";
 import { commandQuery, commandText, isComplete, matchCommands } from "./slashCommands";
 import { useVoiceInput, type VoiceInput } from "./speech";
 import { historyKey } from "./history";
-import { takeSuggestion } from "./firstUse";
+import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";
@@ -162,7 +163,7 @@ export function Chat({
   };
   const dropping = overChat > 0 && canAttach;
   const waitingForAnswer = transcript.items.some(
-    (item) => item.kind === "permission" && item.choice === undefined,
+    (item) => item.kind === "permission" && item.choice === undefined && item.review !== "drafts",
   );
   // A conversation is read a few turns at a time: the latest when it is
   // opened, and earlier ones only when the reader goes up in it.
@@ -364,7 +365,6 @@ export function Chat({
             </Button>
           )}
           <ConnectorNotices agent={agent} />
-          {agent.group && !agent.jobsOnly && !shared && !store.isLocal(sessionId) && <ChatMail key={conversationKey} agent={agent} thread={sessionId} busy={transcript.busy} />}
           {needsModel && (
             <ConnectModel
               key={agent.id}
@@ -666,6 +666,8 @@ function Item({
     case "tool":
       return <Tool item={item} />;
     case "permission":
+      if (item.review === "drafts") return <MailDrafts item={item} agent={agent} sessionId={sessionId} />;
+      if (item.review === "email") return <MailApproval item={item} agent={agent} sessionId={sessionId} />;
       return <Permission item={item} agent={agent} shared={shared} youId={youId} asker={asker} />;
     case "plan":
       return (

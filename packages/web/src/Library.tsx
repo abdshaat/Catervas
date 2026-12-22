@@ -13,7 +13,7 @@ import type {
 } from "@catervas/daemon";
 import { ServiceLogo } from "./Catalog";
 import { Directory, EcosystemsSection, ListRow, Modal, Shelf } from "./Directory";
-import { ofKind } from "./directory";
+import { ofKind } from "./directoryLogic";
 import { FloatingMenu, MenuItem, anchorBelow } from "./Menu";
 import { store } from "./store";
 import { Button, ConfirmButton, FIELD, PageHeader } from "./ui";
@@ -217,11 +217,11 @@ export function Library({
   return (
     <main className="fade-in min-h-0 flex-1 overflow-y-auto">
       {/* The thin header of the redesign of 16 December 2026, as every other screen has. */}
-      <PageHeader title="Skills & Connectors" onBack={onBack} alwaysBack={alwaysBack} />
+      <PageHeader title="Catervas Skills & Connectors" onBack={onBack} alwaysBack={alwaysBack} />
       <div className={`w-full max-w-[1120px] px-4 pt-6 pb-12 md:px-10 md:pt-8 mx-auto`}>
         <Directory
           headingLevel={1}
-          title="Skills & Connectors"
+          title="Catervas Skills & Connectors"
           intro={
             agents.length === 0
               ? "Make an agent to give these to. Each agent gets its own copy and sign-in."

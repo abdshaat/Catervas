@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { MODEL_SOURCE_KINDS } from "@catervas/core";
-import { ensureBridge } from "./bridges.js";
+import { ensureBridge, helpersFolder } from "./bridges.js";
 import { ContextRules, importContext, inspectContext } from "./context.js";
-import { detectBinary } from "./detect.js";
+import { detectBinary, answersYes } from "./detect.js";
 import { NODE_COMMAND, type HarnessAdapter, type MaterializeContext } from "./types.js";
 
 /** The models a kind of model access offers in the chat's model list. See ModelKindLaunch.models. */
@@ -83,6 +83,8 @@ export const HarnessManifest = z.object({
     .default([]),
   /** The folder where the harness reads every Markdown file as more instructions. See HarnessAdapter.extraFilesDir. */
   extraFilesDir: z.string().optional(),
+  /** Arguments that make the harness say whether the person is signed in to it, with exit code 0 for yes. */
+  signedInArgs: z.array(z.string()).optional(),
   /** The variable through which the harness accepts a key, for those who use one. */
   keyEnv: z.string().optional(),
   /** Other variables for other kinds of key, told apart by how the key begins. */
@@ -140,6 +142,8 @@ export const HarnessManifest = z.object({
   keyExtraEnv: z.record(z.string(), z.string()).optional(),
   /** The harness's own options that the dashboard does not show. See HarnessAdapter.hideOptions. */
   hideOptions: z.array(z.string()).optional(),
+  /** See HarnessAdapter.claudeAccount. */
+  claudeAccount: z.literal(true).optional(),
   /** The ways to sign in that Catervas offers itself. See HarnessAdapter.signIns. */
   signIns: z
     .array(
@@ -293,12 +297,21 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     ...(manifest.reopenOptions && { reopenOptions: manifest.reopenOptions }),
     ...(manifest.fallbackEnv && { fallbackEnv: manifest.fallbackEnv }),
     ...(manifest.keyExtraEnv && { keyExtraEnv: manifest.keyExtraEnv }),
+    ...(manifest.claudeAccount && { claudeAccount: true as const }),
     ...(manifest.signIns && { signIns: manifest.signIns }),
     ...(manifest.hideOptions && { hideOptions: manifest.hideOptions }),
     askMode: manifest.askMode,
     effort: manifest.effort,
     briefing: manifest.briefing,
     detect: (host) => detectBinary(manifest.binaries, manifest.versionArgs, host),
+    ...(manifest.signedInArgs && { signedIn: (detected, host) => answersYes(detected.path, manifest.signedInArgs!, host) }),
+    ...(manifest.launch.kind === "bridge" && { helper: { package: manifest.launch.package, version: manifest.launch.version } }),
+    ...(manifest.launch.kind === "bridge" && manifest.launch.needs && {
+      update: (detected) => {
+        const { needs } = manifest.launch as { needs: { version: string; update: string } };
+        return detected.version !== null && isOlder(detected.version, needs.version) ? needs.update : null;
+      },
+    }),
     profileEnv: (paths, detected) =>
       Object.fromEntries(
         Object.entries(manifest.env).map(([name, value]) => [
@@ -374,7 +387,7 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
         env,
         cwd: ctx.paths.workspace,
         // The helper lives in Catervas's folder on this machine.
-        mounts: [path.join(ctx.catervasHome, "bridges")],
+        mounts: [helpersFolder(ctx.catervasHome, entry)],
       };
     },
   };

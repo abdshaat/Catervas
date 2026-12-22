@@ -54,6 +54,8 @@ export interface RunnerLaunch {
   mcpServers: McpServerSpec[];
   /** The note that tells the harness it runs under Catervas, sent with every conversation. */
   systemPrompt?: string;
+  /** Settings of the program itself, given with every conversation. Only Claude Code's helper takes them. */
+  programSettings?: Record<string, unknown>;
 }
 
 export type RunnerRequest =

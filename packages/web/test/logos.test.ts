@@ -12,12 +12,10 @@ const names = [...catalog.matchAll(/(?:entry|open|program)\(\s*"[^"]+",\s*"([^"]
  * the service's initial. A name leaves this list when its logo is added.
  */
 const SHOWN_WITH_AN_INITIAL = new Set([
-  "canva", "granola", "gamma", "fireflies", "otter", "motherduck",
+  "otter", "motherduck",
   "plaid", "mercury", "incident-io", "amplitude", "launchdarkly",
   "hex", "semgrep", "jam", "attio", "gong", "klaviyo",
-  "pipedream", "deepwiki", "microsoft-learn",
-  "firecrawl",
-  "markitdown",
+  "pipedream", "deepwiki", "markitdown",
 ]);
 
 /**

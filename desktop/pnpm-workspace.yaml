@@ -1,0 +1,8 @@
+# The desktop app is installed on its own, apart from the rest of the repository, so that a Catervas without the app
+# never carries Electron. Only these packages may run a script of their own when they are installed.
+packages:
+  - "."
+nodeLinker: hoisted
+onlyBuiltDependencies:
+  - electron
+  - esbuild

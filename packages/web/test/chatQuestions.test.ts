@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatQuestion, StoredEvent } from "@catervas/core";
-import { buildTranscript } from "../src/chat";
-import { answeredWords, canSendAnswers, oneClickAnswer } from "../src/chatQuestions";
+import { buildTranscript } from "../src/chatLogic";
+import { answeredWords, canSendAnswers, oneClickAnswer } from "../src/chatQuestionsLogic";
 
 const colour: ChatQuestion = { question: "Which colour?", kind: "choice", choices: ["Blue", "Green"], multiple: false };
 const pages: ChatQuestion = { question: "Which pages?", kind: "choice", choices: ["Home", "Shop"], multiple: true };

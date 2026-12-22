@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./tunnel": {
+      "types": "./dist/tunnel.d.ts",
+      "default": "./dist/tunnel.js"
     }
   },
   "dependencies": {

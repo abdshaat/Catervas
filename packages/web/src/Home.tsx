@@ -162,7 +162,7 @@ export function Home({
           <div className="flex items-center gap-1">
             {offersLibrary(offers) && (
               <Button variant="quiet" icon={<LibrarySymbol size={14} />} onClick={openDirectory}>
-                Skills & Connectors
+                Catervas Skills & Connectors
               </Button>
             )}
             <NewAgent variant="button" harnesses={harnesses} containers={containers} groups={groups} />

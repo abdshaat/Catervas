@@ -51,6 +51,10 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
     say("Catervas could not find its own folder, so it cannot update itself. Install the newest release as the guide says: https://docs.catervas.com/guide/getting-started");
     return false;
   }
+  if (install.kind === "ready") {
+    say("This Catervas belongs to the desktop app. To update it, install the newest desktop app: https://github.com/abdshaat/Catervas/releases");
+    return false;
+  }
   let release: Release | null;
   try {
     release = await steps.latest();

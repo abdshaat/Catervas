@@ -44,11 +44,11 @@ import { Button, LogoMark, Seal, statusOf } from "./ui";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import { changedPages } from "./pageVersions";
 import { groupJobCount } from "./overview";
-import { conversationPulls, shownPullState, threadOf } from "./threads";
+import { conversationPulls, shownPullState, threadOf } from "./threadsLogic";
 import { PullRequestSymbol } from "./PullRequestSymbol";
 import { UNTITLED } from "./conversationMenu";
 import { chooseHistory } from "./conversationSidebarChoice";
-import type { GlobalSection } from "./globalSettings";
+import type { GlobalSection } from "./globalSettingsLogic";
 
 /**
  * The one sidebar of the dashboard (redesign of 16 December 2026, design system "Catervas dashboard"). It took the
@@ -574,7 +574,7 @@ function lastActive(session: SessionView): number {
   return session.lastActiveAt ?? session.createdAt;
 }
 
-/** Skills & Connectors, Settings and the person, at the foot of the sidebar. */
+/** Catervas Skills & Connectors, Settings and the person, at the foot of the sidebar. */
 function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView[]; onShown: () => void }) {
   const { offers, page, groups } = useCatervas();
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
@@ -584,7 +584,7 @@ function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView
       {(offers.shelf || offers.agents) && (
         <SideRow
           icon={<LibrarySymbol size={16} />}
-          label="Skills & Connectors"
+          label="Catervas Skills & Connectors"
           active={page === "library"}
           onClick={() => {
             store.showPage("library");

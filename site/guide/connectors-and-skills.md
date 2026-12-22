@@ -2,9 +2,9 @@
 
 A **connector** gives an agent an outside service or a local program to use, such as Notion, a database or a web browser. A **skill** is a set of written instructions that an agent can use when a task needs it.
 
-## Finding them in Skills & Connectors
+## Finding them in Catervas Skills & Connectors
 
-Every connector and skill is on the **Skills & Connectors** page. Open it from **Skills & Connectors** at the foot of the sidebar. At the top are a search box, a switch for **All**, **Connectors** or **Skills**, and an **Add** button to add your own. Below them come these parts:
+Every connector and skill is on the **Catervas Skills & Connectors** page. Open it from **Catervas Skills & Connectors** at the foot of the sidebar. At the top are a search box, a switch for **All**, **Connectors** or **Skills**, and an **Add** button to add your own. Below them come these parts:
 
 - **Yours**, with what you added yourself
 - the **Ready-made sets**
@@ -14,8 +14,8 @@ The four rows are:
 
 - **Most used**: what the agents and workspaces on this Catervas got most often. While they got little, the row shows a few good places to start, and says so.
 - **Trending**: a hand-picked list for the work that people most often give agents now.
-- **New**: what Skills & Connectors got most recently. **Show all** at the end of its heading lists every recent addition.
-- **Categories**: every connector and skill, sorted by what it is for. Each category has its own symbol. Examples are APIs and automation, Finance and legal, Sales and marketing, Servers and cloud, and Notes and memory. Press a category to see everything in it, and **Back to Skills & Connectors** to return.
+- **New**: what Catervas Skills & Connectors got most recently. **Show all** at the end of its heading lists every recent addition.
+- **Categories**: every connector and skill, sorted by what it is for. Each category has its own symbol. Examples are APIs and automation, Finance and legal, Sales and marketing, Servers and cloud, and Notes and memory. Press a category to see everything in it, and **Back to Catervas Skills & Connectors** to return.
 
 The search box searches every connector and skill at once, by name or by what you need, for example "payments". The switch beside it limits the search and every row to connectors only or skills only.
 
@@ -42,7 +42,7 @@ Behind the directory, Catervas keeps a shared shelf of what people added. Nothin
 
 Because of these copies, two agents can use the same service with two different accounts. Also, a skill stays with an agent even if someone later removes it from the shelf.
 
-You can also give a connector or skill from the agent itself, not only from Skills & Connectors:
+You can also give a connector or skill from the agent itself, not only from Catervas Skills & Connectors:
 
 - a connector in its **Connectors** tab. Its **Settings**, under **Access**, name its connectors, and **Open the Connectors tab** leads there.
 - a skill in its **Skills** tab.
@@ -56,7 +56,7 @@ The agent's **Connectors** tab is laid out like the directory on Home. At the to
 
 The connectors that the agent has from its workspace say so, and you change them on the workspace's screen. Below, **Add a connector** shows the same rows and categories as the directory, with a search box, but only connectors. A row says **Added** when the agent already has that connector. Press one to read about it and add it to this agent.
 
-What you added yourself is listed under **Yours** at the top of Skills & Connectors, with the agents and workspaces that got each one. For skills, **Yours** shows only the current workspace and its agents. To give one to another agent, press it or the **⋯** button at the end of its row. You can also remove it from the shelf there.
+What you added yourself is listed under **Yours** at the top of Catervas Skills & Connectors, with the agents and workspaces that got each one. For skills, **Yours** shows only the current workspace and its agents. To give one to another agent, press it or the **⋯** button at the end of its row. You can also remove it from the shelf there.
 
 ## Connecting a service with the browser
 
@@ -121,7 +121,7 @@ If your workspace was connected to Google Search Console for the Visibility app,
 
 ### Personal email
 
-Open **Skills & Connectors → Personal email** in the workspace you want to use. The list shows only chat agents in that workspace. Each connection belongs to one agent in one workspace. Only a workspace without other people or open invitations can use email.
+Open **Catervas Skills & Connectors → Personal email** in the workspace you want to use. The list shows only chat agents in that workspace. Each connection belongs to one agent in one workspace. Only a workspace without other people or open invitations can use email.
 
 1. Open Catervas on the computer that runs it.
 2. Choose **Gmail** or **Outlook**.
@@ -172,21 +172,46 @@ If **New registration** is missing, check [Microsoft’s registration requiremen
 
 #### Read, draft and send
 
-Select **Return to chat**. Try “Find the latest email from Kim and draft a reply. Do not send it.” Keep the thread open. Catervas asks before each search and read. The draft stays in chat.
+Select **Return to chat**. Try “Find the latest email from Kim and write a reply.” The reply is in draft until you send it.
 
-1. To send, open **Skills & Connectors → Personal email** and choose the account.
-2. Select **Enable sending**. For Outlook, add **Mail.Send** to the delegated permissions if your organisation requires it.
-3. Grant access to the same account and return to chat.
-4. Ask the agent to send the draft.
-5. Review the sender, all recipients, the subject and the message.
-6. To change the draft, select **Cancel** and tell the agent what to change.
-7. To approve the message, select **Send**. If Google requests another check, review it before you select **Allow once**.
+Before the agent searches or reads, a card in the chat asks you one time. The card shows the mailbox and what the agent looks for. You can go on writing while it waits.
+
+- **Allow** lets the agent do this one search or read.
+- **Allow reading in this chat** lets the agent search and read in this chat without another question. It ends when you disconnect the account or restart Catervas. Another chat asks again.
+- **Don't allow** stops the action.
+
+If you do not answer within 45 seconds, the agent ends its reply and the card stays. After you allow it, the agent goes on by itself.
+
+The agent never sends an email by itself. What you see depends on how many emails you ask for.
+
+**One email.** A card at the end of the chat shows the email:
+
+1. Check the recipients, the subject and the text.
+2. To change it, select **Edit**, or tell the agent what to change.
+3. Select **Send**. If you do not want the email, select **Discard** two times.
+
+If the mailbox does not allow sending yet, the card shows **Allow sending**. Select it one time, and allow it on the page of Google or Microsoft. For Outlook with an app of your own, add **Mail.Send** to the delegated permissions if your organisation requires it.
+
+**Several emails.** The agent puts them into the **Drafts** folder of your own mailbox and tells you how many are there. You see no card for each email. Open Outlook or Gmail, then read and send them there.
+
+If the agent does not know the address of a person, it still saves the email, with no recipient. The agent tells you how many emails have no address. Add the address in Outlook or Gmail before you send the email. If the email is on a card in the chat, select **Add the address**.
+
+The first time, a card asks you to allow drafts:
+
+1. Select **Allow drafts…**.
+2. On the page of Google or Microsoft, allow the access. Catervas then puts the emails into your drafts by itself.
+
+Note: Microsoft and Google have no permission for drafts only. Microsoft's page says that Catervas can read and change your email. Google's page says that it can manage drafts and send emails. Catervas uses this permission only to add drafts. If you do not want to give it, select **Show them here instead**. You can then read and send the emails in the chat. For Outlook with an app of your own, add **Mail.ReadWrite** to the delegated permissions if your organisation requires it.
+
+Emails that wait in the chat stay when you stop the agent, restart Catervas or connect the mailbox again.
+
+If you are in another place in Catervas, a question or a draft counts under **Waiting on you**. Select **Review in the chat** to see it. Discord and Slack only say that something waits, and show nothing of the email.
 
 If a provider blocks an action, check the permissions. If the send result is uncertain, check **Sent** before another attempt.
 
 #### Remove access
 
-1. Open **Skills & Connectors → Personal email** and choose the provider and agent.
+1. Open **Catervas Skills & Connectors → Personal email** and choose the provider and agent.
 2. Select **Disconnect**.
 3. To revoke provider access too, remove the app in your Google or Microsoft account.
 
@@ -204,9 +229,41 @@ When Catervas first starts after the removal of the former mailbox, it does thes
 
 Caution: If you added a domain for email in Catervas, remove its alias rules in your own Cloudflare account. Catervas does not change your Cloudflare account, and mail to those addresses now goes back to its sender.
 
+## Claude Connectors
+
+An agent on Claude Code can also use the connectors of your own Claude account. These are the services that you connect at claude.ai, such as Gmail, Google Calendar and Microsoft 365. They need no second setup in Catervas.
+
+You need a Claude plan and an agent that runs on this computer. An agent in a container and an agent on Codex do not have this tab.
+
+### Give an agent your Claude connectors
+
+1. Open the agent, then its **Claude Connectors** tab.
+2. Press **Sign in to Claude**. Anthropic's page opens in a new tab.
+3. Sign in there and approve. The tab in Catervas then shows your account.
+4. Under **Popular with Claude**, press a service. Its own page at claude.ai opens.
+5. Connect the service there.
+6. Return to Catervas. The service that you connected is now on for this agent.
+
+**Popular with Claude** shows the services that people use most with Claude and that your account does not have yet. **Show all** lists more than sixty. For every other service, press **Add more connectors from Claude** at the end of the list, or **Add from Claude** at the top. Claude's whole directory then opens.
+
+If your browser is on another computer than Catervas, press **Get a code from Claude**. Then paste the code in the box.
+
+### Choose what the agent can use
+
+Every connector of your Claude account is off at first. Switch on the ones that this agent needs. Your other agents do not get them, even when they are signed in to the same Claude account.
+
+After you switch a connector on or off, the agent starts again and its task carries on. If you switch one off, Catervas refuses it at once.
+
+- **While a connector is on, the agent thinks with your Claude plan** before the other keys in its Model center. If the plan reaches its limit, the agent moves to the next key, and the connectors pause until the limit ends.
+- **The levels of access do not cover these connectors.** Claude Code asks you before it uses one, unless the agent's mode or approvals let it act alone.
+- **The plugins and skills of your Claude account stay out.** Only connectors reach the agent.
+- **Claude Code keeps the sign-in** in the agent's own folder on this computer. Catervas reads your email address, your plan and the names of your connectors, and not the sign-in.
+
+If you signed the agent in to Claude already, for example in its chat, the tab shows your connectors at once. **Sign out** in the same tab removes the sign-in and every choice, and the agent loses that Claude plan too. To disconnect a service itself, use claude.ai.
+
 ## The list of well-known services
 
-Skills & Connectors holds about 150 connectors. Each entry shows the service's logo. Most sign in through the browser, so you type no address and no key. A few need no sign-in at all. Some are programs that run on your computer, such as a browser that the agent can drive. A card says when a connector needs a key, needs a paid plan, or runs on your computer.
+Catervas Skills & Connectors holds about 150 connectors. Each entry shows the service's logo. Most sign in through the browser, so you type no address and no key. A few need no sign-in at all. Some are programs that run on your computer, such as a browser that the agent can drive. A card says when a connector needs a key, needs a paid plan, or runs on your computer.
 
 Some examples: Notion, Linear, Jira and Confluence, Basecamp, Vercel, Cloudflare, Supabase, Stripe, Sentry, PostHog, GitLab, Zapier, Hugging Face, Wolfram, Context7 and Playwright.
 
@@ -255,7 +312,7 @@ An agent with the Safety setting **Allow everything** never asks about connector
 
 ## Adding your own connector
 
-On the **Skills & Connectors** page, press **Add** and choose **A connector by its address**. You can also press **Add a connector** in the box at the end of the page. The connector shows under **Yours**, and in the directory under **Made by you**.
+On the **Catervas Skills & Connectors** page, press **Add** and choose **A connector by its address**. You can also press **Add a connector** in the box at the end of the page. The connector shows under **Yours**, and in the directory under **Made by you**.
 
 | Kind | What to enter |
 | --- | --- |
@@ -274,7 +331,7 @@ These checks protect your accounts from a connector made to look harmless.
 
 ## Ready-made sets for one kind of work
 
-A ready-made set is a group of connectors and skills chosen for one kind of work. With a ready-made set, a new agent is ready for that work, and you do not choose twenty cards by hand. There are five: **Marketing**, **Software development**, **Writing**, **Research** and **Accounting**. They are near the top of the **Skills & Connectors** page, each with a logo of its own. Press one to see what it holds.
+A ready-made set is a group of connectors and skills chosen for one kind of work. With a ready-made set, a new agent is ready for that work, and you do not choose twenty cards by hand. There are five: **Marketing**, **Software development**, **Writing**, **Research** and **Accounting**. They are near the top of the **Catervas Skills & Connectors** page, each with a logo of its own. Press one to see what it holds.
 
 Press one and choose an agent from the current workspace. You see every connector and skill in the set as a tick box. The ones that every agent of that kind needs are ticked already. Each of them works at once, with no sign-in and no account. The others are marked optional, because they depend on the services that you use.
 
@@ -284,7 +341,7 @@ The agent then gets its own copy of each part that you ticked, exactly as if you
 
 A few lines go at the end of the agent's instructions. They say what the agent is for, and which skill to open for which kind of work. You can change these lines in the agent's settings. If you add the same ready-made set again, Catervas does not write the lines twice.
 
-If you tick a connector that signs in through the browser, Catervas adds it without a sign-in. Sign in to it on the agent's **Connectors** tab. Until then, the connector stays unused. You cannot tick a connector that needs a key in a ready-made set. Add such a connector from its own entry in Skills & Connectors. Many of the services, such as Canva, Replicate and Semrush, need an account of your own, and some are paid.
+If you tick a connector that signs in through the browser, Catervas adds it without a sign-in. Sign in to it on the agent's **Connectors** tab. Until then, the connector stays unused. You cannot tick a connector that needs a key in a ready-made set. Add such a connector from its own entry in Catervas Skills & Connectors. Many of the services, such as Canva, Replicate and Semrush, need an account of your own, and some are paid.
 
 The **Accounting** ready-made set is made for firms that sell their people's time, such as agencies and consultancies. Its agent does these tasks:
 
@@ -316,7 +373,7 @@ If the agent has more than six skills, use **Next** and **Previous** to see six 
 
 **Switch off** removes the agent's own copy of a skill. To remove a shared skill, change the skill in the workspace.
 
-Below the list, **Add a skill** is the same directory as Skills & Connectors, with only its skills. Search, or browse the rows and the categories, and press a skill to add it to this agent.
+Below the list, **Add a skill** is the same directory as Catervas Skills & Connectors, with only its skills. Search, or browse the rows and the categories, and press a skill to add it to this agent.
 
 Skills that you wrote yourself are under the category **Made by you**. A skill that the agent has through its workspace says so, and you switch it off on the workspace's screen.
 
@@ -338,7 +395,7 @@ Catervas does not install LibreOffice for you. When a task needs LibreOffice and
 
 ## Writing your own skill
 
-On the **Skills & Connectors** page, press **Add** and choose **A skill you write**. You can also press **Write a skill** at the end of the page. Then give the skill these parts:
+On the **Catervas Skills & Connectors** page, press **Add** and choose **A skill you write**. You can also press **Write a skill** at the end of the page. Then give the skill these parts:
 
 - a name
 - one sentence that says when to use it

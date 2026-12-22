@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import { WHOLE_PAGE_LIMIT } from "../src/page-search.js";
-import { buildTranscript } from "../../web/src/chat.js";
+import { buildTranscript } from "../../web/src/chatLogic.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -220,7 +220,7 @@ describe("the note on the first message of a conversation", () => {
     expect(users[0]!.kind === "user" && users[0]!.note).toContain("Draft the newsletter");
   });
 
-  it("is left out of a run of a job, which goes exactly as its steps say (owner, 29 November 2026)", async () => {
+  it("gives a run of a job only the project description and the memory, once there are any (owner, 22 December 2026)", async () => {
     const shop = await client.call<GroupView>("POST", "/api/groups", { name: "shop" });
     const sam = await client.createAgent({ name: "sam", groupId: shop.id, approvals: "auto-all" });
     const tools = await Mcp.of(client, sam);
@@ -228,19 +228,36 @@ describe("the note on the first message of a conversation", () => {
     // The workspace has something to tell, so an ordinary conversation would get the note.
     await tool(sam, (await client.newSession(sam.id)).id, "add_request", { words: "Restock the shelves" });
     const job = await tools.call("create_job", { name: "Daily stock", schedule: { days: "every day", time: "12:00" }, steps: [{ key: "one", kind: "task", instructions: "Count the stock." }] });
-    await client.call("POST", `/api/jobs/${job.id}/run`);
-    let runs: { state: string; sessionIds: string[] }[] = [];
-    for (let tries = 0; tries < 400 && !(runs[0] && runs[0].state === "done"); tries++) {
-      runs = await client.call("GET", `/api/jobs/${job.id}/runs`);
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    expect(runs[0]?.state).toBe("done");
-    const told = (await client.events(sam.id))
-      .filter((each) => runs[0]!.sessionIds.includes(each.sessionId ?? "") && each.event.type === "message.delta" && each.event.role === "user")
-      .map((each) => (each.event as { text: string }).text)
-      .join("");
-    expect(told).toContain("Count the stock.");
-    expect(told).not.toContain("<catervas-workspace>");
+    /** Run the job, and give back what Catervas told the agent in the run. */
+    const told = async (nth: number): Promise<string> => {
+      await client.call("POST", `/api/jobs/${job.id}/run`);
+      let runs: { id: string; state: string; sessionIds: string[] }[] = [];
+      for (let tries = 0; tries < 400 && !(runs.length === nth && runs.every((run) => run.state === "done")); tries++) {
+        runs = await client.call("GET", `/api/jobs/${job.id}/runs`);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(runs.map((run) => run.state)).toEqual(Array.from({ length: nth }, () => "done"));
+      const seen = new Set(earlier);
+      const fresh = runs.flatMap((run) => run.sessionIds).filter((id) => !seen.has(id));
+      earlier.push(...fresh);
+      return (await client.events(sam.id))
+        .filter((each) => fresh.includes(each.sessionId ?? "") && each.event.type === "message.delta" && each.event.role === "user")
+        .map((each) => (each.event as { text: string }).text)
+        .join("");
+    };
+    const earlier: string[] = [];
+    // With nothing in the Context center, the run goes exactly as its steps say.
+    const plain = await told(1);
+    expect(plain).toContain("Count the stock.");
+    expect(plain).not.toContain("<catervas-workspace>");
+    const memory = client.daemon.manager.context.byName(shop.id, "memory", "memory")!;
+    await client.call("PUT", `/api/workspaces/${shop.id}/context/files/${memory.id}`, { items: [{ kind: "person-rule", text: "Never count the shelves on a Sunday." }] });
+    const noted = await told(2);
+    expect(noted).toContain("Count the stock.");
+    expect(noted.match(/<catervas-workspace>/g)).toHaveLength(1);
+    expect(noted).toContain("Never count the shelves on a Sunday.");
+    expect(noted).not.toContain("Restock the shelves");
+    expect(noted).not.toContain("The guides of the Context center");
   });
 
   it("is left out of a command to the agent's program, whose words after its name are its arguments", async () => {
@@ -283,7 +300,7 @@ describe("the workspace's knowledge pages", () => {
     const rules = await tools.call("create_page", { name: "Billing rules", markdown: "Use when: answering anything about refunds or invoices.\n\nRefunds are paid within 14 days." });
     await tools.call("create_page", { name: "Scratch", markdown: "Not a knowledge page." });
     const overview = (await tools.call("read_workspace_overview")) as string;
-    expect(overview).toMatch(new RegExp(`  - Billing rules \\(${rules.id}\\), [\\d,]+ characters, changed `));
+    expect(overview).toMatch(new RegExp(`  - Billing rules \\(${rules.id}, [\\d.]+k\\): `));
     expect(overview).toContain(": use when answering anything about refunds or invoices.");
     expect(overview).not.toContain("Scratch");
     await client.waitForAgent(kit.id, (view) => view.state === "running");
@@ -293,7 +310,7 @@ describe("the workspace's knowledge pages", () => {
     // stays in the index, with no "use when".
     await tools.call("edit_page", { page: "Billing rules", find: "Use when: answering anything about refunds or invoices.\n\n", replace: "" });
     const after = (await tools.call("read_workspace_overview")) as string;
-    expect(after).toContain(`Billing rules (${rules.id})`);
+    expect(after).toContain(`Billing rules (${rules.id}, `);
     expect(after).not.toContain("use when answering anything about refunds");
   });
 

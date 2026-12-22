@@ -6,7 +6,7 @@ import { Chat } from "./Chat";
 import { modelChoices } from "./JobExtras";
 import { BackToJobs, EFFORT_HELP, KindLabel, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { DAY_CHOICES, dayChoice, draftOf, jobLine, numbers, previewOf, routeSummary, SHORT_DAYS } from "./jobEdit";
-import { finishedCalls, jobMadeIn, newJobMessage, settingsFix, writerFor, type JobChatSettings } from "./newJobChat";
+import { finishedCalls, jobMadeIn, newJobMessage, settingsFix, writerFor, type JobChatSettings } from "./newJobChatLogic";
 import { store, useCatervas } from "./store";
 import { Button } from "./ui";
 

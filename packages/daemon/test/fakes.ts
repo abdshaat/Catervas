@@ -321,6 +321,9 @@ export class FakeGitHub {
     this.reach.set(login, repos);
   }
 
+  /** The repositories that Catervas's app was given, when they are fewer than the ones the account reaches itself. */
+  readonly grantedToApp = new Map<string, FakeRepository[]>();
+
   readonly installationState = new Map<string, "missing" | "error" | "suspended">();
 
   /** `login`'s next sign-ins go through a GitHub App, which GitHub has installed under the name "catervas". */
@@ -525,7 +528,7 @@ export class FakeGitHub {
       case "/user/installations/1/repositories": {
         if (!login) return json({}, 401);
         const page = Number(new URL(request.url!, this.origin).searchParams.get("page") ?? 1);
-        return json({ repositories: this.repositoriesOf(login).slice((page - 1) * 100, page * 100)
+        return json({ repositories: (this.grantedToApp.get(login) ?? this.repositoriesOf(login)).slice((page - 1) * 100, page * 100)
           .map(repo => ({ full_name: repo.fullName, private: repo.private, archived: repo.archived, permissions: { push: repo.push !== false } })) });
       }
       case "/user/installations":
@@ -572,7 +575,12 @@ export class FakeGitHub {
         return json(
           this.repositoriesOf(login)
             .slice((page - 1) * size, page * size)
-            .map((each) => ({ full_name: each.fullName, private: each.private })),
+            .map((each) => ({
+              full_name: each.fullName,
+              private: each.private,
+              archived: each.archived === true,
+              permissions: { pull: true, push: each.push !== false },
+            })),
         );
       }
       default:

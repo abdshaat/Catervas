@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { catervasOpening, catervasOpenings, withWorkspaceNote } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
-import { buildTranscript } from "../src/chat";
+import { buildTranscript } from "../src/chatLogic";
 import { chatAgentsIn, goalWords } from "../src/goal";
 
 type Agent = Pick<AgentView, "id" | "name" | "jobsOnly" | "group">;

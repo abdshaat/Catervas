@@ -127,6 +127,7 @@ export const PROPOSE_CONTEXT_TOOL: McpTool = {
       reason: { type: "string", description: "Why the next conversation needs it, in one sentence." },
       evidence: { type: "string", description: "The test, pull request or run that shows it holds." },
       kind: { type: "string", enum: ["trap", "person-rule", "project-fact", "codemap"] },
+      different: { type: "boolean", description: "Only after Catervas answered that an item says nearly the same: true when this lesson is still a different one." },
     },
     required: ["file", "action", "reason", "kind"],
   },
@@ -198,6 +199,42 @@ export function decideByItself(center: ContextCenter, groupId: string, proposal:
   }
 }
 
+/** The workspaces whose waiting lessons are being tried now, so that an approval of one does not start the same round again. */
+const adding = new WeakMap<ContextCenter, Set<string>>();
+
+/**
+ * Add the lessons that waited for room and fit now, the oldest first, where the workspace accepts lessons by
+ * themselves. Called after each change of a file, such as one the clean-up made. A lesson proposed before the person
+ * switched that setting on still waits for the person. Gives back the proposals it approved.
+ */
+export function addWaitingLessons(center: ContextCenter, groupId: string): string[] {
+  const settings = center.settings(groupId);
+  if (!settings.acceptLessons) return [];
+  const going = adding.get(center) ?? new Set<string>();
+  adding.set(center, going);
+  if (going.has(groupId)) return [];
+  going.add(groupId);
+  const added: string[] = [];
+  try {
+    for (const proposal of center.proposals(groupId, "waiting")) {
+      if (proposal.action !== "add" || proposal.createdAt < (settings.changedAt ?? 0)) continue;
+      const file = center.read(groupId, proposal.fileId);
+      if (file.kind !== "memory" && file.kind !== "codemap-note") continue;
+      if (waitsForPerson(center, groupId, proposal, file) !== null) continue;
+      try {
+        center.approve(groupId, proposal.id, CATERVAS_AUTHOR);
+        added.push(proposal.id);
+      } catch (error) {
+        // Still no room for this one; a shorter one after it can fit.
+        if (!(error instanceof CatervasError)) throw error;
+      }
+    }
+  } finally {
+    going.delete(groupId);
+  }
+  return added;
+}
+
 /** The person's words, as a proposal from a plain conversation records them for its evidence. */
 const WORDS_KEPT = 600;
 function personEvidence(words: string, given: string | undefined): string {
@@ -230,7 +267,16 @@ export function proposeContextChange(center: ContextCenter, groupId: string, ori
     kind: textArg(args, "kind") ?? "",
     conversation: origin.conversation,
     source,
+    different: args.different === true,
   });
+  if (recorded.action === "add" && center.waitingForRoom(groupId).some((each) => each.id === recorded.id)) {
+    const next = waitsForPerson(center, groupId, recorded, file) === null ? "Catervas adds it by itself" : "a person can approve it";
+    return {
+      proposal: recorded.id,
+      state: recorded.state,
+      message: `The lesson is kept, but its file is full, so it waits. Catervas starts a clean-up of the file, and once there is room, ${next}. If the lesson is about one area of the code, propose it now for the note of that area (file: repository/area), which has room of its own. Else do nothing more.`,
+    };
+  }
   const { proposal, waits } = decideByItself(center, groupId, recorded, file);
   return {
     proposal: proposal.id,

@@ -4,7 +4,7 @@ import { useCatervas } from "./store";
 import { InstallPrograms } from "./InstallPrograms";
 import { programOf } from "./cato";
 import { Cato } from "./ui";
-import { NO_AGENT, defaultWorkspaceProgram, workspacePrograms } from "./workspaceProgram";
+import { NO_AGENT, defaultWorkspaceProgram, workspacePrograms } from "./workspaceProgramLogic";
 
 /**
  * The choice of agent program for a new workspace's agent, beside the workspace's name (owner, 27 November 2026). An

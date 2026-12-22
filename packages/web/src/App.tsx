@@ -25,6 +25,7 @@ import { CommandBar } from "./CommandBar";
 import { ConversationBar } from "./Conversations";
 import { Discord } from "./Discord";
 import { AgentConnectors } from "./AgentConnectors";
+import { ClaudeConnectors } from "./ClaudeConnectors";
 import { GlobalSettings } from "./GlobalSettings";
 import { VoiceTyping } from "./VoiceTyping";
 import { Groups } from "./Groups";
@@ -35,7 +36,7 @@ import { ShowSidebarButton, Sidebar } from "./Sidebar";
 import { ConversationSidebar } from "./ConversationSidebar";
 import { useHistoryShown } from "./conversationSidebarChoice";
 import { LOOSE_SPACE } from "./space";
-import { waitingOnYouCount } from "./threads";
+import { waitingOnYouCount } from "./threadsLogic";
 import { Library } from "./Library";
 import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
 import { agentTabsFor, AGENT_TAB_LABELS, onAgentTabWanted, type AgentTab } from "./agentTabs";
@@ -49,7 +50,7 @@ import { store, useCatervas, type SettingsSection } from "./store";
 import { Terminal } from "./Terminal";
 import { setThemeChoice, useThemeChoice } from "./theme";
 import { Button, buttonClass, LogoLockup, LogoMark, PageHeader, Seal, StatusPill, statusOf, useHarnessName, type Status } from "./ui";
-import { needsSignIn } from "./chat";
+import { needsSignIn } from "./chatLogic";
 import { HarnessLogo } from "./InstallPrograms";
 import { Welcome } from "./Welcome";
 import { isChanging } from "./agentState";
@@ -59,6 +60,7 @@ import { PagePath } from "./PagePath";
 import { DeletedList, DeletedPageView } from "./DeletedPages";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import { FirstUseQuestion, useFirstUseTicks } from "./FirstUse";
+import { QuickStart } from "./QuickStart";
 import { OwnAppSetup } from "./OwnAppSetup";
 
 function RequestProgress() {
@@ -147,6 +149,8 @@ export function App() {
   const screenSpace = spaceOn(state);
   const spaceGroupId = screenSpace !== null && screenSpace !== LOOSE_SPACE ? screenSpace : null;
   // Its threads too, for the count beside Waiting on you and the requests beside a chat (threads, 19 December 2026).
+  // The quick start fills the window until the agent is connected, also once its workspace is made.
+  const [starting, setStarting] = useState(false);
   const threadsHeld = spaceGroupId !== null && state.threads[spaceGroupId] !== undefined;
   useEffect(() => {
     if (spaceGroupId !== null && !threadsHeld && state.phase === "ready" && state.offers.agents) void store.loadThreads(spaceGroupId, true);
@@ -176,7 +180,8 @@ export function App() {
   const agent = state.agents.find((candidate) => candidate.id === state.selectedAgentId);
   const noAgents = state.agents.length === 0;
   // The sidebar appears once there is anything to list in it: an agent or a workspace.
-  const noRail = noAgents && state.groups.length === 0;
+  const empty = noAgents && state.groups.length === 0;
+  const noRail = empty || starting;
   // On a narrow screen there is room for the sidebar or for one page, not both.
   const showList = narrow === "list" && !noRail;
   const openAgent = (agentId: string) => {
@@ -276,8 +281,8 @@ export function App() {
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
         <ProblemNotice state={state} className="mx-4 mt-4 md:mx-6" />
         {/* While a person has no workspace, and may make one, the start page asks for their first project. */}
-        {state.firstUse && (noRail || state.askingFirstUse) ? (
-          <FirstUseQuestion again={state.askingFirstUse && state.firstUse.asked && !noRail} />
+        {state.firstUse && (empty || state.askingFirstUse) ? (
+          <StartPage empty={empty} onQuick={setStarting} />
         ) : state.page === "library" ? (
           <Library
             key={space}
@@ -396,7 +401,7 @@ export function App() {
 const PAGE_TITLES: Record<string, string> = {
   home: "Home",
   waiting: "Waiting on you",
-  library: "Skills & Connectors",
+  library: "Catervas Skills & Connectors",
   discord: "Discord",
   voice: "Voice typing",
   settings: "Settings",
@@ -649,6 +654,9 @@ function AgentPage({
   // The Terminal tab left the header with the redesign of 16 December 2026 (the owner's decision of 28 November that
   // the terminal leaves); the agent's ⋯ menu still opens it, and while it is open its tab shows where the person is.
   const tabList = agentTabsFor(agent, offers).filter((each) => each !== "terminal" || tab === "terminal");
+  // In a chat the header also names the conversation. With Claude Connectors there too, the words of every tab would
+  // push the last ones out of sight, so on a middling screen only the open tab and that one keep theirs.
+  const tight = tab === "chat" && tabList.includes("claude-connectors");
   const tabPill = useSlidingPill(tabs, tab);
   const tabPanel = useFadeOnChange<HTMLDivElement>(tab);
   // An agent whose program refused a message for want of a sign-in says so, instead of a plain "Ready".
@@ -719,7 +727,7 @@ function AgentPage({
                   <span aria-hidden className="inline-flex shrink-0 [&_svg]:size-[14px]">
                     {AGENT_TAB_ICONS[id]}
                   </span>
-                  <span className="max-xl:hidden">{TAB_LABELS[id]}</span>
+                  <span className={tight && id !== tab && id !== "claude-connectors" ? "max-2xl:hidden" : "max-xl:hidden"}>{TAB_LABELS[id]}</span>
                 </button>
               ))}
             </div>
@@ -760,6 +768,8 @@ function AgentPage({
             <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} onOpenConnectors={() => setTab("connectors")} />
           ) : tab === "connectors" ? (
             <AgentConnectors agent={agent} />
+          ) : tab === "claude-connectors" && agent.claudeConnectors ? (
+            <ClaudeConnectors key={agent.id} agent={agent} />
           ) : tab === "loops" && offers.loops ? (
             <LoopsView agent={agent} />
           ) : tab === "skills" ? (
@@ -833,3 +843,18 @@ function CustomizePage({
   );
 }
 
+
+/**
+ * The page a person with no workspace sees: the quick start, or the longer page that asks for the project's name, kind
+ * and GitHub account when they choose it. Decided once when it opens, because making the workspace must not change it.
+ */
+function StartPage({ empty, onQuick }: { empty: boolean; onQuick: (quick: boolean) => void }) {
+  const { firstUse, askingFirstUse, offers } = useCatervas();
+  const [quick, setQuick] = useState(empty && offers.agents && offers.workspaceStarter);
+  useEffect(() => {
+    onQuick(quick);
+    return () => onQuick(false);
+  }, [quick, onQuick]);
+  if (quick) return <QuickStart onSteps={() => setQuick(false)} />;
+  return <FirstUseQuestion again={askingFirstUse && firstUse?.asked === true && !empty} />;
+}
