@@ -67,7 +67,7 @@ Catervas makes the copy one time only. What the agent learns or changes after th
 
 ## 4. Give it a model
 
-The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the agent's own Model center, and no other agent uses it. A new agent asks for a model in its chat. For Claude Code, the box takes an Anthropic API key or a Claude subscription token. For Codex, it takes a ChatGPT plan. [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, on the agent's tab in the Model center.
+The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the agent's own Model center, and no other agent uses it. A new agent asks for a model in its chat. For Claude Code, you sign in to Claude or paste an Anthropic API key. For Codex, it takes a ChatGPT plan. [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, on the agent's tab in the Model center.
 
 ## 5. Talk to it
 

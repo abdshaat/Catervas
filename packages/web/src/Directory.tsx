@@ -54,7 +54,7 @@ import {
   type DirectoryItem,
   type HolderState,
   type KindFilter,
-} from "./directory";
+} from "./directoryLogic";
 
 const CATEGORY_ICONS: Record<(typeof DIRECTORY_CATEGORIES)[number]["icon"], LucideIcon> = {
   webhook: Webhook,
@@ -253,7 +253,7 @@ export function Directory({
       onOpen={() => setOpen(item)}
     />
   );
-  const backLabel = forAgent ? `Back to all ${only === "skill" ? "skills" : "connectors"}` : "Back to Skills & Connectors";
+  const backLabel = forAgent ? `Back to all ${only === "skill" ? "skills" : "connectors"}` : "Back to Catervas Skills & Connectors";
 
   return (
     <section aria-labelledby="directory-title" id="directory" className="@container scroll-mt-4 space-y-8">

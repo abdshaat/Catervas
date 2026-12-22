@@ -453,6 +453,8 @@ export class WorkspaceManager {
    * that the account can see and push to is connected; the others come back with GitHub's reason, so that one
    * repository that cannot be connected does not stop the rest. A repository already connected stays while it is
    * still in the list, even when GitHub refuses it today, so that it is shown with the reason rather than vanishing.
+   * When the agents may use every repository and none of the new ones can be connected, nothing changes: a refused
+   * first choice must not take every repository away from them.
    */
   async connectRepositories(groupId: string, input: ConnectRepositoriesInput): Promise<WorkspaceRepositories> {
     const spec = this.groupSpec(groupId);
@@ -469,12 +471,14 @@ export class WorkspaceManager {
       .filter((check) => check.status === "connected" || before.has(check.fullName.toLowerCase()))
       .map((check) => check.fullName);
     const latest = this.groupSpec(groupId);
-    this.store.saveGroup({ ...latest, repositories: uniqueRepositories(kept) });
+    if (latest.repositories === null && asked.length > 0 && kept.length === 0) return this.repositoriesView(latest, checks);
+    const repositories = uniqueRepositories(kept);
+    this.store.saveGroup({ ...latest, repositories });
     // An agent set up by an older Catervas has a git setup that does not say which repository it asks for, and would be
     // refused for every one, so its setup is written again now.
     if (spec.repositories === null) for (const member of this.members(groupId)) this.host.writeGitIdentity(member);
     this.groupChanged(groupId);
-    return this.repositoriesView({ ...latest, repositories: kept }, checks);
+    return this.repositoriesView({ ...latest, repositories }, checks);
   }
 
   /** Ask GitHub about each repository, a few at a time. */
@@ -497,6 +501,7 @@ export class WorkspaceManager {
     return {
       account,
       chosen: spec.repositories !== null,
+      connected: spec.repositories,
       repositories: checks,
       appSettingsUrl: account ? await this.github.appSettingsUrl(account.id).catch(() => null) : null,
     };

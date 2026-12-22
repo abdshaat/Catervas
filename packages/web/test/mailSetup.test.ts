@@ -6,7 +6,7 @@ import type { AgentView, GroupView } from "@catervas/daemon";
 import { MailCard, type MailReview } from "../src/MailApproval";
 import { DraftsCard, MailboxCard, draftsDone, type MailDraft } from "../src/MailDrafts";
 import { mailAgents, loadMailAccounts } from "../src/PersonalMail";
-import { buildTranscript } from "../src/chat";
+import { buildTranscript } from "../src/chatLogic";
 import { hostOffers } from "../src/hostOffers";
 import { store } from "../src/store";
 

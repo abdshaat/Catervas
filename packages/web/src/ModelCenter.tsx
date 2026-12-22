@@ -29,8 +29,11 @@ import {
   type ModelSource,
   type ModelSourceKind,
 } from "@catervas/core";
+import type { ModelSignIn } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { AutomaticSwitches } from "./AutomaticMessages";
+import { PlanSignIn } from "./PlanSignIn";
+import { ClaudeSignInState } from "./ClaudeSignIn";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal, Switch } from "./ui";
 
@@ -587,7 +590,8 @@ function SourcesPart({
         </span>
       </div>
       <PasteBox agentId={agentId} view={view} inputRef={pasteRef} preset={preset} onPreset={onPreset} />
-      {view.signingIn && <ChatGptSignIn {...view.signingIn} />}
+      {view.signingIn && <PlanUnderWay agentId={agentId} signingIn={view.signingIn} />}
+      {view.agent.claudeSignIn && <ClaudeSignInPart agentId={agentId} />}
       <div className="grid gap-3 sm:grid-cols-2">
         {KINDS.filter((kind) => view.agent.kinds.includes(kind)).map((kind) => (
           <KindCard
@@ -598,6 +602,7 @@ function SourcesPart({
             now={now}
             onAdd={() => {
               if (kind === "chatgpt") void store.addChatGptPlan(agentId);
+              else if (kind === "claude" && view.agent.claudeSignIn) void store.signInClaude(agentId);
               else onPreset(kind);
             }}
           />
@@ -701,30 +706,35 @@ function PasteBox({
   );
 }
 
-/** A sign-in page can come back to this computer from the browser. Codex supplies a device code instead. */
-function ChatGptSignIn({ page, code }: NonNullable<ModelCenterView["signingIn"]>) {
+/** A sign-in to a ChatGPT plan while it waits for the person. */
+function PlanUnderWay({ agentId, signingIn }: { agentId: string; signingIn: ModelSignIn }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
+    <div className="flex items-start gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]">
       <KindMark kind="chatgpt" size={24} />
-      {page ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <a href={page} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-            Open the ChatGPT sign-in page
-          </a>
-          {code ? (
-            <p className="w-full">
-              Enter this code only on the OpenAI page: <code className="select-all font-mono font-semibold">{code}</code>
-            </p>
-          ) : (
-            <Tip label="ChatGPT sign-in" steps={["Sign in on the OpenAI page.", "The page comes back to this computer, and the plan appears below."]} />
-          )}
-        </div>
-      ) : (
-        <span className="flex items-center gap-2 text-ink-2">
-          <LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
-          Getting the sign-in page…
-        </span>
-      )}
+      <div className="min-w-0 flex-1">
+        <PlanSignIn
+          agentId={agentId}
+          name="ChatGPT"
+          signingIn={signingIn}
+          {...(signingIn.kind === "chatgpt" && { onUseCode: () => void store.stopPlanSignIn(agentId).then(() => store.addChatGptPlan(agentId, "code")) })}
+        />
+        {signingIn.kind && (
+          <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void store.stopPlanSignIn(agentId)}>
+            Cancel
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The agent's own sign-in to Claude while it waits, or what went wrong with it. */
+function ClaudeSignInPart({ agentId }: { agentId: string }) {
+  const claude = useCatervas().claudeConnectors[agentId];
+  if (!claude?.signingIn && (!claude?.problem || claude.account !== null)) return null;
+  return (
+    <div className="rounded-xl border border-line bg-sunken px-3 py-2.5">
+      <ClaudeSignInState agentId={agentId} />
     </div>
   );
 }
@@ -733,7 +743,11 @@ function ChatGptSignIn({ page, code }: NonNullable<ModelCenterView["signingIn"]>
 function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; agentId: string; view: ModelCenterView; now: number; onAdd: () => void }) {
   const info = MODEL_SOURCE_INFO[kind];
   const sources = view.sources.filter((source) => source.kind === kind);
-  const busy = kind === "chatgpt" && view.signingIn !== null;
+  // An agent on this computer signs in to one Claude account itself, and no screen asks it for a token.
+  const signsIn = kind === "claude" && view.agent.claudeSignIn === true;
+  const claude = useCatervas().claudeConnectors[agentId];
+  const busy = (kind === "chatgpt" && view.signingIn !== null) || (signsIn && claude?.signingIn != null);
+  const full = signsIn && sources.some((source) => source.signIn);
   return (
     <div className={`flex flex-col gap-2 rounded-xl border p-3 ${sources.length === 0 ? "border-dashed border-line-mid bg-sunken" : "border-line bg-canvas"}`}>
       <div className="flex items-center gap-2.5">
@@ -741,10 +755,10 @@ function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; 
         <span className={`text-[13.5px] font-semibold ${sources.length === 0 ? "text-ink-2" : ""}`}>{info.name}</span>
         {sources.length > 0 && <span className="rounded-full bg-active px-1.5 text-[11px] font-semibold text-ink-2">{sources.length}</span>}
         <span className="flex-1" />
-        <Button dense variant="quiet" icon={busy ? <LoaderCircle size={13} aria-hidden className="animate-spin" /> : <Plus size={14} aria-hidden />} onClick={onAdd} disabled={busy} aria-label={`Add ${info.subscription ? "a" : "a key for"} ${info.name}`}>
-          Add
-        </Button>
-        <Tip label={info.name} side="end" steps={kindSteps(kind)} />
+        {!full && <Button dense variant="quiet" icon={busy ? <LoaderCircle size={13} aria-hidden className="animate-spin" /> : <Plus size={14} aria-hidden />} onClick={onAdd} disabled={busy} aria-label={`Add ${info.subscription ? "a" : "a key for"} ${info.name}`}>
+          {signsIn ? "Sign in" : "Add"}
+        </Button>}
+        <Tip label={info.name} side="end" steps={signsIn ? CLAUDE_SIGN_IN_STEPS : kindSteps(kind)} />
       </div>
       {sources.length > 0 && (
         <ul className="divide-y divide-line">
@@ -756,6 +770,12 @@ function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; 
     </div>
   );
 }
+
+const CLAUDE_SIGN_IN_STEPS = [
+  "Click Sign in, then sign in on Anthropic's page. You do not need an API key or a token.",
+  "Claude Code keeps the sign-in on this computer. Catervas does not read it.",
+  "Each sign-in belongs to this agent only. For another agent, sign in again on its tab.",
+];
 
 function kindSteps(kind: ModelSourceKind): string[] {
   switch (kind) {
@@ -773,7 +793,7 @@ function kindSteps(kind: ModelSourceKind): string[] {
       return ["Run claude setup-token in a terminal, and sign in.", "Paste the token it prints. It starts with sk-ant-oat."];
     case "chatgpt":
       return [
-        "Click Add, then sign in on the OpenAI page. You do not need an API key.",
+        "Click Add. Your browser opens, and you approve on the OpenAI page. You do not need an API key.",
         "If a code appears, enter it only on the OpenAI page.",
         "Each sign-in belongs to this agent only. For another agent, sign in again on its tab.",
       ];
@@ -835,8 +855,8 @@ function SourceRow({ source, agentId, view, now }: { source: ModelSource; agentI
         <span className="min-w-0 flex-1 basis-28">
           <span className="block font-medium break-words">{source.label}</span>
           <span className="flex items-center gap-1 text-[12px] text-ink-3">
-            {source.kind === "chatgpt" ? <UserRound size={12} aria-hidden /> : <Lock size={12} aria-hidden />}
-            {source.end ? <span className="font-mono">•••• {source.end}</span> : source.kind === "chatgpt" ? "Signed in" : "Saved"}
+            {source.kind === "chatgpt" || source.signIn ? <UserRound size={12} aria-hidden /> : <Lock size={12} aria-hidden />}
+            {source.end ? <span className="font-mono">•••• {source.end}</span> : source.kind === "chatgpt" || source.signIn ? "Signed in" : "Saved"}
           </span>
         </span>
       )}
@@ -862,7 +882,7 @@ function SourceRow({ source, agentId, view, now }: { source: ModelSource; agentI
           }}
         >
           <Trash2 size={13} aria-hidden className="text-fail-ink" />
-          Remove? Catervas forgets it.
+          {source.signIn ? "Remove? This agent signs out of Claude." : "Remove? Catervas forgets it."}
           <Button dense variant="danger" autoFocus onClick={() => void store.removeModelSource(agentId, source.id)}>
             Remove
           </Button>

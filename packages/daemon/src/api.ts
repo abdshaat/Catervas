@@ -127,6 +127,8 @@ const SteerBody = z.object({ text: z.string().refine((text) => text.trim() !== "
 /** The name of a file being uploaded, given in the address because the body is the file itself. */
 const UploadQuery = z.object({ name: z.string().min(1).max(300) });
 const OptionBody = z.object({ value: z.string().min(1) });
+const ClaudeCodeBody = z.object({ code: z.string().trim().min(4).max(2000) });
+const ClaudeAllowedBody = z.object({ name: z.string().min(1).max(200), on: z.boolean() });
 const SlackBody = z.object({ appToken: z.string().min(1), botToken: z.string().min(1) });
 const PermissionBody = z.object({
   optionId: z.string().nullable(),
@@ -198,7 +200,11 @@ const FirstUseBody = z.object({
 });
 const HarnessFileBody = z.object({ content: z.string() });
 const ModelKeyBody = z.object({ key: z.string().min(1).max(4000), kind: z.enum(MODEL_SOURCE_KINDS).optional(), label: z.string().max(60).optional() });
-const ModelPlanBody = z.object({ label: z.string().max(60).optional() });
+const ModelPlanBody = z.object({
+  label: z.string().max(60).optional(),
+  /** "browser" for a page that comes back to this computer by itself, "code" for a code to type on the page. */
+  way: z.enum(["browser", "code"]).optional(),
+});
 const ModelSourceBody = z.object({ label: z.string().min(1).max(60).optional(), tryAgain: z.literal(true).optional() });
 const ModelOrderBody = z.object({ order: z.array(z.string()).max(200) });
 const ModelAtLimitBody = z.object({ atLimit: z.enum(["fallback", "stop"]) });
@@ -413,6 +419,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get<{ Querystring: { refresh?: string } }>("/api/harnesses", async (request) =>
     manager.harnesses(request.query.refresh === "true"),
   );
+
+  // Which of them the person is signed in to on this computer, for the start page to offer that one first.
+  routes.get("/api/harnesses/signed-in", async () => manager.signedInHarnesses());
 
   // Install a harness that is not found here, with the fixed command its description holds.
   routes.post<{ Params: Params }>("/api/harnesses/:id/install", async (request) => manager.installHarness(request.params.id));
@@ -1039,9 +1048,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       const body = ModelKeyBody.parse(request.body);
       return manager.addModelKey(request.params.id, { key: body.key, ...(body.kind && { kind: body.kind }), ...(body.label && { label: body.label }) });
     });
-    routes.post<{ Params: Params }>("/api/agents/:id/model-center/chatgpt", async (request) =>
-      manager.addModelChatGptPlan(request.params.id, ModelPlanBody.parse(request.body ?? {}).label),
-    );
+    routes.post<{ Params: Params }>("/api/agents/:id/model-center/chatgpt", async (request) => {
+      const { label, way } = ModelPlanBody.parse(request.body ?? {});
+      return manager.addModelChatGptPlan(request.params.id, label, way);
+    });
+    routes.post<{ Params: Params }>("/api/agents/:id/model-center/sign-in/stop", async (request, reply) => {
+      await manager.stopModelSignIn(request.params.id);
+      return reply.code(204).send();
+    });
     routes.patch<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source", async (request) => {
       const id = center(request.params.id);
       const body = ModelSourceBody.parse(request.body);
@@ -1054,7 +1068,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     );
     routes.delete<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source", async (request) => {
       const id = center(request.params.id);
-      manager.removeModelSource(id, request.params.source);
+      await manager.removeModelSource(id, request.params.source);
       return changedCenter(id);
     });
     routes.put<{ Params: Params }>("/api/agents/:id/model-center/order", async (request) => {
@@ -1071,6 +1085,23 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       const id = center(request.params.id);
       manager.modelCenter.setAtLimit(id, ModelAtLimitBody.parse(request.body).atLimit);
       return changedCenter(id);
+    });
+  }
+  // The connectors of the person's own Claude account (owner, 22 December 2026). Claude Code signs in and keeps the
+  // sign-in: only the account's email, its plan and the names of its connectors pass here.
+  {
+    const claude = manager.claudeConnectors;
+    const of = (request: { params: Params }) => manager.claudeAgent(request.params.id);
+    routes.get<{ Params: Params }>("/api/agents/:id/claude-connectors", async (request) => claude.view(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/sign-in", async (request) => claude.signIn(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/code", async (request) => claude.code(of(request), ClaudeCodeBody.parse(request.body).code));
+    routes.delete<{ Params: Params }>("/api/agents/:id/claude-connectors/sign-in", async (request) => claude.cancel(of(request)));
+    routes.delete<{ Params: Params }>("/api/agents/:id/claude-connectors/account", async (request) => claude.signOut(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/choose", async (request) => claude.choose(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/refresh", async (request) => claude.refresh(of(request)));
+    routes.put<{ Params: Params }>("/api/agents/:id/claude-connectors/allowed", async (request) => {
+      const { name, on } = ClaudeAllowedBody.parse(request.body);
+      return claude.allow(of(request), name, on);
     });
   }
   routes.get<{ Params: Params }>("/api/groups/:id/spending-by-month", async (request) => {
@@ -1459,6 +1490,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(groupId)) send({ type: "modelCenter", groupId, agentId });
     };
     manager.on("model-center", onModelCenter);
+    const onClaudeConnectors = (agentId: string) => {
+      if (seesAgentId(agentId)) send({ type: "claudeConnectors", agentId });
+    };
+    manager.on("claude-connectors", onClaudeConnectors);
     // An agent did something the workspace's record notes: the dashboard reads the record again if it shows it.
     const onActivity = (groupId: string) => {
       if (inGroup(groupId)) send({ type: "activity", groupId });
@@ -1519,6 +1554,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.off("groups", onGroups);
       manager.off("spending", onSpending);
       manager.off("model-center", onModelCenter);
+      manager.off("claude-connectors", onClaudeConnectors);
       manager.off("activity", onActivity);
       manager.off("threads", onThreads);
       manager.off("notices", onNotices);

@@ -1,7 +1,7 @@
 import { Ban, Check, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, PanelRight, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { StoredEvent } from "@catervas/core";
-import type { ChatItem } from "./chat";
+import type { ChatItem } from "./chatLogic";
 import { Markdown } from "./Markdown";
 import { modelWords, subagentGroups, subagentThread, SUBAGENT_STATE_WORDS, took, type Subagent } from "./subagents";
 import { Button, StatusPill, type Status } from "./ui";

@@ -7,11 +7,25 @@ import { CatervasError } from "./errors.js";
 
 const page = "https://auth.openai.com/codex/device";
 
+/** The tokens of a sign-in file that Codex wrote, or null when it holds no whole and current ChatGPT sign-in. */
+export function codexTokens(text: string): ChatGptTokens | null {
+  try {
+    const { tokens } = JSON.parse(text);
+    const { exp } = JSON.parse(Buffer.from(tokens.access_token.split(".")[1], "base64url").toString());
+    if (!Number.isFinite(exp) || exp <= Date.now() / 1000) return null;
+    const result = parseChatGptTokens(JSON.stringify({ ...tokens, expires_at: new Date(exp * 1000).toISOString() }));
+    return result?.refresh_token && result.account_id && result.id_token ? result : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Only the CLI handles device authorization. Never send its raw output to a log or page. */
 export async function codexLogin(
   root: string,
   binary: string,
   show: (prompt: { page: string; code: string }) => void,
+  signal?: AbortSignal,
 ): Promise<ChatGptTokens> {
   const dir = fs.mkdtempSync(path.join(root, "codex-login-"));
   try {
@@ -19,6 +33,7 @@ export async function codexLogin(
       const child = spawn(binary, ["login", "--device-auth", "-c", 'cli_auth_credentials_store="file"'], {
         cwd: dir,
         timeout: 16 * 60_000,
+        ...(signal && { signal, killSignal: "SIGKILL" as const }),
         stdio: ["ignore", "pipe", "pipe"],
         env: { PATH: process.env.PATH, HOME: dir, CODEX_HOME: dir, NO_COLOR: "1" },
       });
@@ -39,13 +54,11 @@ export async function codexLogin(
       child.once("error", reject);
       child.once("close", (status) => (status === 0 && shown ? resolve() : reject(new Error())));
     });
-    const { tokens } = JSON.parse(fs.readFileSync(path.join(dir, "auth.json"), "utf8"));
-    const { exp } = JSON.parse(Buffer.from(tokens.access_token.split(".")[1], "base64url").toString());
-    if (!Number.isFinite(exp) || exp <= Date.now() / 1000) throw new Error();
-    const result = parseChatGptTokens(JSON.stringify({ ...tokens, expires_at: new Date(exp * 1000).toISOString() }));
-    if (!result?.refresh_token || !result.account_id || !result.id_token) throw new Error();
+    const result = codexTokens(fs.readFileSync(path.join(dir, "auth.json"), "utf8"));
+    if (!result) throw new Error();
     return result;
   } catch {
+    if (signal?.aborted) throw new CatervasError(409, "The sign-in was stopped.");
     throw new CatervasError(502, "Codex did not complete ChatGPT sign-in. Check that your account allows device codes, then try again.");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

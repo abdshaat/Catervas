@@ -32,6 +32,9 @@ export interface ModelCenterStore {
 const emptyCenter = (): Saved => ({ sources: [], order: [], atLimit: "fallback", continueAfterLimit: true });
 
 const settingKey = (centerId: string) => `model-center/${centerId}`;
+/** Stands where a source's secret would be, for a sign-in that the agent program keeps itself. */
+const OWN_SIGN_IN = "kept-by-the-program";
+
 /** Where a source's secret is kept: a key, a token, or for a ChatGPT plan the sign-in file. */
 export const modelSecretKey = (centerId: string, sourceId: string) => `model-center/${centerId}/${sourceId}`;
 
@@ -136,12 +139,27 @@ export class ModelCenter {
     return this.save(centerId, saved, { kind, secret: key, end: key.length > 12 ? key.slice(-4) : null, label: input.label });
   }
 
+  /**
+   * Keep the agent's own Claude sign-in as a source, so that it has a place in the order, rests at its limit and is
+   * followed by a fallback as any other. There is one for each agent. `place` is where it stood before it ended.
+   */
+  addSignIn(centerId: string, account: string | null, place: number | null = null): ModelSource {
+    const saved = this.read(centerId);
+    const source = this.save(centerId, saved, { kind: "claude", secret: OWN_SIGN_IN, end: null, label: account ?? "Claude sign-in", signIn: true });
+    if (place !== null && place >= 0) {
+      const order = this.read(centerId).order.filter((id) => id !== source.id);
+      order.splice(place, 0, source.id);
+      this.setOrder(centerId, order);
+    }
+    return source;
+  }
+
   /** Save a ChatGPT plan: its sign-in file, and the name of the account when it is known. */
   addChatGptPlan(centerId: string, file: string, label?: string): ModelSource {
     return this.save(centerId, this.read(centerId), { kind: "chatgpt", secret: file, end: null, label });
   }
 
-  private save(centerId: string, saved: Saved, input: { kind: ModelSourceKind; secret: string; end: string | null; label?: string }): ModelSource {
+  private save(centerId: string, saved: Saved, input: { kind: ModelSourceKind; secret: string; end: string | null; label?: string; signIn?: true }): ModelSource {
     const info = MODEL_SOURCE_INFO[input.kind];
     let label = (input.label ?? "").trim().slice(0, LABEL_MAX);
     if (label === "") {
@@ -156,6 +174,7 @@ export class ModelCenter {
       kind: input.kind,
       label,
       end: input.end,
+      ...(input.signIn && { signIn: true as const }),
       addedAt: this.now(),
       limitedUntil: null,
       lastProblem: null,

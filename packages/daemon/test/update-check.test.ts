@@ -185,6 +185,16 @@ describe("what the person is told", () => {
     expect(updateLine(news("package"))).toBe("Catervas 0.1.3 is available, and you have 0.1.2. To install it, run: catervas update");
   });
 
+  it("sends a person with the desktop app to the download, not to a terminal", () => {
+    const home = tempHome();
+    const check = new UpdateCheck({ home, install: { ...INSTALL, kind: "ready" }, off: false });
+    fs.writeFileSync(path.join(home, "update-check.json"), JSON.stringify({ checkedAt: Date.now(), latest: parseRelease(answer("0.1.3")) }));
+    const told = check.news();
+    expect(told.download).toMatch(/^https:\/\/github\.com\//);
+    expect(updateLine(told)).toBe(`Catervas 0.1.3 is available, and you have 0.1.2. To install it, download the desktop app: ${told.download}`);
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
   it("quotes a folder whose name holds a space", () => {
     expect(updateCommand({ root: "/home/ada/My Catervas", version: "0.1.2", kind: "clone" })).toBe("cd '/home/ada/My Catervas' && scripts/update.sh");
   });

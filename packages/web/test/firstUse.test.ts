@@ -10,7 +10,7 @@ import {
   stepsFor,
   takeSuggestion,
   type Seen,
-} from "../src/firstUse.js";
+} from "../src/firstUseLogic.js";
 
 function firstUse(overrides: Partial<FirstUseView> = {}): FirstUseView {
   return { use: "other", words: null, asked: true, hidden: false, ticks: {}, replies: {}, ...overrides };

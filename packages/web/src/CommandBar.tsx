@@ -143,7 +143,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       { id: "voice", label: "Voice typing", icon: <Mic size={15} />, section: "Go to", run: () => store.showPage("voice") },
       {
         id: "library",
-        label: "Skills & Connectors",
+        label: "Catervas Skills & Connectors",
         also: "library connectors skills mcp",
         icon: <LibrarySymbol size={15} />,
         section: "Go to",

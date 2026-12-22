@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
 import { sidebarPlaces } from "../src/Sidebar";
 import type { WorkspaceItemSummary } from "@catervas/daemon";
-import { artifactsDashboard, changedByWords, pagesDashboard, RECENT_COUNT } from "../src/pagesDashboard";
+import { artifactsDashboard, changedByWords, pagesDashboard, RECENT_COUNT } from "../src/pagesDashboardLogic";
 import { placeOf } from "../src/space";
 
 const page = (id: string, name: string, updatedAt: number, more: Partial<WorkspaceItemSummary> = {}): WorkspaceItemSummary =>

@@ -49,7 +49,7 @@ const RAIL: { label: string; icon: ReactNode; count?: number; lit?: boolean }[] 
   { label: "Waiting on you", icon: <WaitingSymbol size={20} /> },
   { label: "Pages", icon: <PagesSymbol size={20} /> },
   { label: "Board", icon: <BoardSymbol size={20} /> },
-  { label: "Skills & Connectors", icon: <LibrarySymbol size={20} /> },
+  { label: "Catervas Skills & Connectors", icon: <LibrarySymbol size={20} /> },
   { label: "Apps", icon: <AppsSymbol size={20} /> },
 ];
 

@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { GitHubHeading, repositoryCountWords, typedRepository } from "../src/WorkspaceGitHub";
+import { typedRepository } from "../src/repositoryChoice";
+import { GitHubHeading, repositoryCountWords } from "../src/WorkspaceGitHub";
 
 describe("the GitHub button of a workspace", () => {
   it("counts the connected repositories, and says nothing while none were chosen", () => {

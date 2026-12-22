@@ -31,10 +31,10 @@ import {
   usedByWords,
   whenWords,
   type GlobalSection,
-} from "./globalSettings";
+} from "./globalSettingsLogic";
 import { Section } from "./Settings";
 import { store, useCatervas, type State } from "./store";
-import { choiceOf } from "./firstUse";
+import { choiceOf } from "./firstUseLogic";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { Button, ConfirmButton, FIELD, PageHeader, ROW, rowTone } from "./ui";
 import { hoursText, limitsOf } from "./loops";

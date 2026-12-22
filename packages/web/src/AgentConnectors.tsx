@@ -1,7 +1,7 @@
 import type { AgentView } from "@catervas/daemon";
 import { ServiceLogo } from "./Catalog";
 import { Directory, RowGrid, Shelf } from "./Directory";
-import { DIRECTORY_CATEGORIES, connectedRows, type ConnectedRow } from "./directory";
+import { DIRECTORY_CATEGORIES, connectedRows, type ConnectedRow } from "./directoryLogic";
 import { MissingKeys } from "./Settings";
 import { store, useCatervas } from "./store";
 import { Button, ConfirmButton } from "./ui";

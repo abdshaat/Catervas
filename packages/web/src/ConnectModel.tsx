@@ -1,7 +1,9 @@
 import { KeyRound, LoaderCircle } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AgentView } from "@catervas/daemon";
-import { CONNECT_WORDS as WORDS, connectableKinds, needsModel, pastedKeyKind } from "./connectModel";
+import { ClaudeSignInButton, ClaudeSignInState } from "./ClaudeSignIn";
+import { CONNECT_WORDS as WORDS, connectableKinds, needsModel, pastedKeyKind } from "./connectModelLogic";
+import { PlanSignIn } from "./PlanSignIn";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal } from "./ui";
 
@@ -61,21 +63,43 @@ export function ConnectModel({
 }) {
   const [key, setKey] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const [signInProblem, setSignInProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | "chatgpt" | "key">(null);
+  const attempt = useRef(0);
   const titleId = useId();
   const keyId = useId();
   const running = agent.state === "running";
   const center = useCatervas().modelCenters[agent.id];
   const signingIn = center?.signingIn ?? null;
   const kinds = connectableKinds(center);
+  // An agent on this computer signs in to Claude itself. One in a container still takes a pasted token.
+  const signsIn = center?.agent.claudeSignIn === true;
+  const claudeWaits = useCatervas().claudeConnectors[agent.id]?.signingIn != null;
   const takesKey = kinds.includes("claude") || kinds.includes("anthropic");
 
-  async function signInChatGpt() {
+  // A sign-in that began before this page was loaded goes on, and shows here.
+  useEffect(() => {
+    if (signsIn) void store.loadClaudeConnectors(agent.id);
+  }, [signsIn, agent.id]);
+
+  /** Sign in to the person's ChatGPT plan in the browser. The plan joins the agent's Model center, and the agent starts on it. */
+  async function signIn(way: "browser" | "code" = "browser") {
+    const mine = ++attempt.current;
     setProblem(null);
     setBusy("chatgpt");
     onBusy(true);
-    // The plan joins the agent's Model center; the agent takes it when it starts again.
-    if (await store.addChatGptPlan(agent.id)) await store.lifecycle(agent.id, running ? "restart" : "start");
+    const refused = await store.signInChatGpt(agent.id, way);
+    // A sign-in that was stopped answers late, and the one that took its place goes on.
+    if (mine !== attempt.current) return;
+    if (refused) setSignInProblem(refused);
+    else await store.lifecycle(agent.id, running ? "restart" : "start");
+    setBusy(null);
+    onBusy(false);
+  }
+
+  async function stopSignIn() {
+    attempt.current++;
+    await store.stopPlanSignIn(agent.id);
     setBusy(null);
     onBusy(false);
   }
@@ -115,32 +139,42 @@ export function ConnectModel({
 
       {kinds.includes("chatgpt") && (
         <div className="flex flex-col items-start gap-1 px-4 pt-3 last-of-type:pb-1">
-          <Button variant="primary" disabled={busy !== null || signingIn !== null} aria-busy={busy === "chatgpt"} onClick={() => void signInChatGpt()}>
-            Sign in with ChatGPT
+          <Button variant="primary" disabled={busy !== null || signingIn !== null} aria-busy={busy === "chatgpt"} onClick={() => void signIn()}>
+            {WORDS.signInChatGpt}
           </Button>
           <p className="text-[12px] text-pretty text-ink-3">{WORDS.chatgpt}</p>
         </div>
       )}
+      {signInProblem && !signingIn && (
+        <p role="alert" className="mx-4 mt-2 text-[12px] text-pretty text-fail-ink">
+          {signInProblem}
+        </p>
+      )}
+
+      {signsIn && (
+        <div className="space-y-2.5 px-4 pt-3">
+          {!claudeWaits && (
+            <div className="flex flex-col items-start gap-1">
+              <ClaudeSignInButton agentId={agent.id} disabled={busy !== null} />
+              <p className="text-[12px] text-pretty text-ink-3">{WORDS.claude}</p>
+            </div>
+          )}
+          <ClaudeSignInState agentId={agent.id} />
+        </div>
+      )}
 
       {signingIn && (
-        <div className="mx-4 mt-3 rounded-md border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
-          {signingIn.page ? (
-            <>
-              <a href={signingIn.page} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-                Open the sign-in page
-              </a>
-              {signingIn.code && (
-                <p className="mt-1">
-                  Enter this code only on the OpenAI page: <code className="select-all font-mono font-semibold">{signingIn.code}</code>
-                </p>
-              )}
-              <span className="block text-[12px] text-ink-3">Sign in there. Then {agent.name} starts again, and this box closes.</span>
-            </>
-          ) : (
-            <span className="flex items-center gap-2 text-ink-2">
-              <LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
-              Getting the sign-in page…
-            </span>
+        <div className="mx-4 mt-3 rounded-md border border-line bg-sunken px-3 py-2.5">
+          <PlanSignIn
+            agentId={agent.id}
+            name="ChatGPT"
+            signingIn={signingIn}
+            {...(signingIn.kind === "chatgpt" && { onUseCode: () => void stopSignIn().then(() => signIn("code")) })}
+          />
+          {signingIn.kind && (
+            <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void stopSignIn()}>
+              Cancel
+            </Button>
           )}
         </div>
       )}
@@ -155,7 +189,7 @@ export function ConnectModel({
         >
           <label htmlFor={keyId} className="flex items-center gap-1.5 text-[13px] font-medium">
             <KeyRound size={14} aria-hidden className="text-ink-3" />
-            {WORDS.keyLabel}
+            {signsIn ? WORDS.apiKeyLabel : WORDS.keyLabel}
           </label>
           <div className="mt-1.5 flex items-center gap-2">
             <input
@@ -190,7 +224,7 @@ export function ConnectModel({
             </p>
           )}
           <ul id={`${keyId}-where`} className="mt-2 space-y-0.5 text-[12px] text-pretty text-ink-3">
-            <li>{WORDS.claudeWhere}</li>
+            {!signsIn && <li>{WORDS.claudeWhere}</li>}
             <li>{WORDS.anthropicWhere}</li>
           </ul>
         </form>

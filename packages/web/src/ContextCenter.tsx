@@ -23,7 +23,7 @@ import type { GroupView } from "@catervas/daemon";
 import { ContextCenterSees } from "./ContextCenterSees";
 import { ago } from "./overview";
 import { Markdown } from "./Markdown";
-import { pageMarkdown } from "./markdown";
+import { pageMarkdown } from "./markdownLogic";
 import { useSlidingPill } from "./motion";
 import { store, useCatervas } from "./store";
 import { guidesOf, type WorkspaceItemSummary } from "./workspaceItems";

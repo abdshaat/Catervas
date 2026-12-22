@@ -189,6 +189,8 @@ export function answerError(error: unknown, url: string, tooLarge: () => Caterva
   }
   const status = (error as { statusCode?: number }).statusCode;
   if (status !== undefined && status < 500) return { status, body: { error: (error as Error).message } };
+  // A fault of Catervas itself. The log says where, without what follows "?" in the address, which can be private.
+  console.error(`${url.split("?")[0]}: ${(error as Error)?.stack ?? String(error)}`);
   return { status: 500, body: { error: "Something went wrong inside Catervas." } };
 }
 

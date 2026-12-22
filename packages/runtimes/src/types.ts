@@ -10,6 +10,8 @@ export interface StartOptions {
   mcpServers: McpServerSpec[];
   /** The note that tells the harness it runs under Catervas, for a harness that takes it as a system prompt. */
   systemPrompt?: string;
+  /** Settings of the program itself, given with every conversation (see RunnerLaunch.programSettings). */
+  programSettings?: Record<string, unknown>;
   /** For a container: the commands that install the harness into the agent's image. */
   install?: string[];
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "../../daemon/src/catalog.js";
-import { connectedRows, directoryItems, type HeldConnector } from "../src/directory.js";
+import { connectedRows, directoryItems, type HeldConnector } from "../src/directoryLogic.js";
 
 const held = (name: string, more: Partial<HeldConnector> = {}): HeldConnector => ({
   name,

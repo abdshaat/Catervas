@@ -121,11 +121,30 @@ jobs:
           name: phone-walk
           path: mobile/walk-shots
           retention-days: 14
+  # What a person with a Mac does after the download: the one command of the guide, on a computer that has Node.js and
+  # no pnpm. A Mac takes file names that differ only in capital letters for one name, which the Linux jobs cannot show.
+  from-source-on-mac:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      # A GitHub computer has nobody to open the Mac's keychain, so Catervas keeps its key in a file here.
+      CATERVAS_KEYCHAIN: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build and start Catervas as the guide says
+        run: scripts/start.sh --no-open
+      - name: The dashboard answers, and so does an agent
+        run: node scripts/check-started.mjs
+      - if: always()
+        run: scripts/stop.sh
   # The branch rules in .github/rulesets/ require a check named "test", so this job keeps that name and passes only
   # when every part above passed. It runs even when one of them failed or was skipped, because GitHub counts a
   # skipped required check as passed.
   test:
-    needs: [node-tests, other-checks, phone-app, phone-walk]
+    needs: [node-tests, other-checks, from-source-on-mac, phone-app, phone-walk]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -133,8 +152,9 @@ jobs:
         env:
           NODE_TESTS: ${{ needs.node-tests.result }}
           OTHER_CHECKS: ${{ needs.other-checks.result }}
+          MAC: ${{ needs.from-source-on-mac.result }}
           PHONE_APP: ${{ needs.phone-app.result }}
           PHONE_WALK: ${{ needs.phone-walk.result }}
         run: |
-          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK."
-          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]
+          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. From source on a Mac: $MAC. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK."
+          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$MAC" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]

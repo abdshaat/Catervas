@@ -4,14 +4,14 @@ import type { FirstUseChoice } from "@catervas/daemon";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { InstallPrograms } from "./InstallPrograms";
 import { programOf } from "./cato";
-import { CHOICES, spaceOf } from "./firstUse";
+import { CHOICES, spaceOf } from "./firstUseLogic";
 import { PROJECT_SYMBOLS } from "./projectSymbols";
 import { WorkspaceMark } from "./Rail";
 import { store, useCatervas } from "./store";
 import { Button, Cato, FIELD } from "./ui";
 import { COLOUR_NAMES } from "./WorkspaceSettings";
 import { programFor, useWorkspaceProgram } from "./WorkspaceProgram";
-import { NO_AGENT, workspacePrograms } from "./workspaceProgram";
+import { NO_AGENT, workspacePrograms } from "./workspaceProgramLogic";
 
 /**
  * The card that makes a new workspace (owner, 8 December 2026). It opens from "New workspace" in the workspace

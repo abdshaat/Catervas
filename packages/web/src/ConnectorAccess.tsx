@@ -27,7 +27,7 @@ import {
   loosenedBy,
   looseningQuestion,
   sharedLevel,
-} from "./connectorAccess";
+} from "./connectorAccessLogic";
 import { store } from "./store";
 import { Button } from "./ui";
 
