@@ -1,0 +1,36 @@
+# The Catervas phone app
+
+One app for iPhone and Android, made with Expo. It controls the agents of a Catervas that runs on the person's own computer. The guide for people is `site/guide/phone.md`.
+
+**State:** the app runs in a browser of a phone's size, and its bundles for iPhone and Android are made on GitHub. It did not run on a real phone yet, and it is not in a store.
+
+## How it is built
+
+| Part | What |
+| --- | --- |
+| `app/` | the screens, one file for each address |
+| `src/phone.ts` | what the app knows, in memory only, and what it asks the computer |
+| `src/words.ts`, `src/markdown.ts`, `src/computers.ts` | the pure parts, with tests in `test/unit` |
+| `src/keychain.ts` | the computers and keys of this phone, in the phone's keychain |
+| `../packages/remote` | the encrypted channel, shared with the computer |
+| `../packages/web/src/chat.ts` | how events become a thread, shared with the dashboard |
+
+The app is installed apart from the rest of the repository (`mobile/pnpm-workspace.yaml`), so that Catervas on a computer never carries the phone's libraries.
+
+## Working on it
+
+```sh
+pnpm install && pnpm build   # at the top of the repository, for the shared packages
+cd mobile && pnpm install
+pnpm start                   # Expo's own server: scan its code with a development build
+pnpm typecheck && pnpm test
+pnpm bundle && pnpm walk     # the web build, then the whole way in a browser; pictures land in walk-shots/
+```
+
+The repository keeps no PNG, so the app has no icon file here yet. The icon for the stores is made from the logo when the app is built for them.
+
+## Rules
+
+- A conversation is never written to the phone's disk.
+- The app asks only for what `packages/daemon/src/phones/phone-routes.ts` allows. A new screen that needs more starts there.
+- The code that pairs a phone is read by the camera inside the app only, never from a link.

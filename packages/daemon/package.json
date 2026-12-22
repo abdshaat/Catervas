@@ -16,6 +16,7 @@
   "dependencies": {
     "@catervas/adapters": "workspace:*",
     "@catervas/core": "workspace:*",
+    "@catervas/remote": "workspace:*",
     "@catervas/runtimes": "workspace:*",
     "@fastify/static": "^10.1.10",
     "@fastify/websocket": "^11.3.7",

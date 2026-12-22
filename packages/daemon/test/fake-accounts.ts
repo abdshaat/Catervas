@@ -34,6 +34,10 @@ export class FakeAccounts {
   readonly testers = new Set<string>();
   /** Ended connections, as the daemon asked. */
   readonly ended: string[] = [];
+  /** The phones that computers registered, by id. */
+  readonly phones = new Map<string, { id: string; computer: string; name: string; publicJwk: JsonWebKey }>();
+  /** A refusal for the next phones, or null to register them. */
+  refusePhones: { status: number; words: string } | null = null;
   /** Seconds to add to this service's clock, to try a computer whose clock is wrong. */
   clockSkewSeconds = 0;
   private counter = 0;
@@ -87,6 +91,12 @@ export class FakeAccounts {
     return known ? this.proven(known.publicJwk, proof, { iss: computer, ...expected }) : "unlinked";
   }
 
+  /** Check a phone's proof as the real account service does, for the phone relay's stand-in. */
+  verifyPhone(phone: string, proof: string, expected: { htm: string; htu: string; bh: string }): string | null {
+    const known = this.phones.get(phone);
+    return known && this.computers.has(known.computer) && this.proven(known.publicJwk, proof, { iss: phone, ...expected }) === "ok" ? known.computer : null;
+  }
+
   private proven(publicJwk: JsonWebKey, proof: string, expected: { iss: string; htm: string; htu: string; bh: string }): "ok" | "late" | "bad" {
     const [head, payload, signature] = proof.split(".");
     if (!head || !payload || !signature) return "bad";
@@ -135,14 +145,26 @@ export class FakeAccounts {
     }
 
     const ended = /^\/connections\/([A-Za-z0-9_-]+)\/end$/.exec(url.pathname);
-    if ((request.method === "GET" && url.pathname === "/me") || (request.method === "POST" && (url.pathname === "/unlink" || ended))) {
+    const phoneRemoved = /^\/phones\/([A-Za-z0-9_-]+)\/remove$/.exec(url.pathname);
+    if ((request.method === "GET" && url.pathname === "/me") || (request.method === "POST" && (["/unlink", "/phones"].includes(url.pathname) || ended || phoneRemoved))) {
       const computer = computerId ? this.computers.get(computerId) : undefined;
       if (!computer) return json(401, { error: "unlinked", words: "This computer is not linked to a Catervas account. Sign in again under Settings in Catervas." });
       const bh = request.method === "GET" ? sha(new URLSearchParams([...url.searchParams].filter(([name]) => name !== "proof").sort(([a], [b]) => (a < b ? -1 : 1))).toString()) : sha(text);
       const proven = this.proven(computer.publicJwk, proof, { iss: computer.id, htm: request.method!, htu, bh });
       if (proven !== "ok") return json(401, { error: proven === "late" ? "late" : "bad-proof", words: "catervas.com could not confirm this request." });
       if (url.pathname === "/me") {
-        return json(200, { account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email) });
+        return json(200, { account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email), phones: [...this.phones.values()].filter((phone) => phone.computer === computer.id).map((phone) => phone.id) });
+      }
+      if (url.pathname === "/phones") {
+        if (this.refusePhones) return json(this.refusePhones.status, { error: "refused", words: this.refusePhones.words });
+        const { name, key: publicJwk } = JSON.parse(text) as { name: string; key: JsonWebKey };
+        const id = `phn_${String(++this.counter).padStart(20, "0")}`;
+        this.phones.set(id, { id, computer: computer.id, name, publicJwk });
+        return json(200, { phone: id });
+      }
+      if (phoneRemoved) {
+        this.phones.delete(phoneRemoved[1]!);
+        return json(200, { removed: true });
       }
       if (url.pathname === "/unlink") {
         this.computers.delete(computer.id);

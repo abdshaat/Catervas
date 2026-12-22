@@ -1,0 +1,321 @@
+import WebSocket from "ws";
+import { CLOSED, makeSecret, pairingKeyOf, pairingText, ticketHashOf, ticketOf, type PairAnswer, type PairAsk } from "@catervas/remote";
+import type { CatervasAccount } from "../catervas-account.js";
+import { CatervasError } from "../errors.js";
+import type { Secrets } from "../vault.js";
+import { PhoneBook, type PairedPhone } from "./phone-book.js";
+import { PhoneSession, type LiveStream } from "./phone-session.js";
+import { RelayLink, type LinkTimes } from "./relay-link.js";
+
+/**
+ * Phones: a person reaches the agents of this computer from their phone (owner, 21 December 2026). The agents stay on
+ * this computer. A phone reaches them through a relay at catervas.com that passes on encrypted messages it cannot read
+ * and keeps nothing.
+ *
+ * Two things must both hold. The Catervas account says which phones may use the relay, and this computer decides which
+ * phones it obeys: only one that scanned a QR code shown here. So a stolen account, or a relay in the wrong hands,
+ * cannot give anybody control of this computer.
+ *
+ * It is off until the person switches it on, and with it off, or with no phone and no code on the screen, this copy of
+ * Catervas makes no connection to the relay.
+ */
+export const PHONE_RELAY_URL = "https://remote.catervas.com";
+
+/** How long a QR code works, and the most phones of one computer (the account service holds to the same number). */
+export const PAIRING_MS = 5 * 60_000;
+export const PHONES_LIMIT = 5;
+const ONCE_LIMIT = 200;
+
+export interface PhoneView {
+  id: string;
+  name: string;
+  platform: PairedPhone["platform"];
+  addedAt: number;
+  lastSeenAt: number | null;
+  connected: boolean;
+}
+
+/** What Settings shows. */
+export interface PhonesView {
+  /** False where phones are switched off for this copy of Catervas: Settings then shows nothing about them. */
+  offered: boolean;
+  /** Whether this computer is linked to a Catervas account, which phones need. */
+  linked: boolean;
+  on: boolean;
+  /** Whether this computer is connected to the relay, or null when it needs no connection now. */
+  online: boolean | null;
+  phones: PhoneView[];
+  limit: number;
+  /** When the QR code on the screen ends, or null when there is none. */
+  pairingUntil: number | null;
+}
+
+export interface PhonesOptions {
+  vault: Secrets;
+  account: CatervasAccount;
+  /** The relay's address, or null where phones are switched off. */
+  relay: string | null;
+  computerName: () => string;
+  version: () => string;
+  /** Answer a call with Catervas's own routes, as this computer's one person. */
+  answer: (call: Request) => Promise<Response>;
+  /** The number of an agent's newest event, or null when there is no such agent. */
+  newestEvent: (agentId: string) => number | null;
+  /** This daemon's own address and secret, for its live stream and its routes. They never leave this computer. */
+  own: () => { url: string; token: string };
+  times?: LinkTimes;
+  now?: () => number;
+}
+
+export class Phones {
+  private readonly book: PhoneBook;
+  private readonly link: RelayLink;
+  private readonly now: () => number;
+  private pairing: { secret: Uint8Array; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** Phones that are registered at this moment, and when the last one was. */
+  private asking = false;
+  private adding = 0;
+  private addedAt = 0;
+  /** The answers to what phones did one time, by phone and name, for a while. */
+  private readonly done = new Map<string, Promise<{ status: number; body: unknown }>>();
+  private closed = false;
+  private started = false;
+
+  constructor(private readonly options: PhonesOptions) {
+    this.book = new PhoneBook(options.vault);
+    this.now = options.now ?? Date.now;
+    this.link = new RelayLink(
+      {
+        admission: () => this.admission(),
+        session: (kind, out, end) => this.session(kind, out, end),
+        pairing: () => (this.pairing ? { hash: ticketHashOf(ticketOf(this.pairing.secret)), until: this.pairing.until } : null),
+        removed: () => {
+          if (this.asking) return;
+          this.asking = true;
+          void options.account.refresh().finally(() => (this.asking = false));
+        },
+        refused: () => void options.account.refresh(),
+        changed: () => {},
+      },
+      options.times,
+    );
+    options.account.onPhones((ids, askedAt) => {
+      // Removed on the account page while it was not connected. One paired after the question was asked is not in it.
+      for (const phone of this.book.phones(options.account.computer)) if (!ids.includes(phone.id) && phone.addedAt < askedAt) this.forget(phone.id);
+      // Removed here while catervas.com could not be reached, so that it still counts there.
+      if (this.adding > 0 || this.addedAt >= askedAt) return;
+      const known = new Set(this.book.phones(options.account.computer).map((phone) => phone.id));
+      for (const id of ids) if (!known.has(id)) void options.account.removePhone(id);
+    });
+    options.account.onLinkChange(() => {
+      // Signed out, or linked anew under another number: the old phones cannot connect any more.
+      this.endPairing();
+      this.book.forget();
+      this.link.want(false);
+    });
+  }
+
+  /** Begin once Catervas answers calls. */
+  start(): void {
+    this.started = true;
+    this.settle();
+  }
+
+  close(): void {
+    this.closed = true;
+    if (this.pairing) clearTimeout(this.pairing.timer);
+    this.pairing = null;
+    this.link.want(false);
+  }
+
+  view(): PhonesView {
+    const { relay, account } = this.options;
+    const connected = new Set(this.link.connected());
+    const phones = this.book.phones(account.computer);
+    return {
+      offered: relay !== null && account.url !== null,
+      linked: account.computer !== null,
+      on: this.book.on,
+      online: this.needed() ? this.link.online : null,
+      phones: phones.map(({ id, name, platform, addedAt, lastSeenAt }) => ({ id, name, platform, addedAt, lastSeenAt, connected: connected.has(id) })),
+      limit: PHONES_LIMIT,
+      pairingUntil: this.pairing?.until ?? null,
+    };
+  }
+
+  switch(on: boolean): PhonesView {
+    if (on) this.linkedComputer();
+    this.book.switch(on);
+    if (!on) this.endPairing();
+    this.settle();
+    return this.view();
+  }
+
+  /** Show a new QR code. An earlier one stops working. */
+  beginPairing(): { text: string; until: number } {
+    const computer = this.linkedComputer();
+    if (!this.book.on) throw new CatervasError(409, "Switch phones on first.");
+    if (this.book.phones(computer).length >= PHONES_LIMIT) throw new CatervasError(409, `This computer has ${PHONES_LIMIT} phones, which is the most. Remove one first.`);
+    if (this.pairing) clearTimeout(this.pairing.timer);
+    const secret = makeSecret();
+    const until = this.now() + PAIRING_MS;
+    this.pairing = { secret, until, timer: setTimeout(() => this.endPairing(), PAIRING_MS).unref() };
+    const text = pairingText({ relay: this.options.relay!, computer, name: this.options.computerName().slice(0, 80), key: this.book.identity(computer).publicKey, secret });
+    this.settle();
+    this.link.announcePairing();
+    return { text, until };
+  }
+
+  endPairing(): PhonesView {
+    if (this.pairing) {
+      clearTimeout(this.pairing.timer);
+      this.pairing = null;
+      this.link.announcePairing();
+      this.settle();
+    }
+    return this.view();
+  }
+
+  /** Remove a phone on this computer: its connection ends now, and the account service is told when it can be reached. */
+  async remove(id: string): Promise<PhonesView> {
+    if (!this.book.phones(this.options.account.computer).some((phone) => phone.id === id)) throw new CatervasError(404, "This computer has no such phone.");
+    this.forget(id);
+    await this.options.account.removePhone(id);
+    return this.view();
+  }
+
+  private forget(id: string): void {
+    if (!this.book.remove(id)) return;
+    this.link.cut(id, CLOSED.refused);
+    this.settle();
+  }
+
+  private linkedComputer(): string {
+    if (this.options.relay === null) throw new CatervasError(404, "Phones are not available in this copy of Catervas.");
+    const { computer } = this.options.account;
+    if (computer === null) throw new CatervasError(409, "Sign in to your Catervas account first. Phones reach this computer through it.");
+    return computer;
+  }
+
+  private needed(): boolean {
+    const { relay, account } = this.options;
+    return relay !== null && account.computer !== null && this.book.on && (this.pairing !== null || this.book.phones(account.computer).length > 0);
+  }
+
+  private settle(): void {
+    this.link.want(this.started && !this.closed && this.needed());
+  }
+
+  private admission(): { address: string; headers: Record<string, string> } | null {
+    const { relay, account } = this.options;
+    const address = `${relay}/computer`;
+    const proof = relay === null ? null : account.proof("GET", address);
+    return proof === null || account.computer === null ? null : { address: address.replace(/^http/, "ws"), headers: { "x-catervas-computer": account.computer, "x-catervas-proof": proof } };
+  }
+
+  private session(kind: "pair" | "phone", out: (frame: Uint8Array) => void, end: (code: number) => void): PhoneSession {
+    // There is a computer id here, because the relay admitted this computer by it.
+    const computer = this.options.account.computer ?? "";
+    return new PhoneSession(
+      kind,
+      {
+        identity: this.book.identity(computer),
+        about: () => ({ computer: this.options.computerName(), version: this.options.version() }),
+        pairingSecret: () => (this.pairing && this.pairing.until > this.now() ? pairingKeyOf(this.pairing.secret) : null),
+        pair: (ask, key) => this.pair(computer, ask, key),
+        phoneByKey: (key) => this.book.phones(computer).find((phone) => phone.key === key) ?? null,
+        arrived: (phone) => this.book.seen(phone.id, this.now()),
+        answer: (method, path, body) => this.answer(method, path, body),
+        answerOnce: (phone, once, method, path, body) => this.answerOnce(phone, once, method, path, body),
+        newestEvent: this.options.newestEvent,
+        live: (onMessage, onEnd) => this.live(onMessage, onEnd),
+      },
+      out,
+      end,
+    );
+  }
+
+  private async pair(computer: string, ask: PairAsk, key: string): Promise<PairAnswer> {
+    if (!this.pairing) return { ok: false, words: "This code is used or too old. Show a new one on the computer." };
+    // The code works once, also while the account service is still asked.
+    clearTimeout(this.pairing.timer);
+    this.pairing = null;
+    this.link.announcePairing();
+    this.adding += 1;
+    try {
+      const id = await this.options.account.addPhone(ask.name, ask.key);
+      this.book.add(computer, { id, name: ask.name, platform: ask.platform, key, addedAt: this.now(), lastSeenAt: null });
+      return { ok: true, phone: id, computer: this.options.computerName() };
+    } catch (error) {
+      return { ok: false, words: error instanceof CatervasError ? error.message : "The computer could not add this phone. Try again." };
+    } finally {
+      this.adding -= 1;
+      this.addedAt = this.now();
+      // Left for a moment when nothing came of it, so that the phone still reads why.
+      if (!this.needed()) setTimeout(() => this.settle(), 5_000).unref();
+    }
+  }
+
+  private answerOnce(phone: string, once: string, method: string, path: string, body: unknown): Promise<{ status: number; body: unknown }> {
+    const name = `${phone} ${once}`;
+    const before = this.done.get(name);
+    if (before) return before;
+    const answer = this.answer(method, path, body);
+    this.done.set(name, answer);
+    // Only what was done is kept. After a refusal the person tries again, perhaps when the reason is gone.
+    void answer.then(
+      ({ status }) => status >= 300 && this.done.delete(name),
+      () => this.done.delete(name),
+    );
+    for (const oldest of this.done.keys()) {
+      if (this.done.size <= ONCE_LIMIT) break;
+      this.done.delete(oldest);
+    }
+    return answer;
+  }
+
+  /** The call is made afresh here: a phone chooses the method, the path and the JSON body, and nothing else of it. */
+  private async answer(method: string, path: string, body: unknown): Promise<{ status: number; body: unknown }> {
+    const { url, token } = this.options.own();
+    const response = await this.options.answer(
+      new Request(url + path, {
+        method,
+        headers: { authorization: `Bearer ${token}`, ...(body !== undefined && method !== "GET" && { "content-type": "application/json" }) },
+        ...(body !== undefined && method !== "GET" && { body: JSON.stringify(body) }),
+      }),
+    );
+    const text = await response.text();
+    return { status: response.status, body: text === "" ? null : JSON.parse(text) };
+  }
+
+  private live(onMessage: (message: Record<string, unknown>) => void, onEnd: () => void): LiveStream {
+    const { url, token } = this.options.own();
+    const socket = new WebSocket(`${url.replace(/^http/, "ws")}/api/stream`, { headers: { authorization: `Bearer ${token}` } });
+    const waiting: string[] = [];
+    let over = false;
+    socket.on("open", () => {
+      for (const text of waiting.splice(0)) socket.send(text);
+    });
+    socket.on("message", (data: Buffer) => {
+      if (!over) onMessage(JSON.parse(data.toString("utf8")) as Record<string, unknown>);
+    });
+    const ended = () => {
+      if (over) return;
+      over = true;
+      onEnd();
+    };
+    socket.on("error", ended);
+    socket.on("close", ended);
+    return {
+      send: (message) => {
+        const text = JSON.stringify(message);
+        if (socket.readyState === WebSocket.OPEN) socket.send(text);
+        else if (socket.readyState === WebSocket.CONNECTING) waiting.push(text);
+      },
+      close: () => {
+        over = true;
+        socket.close();
+      },
+    };
+  }
+}

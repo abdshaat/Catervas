@@ -61,7 +61,7 @@ export function CatervasAccountSection() {
             dense
             aria-label="Sign out of your Catervas account"
             confirmLabel="Sign out"
-            question="Sign out on this computer? Email connections that use Catervas's app stop."
+            question="Sign out on this computer? Email connections that use Catervas's app stop, and your phones can no longer reach this computer."
             onConfirm={() => void store.signOutAccount()}
           >
             Sign out…

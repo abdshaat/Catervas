@@ -66,11 +66,46 @@ jobs:
       - run: pnpm --filter @catervas/site build
       # Installs the finished package into an empty folder and runs an agent from it.
       - run: node scripts/check-package.mjs
+  # The phone app (mobile/), which is installed apart from the rest: its types, its tests, the bundles for iPhone and
+  # Android, and a walk through the web build against a real daemon in a browser of a phone's size.
+  phone-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm install --frozen-lockfile
+        working-directory: mobile
+      - run: pnpm typecheck
+        working-directory: mobile
+      - run: pnpm test
+        working-directory: mobile
+      - run: pnpm bundle
+        working-directory: mobile
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: mobile
+      - run: pnpm walk
+        working-directory: mobile
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-walk
+          path: mobile/walk-shots
+          retention-days: 14
   # The branch rules in .github/rulesets/ require a check named "test", so this job keeps that name and passes only
   # when every part above passed. It runs even when one of them failed or was skipped, because GitHub counts a
   # skipped required check as passed.
   test:
-    needs: [node-tests, other-checks]
+    needs: [node-tests, other-checks, phone-app]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -78,6 +113,7 @@ jobs:
         env:
           NODE_TESTS: ${{ needs.node-tests.result }}
           OTHER_CHECKS: ${{ needs.other-checks.result }}
+          PHONE_APP: ${{ needs.phone-app.result }}
         run: |
-          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS."
-          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ]
+          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. Phone app: $PHONE_APP."
+          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$PHONE_APP" = success ]

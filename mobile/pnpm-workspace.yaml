@@ -1,0 +1,5 @@
+# The phone app is installed on its own, apart from the rest of the repository, so that Catervas on a computer never
+# carries the phone's libraries. React Native's tools look for libraries in one flat folder.
+packages:
+  - "."
+nodeLinker: hoisted
