@@ -93,6 +93,8 @@ export class Phones {
   private askedForKeyAt = 0;
   private publishing = false;
   private telling = false;
+  /** When the account service confirmed each phone that was removed here. */
+  private readonly told = new Map<string, number>();
   private adding = 0;
   private addedAt = 0;
   /** The answers to what phones did one time, by phone and name, for a while. */
@@ -139,7 +141,11 @@ export class Phones {
     this.book.stillRemoved(removed);
     for (const phone of listed) {
       if (known.has(phone.id)) continue;
-      if (removed.includes(phone.id)) void this.tellRemoved();
+      if (removed.includes(phone.id)) {
+        // Listed again by an answer to a question from after it was told: tell it once more. An older answer says nothing.
+        if ((this.told.get(phone.id) ?? 0) < askedAt) this.told.delete(phone.id);
+        void this.tellRemoved();
+      }
       else if (phone.way === "account") {
         this.book.add(computer, { id: phone.id, name: phone.name, platform: phone.platform, key: phone.channel, way: "account", allowed: !this.book.askFirst, addedAt: this.now(), lastSeenAt: null });
       }
@@ -152,11 +158,14 @@ export class Phones {
   private async tellRemoved(): Promise<void> {
     if (this.telling || this.closed || this.options.account.computer === null) return;
     this.telling = true;
-    for (const id of this.book.removed) {
-      if (await this.options.account.removePhone(id)) this.book.stillRemoved(this.book.removed.filter((each) => each !== id));
-    }
+    // An id stays among the removed ones until a list no longer names it, so that a late answer never brings it back.
+    for (const id of this.untold()) if (await this.options.account.removePhone(id)) this.told.set(id, this.now());
     this.telling = false;
-    if (this.book.removed.length > 0) this.later(() => void this.tellRemoved());
+    if (this.untold().length > 0) this.later(() => void this.tellRemoved());
+  }
+
+  private untold(): string[] {
+    return this.book.removed.filter((id) => !this.told.has(id));
   }
 
   /** Do something again in a while, unless Catervas ends before. */
@@ -230,7 +239,7 @@ export class Phones {
       phones: phones.map(({ id, name, platform, addedAt, lastSeenAt, way, allowed }) => ({ id, name, platform, addedAt, lastSeenAt, way, allowed, connected: connected.has(id) })),
       limit: PHONES_LIMIT,
       pairingUntil: this.pairing?.until ?? null,
-      removalWaits: this.book.removed.length > 0,
+      removalWaits: this.untold().length > 0,
     };
   }
 

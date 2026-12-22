@@ -216,6 +216,23 @@ describe("a phone that signs in to the same account", () => {
     expect(await phones()).toMatchObject({ removalWaits: false });
   });
 
+  it("does not come back with an answer that was on its way when it was removed", async () => {
+    const account = await signInPhone();
+    const { online } = open(await findComputer(account));
+    await online();
+    const known = accounts.phones.get(account.phone)!;
+    let release = () => {};
+    accounts.beforeMe = () => new Promise<void>((resolve) => (release = resolve));
+    const late = client.call("POST", "/api/account/refresh");
+    await sleep(50);
+    await client.call("DELETE", `/api/phones/${account.phone}`);
+    // The late answer still names the phone, as it was when the question came.
+    accounts.phones.set(account.phone, known);
+    release();
+    await late;
+    expect((await phones()).phones).toEqual([]);
+  });
+
   it("finds this computer also when the first word about its key was lost", async () => {
     accounts.away.add("/channel-key");
     await client.call("POST", "/api/account/sign-out");
