@@ -14,7 +14,11 @@ afterEach(() => {
 
 function serve(handler: (socket: net.Socket) => void): Promise<number> {
   return new Promise((resolve) => {
-    const server = net.createServer({ allowHalfOpen: true }, handler);
+    const server = net.createServer({ allowHalfOpen: true }, (socket) => {
+      // A connection that the other end breaks off, as a test does on purpose, is no fault of this server.
+      socket.on("error", () => undefined);
+      handler(socket);
+    });
     servers.push(server);
     server.listen(0, "127.0.0.1", () => resolve((server.address() as net.AddressInfo).port));
   });

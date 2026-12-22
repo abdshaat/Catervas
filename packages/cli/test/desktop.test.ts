@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Tunnel } from "@catervas/core/tunnel";
-import { freePort, joinPath, shellPath, type DesktopHello } from "../src/desktop.js";
+import { freePort, joinPath, removeOldCopies, shellPath, type DesktopHello } from "../src/desktop.js";
 
 const main = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 let home: string;
@@ -95,6 +95,22 @@ describe("catervas desktop", () => {
     taken.close();
     expect(hello).toMatchObject({ type: "problem" });
     expect(hello.type === "problem" && hello.text).toMatch(/EADDRINUSE/);
+  });
+});
+
+describe("the copies that updates leave behind", () => {
+  it("go away, but for the one in use, one that an agent runs from, and what is not a copy", () => {
+    const top = path.join(home, "catervas-app");
+    const names = { own: "0.2.0-aaaaaaaaaaaa", old: "0.1.0-bbbbbbbbbbbb", busy: "0.1.9-cccccccccccc", other: "notes", fresh: ".new-dddddddddddd" };
+    for (const name of Object.values(names)) fs.mkdirSync(path.join(top, name, "node", "bin"), { recursive: true });
+    const busy = path.join(fs.realpathSync(top), names.busy, "node", "bin", "node");
+    expect(removeOldCopies(path.join(top, names.own), [busy])).toEqual([names.old]);
+    expect(fs.readdirSync(top).sort()).toEqual([names.fresh, names.busy, names.own, names.other].sort());
+    // An unpacking that was cut short is removed an hour later.
+    expect(removeOldCopies(path.join(top, names.own), [busy], Date.now() + 2 * 3_600_000)).toEqual([names.fresh]);
+    // A Catervas in any other place never removes anything beside itself.
+    fs.mkdirSync(path.join(home, "elsewhere", names.old), { recursive: true });
+    expect(removeOldCopies(path.join(home, "elsewhere", names.own), [])).toEqual([]);
   });
 });
 

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "./GlobalSettings";
 import { Markdown } from "./Markdown";
 import { useCatervas } from "./store";
-import { Button } from "./ui";
+import { Button, buttonClass } from "./ui";
 import { laterVersion, releaseToShow, sayLater } from "./updateNotice";
 
 /**
@@ -62,11 +62,17 @@ export function UpdateNotice() {
               {release.notes ? <Markdown text={release.notes} /> : <p className="text-[14px] text-ink-2">This release has no release note.</p>}
             </div>
             <div className="px-6 pt-4 max-sm:px-5">
-              <p className="text-[13px] text-ink-2">To install it, run this command in a terminal:</p>
-              <div className="mt-2 flex items-center gap-2 rounded-lg border border-line bg-sunken py-1 pr-1 pl-3">
-                <code className="min-w-0 flex-1 overflow-x-auto py-1 font-mono text-[12.5px] whitespace-nowrap">{update.command}</code>
-                <CopyButton text={update.command} label="Copy the command that installs the release" />
-              </div>
+              {update.download ? (
+                <p className="text-[13px] text-ink-2">Download the newest app and open it. It takes the place of this one, and your workspaces stay as they are.</p>
+              ) : (
+                <>
+                  <p className="text-[13px] text-ink-2">To install it, run this command in a terminal:</p>
+                  <div className="mt-2 flex items-center gap-2 rounded-lg border border-line bg-sunken py-1 pr-1 pl-3">
+                    <code className="min-w-0 flex-1 overflow-x-auto py-1 font-mono text-[12.5px] whitespace-nowrap">{update.command}</code>
+                    <CopyButton text={update.command} label="Copy the command that installs the release" />
+                  </div>
+                </>
+              )}
               <p className="mt-2 text-[12px] text-ink-3">Catervas stops for a moment while it updates. Agents that are running keep running.</p>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 px-6 pt-4 pb-6 max-sm:px-5">
@@ -76,9 +82,15 @@ export function UpdateNotice() {
                 </a>
               )}
               <Button onClick={notNow}>Not now</Button>
-              <Button variant="primary" onClick={() => dialog.current?.close()} autoFocus>
-                Close
-              </Button>
+              {update.download ? (
+                <a href={update.download} target="_blank" rel="noreferrer" autoFocus className={buttonClass({ variant: "primary" })}>
+                  Download
+                </a>
+              ) : (
+                <Button variant="primary" onClick={() => dialog.current?.close()} autoFocus>
+                  Close
+                </Button>
+              )}
             </div>
           </div>
         </dialog>

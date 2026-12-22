@@ -8,7 +8,7 @@
  * The secret of Catervas is said only here, in a message through the pipe between the two programs. It is never in a
  * command line, an address or a log.
  */
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -50,7 +50,7 @@ export function shellPath(shell: string | null = os.userInfo().shell, limitMs = 
   const ask = `printf '\\n%s' ${mark}; env | sed -n 's/^PATH=//p' | head -n 1; printf '%s\\n' ${mark}end`;
   return new Promise((resolve) => {
     const child = execFile(shell, ["-ilc", ask], { timeout: limitMs, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 }, (_error, stdout) => {
-      const from = stdout.lastIndexOf(`\n${mark}`);
+      const from = stdout.indexOf(`\n${mark}`);
       const line = from < 0 ? "" : (stdout.slice(from + 1 + mark.length).split("\n")[0] ?? "");
       resolve(line.includes("/") ? line : null);
     });
@@ -91,6 +91,48 @@ export async function freePort(from: number, tries = 20): Promise<number> {
     if (free) return port;
   }
   return from;
+}
+
+/** Every folder that a running program was started from, by the full path of the program. */
+function programsRunning(): string[] {
+  if (fs.existsSync("/proc/self/exe")) {
+    return fs.readdirSync("/proc").flatMap((entry) => {
+      if (!/^\d+$/.test(entry)) return [];
+      try {
+        return [fs.readlinkSync(`/proc/${entry}/exe`)];
+      } catch {
+        // It ended, or it belongs to someone else.
+        return [];
+      }
+    });
+  }
+  try {
+    return execFileSync("ps", ["-axo", "comm="], { encoding: "utf8", timeout: 5_000 }).split("\n").map((line) => line.trim());
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Remove the ready-made copies of Catervas that an update left behind, beside the one in `own`. A copy that an agent
+ * still runs from is kept until that agent stops, and so is anything whose name is not that of a copy. Gives the
+ * names of what was removed.
+ */
+export function removeOldCopies(own: string, running: string[] = programsRunning(), now = Date.now()): string[] {
+  const top = path.dirname(own);
+  if (path.basename(top) !== "catervas-app") return [];
+  const real = fs.realpathSync(top);
+  const removed: string[] = [];
+  for (const name of fs.readdirSync(real)) {
+    const folder = path.join(real, name);
+    // One that is being unpacked at this moment is left alone. One from an unpacking that was cut short goes.
+    const unfinished = /^\.new-[a-f0-9]{12}$/.test(name) && now - fs.statSync(folder).mtimeMs > 3_600_000;
+    if (name === path.basename(own) || !(unfinished || /^\d+\.\d+\.\d+[\w.-]*-[a-f0-9]{12}$/.test(name))) continue;
+    if (running.some((program) => program.startsWith(folder + path.sep))) continue;
+    fs.rmSync(folder, { recursive: true, force: true });
+    removed.push(name);
+  }
+  return removed;
 }
 
 export interface DesktopOptions {
@@ -195,6 +237,15 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
   });
   const failed = (error: Error) => tunnel.send({ type: "problem", text: `Catervas did not start. ${error.message}`, log } satisfies DesktopHello);
   await open(false).catch(failed);
+  if (own?.kind === "ready") {
+    setTimeout(() => {
+      try {
+        removeOldCopies(path.dirname(own.root));
+      } catch (error) {
+        console.error(`Old copies of Catervas stay for now: ${(error as Error).message}`);
+      }
+    }, 20_000).unref();
+  }
 }
 
 /** The last line of a log that says something, for the app to show when Catervas did not start. */

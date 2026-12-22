@@ -14,6 +14,7 @@ import { setting } from "@catervas/core";
 
 /** GitHub's answer for the newest release that is neither a draft nor a pre-release. */
 export const RELEASES_URL = "https://api.github.com/repos/abdshaat/Catervas/releases/latest";
+const RELEASES_PAGE = "https://github.com/abdshaat/Catervas/releases";
 /** Where a release's files are downloaded from. A package from anywhere else is never installed. */
 const DOWNLOADS = "https://github.com/abdshaat/Catervas/releases/download/";
 const HOUR = 3_600_000;
@@ -58,6 +59,8 @@ export interface UpdateNews {
   latest: Release | null;
   /** What the person types to install it. */
   command: string;
+  /** Where the person downloads it instead, for a Catervas that belongs to the desktop app. */
+  download?: string;
 }
 
 /** What is said where nothing is known about updates, such as a host that does not check. */
@@ -152,7 +155,8 @@ export function updateCommand(install: Install | null): string {
 /** One line that says a newer release exists and how to install it, or null when there is none. */
 export function updateLine(news: UpdateNews): string | null {
   if (!news.latest) return null;
-  return `Catervas ${news.latest.version} is available${news.current ? `, and you have ${news.current}` : ""}. To install it, run: ${news.command}`;
+  const how = news.download ? `To install it, download the desktop app: ${news.download}` : `To install it, run: ${news.command}`;
+  return `Catervas ${news.latest.version} is available${news.current ? `, and you have ${news.current}` : ""}. ${how}`;
 }
 
 interface Saved {
@@ -208,7 +212,7 @@ export class UpdateCheck {
     const saved = this.off ? {} : this.saved();
     const current = this.install?.version ?? null;
     const latest = saved.latest && current !== null && compareVersions(saved.latest.version, current) > 0 ? saved.latest : null;
-    return { current, checks: !this.off, checkedAt: saved.checkedAt ?? null, latest, command: updateCommand(this.install) };
+    return { current, checks: !this.off, checkedAt: saved.checkedAt ?? null, latest, command: updateCommand(this.install), ...(this.install?.kind === "ready" && { download: latest?.url ?? RELEASES_PAGE }) };
   }
 
   /**

@@ -4,7 +4,7 @@ import type { ModelSignIn } from "@catervas/core";
 import { CopyButton } from "./GlobalSettings";
 import { QUICK_WORDS as WORDS, pageToOpen } from "./quickStart";
 import { store } from "./store";
-import { Button, FIELD } from "./ui";
+import { Button, buttonClass, FIELD } from "./ui";
 
 /** Whether the dashboard is in the window of the desktop app, which opens links in the person's own browser. */
 export const inDesktopApp = () => typeof navigator !== "undefined" && navigator.userAgent.includes("CatervasDesktop/");
@@ -72,9 +72,7 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
           href={page}
           target="_blank"
           rel="noreferrer"
-          className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium pointer-coarse:h-11 ${
-            refused ? "bg-ink text-canvas hover:opacity-90" : "border border-line-mid text-ink hover:bg-hover"
-          }`}
+          className={buttonClass({ variant: refused ? "primary" : "plain" })}
         >
           {refused ? "Open the sign-in page" : WORDS.again}
           <ExternalLink size={12} aria-hidden />

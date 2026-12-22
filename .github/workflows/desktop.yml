@@ -33,15 +33,10 @@ jobs:
         if: always()
         working-directory: desktop
 
-  # The ready-made Catervas, on the oldest system it is for, so that it runs on every newer one too.
+  # The ready-made Catervas, on the oldest system it is for, so that it runs on every newer one too. The built files
+  # are the same for every system, so the Mac takes them from here and adds only its own native parts.
   runtime:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-22.04, target: linux-x64 }
-          - { os: macos-15, target: darwin-arm64 }
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -51,9 +46,35 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: node scripts/runtime/build.mjs
-      - run: node scripts/runtime/check.mjs
+      - run: tar -czf built.tgz packages/*/dist release/catervas-*.tgz
       - uses: actions/upload-artifact@v4
-        with: { name: "runtime-${{ matrix.target }}", path: "release/catervas-runtime-*", retention-days: 3, compression-level: 0 }
+        with: { name: built, path: built.tgz, retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        with: { name: runtime-linux-x64, path: "release/catervas-runtime-*", retention-days: 3, compression-level: 0 }
+      - run: node scripts/runtime/check.mjs
+
+  mac:
+    needs: runtime
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24.24.0, cache: pnpm, cache-dependency-path: "**/pnpm-lock.yaml" }
+      - uses: actions/download-artifact@v4
+        with: { name: built }
+      - run: tar -xzf built.tgz && pnpm install --frozen-lockfile
+      - run: node scripts/runtime/build.mjs
+        env: { CATERVAS_PACKED: "yes" }
+      - run: node scripts/runtime/check.mjs
+      - run: pnpm install --frozen-lockfile && node scripts/build.mjs
+        working-directory: desktop
+      - run: pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version") -c.mac.identity=-
+        working-directory: desktop
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - uses: actions/upload-artifact@v4
+        with: { name: Catervas-Mac, path: "release/desktop/*.dmg", retention-days: 14, compression-level: 0 }
 
   windows:
     needs: runtime
