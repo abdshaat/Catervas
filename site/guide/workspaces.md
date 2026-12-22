@@ -4,7 +4,7 @@ A **workspace** keeps the work for one project in a place of its own. It holds t
 
 ## Several agents in one workspace
 
-A workspace can hold several agents that you talk to. For example, on your own computer you can add a Cato agent beside a Claude Code agent and talk to each one in its own chat. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them.
+A workspace can hold several agents that you talk to. For example, on your own computer you can add a Codex agent beside a Claude Code agent and talk to each one in its own chat. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them.
 
 The agents of a workspace share its pages, threads, guides and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connectors, conversations and folder. The skills and connectors that you give to the whole workspace go to every agent in it.
 
@@ -19,7 +19,7 @@ The workspace switcher is at the top of the sidebar, and it shows the name of th
 1. **Name**: the name of the workspace.
 2. **Colour**: the colour of the workspace's tile and of its agents' tufts. The card first offers the colour that the fewest workspaces have. Two workspaces can have the same colour. You can change the colour later in the workspace's **Settings**, under **General**.
 3. **What it is for**: Software product, Financial management, Content generation, Marketing, Client work or Something else. The first four start the workspace as a ready-made space. Client work and Something else start an empty workspace. The section "Ready-made spaces" below describes the spaces.
-4. **Its agent**: Cato, Catervas's own agent. **Other agent programs** shows the other programs and **No agent for now**.
+4. **Its agent**: Claude Code, Codex or **No agent for now**. If neither program is on your computer, the card offers to install one.
 
 Press **Make workspace**. If Catervas refuses the name, the card says why. On your own computer, two workspaces cannot have the same name. Press **Cancel** or Escape to close the card.
 
@@ -27,13 +27,13 @@ A name can be up to 64 characters long. It can hold letters and digits of any la
 
 A new workspace comes with two things, so that you can begin at once:
 
-- **Its own agent**, named after the workspace with "-agent" at the end, such as "Catervas-agent". You can add more agents later. On the card, **Its agent** asks which agent program the agent must use, such as Claude Code or Codex. It asks because you cannot change the program after Catervas makes the agent. At first it chooses Cato, which Catervas installs itself if it is not on your computer. Choose **No agent for now** to make the workspace empty and add its agent later.
+- **Its own agent**, named after the workspace with "-agent" at the end, such as "Catervas-agent". You can add more agents later. On the card, **Its agent** asks which agent program the agent must use, Claude Code or Codex. It asks because you cannot change the program after Catervas makes the agent. At first it chooses the program of your most recent agent, or else Claude Code when it is on your computer. Choose **No agent for now** to make the workspace empty and add its agent later.
 
-  Catervas provides no AI model, so a new Cato agent asks for one in its chat, in the box **Connect Cato to a model**. The box takes a ChatGPT plan, an Anthropic API key, a Claude subscription token or an OpenRouter key, and puts it in the agent's own Model center. You pay the model's maker directly. Read more in [Giving agents a model](/guide/signing-in#connect-cato-to-a-model).
+  Catervas provides no AI model, so a new agent asks for one in its chat. For Claude Code, the box takes an Anthropic API key or a Claude subscription token. For Codex, it takes a ChatGPT plan. The key or plan goes in the agent's own Model center. You pay the model's maker directly. Read more in [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model).
 
-  The agent runs in the same place (this computer or a container) as your most recent agent on the same program. It starts with an empty Model center of its own. Add a key there, or in the box **Connect Cato to a model** in its chat. If you have no agent on that program, the new agent runs on this computer. Catervas leaves out marks that an agent's name cannot hold, such as `&` or brackets. So "R&D" gets "RD-agent". When the name is taken, Catervas adds a number, as in "Catervas-agent-2".
+  The agent runs in the same place (this computer or a container) as your most recent agent on the same program. It starts with an empty Model center of its own. Add a key there, or in the box in its chat. If you have no agent on that program, the new agent runs on this computer. Catervas leaves out marks that an agent's name cannot hold, such as `&` or brackets. So "R&D" gets "RD-agent". When the name is taken, Catervas adds a number, as in "Catervas-agent-2".
 
-  If Catervas cannot make the agent, for example because its program is not installed, it makes the workspace all the same. Then the workspace's Home offers to add an agent.
+  If Catervas cannot make the agent, for example because its program is not installed, it makes the workspace all the same. Then the workspace's Home offers to add an agent. Each time that Catervas starts, it tries again until the workspace has an agent.
 
 - **A page called Welcome**, which says what the workspace holds and how to begin. It is an ordinary page. You can change it or delete it as you like.
 
@@ -134,7 +134,7 @@ Open **Settings** in the sidebar, then **General**. You can also choose **Settin
 
 On the workspace's **Home**, the bar at the top shows what its agents spent on model use this month, such as "$4.12 model use this month". Press the amount to see each agent's part, and the months before. A freelancer can put this sum on the client's invoice.
 
-The amount comes from the agent programs themselves. Claude Code and Goose report what each conversation cost, and Catervas adds up each reply's part. Claude Code uses the model maker's prices. Goose uses the cost that the model service sends, or else its own list of public prices. Codex does not report a cost, so a Codex agent adds nothing. Catervas only shows the amount and never charges it, because you pay the model's maker directly. If you use a subscription, such as a ChatGPT or Claude plan, you pay the subscription instead, and the amount shows what the same use would cost. A program that does not report its cost adds nothing. Catervas counts from the day that you install this version, by the month on your computer's clock.
+The amount comes from the agent programs themselves. Claude Code reports what each conversation cost, with the model maker's prices, and Catervas adds up each reply's part. Codex does not report a cost, so a Codex agent adds nothing. Catervas only shows the amount and never charges it, because you pay the model's maker directly. If you use a subscription, such as a ChatGPT or Claude plan, you pay the subscription instead, and the amount shows what the same use would cost. A program that does not report its cost adds nothing. Catervas counts from the day that you install this version, by the month on your computer's clock.
 
 ## Putting workspaces in order
 

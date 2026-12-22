@@ -47,52 +47,6 @@ export interface BriefingFacts {
    * only written when it starts; the agent reads it with the read_goal tool.
    */
   notices?: boolean;
-  /** True for an agent on Cato, Catervas's own agent (the built-in Goose), which is told that its name is Cato. */
-  cato?: boolean;
-  /**
-   * For an agent on Cato: the models of the service it runs on, as its `delegate` tool takes them, and the one it
-   * runs on itself, so that it can give a helper a model of its own (owner, 16 December 2026, card kcard_f47c6ac7d5).
-   */
-  helperModels?: { models: string[]; current: string | null };
-}
-
-/**
- * What tells Cato how to start a helper with a model of its own. A wire capture of goose-acp 1.62.0 (17 December 2026)
- * showed that `delegate` with `model` runs the helper on that model, on the lead's own service, and that a helper
- * always keeps the lead's effort. Other services are not offered until a real run proves them. Shared with the cloud.
- */
-export function catoHelperLines(helperModels: { models: string[]; current: string | null }): string[] {
-  const models = helperModels.models.map((model) => `\`${model}\``).join(", ");
-  return [
-    "## Helpers",
-    "",
-    "- Your `delegate` tool starts a helper, which works on one task and hands back its answer. The",
-    "  person sees each helper in the Progress panel beside the chat, with a letter, its task, its",
-    "  model and its current step.",
-    "- Write the task of each helper so that its first line names the task in a few words. The person",
-    "  sees that line as the helper's name.",
-    ...(helperModels.models.length > 0
-      ? [
-          `- A helper runs on your model unless you give it \`model\`. These models work: ${models}.`,
-          ...(helperModels.current ? [`  You run on \`${helperModels.current}\`.`] : []),
-          "- Give a smaller model to a simple task, such as reading or searching, and a larger one to hard",
-          "  work. Never give `provider`: a helper stays on the service you use.",
-        ]
-      : ["- A helper runs on your model."]),
-    "- A helper keeps your effort. You cannot give one helper an effort of its own.",
-  ];
-}
-
-/**
- * What tells an agent on Cato its name. The Cato test (scenario name-cato, 12 December 2026, Goose 1.62.0 on Claude
- * Haiku) found that a line of this kind in Goose's instructions file makes Goose answer "Cato" when it is asked what it
- * is; without it, Goose says that it is goose. Shared with the cloud's briefing.
- */
-export function catoNameLines(agentName: string): string[] {
-  return [
-    "Your name is Cato. When someone asks what you are, say that you are Cato, Catervas's own agent, built on",
-    `Goose. "${agentName}" is only the name of this agent in Catervas.`,
-  ];
 }
 
 export const BRIEFING_START = "<!-- catervas:briefing -->";
@@ -193,7 +147,6 @@ export function briefing(facts: BriefingFacts): string {
     "its own home folder, project folder, accounts and history, and nothing from one project reaches",
     "another. The person talks to you through Catervas, not through a terminal. Catervas writes this",
     "note each time you start, from your setup as it is at that moment.",
-    ...(facts.cato ? ["", ...catoNameLines(facts.name)] : []),
     "",
     "## How you carry yourself",
     "",
@@ -255,8 +208,6 @@ export function briefing(facts: BriefingFacts): string {
     "  `kill` do, because a pattern can also match the person's own Catervas or another agent's programs.",
     "- Never stop the person's Catervas service. If it seems to need a restart, ask the person.",
   );
-
-  if (facts.cato && facts.helperModels) add("", ...catoHelperLines(facts.helperModels));
 
   add("", "## Accounts and connections", "");
   if (facts.group) {

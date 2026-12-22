@@ -24,7 +24,7 @@ export async function deliver(manager: AgentManager, agentId: string, sessionId:
     try {
       return (await manager.steer(agentId, sessionId, text)) === "steered" ? "steered" : "sent";
     } catch (error) {
-      // The program refused it, such as Goose in the moment before it tells which turn is going: the message waits.
+      // The program refused it, such as in the moment before it knows which turn is going: the message waits.
       if (!(error instanceof CatervasError) || error.status !== 409) throw error;
     }
   }

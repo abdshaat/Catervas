@@ -554,7 +554,7 @@ function AgentModel({ agent }: { agent: AgentView }) {
     return <p className="text-[13px] text-ink-2">This agent is in no workspace, so it has no Model center and cannot use a model.</p>;
   }
   const center = modelCenters[agent.id];
-  // Hermes cannot use the Model center yet: its setup is in the workspace's Settings, under the agent's name.
+  // A program with a setup of its own does not use the Model center: its setup is in the workspace's Settings, under the agent's name.
   if ((agent.setup?.length ?? 0) > 0) {
     return <p className="text-[13px] text-ink-2">{agent.name}'s program keeps its model in a setup of its own, in the workspace's Settings, under its name.</p>;
   }
@@ -1577,8 +1577,7 @@ function InstructionsCard({
 }
 
 /**
- * A settings file written in TOML or YAML, such as Codex's config.toml or
- * Hermes's config.yaml: a plain box in a fixed-width typeface, with no preview,
+ * A settings file written in TOML or YAML, such as Codex's config.toml: a plain box in a fixed-width typeface, with no preview,
  * saved only when Catervas's check of the text finds nothing wrong. Until
  * 2026-11-17 these files opened in the editor meant for instructions, whose
  * preview drew a comment as a large heading, and broken text was saved.
@@ -2120,7 +2119,7 @@ function Details({ agent }: { agent: AgentView }) {
         "None"
       ),
     ],
-    ["Agent program", harness ? `${harness.name}${harness.version ? ` ${harness.version}` : ""}` : agent.harness.id],
+    ["Agent program", harness ? `${harness.name}${harness.version ? ` ${harness.version}` : ""}` : (agent.retired?.program ?? agent.harness.id)],
     ["Runs", agent.runtime.type === "local" ? "On this computer" : "In a container"],
     ["Model", agent.group ? "Its own Model center" : "None, because it is in no workspace"],
     ["GitHub", agent.github ? `${agent.github.login}${agent.githubInherited ? ", from the workspace" : ""}` : "Not connected"],

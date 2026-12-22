@@ -15,8 +15,7 @@
  * - The main action is the strongest contrast on the page: an Ink button on
  *   light, a Paper button on dark. Focus is a clear blue.
  * - Bright colours each do one job. Catervas yellow (#FFC23D) is Catervas's
- *   own: the small square of the logo, Cato where no agent is involved, and
- *   the body of Cato, Catervas's own agent (the program Goose).
+ *   own: the small square of the logo, and Cato where no agent is involved.
  *   Cato's body takes the colour of an agent's program, and its tuft the
  *   agent's own colour (mint, sky, lilac, lime or pink).
  * - State colours are bright and plain: ready is mint, working sky blue,
@@ -113,20 +112,12 @@
    * On a light page every Cato has an Umber edge around its body and tuft.
    * The bright colours stand out only 1.1 to 2.9 to 1 from Paper, under the
    * 3 to 1 a shape that carries meaning needs; the edge stands out 4.3 to 1
-   * from Paper and 4.8 from White. Hermes is stone and OpenClaw a deep red,
-   * so that Codex and Hermes, and Claude Code and OpenClaw, differ 1.7 to 1
-   * in brightness, not 1.25 and 1.02. Moss and Plum replaced Lime and Pink,
+   * from Paper and 4.8 from White. Moss and Plum replaced Lime and Pink,
    * which were too close to Mint and to Alert pink. The owner's decision on
-   * these colours is recorded in the workspace folder "Brand kit". Goose is
-   * Cato, Catervas's own agent, so its body is Catervas yellow (owner, 11
-   * December 2026, in place of the blue of 8 December). Its eyes stand out
-   * 11 to 1 from it, and the Umber edge keeps it apart from a light page.
+   * these colours is recorded in the workspace folder "Brand kit".
    */
-  --color-cato-goose: var(--color-brand);
   --color-cato-claude: #d97757;
   --color-cato-codex: #ffffff;
-  --color-cato-hermes: #d0c3a8;
-  --color-cato-openclaw: #c8322a;
   --color-cato-other: #c9c3b8;
   --color-cato-eye: #14161a;
   --color-cato-edge: #7a7262;
@@ -905,8 +896,7 @@ summary {
 
 /*
  * An agent's page uses Catervas's own colours, like every other page. From 2026-11-14 to 2026-11-25 each agent's
- * page took the colours of the program behind it (a cream page for Claude Code, charcoal for Codex, stone for
- * Hermes, red-tinted for OpenClaw); the owner asked on 2026-11-25 for the agent's page to match the rest of the
+ * page took the colours of the program behind it; the owner asked on 2026-11-25 for the agent's page to match the rest of the
  * site once the light theme turned white. The program still shows as the chip beside the agent's name and in the
  * colour of its Cato.
  */
@@ -933,11 +923,8 @@ summary {
   stroke-width: calc(var(--cato-edge-width, 3) / 0.36);
 }
 .cato[data-program="brand"] .cato-body { fill: var(--color-brand); }
-.cato[data-program="goose"] .cato-body { fill: var(--color-cato-goose); }
 .cato[data-program="claude"] .cato-body { fill: var(--color-cato-claude); }
 .cato[data-program="codex"] .cato-body { fill: var(--color-cato-codex); }
-.cato[data-program="hermes"] .cato-body { fill: var(--color-cato-hermes); }
-.cato[data-program="openclaw"] .cato-body { fill: var(--color-cato-openclaw); }
 .cato .cato-eyes { fill: var(--color-cato-eye); }
 .cato .cato-tuft { fill: var(--color-ink); }
 .cato[data-colour="mint"] .cato-tuft { fill: var(--color-agent-mint); }

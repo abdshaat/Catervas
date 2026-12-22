@@ -101,7 +101,7 @@ describe("backups", () => {
 describe("the setup check", () => {
   const findings: Finding[] = [
     { level: "ok", text: "Node.js is new enough." },
-    { level: "note", text: "Hermes is not installed." },
+    { level: "note", text: "Codex is not installed." },
     { level: "problem", text: "git was not found." },
     { level: "ok", text: "The dashboard is built." },
     { level: "problem", text: "Ada stopped with a problem." },
@@ -111,7 +111,7 @@ describe("the setup check", () => {
     expect(sortFindings(findings).map((finding) => finding.text)).toEqual([
       "git was not found.",
       "Ada stopped with a problem.",
-      "Hermes is not installed.",
+      "Codex is not installed.",
       "Node.js is new enough.",
       "The dashboard is built.",
     ]);

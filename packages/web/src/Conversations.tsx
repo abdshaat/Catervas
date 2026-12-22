@@ -418,7 +418,7 @@ export function ConversationBar({
           )}
         </Button>
       )}
-      {!agent.jobsOnly && (
+      {!agent.jobsOnly && agent.retired === undefined && (
         <Button
           variant="quiet"
           dense

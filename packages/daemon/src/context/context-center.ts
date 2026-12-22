@@ -32,7 +32,7 @@ import type { ContextData, ContextFaultRecord, ContextFaultRow, ContextFileRow, 
 
 /*
  * The Context center of each workspace (packages/core/src/context.ts): its files, their versions and the changes
- * Cato proposes. Every save and every approved proposal makes a new version, and nothing that breaks a size limit is
+ * agents propose. Every save and every approved proposal makes a new version, and nothing that breaks a size limit is
  * saved. The same service runs on both hosts over the host's own database.
  */
 

@@ -9,9 +9,8 @@ describe("Cato's body colour", () => {
   it("follows the agent program, and a program without a colour of its own gets the quiet grey", () => {
     expect(programOf("claude-code")).toBe("claude");
     expect(programOf("codex")).toBe("codex");
-    expect(programOf("hermes")).toBe("hermes");
-    expect(programOf("openclaw")).toBe("openclaw");
-    expect(programOf("goose")).toBe("goose");
+    // An agent whose program left Catervas (21 December 2026) turns grey.
+    expect(programOf("goose")).toBe("other");
     expect(programOf("some-new-harness")).toBe("other");
   });
 });

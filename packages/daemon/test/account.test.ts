@@ -42,7 +42,7 @@ const originalPath = process.env.PATH;
 beforeAll(async () => {
   home = tempHome();
   // Two more programs, added with manifests, for the split of a shared Model center: one that takes only what Claude
-  // Code takes (an Anthropic key and a Claude subscription), and one that also takes a ChatGPT plan, as Cato does.
+  // Code takes (an Anthropic key and a Claude subscription), and one that also takes a ChatGPT plan.
   const bin = path.join(home, "host-bin");
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(
@@ -58,7 +58,7 @@ beforeAll(async () => {
       JSON.stringify({ id, displayName, binaries: ["kinds-harness"], launch: { kind: "binary", args: ["acp"] }, modelKinds, ...more }),
     );
   manifest("claude-like", "Claude-like", { anthropic: { env: "FAKE_ANTHROPIC_KEY" }, claude: { env: "FAKE_LONG_SIGN_IN" } });
-  // Like Goose, it keeps the service in each conversation, so it needs a plan's sign-in file to open an old one.
+  // It keeps the service in each conversation, so it needs a plan's sign-in file to open an old one.
   manifest("plan-like", "Plan-like", { anthropic: { env: "FAKE_ANTHROPIC_KEY" }, chatgpt: { signIn: "chatgpt" } }, { reopenOptions: { provider: "FAKE_PROVIDER" } });
   client = await boot(home, undefined, { ensureHelper });
 });

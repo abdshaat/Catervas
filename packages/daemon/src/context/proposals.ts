@@ -6,7 +6,7 @@ import { LEARN_SOURCE, refuseLearn } from "./learn.js";
 import { CATERVAS_AUTHOR, type ContextCenter } from "./context-center.js";
 
 /*
- * How the context improves itself (spec "Context center: each project's context for Cato", section of that name):
+ * How the context improves itself (spec "Context center: each project's context", section of that name):
  * the tool propose_context_change, who may call it, and when Catervas approves a proposal without a person. Both
  * hosts use this module, so that the same calls are refused and the same proposals wait.
  *

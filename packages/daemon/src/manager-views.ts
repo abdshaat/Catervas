@@ -5,7 +5,7 @@ import {
   type AgentActivity,
   type ConnectorConfig,
 } from "@catervas/core";
-import { getAdapter } from "@catervas/adapters";
+import { getAdapter, retiredProgram, retiredProgramWords } from "@catervas/adapters";
 import type { GitHub } from "./github.js";
 import { isGroupId, secretKey, type AgentUses, type AgentView, type ConnectorView, type GroupView, type Live, type OpenChatQuestion, type PendingPermission, type SessionView } from "./manager-shared.js";
 import type { WorkspaceManager } from "./manager-workspaces.js";
@@ -113,11 +113,13 @@ export class ManagerViews {
     const { spec } = record;
     const used = this.host.uses(spec);
     const modelPicks = this.host.modelPicks(spec);
+    const left = retiredProgram(spec.harness.id);
     return {
       id: spec.id,
       name: spec.name,
       group: used.group ? { id: used.group.id, name: used.group.name } : null,
       harness: spec.harness,
+      ...(left !== null && { retired: { program: left, why: retiredProgramWords(left) } }),
       runtime: spec.runtime,
       settings: spec.settings,
       toolchains: spec.toolchains,

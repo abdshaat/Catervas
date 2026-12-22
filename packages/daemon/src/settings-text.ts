@@ -1,6 +1,6 @@
 /**
- * A first check of a harness's settings file written in TOML (Codex) or YAML
- * (Hermes), before it is saved. Catervas carries no reader for these formats,
+ * A first check of a harness's settings file written in TOML (Codex) or YAML,
+ * before it is saved. Catervas carries no reader for these formats,
  * and adding one needs the owner's agreement, so this does not prove a file is
  * right. It refuses the mistakes that are easy to make by hand and that would
  * stop the harness from starting: a line that is neither a heading nor a

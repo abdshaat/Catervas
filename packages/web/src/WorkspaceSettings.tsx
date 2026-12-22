@@ -17,7 +17,7 @@ export function WorkspaceSettings({ group }: { group: GroupView }) {
   const { offers, agents } = useCatervas();
   // The agent programs of the workspace's agents, with their options such as the mode (owner, 13 December 2026: the
   // Agent program section left each agent's own settings). The model is the Model center's, above.
-  const programs = agents.filter((agent) => agent.group?.id === group.id && !agent.jobsOnly);
+  const programs = agents.filter((agent) => agent.group?.id === group.id && !agent.jobsOnly && agent.retired === undefined);
   return (
     <div className="max-w-3xl space-y-4">
       {offers.modelCenter && <ModelCenterSection group={group} />}

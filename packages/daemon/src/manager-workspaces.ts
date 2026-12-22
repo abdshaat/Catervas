@@ -365,8 +365,8 @@ export class WorkspaceManager {
       repositories: null,
       goal: NO_GOAL,
       access: {},
-      // A first agent on the default program (no program chosen) is the workspace's one default Cato, owed until made.
-      defaultCato: input.firstAgent && input.agentHarness === undefined ? "pending" : "no",
+      // A first agent with no program chosen is owed until it is made.
+      firstAgent: input.firstAgent && input.agentHarness === undefined ? "pending" : "no",
     };
     this.store.saveGroup(spec);
     return this.groupChanged(spec.id);

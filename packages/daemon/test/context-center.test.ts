@@ -233,7 +233,7 @@ describe("the shared limit of the text that loads on every call", () => {
     const files = [{ id: "one", kind: "codemap-index" as const, text: "a".repeat(3000) }];
     expect(contextSizeRefusal(files, { id: "two", kind: "codemap-index", text: "b".repeat(1001) })).toMatch(/all repositories can hold at most 4,000 characters together/);
     expect(contextSizeRefusal(files, { id: "two", kind: "codemap-index", text: "b".repeat(1000) })).toBeNull();
-    // A workflow loads only when Cato opens it, so it never counts towards the shared limit.
+    // A workflow loads only when an agent opens it, so it never counts towards the shared limit.
     const full = [{ id: "p", kind: "project" as const, text: "p".repeat(4000) }, { id: "m", kind: "memory" as const, text: "m".repeat(4000) }, ...files];
     expect(contextSizeRefusal(full, { id: "w", kind: "workflow", text: "w".repeat(6000) })).toBeNull();
   });

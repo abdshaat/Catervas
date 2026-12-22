@@ -21,12 +21,13 @@ export function goalWords(state: GoalState): { words: string; tone: "run" | "wor
   }
 }
 
-type Agent = Pick<AgentView, "id" | "name" | "jobsOnly" | "group">;
+type Agent = Pick<AgentView, "id" | "name" | "jobsOnly" | "group" | "retired">;
 
 /**
- * The agents of a workspace that the person talks to: those in it that do not only run jobs, oldest first. A
+ * The agents of a workspace that the person talks to: those in it that do not only run jobs and whose
+ * program Catervas still runs, oldest first. A
  * workspace may hold several (owner, 7 December 2026); the oldest is the one the goal goes to.
  */
 export function chatAgentsIn<T extends Agent>(groupId: string, agents: T[]): T[] {
-  return agents.filter((agent) => agent.group?.id === groupId && !agent.jobsOnly);
+  return agents.filter((agent) => agent.group?.id === groupId && !agent.jobsOnly && agent.retired === undefined);
 }
