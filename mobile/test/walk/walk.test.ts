@@ -41,6 +41,9 @@ function serve(folder: string): Promise<http.Server> {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
+/** The words on the screen in front. The screens behind it stay in the page, so the last one found is the one seen. */
+const seen = (words: string | RegExp) => phone.getByText(words).last();
+
 let count = 0;
 const shot = (page: Page, name: string) => page.screenshot({ path: path.join(shots, `${String(++count).padStart(2, "0")}-${name}.png`) });
 
@@ -125,23 +128,23 @@ it("goes from the code on the computer to a conversation on the phone, and ends 
   // The agent asks before it acts. The person allows it on the phone.
   await box.fill("tool");
   await phone.getByRole("button", { name: "Send", exact: true }).click();
-  await phone.getByText("Asks for your approval").waitFor();
+  await seen("Asks for your approval").waitFor();
   await shot(phone, "phone-approval");
-  await phone.getByRole("button", { name: /^(Allow|Yes)/ }).first().click();
-  await phone.getByText("Asks for your approval").waitFor({ state: "detached" });
+  await phone.getByRole("button", { name: /^(Allow|Yes)/ }).last().click();
+  await seen("Asks for your approval").waitFor({ state: "detached" });
   await shot(phone, "phone-approved");
 
   // A long reply is stopped from the phone.
   await box.fill("stream 400 100");
   await phone.getByRole("button", { name: "Send", exact: true }).click();
   await phone.getByRole("button", { name: "Stop the reply" }).click();
-  await phone.getByText("Stopped.").waitFor();
+  await seen("Stopped.").waitFor();
 
   // The agent asks a question, which waits on the first screen too.
   const ask = JSON.stringify({ questions: [{ question: "Which colour does the shop want?", choices: ["Blue", "Red"] }] });
   await box.fill(`workspace-tool ask_in_chat ${ask}`);
   await phone.getByRole("button", { name: "Send", exact: true }).click();
-  await phone.getByText("Asks you").waitFor();
+  await seen("Asks you").waitFor();
   await phone.goto(app);
   await phone.getByText("Waiting on you · 1").waitFor();
   await shot(phone, "phone-waiting");
@@ -151,10 +154,10 @@ it("goes from the code on the computer to a conversation on the phone, and ends 
 
   // The computer goes away and comes back. The phone says so, and needs no press.
   await client.call("PUT", "/api/phones", { on: false });
-  await phone.getByText(/ is away$/).waitFor();
+  await seen(/ is away$/).waitFor();
   await shot(phone, "phone-computer-away");
   await client.call("PUT", "/api/phones", { on: true });
-  await phone.getByText(/ is away$/).waitFor({ state: "detached", timeout: 30_000 });
+  await seen(/ is away$/).waitFor({ state: "detached", timeout: 30_000 });
 
   // In the dark look too.
   await phone.emulateMedia({ colorScheme: "dark" });
@@ -164,7 +167,7 @@ it("goes from the code on the computer to a conversation on the phone, and ends 
   // The person removes the phone on the computer.
   await desk.getByRole("button", { name: /^Remove / }).click();
   await desk.getByRole("button", { name: "Remove", exact: true }).click();
-  await phone.getByText("This phone was removed").waitFor();
+  await seen("This phone was removed").waitFor();
   await shot(phone, "phone-removed");
   await expect.poll(() => desk.getByText("On. Add your phone to begin.").count()).toBe(1);
 

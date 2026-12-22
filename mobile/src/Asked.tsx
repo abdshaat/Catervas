@@ -87,6 +87,7 @@ export function Questions({ agentId, sessionId, id, questions }: { agentId: stri
               placeholder={question.choices.length > 0 ? "Or write your own answer" : "Your answer"}
               placeholderTextColor={colours.ink3}
               multiline
+              rows={1}
               maxLength={2000}
               value={answer.own ?? ""}
               onChangeText={(own) => change(index, { ...answer, own })}

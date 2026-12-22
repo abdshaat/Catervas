@@ -90,6 +90,7 @@ export default function Thread() {
           placeholder={`Ask ${agent?.name ?? "the agent"} to do something…`}
           placeholderTextColor={colours.ink3}
           multiline
+          rows={1}
           value={text}
           onChangeText={setText}
           style={{ flex: 1, minHeight: 44, maxHeight: 160, borderRadius: 16, borderWidth: 1, borderColor: colours.lineStrong, color: colours.ink, fontSize: 16, lineHeight: 22, paddingHorizontal: 14, paddingVertical: 10 }}
