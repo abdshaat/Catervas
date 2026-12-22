@@ -8,7 +8,7 @@ Each conversation with an agent is a **thread**. You ask for what you want in pl
 
 ## Starting a thread
 
-Press **New thread** in the sidebar (a pen on a square), then write to the agent. You can ask for anything: a question, a page, a bug fix or a whole new feature. You can also start a thread from the message box on the workspace's **Home**.
+Press **New thread** in the sidebar (a pen on a square), then write to the agent. You can ask for anything: a question, a page, a bug fix or a whole new feature. You can also start a thread from the message box on the workspace's **Home**. A double click on **New thread** starts only one thread.
 
 You can ask for several things in one thread. You can also add a new request to an old thread at any time, also to a thread that is settled.
 

@@ -111,6 +111,8 @@ export interface State {
   ownApps: OwnAppView[] | null;
   /** This copy's optional Catervas account, or null until Settings read it. */
   account: AccountView | null;
+  /** Whether who is here and their account were asked for, so that the first start does not change under the person. */
+  accountRead: boolean;
   /** What Catervas last learned about a newer release of itself. Null until read, and where the host tells nothing. */
   update: UpdateNews | null;
   /** The service whose numbered steps for registering an app are shown, or null. */
@@ -298,6 +300,8 @@ export async function call<T>(method: string, route: string, body?: unknown): Pr
 export { LOOSE_SPACE };
 
 const SPACE_KEY = "catervas.space";
+/** Presses of New thread closer together than this are one press: longer than a slow double click. */
+const SAME_PRESS_MS = 1000;
 
 /** The workspace that was on screen last time, so that Catervas opens where the person left off. */
 function readSpace(): string | null {
@@ -335,6 +339,7 @@ class Store {
     github: { available: false, accounts: [] },
     ownApps: null,
     account: null,
+    accountRead: false,
     update: null,
     appSetup: null,
     groups: [],
@@ -745,7 +750,8 @@ class Store {
     // The workspaces' goals are not needed to show the dashboard, and a host that keeps none leaves them empty.
     if (offered["/api/goals"]) void this.loadGoals();
     // Who is here, and who else is in each workspace. Neither is needed to show the dashboard.
-    void this.loadPeople(got.groups.map((group) => group.id));
+    // An account that is not linked is read from this computer alone: nothing is asked of catervas.com.
+    void Promise.all([this.loadPeople(got.groups.map((group) => group.id)), this.loadAccount()]).finally(() => this.set({ accountRead: true }));
     // With agents the first page is Home; with none it is the first-run screen.
     // "Try again" on a dashboard that was already open leaves the person where they were.
     // Where agents are not offered, the first page is the first workspace.
@@ -900,19 +906,14 @@ class Store {
           : [...this.state.agents, agent],
       });
       if (agent.state === "running") {
-        const sendAll = () => {
-          for (const key of Object.keys(this.state.waiting)) {
-            const [owner, sessionId] = key.split(" ");
-            if (owner === agent.id && sessionId) this.sendWaiting(agent.id, sessionId);
-          }
-        };
+        const sendAll = () => this.sendAllWaiting(agent.id);
         // An agent that has just started again has new conversation states: one
         // from before may now be carried on, or may not. The list is read again
         // first, so that a waiting message goes where it can be carried on, and
         // does not start a new conversation because the list was out of date.
         const restarted = before !== undefined && before.state !== "running";
         if (restarted && Object.keys(this.state.waiting).some((key) => key.startsWith(`${agent.id} `))) {
-          void this.loadSessions(agent.id).then(sendAll);
+          void this.readFreshSessions(agent.id).then(sendAll);
         } else sendAll();
       }
     } else if (message.type === "groups") {
@@ -1086,16 +1087,17 @@ class Store {
     return read;
   }
 
-  private async loadSessions(agentId: string, quiet = false): Promise<void> {
+  /** Read an agent's thread list again. True when this reading was kept, false when it failed or a newer one overtook it. */
+  private async loadSessions(agentId: string, quiet = false): Promise<boolean> {
     const read = this.nextRead(agentId);
     const get = () => call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
     const list = quiet ? await get().catch(() => undefined) : await this.attempt(get);
-    if (!list || this.sessionReads.get(agentId) !== read) return;
+    if (!list || this.sessionReads.get(agentId) !== read) return false;
     const local = this.state.sessions[agentId]?.filter(row => this.isLocal(row.id)) ?? recoverLocal(agentId);
     const sessions = [...local, ...list.filter(row => !this.deleting.has(row.id))];
     if (quiet) {
       this.set({ sessions: { ...this.state.sessions, [agentId]: sessions } });
-      return;
+      return true;
     }
     const current = this.state.selectedSession[agentId];
     const keep = sessions.some((session) => session.id === current);
@@ -1106,6 +1108,7 @@ class Store {
         [agentId]: keep ? current! : (sessions[0]?.id ?? null),
       },
     });
+    return true;
   }
 
   /** Show one of the open agent's tabs. */
@@ -1386,13 +1389,40 @@ class Store {
 
   /**
    * New chat with an agent, from the sidebar and the agent's menu. A stopped agent is started first, as Home starts it
-   * when a message is sent (owner, 19 December 2026), so that one press gives a new conversation.
+   * when a message is sent (owner, 19 December 2026), so that one press gives a new conversation. Pressing again at
+   * once, as in a double click, shows the empty conversation of the first press (owner, 21 December 2026).
    */
   async newChat(agentId: string): Promise<void> {
     const agent = this.state.agents.find((each) => each.id === agentId);
     if (!agent || agent.jobsOnly) return;
     void this.selectAgent(agentId, "chat");
-    await this.newSession(agentId);
+    const last = this.newChats.get(agentId);
+    if (last && this.isSamePress(agentId, last)) {
+      last.at = Date.now();
+      await last.opened;
+      return;
+    }
+    const opened = this.newSession(agentId);
+    const press = { id: this.state.selectedSession[agentId]!, at: Date.now(), opened };
+    this.newChats.set(agentId, press);
+    press.id = (await opened) ?? press.id;
+  }
+
+  /** The conversation each agent's last New thread press opened, and when it was last pressed. */
+  private newChats = new Map<string, { id: string; at: number; opened: Promise<string | undefined> }>();
+
+  /**
+   * Whether New thread is pressed again for the conversation it has just opened: within SAME_PRESS_MS, or while that
+   * conversation still opens. One that the person left, deleted or wrote in is theirs, so the press opens another.
+   */
+  private isSamePress(agentId: string, last: { id: string; at: number }): boolean {
+    const key = chatDraftKey(agentId, last.id);
+    return (
+      (Date.now() - last.at < SAME_PRESS_MS || this.opening.has(last.id)) &&
+      this.state.selectedSession[agentId] === last.id &&
+      !this.state.waiting[key]?.length &&
+      !readChatDraft(key)
+    );
   }
 
   /** Home hands the message to the new conversation immediately, including its files. */
@@ -1514,6 +1544,71 @@ class Store {
     for (const key of [...this.sentAt.keys()]) if (key.startsWith(`${agentId} `)) this.sentAt.delete(key);
   }
 
+  /** Agents that wake up for a message written to them, until their thread list is read again after the start. */
+  private waking = new Set<string>();
+
+  /**
+   * A message written to a stopped agent (owner, 21 December 2026): the person does not press Start first. The message
+   * waits in its thread, the agent starts, and the thread list is read again before it goes, because only a running
+   * agent says which threads it can carry on: sent earlier, it would open a new thread. With no thread open, a new
+   * one opens, as from Home. Gives false when the agent did not start; the message then stays in the waiting list,
+   * where the person can take it back, and goes when the agent next starts.
+   */
+  async wakeAndSend(agentId: string, sessionId: string | null, text: string, attachments: Attached[] = []): Promise<boolean> {
+    if (sessionId === null) {
+      const opened = this.newSession(agentId);
+      this.wait(agentId, this.state.selectedSession[agentId]!, text, attachments);
+      return (await opened) !== undefined;
+    }
+    if (this.isLocal(sessionId)) {
+      // A new thread opens only once the agent runs, and then sends what waits in it.
+      this.wait(agentId, sessionId, text, attachments);
+      return (await this.openLocal(agentId, sessionId)) !== undefined;
+    }
+    // One wake for each agent: a message written while it wakes only joins the waiting list and the same wake.
+    this.waking.add(agentId);
+    this.wait(agentId, sessionId, text, attachments);
+    let wake = this.wakes.get(agentId);
+    if (!wake) {
+      wake = this.wake(agentId);
+      this.wakes.set(agentId, wake);
+    }
+    return await wake;
+  }
+
+  /** The wake of each agent now in progress, so that several messages share one. */
+  private wakes = new Map<string, Promise<boolean>>();
+
+  private async wake(agentId: string): Promise<boolean> {
+    let woke = false;
+    try {
+      woke = await this.ensureStarted(agentId);
+      if (woke) await this.readFreshSessions(agentId);
+    } finally {
+      this.wakes.delete(agentId);
+      this.waking.delete(agentId);
+    }
+    if (woke) this.sendAllWaiting(agentId);
+    return woke;
+  }
+
+  /**
+   * Read an agent's thread list until a reading is kept. Another reading can overtake one, such as one the live
+   * connection asks for when the agent runs, and a waiting message must not go before a list from after the start is
+   * kept. A few tries are enough; after them the message goes all the same, and at worst opens a new thread.
+   */
+  private async readFreshSessions(agentId: string): Promise<void> {
+    for (let tries = 0; tries < 5; tries += 1) if (await this.loadSessions(agentId)) return;
+  }
+
+  /** Send what waits in each of an agent's threads, where it is free. */
+  private sendAllWaiting(agentId: string): void {
+    for (const key of Object.keys(this.state.waiting)) {
+      const [owner, sessionId] = key.split(" ");
+      if (owner === agentId && sessionId) this.sendWaiting(agentId, sessionId);
+    }
+  }
+
   /** Keep a message until the agent is free in this conversation, then send it. */
   wait(agentId: string, sessionId: string, text: string, attachments: Attached[] = []): void {
     const key = `${agentId} ${sessionId}`;
@@ -1571,6 +1666,7 @@ class Store {
     const first = this.state.waiting[key]?.[0];
     if (!first || this.sending.has(key) || this.state.submitting[key]) return;
     if (this.state.agents.find((agent) => agent.id === agentId)?.state !== "running") return;
+    if (this.waking.has(agentId)) return;
     const events = this.state.events[agentId] ?? [];
     if (!freeFor(events, sessionId, this.sentAt.get(key) ?? null)) return;
     this.sending.add(key);
@@ -2138,16 +2234,17 @@ class Store {
    * Sign in to a Catervas account: the account service's page opens in a new tab, and the person confirms the link
    * there. The tab is opened at once, while the press still counts as the person's.
    */
-  async signInAccount(): Promise<void> {
+  async signInAccount(): Promise<boolean> {
     const tab = window.open("about:blank", "_blank");
     const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in"), "signInAccount");
     if (!started) {
       tab?.close();
-      return;
+      return false;
     }
     if (tab) tab.location.href = started.url;
     else window.location.href = started.url;
     this.watchAccountLink();
+    return true;
   }
 
   /** The look at this computer while a sign-in is under way, or null. */
@@ -2988,7 +3085,11 @@ class Store {
     return true;
   }
 
-  private patchGroup(id: string, patch: Partial<Pick<GroupView, "name" | "colour" | "logo">>) {
+  setAutomaticMessage(id: string, key: "resumeAfterReset" | "continueOpenRequests", value: boolean) {
+    return this.patchGroup(id, { [key]: value });
+  }
+
+  private patchGroup(id: string, patch: Partial<Pick<GroupView, "name" | "colour" | "logo" | "resumeAfterReset" | "continueOpenRequests">>) {
     return this.edit("group:" + id, state => ({
       groups: state.groups.map(group => group.id === id ? { ...group, ...patch } : group),
     }), () => call("PATCH", `/api/groups/${id}`, patch));
@@ -3323,6 +3424,10 @@ class Store {
 
   async actAs(agentId: string, accountId: string | null): Promise<void> {
     await this.attempt(() => call("PATCH", base(agentId), { githubAccountId: accountId }));
+  }
+
+  githubInstallation(accountId: string) {
+    return this.inPlace(() => call<{ installUrl: string | null }>("GET", `/api/github/accounts/${accountId}/installation`));
   }
 
   repositories(accountId: string): Promise<{ fullName: string; private: boolean }[] | undefined> {

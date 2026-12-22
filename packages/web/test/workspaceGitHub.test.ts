@@ -1,5 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { repositoryCountWords, typedRepository } from "../src/WorkspaceGitHub";
+import { GitHubHeading, repositoryCountWords, typedRepository } from "../src/WorkspaceGitHub";
 
 describe("the GitHub button of a workspace", () => {
   it("counts the connected repositories, and says nothing while none were chosen", () => {
@@ -18,4 +20,11 @@ describe("a repository typed by hand", () => {
     expect(typedRepository("billing")).toBeNull();
     expect(typedRepository("catervas/billing/issues")).toBeNull();
   });
+});
+
+it("does not describe a person who approved sign-in as signed out during installation", () => {
+  const title = renderToStaticMarkup(createElement(GitHubHeading, { login: null }));
+  expect(title).toContain("Connect an account");
+  expect(title).not.toContain("Not signed in");
+  expect(renderToStaticMarkup(createElement(GitHubHeading, { login: "demo" }))).toContain("demo");
 });

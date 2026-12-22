@@ -74,7 +74,7 @@ If Git is not there, on macOS choose **Install** in the window that offers the "
 One command installs what Catervas needs, builds it and starts it:
 
 ```bash
-git clone --branch main https://github.com/ashaat-catervas/Catervas.git
+git clone --branch main https://github.com/abdshaat/Catervas.git
 cd Catervas
 scripts/start.sh
 ```
@@ -119,6 +119,13 @@ To install the release:
 
 If you run Catervas from the repository, the command is `scripts/update.sh` in the `Catervas` folder. If you installed the `catervas` command, it is `catervas update`.
 
+If you installed the package for version 0.1.9 or earlier, `catervas update` can report that a release has no package. These versions only accept downloads from the former repository address. For the first update after the transfer, use the package for a newer release.
+
+1. Open [Catervas releases](https://github.com/abdshaat/Catervas/releases).
+2. Download the `catervas-<version>.tgz` file from the newer release.
+3. In the download folder, run `npm install -g ./catervas-<version>.tgz` with the exact file name.
+4. Restart Catervas.
+
 The command shows what is new, then stops Catervas, installs the release and starts Catervas again. Agents that run at that time continue to run. When it finishes, reload the dashboard in your browser.
 
 The command does not change a copy of the repository that you changed yourself, or that follows a branch other than `main`. In that case it says so and changes nothing. Update such a copy with Git, as before.
@@ -151,9 +158,9 @@ Find the last lines that the terminal printed in this table.
 | `git: command not found` | Do [Check that Git is there](#check-that-git-is-there). |
 | `scripts/start.sh: No such file or directory` | The terminal is not in the `Catervas` folder. Run `cd Catervas` first. |
 | `Catervas is already running.` | Use the link that it prints after that line. |
-| `Catervas did not start. See …daemon.log.` | Open the file it names, copy its last lines, and ask for help in [Catervas's issues on GitHub](https://github.com/ashaat-catervas/Catervas/issues). |
+| `Catervas did not start. See …daemon.log.` | Open the file it names, copy its last lines, and ask for help in [Catervas's issues on GitHub](https://github.com/abdshaat/Catervas/issues). |
 | Lines with `ERR_PNPM` or `ECONNRESET` | The download stopped. Check your internet connection and run `scripts/start.sh` again. |
 
 ## Next step
 
-The dashboard asks for the name of your first project and its kind, and gives you a checklist from there. [Your first agent](/guide/first-agent) explains it.
+The dashboard first offers an optional [Catervas account](/guide/catervas-account), which you can skip. It then asks for the name of your first project and its kind, and gives you a checklist from there. [Your first agent](/guide/first-agent) explains it.

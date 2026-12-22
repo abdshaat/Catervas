@@ -5,7 +5,7 @@ import { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_HOME, codemapText, contextFolderFiles, contextHomeFiles, workflowsForNote, writeContextFolder, writeContextHome } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
-import type { HttpFetch } from "@catervas/core";
+import type { AutomaticMessage, HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
@@ -549,7 +549,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Agents that are being moved to the next source, so that one refusal moves them once. */
   private readonly modelMoving = new Set<string>();
   /** The last message a person sent in each conversation, by "agent conversation", to send again after a move. */
-  private readonly lastPrompts = new Map<string, { text: string; author?: { personId: string } }>();
+  private readonly lastPrompts = new Map<string, { text: string; author?: { personId: string }; automatic?: AutomaticMessage }>();
   private readonly loadTimeoutMs: number | undefined;
   private readonly containerBaseUrl: () => string | null;
   private readonly detections = new Map<string, { at: number; found: DetectedHarness | null }>();
@@ -739,7 +739,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       liveFacts: (agentId, sessionId) => this.threadLiveFacts(agentId, sessionId),
       sessionPullRequest: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.pullRequest ?? null,
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
-      prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text),
+      canContinue: (agentId) => this.automaticEnabled(agentId, "openRequests"),
+      prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text, undefined, [], "openRequests"),
       isRun: (agentId, sessionId) => this.store.runSessions(agentId).has(sessionId),
       // A sign that a thread's work went wrong counts as a fault, which context-learn reads (gap 2 of the plan).
       fault: (agentId, sessionId, key, text) => {
@@ -1744,7 +1745,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   updateGroup(id: string, input: UpdateGroupInput): GroupView {
-    return this.workspaces.updateGroup(id, input);
+    const group = this.workspaces.updateGroup(id, input);
+    if (input.resumeAfterReset === false) {
+      for (const agentId of group.members) this.limitResumes.clearAgent(agentId);
+    }
+    return group;
+  }
+
+  private automaticEnabled(agentId: string, reason: AutomaticMessage): boolean {
+    const id = this.store.getAgent(agentId)?.spec.group?.groupId;
+    if (!id) return true;
+    const workspace = this.groupSpec(id);
+    return (reason === "limitReset" ? workspace.resumeAfterReset : workspace.continueOpenRequests) !== false;
   }
 
   deleteGroup(id: string): void {
@@ -2758,7 +2770,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       };
       if (sessionId === null || this.store.runSessions(agentId).has(sessionId)) return;
       if (saved.atLimit === "stop" || !next) {
-        const waiting = saved.continueAfterLimit && record.stoppedBy !== "person"
+        const waiting = saved.continueAfterLimit && this.automaticEnabled(agentId, "limitReset") && record.stoppedBy !== "person"
           && !this.store.interruptedTurns(agentId, "person").some((turn) => turn.sessionId === sessionId);
         const resume = waiting ? this.limitResumes.wait(sessionId, agentId, inUse.centerId, inUse.sourceId) : false;
         say(
@@ -2776,7 +2788,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // the general note that the agent was restarted in place of the person's own message, which goes next.
       if (lastText) this.liveState(agentId).busy.delete(sessionId);
       await this.moveModel(agentId);
-      if (last && lastText) await this.deliverPrompt(agentId, sessionId, last.text, last.author);
+      if (last && lastText) await this.deliverPrompt(agentId, sessionId, last.text, last.author, [], last.automatic);
     } catch (error) {
       console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
     } finally {
@@ -2803,7 +2815,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (!adapter || this.modelMoving.has(agentId) || this.locks.has(agentId)) continue;
         const ready = () => {
           const policy = this.modelCenter.read(centerId);
-          if (!policy.continueAfterLimit) return null;
+          if (!policy.continueAfterLimit || !this.automaticEnabled(agentId, "limitReset")) return null;
           const stop = policy.atLimit === "stop";
           const id = this.modelCenterSource(record.spec, adapter, false, stop ? sourceId : undefined)?.source.id;
           return id && (!stop || id === sourceId) ? id : null;
@@ -2834,8 +2846,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           // The person can cancel, write, disable the switch or stop the agent during any await above.
           // Claim only immediately before delivery. A daemon restart must never send the same continuation twice.
           if (!current() || ready() !== target || this.liveState(agentId).busy.has(sessionId) || !this.limitResumes.claim(sessionId)) continue;
-          this.lastPrompts.set(`${agentId} ${sessionId}`, { text: CONTINUE_AFTER_LIMIT_TEXT });
-          await this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT });
+          this.lastPrompts.set(`${agentId} ${sessionId}`, { text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
+          await this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
         } catch (error) {
           if (this.detaching) return;
           if (this.store.getSession(agentId, sessionId) && this.record(agentId).stoppedBy !== "person") {
@@ -5306,17 +5318,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     text: string,
     author?: { personId: string },
     uploads: readonly string[] = [],
+    automatic?: AutomaticMessage,
   ): Promise<void> {
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
     this.limitResumes.clear(sessionId);
-    await this.deliverPrompt(agentId, sessionId, text, author, uploads);
+    await this.deliverPrompt(agentId, sessionId, text, author, uploads, automatic);
   }
 
-  private async deliverPrompt(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = []): Promise<void> {
+  private async deliverPrompt(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = [], automatic?: AutomaticMessage): Promise<void> {
     await this.takeBetterModelSource(agentId);
     const record = this.record(agentId);
     const stored = this.store.getSession(agentId, sessionId)!;
-    this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }) });
     // Writing in a conversation from before a restart picks it up again, where the harness can.
     const session = stored.epoch === record.epoch ? stored : await this.resume(record, stored);
     let sent = text;
@@ -5350,8 +5362,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       sent = withWorkspaceNote(sent, current.note);
       stamp = current.stamp;
     }
+    if (automatic && !this.automaticEnabled(agentId, automatic)) return;
+    this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }) });
     await this.client(agentId).request("session.prompt", {
       sessionId: session.harnessSessionId,
+      ...(automatic && { automatic }),
       text: sent,
     });
     if (stamp !== undefined) delivery.stamp = stamp;

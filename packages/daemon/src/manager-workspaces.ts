@@ -23,7 +23,7 @@ import {
 import { CatervasError } from "./errors.js";
 import { DiskFileBytes, WorkspaceFiles } from "./files.js";
 import type { Sockets } from "./sockets.js";
-import type { GitHub } from "./github.js";
+import type { GitHub, RepositoryCheck } from "./github.js";
 import { WorkspaceItems } from "./items.js";
 import { LoopBook } from "./loop-book.js";
 import { JobBook, type JobAccessNeed, type JobOwner, type JobShelf } from "./job-book.js";
@@ -405,6 +405,8 @@ export class WorkspaceManager {
     this.store.saveGroup({
       ...spec,
       goal,
+      ...(input.continueOpenRequests !== undefined && { continueOpenRequests: input.continueOpenRequests }),
+      ...(input.resumeAfterReset !== undefined && { resumeAfterReset: input.resumeAfterReset }),
       ...(input.name !== undefined && { name: input.name }),
       ...(input.logo !== undefined && { logo: input.logo }),
       ...(input.colour !== undefined && { colour: input.colour }),
@@ -435,6 +437,13 @@ export class WorkspaceManager {
   /** The repositories chosen for the workspace, each checked with GitHub just now. */
   async repositories(groupId: string): Promise<WorkspaceRepositories> {
     const spec = this.groupSpec(groupId);
+    if (spec.github && spec.repositories === null) {
+      const granted = await this.github.grantedRepositories(spec.github.accountId);
+      if (granted) {
+        const view = await this.repositoriesView(spec, granted.map(repositoryConnection));
+        return { ...view, fromInstallation: true };
+      }
+    }
     const checks = spec.github ? await this.checkRepositories(spec.github.accountId, spec.repositories ?? []) : [];
     return this.repositoriesView(spec, checks);
   }
@@ -475,9 +484,7 @@ export class WorkspaceManager {
       const batch = await Promise.all(
         names.slice(start, start + 8).map(async (name): Promise<RepositoryConnection> => {
           const check = await this.github.checkRepository(accountId, name);
-          return check.ok
-            ? { fullName: check.fullName, status: "connected", private: check.private }
-            : { fullName: check.fullName, status: "failed", reason: check.reason };
+          return repositoryConnection(check);
         }),
       );
       checks.push(...batch);
@@ -631,4 +638,10 @@ export function uniqueRepositories(names: string[]): string[] {
     return true;
   });
 
+}
+
+function repositoryConnection(check: RepositoryCheck): RepositoryConnection {
+  return check.ok
+    ? { fullName: check.fullName, status: "connected", private: check.private }
+    : { fullName: check.fullName, status: "failed", reason: check.reason };
 }

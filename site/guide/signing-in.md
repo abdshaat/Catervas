@@ -60,7 +60,9 @@ The list **Order** says which key the agent uses. Number 1, with the yellow badg
 
 A key at its limit rests until the time when the maker said that its limit resets, and five minutes more. When the maker gives no time, the key rests for one hour. Then the key counts as ready again. **Try now** ends the rest at once. The conversation says when Catervas tries the key again.
 
-**Continue after a limit** starts on for each agent. If a limit pauses a conversation, Catervas continues the work in that conversation once a suitable key is ready. With **Stop**, Catervas waits for the same key. With **Next in order**, it can use another key. Catervas must run to continue the work.
+**Continue after reset** controls automatic restarts for the whole workspace. The gear beside an automatic message opens the same [workspace switches](/guide/chat-and-approvals#automatic-messages-from-catervas).
+
+**Continue after a limit** starts on for each agent. Both switches must be on for that agent to resume. If a limit pauses a conversation, Catervas continues the work in that conversation once a suitable key is ready. With **Stop**, Catervas waits for the same key. With **Next in order**, it can use another key. Catervas must run to continue the work.
 
 If you switch **Continue after a limit** off, Catervas cancels pending continuations. Send a message to continue a paused conversation. The switch does not change whether the agent tries the next key immediately.
 
@@ -110,7 +112,9 @@ Cato is the default agent program. It is built on the open-source program Goose.
 - With a ChatGPT plan, Cato starts on the model GPT-6.2 Sol.
 - With an OpenRouter key, Cato reaches the models of many makers through OpenRouter.
 
-You can choose another model in the chat, under **Model**. On a ChatGPT plan, the list holds GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra and GPT-6 Luna. GPT-5.6 Sol, GPT-5.6 Terra and GPT-5.6 Luna are also in the list. OpenAI decides which models each plan gets. For example, the Free and Go plans get GPT-6 Luna only. If OpenAI refuses a model for your plan, the chat shows its message, and you can choose another model. Catervas does not offer GPT-5.6, GPT-5.5 or GPT-5.4 on a ChatGPT plan, because OpenAI refuses them there.
+You can choose another model in the chat, under **Model**. With an Anthropic API key, the list holds Claude Sonnet 5.5, Claude Sonnet 5.6, Claude Opus 5.6, Claude Opus 5.5 and Claude Haiku 5.5. With an OpenRouter key, the list also holds Claude Sonnet 5.6 and Claude Opus 5.6. On a Claude subscription, Claude Sonnet and Claude Opus in the list are Claude Sonnet 5.6 and Claude Opus 5.6.
+
+On a ChatGPT plan, the list holds GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra and GPT-6 Luna. GPT-5.6 Sol, GPT-5.6 Terra and GPT-5.6 Luna are also in the list. OpenAI decides which models each plan gets. For example, the Free and Go plans get GPT-6 Luna only. If OpenAI refuses a model for your plan, the chat shows its message, and you can choose another model. Catervas does not offer GPT-5.6, GPT-5.5 or GPT-5.4 on a ChatGPT plan, because OpenAI refuses them there.
 
 Goose downloads a list of AI models from models.dev each time that it starts. No setting stops this download. Goose sends no usage data about your work, because Catervas starts it with its usage data switched off.
 

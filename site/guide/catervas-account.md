@@ -2,28 +2,42 @@
 
 A Catervas account is optional. Catervas works on your computer without one, and no feature that you use today needs one.
 
-An account is for one purpose now: to connect an email account with Catervas's own app, in one press. See **Two ways to connect** in [Connectors and skills](/guide/connectors-and-skills#two-ways-to-connect). Without an account, you connect email with an app of your own, by numbered steps. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+With an account, you see your computers in one place. It also prepares email connections with Catervas's own app, in one press. See **Two ways to connect** in [Connectors and skills](/guide/connectors-and-skills#two-ways-to-connect). Without an account, you connect email with an app of your own, by numbered steps. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
 
 Your agents, files and chats stay on your computer in both cases.
 
 ## Sign in
 
-1. Open **Settings**.
-2. Open **Accounts**.
-3. Find **Catervas account**.
-4. Press **Sign in**. A page of catervas.com opens in a new tab.
-5. Sign in on that page, and accept the terms if the page asks.
-6. Check the name of your computer on the page.
-7. Press **Link this computer**.
-8. Return to Catervas.
+You can sign in from three places:
 
-**Catervas account** now shows your email address and the name of this computer.
+- The first screen of a new Catervas, **Welcome to Catervas**.
+- The row at the foot of the sidebar, which says **Sign in** while you have no account.
+- **Settings**, then **Accounts**, then **Catervas account**.
+
+There is one path for a new account and for a known one:
+
+1. Press **Sign in or create an account**. In Settings, the button is **Sign in**. A page of catervas.com opens in a new tab.
+2. Choose Google, Microsoft or GitHub, or enter your email address to receive a 6-digit code. The page shows only the ways that are open now.
+3. If the page asks, accept the terms.
+4. Check the name of your computer on the page.
+5. Press **Link this computer**.
+6. Return to Catervas.
+
+If you do not want an account, press **Continue without an account** on the first screen. Catervas does not ask again in that browser, and you can sign in later.
+
+Sign in on the computer that runs Catervas. If you open the dashboard from another device, it does not offer the sign-in, because the sign-in must return to that computer.
+
+If the browser is signed in to a different Catervas account, press **Use a different account** on the page of catervas.com.
+
+Use the same way each time. Catervas does not join two ways to sign in by itself, even when both have the same email address.
+
+After the link, the row at the foot of the sidebar shows your name or your email address. Press the row to open **Your account** or **Account settings**. In Settings, **Catervas account** shows your email address and the name of this computer.
 
 If the tab does not open, your browser possibly blocked it. Allow new tabs for Catervas, then press **Sign in** again.
 
 ## What catervas.com keeps
 
-- Your email address and your name.
+- Your email address, and your name if the way that you signed in gives one. It keeps no photo.
 - The name of each computer that you link, and the public half of a key that identifies it.
 - A count of the email connections that use Catervas's app, and the times of their sign-ins.
 

@@ -22,6 +22,8 @@ export interface AccountView {
   offered: boolean;
   linked: boolean;
   email: string | null;
+  /** The person's name, or null for an account without one. */
+  name: string | null;
   /** The name this computer has on the person's account page. */
   computer: string | null;
   /** True when the owner invited this account to mail providers that are not open to everybody yet. */
@@ -37,6 +39,9 @@ interface Link {
   computer: string;
   account: string;
   email: string;
+  /** The person's own name, where the way they signed in gave one. */
+  person?: string | null;
+  /** The name of this computer. */
   name: string;
   privateJwk: JsonWebKey;
   tester: boolean;
@@ -106,6 +111,7 @@ export class CatervasAccount {
       offered: this.url !== null,
       linked: link !== null,
       email: link?.email ?? null,
+      name: link?.person || null,
       computer: link?.name ?? null,
       tester: link?.tester ?? false,
       page: this.url,
@@ -163,11 +169,11 @@ export class CatervasAccount {
     } catch {
       throw new CatervasError(502, "Catervas could not reach catervas.com to finish the link. Select Sign in again.");
     }
-    const answer = (await response.json().catch(() => null)) as { computer?: string; account?: { id?: string; email?: string }; words?: string } | null;
+    const answer = (await response.json().catch(() => null)) as { computer?: string; account?: { id?: string; email?: string; name?: string }; words?: string } | null;
     if (!response.ok || !answer?.computer || !answer.account?.email) {
       throw new CatervasError(response.ok ? 502 : response.status, answer?.words ?? "catervas.com could not finish the link. Select Sign in again.");
     }
-    const link: Link = { computer: answer.computer, account: answer.account.id ?? "", email: answer.account.email, name: pending.name, privateJwk: pending.privateJwk, tester: false };
+    const link: Link = { computer: answer.computer, account: answer.account.id ?? "", email: answer.account.email, person: answer.account.name || null, name: pending.name, privateJwk: pending.privateJwk, tester: false };
     this.vault.set(LINK_KEY, JSON.stringify(link));
     this.problem = null;
     return this.view();
@@ -218,10 +224,10 @@ export class CatervasAccount {
         return this.view();
       }
       if (!response) return this.view();
-      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string }; computer?: { name?: string }; tester?: boolean } | null;
+      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean } | null;
       if (response.ok && answer?.account?.email) {
         const link = this.link()!;
-        this.vault.set(LINK_KEY, JSON.stringify({ ...link, email: answer.account.email, name: answer.computer?.name ?? link.name, tester: answer.tester === true }));
+        this.vault.set(LINK_KEY, JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true }));
         this.problem = null;
         return this.view();
       }

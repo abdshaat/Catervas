@@ -252,7 +252,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
       const { sessionId, text } = frame.params;
       if (busy.has(sessionId)) throw new Error("This session is still working on its last message.");
       busy.add(sessionId);
-      void connection.prompt(sessionId, text).finally(() => busy.delete(sessionId));
+      void connection.prompt(sessionId, text, frame.params.automatic).finally(() => busy.delete(sessionId));
       return {};
     }
     case "session.steer": {

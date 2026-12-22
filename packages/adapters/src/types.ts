@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, SignInMethod, SteerOutcome } from "@catervas/core";
+import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, SignInMethod, SteerOutcome } from "@catervas/core";
 import type { ContextSummary, ImportedConnector } from "./context.js";
 
 /**
@@ -316,7 +316,7 @@ export interface HarnessConnection {
   /** Change one option in an open conversation, from its next message on. */
   setOption(sessionId: string, configId: string, value: string): Promise<HarnessOption[]>;
   /** Resolves when the turn has ended, however it ended. */
-  prompt(sessionId: string, text: string): Promise<void>;
+  prompt(sessionId: string, text: string, automatic?: AutomaticMessage): Promise<void>;
   /** Whether the harness can read a message in the middle of a turn. */
   canSteer(): boolean;
   /**

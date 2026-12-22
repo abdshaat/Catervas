@@ -41,6 +41,8 @@ export const HarnessManifest = z.object({
       kind: z.literal("bridge"),
       package: z.string(),
       version: z.string(),
+      /** The oldest version of the harness the helper works with, and the command that updates the harness. */
+      needs: z.object({ version: z.string(), update: z.string() }).optional(),
       args: z.array(z.string()).default([]),
     }),
   ]),
@@ -361,6 +363,13 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
           cwd: ctx.paths.workspace,
         };
       }
+      const { needs } = manifest.launch;
+      if (needs && ctx.detected.version !== null && isOlder(ctx.detected.version, needs.version)) {
+        throw new Error(
+          `${manifest.displayName} ${ctx.detected.version} is too old for this version of Catervas, which needs ${needs.version} or newer. ` +
+            `Run "${needs.update}" on this computer, then start the agent again.`,
+        );
+      }
       const entry = await ensureBridge(ctx.catervasHome, manifest.launch);
       return {
         command: NODE_COMMAND,
@@ -372,6 +381,15 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
       };
     },
   };
+}
+
+/** Whether a version such as "2.1.9" comes before another, by its three numbers. */
+function isOlder(version: string, than: string): boolean {
+  const [a, b] = [version, than].map((each) => each.split(".").map((part) => Number.parseInt(part, 10) || 0));
+  for (let i = 0; i < 3; i++) {
+    if ((a![i] ?? 0) !== (b![i] ?? 0)) return (a![i] ?? 0) < (b![i] ?? 0);
+  }
+  return false;
 }
 
 /** Read every manifest file in a folder. A file that cannot be read is skipped, with a reason. */

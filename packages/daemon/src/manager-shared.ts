@@ -56,6 +56,8 @@ export type ConnectorView = ConnectorConfig & {
 
 /** A group as the dashboard sees it. Secret values are never included. */
 export interface GroupView {
+  continueOpenRequests?: boolean;
+  resumeAfterReset?: boolean;
   id: string;
   name: string;
   /** Its logo as the text of a small picture ("data:image/png;base64,…"), or null to show its first letter. */
@@ -329,4 +331,6 @@ export interface WorkspaceRepositories {
   repositories: RepositoryConnection[];
   /** Where on github.com Catervas's app is given more repositories, when the account signed in through it. */
   appSettingsUrl: string | null;
+  /** The list reflects GitHub grants without a narrower workspace selection. */
+  fromInstallation?: boolean;
 }

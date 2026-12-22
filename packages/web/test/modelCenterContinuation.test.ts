@@ -27,6 +27,8 @@ it.each([true, false])("shows the agent's continuation switch as %s beside its l
   vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), agents: [agent], modelCenters: { a: view(on) } });
   const html = renderToStaticMarkup(createElement(ModelCenterSection, { group }));
   expect(html).toContain('role="radiogroup" aria-label="At a limit"');
+  expect(html).toContain('aria-label="Continue open requests"');
+  expect(html).toContain('aria-label="Continue after reset"');
   expect(html).toContain(`role="switch" aria-checked="${on}" aria-label="Continue after a limit"`);
 });
 

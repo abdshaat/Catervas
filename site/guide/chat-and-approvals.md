@@ -4,6 +4,8 @@
 
 Type in the box at the bottom and press Enter. The chat looks the same for every agent program behind the agent. It shows your messages, the agent's replies, each tool that the agent uses, and any request for permission. The replies come from the AI model that you connected to the agent, because Catervas provides no AI model.
 
+You do not need to start an agent before you write to it. If the agent is stopped, type your message and press Enter. Catervas starts the agent, which takes a few seconds. Meanwhile, the message waits above the box under **Waiting for** the agent **to wake up**. When the agent is ready, Catervas sends the message into the conversation that you wrote it in. If the agent cannot start, the message stays above the box, and Catervas shows the reason. Then you can change the message, remove it, or send it again later. Any file that you attached goes with the message. **Start** and **Stop** stay in the agent's bar, for when you want to start or stop the agent without a message.
+
 **New thread** opens the message box at once. You can type while Catervas starts the agent. If you press Enter before the thread is ready, your message waits above the box. Catervas sends the message when the thread opens.
 
 If the thread cannot open, **Try again** asks Catervas to open it and send the queued messages. If you reload the same tab first, Catervas restores the queued text as a draft. Check the draft and attach any files again before you send it.
@@ -161,7 +163,22 @@ Press a pull request's mark to open it on GitHub. Point at any mark to read what
 
 Catervas notices a push or a pull request when it reads the commands that the agent runs. Then it asks GitHub for the state of the pull request, with the GitHub account that you gave the agent. As a result, a pull request that you merge on GitHub turns purple here the next time the list loads. An agent with no GitHub account in Catervas still gets the mark. But the mark stays as it was when the agent opened the pull request.
 
+## Automatic messages from Catervas
+
+The Catervas logo and name show when Catervas asks the agent to continue. The message gives the reason.
+
+1. Select the gear beside **Catervas**.
+2. Check the workspace name. Both switches apply to all threads in that workspace.
+3. Disable **Continue open requests** to stop automatic prompts when an agent ends a reply before it finishes a request.
+4. If you also want to cancel automatic restarts after a usage limit, disable **Continue after reset**.
+
+You can change either switch independently. Neither switch stops work in progress. The same switches appear in **Settings** under **Model center**.
+
+If you disable **Continue after reset**, paused threads wait for your next message. If you enable it again, the change applies to future pauses. Each agent also needs **Continue after a limit** in its own Model center.
+
 ## The agent program's own commands
+
+Claude Code can shorten a conversation after a reply ends. This automatic step leaves the chat idle. If you send `/compact` yourself, the chat shows the step.
 
 Agent programs understand short commands at the start of a message. Examples are `/compact`, which shortens a long conversation, and `/model`, which switches models. Type `/` in the message box. A list of the commands that the agent's program understands then shows above the box. Type more letters to make the list shorter.
 
@@ -186,7 +203,7 @@ Some commands are useful only in the program's own terminal window, for example 
 | Working | Does a task now |
 | Working: waiting for a result | Its reply ended, but it waits on something that it started. An example is a command that still runs, or a time that it set to check again. It continues by itself when that event comes |
 | Waiting for you | It asked permission for something and waits for your answer |
-| Stopped | Does not run |
+| Stopped | Does not run. Your next message starts it |
 | Stopped with a problem | Its agent program stopped by itself. Catervas shows the reason |
 
 When an agent waits for a result, its conversation shows the turning circle in the conversations menu, under **Working now**. The conversation itself also says so above the message box. If you do not want the agent to continue, press **Stop** there. You can still write to the agent while it waits.

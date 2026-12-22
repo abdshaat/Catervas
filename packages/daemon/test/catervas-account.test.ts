@@ -45,7 +45,7 @@ async function link(email = "sam@example.com", from = account) {
 
 describe("a copy of Catervas with no account", () => {
   it("says so, without a call to the account service", () => {
-    expect(account.view()).toEqual({ offered: true, linked: false, email: null, computer: null, tester: false, page: accounts.origin, problem: null });
+    expect(account.view()).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: accounts.origin, problem: null });
     expect(account.proof("GET", `${accounts.origin}/me`)).toBeNull();
     expect(accounts.requests).toEqual([]);
   });
@@ -83,13 +83,22 @@ describe("linking this computer", () => {
 
   it("collects the link with the one-time secret and a proof by its key, and knows its account from then on", async () => {
     const view = await link();
-    expect(view).toEqual({ offered: true, linked: true, email: "sam@example.com", computer: "Sam's laptop", tester: false, page: accounts.origin, problem: null });
+    expect(view).toEqual({ offered: true, linked: true, email: "sam@example.com", name: null, computer: "Sam's laptop", tester: false, page: accounts.origin, problem: null });
     expect(accounts.requests).toEqual([{ method: "POST", path: "/link/collect", computer: INSTALLATION }]);
     expect(accounts.computers.size).toBe(1);
     // A second object with the same vault, as after a restart, is linked without a call.
     const again = new CatervasAccount(vault, accounts.origin, INSTALLATION);
     expect(again.view()).toMatchObject({ linked: true, email: "sam@example.com" });
     expect(accounts.requests).toHaveLength(1);
+  });
+
+  it("knows the person's name, from the link and from each later reading, and does without one", async () => {
+    accounts.names.set("sam@example.com", "Sam Rivera");
+    expect(await link()).toMatchObject({ email: "sam@example.com", name: "Sam Rivera" });
+    accounts.names.set("sam@example.com", "Sam R.");
+    expect(await account.refresh()).toMatchObject({ name: "Sam R." });
+    accounts.names.delete("sam@example.com");
+    expect(await account.refresh()).toMatchObject({ name: null });
   });
 
   it("never sends the private half of its key anywhere, and keeps it only in the vault", async () => {
@@ -164,7 +173,7 @@ describe("a linked computer", () => {
     await link();
     accounts.remove([...accounts.computers.keys()][0]!);
     const view = await account.refresh();
-    expect(view).toEqual({ offered: true, linked: false, email: null, computer: null, tester: false, page: accounts.origin, problem: "This computer is no longer linked to your Catervas account. Sign in again." });
+    expect(view).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: accounts.origin, problem: "This computer is no longer linked to your Catervas account. Sign in again." });
     expect(vault.names()).toEqual([]);
     const before = accounts.requests.length;
     await account.refresh();
@@ -192,7 +201,7 @@ describe("a linked computer", () => {
   it("signs out: tells the account service, forgets the key, and is silent from then on", async () => {
     await link();
     const view = await account.signOut();
-    expect(view).toEqual({ offered: true, linked: false, email: null, computer: null, tester: false, page: accounts.origin, problem: null });
+    expect(view).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: accounts.origin, problem: null });
     expect(accounts.computers.size).toBe(0);
     expect(vault.names()).toEqual([]);
     const before = accounts.requests.length;

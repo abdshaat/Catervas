@@ -2,7 +2,9 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  ExternalLink,
   KeyRound,
+  LogIn,
   Mic,
   Monitor,
   Moon,
@@ -16,6 +18,7 @@ import {
   Trash2,
   Flag,
   BookOpen,
+  UserRound,
   Users,
   Activity as ActivityIcon,
   Share2,
@@ -48,6 +51,7 @@ import { conversationPulls, shownPullState, threadOf } from "./threads";
 import { PullRequestSymbol } from "./PullRequestSymbol";
 import { UNTITLED } from "./conversationMenu";
 import { chooseHistory } from "./conversationSidebarChoice";
+import { accountPerson, onThisComputer } from "./catervasAccount";
 import type { GlobalSection } from "./globalSettings";
 
 /**
@@ -613,9 +617,9 @@ const THEMES: { id: ThemeChoice; label: string; icon: ReactNode }[] = [
   { id: "system", label: "Match my computer", icon: <Monitor size={14} aria-hidden /> },
 ];
 
-/** The person at the foot of the sidebar, with a menu of the theme, voice typing and signing out. */
+/** The person at the foot of the sidebar: their Catervas account or the offer of one, with a menu of the account, the theme and voice typing. */
 function PersonRow() {
-  const { me, offers } = useCatervas();
+  const { me, offers, account } = useCatervas();
   const theme = useThemeChoice();
   const opener = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
@@ -623,7 +627,8 @@ function PersonRow() {
     setAt(null);
     if (refocus) opener.current?.focus();
   };
-  const name = me?.name ?? "You";
+  const person = accountPerson(me, account, onThisComputer());
+  const opensTheMenuUp = { person: 206, account: 284, "sign-in": 286 }[person.state];
   return (
     <>
       <button
@@ -636,18 +641,66 @@ function PersonRow() {
           if (at) return close(false);
           const box = opener.current?.getBoundingClientRect();
           // The menu rises above the row, because the row sits at the foot of the screen.
-          setAt(box ? { left: box.left, top: Math.max(8, box.top - 236) } : anchorBelow(opener.current, 240));
+          setAt(box ? { left: box.left, top: Math.max(8, box.top - opensTheMenuUp) } : anchorBelow(opener.current, 240));
         }}
       >
-        {me ? <PersonMark personId={me.personId} name={name} size={24} /> : <LogoMark size={20} />}
+        {person.state === "sign-in" ? (
+          <span aria-hidden className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-dashed border-line-strong text-ink-3">
+            <UserRound size={13} />
+          </span>
+        ) : (
+          <PersonMark personId={person.state === "account" ? (account?.email ?? person.name) : (me?.personId ?? "you")} name={person.name} size={24} />
+        )}
         <span className="min-w-0 flex-1 text-left">
-          <span className="block truncate text-[13px] font-medium">{name}</span>
-          {me?.email && <span className="block truncate text-[11.5px] leading-tight text-ink-3">{me.email}</span>}
+          <span className="block truncate text-[13px] leading-tight font-medium">{person.name}</span>
+          {person.detail && <span className="block truncate text-[11.5px] leading-tight text-ink-3">{person.detail}</span>}
         </span>
         <MoreHorizontal size={15} aria-hidden className="shrink-0 text-ink-3" />
       </button>
       {at && (
         <FloatingMenu at={at} label="You" width={240} onClose={close} opener={opener}>
+          {person.state === "sign-in" && (
+            <>
+              <button
+                role="menuitem"
+                tabIndex={-1}
+                className={MENU_ITEM}
+                onClick={() => {
+                  close(true);
+                  void store.signInAccount();
+                }}
+              >
+                <LogIn size={14} aria-hidden className="text-ink-3" />
+                <span className="flex-1">Sign in or create an account</span>
+              </button>
+              <p className="px-2.5 pb-1.5 text-[12px] leading-snug text-ink-3">Optional. Your agents work without one.</p>
+              <MenuSeparator />
+            </>
+          )}
+          {person.state === "account" && (
+            <>
+              {account?.page && (
+                <a role="menuitem" tabIndex={-1} className={MENU_ITEM} href={account.page} target="_blank" rel="noreferrer" onClick={() => close(true)}>
+                  <UserRound size={14} aria-hidden className="text-ink-3" />
+                  <span className="flex-1">Your account</span>
+                  <ExternalLink size={12} aria-hidden className="text-ink-3" />
+                </a>
+              )}
+              <button
+                role="menuitem"
+                tabIndex={-1}
+                className={MENU_ITEM}
+                onClick={() => {
+                  close(false);
+                  store.showGlobalSettings("accounts");
+                }}
+              >
+                <SettingsIcon size={14} aria-hidden className="text-ink-3" />
+                Account settings
+              </button>
+              <MenuSeparator />
+            </>
+          )}
           <p className="px-2.5 pt-1.5 pb-1 text-[12px] font-medium text-ink-3">Theme</p>
           {THEMES.map((each) => (
             <button

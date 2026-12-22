@@ -276,6 +276,13 @@ describe("agents and their GitHub accounts", () => {
     expect(result).toContain("The gh program is not installed where this agent runs.");
   });
 
+  it("never redirects a custom GitHub App to Catervas for installation", async () => {
+    github.signInThroughApp("custom-user");
+    github.installationState.set("custom-user", "missing");
+    const account = await signInAs("custom-user");
+    expect(await client.call("GET", `/api/github/accounts/${account.id}/installation`)).toEqual({ installUrl: null });
+  });
+
   it("lists the repositories the account can reach", async () => {
     const account = await signInAs("lister");
     expect(
