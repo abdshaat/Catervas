@@ -205,6 +205,8 @@ If the mailbox does not allow sending yet, the card shows **Allow sending**. Sel
 
 **Several emails.** The agent puts them into the **Drafts** folder of your own mailbox and tells you how many are there. You see no card for each email. Open Outlook or Gmail, then read and send them there.
 
+If the agent does not know the address of a person, it still saves the email, with no recipient. The agent tells you how many emails have no address. Add the address in Outlook or Gmail before you send the email. If the email is on a card in the chat, select **Add the address**.
+
 The first time, a card asks you to allow drafts:
 
 1. Select **Allow drafts…**.

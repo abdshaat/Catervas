@@ -170,7 +170,7 @@ export class PersonalMail {
   /** Several emails that wait for the person's permission to put them into the Drafts folder. */
   readonly toMailbox: MailDrafts;
   /** What the agent wrote in the reply that goes on, as "<mailbox> <thread>": the emails on a card, and the count. */
-  private written = new Map<string, { onCard: string[]; saved: number }>();
+  private written = new Map<string, { onCard: string[]; saved: number; noAddress: number }>();
 
   /**
    * Whether the account way is open to this person for this provider. Only the copy's owner may use it, because the
@@ -526,7 +526,7 @@ export class PersonalMail {
   }
   private inReply(s: MailScope, thread: string) {
     const place = `${mailKey(s)} ${thread}`;
-    const now = this.written.get(place) ?? { onCard: [], saved: 0 };
+    const now = this.written.get(place) ?? { onCard: [], saved: 0, noAddress: 0 };
     this.written.set(place, now);
     return now;
   }
@@ -536,14 +536,16 @@ export class PersonalMail {
     const now = this.inReply(s, thread);
     if (now.saved >= DRAFTS_IN_A_REPLY) throw new CatervasError(409, `You wrote ${DRAFTS_IN_A_REPLY} drafts in this reply, which is the limit. Tell the person, and go on after their next message.`);
     now.saved++;
+    if (email.to.length === 0) now.noAddress++;
+    const missing = now.noAddress === 0 ? "" : ` ${now.noAddress} of them ${now.noAddress === 1 ? "has" : "have"} no address: say in the same sentence that the person must add it.`;
     const name = mailName(s.provider);
     if (!account.drafts || this.outlived(account)) {
       const { waiting } = this.toMailbox.add(s, thread, email, this.about(s, email.replyTo));
-      return `This email waits, ${waiting} in all. ${name} must allow drafts one time, and a card in the chat asks the person for it. After that, Catervas puts all of them into the Drafts folder by itself. When you wrote all emails, say this in one or two sentences and end your reply.`;
+      return `This email waits, ${waiting} in all. ${name} must allow drafts one time, and a card in the chat asks the person for it. After that, Catervas puts all of them into the Drafts folder by itself. When you wrote all emails, say this in one or two sentences and end your reply.${missing}`;
     }
     const saved = await this.save(s, email, valid);
     if (!saved.sent) throw new CatervasError(502, saved.problem);
-    return `Saved in the Drafts folder of ${name}. Nothing is sent. When all emails are saved, tell the person in one sentence how many drafts are in their ${name}, where they can read and send them. Do not list them and do not repeat their texts.`;
+    return `Saved in the Drafts folder of ${name}. Nothing is sent. When all emails are saved, tell the person in one sentence how many drafts are in their ${name}, where they can read and send them. Do not list them and do not repeat their texts.${missing}`;
   }
   private async save(s: MailScope, email: Email, valid: () => boolean): Promise<Delivery> {
     const account = this.account(s);
@@ -581,6 +583,7 @@ export class PersonalMail {
     if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Skills & Connectors, then send the email." };
     if (this.outlived(account)) return { sent: false, problem: CONNECT_AGAIN };
     if (!account.send) return { sent: false, problem: "This mailbox does not allow sending yet." };
+    if (draft.to.length === 0) return { sent: false, problem: "Add an address first." };
     const { id: _, state: _state, problem: _problem, asks, about: _about, ...email } = draft;
     const current = () => valid() && this.account(s)?.identity === account.identity;
     // The person saw what Google asks on the card, and chose Send again.
@@ -640,6 +643,7 @@ export class PersonalMail {
       account = this.account(s);
     if (!valid() || !account) throw fail();
     if (op.action === "drafts") return this.batches(s, thread).flatMap((batch) => batch.drafts).map(({ id, to, subject, state, problem }) => ({ draft: id, to, subject, state: state === "waiting" ? "in draft" : state, problem }));
+    if ((op.action === "send" || op.action === "draft") && op.replyTo !== undefined && op.to.length === 0) throw new CatervasError(400, "A reply needs the address of the sender. Read the original message, and put that address in to.");
     if (op.action === "send") return this.write(s, thread, account, op, valid);
     if (op.action === "draft") {
       const { action: _, ...email } = op;
