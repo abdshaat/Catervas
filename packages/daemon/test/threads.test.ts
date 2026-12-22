@@ -318,8 +318,36 @@ it("requires the current guide in each thread before a workspace change", async 
   await tool(id, "read_artifact", { artifact: name });
   expect(await write(id)).toContain("page_");
   expect(await write((await client.newSession(agent.id)).id)).toContain("Read the required guide");
+  // An agent that changes a guide it has read knows the new text, so it does not read it again.
   await tool(id, "edit_artifact", { artifact: name, find: "Use blue.", replace: "Use red." });
-  expect(await write(id)).toContain("Read the required guide");
+  expect(await write(id)).toContain("page_");
+  await tool(id, "delete_artifact", { artifact: name });
+});
+
+it("shows a thread what changed in a required guide it read, once, in place of the whole guide", async () => {
+  const [reader, writer] = [(await client.newSession(agent.id)).id, (await client.newSession(agent.id)).id];
+  const name = "Paint rules";
+  const long = Array.from({ length: 60 }, (_, line) => `- Rule ${line}: keep part ${line} as it is, and do not paint it before the person says so.`).join("\n");
+  await tool(writer, "create_guide", { name, markdown: `Use when: every task\n\n## Rules\n\n- Use blue.\n${long}` });
+  for (const session of [reader, writer]) await tool(session, "read_artifact", { artifact: name });
+  const write = () => tool(reader, "create_page", { name: "A second receipt" });
+  expect(await write()).toContain("page_");
+  await tool(writer, "edit_artifact", { artifact: name, find: "- Use blue.", replace: "- Use red." });
+  const refused = await write();
+  expect(refused).toContain(`The required guide "Paint rules"`);
+  expect(refused).toContain("New or changed lines:\n- Use red.");
+  expect(refused).toContain("Lines that no longer hold:\n- Use blue.");
+  expect(refused).not.toContain("Rule 30");
+  expect(refused).toContain("then retry create_page");
+  // The changes were shown, so the same call goes through now.
+  expect(await write()).toContain("page_");
+  // A change too long to show asks for the whole guide.
+  await tool(writer, "edit_artifact", { artifact: name, append: long.replaceAll("Rule", "Extra rule") });
+  expect(await write()).toContain("Read the required guide");
+  expect(await write()).toContain("Read the required guide");
+  await tool(reader, "read_artifact", { artifact: name });
+  expect(await write()).toContain("page_");
+  await tool(writer, "delete_artifact", { artifact: name });
 });
 
 it("keeps a completed job pending until a review and ignores duplicate reviews", async () => {

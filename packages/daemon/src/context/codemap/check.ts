@@ -279,7 +279,7 @@ export class CodemapCheck {
     }
     const { accountId, repository: name } = connected;
     const source = this.host.source(accountId);
-    const branch = baseBranchOf(context.byName(groupId, "project", "project")?.text ?? "");
+    const branch = baseBranchOf(context.byName(groupId, "project", "project")?.text ?? "", name);
     const tip = await source.commitOf(name, branch);
     const from = index.describesCommit;
     if (tip === from) return { repository: name, skipped: "No new commit on the base branch." };

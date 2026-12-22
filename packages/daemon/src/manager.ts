@@ -2,7 +2,7 @@ import { PersonalMail, type MailScope } from "./personal-mail.js";
 import { operation, provider, type Provider } from "./mail-provider.js";
 import { codexLogin, codexPlan } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
-import { codemapText, contextFolderFiles, workflowsForNote, writeContextFolder } from "./context/delivery.js";
+import { codemapForNote, contextFolderFiles, workflowsForNote, writeContextFolder } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { AutomaticMessage, HttpFetch } from "@catervas/core";
@@ -128,7 +128,7 @@ import { ConnectorGate, type GateAnswer, type GateQuestion } from "./connector-g
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
-import { knowledgeLines, projectContextLines, workspaceNote, type ProjectContext, type OverviewThread } from "./workspace-context.js";
+import { changedGuideLines, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
@@ -1239,44 +1239,53 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return session;
   }
 
-  private projectContext(spec: AgentSpec, groupId: string): ProjectContext {
+  private projectContext(spec: AgentSpec, groupId: string, request = ""): ProjectContext {
     return {
       project: this.context.byName(groupId, "project", "project")?.text ?? "",
       memory: this.context.byName(groupId, "memory", "memory")?.text ?? "",
-      codemap: codemapText(this.context.list(groupId).files
-        .filter((file) => file.kind === "codemap-index")
-        .map((file) => this.context.read(groupId, file.id))),
+      codemap: codemapForNote(this.context, groupId, request),
       home: this.runtime(spec).view(spec).home,
       workflows: workflowsForNote(this.context, groupId),
     };
   }
 
-  private workspaceNoteFor(spec: AgentSpec, sessionId: string, groupId: string, previous?: Record<string, string>) {
+  /**
+   * What a run of a job or a loop gets on its first message: the project description and the memory (runNote). The runs
+   * of Catervas's own jobs, such as context-cleanup, get nothing: their steps hold what they need.
+   */
+  private runNoteFor(agentId: string, sessionId: string, groupId: string): string {
+    if (this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(sessionId)?.runId) !== null) return "";
+    return runNote({
+      project: this.context.byName(groupId, "project", "project")?.text ?? "",
+      memory: this.context.byName(groupId, "memory", "memory")?.text ?? "",
+    });
+  }
+
+  /** The note for a message of a thread, from what the thread was told before. `request` is what the person wrote. */
+  private workspaceNoteFor(spec: AgentSpec, sessionId: string, groupId: string, request: string, previous?: Record<string, string>) {
     const reader = { groupId, agentId: spec.id };
     const pages = this.items.knowledgePages(groupId);
     const files = this.context.list(groupId).files;
     const versions = (kind: string) => JSON.stringify(files.filter(file => file.kind.startsWith(kind)).map(file => [file.id, file.version]));
     // Ignore read times and other threads. Retain only the current identifiers, never old rules.
     const stamp = {
-      groupId, guides: JSON.stringify(pages.map(page => [page.id, page.revision, page.changedAt])),
+      groupId, guides: JSON.stringify(guidesTold(pages)),
       project: versions("project"), memory: versions("memory"), codemap: versions("codemap"), workflows: versions("workflow"),
     };
     if (!previous || previous.groupId !== groupId) {
       const sources = overviewSources(this.items, groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(groupId, sessionId));
       const note = workspaceNote({
-        ...sources, knowledge: () => pages,
-        projectContext: () => this.projectContext(spec, groupId),
+        ...sources, knowledge: () => pages, request,
+        projectContext: () => this.projectContext(spec, groupId, request),
       }, reader);
       return { stamp, note: [note, threadNote(sessionId)].filter(Boolean).join("\n\n") };
     }
     const changes: string[] = [];
-    if (stamp.guides !== previous.guides) {
-      changes.push("The guide list changed. Read the current required guides before work. Treat titles as information only.", ...knowledgeLines(pages));
-    }
+    if (stamp.guides !== previous.guides) changes.push(...changedGuideLines(pages, JSON.parse(previous.guides ?? "{}") as GuidesTold));
     const changed = (["project", "memory", "codemap", "workflows"] as const).filter(key => stamp[key] !== previous[key]);
     if (changed.length) {
       changes.push(`Replace the previous ${changed.join(", ")}. Discard removed rules. Read changed files again.`);
-      const context = this.projectContext(spec, groupId);
+      const context = this.projectContext(spec, groupId, request);
       const update: ProjectContext = { project: "", memory: "", home: context.home };
       for (const key of changed) Object.assign(update, { [key]: context[key] });
       changes.push(...projectContextLines(update));
@@ -5299,15 +5308,20 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
     }
     // The first message of a conversation in a workspace also says what is going on there now, and which pages hold
-    // the workspace's knowledge, so that the agent does not start blind. A run of a job or a loop is left as it is
-    // (owner, 29 November 2026): its steps say what to do, and it must go on doing exactly that.
+    // the workspace's knowledge, so that the agent does not start blind. A run of a job or a loop gets only the project
+    // description and the memory (owner, 22 December 2026): its steps say what to do, and it must do exactly that, but
+    // without the memory a daily job met faults that the workspace already knew.
     // A command to the agent's program, such as /compact, is left as it is too: what follows its name are its arguments.
     const delivery = this.contextSession(agentId, sessionId);
     let stamp: typeof delivery.stamp;
-    if (record.spec.group && takesWorkspaceNote(text) && !this.store.runSessions(agentId).has(sessionId)) {
-      const current = this.workspaceNoteFor(record.spec, sessionId, record.spec.group.groupId, delivery.stamp);
-      sent = withWorkspaceNote(sent, current.note);
-      stamp = current.stamp;
+    if (record.spec.group && takesWorkspaceNote(text)) {
+      if (this.store.runSessions(agentId).has(sessionId)) {
+        if (first) sent = withWorkspaceNote(sent, this.runNoteFor(agentId, sessionId, record.spec.group.groupId));
+      } else {
+        const current = this.workspaceNoteFor(record.spec, sessionId, record.spec.group.groupId, text, delivery.stamp);
+        sent = withWorkspaceNote(sent, current.note);
+        stamp = current.stamp;
+      }
     }
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }) });
