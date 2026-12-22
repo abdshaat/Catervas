@@ -22,12 +22,13 @@ export interface JobChatSettings {
 
 /**
  * The agent the message goes to: the runner itself where it can chat, or else the first agent of the workspace that
- * can. An agent that only runs jobs has no chat of its own. Null when no agent of the workspace can chat.
+ * can. An agent that only runs jobs has no chat of its own, and one whose program left Catervas cannot answer. Null when no agent of the workspace can chat.
  */
-export function writerFor<T extends { id: string; jobsOnly?: boolean }>(members: T[], runner: string | null): T | null {
+export function writerFor<T extends { id: string; jobsOnly?: boolean; retired?: unknown }>(members: T[], runner: string | null): T | null {
   const chosen = members.find((agent) => agent.id === runner);
-  if (chosen && !chosen.jobsOnly) return chosen;
-  return members.find((agent) => !agent.jobsOnly) ?? null;
+  const canChat = (agent: T) => !agent.jobsOnly && agent.retired === undefined;
+  if (chosen && canChat(chosen)) return chosen;
+  return members.find(canChat) ?? null;
 }
 
 /**

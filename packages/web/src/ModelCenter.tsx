@@ -642,7 +642,7 @@ function PasteBox({
       onPreset(null);
     }
   };
-  const shown = problem ?? (unknown ? "Catervas does not know this kind of key. It takes keys that start with sk-ant-, sk-, AIza, xai- or sk-or-." : mismatch ? `This is ${MODEL_SOURCE_INFO[found].name}, not ${MODEL_SOURCE_INFO[preset].name}.` : unusable ? `${view.agent.program} cannot use ${modelKindWords(found)}. It can use ${keyMakers(view)}.` : null);
+  const shown = problem ?? (unknown ? `Catervas does not know this kind of key. ${view.agent.program} can use ${keyMakers(view)}.` : mismatch ? `This is ${MODEL_SOURCE_INFO[found].name}, not ${MODEL_SOURCE_INFO[preset].name}.` : unusable ? `${view.agent.program} cannot use ${modelKindWords(found)}. It can use ${keyMakers(view)}.` : null);
   return (
     <div className="space-y-1.5">
       <form
@@ -701,7 +701,7 @@ function PasteBox({
   );
 }
 
-/** Cato returns to this computer from the browser. Codex supplies a device code instead. */
+/** A sign-in page can come back to this computer from the browser. Codex supplies a device code instead. */
 function ChatGptSignIn({ page, code }: NonNullable<ModelCenterView["signingIn"]>) {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
@@ -773,7 +773,6 @@ function kindSteps(kind: ModelSourceKind): string[] {
       return ["Run claude setup-token in a terminal, and sign in.", "Paste the token it prints. It starts with sk-ant-oat."];
     case "chatgpt":
       return [
-        "Start this agent if it is a Cato agent. A Codex agent can stay stopped.",
         "Click Add, then sign in on the OpenAI page. You do not need an API key.",
         "If a code appears, enter it only on the OpenAI page.",
         "Each sign-in belongs to this agent only. For another agent, sign in again on its tab.",
@@ -898,7 +897,9 @@ function InUse({ view }: { view: ModelCenterView }) {
     return (
       <p className="flex items-start gap-2 rounded-xl border border-dashed border-line-mid bg-sunken px-3 py-3 text-[13px] text-ink-2">
         <Info size={15} aria-hidden className="mt-0.5 shrink-0 text-ink-3" />
-        {view.agent.name} runs on {view.agent.program}, which cannot use the Model center yet. It keeps its model in a setup of its own.
+        {view.agent.retired
+          ? view.agent.why
+          : `${view.agent.name} runs on ${view.agent.program}, which cannot use the Model center yet. It keeps its model in a setup of its own.`}
       </p>
     );
   }
@@ -923,9 +924,9 @@ function InUse({ view }: { view: ModelCenterView }) {
   );
 }
 
-/** The kinds that the agent's program cannot use, each with its mark, so that nobody adds one and wonders why it is passed over. */
+/** The kinds that only another agent program can use, each with its mark, so that nobody adds one and wonders why it is passed over. */
 function CannotUse({ view }: { view: ModelCenterView }) {
-  const others = KINDS.filter((kind) => !view.agent.kinds.includes(kind));
+  const others = KINDS.filter((kind) => view.agent.otherKinds?.includes(kind));
   if (others.length === 0) return null;
   return (
     <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">

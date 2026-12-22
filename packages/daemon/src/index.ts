@@ -138,7 +138,7 @@ export interface DaemonOptions {
   /** How the Model center's connection tests reach the makers. Tests give a fixture. */
   modelHttp?: import("@catervas/core").HttpFetch;
   home?: string;
-  /** A stand-in for the install of a program a kind of key needs, such as Claude Code for Cato, for tests. */
+  /** A stand-in for the install of a program a kind of key needs, for tests. */
   ensureHelper?: import("./manager.js").ManagerOptions["ensureHelper"];
   /** 0 picks any free port. */
   port?: number;

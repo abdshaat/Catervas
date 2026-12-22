@@ -269,8 +269,8 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
           Open
         </MenuItem>
       )}
-      {/* An agent that only runs jobs has no chat. */}
-      {!agent.jobsOnly && (
+      {/* An agent that only runs jobs has no chat, and one whose program left Catervas cannot start. */}
+      {!agent.jobsOnly && agent.retired === undefined && (
         <MenuItem icon={<SquarePen size={14} />} onSelect={act(() => newChatWith(agent))}>
           New thread
         </MenuItem>
@@ -292,7 +292,7 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
             Restart
           </MenuItem>
         </>
-      ) : (
+      ) : agent.retired !== undefined ? null : (
         <MenuItem
           icon={<Play size={13} fill="currentColor" />}
           disabled={changing}

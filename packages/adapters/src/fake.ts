@@ -40,7 +40,7 @@ export const fakeAdapter: HarnessAdapter = {
   keyEnv: "FAKE_API_KEY",
   keyEnvFor: [
     { prefix: "long-", env: "FAKE_LONG_SIGN_IN" },
-    // As Cato's Claude token: its own variable, its own service in place of keyExtraEnv's, and a helper program.
+    // A kind of key with everything a kind can have: its own variable, its own service in place of keyExtraEnv's, and a helper program.
     {
       prefix: "routed-",
       env: "FAKE_ROUTED_KEY",
@@ -48,7 +48,7 @@ export const fakeAdapter: HarnessAdapter = {
       helpers: [{ package: "@catervas/fake-helper", version: "1.0.0", env: "FAKE_HELPER" }],
     },
   ],
-  // As Cato's kinds of a workspace's Model center: each its own variable and service.
+  // The kinds of an agent's Model center: each its own variable and service.
   modelKinds: {
     anthropic: {
       env: "FAKE_ANTHROPIC_KEY",
@@ -65,14 +65,14 @@ export const fakeAdapter: HarnessAdapter = {
     openrouter: { env: "FAKE_OPENROUTER_KEY", extraEnv: { FAKE_SERVICE: "openrouter" } },
     claude: { env: "FAKE_LONG_SIGN_IN", extraEnv: { FAKE_SERVICE: "claude" }, proxy: { hostEnv: "FAKE_CLAUDE_HOST", upstream: "https://api.anthropic.example", auth: "bearer", keyStart: "sk-ant-oat01-" }, notWith: ["anthropic"], models: [{ value: "fake-claude-plan", name: "Fake Claude plan" }] },
   },
-  // As Goose's GOOSE_MODEL: the model chosen in the chat's model list.
+  // The model chosen in the chat's model list.
   modelEnv: "FAKE_MODEL",
-  // As Goose's: a conversation moved to another kind of access is picked up on its first service, then moved, and on
-  // the model in use (Goose's `model: "GOOSE_MODEL"`), which a thread's own model choice then replaces.
+  // It keeps the service in each conversation: one moved to another kind of access is picked up on its first service, then moved, and on
+  // the model in use, which a thread's own model choice then replaces.
   reopenOptions: { provider: "FAKE_SERVICE", model: "FAKE_MODEL" },
   hideOptions: ["provider"],
   fallbackEnv: { FAKE_SKIP_WAIT: "1" },
-  // As Goose's GOOSE_PROVIDER for an OpenRouter key: set beside any key that no kind above takes.
+  // Set beside any key that no kind above takes.
   keyExtraEnv: { FAKE_SERVICE: "plain" },
   keyHelp: "Any text will do.",
   // As its "effort" option offers them; "high" only with the large model, as Claude Code's levels follow its model.

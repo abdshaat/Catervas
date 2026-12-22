@@ -18,7 +18,7 @@ describe("a new chat with any agent from the sidebar", () => {
   it("offers New thread in the agent's menu, which also opens on right-click and on Home", () => {
     const menu = read("Menu.tsx");
     const items = menu.slice(menu.indexOf("function AgentMenuItems"), menu.indexOf("export function useContextMenu"));
-    expect(items).toMatch(/!agent\.jobsOnly && \([\s\S]*?newChatWith\(agent\)[\s\S]*?New thread/);
+    expect(items).toMatch(/!agent\.jobsOnly && agent\.retired === undefined && \([\s\S]*?newChatWith\(agent\)[\s\S]*?New thread/);
   });
 
   it("uses one way to open the new chat everywhere, which starts a stopped agent first (owner, 19 December 2026)", () => {
@@ -26,7 +26,7 @@ describe("a new chat with any agent from the sidebar", () => {
     expect(menu).toMatch(/export function newChatWith\(agent: AgentView\): void \{\s*void store\.newChat\(agent\.id\);/);
     const store = read("store.ts");
     const newChat = store.slice(store.indexOf("async newChat("), store.indexOf("async promptFromHome("));
-    expect(newChat).toMatch(/if \(!agent \|\| agent\.jobsOnly\) return;/);
+    expect(newChat).toMatch(/if \(!agent \|\| agent\.jobsOnly \|\| agent\.retired !== undefined\) return;/);
     const sidebar = read("Sidebar.tsx");
     expect(sidebar).toMatch(/aria-label=\{`New thread with \$\{chatAgent\.name\}`\}[\s\S]*?newChatWith\(chatAgent\)/);
   });

@@ -21,13 +21,13 @@ describe("the reading of an agent's events for the workspace's record", () => {
     });
   });
 
-  it("leaves out failed calls and Catervas's tools that only read, and keeps Goose's titled names", () => {
+  it("leaves out failed calls and Catervas's tools that only read, and keeps a program's titled names", () => {
     const notes = new ActivityNotes();
     notes.read(stored({ type: "tool.call", id: "c1", name: "mcp__notion__create-pages", kind: "other", input: {} }));
     expect(notes.read(stored({ type: "tool.update", id: "c1", status: "failed" }))).toBeNull();
     notes.read(stored({ type: "tool.call", id: "c2", name: "mcp__catervas-workspace__read_page", kind: "other", input: { page: "x" } }));
     expect(notes.read(stored({ type: "tool.update", id: "c2", status: "ok" }))).toBeNull();
-    // The board's tools left with threads (19 December 2026), so Goose's titled name is shown with a job's tool.
+    // The board's tools left with threads (19 December 2026), so a titled name is shown with a job's tool.
     notes.read(stored({ type: "tool.call", id: "c3", name: "catervas-workspace: update job", kind: "other", input: { job: "Nightly build" } }));
     expect(notes.read(stored({ type: "tool.update", id: "c3", status: "ok" }))).toEqual({ kind: "job", what: 'Changed the job "Nightly build"' });
   });

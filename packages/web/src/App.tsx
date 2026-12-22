@@ -50,7 +50,8 @@ import { Terminal } from "./Terminal";
 import { setThemeChoice, useThemeChoice } from "./theme";
 import { Button, buttonClass, LogoLockup, LogoMark, PageHeader, Seal, StatusPill, statusOf, useHarnessName, type Status } from "./ui";
 import { needsSignIn } from "./chat";
-import { HarnessLogo, Welcome } from "./Welcome";
+import { HarnessLogo } from "./InstallPrograms";
+import { Welcome } from "./Welcome";
 import { isChanging } from "./agentState";
 import { AgentsOverview } from "./AgentsOverview";
 import { WorkspaceItemView } from "./WorkspaceItem";
@@ -727,7 +728,7 @@ function AgentPage({
                 <Button dense icon={<Square size={11} fill="currentColor" aria-hidden />} disabled={changing} onClick={() => void store.lifecycle(agent.id, "stop")}>
                   Stop
                 </Button>
-              ) : (
+              ) : agent.retired !== undefined ? null : (
                 <Button
                   dense
                   variant="primary"

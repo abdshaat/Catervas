@@ -8,7 +8,7 @@ Catervas is released. The first version, 0.1.0, came out on 3 December 2026, as 
 
 New versions come out often. When one is out, a line at the top of the dashboard opens its release note, and `catervas update` installs it.
 
-An automatic test suite runs the whole product against stand-ins for the agent programs, so that the tests need no account and no model. People also tried many features with real Cato, Claude Code and Codex agents on Linux.
+An automatic test suite runs the whole product against stand-ins for the agent programs, so that the tests need no account and no model. People also tried many features with real Claude Code and Codex agents on Linux.
 
 ## What is not tried with the real service yet
 
@@ -18,11 +18,11 @@ These parts ran only against stand-ins. A stand-in behaves the way the service's
 - **Discord** and **Slack** ran against stand-ins, not against the real services.
 - **Voice typing** ran in a real browser with stand-ins for the speech services, but not with a real voice.
 - **macOS** is not fully tried. All tests so far ran on Linux.
-- **Hermes** follows its documentation, but it did not run through Catervas yet. **OpenClaw** is in the list, but it cannot run yet, because it runs as a background service that needs a connection of its own.
 
 ## What comes later
 
 - Catervas on npm, so that one command installs it. Until then, you install it from the repository.
+- Other agent programs beside Claude Code and Codex.
 - More than one user account.
 
 If something does not work for you, please tell us in [Catervas's issues on GitHub](https://github.com/ashaat-catervas/Catervas/issues).

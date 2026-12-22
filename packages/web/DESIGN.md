@@ -66,9 +66,6 @@ colors:
   fail-ink-dark: "#ffa89f"
   cato-claude: "#d97757"
   cato-codex: "#ffffff"
-  cato-hermes: "#d0c3a8"
-  cato-openclaw: "#c8322a"
-  cato-goose: "#ffc23d"
   cato-other: "#c9c3b8"
   cato-edge: "#7a7262"
   brand-edge: "#9a6600"
@@ -288,7 +285,7 @@ A neutral family of white, light greys and Ink carries the page on light, and In
 
 ### Primary
 - **Main action** (`primary`): the fill of the one main button in a view ("New agent", the one-time yes to an agent's question), switches that are on, and checkboxes and radios. It is Ink with Paper text on light (16.5 to 1) and Paper with Ink text on dark, so the action a person most likely came for is always the strongest contrast on the page. Hover lightens it on light and brightens it on dark.
-- **Catervas yellow** (`brand`, also kept as `sage` for older rules): Catervas's own colour, `#FFC23D`. The small square of the logo, Cato where no agent is involved, and the body of Cato, Catervas's own agent (the program Goose). It never carries text and is never used for a state.
+- **Catervas yellow** (`brand`, also kept as `sage` for older rules): Catervas's own colour, `#FFC23D`. The small square of the logo, and Cato where no agent is involved. It never carries text and is never used for a state.
 - **Focus blue** (`focus`): the 2px focus outline and, mixed at 35%, text selection. `#2450C8` on light (6.3 to 1 on Paper) and `#7FA6FF` on dark.
 
 ### Neutral
@@ -313,7 +310,7 @@ A neutral family of white, light greys and Ink carries the page on light, and In
 Each state has three shades: the bare colour for small marks, a soft tint for pill backgrounds, and an ink shade for text on that tint.
 
 ### Cato's colours
-- **Program colours** (`cato-…`): Cato's body. Cato (the program Goose) Catervas yellow `#FFC23D`, because Cato is Catervas's own agent, Claude Code `#D97757`, Codex `#FFFFFF`, Hermes stone `#D0C3A8`, OpenClaw deep red `#C8322A`, and a quiet grey `#C9C3B8` for a program without a colour of its own. Codex and Hermes differ 1.7 to 1 in brightness, and Claude Code and OpenClaw 1.7 to 1, so they stay apart even for people who see little colour.
+- **Program colours** (`cato-…`): Cato's body. Claude Code `#D97757`, Codex `#FFFFFF`, and a quiet grey `#C9C3B8` for a program without a colour of its own, which is also the colour of an agent whose program left Catervas.
 - **Cato's edge** (`cato-edge`): on light, every Cato has an Umber `#7A7262` edge around its body and tuft, at least about 1.2px wide at small sizes. It stands out 4.3 to 1 from Paper and 4.8 from White, which the bright body and tuft colours alone do not reach. On dark there is no edge.
 - **The program's name** is the label of every agent's Cato (`Seal` in `src/ui.tsx`): it shows when the pointer rests on the Cato and screen readers read it, so colour never carries the meaning alone.
 - **Agent colours** (`agent-…`): Cato's tuft until workspace colours. The brand now gives the tuft the workspace's colour (see Workspace colours below). Mint, Sky, Lilac, Moss and Plum. Moss and Plum replaced Lime and Pink on 2026-11-17 because Lime was too close to Mint and Pink to the waiting pink. Plum is lightened to `#B76BB8` on dark. `agentColours` in `src/cato.ts` gives each agent one: the agent's id says which it would like, and in each workspace the agents are taken in the order they were made, so an agent whose colour is already taken there gets the next free one.
@@ -325,7 +322,7 @@ Every symbol of the dashboard is a plain line drawing in the colour of the words
 Each workspace gets one of eight deep colours, handed out in turn as workspaces are made, in this order: Teal `#007F8A`, Violet `#7951CA`, Moss `#5B7F1D`, Plum `#973787`, Indigo `#3550B3`, Ochre `#9B690B`, Slate `#52657A` and Clay `#93573B`. Two workspaces share a colour only after the eighth. Letters on them are always white, which measures between 4.7 and 7.1 to 1. Each also has a very pale tint for backgrounds. The colour shows on the workspace's tile (in the sidebar, the switcher and on Home), and on Cato's tuft, while Cato's body keeps showing the agent program. Yellow is never a workspace colour. The eight are darker than the bright state colours and far in hue from the program colours; Clay, the closest to Claude Code's orange, is handed out last. The full rule is in `docs/brand/BRAND_KIT.md`.
 
 ### Named Rules
-**The Colour Rule.** Symbols have no colour of their own: every symbol is a plain line in the colour of its words (owner, 20 December 2026). Colour is kept for signals and identity: each workspace has its own colour. Program colours are only for Cato's body. States keep their own colours, used only for states and destructive actions, and a state always comes with a word or a shape. Catervas yellow is only for Catervas itself and for Cato, its own agent. Tabs, headings and the open row stay neutral.
+**The Colour Rule.** Symbols have no colour of their own: every symbol is a plain line in the colour of its words (owner, 20 December 2026). Colour is kept for signals and identity: each workspace has its own colour. Program colours are only for Cato's body. States keep their own colours, used only for states and destructive actions, and a state always comes with a word or a shape. Catervas yellow is only for Catervas itself, and for Cato where no agent is involved. Tabs, headings and the open row stay neutral.
 
 **The Strongest Contrast Rule.** The main action of a view is the strongest contrast on the page, never a bright colour, so that the bright colours can keep their meanings.
 
@@ -414,7 +411,7 @@ A four-step ladder, used the same way on every screen.
 - **Command bar:** a 560px level-2 panel 12vh from the top with a 48px search line, results in 36px rows grouped under label-style section names.
 
 ### An agent's page uses Catervas's colours
-An agent's own page has the same colours as every other page, in both themes. From 2026-11-14 to 2026-11-25 it took the look of the program behind it (a cream page and terracotta button for Claude Code, charcoal for Codex, stone for Hermes, a red tint for OpenClaw), through a `data-harness` attribute that redefined the colour roles. The owner asked on 2026-11-25 for the agent's page to match the rest of the site once the light theme turned white, so the attribute and its colour rules are gone. The program still shows as a small chip with its mark and name beside the agent's state, and in the colour of its Cato.
+An agent's own page has the same colours as every other page, in both themes. From 2026-11-14 to 2026-11-25 it took the look of the program behind it, through a `data-harness` attribute that redefined the colour roles. The owner asked on 2026-11-25 for the agent's page to match the rest of the site once the light theme turned white, so the attribute and its colour rules are gone. The program still shows as a small chip with its mark and name beside the agent's state, and in the colour of its Cato.
 
 ### Dashboard panels
 Home and a workspace's Overview are built from titled panels (`Panel` in `src/Dashboard.tsx`), never from tiles of big numbers.

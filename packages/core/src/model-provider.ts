@@ -2,7 +2,7 @@
  * The provider contract of the Model center (MVP epic, card kcard_1e473866d4). Every model access that Catervas
  * advertises has an adapter with the same four checks, and each check says what it proved. A successful login is
  * never taken for a successful tool call: `authentication` and `toolUse` are separate results, because a key that
- * signs in can still fail to call a tool, and Cato needs tools.
+ * signs in can still fail to call a tool, and an agent needs tools.
  *
  * Nothing here holds a secret. A check result carries a short detail that is cleaned of the secret before it leaves
  * the adapter, and evidence refers to a run, never to a credential.
@@ -78,7 +78,7 @@ export function untestedResults(): Record<CapabilityCheck, CheckResult> {
   return { authentication: none("authentication"), toolUse: none("toolUse"), renewal: none("renewal"), isolation: none("isolation") };
 }
 
-/** Whether the results make the integration usable by Cato: signed in, and a real tool call worked. */
+/** Whether the results make the integration usable by an agent: signed in, and a real tool call worked. */
 export function isUsable(results: Record<CapabilityCheck, CheckResult>): boolean {
   return (
     results.authentication.status === "passed" &&
