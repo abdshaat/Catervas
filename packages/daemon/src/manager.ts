@@ -599,13 +599,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.vault = options.vault;
     this.mail = new PersonalMail(this.vault);
     this.mail.host = {
-      opened: ({ agent, provider }, thread, id) => {
+      opened: ({ agent, provider }, thread, id, mailbox) => {
         this.noteDrafts(agent, (open) => [...open, id]);
-        this.append(agent, thread, { type: "permission.request", id: `${MAIL_DRAFTS}${id}`, tool: `send email from ${provider === "gmail" ? "Gmail" : "Outlook"}`, toolKind: "fetch", options: [], review: "drafts" });
+        this.append(agent, thread, { type: "permission.request", id: `${MAIL_DRAFTS}${id}`, tool: `${mailbox ? "put emails into the drafts of" : "send email from"} ${provider === "gmail" ? "Gmail" : "Outlook"}`, toolKind: "fetch", options: [], review: "drafts" });
       },
-      closed: ({ agent }, thread, id, sent, total) => {
+      closed: ({ agent }, thread, id, sent, total, mailbox) => {
         this.noteDrafts(agent, (open) => open.filter((each) => each !== id));
-        this.append(agent, thread, { type: "permission.resolved", id: `${MAIL_DRAFTS}${id}`, choice: `${sent}/${total}` });
+        this.append(agent, thread, { type: "permission.resolved", id: `${MAIL_DRAFTS}${id}`, choice: `${mailbox ? "mailbox " : ""}${sent}/${total}` });
       },
       answeredLate: ({ agent, person }, thread, allowed) => void this.tellLateAnswer(agent, thread, person, allowed),
     };
