@@ -183,15 +183,25 @@ If **New registration** is missing, check [Microsoft’s registration requiremen
 
 #### Read, draft and send
 
-Select **Return to chat**. Try “Find the latest email from Kim and draft a reply. Do not send it.” Keep the thread open. Catervas asks before each search and read. The draft stays in chat.
+Select **Return to chat**. Try “Find the latest email from Kim and draft a reply. Do not send it.” The draft stays in chat.
 
-1. To send, open **Skills & Connectors → Personal email** and choose the account.
+Before the agent searches or reads, a card in the chat asks you one time. The card shows the mailbox and what the agent looks for. You can go on writing while it waits.
+
+- **Allow** lets the agent do this one search or read.
+- **Allow reading in this chat** lets the agent search and read in this chat without another question. It ends when you disconnect the account or restart Catervas. Another chat asks again.
+- **Don't allow** stops the action.
+
+The agent asks before each email that it sends, also when you allowed it to read:
+
+1. To send for the first time, open **Skills & Connectors → Personal email** and choose the account.
 2. Select **Enable sending**. For Outlook, add **Mail.Send** to the delegated permissions if your organisation requires it.
 3. Grant access to the same account and return to chat.
 4. Ask the agent to send the draft.
-5. Review the sender, all recipients, the subject and the message.
-6. To change the draft, select **Cancel** and tell the agent what to change.
-7. To approve the message, select **Send**. If Google requests another check, review it before you select **Allow once**.
+5. Check the sender, all recipients, the subject and the text on the card.
+6. To change the email, select **Don't send** and tell the agent what to change.
+7. To approve it, select **Send**. If Google asks too, a second card shows what Google says.
+
+If you are in another place in Catervas, the question counts under **Waiting on you**. Select **Review in the chat** to see it. Discord and Slack only say that a question waits, and show nothing of the email. After 10 minutes without an answer, the question ends and nothing happens.
 
 If a provider blocks an action, check the permissions. If the send result is uncertain, check **Sent** before another attempt.
 

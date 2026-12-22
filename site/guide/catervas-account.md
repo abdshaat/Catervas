@@ -77,7 +77,7 @@ An app of your own does not have these limits. Microsoft and Google apply their 
 2. Press **Sign out…** beside **Catervas account**.
 3. Confirm.
 
-Catervas tells catervas.com to forget this computer, and it deletes the key from this computer. Email connections that use Catervas's app stop. Connections that use an app of your own continue.
+Catervas tells catervas.com to forget this computer, and it deletes the key from this computer. Email connections that use Catervas's app stop. After you sign in again, open each mailbox under **Personal email** and select **Connect again**. Connections that use an app of your own continue.
 
 ## If something is wrong
 
