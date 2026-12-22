@@ -153,7 +153,7 @@ export class FakeAccounts {
       const proven = this.proven(computer.publicJwk, proof, { iss: computer.id, htm: request.method!, htu, bh });
       if (proven !== "ok") return json(401, { error: proven === "late" ? "late" : "bad-proof", words: "catervas.com could not confirm this request." });
       if (url.pathname === "/me") {
-        return json(200, { account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email) });
+        return json(200, { account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email), phones: [...this.phones.values()].filter((phone) => phone.computer === computer.id).map((phone) => phone.id) });
       }
       if (url.pathname === "/phones") {
         if (this.refusePhones) return json(this.refusePhones.status, { error: "refused", words: this.refusePhones.words });

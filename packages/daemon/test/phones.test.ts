@@ -142,7 +142,7 @@ describe("a paired phone", () => {
     const agents = await link.call<PhoneAgent[]>("GET", "/api/agents");
     expect(agents.map((each) => each.id)).toContain(agent.id);
     for (const word of ["workspacePath", "connectors", "settings", "github"]) expect(JSON.stringify(agents)).not.toContain(word);
-    expect(await link.call("GET", `/api/groups/${agent.group!.id}/threads`)).toEqual(expect.any(Array));
+    expect(await link.call("GET", `/api/groups/${agent.group!.id}/threads`)).toEqual({ threads: expect.any(Array) });
     expect((await phones()).phones[0]).toMatchObject({ connected: true, lastSeenAt: expect.any(Number) });
   });
 
@@ -177,13 +177,15 @@ describe("a paired phone", () => {
   });
 
   it("is cut at once when it is removed on the computer, and cannot come back", async () => {
+    // A second phone keeps the computer at the relay after the first one is removed.
+    await pair();
     const paired = await pair();
     const { states, online } = open(paired);
     await online();
     const known = accounts.phones.get(paired.phone)!;
     await client.call("DELETE", `/api/phones/${paired.phone}`);
     await until("the phone is told", () => states.at(-1), (state) => state === "removed");
-    expect(accounts.phones.size).toBe(0);
+    expect(accounts.phones.has(paired.phone)).toBe(false);
     // Even when the relay lets it through, this computer does not know its key any more.
     accounts.phones.set(paired.phone, known);
     const again = open(paired);
@@ -197,6 +199,14 @@ describe("a paired phone", () => {
     relay.removed(paired.phone);
     await until("the phone is told", () => states.at(-1), (state) => state === "removed");
     await until("the computer forgets it", phones, (view) => view.phones.length === 0);
+  });
+
+  it("leaves the list when it was removed on the account page while it was not connected", async () => {
+    const [gone, kept] = [await pair(), await pair()];
+    accounts.phones.delete(gone.phone);
+    await sleep(5);
+    await client.call("POST", "/api/account/refresh");
+    expect((await phones()).phones.map((each) => each.id)).toEqual([kept.phone]);
   });
 
   it("comes back by itself after the relay was away, and misses nothing", async () => {

@@ -86,6 +86,10 @@ export class Phones {
       },
       options.times,
     );
+    options.account.onPhones((ids, askedAt) => {
+      // Removed on the account page while it was not connected. One paired after the question was asked is not in it.
+      for (const phone of this.book.phones(options.account.computer)) if (!ids.includes(phone.id) && phone.addedAt < askedAt) this.forget(phone.id);
+    });
     options.account.onLinkChange(() => {
       // Signed out, or linked anew under another number: the old phones cannot connect any more.
       this.endPairing();

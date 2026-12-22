@@ -11,3 +11,7 @@ release/
 
 # The website build (site/)
 site/.vitepress/cache/
+
+# The phone app (mobile/)
+mobile/.expo/
+mobile/walk-shots/

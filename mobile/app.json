@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Catervas",
+    "slug": "catervas",
+    "version": "0.1.0",
+    "scheme": "catervas",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": { "bundleIdentifier": "com.catervas.app", "supportsTablet": true },
+    "android": { "package": "com.catervas.app", "allowBackup": false },
+    "web": { "output": "single", "bundler": "metro" },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      ["expo-camera", { "cameraPermission": "Catervas uses the camera to scan the code on your computer.", "recordAudioAndroid": false, "barcodeScannerEnabled": true }]
+    ]
+  }
+}

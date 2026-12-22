@@ -89,6 +89,7 @@ export class CatervasAccount {
   private pending: Pending | null = null;
   private problem: string | null = null;
   private readonly linkListeners: (() => void)[] = [];
+  private readonly phoneListeners: ((ids: string[], askedAt: number) => void)[] = [];
 
   constructor(
     private readonly vault: Secrets,
@@ -108,6 +109,11 @@ export class CatervasAccount {
   /** Be told when this copy is linked, or its link ends. */
   onLinkChange(listener: () => void): void {
     this.linkListeners.push(listener);
+  }
+
+  /** Be told which phones the account service still knows for this computer, with the time it was asked. */
+  onPhones(listener: (ids: string[], askedAt: number) => void): void {
+    this.phoneListeners.push(listener);
   }
 
   private linkChanged(): void {
@@ -228,6 +234,7 @@ export class CatervasAccount {
   async refresh(): Promise<AccountView> {
     if (!this.link()) return this.view();
     for (let attempt = 0; attempt < 2; attempt++) {
+      const askedAt = this.now();
       let response: Response | null;
       try {
         response = await this.signed("GET", "/me");
@@ -236,11 +243,12 @@ export class CatervasAccount {
         return this.view();
       }
       if (!response) return this.view();
-      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean } | null;
+      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean; phones?: string[] } | null;
       if (response.ok && answer?.account?.email) {
         const link = this.link()!;
         this.vault.set(LINK_KEY, JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true }));
         this.problem = null;
+        if (Array.isArray(answer.phones)) for (const listener of this.phoneListeners) listener(answer.phones, askedAt);
         return this.view();
       }
       // The key and the service no longer agree, or the person removed this computer: the person links again.
