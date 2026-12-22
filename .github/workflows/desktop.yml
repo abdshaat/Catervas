@@ -87,7 +87,7 @@ jobs:
       - run: bash desktop/e2e/mac.sh
       - name: Walk through the app
         working-directory: desktop
-        env: { WALK_CA: /opt/walk/ca.pem, CATERVAS_KEYCHAIN: "off" }
+        env: { WALK_MODEL: "yes", CATERVAS_KEYCHAIN: "off" }
         run: node e2e/walk.mjs ../release/desktop/mac-arm64/Catervas.app/Contents/MacOS/Catervas
       - run: tail -n 40 /opt/walk/model.log
         if: always()
@@ -127,7 +127,7 @@ jobs:
       - name: Walk through the installed app
         working-directory: desktop
         shell: bash
-        env: { WALK_CA: /opt/walk/ca.pem }
+        env: { WALK_MODEL: "yes" }
         run: node e2e/walk.mjs ../release/desktop/Catervas-Setup-*.exe
       - name: What the stand-in model was asked
         if: always()

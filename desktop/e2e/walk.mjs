@@ -35,7 +35,12 @@ const inside = (script, user) =>
 
 // The stand-in for the model, beside the person's own programs. It must not be what keeps Linux awake, so it ends
 // before that is checked.
-const model = WINDOWS && process.env.WALK_CA ? spawn("wsl.exe", ["-d", system, "-u", "root", "--exec", "sh", "-c", "exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" }) : null;
+const model =
+  process.env.WALK_MODEL !== "yes"
+    ? null
+    : WINDOWS
+      ? spawn("wsl.exe", ["-d", system, "-u", "root", "--exec", "sh", "-c", "exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" })
+      : spawn("sh", ["-c", "exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" });
 if (model) await sleep(3000);
 
 // ---- install ----------------------------------------------------------------
@@ -54,7 +59,7 @@ if (WINDOWS && given.toLowerCase().endsWith(".exe") && path.basename(given).incl
 // ---- open ---------------------------------------------------------------------
 const debug = 9333;
 function openApp(...more) {
-  const env = { ...process.env, ...(process.env.WALK_CA && { NODE_EXTRA_CA_CERTS: process.env.WALK_CA, WSLENV: "NODE_EXTRA_CA_CERTS" }) };
+  const env = { ...process.env, ...(model && { CATERVAS_MODEL_UPSTREAM: "http://127.0.0.1:28555", WSLENV: "CATERVAS_MODEL_UPSTREAM" }) };
   const child = spawn(program, [`--remote-debugging-port=${debug}`, ...more], { env, stdio: ["ignore", "inherit", "inherit"] });
   return child;
 }
@@ -208,6 +213,7 @@ try {
   await browser.close().catch(() => undefined);
   if (WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"]);
   else app.kill("SIGKILL");
+  model?.kill();
 }
 fs.writeFileSync(path.join(shots, "times.json"), JSON.stringify(times, null, 2));
 if (failures.length > 0) {

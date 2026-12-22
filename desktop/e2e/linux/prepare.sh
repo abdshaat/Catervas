@@ -18,12 +18,4 @@ if [ "${REAL_CLAUDE:-yes}" = yes ]; then
   ls -l /opt/walk/real/.local/bin/claude
 fi
 
-# The stand-in for Anthropic's address, which only this Linux system sees.
-cd /opt/walk
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout ca.key -out ca.pem -subj "/CN=Walk" 2>/dev/null
-openssl req -newkey rsa:2048 -nodes -keyout model.key -out model.csr -subj "/CN=api.anthropic.com" 2>/dev/null
-printf 'subjectAltName=DNS:api.anthropic.com\n' > names
-openssl x509 -req -in model.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile names -out model.pem 2>/dev/null
-chmod 644 ca.pem
-grep -q api.anthropic.com /etc/hosts || echo "127.0.0.1 api.anthropic.com" >> /etc/hosts
 echo prepared

@@ -1,6 +1,7 @@
 #!/usr/bin/python3
-"""A stand-in for Anthropic's address: it answers every message with one sentence, as a stream."""
-import http.server, json, ssl, sys
+"""A stand-in for the AI model: it answers every message with one sentence, as a stream. Catervas sends the calls of
+its agents here when CATERVAS_MODEL_UPSTREAM names this address."""
+import http.server, json, sys
 
 SAY = "Your bakery website is ready. This answer came through the whole of Catervas."
 
@@ -48,22 +49,4 @@ class Model(http.server.BaseHTTPRequestHandler):
         pass
 
 
-class Server(http.server.ThreadingHTTPServer):
-    def handle_error(self, request, address):
-        sys.stderr.write("a connection failed: %s\n" % sys.exc_info()[1])
-        sys.stderr.flush()
-
-    def get_request(self):
-        try:
-            return super().get_request()
-        except ssl.SSLError as error:
-            sys.stderr.write("no safe connection: %s\n" % error)
-            sys.stderr.flush()
-            raise OSError(str(error))
-
-
-server = Server(("127.0.0.1", 443), Model)
-context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-context.load_cert_chain("/opt/walk/model.pem", "/opt/walk/model.key")
-server.socket = context.wrap_socket(server.socket, server_side=True)
-server.serve_forever()
+http.server.ThreadingHTTPServer(("127.0.0.1", 28555), Model).serve_forever()
