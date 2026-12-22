@@ -121,8 +121,8 @@ export interface ClaudeConnectorsHost {
   source(agentId: string): { otherKey: boolean; limitedUntil: number | null };
   /** Tell the dashboards that something of this agent changed. */
   changed(agentId: string): void;
-  /** Restart the agent, if it runs, so that it starts with what is on now. */
-  restart(agentId: string): void;
+  /** Restart the agent, if it runs, so that it starts with what is on now. For a new plan, only when it does not think with the plan yet. */
+  restart(agentId: string, why?: "new-plan"): void;
   /** The command Claude Code runs before each call to one of these connectors. */
   gateCommand: string;
 }
@@ -278,8 +278,8 @@ export class ClaudeConnectors {
     if (wrong) return state.end(wrong);
     await this.refresh(agentId);
     state.end(this.read(agentId).account === null ? "The sign-in ended before it was complete. Try again." : this.of(agentId).problem);
-    // An agent with no other key takes the plan at once.
-    if (this.read(agentId).account !== null && !this.host.source(agentId).otherKey) this.host.restart(agentId);
+    // An agent with no other key takes the plan at once. One that started on it meanwhile goes on undisturbed.
+    if (this.read(agentId).account !== null && !this.host.source(agentId).otherKey) this.host.restart(agentId, "new-plan");
   }
 
   /** The code that Anthropic's page shows when the browser cannot hand the sign-in back by itself. */
@@ -360,6 +360,8 @@ export class ClaudeConnectors {
     const known = before.account === null || before.account.email === account.email ? before : { ...EMPTY, place: this.host.removeSource(agentId) };
     this.host.addSource(agentId, account.email, known.place);
     this.write(agentId, { ...known, account });
+    // The agent can think from here on. The list of connectors takes some seconds more, and nobody has to wait for it.
+    this.host.changed(agentId);
     const listed = await this.askForConnectors(agentId, known.connectors);
     if (listed === null) {
       live.problem = unread;

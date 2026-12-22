@@ -35,7 +35,14 @@ describe("the start page", () => {
 
   it("is shown to every person with no workspace, even one who answered before", () => {
     // The question no longer waits for "not asked yet": a person who answered or skipped before still has no workspace.
-    expect(source("App.tsx")).toMatch(/\(noRail \|\| state\.askingFirstUse\)/);
+    expect(source("App.tsx")).toMatch(/const empty = noAgents && state\.groups\.length === 0;/);
+    expect(source("App.tsx")).toMatch(/\(empty \|\| state\.askingFirstUse\)/);
+  });
+
+  it("starts with the quick start, which leaves for the chat although it hid the sidebar", () => {
+    // The page once waited for ever at "Start your agent": it hid the sidebar, and the hidden sidebar kept it open.
+    expect(source("App.tsx")).toMatch(/const noRail = empty \|\| starting;/);
+    expect(source("App.tsx")).not.toMatch(/state\.firstUse && \(noRail/);
   });
 });
 

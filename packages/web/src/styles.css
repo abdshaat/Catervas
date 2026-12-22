@@ -1053,6 +1053,14 @@ summary {
 }
 
 /*
+ * A row of tabs scrolls sideways without a scroll bar. On Windows and Linux, a scroll bar takes room and pushes the
+ * tabs up. The cut tab at the edge shows that more follow, and the arrow keys reach each one.
+ */
+[role="tablist"] {
+  scrollbar-width: none;
+}
+
+/*
  * A list that scrolls down shows a soft edge while more rows follow under it. The first layer moves with the rows and
  * covers the edge at the end of the list.
  */

@@ -60,6 +60,7 @@ import { PagePath } from "./PagePath";
 import { DeletedList, DeletedPageView } from "./DeletedPages";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import { FirstUseQuestion, useFirstUseTicks } from "./FirstUse";
+import { QuickStart } from "./QuickStart";
 import { OwnAppSetup } from "./OwnAppSetup";
 
 function RequestProgress() {
@@ -148,6 +149,8 @@ export function App() {
   const screenSpace = spaceOn(state);
   const spaceGroupId = screenSpace !== null && screenSpace !== LOOSE_SPACE ? screenSpace : null;
   // Its threads too, for the count beside Waiting on you and the requests beside a chat (threads, 19 December 2026).
+  // The quick start fills the window until the agent is connected, also once its workspace is made.
+  const [starting, setStarting] = useState(false);
   const threadsHeld = spaceGroupId !== null && state.threads[spaceGroupId] !== undefined;
   useEffect(() => {
     if (spaceGroupId !== null && !threadsHeld && state.phase === "ready" && state.offers.agents) void store.loadThreads(spaceGroupId, true);
@@ -177,7 +180,8 @@ export function App() {
   const agent = state.agents.find((candidate) => candidate.id === state.selectedAgentId);
   const noAgents = state.agents.length === 0;
   // The sidebar appears once there is anything to list in it: an agent or a workspace.
-  const noRail = noAgents && state.groups.length === 0;
+  const empty = noAgents && state.groups.length === 0;
+  const noRail = empty || starting;
   // On a narrow screen there is room for the sidebar or for one page, not both.
   const showList = narrow === "list" && !noRail;
   const openAgent = (agentId: string) => {
@@ -277,8 +281,8 @@ export function App() {
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
         <ProblemNotice state={state} className="mx-4 mt-4 md:mx-6" />
         {/* While a person has no workspace, and may make one, the start page asks for their first project. */}
-        {state.firstUse && (noRail || state.askingFirstUse) ? (
-          <FirstUseQuestion again={state.askingFirstUse && state.firstUse.asked && !noRail} />
+        {state.firstUse && (empty || state.askingFirstUse) ? (
+          <StartPage empty={empty} onQuick={setStarting} />
         ) : state.page === "library" ? (
           <Library
             key={space}
@@ -839,3 +843,18 @@ function CustomizePage({
   );
 }
 
+
+/**
+ * The page a person with no workspace sees: the quick start, or the longer page that asks for the project's name, kind
+ * and GitHub account when they choose it. Decided once when it opens, because making the workspace must not change it.
+ */
+function StartPage({ empty, onQuick }: { empty: boolean; onQuick: (quick: boolean) => void }) {
+  const { firstUse, askingFirstUse, offers } = useCatervas();
+  const [quick, setQuick] = useState(empty && offers.agents && offers.workspaceStarter);
+  useEffect(() => {
+    onQuick(quick);
+    return () => onQuick(false);
+  }, [quick, onQuick]);
+  if (quick) return <QuickStart onSteps={() => setQuick(false)} />;
+  return <FirstUseQuestion again={askingFirstUse && firstUse?.asked === true && !empty} />;
+}

@@ -79,6 +79,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
 
   // This machine's own settings.
   "POST /api/harnesses/:id/install": machine,
+  "GET /api/harnesses/signed-in": machine,
   "GET /api/connectors": machine,
   "POST /api/connectors": machine,
   "DELETE /api/connectors/:id": machine,
@@ -188,6 +189,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/agents/:id/model-center": at("agent", "manage-agents"),
   "POST /api/agents/:id/model-center/keys": at("agent", "manage-agents"),
   "POST /api/agents/:id/model-center/chatgpt": at("agent", "manage-agents"),
+  "POST /api/agents/:id/model-center/sign-in/stop": at("agent", "manage-agents"),
   "PATCH /api/agents/:id/model-center/sources/:source": at("agent", "manage-agents"),
   "POST /api/agents/:id/model-center/sources/:source/test": at("agent", "manage-agents"),
   "DELETE /api/agents/:id/model-center/sources/:source": at("agent", "manage-agents"),

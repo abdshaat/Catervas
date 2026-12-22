@@ -3,7 +3,6 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import pty from "node-pty";
 import { NODE_COMMAND, type LaunchSpec } from "@catervas/adapters";
 import {
   agentPaths,
@@ -14,6 +13,7 @@ import {
   type RunnerPidFile,
 } from "@catervas/core";
 import { runnerEntryPath } from "@catervas/runner";
+import { readyPty } from "./pty.js";
 import { detectToolchains, type Toolchain } from "./toolchains.js";
 import { keepTail, type AgentTerminal, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
 
@@ -419,7 +419,7 @@ export class LocalRuntime implements RuntimeDriver {
         ? process.execPath
         : options.run.command
       : shell;
-    const terminal = pty.spawn(program, options.run?.args ?? [], {
+    const terminal = readyPty().spawn(program, options.run?.args ?? [], {
       name: "xterm-256color",
       cols: options.cols,
       rows: options.rows,

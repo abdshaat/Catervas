@@ -24,13 +24,24 @@ function isExecutable(file: string): boolean {
   }
 }
 
-/** Find a program by name, the way a shell would, plus a few usual install folders. */
-export function findBinary(names: string[], host: HostInfo): string | null {
-  const dirs = [
-    ...(host.env.PATH ?? "").split(path.delimiter).filter((dir) => dir !== ""),
+/**
+ * Inside Linux on Windows (WSL), the Windows folders are on PATH too. A program there, such as a `claude` that npm
+ * installed on Windows, is not one that Linux can run agents with, and each look into those folders is slow.
+ */
+const WINDOWS_DIR = /^\/mnt\/[a-z](\/|$)/i;
+
+/** The folders a harness is looked for in, in their order. */
+export function harnessDirs(host: HostInfo): string[] {
+  return [
+    ...(host.env.PATH ?? "").split(path.delimiter).filter((dir) => dir !== "" && !WINDOWS_DIR.test(dir)),
     ...EXTRA_DIRS.map((dir) => path.join(host.home, dir)),
     ...SYSTEM_DIRS,
   ];
+}
+
+/** Find a program by name, the way a shell would, plus a few usual install folders. */
+export function findBinary(names: string[], host: HostInfo): string | null {
+  const dirs = harnessDirs(host);
   for (const name of names) {
     for (const dir of dirs) {
       const candidate = path.join(dir, name);
@@ -52,6 +63,13 @@ function readVersion(binary: string, args: string[], host: HostInfo): Promise<st
         resolve(match ? match[0] : null);
       },
     );
+  });
+}
+
+/** Whether a program answers a question with yes, which is exit code 0. What it prints is not read. */
+export function answersYes(binary: string, args: string[], host: HostInfo): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile(binary, args, { timeout: VERSION_TIMEOUT_MS, env: { ...host.env, HOME: host.home } }, (error) => resolve(error === null));
   });
 }
 

@@ -22,6 +22,7 @@ import {
   type Finding,
   type UpdateNews,
 } from "@catervas/daemon";
+import { desktop } from "./desktop.js";
 import { update } from "./update.js";
 
 const paths = daemonPaths(catervasHome());
@@ -317,6 +318,10 @@ switch (command) {
     break;
   case "status":
     await status();
+    break;
+  // For the desktop app only, which speaks to it over its standard input and output.
+  case "desktop":
+    await desktop({ paths, daemonEntry });
     break;
   case "doctor":
     await doctor();

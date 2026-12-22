@@ -29,8 +29,10 @@ import {
   type ModelSource,
   type ModelSourceKind,
 } from "@catervas/core";
+import type { ModelSignIn } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { AutomaticSwitches } from "./AutomaticMessages";
+import { PlanSignIn } from "./PlanSignIn";
 import { ClaudeSignInState } from "./ClaudeSignIn";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal, Switch } from "./ui";
@@ -588,7 +590,7 @@ function SourcesPart({
         </span>
       </div>
       <PasteBox agentId={agentId} view={view} inputRef={pasteRef} preset={preset} onPreset={onPreset} />
-      {view.signingIn && <ChatGptSignIn {...view.signingIn} />}
+      {view.signingIn && <PlanUnderWay agentId={agentId} signingIn={view.signingIn} />}
       {view.agent.claudeSignIn && <ClaudeSignInPart agentId={agentId} />}
       <div className="grid gap-3 sm:grid-cols-2">
         {KINDS.filter((kind) => view.agent.kinds.includes(kind)).map((kind) => (
@@ -704,30 +706,24 @@ function PasteBox({
   );
 }
 
-/** A sign-in page can come back to this computer from the browser. Codex supplies a device code instead. */
-function ChatGptSignIn({ page, code }: NonNullable<ModelCenterView["signingIn"]>) {
+/** A sign-in to a ChatGPT plan while it waits for the person. */
+function PlanUnderWay({ agentId, signingIn }: { agentId: string; signingIn: ModelSignIn }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
+    <div className="flex items-start gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]">
       <KindMark kind="chatgpt" size={24} />
-      {page ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <a href={page} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-            Open the ChatGPT sign-in page
-          </a>
-          {code ? (
-            <p className="w-full">
-              Enter this code only on the OpenAI page: <code className="select-all font-mono font-semibold">{code}</code>
-            </p>
-          ) : (
-            <Tip label="ChatGPT sign-in" steps={["Sign in on the OpenAI page.", "The page comes back to this computer, and the plan appears below."]} />
-          )}
-        </div>
-      ) : (
-        <span className="flex items-center gap-2 text-ink-2">
-          <LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
-          Getting the sign-in page…
-        </span>
-      )}
+      <div className="min-w-0 flex-1">
+        <PlanSignIn
+          agentId={agentId}
+          name="ChatGPT"
+          signingIn={signingIn}
+          {...(signingIn.kind === "chatgpt" && { onUseCode: () => void store.stopPlanSignIn(agentId).then(() => store.addChatGptPlan(agentId, "code")) })}
+        />
+        {signingIn.kind && (
+          <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void store.stopPlanSignIn(agentId)}>
+            Cancel
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -797,7 +793,7 @@ function kindSteps(kind: ModelSourceKind): string[] {
       return ["Run claude setup-token in a terminal, and sign in.", "Paste the token it prints. It starts with sk-ant-oat."];
     case "chatgpt":
       return [
-        "Click Add, then sign in on the OpenAI page. You do not need an API key.",
+        "Click Add. Your browser opens, and you approve on the OpenAI page. You do not need an API key.",
         "If a code appears, enter it only on the OpenAI page.",
         "Each sign-in belongs to this agent only. For another agent, sign in again on its tab.",
       ];

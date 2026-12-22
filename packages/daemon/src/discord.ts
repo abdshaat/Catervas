@@ -1,17 +1,5 @@
-import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  ChannelType,
-  Client,
-  Events,
-  GatewayIntentBits,
-  MessageFlags,
-  PermissionFlagsBits,
-  type Guild,
-  type TextChannel,
-  type ThreadChannel,
-} from "discord.js";
+import { createRequire } from "node:module";
+import type { ButtonBuilder as Button, Guild, TextChannel, ThreadChannel } from "discord.js";
 import type { IncomingFile } from "./bridge-files.js";
 import {
   COMMANDS,
@@ -20,6 +8,13 @@ import {
   type Surface,
   type SurfaceHandlers,
 } from "./discord-bridge.js";
+
+/**
+ * Discord's library, loaded when a bot is first used. It takes about half a second to load, which every start of
+ * Catervas would otherwise wait for, also without a bot.
+ */
+let loaded: typeof import("discord.js") | null = null;
+const library = () => (loaded ??= createRequire(import.meta.url)("discord.js") as typeof import("discord.js"));
 
 /** The group in the server's channel list that holds the agents' channels. */
 const CATEGORY = "Catervas";
@@ -30,14 +25,18 @@ const SIGN_IN_TIMEOUT_MS = 30_000;
  * and write in a thread for each chat begun in a workspace's channel.
  * Nothing else.
  */
-const INVITE_PERMISSIONS =
-  PermissionFlagsBits.ViewChannel |
-  PermissionFlagsBits.ManageChannels |
-  PermissionFlagsBits.SendMessages |
-  PermissionFlagsBits.AttachFiles |
-  PermissionFlagsBits.ReadMessageHistory |
-  PermissionFlagsBits.CreatePublicThreads |
-  PermissionFlagsBits.SendMessagesInThreads;
+const invitePermissions = () => {
+  const { PermissionFlagsBits } = library();
+  return (
+    PermissionFlagsBits.ViewChannel |
+    PermissionFlagsBits.ManageChannels |
+    PermissionFlagsBits.SendMessages |
+    PermissionFlagsBits.AttachFiles |
+    PermissionFlagsBits.ReadMessageHistory |
+    PermissionFlagsBits.CreatePublicThreads |
+    PermissionFlagsBits.SendMessagesInThreads
+  );
+};
 
 /** A thread is archived by Discord after a day without messages; a message from the bot opens it again. */
 const THREAD_ARCHIVE_MINUTES = 1440;
@@ -64,7 +63,8 @@ function explain(error: Error): Error {
 
 function components(message: Outgoing) {
   if (!message.buttons || message.buttons.length === 0) return [];
-  const row = new ActionRowBuilder<ButtonBuilder>();
+  const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = library();
+  const row = new ActionRowBuilder<Button>();
   for (const button of message.buttons) {
     row.addComponents(
       new ButtonBuilder()
@@ -78,6 +78,7 @@ function components(message: Outgoing) {
 
 /** The real Discord, reached with the owner's own bot. */
 export function discordSurface(token: string, handlers: SurfaceHandlers): Surface {
+  const { ChannelType, Client, Events, GatewayIntentBits, MessageFlags, PermissionFlagsBits } = library();
   const client = new Client({
     intents: [
       GatewayIntentBits.Guilds,
@@ -196,7 +197,7 @@ export function discordSurface(token: string, handlers: SurfaceHandlers): Surfac
       const applicationId = client.application?.id ?? client.user!.id;
       return {
         botName: client.user!.username,
-        inviteUrl: `https://discord.com/oauth2/authorize?client_id=${applicationId}&scope=bot+applications.commands&permissions=${INVITE_PERMISSIONS}`,
+        inviteUrl: `https://discord.com/oauth2/authorize?client_id=${applicationId}&scope=bot+applications.commands&permissions=${invitePermissions()}`,
         servers: allServers(),
       };
     },

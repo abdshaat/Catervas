@@ -1,0 +1,46 @@
+appId: com.catervas.desktop
+productName: Catervas
+copyright: Copyright © Catervas
+directories:
+  output: ../release/desktop
+  buildResources: build
+files:
+  - dist/**
+  - package.json
+extraResources:
+  - from: resources
+    to: .
+asar: true
+# The app's own code runs only as it was built. Nothing can start its program as a plain Node.js, add code through a
+# setting of the environment, or put another file in the place of the packed one.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+electronLanguages: [en-US]
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+nsis:
+  # One press and no question: it installs for this person only, so Windows asks for no permission, and opens the app.
+  oneClick: true
+  perMachine: false
+  runAfterFinish: true
+  createDesktopShortcut: true
+  artifactName: Catervas-Setup-${version}.${ext}
+  differentialPackage: false
+mac:
+  target: [dmg, zip]
+  icon: build/icon.png
+  category: public.app-category.developer-tools
+  hardenedRuntime: true
+  extendInfo:
+    NSMicrophoneUsageDescription: Catervas uses the microphone only when you dictate a message.
+dmg:
+  artifactName: Catervas-${version}-${arch}.${ext}

@@ -258,6 +258,31 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     expect((await post(agent.id, "refresh")).account).toBeNull();
   });
 
+  it("lets a stopped agent start as soon as Claude Code is signed in, and does not start it a second time", async () => {
+    const agent = await make();
+    await client.call("POST", `/api/agents/${agent.id}/stop`);
+    // An account without connectors is asked for them three times, which takes some seconds.
+    connectors();
+    const again = vi.spyOn(client.daemon.manager as unknown as { restartToConnect: (id: string) => Promise<void> }, "restartToConnect");
+    try {
+      await post(agent.id, "sign-in");
+      fs.writeFileSync(path.join(account, "approved"), "yes");
+      await vi.waitFor(async () => expect(await view(agent.id)).toMatchObject({ account: { email: "ada@example.com" }, checking: true }), { timeout: 10_000, interval: 50 });
+      fs.rmSync(path.join(account, "approved"), { force: true });
+      await client.call("POST", `/api/agents/${agent.id}/start`);
+      expect((await view(agent.id)).checking).toBe(true);
+      await vi.waitFor(async () => expect((await view(agent.id)).checking).toBe(false), { timeout: 20_000, interval: 100 });
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      // Agents of the tests before this one can still start again.
+      expect(again.mock.calls.filter(([id]) => id === agent.id)).toEqual([]);
+      expect((await client.agent(agent.id)).state).toBe("running");
+    } finally {
+      fs.rmSync(path.join(account, "approved"), { force: true });
+      again.mockRestore();
+      connectors(...ALL);
+    }
+  });
+
   it("goes on with the next key while the plan of the sign-in is at its limit, and comes back after it", async () => {
     const agent = await make();
     await client.call<ModelCenterView>("POST", `/api/agents/${agent.id}/model-center/keys`, { key: "sk-ant-api03-test-0003" });

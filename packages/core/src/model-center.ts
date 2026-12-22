@@ -100,8 +100,17 @@ export interface ModelCenterView {
    * a Claude account itself, in place of a pasted Claude token.
    */
   agent: { id: string; name: string; program: string; kinds: ModelSourceKind[]; otherKinds?: ModelSourceKind[]; retired?: true; answered?: boolean; claudeSignIn?: true; sourceId: string | null; why: string | null };
-  /** An active ChatGPT sign-in, with the page to open once it is known. Only Codex supplies a device code. */
-  signingIn: { page: string | null; code?: string } | null;
+  /** An active sign-in to a ChatGPT plan, with the page to open once it is known. */
+  signingIn: ModelSignIn | null;
+}
+
+export interface ModelSignIn {
+  /** Set where Catervas runs the sign-in, which it can then stop. Left out where a program with its own sign-in runs it. */
+  kind?: "chatgpt";
+  /** The maker's page, or null until it is known. */
+  page: string | null;
+  /** A code to type on that page. */
+  code?: string;
 }
 
 /** How long a source counts as at its limit after a refusal, when the maker does not say. */

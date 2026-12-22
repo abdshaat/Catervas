@@ -29,15 +29,16 @@ To add a key:
 
 Catervas reads the start of the key to find its maker. If Catervas does not know the start, it refuses the key and sends it nowhere.
 
-Codex can use a ChatGPT plan without an API key. To add a plan to a Codex agent:
+To add a Claude or ChatGPT plan, you copy nothing:
 
 1. Open the workspace's **Settings**, and choose the agent's tab in the Model center.
-2. Press **Add** beside **ChatGPT plan**.
-3. Press **Open the ChatGPT sign-in page** and sign in to OpenAI.
-4. Enter the code that the Model center shows. Enter it only on the OpenAI page.
-5. When the plan appears under **ChatGPT plan**, start or restart the agent.
+2. Press **Add** beside **Claude subscription** or **ChatGPT plan**. Your browser opens.
+3. Approve on the page of Claude or ChatGPT.
+4. When the plan appears in the Model center, start or restart the agent.
 
-The plan then shows under ChatGPT plan, named after its account.
+If your browser cannot come back to Catervas, press **The page shows a code** for Claude, or **Use a code instead** for ChatGPT.
+
+A ChatGPT plan is named after its account.
 
 A ChatGPT sign-in must be renewed often, and OpenAI ends the old sign-in at each renewal. So Catervas keeps the plan's sign-in and renews it before it expires, and the agent gets only the current pass.
 
@@ -100,11 +101,7 @@ If your browser is on another computer than Catervas, press **Get a code from Cl
 
 If you pay Anthropic by use, paste an API key in the field below the button instead. It starts with `sk-ant-api`. Make one at platform.claude.com, under API keys. Press **Connect** after you paste it.
 
-For Codex, the box has the button **Sign in with ChatGPT**, which adds your ChatGPT plan:
-
-1. Press **Sign in with ChatGPT**.
-2. Press **Open the sign-in page** when it shows, and sign in there.
-3. Enter the code from the box on the OpenAI page.
+For Codex, the box has the button **Sign in with ChatGPT**, which adds your ChatGPT plan. Press it, and approve on OpenAI's page. The installed Codex runs this sign-in, and your own sign-in of Codex stays as it is.
 
 The box closes when the agent's Model center has a model that the agent can use, and the message box takes its place. Until then, the message box on the workspace's Home does not send to the agent. Instead, it offers a button that opens the box.
 
