@@ -45,7 +45,7 @@ Catervas opens with one question: **What should your agent do first?**
 2. Beside **Project**, type the name of one product or one client. If you leave it empty, the project is called **My project**.
 3. Choose **Claude** or **ChatGPT**. Catervas offers first the one that you use on this computer.
 
-If Claude Code or Codex is not on your computer, Catervas installs it in the next step.
+If Claude Code or Codex is not on your computer, the button says **Install Claude Code and connect** or **Install Codex and connect**. Catervas installs it when you press the button.
 
 ## 3. Connect your own AI plan
 

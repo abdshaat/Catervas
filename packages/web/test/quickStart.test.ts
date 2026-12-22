@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessView } from "@catervas/daemon";
-import { SIGN_IN_STOPPED, START_IDEAS, claudeOutcome, pageToOpen, startPrograms } from "../src/quickStartLogic";
+import { QUICK_WORDS, SIGN_IN_STOPPED, START_IDEAS, claudeOutcome, pageToOpen, startPrograms } from "../src/quickStartLogic";
 
 const harness = (id: string, change: Partial<HarnessView> = {}) =>
   ({ id, name: id === "codex" ? "Codex" : "Claude Code", installed: true, supported: true, install: { command: "x", docs: "https://example.com" }, context: [], ...change }) as unknown as HarnessView;
@@ -22,6 +22,16 @@ describe("the programs of the start page", () => {
   it("leaves out what cannot run an agent here", () => {
     expect(startPrograms([harness("claude-code", { supported: false }), harness("codex", { installed: false, install: null }), harness("other")], {})).toEqual([]);
   });
+});
+
+it("installs a program only by a button that says so", () => {
+  const [claude] = startPrograms([harness("claude-code")], {});
+  const [missing] = startPrograms([harness("claude-code", { installed: false })], {});
+  expect(QUICK_WORDS.button(claude!)).toBe("Connect Claude");
+  expect(QUICK_WORDS.button(missing!)).toBe("Install Claude Code and connect");
+  expect(QUICK_WORDS.key(claude!)).toBe("Use an API key instead");
+  expect(QUICK_WORDS.key(missing!)).toBe("Install Claude Code and use an API key");
+  expect(QUICK_WORDS.after(missing!)).toContain("Catervas installs Claude Code from Anthropic.");
 });
 
 it("opens each sign-in page once", () => {

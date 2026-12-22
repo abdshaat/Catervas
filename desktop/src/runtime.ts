@@ -57,6 +57,15 @@ export async function look(host: Host, archive: Archive): Promise<Look> {
   return { system: value("system"), machine: value("machine"), glibc: value("glibc") || null, freeMegabytes: Number(value("free")) || 0, ready: value("ready") === "yes" };
 }
 
+/**
+ * Take every copy of the ready-made Catervas out of the system, and the person's workspaces with it only when they
+ * asked for that. Windows removes the app itself, and knows nothing of what is inside Linux.
+ */
+export async function remove(host: Host, work: boolean): Promise<void> {
+  const answer = await run(host, `rm -rf ${TOP}${work ? ' "$HOME/.catervas"' : ""}`, { limitMs: 300_000 });
+  if (answer.code !== 0) throw new Obstacle("Catervas was not removed", tidy(answer.error) || "Try again.");
+}
+
 /** The archive for a system, such as "linux-x64". */
 export function targetOf(seen: Pick<Look, "system" | "machine">): string {
   const system = seen.system === "Darwin" ? "darwin" : seen.system.toLowerCase();
