@@ -101,7 +101,7 @@ const logs = () => {
   const file = WINDOWS ? path.join(process.env.APPDATA, "catervas-desktop", "logs", "app.log") : path.join(os.homedir(), process.platform === "darwin" ? "Library/Logs/catervas-desktop/app.log" : ".config/catervas-desktop/logs/app.log");
   for (const each of [file, file.replaceAll("catervas-desktop", "Catervas")]) if (fs.existsSync(each)) console.log(fs.readFileSync(each, "utf8"));
   console.log("---- Claude Code's log");
-  console.log(inside("grep -iE 'error|fail|certificate|connect|401|403|retry' /tmp/walk-claude.log | cut -c1-240 | tail -n 25; echo; tail -n 6 /tmp/walk-claude.log | cut -c1-240"));
+  console.log(inside("grep -iE 'error|fail|certificate|connect|401|403|retry' /tmp/walk-claude.log | grep -v 'Failed to stat' | cut -c1-200 | tail -n 12; echo; tail -n 6 /tmp/walk-claude.log | cut -c1-240"));
   console.log("---- daemon.log");
   console.log(inside("tail -n 60 ~/.catervas/logs/daemon.log"));
 };
@@ -195,7 +195,10 @@ try {
 
   // ---- the window closes, and the app goes on ---------------------------------------------
   const hidden = () => again.evaluate(() => document.visibilityState).catch(() => "gone");
-  await again.evaluate(() => window.close());
+  // On Windows as the person does it, with the cross of the window. A Mac asks for a permission before a program may
+  // press one, so there the page closes itself.
+  if (WINDOWS) spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${app.pid}).CloseMainWindow()`]);
+  else await again.evaluate(() => window.close());
   await sleep(1_200);
   check("the app goes on when its window closes", app.exitCode === null && inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
   console.log(`        the page is ${await hidden()}`);
@@ -203,7 +206,10 @@ try {
   const ended = await Promise.race([new Promise((resolve) => second.once("exit", () => resolve(true))), sleep(15_000).then(() => false)]);
   check("a second start only shows the window that is there", ended === true);
   await sleep(1_000);
-  check("the window shows again", (await hidden()) === "visible");
+  const window = (await hidden()) === "gone" ? await pageAt(browser, dashboardUrl, 15_000) : again;
+  await window.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 15_000 });
+  check("the window shows again", (await window.evaluate(() => document.visibilityState)) === "visible");
+  await shoot(window, "11-opened-again");
 } catch (error) {
   failures.push(error.message.split("\n")[0]);
   console.log(error);
