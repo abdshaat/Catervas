@@ -1,6 +1,6 @@
 import { connectorTool, type ChatAnswer, type StoredEvent, type ThreadReason, type ThreadState } from "@catervas/core";
 import type { LinkState, PhoneAgent, PhonePermission, PhoneQuestion } from "@catervas/remote";
-import type { ChatItem } from "../../packages/web/src/chat";
+import type { ChatItem } from "../../packages/web/src/chatLogic";
 import { stepWords } from "../../packages/web/src/chatSteps";
 import type { PhoneThread } from "./phone";
 
