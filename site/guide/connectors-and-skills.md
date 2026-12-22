@@ -274,21 +274,23 @@ You need a ChatGPT plan and an agent that runs on this computer, in a workspace.
 5. Connect the service there.
 6. Return to Catervas. The service that you connected is now on for this agent.
 
-For every other service, press **Add from ChatGPT**. For skills, press **Add a plugin**. ChatGPT's whole directory then opens. A plugin that you install there from this tab is on for this agent when you return.
+For every other service, and for plugins with skills, press **Add from ChatGPT**. ChatGPT's whole directory then opens. What you add there from this tab is on for this agent when you return.
 
 If the agent has a ChatGPT plan already, for example from its chat, the tab shows your account at once.
 
 ### Choose what the agent can use
 
-Everything of your ChatGPT account is off at first. Switch on what this agent needs. Your other agents do not get it, even when they use the same ChatGPT account. After a change, the agent starts again and its task carries on.
+**Your connectors and skills** lists what you added in ChatGPT, with one switch each. A service such as Linear can bring a connector and skills. Its one switch is for both. **Comes with ChatGPT**, at the end, holds the tools that ChatGPT gives to everyone, such as Sites.
+
+Everything is off at first. Switch on what this agent needs. Your other agents do not get it, even when they use the same ChatGPT account. After a change, the agent starts again and its task carries on.
 
 - **Before this tab existed, a Codex agent on a ChatGPT plan had every connector and plugin of that account.** Now it has none until you switch one on.
-- **The tab belongs to one plan**: the first ChatGPT plan in the agent's Model center. While something is on, the agent thinks with that plan first. If the plan reaches its limit, the agent moves to the next plan, without these connectors and skills.
+- **While something is on, the agent thinks with this ChatGPT plan first.** If the plan reaches its limit, the agent goes on with its next plan, without these connectors and skills. If an agent has two ChatGPT plans, the tab shows the first one.
 - **The levels of access do not cover these connectors.** Codex asks you before it changes or sends something with one, unless the agent's mode or approvals let it act alone. It can read without a question.
 - **Skills that you wrote in ChatGPT itself, outside a plugin, do not come along.** OpenAI keeps those apart from Codex.
-- **Catervas keeps the plan's sign-in** in the agent's Model center. To read the list, it asks the installed Codex. No model is used for that.
+- **To read the list, Catervas asks the installed Codex.** No model is used for that.
 
-If you remove the plan from the Model center, its connectors, skills and choices go too. To disconnect a service itself, use chatgpt.com.
+**Sign out** in the same tab removes the plan from the agent, with every choice. To disconnect a service itself, use chatgpt.com.
 
 ## The list of well-known services
 

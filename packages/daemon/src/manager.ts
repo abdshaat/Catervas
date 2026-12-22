@@ -655,7 +655,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       hostSetting: (key) => this.store.hostSetting(key),
       setHostSetting: (key, value) => this.store.setHostSetting(key, value),
       plan: (agentId) => this.chatgptPlan(agentId),
-      read: (agentId, sourceId) => this.readChatGptAccount(agentId, sourceId),
+      read: (agentId, sourceId, first) => this.readChatGptAccount(agentId, sourceId, first),
       useSource: (agentId, sourceId) => {
         const { order } = this.modelCenter.read(agentId);
         if (!order.includes(sourceId)) this.modelCenter.setOrder(agentId, [...order, sourceId]);
@@ -2290,13 +2290,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { sourceId: plan.id, name: plan.label, otherKey: order.some((id) => id !== plan.id), limitedUntil: rests };
   }
 
-  private async readChatGptAccount(agentId: string, sourceId: string): Promise<CodexAccount> {
+  private async readChatGptAccount(agentId: string, sourceId: string, first: (account: CodexAccount) => void): Promise<CodexAccount> {
     const { spec } = this.record(agentId);
     const secret = this.vault.get(modelSecretKey(agentId, sourceId));
     const tokens = secret === undefined ? null : await this.freshChatGpt(agentId, sourceId, secret);
-    if (!tokens) throw new CatervasError(409, "the sign-in of this ChatGPT plan ended. Add the plan again in the Model center.");
+    if (!tokens) throw new CatervasError(409, "its sign-in ended. Sign out here, then sign in again.");
     const { detected } = await this.usable(spec.harness.id, spec.runtime.type);
-    return readCodexAccount(detected.path, path.join(agentPaths(agentId, this.catervasHome).run, "chatgpt-account"), tokens);
+    return readCodexAccount(detected.path, path.join(agentPaths(agentId, this.catervasHome).run, "chatgpt-account"), tokens, first);
   }
 
   // ---- the workspace's Model center ----------------------------------------------

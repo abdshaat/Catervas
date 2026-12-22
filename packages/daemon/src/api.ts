@@ -119,7 +119,7 @@ const UploadQuery = z.object({ name: z.string().min(1).max(300) });
 const OptionBody = z.object({ value: z.string().min(1) });
 const ClaudeCodeBody = z.object({ code: z.string().trim().min(4).max(2000) });
 const ClaudeAllowedBody = z.object({ name: z.string().min(1).max(200), on: z.boolean() });
-const ChatGptAllowedBody = z.object({ part: z.enum(["connector", "plugin"]), id: z.string().min(1).max(300), on: z.boolean() });
+const ChatGptAllowedBody = z.object({ id: z.string().min(1).max(300), on: z.boolean() });
 const SlackBody = z.object({ appToken: z.string().min(1), botToken: z.string().min(1) });
 const PermissionBody = z.object({
   optionId: z.string().nullable(),
@@ -1062,8 +1062,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     routes.post<{ Params: Params }>("/api/agents/:id/chatgpt-connectors/choose", async (request) => chatgpt.choose(of(request)));
     routes.post<{ Params: Params }>("/api/agents/:id/chatgpt-connectors/refresh", async (request) => chatgpt.refresh(of(request)));
     routes.put<{ Params: Params }>("/api/agents/:id/chatgpt-connectors/allowed", async (request) => {
-      const { part, id, on } = ChatGptAllowedBody.parse(request.body);
-      return chatgpt.allow(of(request), part, id, on);
+      const { id, on } = ChatGptAllowedBody.parse(request.body);
+      return chatgpt.allow(of(request), id, on);
     });
   }
   routes.get<{ Params: Params }>("/api/groups/:id/spending-by-month", async (request) => {

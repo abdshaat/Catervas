@@ -1,6 +1,6 @@
 import fs from "node:fs";
-import type { ChatGptConnector, ChatGptConnectorsView, ChatGptPart, ChatGptPlugin } from "@catervas/core";
-import type { CodexAccount } from "./codex-account.js";
+import type { ChatGptConnectorsView, ChatGptItem } from "@catervas/core";
+import { sameName, type CodexAccount, type CodexConnector, type CodexPlugin } from "./codex-account.js";
 import { CatervasError } from "./errors.js";
 
 /**
@@ -11,13 +11,16 @@ import { CatervasError } from "./errors.js";
  * switches it on for this agent, or adds it at chatgpt.com from this agent's tab.
  */
 
+type Part = "connector" | "plugin";
+const PARTS: Part[] = ["connector", "plugin"];
+
 /** What is kept of one plan, in the host's settings. */
-interface Saved {
-  connectors: ChatGptConnector[];
-  plugins: ChatGptPlugin[];
+interface Saved extends CodexAccount {
   checkedAt: number | null;
   /** The ids that are on. */
-  on: Record<ChatGptPart, string[]>;
+  on: Record<Part, string[]>;
+  /** The ids that are on and that the account no longer has. */
+  gone: string[];
 }
 /**
  * By the id of the plan's source in the Model center. An agent that moves to a second plan at a limit must not get the
@@ -25,22 +28,21 @@ interface Saved {
  */
 type Plans = Record<string, Saved>;
 
-const EMPTY: Saved = { connectors: [], plugins: [], checkedAt: null, on: { connector: [], plugin: [] } };
+const EMPTY: Saved = { connectors: [], plugins: [], checkedAt: null, on: { connector: [], plugin: [] }, gone: [] };
 const settingKey = (agentId: string) => `chatgpt-connectors/${agentId}`;
 
 /** A list this new is taken as what the account had before a visit to chatgpt.com, without another look. */
 const FRESH_MS = 5 * 60_000;
 /** How long a visit to chatgpt.com from an agent's tab counts as adding for that agent. */
 const CHOOSING_MS = 15 * 60_000;
-const PARTS: ChatGptPart[] = ["connector", "plugin"];
 
 export interface ChatGptConnectorsHost {
   hostSetting(key: string): string | null;
   setHostSetting(key: string, value: string): void;
   /** The first ChatGPT plan in the agent's Model center, whether it holds another key too, and until when the plan rests. */
   plan(agentId: string): { sourceId: string; name: string; otherKey: boolean; limitedUntil: number | null } | null;
-  /** Ask Codex what the account of a plan has. */
-  read(agentId: string, sourceId: string): Promise<CodexAccount>;
+  /** Ask Codex what the account of a plan has. `first` gets what is known before the names of all skills are. */
+  read(agentId: string, sourceId: string, first: (account: CodexAccount) => void): Promise<CodexAccount>;
   /** Make sure that the order of the Model center holds the plan. */
   useSource(agentId: string, sourceId: string): void;
   /** Tell the dashboards that something of this agent changed. */
@@ -60,8 +62,44 @@ interface Live {
   queue: Promise<unknown>;
 }
 
-const listOf = (saved: Saved, part: ChatGptPart): (ChatGptConnector | ChatGptPlugin)[] => (part === "connector" ? saved.connectors : saved.plugins);
-const mark = (part: ChatGptPart, id: string) => `${part} ${id}`;
+const listOf = (saved: Saved, part: Part): (CodexConnector | CodexPlugin)[] => (part === "connector" ? saved.connectors : saved.plugins);
+
+interface Item extends ChatGptItem {
+  parts: Record<Part, string | null>;
+}
+
+/**
+ * The account as the person knows it: Linear is one thing there, and to Codex a connector and a plugin with skills. They
+ * share a switch when they have one name. A plugin such as "Data Analytics" uses the connectors of many services, and
+ * must not switch those on.
+ */
+function itemsIn(saved: Saved): Item[] {
+  const isOn = (part: Part, id: string | null) => id !== null && saved.on[part].includes(id);
+  const left = new Set(saved.plugins);
+  const gone = (id: string) => saved.gone.includes(id) && { gone: true as const };
+  const items: Item[] = saved.connectors.map((connector) => {
+    const plugin = [...left].find((each) => connector.plugins.includes(each.name) && (sameName(each.name, connector.name) || (each.builtIn && connector.builtIn)));
+    if (plugin) left.delete(plugin);
+    return {
+      id: connector.id,
+      name: connector.name,
+      about: plugin?.about ?? connector.about,
+      connector: true,
+      skills: plugin ? plugin.skills : [],
+      on: isOn("connector", connector.id) || isOn("plugin", plugin?.id ?? null),
+      builtIn: connector.builtIn,
+      page: connector.page,
+      ...gone(connector.id),
+      parts: { connector: connector.id, plugin: plugin?.id ?? null },
+    };
+  });
+  for (const plugin of left) {
+    // Without skills, a plugin gives the agent nothing that has no row already.
+    if (plugin.skills?.length === 0) continue;
+    items.push({ id: plugin.id, name: plugin.name, about: plugin.about, connector: false, skills: plugin.skills, on: isOn("plugin", plugin.id), builtIn: plugin.builtIn, page: null, ...gone(plugin.id), parts: { connector: null, plugin: plugin.id } });
+  }
+  return items;
+}
 
 export class ChatGptConnectors {
   private readonly live = new Map<string, Live>();
@@ -95,9 +133,8 @@ export class ChatGptConnectors {
     const saved = plan ? this.read(agentId, plan.sourceId) : EMPTY;
     const live = this.of(agentId);
     return {
-      plan: plan && { sourceId: plan.sourceId, name: plan.name },
-      connectors: saved.connectors.map((each) => ({ ...each, on: saved.on.connector.includes(each.id) })),
-      plugins: saved.plugins.map((each) => ({ ...each, on: saved.on.plugin.includes(each.id) })),
+      account: plan && { sourceId: plan.sourceId, name: plan.name },
+      items: itemsIn(saved).map(({ parts: _, ...each }) => each),
       checkedAt: saved.checkedAt,
       checking: live.reading > 0,
       problem: live.problem,
@@ -123,7 +160,7 @@ export class ChatGptConnectors {
     const saved = sourceId === null ? EMPTY : this.read(agentId, sourceId);
     // What the account gets later has no name here, so the default is off. Each known one is named too, because a line
     // in the agent's own file would go before the default.
-    const table = (part: ChatGptPart) => {
+    const table = (part: Part) => {
       const on = new Set(saved.on[part]);
       const each = [...new Set([...listOf(saved, part).map(({ id }) => id), ...on])].map((id) => `${JSON.stringify(id)}={enabled=${on.has(id)}}`);
       return `{${['"_default"={enabled=false}', ...each].join(",")}}`;
@@ -150,7 +187,7 @@ export class ChatGptConnectors {
     const plan = this.planOf(agentId);
     const begin = () => {
       const saved = this.read(agentId, plan.sourceId);
-      const had = PARTS.flatMap((part) => listOf(saved, part).filter((each) => !each.gone).map((each) => mark(part, each.id)));
+      const had = PARTS.flatMap((part) => listOf(saved, part).map((each) => each.id)).filter((id) => !saved.gone.includes(id));
       live.choosing = { sourceId: plan.sourceId, had: new Set(had), until: this.now() + CHOOSING_MS };
     };
     // A look that starts now could end after a quick person connected the first service, and count it as there before.
@@ -197,60 +234,78 @@ export class ChatGptConnectors {
       return false;
     }
     const { sourceId } = plan;
-    const found = await this.host.read(agentId, sourceId);
-    // The plan can leave the Model center while its account is read.
+    const keep = (found: CodexAccount) => this.keep(agentId, sourceId, found);
+    return keep(await this.host.read(agentId, sourceId, keep));
+  }
+
+  /** Keep what was read, and switch on what the person just added. Answers false when the plan left meanwhile. */
+  private keep(agentId: string, sourceId: string, found: CodexAccount): boolean {
+    const live = this.of(agentId);
     if (this.host.plan(agentId)?.sourceId !== sourceId) return false;
     // A switch pressed while the account was read counts.
     const now = this.read(agentId, sourceId);
     /** What is on and no longer there keeps its row, so that the person sees why it does not work. */
-    const withGone = <T extends { id: string; gone?: true }>(part: ChatGptPart, fresh: T[], before: T[]): T[] => [
-      ...fresh,
-      ...before.filter((each) => now.on[part].includes(each.id) && !fresh.some((one) => one.id === each.id)).map((each) => ({ ...each, gone: true as const })),
-    ];
+    const lost = <T extends { id: string }>(part: Part, fresh: T[], before: T[]): T[] => before.filter((each) => now.on[part].includes(each.id) && !fresh.some((one) => one.id === each.id));
+    const connectors = lost("connector", found.connectors, now.connectors);
+    const plugins = lost("plugin", found.plugins, now.plugins);
     const next: Saved = {
-      connectors: withGone("connector", found.connectors, now.connectors),
-      plugins: withGone("plugin", found.plugins, now.plugins),
+      connectors: [...found.connectors, ...connectors],
+      plugins: [...found.plugins, ...plugins],
       checkedAt: this.now(),
       on: { connector: [...now.on.connector], plugin: [...now.on.plugin] },
+      gone: [...connectors, ...plugins].map((each) => each.id),
     };
     live.problem = null;
     const { choosing } = live;
-    const added: ChatGptConnectorsView["justAdded"] = [];
+    const added: Item[] = [];
     if (choosing && choosing.sourceId === sourceId && this.now() < choosing.until) {
-      for (const part of PARTS) {
-        for (const each of listOf(next, part)) {
-          if (each.gone || choosing.had.has(mark(part, each.id)) || next.on[part].includes(each.id)) continue;
-          choosing.had.add(mark(part, each.id));
-          next.on[part].push(each.id);
-          added.push({ part, id: each.id, name: each.name });
+      const fresh = (id: string | null) => id !== null && !choosing.had.has(id) && !next.gone.includes(id);
+      // ChatGPT brings new tools of its own now and then. The person did not add those.
+      for (const item of itemsIn(next)) if (!item.builtIn && !item.on && PARTS.some((part) => fresh(item.parts[part]))) added.push(item);
+      for (const { parts } of added) {
+        for (const part of PARTS) {
+          const id = parts[part];
+          if (id === null) continue;
+          choosing.had.add(id);
+          next.on[part].push(id);
         }
       }
     }
+    // A plugin that joined a connector shares its switch, so it is on when the switch is.
+    const joined = itemsIn(next).filter((item) => item.on && !item.gone && PARTS.some((part) => item.parts[part] !== null && !next.on[part].includes(item.parts[part]!)));
+    for (const { parts } of joined) for (const part of PARTS) if (parts[part] !== null && !next.on[part].includes(parts[part]!)) next.on[part].push(parts[part]!);
     this.write(agentId, sourceId, next);
     if (added.length > 0) {
-      live.justAdded = [...live.justAdded, ...added];
+      live.justAdded = [...live.justAdded, ...added.map(({ id, name }) => ({ id, name }))];
       this.host.useSource(agentId, sourceId);
-      this.host.restart(agentId);
     }
+    if (added.length > 0 || joined.length > 0) this.host.restart(agentId);
+    this.host.changed(agentId);
     return true;
   }
 
-  allow(agentId: string, part: ChatGptPart, id: string, on: boolean): ChatGptConnectorsView {
+  /** Switch one thing on or off, with its connector and its skills together. */
+  allow(agentId: string, id: string, on: boolean): ChatGptConnectorsView {
     const plan = on ? this.planOf(agentId) : this.host.plan(agentId);
     if (!plan) return this.view(agentId);
     const saved = this.read(agentId, plan.sourceId);
-    const each = listOf(saved, part).find((one) => one.id === id);
-    if (on && !each) throw new CatervasError(404, `This ChatGPT account has no such ${part}.`);
-    if (on && each?.gone) throw new CatervasError(409, `Add ${each.name} at chatgpt.com again first.`);
+    const item = itemsIn(saved).find((each) => each.id === id);
+    if (!item) {
+      if (on) throw new CatervasError(404, "This ChatGPT account has nothing with that name.");
+      return this.view(agentId);
+    }
+    if (on && item.gone) throw new CatervasError(409, `Add ${item.name} at chatgpt.com again first.`);
     const live = this.of(agentId);
-    live.justAdded = live.justAdded.filter((one) => one.part !== part || one.id !== id);
-    if (saved.on[part].includes(id) !== on) {
-      const ids = saved.on[part].filter((one) => one !== id);
-      if (on) {
-        ids.push(id);
-        this.host.useSource(agentId, plan.sourceId);
+    live.justAdded = live.justAdded.filter((each) => each.id !== id);
+    if (item.on !== on) {
+      const next = { ...saved, on: { ...saved.on } };
+      for (const part of PARTS) {
+        const own = item.parts[part];
+        next.on[part] = saved.on[part].filter((each) => each !== own);
+        if (on && own !== null) next.on[part].push(own);
       }
-      this.write(agentId, plan.sourceId, { ...saved, on: { ...saved.on, [part]: ids } });
+      if (on) this.host.useSource(agentId, plan.sourceId);
+      this.write(agentId, plan.sourceId, next);
       this.host.restart(agentId);
     }
     this.host.changed(agentId);

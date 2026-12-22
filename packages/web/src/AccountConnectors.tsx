@@ -50,11 +50,11 @@ export function Note({ children }: { children: ReactNode }) {
 }
 
 /** The logos of the first popular connectors, before the sign-in. */
-export function SomeLogos({ connectors }: { connectors: readonly WellKnownConnector[] }) {
+export function SomeLogos({ connectors, last }: { connectors: readonly WellKnownConnector[]; /** They close the panel. */ last?: boolean }) {
   // Outlook, Teams and SharePoint share one logo.
   const some = connectors.filter((each, at) => connectors.findIndex((one) => one.logo === each.logo) === at).slice(0, FIRST_ROWS);
   return (
-    <ul aria-label="Some of the connectors" className="flex flex-wrap gap-2 border-b border-line px-5 py-4">
+    <ul aria-label="Some of the connectors" className={`flex flex-wrap gap-2 border-line px-5 py-4 ${last ? "justify-center border-t" : "border-b"}`}>
       {some.map((each) => (
         <li key={each.id} title={each.name}>
           <span className="sr-only">{each.name}</span>

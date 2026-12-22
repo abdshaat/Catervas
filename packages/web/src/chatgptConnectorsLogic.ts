@@ -1,8 +1,7 @@
-import type { ChatGptConnectorsView, ChatGptPlugin } from "@catervas/core";
+import type { ChatGptItem } from "@catervas/core";
 import type { WellKnownConnector } from "./AccountConnectors";
 import { CHATGPT_POPULAR } from "./chatgptPopular";
 import { connectorId } from "./claudeLogo";
-import { listWords } from "./claudeConnectorsLogic";
 
 /*
  * The words and small rules of an agent's tab ChatGPT Connectors (ChatGptConnectors.tsx): the connectors and skills
@@ -19,28 +18,26 @@ export function chatgptPage(each: Pick<WellKnownConnector, "name" | "id">): stri
 }
 
 /** The popular connectors that this account does not have yet. */
-export function chatgptPopularLeft(connectors: { id: string; name: string }[]): readonly WellKnownConnector[] {
-  const ids = new Set(connectors.map((each) => each.id));
-  const names = new Set(connectors.map((each) => connectorId(each.name)));
+export function chatgptPopularLeft(items: Pick<ChatGptItem, "id" | "name" | "connector">[]): readonly WellKnownConnector[] {
+  const have = items.filter((each) => each.connector);
+  const ids = new Set(have.map((each) => each.id));
+  const names = new Set(have.map((each) => connectorId(each.name)));
   return CHATGPT_POPULAR.filter((each) => !ids.has(each.id) && !names.has(connectorId(each.name)));
 }
 
 /** By name, with what the account lost at the end, so that a switch never moves a row. */
-export function byName<Each extends { name: string; gone?: true }>(list: Each[]): Each[] {
-  return [...list].sort((a, b) => Number(a.gone === true) - Number(b.gone === true) || a.name.localeCompare(b.name));
+export function byName(items: ChatGptItem[]): ChatGptItem[] {
+  return [...items].sort((a, b) => Number(a.gone === true) - Number(b.gone === true) || a.name.localeCompare(b.name));
 }
 
-const NAMED = 3;
-
-/** What a plugin brings, by the names of its skills: "Skills: triage, plan and 4 more". */
-export function skillWords(plugin: Pick<ChatGptPlugin, "skills" | "about">): string {
-  const { skills } = plugin;
-  if (!skills || skills.length === 0) return plugin.about ?? "Skills";
-  const more = skills.length - NAMED;
-  return `${skills.length === 1 ? "Skill" : "Skills"}: ${more > 1 ? listWords([...skills.slice(0, NAMED), `${more} more`]) : listWords(skills)}`;
+/** What a thing is, in one line: what it is for, after the skills that it brings: "Connector and 3 skills · Plan work". */
+export function itemWords({ connector, skills, about }: Pick<ChatGptItem, "connector" | "skills" | "about">): string {
+  const count = skills?.length ?? 0;
+  const brings = count === 0 ? null : `${connector ? "Connector and " : ""}${count} ${count === 1 ? "skill" : "skills"}`;
+  return [brings, about].filter(Boolean).join(" · ") || (connector ? "Connector" : "Skills");
 }
 
-/** What the agent has on of the account, for the question before it loses them. */
-export function onCount(view: Pick<ChatGptConnectorsView, "connectors" | "plugins">): number {
-  return [...view.connectors, ...view.plugins].filter((each) => each.on).length;
+/** "ada@example.com" for the plan "ChatGPT ada@example.com", because the logo beside it says ChatGPT already. */
+export function accountWords(name: string): string {
+  return name.replace(/^ChatGPT (?=\S+@)/, "");
 }

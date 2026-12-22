@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import type { ChatGptConnector, ChatGptPlugin } from "@catervas/core";
 import { programEnv } from "./browser-sign-in.js";
 import type { ChatGptTokens } from "./chatgpt-pass.js";
 import { planFile } from "./codex-plan.js";
@@ -13,24 +12,47 @@ import { planFile } from "./codex-plan.js";
  * a copy of the plan's sign-in that cannot renew it. No model is called, and the agent's own folder is not touched.
  */
 
+export interface CodexConnector {
+  id: string;
+  name: string;
+  about: string | null;
+  page: string | null;
+  /** The names of the installed plugins that use it. */
+  plugins: string[];
+  builtIn: boolean;
+}
+
+export interface CodexPlugin {
+  /** Codex's id, such as "linear@openai-curated-remote". */
+  id: string;
+  name: string;
+  about: string | null;
+  /** The names of its skills, or null while Codex has not fetched the plugin. */
+  skills: string[] | null;
+  builtIn: boolean;
+}
+
 export interface CodexAccount {
-  connectors: ChatGptConnector[];
-  plugins: ChatGptPlugin[];
+  connectors: CodexConnector[];
+  plugins: CodexPlugin[];
 }
 
 const READ_MS = 60_000;
 /** How long Codex may take to fetch the plugins, whose skills it knows only then. */
-const FETCH_MS = 6_000;
-const POLL_MS = 500;
-const PAGE = 200;
-const MAX_PAGES = 50;
+const FETCH_MS = 15_000;
+const POLL_MS = 300;
+/** The most ids that `app/read` takes at once. */
+const READ_AT_ONCE = 100;
+/** The start of the ids of ChatGPT's own tools. */
+const OWN_TOOL = "connector_openai_";
 
 interface App {
   id?: unknown;
   name?: unknown;
   description?: unknown;
+  iconUrl?: unknown;
   installUrl?: unknown;
-  isAccessible?: unknown;
+  pluginDisplayNames?: unknown;
 }
 interface Plugin {
   id?: unknown;
@@ -38,10 +60,15 @@ interface Plugin {
   installed?: unknown;
   enabled?: unknown;
   localVersion?: unknown;
+  installPolicy?: unknown;
   interface?: { displayName?: unknown; shortDescription?: unknown } | null;
 }
 
 const words = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value.trim() : null);
+
+const plain = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+/** Whether a connector and a plugin have one name, such as "Monday.com" and "monday.com". */
+export const sameName = (a: string, b: string) => plain(a) === plain(b);
 
 /** A page of a connector, only when it is one at chatgpt.com, because the dashboard opens it. */
 function pageOf(address: unknown): string | null {
@@ -53,20 +80,11 @@ function pageOf(address: unknown): string | null {
   }
 }
 
-/** The connectors that are connected in the account, from the answers of `app/list`. */
-export function connectorsIn(apps: unknown[]): ChatGptConnector[] {
-  return (apps as App[]).flatMap((app) => {
-    const id = words(app?.id);
-    if (id === null || app.isAccessible !== true) return [];
-    return [{ id, name: words(app.name) ?? id, about: words(app.description), page: pageOf(app.installUrl) }];
-  });
-}
-
 /**
- * The installed plugins that bring skills, from the answers of `plugin/installed` and `skills/list`. A plugin that
- * Codex fetched and that has no skill is left out: what it brings is a connector, which has a row of its own.
+ * The installed plugins, from the answers of `plugin/installed` and `skills/list`. ChatGPT installs some of its own for
+ * everyone and says so.
  */
-export function pluginsIn(installed: unknown, skills: unknown): ChatGptPlugin[] {
+export function pluginsIn(installed: unknown, skills: unknown): CodexPlugin[] {
   const markets = (installed as { marketplaces?: { plugins?: Plugin[] }[] } | null)?.marketplaces ?? [];
   const known = ((skills as { data?: { skills?: { name?: unknown; pluginId?: unknown }[] }[] } | null)?.data ?? []).flatMap((each) => each.skills ?? []);
   return markets.flatMap((market) => market.plugins ?? []).flatMap((plugin) => {
@@ -75,13 +93,42 @@ export function pluginsIn(installed: unknown, skills: unknown): ChatGptPlugin[] 
     // Codex names a plugin's skill "linear:triage".
     const own = known.filter((skill) => skill.pluginId === id).flatMap((skill) => words(skill.name)?.split(":").at(-1) ?? []);
     const fetched = own.length > 0 || words(plugin.localVersion) !== null;
-    if (fetched && own.length === 0) return [];
-    return [{ id, name: words(plugin.interface?.displayName) ?? words(plugin.name) ?? id, about: words(plugin.interface?.shortDescription), skills: fetched ? own : null }];
+    return [
+      {
+        id,
+        name: words(plugin.interface?.displayName) ?? words(plugin.name) ?? id,
+        about: words(plugin.interface?.shortDescription),
+        skills: fetched ? own : null,
+        builtIn: plugin.installPolicy === "INSTALLED_BY_DEFAULT",
+      },
+    ];
   });
 }
 
-/** Ask the installed Codex. `dir` keeps the plugins that Codex fetched for the next time. Everything else leaves it at the end, the sign-in too. */
-export async function readCodexAccount(program: string, dir: string, tokens: ChatGptTokens): Promise<CodexAccount> {
+/**
+ * The connectors of the account, from the answer of `app/read` for the ids that `app/installed` named. One that is
+ * ChatGPT's own and has no picture is a part of ChatGPT that nobody is shown, such as its help lines, and is left out.
+ */
+export function connectorsIn(apps: unknown[], plugins: CodexPlugin[]): CodexConnector[] {
+  return (apps as App[]).flatMap((app) => {
+    const id = words(app?.id);
+    if (id === null) return [];
+    const names = Array.isArray(app.pluginDisplayNames) ? app.pluginDisplayNames.flatMap((each) => words(each) ?? []) : [];
+    // Until Codex fetched the plugins, it names none here. One with the connector's own name belongs to it all the same.
+    const name = words(app.name) ?? id;
+    const using = plugins.filter((plugin) => names.includes(plugin.name) || sameName(plugin.name, name));
+    const builtIn = id.startsWith(OWN_TOOL) || (using.length > 0 && using.every((plugin) => plugin.builtIn));
+    if (builtIn && words(app.iconUrl) === null) return [];
+    return [{ id, name, about: words(app.description), page: pageOf(app.installUrl), plugins: using.map((plugin) => plugin.name), builtIn }];
+  });
+}
+
+/**
+ * Ask the installed Codex. `app/list` is not used: it loads ChatGPT's whole directory, more than 5,000 connectors, which
+ * took 36 seconds (22 December 2026). `first` gets what is known before Codex fetched every plugin. `dir` keeps the plugins that Codex fetched for the next time. Everything else leaves
+ * it at the end, the sign-in too.
+ */
+export async function readCodexAccount(program: string, dir: string, tokens: ChatGptTokens, first: (account: CodexAccount) => void = () => undefined): Promise<CodexAccount> {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const signIn = path.join(dir, "auth.json");
   fs.writeFileSync(signIn, planFile(tokens), { mode: 0o600 });
@@ -131,29 +178,27 @@ export async function readCodexAccount(program: string, dir: string, tokens: Cha
   try {
     await ask("initialize", { clientInfo: { name: "catervas", title: "Catervas", version: "0.0.0" }, capabilities: { experimentalApi: true } });
     send({ method: "initialized" });
+    const { apps = [] } = (await ask("app/installed", { forceRefresh: true })) as { apps?: { id?: unknown }[] };
+    const ids = apps.flatMap((app) => words(app.id) ?? []);
     const readApps = async () => {
-      const apps: unknown[] = [];
-      let cursor: string | null = null;
-      for (let page = 0; page < MAX_PAGES; page++) {
-        const answer = (await ask("app/list", { cursor, limit: PAGE, forceRefetch: page === 0 })) as { data?: unknown[]; nextCursor?: string | null };
-        apps.push(...(answer.data ?? []));
-        cursor = answer.nextCursor ?? null;
-        if (cursor === null) break;
+      const found: unknown[] = [];
+      for (let at = 0; at < ids.length; at += READ_AT_ONCE) {
+        const answer = (await ask("app/read", { appIds: ids.slice(at, at + READ_AT_ONCE) })) as { apps?: unknown[] };
+        found.push(...(answer.apps ?? []));
       }
-      return connectorsIn(apps);
+      return found;
     };
-    const readPlugins = async () => {
-      const until = Date.now() + FETCH_MS;
-      for (;;) {
-        const installed = await ask("plugin/installed", {});
-        const plugins = pluginsIn(installed, await ask("skills/list", { cwds: [dir], forceReload: true }));
-        if (plugins.every((each) => each.skills !== null) || Date.now() > until) return plugins;
-        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      }
-    };
-    const connectors = await readApps();
-    // Codex asks ChatGPT for the installed plugins once it runs, so they come after the connectors.
-    return { connectors, plugins: await readPlugins() };
+    const until = Date.now() + FETCH_MS;
+    for (let told = false; ; ) {
+      const installed = await ask("plugin/installed", {});
+      const plugins = pluginsIn(installed, await ask("skills/list", { cwds: [dir], forceReload: true }));
+      // Codex keeps what ChatGPT said about each, so the second look costs nothing. It then knows the plugins too.
+      const account = { connectors: connectorsIn(await readApps(), plugins), plugins };
+      if (plugins.every((each) => each.skills !== null) || Date.now() > until) return account;
+      if (!told) first(account);
+      told = true;
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    }
   } finally {
     clearTimeout(limit);
     child.kill();

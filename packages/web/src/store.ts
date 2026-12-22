@@ -64,7 +64,7 @@ import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
-import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ChatGptPart, ModelSourceKind } from "@catervas/core";
+import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
@@ -2458,8 +2458,8 @@ class Store {
     await this.changeChatGpt(agentId, "POST", "choose");
   }
 
-  async allowChatGpt(agentId: string, parts: { part: ChatGptPart; id: string }[], on: boolean): Promise<void> {
-    for (const { part, id } of parts) await this.changeChatGpt(agentId, "PUT", "allowed", { part, id, on });
+  async allowChatGpt(agentId: string, ids: string[], on: boolean): Promise<void> {
+    for (const id of ids) await this.changeChatGpt(agentId, "PUT", "allowed", { id, on });
   }
 
   /** Open the Model center in the workspace's Settings on this agent's tab. */
