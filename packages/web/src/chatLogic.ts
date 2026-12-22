@@ -265,6 +265,9 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
       case "permission.resolved": {
         const permission = permissions.get(event.id);
         if (permission) permission.choice = event.choice;
+        // The card of the drafts stood at the end of the chat. The line about what came of them stays there, because
+        // its first place can be far above what the person sees.
+        if (permission?.review === "drafts" && items.includes(permission)) items.push(...items.splice(items.indexOf(permission), 1));
         permissions.delete(event.id);
         break;
       }

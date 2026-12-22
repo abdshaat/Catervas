@@ -426,7 +426,7 @@ export class PersonalMail {
         if (connection) this.keepConnection(s.agent, connection);
         // A new sign-in by account is a new connection: the one it replaces stops counting.
         if (viaAccount && old?.connection && old.connection !== connection) this.endConnection(s.agent, old.connection);
-        if (drafts) void this.saveWaiting(s, valid);
+        if (drafts) this.saveWaiting(s, valid).catch((error: unknown) => console.error("The emails that wait were not saved:", error));
         res.end("Connected. Return to Catervas. You can close this tab.");
       } catch {
         if (connection && !kept) void this.byAccount?.account.endConnection(connection);
@@ -514,11 +514,24 @@ export class PersonalMail {
     const now = this.inReply(s, thread);
     const { draft: replaces, ...plain } = email;
     if (replaces === undefined && (now.onCard.length > 0 || now.saved > 0)) {
-      const moved = this.drafts.take(s, thread, now.onCard);
+      const moved = this.drafts.take(s, thread, now.onCard.filter((id) => !this.drafts.isHeld(id)));
       now.onCard = [];
       let answer = "";
-      for (const each of [...moved.map(({ id: _id, state: _state, problem: _problem, asks: _asks, about: _about, ...first }) => first), plain]) answer = await this.file(s, thread, account, each, valid);
-      return `You write several emails, so Catervas took the first one off its card and handles them all as drafts. ${answer} Use draft and not send for the others.`;
+      for (const { id: _id, state: _state, problem: _problem, asks: _asks, version: _version, about, ...first } of moved) {
+        try {
+          answer = await this.file(s, thread, account, first, valid);
+        } catch (error) {
+          // The person saw it on its card already, so it goes back there and is not lost.
+          now.onCard = [this.drafts.add(s, thread, first, about, false).id];
+          throw error;
+        }
+      }
+      answer = await this.file(s, thread, account, plain, valid);
+      return `You write several emails, so Catervas handles them as drafts${moved.length > 0 ? " and took the first one off its card" : ""}. ${answer} Use draft and not send for the others.`;
+    }
+    if (replaces !== undefined && this.toMailbox.of(s, thread)?.drafts.some((each) => each.id === replaces)) {
+      this.toMailbox.add(s, thread, email, this.about(s, email.replyTo));
+      return "You changed this email. It still waits for the Drafts folder. Say so in one short sentence and end your reply.";
     }
     const { id } = this.drafts.add(s, thread, email, this.about(s, email.replyTo));
     if (replaces === undefined) now.onCard.push(id);
@@ -562,14 +575,22 @@ export class PersonalMail {
   }
   /** The person allowed drafts, or tries again: the emails that wait go into the Drafts folder. */
   async saveWaiting(s: MailScope, valid: () => boolean, thread?: string): Promise<void> {
-    for (const batch of this.toMailbox.all(s)) {
-      if (thread !== undefined && batch.thread !== thread) continue;
-      await this.toMailbox.send(s, batch.thread, batch.drafts.map((each) => each.id), ({ id: _id, state: _state, problem: _problem, asks: _asks, about: _about, ...email }) => this.save(s, email, valid));
+    for (const place of this.toMailbox.all(s).map((each) => each.thread)) {
+      if (thread !== undefined && place !== thread) continue;
+      // Read again at its turn: the person can take the emails to another place, or delete the agent, in the meantime.
+      const batch = this.toMailbox.of(s, place);
+      if (!batch) continue;
+      await this.toMailbox.send(s, batch.thread, batch.drafts.map((each) => each.id), ({ id: _id, state: _state, problem: _problem, asks: _asks, about: _about, version: _version, ...email }) => this.save(s, email, valid));
     }
   }
   /** The person wants to read and send the emails in the chat, and not in the mailbox. */
   keepInChat(s: MailScope, thread: string): void {
-    for (const { id: _id, state: _state, problem: _problem, asks: _asks, about, ...email } of this.toMailbox.take(s, thread)) this.drafts.add(s, thread, email, about);
+    for (const { id: _id, state: _state, problem: _problem, asks: _asks, version: _version, about, ...email } of this.toMailbox.take(s, thread)) this.drafts.add(s, thread, email, about, false);
+  }
+  /** The chat is deleted, and the emails that wait in it. */
+  forgetThread(s: MailScope, thread: string): void {
+    this.drafts.forget(s, thread);
+    this.toMailbox.forget(s, thread);
   }
   /** What waits in this chat: single emails, and emails that go into the Drafts folder. */
   batches(s: MailScope, thread: string): Array<DraftBatch & { mailbox?: true }> {
@@ -584,7 +605,7 @@ export class PersonalMail {
     if (this.outlived(account)) return { sent: false, problem: CONNECT_AGAIN };
     if (!account.send) return { sent: false, problem: "This mailbox does not allow sending yet." };
     if (draft.to.length === 0) return { sent: false, problem: "Add an address first." };
-    const { id: _, state: _state, problem: _problem, asks, about: _about, ...email } = draft;
+    const { id: _, state: _state, problem: _problem, asks, about: _about, version: _version, ...email } = draft;
     const current = () => valid() && this.account(s)?.identity === account.identity;
     // The person saw what Google asks on the card, and chose Send again.
     let question: string | undefined;
@@ -653,6 +674,8 @@ export class PersonalMail {
     const place = `${key} ${thread}`;
     const same = `${place} ${JSON.stringify(op)}`;
     const current = () => valid() && this.account(s)?.identity === account.identity;
+    // The agent waits for the whole call, so the second question of a call gets only the time that is left.
+    const until = Date.now() + ANSWER_MS;
     /** The person's answer, or "later" when the agent must not wait any longer. */
     const ask = (google?: string) => {
       if (!current()) throw new CatervasError(409, "Check the account first.");
@@ -672,7 +695,7 @@ export class PersonalMail {
           if (google !== undefined) return resolve(null);
           entry.late = true;
           done("later");
-        }, ANSWER_MS);
+        }, Math.max(1_000, until - Date.now()));
         timer.unref();
         const about = op.action === "read" ? this.found.get(key)?.get(op.id) : undefined;
         const review: Review = { ...op, address: account.address, idOfReview: randomUUID(), google, ...(about && { about }) };

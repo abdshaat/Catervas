@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { MailCard, type MailReview } from "../src/MailApproval";
-import { DraftsCard, MailboxCard, draftsDone, type MailDraft } from "../src/MailDrafts";
+import { DraftsCard, MailboxCard, addressesIn, draftsDone, type MailDraft } from "../src/MailDrafts";
 import { mailAgents, loadMailAccounts } from "../src/PersonalMail";
 import { buildTranscript } from "../src/chatLogic";
 import { hostOffers } from "../src/hostOffers";
@@ -64,7 +64,7 @@ const draftsCard = (drafts: Array<Partial<MailDraft>>, more: { canSend?: boolean
       canSend: true,
       busy: false,
       error: "",
-      acts: { send: () => undefined, discard: () => undefined, edit: async () => true, allowSending: () => undefined, allowDrafts: () => undefined, save: () => undefined, keepInChat: () => undefined },
+      acts: { send: () => undefined, discard: () => undefined, hold: () => undefined, edit: async () => true, allowSending: () => undefined, allowDrafts: () => undefined, save: () => undefined, keepInChat: () => undefined },
       ...more,
     }),
   );
@@ -85,6 +85,17 @@ it("lists many drafts in one card, with one button that sends them all", () => {
   expect(words(html)).toContain("Not sent");
   expect(words(html)).not.toContain("Text 1");
 });
+it("says that a single email is on its way", () => {
+  expect(words(draftsCard([{ state: "sending" }]))).toContain("Catervas sends 1 email…");
+});
+it("gives the provider's page as a link while it waits, for a browser that blocks new tabs", () => {
+  expect(draftsCard([{}], { canSend: false, page: "https://login.example/x" })).toContain('href="https://login.example/x"');
+  expect(draftsCard([{}], { canSend: false })).not.toContain("Open the page again");
+});
+it("reads addresses the way people write them", () => {
+  expect(addressesIn("kim@example.org, Kim Lee <lee@example.org>; a@example.org b@example.org")).toEqual(["kim@example.org", "lee@example.org", "a@example.org", "b@example.org"]);
+  expect(addressesIn(" , ")).toEqual([]);
+});
 it("asks for the address of an email that has none, and does not offer to send it", () => {
   const one = draftsCard([{ to: [] }]);
   expect(words(one)).toContain("No address yet");
@@ -101,7 +112,7 @@ it("offers the permission to send in the card itself", () => {
 });
 it("asks one time for the Drafts folder, without a card for each email", () => {
   const html = (more: object = {}, draft: object = {}) =>
-    renderToStaticMarkup(createElement(MailboxCard, { service: "outlook", batch: { id: "b", thread: "t", discarded: 0, mailbox: true, drafts: [0, 1, 2].map((n) => ({ id: `d${n}`, to: [`kim${n}@example.org`], subject: `Subject ${n}`, body: "Text", state: "waiting", ...draft }) as MailDraft) }, mayDraft: false, address: "me@example.org", busy: false, error: "", acts: { send: () => undefined, discard: () => undefined, edit: async () => true, allowSending: () => undefined, allowDrafts: () => undefined, save: () => undefined, keepInChat: () => undefined }, ...more }));
+    renderToStaticMarkup(createElement(MailboxCard, { service: "outlook", batch: { id: "b", thread: "t", discarded: 0, mailbox: true, drafts: [0, 1, 2].map((n) => ({ id: `d${n}`, to: [`kim${n}@example.org`], subject: `Subject ${n}`, body: "Text", state: "waiting", ...draft }) as MailDraft) }, mayDraft: false, address: "me@example.org", busy: false, error: "", acts: { send: () => undefined, discard: () => undefined, hold: () => undefined, edit: async () => true, allowSending: () => undefined, allowDrafts: () => undefined, save: () => undefined, keepInChat: () => undefined }, ...more }));
   expect(words(html())).toContain("3 emails are ready for your Outlook drafts");
   expect(words(html())).not.toContain("Subject 0");
   expect(buttons(html())).toEqual(["Allow drafts…", "Show them here instead"]);
@@ -124,6 +135,16 @@ it("keeps drafts that wait at the end of the chat", () => {
     { type: "turn.end", reason: "done" },
   ].map((event, index) => ({ seq: index + 1, sessionId: "s", ts: 1, event }));
   expect(buildTranscript(events as never, "s").items.map((item) => item.kind)).toEqual(["assistant", "permission"]);
+});
+it("says what came of the drafts where the card stood, and not where it first opened", () => {
+  const events = [
+    { type: "permission.request", id: "catervas-drafts-b", tool: "send emails from Outlook", options: [], review: "drafts" },
+    { type: "message.delta", role: "assistant", text: "They are in draft." },
+    { type: "turn.end", reason: "done" },
+    { type: "permission.resolved", id: "catervas-drafts-b", choice: "1/1" },
+    { type: "message.delta", role: "user", text: "Thank you" },
+  ].map((event, index) => ({ seq: index + 1, sessionId: "s", ts: 1, event }));
+  expect(buildTranscript(events as never, "s").items.map((item) => item.kind)).toEqual(["assistant", "permission", "user"]);
 });
 it("shows what Google asks in the same card, with one yes", () => {
   const html = card({ query: "invoice", google: "Allow this app to search?" });

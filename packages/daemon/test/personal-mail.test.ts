@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { PersonalMail, mailKey, type MailScope } from "../src/personal-mail.js";
-import { mailRequest, mailTool, operation } from "../src/mail-provider.js";
+import { mailRequest, mailTool, operation, readDraftEdit } from "../src/mail-provider.js";
 const scope: MailScope = { agent: "agent", group: "group", person: "owner", provider: "gmail" };
 function setup() {
   const data = new Map<string, string>();
@@ -681,4 +681,113 @@ it("counts the drafts for the person after the reply ended, and also while the a
   } finally {
     await at.end();
   }
+});
+
+const draftIn = (at: ReturnType<typeof mailbox>, thread: string, n: number) =>
+  at.box.use(at.outlook, thread, { action: "draft", to: [`person${n}@example.org`], subject: `Hello ${n}`, body: `Text ${n}` }, at.valid);
+
+it("goes on when the emails of a second chat leave while the first ones are saved", async () => {
+  const at = mailbox();
+  for (const thread of ["t", "other"]) for (const n of [1, 2]) await draftIn(at, thread, n);
+  at.allowDrafts();
+  let answer: () => void = () => undefined;
+  at.http.mockImplementation(async () => {
+    // The person presses "Show them here instead" in the second chat meanwhile.
+    if (at.http.mock.calls.length === 1) await new Promise<void>((resolve) => (answer = resolve));
+    return Response.json({ id: "x" }, { status: 201 });
+  });
+  const saving = at.box.saveWaiting(at.outlook, () => true);
+  await vi.waitFor(() => expect(at.http).toHaveBeenCalledOnce());
+  at.box.keepInChat(at.outlook, "other");
+  answer();
+  await expect(saving).resolves.toBeUndefined();
+  expect(at.http).toHaveBeenCalledTimes(2);
+  expect(at.box.drafts.of(at.outlook, "other")?.drafts).toHaveLength(2);
+});
+
+it("puts the first email back on its card when the mailbox does not take several", async () => {
+  const at = mailbox();
+  at.allowDrafts();
+  await at.together(1);
+  at.http.mockImplementation(async () => new Response(null, { status: 503 }));
+  await expect(at.together(2)).rejects.toThrow();
+  expect(at.drafts().map((each) => each.subject)).toEqual(["Hello 1"]);
+});
+
+it("moves every email into the chat, also above the limit of a card", async () => {
+  const at = mailbox();
+  for (let n = 0; n < 3; n++) at.box.drafts.add(at.outlook, "t", { to: ["kim@example.org"], subject: `Card ${n}`, body: "x" });
+  for (let n = 0; n < 50; n++) await at.draft(n);
+  at.box.keepInChat(at.outlook, "t");
+  expect(at.drafts()).toHaveLength(53);
+});
+
+it("sends only the text that the card showed", async () => {
+  const at = mailbox();
+  await at.write(1);
+  const [seen] = at.drafts();
+  at.box.drafts.edit(at.outlook, "t", seen!.id, { to: ["kim@example.org"], subject: "Changed", body: "Not finished" });
+  const send = (version: number) => at.box.drafts.send(at.outlook, "t", [seen!.id], async () => ({ sent: true }), { [seen!.id]: version });
+  expect(() => send(seen!.version)).toThrow(/changed/i);
+  expect(at.drafts()[0]!.state).toBe("waiting");
+  // A change over a newer one is refused in the same way.
+  expect(() => at.box.drafts.edit(at.outlook, "t", seen!.id, { to: ["kim@example.org"], subject: "Old", body: "Old" }, seen!.version)).toThrow(/changed/i);
+  await send(at.drafts()[0]!.version);
+  expect(at.closed.at(-1)).toBe("t 1/1");
+});
+
+it("leaves an email on its card while the person changes it", async () => {
+  const at = mailbox();
+  await at.together(1);
+  const [first] = at.drafts();
+  at.box.drafts.hold(at.outlook, "t", first!.id, true);
+  await expect(at.together(3, { draft: first!.id })).rejects.toThrow(/person changes this email now/i);
+  await at.together(2);
+  expect(at.drafts().map((each) => each.subject)).toEqual(["Hello 1"]);
+  at.box.drafts.hold(at.outlook, "t", first!.id, false);
+  await at.together(3, { draft: first!.id });
+  expect(at.drafts().map((each) => each.subject)).toEqual(["Hello 3"]);
+});
+
+it("lets the agent change an email that waits for the Drafts folder", async () => {
+  const at = mailbox();
+  await at.draft(1);
+  const waits = () => at.box.batches(at.outlook, "t").flatMap((each) => each.drafts);
+  await at.together(5, { draft: waits()[0]!.id });
+  expect(waits().map((each) => each.subject)).toEqual(["Hello 5"]);
+});
+
+it("forgets the emails of a deleted chat, and of no other", async () => {
+  const at = mailbox();
+  for (const thread of ["t", "other"]) {
+    at.box.drafts.add(at.outlook, thread, { to: ["kim@example.org"], subject: "Card", body: "x" });
+    await draftIn(at, thread, 1);
+  }
+  at.box.forgetThread(at.outlook, "t");
+  expect(at.box.batches(at.outlook, "t")).toEqual([]);
+  expect(at.box.batches(at.outlook, "other")).toHaveLength(2);
+});
+
+it("says after a restart that a cut-off save is in the Drafts folder, and not in Sent", async () => {
+  const at = mailbox();
+  await at.draft(1);
+  const key = [...at.data.keys()].find((each) => each.endsWith("/mailbox"))!;
+  at.data.set(key, at.data.get(key)!.replace('"waiting"', '"sending"'));
+  expect(at.box.batches(at.outlook, "t")[0]!.drafts[0]!.problem).toMatch(/Drafts folder/);
+});
+
+it("says which part of a changed email is wrong", () => {
+  const good = { to: ["kim@example.org"], subject: "Hello", body: "Text" };
+  expect(readDraftEdit(good)).toEqual(good);
+  // Emoji and Persian words are written with joining characters that nobody sees.
+  expect(readDraftEdit({ ...good, subject: "Hello 👨‍👩‍👧 می‌خواهم" }).subject).toContain("👨‍👩‍👧");
+  const wrong = (change: object) => () => readDraftEdit({ ...good, ...change });
+  expect(wrong({ to: ["kim"] })).toThrow("“kim” is not an email address.");
+  expect(wrong({ to: [] })).toThrow("Add an address.");
+  expect(wrong({ to: Array.from({ length: 11 }, (_, n) => `a${n}@example.org`) })).toThrow("An email can go to 10 addresses at most.");
+  expect(wrong({ subject: " " })).toThrow("Write a subject.");
+  expect(wrong({ subject: "x".repeat(501) })).toThrow("The subject can have 500 characters at most.");
+  expect(wrong({ subject: "a\nBcc: b@example.org" })).toThrow("The subject holds a character that an email cannot carry.");
+  expect(wrong({ body: "" })).toThrow("Write a text.");
+  expect(wrong({ body: "x".repeat(20001) })).toThrow("The text can have 20,000 characters at most.");
 });

@@ -9,7 +9,8 @@ const line = z
   .trim()
   .min(1)
   .max(500)
-  .regex(/^[^\p{Cc}\p{Cf}]+$/u);
+  // No line breaks and no hidden characters. The two joiners stay, because emoji and Persian words are written with them.
+  .regex(/^(?:[^\p{Cc}\p{Cf}]|[\u200c\u200d])+$/u);
 const addresses = z.array(z.email()).max(10);
 const mailBody = z
   .string()
@@ -17,7 +18,34 @@ const mailBody = z
   .max(20000)
   .regex(/^[^\u0000\u202a-\u202e\u2066-\u2069]+$/);
 /** What the person can change in a draft before it goes out. */
-export const DraftEdit = z.object({ to: addresses.min(1), subject: line, body: mailBody });
+const DraftEdit = z.object({ to: addresses.min(1), subject: line, body: mailBody });
+/** Read what the person changed. A fault names the field and what is wrong with it, because the person sees it on the card. */
+export function readDraftEdit(input: unknown): z.infer<typeof DraftEdit> {
+  const read = DraftEdit.safeParse(input);
+  if (read.success) return read.data;
+  const { path, code } = read.error.issues[0]!;
+  const [field, at] = path;
+  const value = (input as Record<string, unknown> | null)?.[String(field)];
+  const words =
+    field === "to"
+      ? at !== undefined
+        ? `“${String((value as unknown[])[Number(at)])}” is not an email address.`
+        : code === "too_big"
+          ? "An email can go to 10 addresses at most."
+          : "Add an address."
+      : field === "subject"
+        ? code === "too_big"
+          ? "The subject can have 500 characters at most."
+          : typeof value !== "string" || value.trim() === ""
+            ? "Write a subject."
+            : "The subject holds a character that an email cannot carry."
+        : code === "too_big"
+          ? "The text can have 20,000 characters at most."
+          : typeof value !== "string" || value === ""
+            ? "Write a text."
+            : "The text holds a hidden character that an email cannot carry.";
+  throw new CatervasError(400, words);
+}
 const email = {
   /** Empty when the agent does not know the address. The person adds it, in the mailbox or on the card. */
   to: addresses.default([]),
