@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { MailCard, type MailReview } from "../src/MailApproval";
-import { DraftsCard, draftsDone, type MailDraft } from "../src/MailDrafts";
+import { DraftsCard, MailboxCard, draftsDone, type MailDraft } from "../src/MailDrafts";
 import { mailAgents, loadMailAccounts } from "../src/PersonalMail";
 import { buildTranscript } from "../src/chat";
 import { hostOffers } from "../src/hostOffers";
@@ -64,7 +64,7 @@ const draftsCard = (drafts: Array<Partial<MailDraft>>, more: { canSend?: boolean
       canSend: true,
       busy: false,
       error: "",
-      acts: { send: () => undefined, discard: () => undefined, edit: async () => true, allowSending: () => undefined },
+      acts: { send: () => undefined, discard: () => undefined, edit: async () => true, allowSending: () => undefined, allowDrafts: () => undefined, save: () => undefined, keepInChat: () => undefined },
       ...more,
     }),
   );
@@ -90,7 +90,20 @@ it("offers the permission to send in the card itself", () => {
   expect(buttons(html).at(-1)).toBe("Allow sending…");
   expect(buttons(html).join(" ")).not.toContain("Send all");
 });
+it("asks one time for the Drafts folder, without a card for each email", () => {
+  const html = (more: object = {}, draft: object = {}) =>
+    renderToStaticMarkup(createElement(MailboxCard, { service: "outlook", batch: { id: "b", thread: "t", discarded: 0, mailbox: true, drafts: [0, 1, 2].map((n) => ({ id: `d${n}`, to: [`kim${n}@example.org`], subject: `Subject ${n}`, body: "Text", state: "waiting", ...draft }) as MailDraft) }, mayDraft: false, address: "me@example.org", busy: false, error: "", acts: { send: () => undefined, discard: () => undefined, edit: async () => true, allowSending: () => undefined, allowDrafts: () => undefined, save: () => undefined, keepInChat: () => undefined }, ...more }));
+  expect(words(html())).toContain("3 emails are ready for your Outlook drafts");
+  expect(words(html())).not.toContain("Subject 0");
+  expect(buttons(html())).toEqual(["Allow drafts…", "Show them here instead"]);
+  const failed = html({ mayDraft: true }, { state: "failed", problem: "The mailbox did not answer." });
+  expect(words(failed)).toContain("The mailbox did not answer.");
+  expect(buttons(failed)).toEqual(["Try again", "Show them here instead"]);
+});
 it("says in one line what came of the drafts", () => {
+  expect(draftsDone("mailbox 4/4", "Outlook")).toBe("4 drafts are in your Outlook. You can read and send them there.");
+  // The emails went from the card to another place, so the card leaves nothing behind.
+  expect(draftsDone("0/0", "Outlook")).toBe("");
   expect(draftsDone("1/1", "Outlook")).toBe("You sent 1 email from Outlook.");
   expect(draftsDone("3/4", "Outlook")).toBe("You sent 3 emails from Outlook. You discarded 1.");
   expect(draftsDone("0/2", "Gmail")).toBe("You discarded 2 drafts. Nothing was sent.");
