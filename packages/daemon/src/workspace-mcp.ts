@@ -1278,7 +1278,7 @@ function guidesReadNow(items: WorkspaceItems, groupId: string, reads: ReadonlyMa
  * and counts as the read: agents once read 27,000 characters again for each line that changed.
  */
 export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, reads: Map<string, number>, name: string): string | null {
-  const changed: string[] = [];
+  const changed: { id: string; version: number; text: string }[] = [];
   for (const page of items.knowledgePages(groupId)) {
     if (!requiredGuide(page) || page.empty) continue;
     const version = items.pageVersionOf(groupId, page.id)?.version;
@@ -1293,10 +1293,11 @@ export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, rea
       }
     }
     if (changes === null) return `Read the required guide ${page.id} in full with read_artifact (whole: true), then retry ${name}.`;
-    reads.set(page.id, version!);
-    changed.push(`The required guide "${page.name}" (${page.id}) changed since you read it.\n${changes}`);
+    changed.push({ id: page.id, version: version!, text: `The required guide "${page.name}" (${page.id}) changed since you read it.\n${changes}` });
   }
-  return changed.length === 0 ? null : `${changed.join("\n\n")}\n\nNothing was done yet. Follow the rules as they are now, then retry ${name}.`;
+  // Only now, because an answer that asks for another guide in full shows none of these changes.
+  for (const { id, version } of changed) reads.set(id, version);
+  return changed.length === 0 ? null : `${changed.map((each) => each.text).join("\n\n")}\n\nNothing was done yet. Follow the rules as they are now, then retry ${name}.`;
 }
 
 /** The tools a host offers its agents, from what it offers. */

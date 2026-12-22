@@ -341,6 +341,15 @@ it("shows a thread what changed in a required guide it read, once, in place of t
   expect(refused).toContain("then retry create_page");
   // The changes were shown, so the same call goes through now.
   expect(await write()).toContain("page_");
+  // While another required guide was never read, the changes of this one are not counted as shown.
+  await tool(writer, "edit_artifact", { artifact: name, find: "- Use red.", replace: "- Use green." });
+  await tool(writer, "create_guide", { name: "Second rules", markdown: "Use when: every task\n\n- Work slowly." });
+  expect(await write()).toContain("Read the required guide");
+  await tool(reader, "read_artifact", { artifact: "Second rules" });
+  expect(await write()).toContain("- Use green.");
+  expect(await write()).toContain("page_");
+  await tool(writer, "read_artifact", { artifact: "Second rules" });
+  await tool(writer, "delete_artifact", { artifact: "Second rules" });
   // A change too long to show asks for the whole guide.
   await tool(writer, "edit_artifact", { artifact: name, append: long.replaceAll("Rule", "Extra rule") });
   expect(await write()).toContain("Read the required guide");
