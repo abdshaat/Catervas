@@ -223,6 +223,12 @@ describe("an agent's Claude connectors", () => {
     expect(now.problem).toMatch(/could not read/i);
     expect(now.connectors).toHaveLength(3);
     expect((await post(agent.id, "refresh")).problem).toBeNull();
+    // Claude Code can answer that there are none, with no word of a fault. An account that had some keeps them.
+    connectors();
+    const empty = await post(agent.id, "refresh");
+    connectors(...ALL);
+    expect(empty.problem).toMatch(/could not read/i);
+    expect(empty.connectors).toHaveLength(3);
   });
 
   it("takes the code that Claude's page can show, tells a wrong one, and can be cancelled", async () => {
@@ -333,6 +339,7 @@ if (first === "auth" && second === "login") {
 } else if (first === "mcp" && second === "list") {
   if (has("broken")) { console.log("something else went wrong"); process.exit(1); }
   if (!fs.existsSync(mine) || process.env.ENABLE_CLAUDEAI_MCP_SERVERS === "false" || process.env.ANTHROPIC_API_KEY) { console.log("No MCP servers configured. Use \`claude mcp add\` to add a server."); process.exit(0); }
+  if (fs.readFileSync(path.join(account, "connectors"), "utf8") === "") { console.log("No MCP servers configured."); process.exit(0); }
   console.log("Checking MCP server health…\\n");
   for (const line of fs.readFileSync(path.join(account, "connectors"), "utf8").split("\\n").filter(Boolean)) {
     const [name, url, ...state] = line.split(" ");
