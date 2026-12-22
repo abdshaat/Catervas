@@ -165,7 +165,8 @@ export interface DaemonOptions {
   accounts?: string | null;
   /**
    * The address of the phone relay, such as a test's stand-in, or null for none. Left out, the setting
-   * CATERVAS_PHONE_RELAY, or else none: Settings then shows nothing about phones.
+   * CATERVAS_PHONE_RELAY ("off" for none), or else the address that the account service tells an account that phones
+   * are open for. Without one, Settings shows nothing about phones.
    */
   phoneRelay?: string | null;
   /** How long the connection to the phone relay waits and how often it checks itself. Tests make it short. */
@@ -434,11 +435,11 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     home,
     vaultKey: vault.key,
   });
-  const phoneRelay = options.phoneRelay === undefined ? (setting("PHONE_RELAY") ?? null) : options.phoneRelay;
+  const phoneRelay = options.phoneRelay === undefined ? setting("PHONE_RELAY") : options.phoneRelay;
   phones = new Phones({
     vault,
     account,
-    relay: phoneRelay === null || phoneRelay === "off" ? null : phoneRelay.replace(/\/$/, ""),
+    relay: phoneRelay === "off" ? null : phoneRelay?.replace(/\/$/, ""),
     computerName: () => os.hostname(),
     version: () => ownInstall()?.version ?? "",
     answer,

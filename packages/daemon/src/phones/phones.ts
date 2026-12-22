@@ -22,8 +22,9 @@ import { RelayLink, type LinkTimes } from "./relay-link.js";
  */
 
 /*
- * The relay is at https://remote.catervas.com once it is live. Until the relay and the app are out, no address is built
- * in, so that nobody is offered a switch that cannot work. To try phones, start Catervas with CATERVAS_PHONE_RELAY.
+ * No relay's address is built in. The account service tells it to a computer whose account phones are open for, which
+ * is not everybody's until the app is out. So everybody else is offered nothing here, and their Catervas knocks at no
+ * relay. To try phones with a relay of your own, start Catervas with CATERVAS_PHONE_RELAY.
  */
 
 /** How long a QR code works, and the most phones of one computer (the account service holds to the same number). */
@@ -67,8 +68,8 @@ export interface PhonesView {
 export interface PhonesOptions {
   vault: Secrets;
   account: CatervasAccount;
-  /** The relay's address, or null where phones are switched off. */
-  relay: string | null;
+  /** The relay's address, or null where phones are switched off. Left out, the address the account service tells. */
+  relay?: string | null | undefined;
   computerName: () => string;
   version: () => string;
   /** Answer a call with Catervas's own routes, as this computer's one person. */
@@ -119,19 +120,37 @@ export class Phones {
       options.times,
     );
     options.account.onPhones((listed, askedAt) => this.take(listed, askedAt));
+    options.account.onPhoneRelay(() => {
+      // A relay that is named here stays, whatever the account service says.
+      if (options.relay !== undefined) return;
+      if (this.relay === null) this.endPairing();
+      this.link.want(false);
+      this.settle();
+    });
     options.account.onLinkChange(() => {
       // Signed out, or linked anew under another number: the old phones cannot connect any more. A new link connects.
       this.endPairing();
       this.link.want(false);
       this.book.forget();
       this.settle();
+      void this.learnRelay();
     });
+  }
+
+  private get relay(): string | null {
+    const { relay, account } = this.options;
+    return relay === undefined ? account.phoneRelay : relay;
+  }
+
+  /** Ask once whether phones are open for this account, unless that is known. Settings asks again each time it opens. */
+  private async learnRelay(): Promise<void> {
+    if (this.started && this.options.relay === undefined && this.options.account.computer !== null && this.relay === null) await this.askAccount();
   }
 
   /** The account service's list of phones: take in the new ones that signed in, and let go of the ones that left. */
   private take(listed: AccountPhone[], askedAt: number): void {
     const { computer } = this.options.account;
-    if (computer === null || this.options.relay === null) return;
+    if (computer === null || this.relay === null) return;
     this.book.identity(computer);
     const ids = new Set(listed.map((phone) => phone.id));
     // One added after the question was asked is not in the answer yet.
@@ -194,7 +213,8 @@ export class Phones {
 
   /** Tell the account service the key that phones need for this computer, or that no phone may come. */
   private async publish(): Promise<void> {
-    const { account, relay } = this.options;
+    const { relay } = this;
+    const { account } = this.options;
     if (relay === null || account.computer === null || this.closed) return;
     // It goes on already. When it ends, it looks once more, because the switch or the link possibly changed.
     if (this.publishing) return;
@@ -215,6 +235,7 @@ export class Phones {
   start(): void {
     this.started = true;
     this.settle();
+    void this.learnRelay();
     if (this.book.removed.length > 0) void this.tellRemoved();
   }
 
@@ -226,7 +247,8 @@ export class Phones {
   }
 
   view(): PhonesView {
-    const { relay, account } = this.options;
+    const { relay } = this;
+    const { account } = this.options;
     const connected = new Set(this.link.connected());
     const phones = this.book.phones(account.computer);
     return {
@@ -266,7 +288,7 @@ export class Phones {
     const secret = makeSecret();
     const until = this.now() + PAIRING_MS;
     this.pairing = { secret, until, timer: setTimeout(() => this.endPairing(), PAIRING_MS).unref() };
-    const text = pairingText({ relay: this.options.relay!, computer, name: this.options.computerName().slice(0, 80), key: this.book.identity(computer).publicKey, secret });
+    const text = pairingText({ relay: this.relay!, computer, name: this.options.computerName().slice(0, 80), key: this.book.identity(computer).publicKey, secret });
     this.settle();
     this.link.announcePairing();
     return { text, until };
@@ -297,14 +319,15 @@ export class Phones {
   }
 
   private linkedComputer(): string {
-    if (this.options.relay === null) throw new CatervasError(404, "Phones are not available in this copy of Catervas.");
+    if (this.relay === null) throw new CatervasError(404, "Phones are not available in this copy of Catervas.");
     const { computer } = this.options.account;
     if (computer === null) throw new CatervasError(409, "Sign in to your Catervas account first. Phones reach this computer through it.");
     return computer;
   }
 
   private needed(): boolean {
-    const { relay, account } = this.options;
+    const { relay } = this;
+    const { account } = this.options;
     return relay !== null && account.computer !== null && this.book.on;
   }
 
@@ -314,7 +337,8 @@ export class Phones {
   }
 
   private admission(): { address: string; headers: Record<string, string> } | null {
-    const { relay, account } = this.options;
+    const { relay } = this;
+    const { account } = this.options;
     const address = `${relay}/computer`;
     const proof = relay === null ? null : account.proof("GET", address);
     return proof === null || account.computer === null ? null : { address: address.replace(/^http/, "ws"), headers: { "x-catervas-computer": account.computer, "x-catervas-proof": proof } };

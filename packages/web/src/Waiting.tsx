@@ -264,7 +264,7 @@ export function WaitingOnYou({
                       >
                         {agent.name}
                       </button>{" "}
-                      wants to <span className="font-mono text-[12px]">{permission.tool}</span>
+                      wants to <span className={permission.review ? "" : "font-mono text-[12px]"}>{permission.tool}</span>
                     </p>
                     {permission.askFirst && sharedHere(agent) && (
                       <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
@@ -293,8 +293,8 @@ export function WaitingOnYou({
                           <span className="truncate">{option.label}</span>
                         </Button>
                       ))}
-                      <Button variant="quiet" className="ml-auto" onClick={() => openQuestion(agent, permission, onOpen)}>
-                        Open the conversation
+                      <Button {...(permission.review ? { variant: "primary" as const } : { variant: "quiet" as const, className: "ml-auto" })} onClick={() => openQuestion(agent, permission, onOpen)}>
+                        {permission.review ? "Review in the chat" : "Open the conversation"}
                       </Button>
                     </div>
                   </div>

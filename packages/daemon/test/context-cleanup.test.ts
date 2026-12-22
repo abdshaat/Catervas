@@ -1,9 +1,11 @@
 import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cleanupNeeds, CONTEXT_LIMITS, type ContextFile, type ContextProposal } from "@catervas/core";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
-import type { ContextFaults, ContextList, ContextSettings } from "../src/context/context-center.js";
-import { CLEANUP_JOB, CLEANUP_SOURCE } from "../src/context/cleanup.js";
+import { ContextCenter, MOST_WAITING_FOR_ROOM, type ContextFaults, type ContextList, type ContextSettings } from "../src/context/context-center.js";
+import { CLEANUP_GAP_MS, CLEANUP_JOB, CLEANUP_RETRY_MS, CLEANUP_SOURCE, ContextCleanup } from "../src/context/cleanup.js";
+import { Store } from "../src/store.js";
 import { proposalOrigin } from "../src/context/proposals.js";
 import { Client, tempHome } from "./helpers.js";
 
@@ -17,9 +19,9 @@ describe("when the clean-up starts, decided by code", () => {
   const file = (id: string, kind: ContextFile["kind"], characters: number) => ({ id, kind, text: "x".repeat(characters) });
 
   it("starts for a file within 10 % of its limit, and not for one at half its limit while the total is under 90 %", () => {
-    expect(cleanupNeeds([file("m", "memory", 3_800), file("p", "project", 100)])).toEqual([{ id: "m", kind: "memory", characters: 3_800, limit: 4_000, why: "file" }]);
-    expect(cleanupNeeds([file("m", "memory", 3_600)]).map((need) => need.id)).toEqual(["m"]);
-    expect(cleanupNeeds([file("m", "memory", 3_599)])).toEqual([]);
+    expect(cleanupNeeds([file("m", "memory", 5_700), file("p", "project", 100)])).toEqual([{ id: "m", kind: "memory", characters: 5_700, limit: 6_000, why: "file" }]);
+    expect(cleanupNeeds([file("m", "memory", 5_400)]).map((need) => need.id)).toEqual(["m"]);
+    expect(cleanupNeeds([file("m", "memory", 5_399)])).toEqual([]);
     expect(cleanupNeeds([file("m", "memory", 2_000), file("p", "project", 2_000), file("i", "codemap-index", 2_000)])).toEqual([]);
   });
 
@@ -29,7 +31,7 @@ describe("when the clean-up starts, decided by code", () => {
     // The index is near its own limit too, but the program writes it, and the person writes the workflows.
     expect(cleanupNeeds(files)).toEqual([
       { id: "p", kind: "project", characters: 3_590, limit: 4_000, why: "total" },
-      { id: "m", kind: "memory", characters: 3_590, limit: 4_000, why: "total" },
+      { id: "m", kind: "memory", characters: 3_590, limit: 6_000, why: "total" },
     ]);
     expect(cleanupNeeds([file("p", "project", 3_590), file("m", "memory", 3_590), file("i", "codemap-index", 3_610)])).toEqual([]);
   });
@@ -109,8 +111,8 @@ describe("context-cleanup on the installed version", () => {
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "Half" });
     agent = await client.createAgent({ name: "cato-half", groupId: group.id });
     const file = await saveMemory(group, fill(4, 0.5));
-    expect(file.text.length).toBeGreaterThan(1_900);
-    expect(file.text.length).toBeLessThanOrEqual(2_000);
+    expect(file.text.length).toBeGreaterThan(2_900);
+    expect(file.text.length).toBeLessThanOrEqual(3_000);
     expect((await client.call<ContextList>("GET", context(group))).sizes.alwaysLoaded.characters).toBeLessThan(0.9 * CONTEXT_LIMITS.alwaysLoadedTotal);
     expect(client.daemon.manager.context.contextJob(group.id, CLEANUP_JOB)).toBeNull();
     expect(client.daemon.manager.contextCleanup.check(group.id)).toEqual({ skipped: "No file is near its limit." });
@@ -120,7 +122,7 @@ describe("context-cleanup on the installed version", () => {
   it("starts a clean-up for a memory at 95 % of its limit, whose proposals change single items and wait until the person approves them", async () => {
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "Full" });
     agent = await client.createAgent({ name: "cato-full", groupId: group.id });
-    const saved = await saveMemory(group, fill(5, 0.95));
+    const saved = await saveMemory(group, fill(7, 0.95));
     expect(saved.text.length).toBeGreaterThanOrEqual(0.95 * CONTEXT_LIMITS.files.memory - 5);
     expect(saved.text.length).toBeLessThanOrEqual(CONTEXT_LIMITS.files.memory);
 
@@ -207,7 +209,7 @@ describe("context-cleanup on the installed version", () => {
   it("refuses the clean-up's proposals from any other run or conversation", async () => {
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "Other" });
     agent = await client.createAgent({ name: "cato-other", groupId: group.id });
-    const saved = await saveMemory(group, fill(5, 0.95));
+    const saved = await saveMemory(group, fill(7, 0.95));
     const kept = client.daemon.manager.context.contextJob(group.id, CLEANUP_JOB)!;
     await cleanupConversation(group);
     // The same job run by hand is not the run Catervas started, so its conversation cannot propose.
@@ -222,6 +224,112 @@ describe("context-cleanup on the installed version", () => {
     const answer = await callTool(other!, "propose_context_change", { file: "memory", action: "remove", item: saved.items![0]!.id, kind: "trap", reason: "x", evidence: "y" });
     expect(answer.isError).toBe(true);
     expect(answer.text).toMatch(/run of a job or a loop cannot propose/);
+  });
+});
+
+describe("when a clean-up starts again", () => {
+  const LIMIT = CONTEXT_LIMITS.files.memory;
+  /** An item of a sixth of this share of the memory, with its line's prefix. */
+  const sixth = (share: number) => Math.floor((share * LIMIT) / 6) - 40;
+  const SIX = ["one", "two", "three", "four", "five", "six"];
+  const item = (subject: string, length: number) => ({ kind: "trap", text: `${subject} ${`${subject}part `.repeat(120)}`.slice(0, length) });
+
+  /** A clean-up over a store of its own, with a book that only counts its runs, and a clock and wake-ups the test moves. */
+  function setUp() {
+    const home = tempHome();
+    const store = new Store(path.join(home, "catervas.db"));
+    store.saveGroup({ id: "grp_one", ownerId: "local", name: "One", connectors: [], skills: [], github: null } as never);
+    const clock = { now: Date.UTC(2026, 11, 22, 3) };
+    const runs: { id: string; state: string }[] = [];
+    const wakes = new Map<string, number>();
+    let wake: (key: string) => void = () => {};
+    const context = new ContextCenter(store.context, { now: () => clock.now });
+    const cleanup = new ContextCleanup(
+      context,
+      {
+        book: {
+          create: () => ({ id: "w_1" }),
+          save: () => ({ id: "w_1" }),
+          list: () => (runs.length > 0 ? [{ id: "w_1" }] : []),
+          runNow: () => runs[runs.push({ id: `run_${runs.length + 1}`, state: "going" }) - 1],
+          runs: () => runs,
+        } as never,
+        runner: () => "agt_one",
+        wakeupsFor: (_scope, onWake) => {
+          wake = onWake;
+          return { set: (key, at) => void wakes.set(key, at), clear: (key) => void wakes.delete(key), has: (key) => wakes.has(key), keys: () => [...wakes.keys()], start: () => {}, close: () => {} };
+        },
+      },
+      { now: () => clock.now },
+    );
+    const memory = () => context.byName("grp_one", "memory", "memory")!;
+    /** Move the clock to the wake-up that is set, and let it go off. */
+    const sleep = () => {
+      const at = wakes.get("grp_one");
+      expect(at).toBeDefined();
+      clock.now = at!;
+      wakes.delete("grp_one");
+      wake("grp_one");
+    };
+    const close = () => {
+      store.close();
+      fs.rmSync(home, { recursive: true, force: true });
+    };
+    return { context, cleanup, runs, wakes, clock, memory, sleep, close };
+  }
+
+  it("tries a run that failed again after six hours, and a finished one only after a day", () => {
+    const { context, runs, wakes, clock, memory, sleep, close } = setUp();
+    try {
+      const begun = clock.now;
+      context.save("grp_one", memory().id, { items: SIX.map((subject) => item(subject, sixth(0.95))) }, "Owner");
+      expect(runs).toHaveLength(1);
+      runs[0]!.state = "failed";
+      sleep();
+      expect(clock.now - begun).toBe(CLEANUP_RETRY_MS);
+      expect(runs).toHaveLength(2);
+      runs[1]!.state = "done";
+      sleep();
+      // The second run is six hours old: not a day yet, so a look is set for then.
+      expect(runs).toHaveLength(2);
+      sleep();
+      expect(clock.now - begun).toBe(CLEANUP_RETRY_MS + CLEANUP_GAP_MS);
+      expect(runs).toHaveLength(3);
+      // Once the memory is small again, no look is set.
+      runs[2]!.state = "done";
+      context.save("grp_one", memory().id, { items: [] }, "Owner");
+      sleep();
+      expect(runs).toHaveLength(3);
+      expect(wakes.size).toBe(0);
+    } finally {
+      close();
+    }
+  });
+
+  it("starts for a lesson that finds no room in a file that is not near its limit yet", () => {
+    const { context, cleanup, runs, memory, close } = setUp();
+    try {
+      context.save("grp_one", memory().id, { items: SIX.map((subject) => item(subject, sixth(0.88))) }, "Owner");
+      expect(runs).toHaveLength(0);
+      const waits = context.propose("grp_one", { file: memory().id, action: "add", kind: "trap", text: item("seven", 960).text, reason: "r", evidence: "e", source: "thread s1" });
+      expect(waits.state).toBe("waiting");
+      expect(runs).toHaveLength(1);
+      expect(cleanup.needs("grp_one").map((need) => need.id)).toEqual([memory().id]);
+    } finally {
+      close();
+    }
+  });
+
+  it("refuses the lesson after the last that may wait for room", () => {
+    const { context, memory, close } = setUp();
+    try {
+      context.save("grp_one", memory().id, { items: SIX.map((subject) => item(subject, sixth(0.99))) }, "Owner");
+      const propose = (n: number) => context.propose("grp_one", { file: memory().id, action: "add", kind: "trap", text: item(`lesson${String.fromCharCode(97 + n)}`, 900).text, reason: "r", evidence: "e", source: "thread s1" });
+      for (let n = 0; n < MOST_WAITING_FOR_ROOM; n++) expect(propose(n).state).toBe("waiting");
+      expect(() => propose(MOST_WAITING_FOR_ROOM)).toThrow(/can hold at most 6,000 characters/);
+    } finally {
+      close();
+    }
   });
 });
 

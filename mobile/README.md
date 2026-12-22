@@ -2,7 +2,7 @@
 
 One app for iPhone and Android, made with Expo. It controls the agents of a Catervas that runs on the person's own computer. The guide for people is `site/guide/phone.md`.
 
-**State:** a normal Catervas offers no phones yet: it needs `CATERVAS_PHONE_RELAY` with the address of a relay. The app runs in a browser of a phone's size, and its bundles for iPhone and Android are made on GitHub. It did not run on a real phone yet, and it is not in a store.
+**State:** only the accounts that the owner of Catervas opened phones for are offered phones, until after the launch. The account service tells their computers the address of the relay. The app runs in a browser of a phone's size, and its bundles for iPhone and Android are made on GitHub. It is not in a store.
 
 ## How it is built
 

@@ -45,6 +45,8 @@ export class FakeAccounts {
   readonly computers = new Map<string, Computer>();
   /** Accounts the owner invited to mail providers that are not open to everybody. */
   readonly testers = new Set<string>();
+  /** Accounts the owner opened phones for: only their computers are told of the phone relay. */
+  readonly phonesOpen = new Set<string>();
   /** Ended connections, as the daemon asked. */
   readonly ended: string[] = [];
   /** The phones of every account, by id. */
@@ -236,7 +238,7 @@ export class FakeAccounts {
       const proven = this.proven(computer.publicJwk, proof, { iss: computer.id, htm: request.method!, htu, bh });
       if (proven !== "ok") return json(401, { error: proven === "late" ? "late" : "bad-proof", words: "catervas.com could not confirm this request." });
       if (url.pathname === "/me") {
-        return json(200, { account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email), phones: this.phonesOf(computer) });
+        return json(200, { account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email), phoneRelay: this.phonesOpen.has(computer.email) ? this.relay : null, phones: this.phonesOf(computer) });
       }
       if (url.pathname === "/phones") {
         if (this.refusePhones) return json(this.refusePhones.status, { error: "refused", words: this.refusePhones.words });

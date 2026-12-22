@@ -95,6 +95,8 @@ export interface PendingPermission {
   tool: string;
   toolKind?: ToolKind;
   options: PermissionOption[];
+  /** Set for a question about the person's email, which only its card in the chat can answer. */
+  review?: "email" | "drafts";
   /** Who is asked first: the person whose message led to it, or the workspace's Owners. Anyone in it may answer. */
   askFirst?: FirstReader;
   /** When it was asked, in milliseconds, so that Waiting on you can list the newest first. */

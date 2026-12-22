@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ContextFile, ContextProposal } from "@catervas/core";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import type { ContextList, ContextSettings } from "../src/context/context-center.js";
-import { asksToRemember, personWordsOf, proposalOrigin, PROPOSE_CONTEXT_TOOL } from "../src/context/proposals.js";
+import { nearness } from "../src/context/context-center.js";
+import { addWaitingLessons, asksToRemember, personWordsOf, proposalOrigin, PROPOSE_CONTEXT_TOOL } from "../src/context/proposals.js";
 import { WORKSPACE_TEXT, workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { WORKSPACE_KNOWLEDGE_GUIDE } from "../src/briefing.js";
 import { Client, tempHome } from "./helpers.js";
@@ -82,6 +83,27 @@ describe("who may propose, from the person's words", () => {
     expect(PROPOSE_CONTEXT_TOOL.description).toMatch(/not to add_knowledge, which keeps facts about the workspace and the person/);
     expect(WORKSPACE_KNOWLEDGE_GUIDE.join(" ")).toMatch(/code, tests or repository.*propose_context_change/);
     expect(workspaceInstructions({ goal: true, threads: true, designSystem: true, context: true }).length).toBeLessThanOrEqual(4096);
+  });
+});
+
+describe("two lessons that say nearly the same", () => {
+  const npm = "If npm 12 blocks the node-pty install script during the package check, use `npm_config_allow_scripts=node-pty node scripts/check-package.mjs` for that check only. This command leaves the user settings intact.";
+  const prText = "`gh pr edit N --body-file F` warns about Projects (classic) and does not save the body. Use `gh api -X PATCH repos/catervas/shop/pulls/N -F body=@F`, then read the body back.";
+
+  it("are found in other words and at another length", () => {
+    expect(nearness(npm, "On npm 12.2.3, if scripts/check-package.mjs fails because npm blocks the node-pty build, use npm_config_allow_scripts=node-pty node scripts/check-package.mjs for this test only. The default installation can still fail.")).toBeGreaterThan(0);
+    expect(nearness(prText, "gh pr edit with --body-file prints a Projects (classic) warning and the body is not saved. Use gh api -X PATCH repos/catervas/shop/pulls/N with body=@F instead.")).toBeGreaterThan(0);
+  });
+
+  it("are not two lessons on one subject, a short one beside a long one, or two short ones", () => {
+    expect(nearness(prText, "gh pr checks N answers 403 in catervas/ops, so read the run with gh api repos/catervas/ops/actions/runs.")).toBe(0);
+    expect(
+      nearness(
+        "In catervas/ops, every GitHub Actions \"test\" run fails since 19 December, on main too: its jobs end after a few seconds with zero steps and no runner, so they never start. The agent's token cannot read check runs or statuses there. Prove a change of ops locally instead: run pnpm test and node build.mjs --strict in website/ after a change.",
+        "The tests of accounts/ in catervas/ops read wrangler.jsonc. Run pnpm test after a change there.",
+      ),
+    ).toBe(0);
+    expect(nearness("Close the drawer first.", "Close the drawer first.")).toBe(0);
   });
 });
 
@@ -205,6 +227,79 @@ describe("propose_context_change on the installed version", () => {
     const removal = JSON.parse(await propose(session, { file: "memory", action: "remove", item: docker.id, kind: "trap", reason: "It no longer holds.", evidence: "PR 20 runs the tests without Docker." }));
     expect(removal.state).toBe("waiting");
     expect(removal.message).toMatch(/more than 20 %/);
+    await accept(false);
+  });
+
+  it("keeps a lesson that finds the memory full, and adds it by itself once there is room", async () => {
+    const shop = group;
+    group = await client.call("POST", "/api/groups", { name: "Full shop" });
+    const writer = agent;
+    agent = await client.createAgent({ name: "cato-full", groupId: group.id });
+    try {
+      await accept(true);
+      const file = await memory();
+      const subjects = ["invoice", "printer", "warehouse", "holiday", "drawer", "receipt"];
+      const items = subjects.map((subject) => ({ kind: "trap", text: `${subject}: ${`${subject}detail `.repeat(90)}`.slice(0, 955).replace(/ $/, "x") }));
+      await client.call("PUT", context(`/files/${file.id}`), { items });
+      const session = await conversation("Fix the till");
+      const lesson = { ...trap, text: `The till rounds down when the drawer is open, so close the drawer before a test of the totals. ${"Close it first. ".repeat(12)}` };
+      const answer = JSON.parse(await propose(session, lesson));
+      expect(answer.state).toBe("waiting");
+      expect(answer.message).toMatch(/kept, but its file is full, so it waits/);
+      expect(answer.message).toMatch(/Catervas adds it by itself/);
+      expect((await memory()).items).toHaveLength(6);
+      expect(client.daemon.manager.context.waitingForRoom(group.id).map((each) => each.id)).toEqual([answer.proposal]);
+      expect(await propose(session, lesson)).toMatch(/A lesson that waits for room \(ctxp_\w+\) says nearly the same/);
+
+      // A change of an item that finds no room is refused as before.
+      expect(await propose(session, { ...trap, action: "change", item: (await memory()).items![0]!.id, text: "x".repeat(1000) })).toMatch(/can hold at most 6,000 characters/);
+
+      // Another lesson moves on to the note of its area, which has room, so it no longer waits.
+      client.daemon.manager.context.saveCodemap(group.id, { kind: "codemap-note", repository: "catervas/shop", name: "till", text: "Folder `till/`.", describesCommit: "abc1234" });
+      const area = { ...trap, text: `The scanner reads a wrinkled label twice, so count the labels by hand in a test of the scanner. ${"Count them twice. ".repeat(12)}` };
+      const waits = JSON.parse(await propose(session, area));
+      expect(waits.message).toMatch(/propose it now for the note of that area/);
+      expect(JSON.parse(await propose(session, { ...area, file: "catervas/shop/till" })).state).toBe("approved");
+      expect((await proposals("refused")).map((each) => each.id)).toContain(waits.proposal);
+
+      // A person removes an item: the lesson goes in at once, with no answer from anybody.
+      const now = await memory();
+      await client.call("PUT", context(`/files/${file.id}`), { items: now.items!.slice(1).map(({ id, text, kind }) => ({ id, text, kind })) });
+      expect((await memory()).items!.map((item) => item.text)).toContain(lesson.text.trim());
+      expect((await proposals("waiting")).filter((each) => each.id === answer.proposal)).toEqual([]);
+
+    } finally {
+      group = shop;
+      agent = writer;
+    }
+  });
+
+  it("refuses a lesson that says nearly the same as an item, names that item, and takes it when the agent says that it is different", async () => {
+    const session = await conversation("Fix the package check");
+    await accept(true);
+    const text = "If npm blocks the node-pty install script during the package check, run npm_config_allow_scripts=node-pty node scripts/check-package.mjs for that check only.";
+    const kept = JSON.parse(await propose(session, { ...trap, text }));
+    expect(kept.state).toBe("approved");
+    const item = (await memory()).items!.find((each) => each.text === text)!;
+    const copy = { ...trap, text: "When npm refuses the install script of node-pty in the package check, run npm_config_allow_scripts=node-pty node scripts/check-package.mjs." };
+    const refused = await propose(session, copy);
+    expect(refused).toContain(`The item ${item.id} in memory says nearly the same`);
+    expect(refused).toContain("different: true");
+    const other = JSON.parse(await propose(session, { ...trap, text: "The package check needs an empty folder, or npm takes the workspace copy." }));
+    expect(other.state).toBe("approved");
+    expect(JSON.parse(await propose(session, { ...copy, different: true })).state).toBe("approved");
+    await accept(false);
+  });
+
+  it("leaves a lesson from before the setting was switched on to the person", async () => {
+    await accept(false);
+    const session = await conversation("Fix the labels");
+    const answer = JSON.parse(await propose(session, { ...trap, text: "Labels wider than the paper lose their last letters." }));
+    expect(answer.state).toBe("waiting");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await accept(true);
+    expect(addWaitingLessons(client.daemon.manager.context, group.id)).toEqual([]);
+    expect((await proposals("waiting")).map((each) => each.id)).toContain(answer.proposal);
     await accept(false);
   });
 

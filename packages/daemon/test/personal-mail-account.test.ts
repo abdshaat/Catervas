@@ -151,6 +151,29 @@ describe("connecting Outlook by account", () => {
     expect(vault.get(mailKey(outlook))).toBeUndefined();
   });
 
+  it("gives the place of a connection back when the sign-in is not kept", async () => {
+    await linkAccount();
+    relay.token = { ...relay.token, scope: "offline_access User.Read" };
+    await connectByAccount();
+    await vi.waitFor(() => expect(accounts.ended).toEqual(["con_1"]));
+    // So does the choice of another mailbox than the connected one, and the connected one stays.
+    relay.token = { ...relay.token, scope: "offline_access User.Read Mail.Read" };
+    await connectByAccount();
+    graph.mockImplementation(async () => Response.json({ id: "graph-user-2", mail: "kim@outlook.example" }));
+    await connectByAccount();
+    await vi.waitFor(() => expect(accounts.ended).toEqual(["con_1", "con_3"]));
+    expect(mail.status(outlook, true).address).toBe("sam@outlook.example");
+  });
+
+  it("gives the places of an agent back when the agent is deleted, and only of that agent", async () => {
+    await linkAccount();
+    await connectByAccount();
+    await connectByAccount({ ...outlook, person: "another-person" });
+    await connectByAccount({ ...outlook, agent: "second-agent" });
+    mail.forgetAgent("agent");
+    await vi.waitFor(() => expect([...accounts.ended].sort()).toEqual(["con_1", "con_2"]));
+  });
+
   it("shows what the account service said when it refuses the start, and keeps nothing", async () => {
     await linkAccount();
     relay.refuse = { status: 429, reason: "over-limit", words: "Your Catervas account started an email sign-in 10 times in the last 24 hours, which is the limit." };
@@ -171,8 +194,8 @@ describe("renewing Outlook by account", () => {
   /** One read of the mailbox, approved by the person, as an agent asks for it. */
   async function read() {
     const task = mail.use(outlook, "thread", { action: "search", query: "hello" }, () => true);
-    await vi.waitFor(() => expect(mail.review(outlook, "thread")).toBeTruthy());
-    mail.answer(outlook, "thread", mail.review(outlook, "thread")!.idOfReview, true);
+    await vi.waitFor(() => expect(mail.reviews(outlook, "thread")[0]).toBeTruthy());
+    mail.answer(outlook, "thread", mail.reviews(outlook, "thread")[0]!.idOfReview, true);
     return task;
   }
 
@@ -228,12 +251,31 @@ describe("renewing Outlook by account", () => {
   });
 });
 
+describe("a mailbox by account after the account of this computer changed", () => {
+  it("says at once that it must be connected again, and works again after that", async () => {
+    await linkAccount();
+    await connectByAccount();
+    expect(mail.status(outlook, true)).toMatchObject({ again: false, address: "sam@outlook.example" });
+    await account.signOut();
+    expect(mail.status(outlook, true)).toMatchObject({ again: true, error: "The Catervas account of this computer changed. Connect this mailbox again." });
+    await linkAccount("kim@example.com");
+    expect(mail.status(outlook, true)).toMatchObject({ again: true, ways: { account: "ready" } });
+    graph.mockClear();
+    await expect(mail.use(outlook, "thread", { action: "search", query: "hello" }, () => true)).rejects.toThrow("Connect this mailbox again");
+    expect(graph).not.toHaveBeenCalled();
+    await connectByAccount();
+    const now = mail.status(outlook, true);
+    expect(now).toMatchObject({ again: false, address: "sam@outlook.example" });
+    expect(now.error).toBeUndefined();
+  });
+});
+
 describe("Catervas's limits on calls to a mailbox by account", () => {
   /** One read of a mailbox, approved by the person. */
   async function read(scope = outlook) {
     const task = mail.use(scope, "thread", { action: "search", query: "hello" }, () => true);
-    await vi.waitFor(() => expect(mail.review(scope, "thread")).toBeTruthy());
-    mail.answer(scope, "thread", mail.review(scope, "thread")!.idOfReview, true);
+    await vi.waitFor(() => expect(mail.reviews(scope, "thread")[0]).toBeTruthy());
+    mail.answer(scope, "thread", mail.reviews(scope, "thread")[0]!.idOfReview, true);
     return task;
   }
   const mailCalls = () => graph.mock.calls.filter(([url]) => String(url).includes("/messages")).length;
@@ -278,6 +320,46 @@ describe("Catervas's limits on calls to a mailbox by account", () => {
     await read();
     await read();
     expect(mailCalls()).toBe(2);
+  });
+});
+
+describe("drafts of a mailbox by account", () => {
+  it("wait while the account changes, and go out after the mailbox is connected again", async () => {
+    await linkAccount();
+    await connectByAccount();
+    vault.set(mailKey(outlook), JSON.stringify({ ...JSON.parse(vault.get(mailKey(outlook))!), send: true }));
+    await account.signOut();
+    await linkAccount("kim@example.com");
+    // The agent writes on. The email waits in draft, and a send says what to do first.
+    const written = mail.use(outlook, "thread", { action: "send", to: ["kim@example.com"], subject: "Hello", body: "Hi" }, () => true);
+    expect(await written).toContain("on a card in the chat");
+    const send = () => mail.drafts.send(outlook, "thread", mail.drafts.of(outlook, "thread")!.drafts.map((each) => each.id), (draft) => mail.deliver(outlook, draft, () => true));
+    graph.mockClear();
+    await send();
+    expect(mail.drafts.of(outlook, "thread")!.drafts).toMatchObject([{ state: "failed", problem: "The Catervas account of this computer changed. Connect this mailbox again." }]);
+    expect(graph).not.toHaveBeenCalled();
+    relay.token = { ...relay.token, scope: "offline_access User.Read Mail.Read Mail.Send" };
+    await connectByAccount();
+    await send();
+    expect(mail.drafts.of(outlook, "thread")).toBeUndefined();
+  });
+});
+
+describe("the Drafts folder of a mailbox by account", () => {
+  it("asks the relay for the one permission more, and then puts the emails there", async () => {
+    await linkAccount();
+    await connectByAccount();
+    for (const n of [1, 2]) await mail.use(outlook, "thread", { action: "draft", to: [`p${n}@example.com`], subject: `S${n}`, body: "B" }, () => true);
+    expect(mail.batches(outlook, "thread")).toMatchObject([{ mailbox: true, drafts: [{}, {}] }]);
+    relay.token = { ...relay.token, scope: "offline_access User.Read Mail.Read Mail.ReadWrite" };
+    const { url } = await mail.begin(outlook, {}, false, () => true, true, true);
+    expect(new URL(url).searchParams.get("scope")).toBe("offline_access User.Read Mail.Read Mail.ReadWrite");
+    expect(await browse(url)).toContain("Connected");
+    await vi.waitFor(() => expect(mail.batches(outlook, "thread")).toEqual([]));
+    expect(graph.mock.calls.filter(([to, init]) => String(to).endsWith("/me/messages") && init?.method === "POST")).toHaveLength(2);
+    expect(mail.status(outlook, true)).toMatchObject({ mayDraft: true, send: false, way: "account" });
+    // The connection from before the permission gave its place back.
+    await vi.waitFor(() => expect(accounts.ended).toEqual(["con_1"]));
   });
 });
 

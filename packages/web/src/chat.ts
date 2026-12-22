@@ -39,6 +39,8 @@ export type ChatItem =
       id: string;
       tool: string;
       options: PermissionOption[];
+      /** The person's email: a question, drawn by MailApproval, or the agent's drafts, drawn by MailDrafts. */
+      review?: "email" | "drafts";
       /**
        * For a request to change the harness's mode, such as leaving plan mode:
        * the text that comes with it, which is the plan to be approved.
@@ -242,12 +244,15 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       }
       case "permission.request": {
+        // Catervas answered this one itself, at once. The person never saw it, so nothing says that they allowed it.
+        if (event.auto) break;
         const permission: Extract<ChatItem, { kind: "permission" }> = {
           kind: "permission",
           key: seq,
           id: event.id,
           tool: event.tool,
           options: event.options,
+          ...(event.review && { review: event.review }),
           ...(event.askedBy !== undefined && { askedBy: event.askedBy }),
         };
         if (event.toolKind === "switch_mode" && event.toolCallId !== undefined) {
@@ -396,6 +401,9 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
     const detail = tool ? (textOf(tool.input) ?? textOf(tool.output)) : null;
     if (detail) permission.detail = detail;
   }
+  // Drafts that wait stay at the end of the chat, where the person sees them, however long the chat goes on.
+  const drafts = items.filter((item) => item.kind === "permission" && item.review === "drafts" && item.choice === undefined);
+  if (drafts.length > 0) return { items: [...items.filter((item) => !drafts.includes(item)), ...drafts], busy };
   return { items, busy };
 }
 

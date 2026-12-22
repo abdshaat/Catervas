@@ -2,6 +2,7 @@ import { retiredProgram } from "@catervas/adapters";
 import { cleanupNeeds, itemLine, projectSections, type CleanupNeed, type ContextFile, type ContextProposal } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import { parseJobSave, type JobBook } from "../job-book.js";
+import type { Wakeups, WakeupsFor } from "../wakeups.js";
 import type { ContextCenter } from "./context-center.js";
 
 /*
@@ -11,7 +12,8 @@ import type { ContextCenter } from "./context-center.js";
  * proposes changes one item at a time. It joins items that say the same thing and removes items that no longer hold,
  * with a reason for each. It never adds an item and never writes a new text for a whole file.
  *
- * - When. Code decides, never the model: cleanupNeeds (core) after each new version of a file. No run starts while one
+ * - When. Code decides, never the model: cleanupNeeds (core) after each new version of a file, and when a new lesson
+ *   finds its file full and waits for room. A run that failed is tried again after CLEANUP_RETRY_MS. No run starts while one
  *   is going, while proposals of an earlier clean-up still wait, or within CLEANUP_GAP_MS of the last start, so that
  *   approving its proposals one by one does not start a paid run each time.
  * - Proof of origin. Catervas makes the job itself and keeps its id in context_jobs, with the run it started last. A
@@ -30,11 +32,16 @@ export const CLEANUP_SOURCE = `job ${CLEANUP_JOB}`;
 /** The least time between two runs that Catervas starts itself. */
 export const CLEANUP_GAP_MS = 24 * 60 * 60 * 1000;
 
+/** The least time after a run that failed, such as one that met the limit of the person's plan. */
+export const CLEANUP_RETRY_MS = 6 * 60 * 60 * 1000;
+
 /** What the clean-up needs of the host. */
 export interface CleanupHost {
-  book: Pick<JobBook, "create" | "save" | "runNow" | "list">;
+  book: Pick<JobBook, "create" | "save" | "runNow" | "list" | "runs">;
   /** The agent that runs the workspace's own jobs: its first agent people talk to, or null. */
   runner(groupId: string): string | null;
+  /** The wake-ups at which the clean-up looks again after a run. Left out, it looks only when a file changes. */
+  wakeupsFor?: WakeupsFor;
 }
 
 /** The agent that runs the workspace's own jobs: its first agent people talk to whose program Catervas still runs. */
@@ -98,21 +105,64 @@ function fitStep(text: string, limit = 9_800): string {
 export class ContextCleanup {
   private readonly now: () => number;
   private readonly gapMs: number;
+  private readonly retryMs: number;
+  private readonly wakeups: Wakeups | null;
 
   constructor(
     private readonly center: ContextCenter,
     private readonly host: CleanupHost,
-    options: { now?: () => number; gapMs?: number } = {},
+    options: { now?: () => number; gapMs?: number; retryMs?: number } = {},
   ) {
     this.now = options.now ?? Date.now;
     this.gapMs = options.gapMs ?? CLEANUP_GAP_MS;
+    this.retryMs = options.retryMs ?? CLEANUP_RETRY_MS;
+    this.wakeups = host.wakeupsFor?.(CLEANUP_JOB, (groupId) => this.woken(groupId), this.now) ?? null;
     center.onChanged((groupId) => void this.check(groupId));
+    center.onNoRoom((groupId) => void this.check(groupId));
   }
 
-  /** The files to clean now, by code. */
+  /** Begin going off: a look kept from before goes off at its time, or at once if that has passed. */
+  start(): void {
+    this.wakeups?.start();
+  }
+
+  close(): void {
+    this.wakeups?.close();
+  }
+
+  /** A look after a run: start the next one when a file still needs it, or look again when the gap is over. */
+  private woken(groupId: string): void {
+    try {
+      if ("runId" in this.check(groupId) || this.needs(groupId).length === 0) return;
+      const started = this.center.contextJob(groupId, CLEANUP_JOB)?.startedAt;
+      if (started != null && this.now() - started < this.gapMs) this.wakeups?.set(groupId, started + this.gapMs);
+    } catch (error) {
+      // The workspace can be gone by now. A timer has nobody to tell.
+      console.error(`The clean-up could not look at ${groupId}: ${(error as Error).message}`);
+    }
+  }
+
+  /** Whether the last run ended without doing its work, such as one that met the limit of the person's plan. */
+  private lastRunFailed(groupId: string): boolean {
+    const kept = this.center.contextJob(groupId, CLEANUP_JOB);
+    if (!kept?.runId) return false;
+    try {
+      return this.host.book.runs(kept.jobId, { groupId }).find((run) => run.id === kept.runId)?.state === "failed";
+    } catch {
+      return false;
+    }
+  }
+
+  /** The files to clean now, by code: those near their limit, and those with no room for a lesson that waits. */
   needs(groupId: string): CleanupNeed[] {
     const files = this.center.list(groupId).files.map((summary) => this.center.read(groupId, summary.id));
-    return cleanupNeeds(files, this.center.limits);
+    const needs = cleanupNeeds(files, this.center.limits);
+    const full = new Set(this.center.waitingForRoom(groupId).map((proposal) => proposal.fileId));
+    for (const file of files) {
+      if (!full.has(file.id) || needs.some((need) => need.id === file.id)) continue;
+      needs.push({ id: file.id, kind: file.kind, characters: file.text.length, limit: this.center.limits.files[file.kind], why: "file" });
+    }
+    return needs;
   }
 
   /**
@@ -126,13 +176,14 @@ export class ContextCleanup {
       return { skipped: "Proposals of the last clean-up still wait for the person." };
     }
     const kept = this.center.contextJob(groupId, CLEANUP_JOB);
-    if (kept?.startedAt != null && this.now() - kept.startedAt < this.gapMs) return { skipped: "A clean-up started less than a day ago." };
+    if (kept?.startedAt != null && this.now() - kept.startedAt < (this.lastRunFailed(groupId) ? this.retryMs : this.gapMs)) return { skipped: "A clean-up started less than a day ago." };
     const runner = this.host.runner(groupId);
     if (runner === null) return { skipped: "The workspace has no agent to run the clean-up." };
     try {
       const jobId = this.writeJob(groupId, runner, needs, kept?.jobId ?? null);
       const run = this.host.book.runNow(jobId, { groupId });
       this.center.contextJobStarted(groupId, CLEANUP_JOB, run.id, Object.fromEntries(needs.map((need) => [need.id, need.characters])));
+      this.wakeups?.set(groupId, this.now() + this.retryMs);
       return { runId: run.id };
     } catch (error) {
       if (error instanceof CatervasError) return { skipped: error.message };
