@@ -5,7 +5,7 @@ description: Five steps from nothing to the first task done by your own agent. E
 # Quick start
 
 ::: tip Windows or a Mac?
-[The desktop app](/guide/desktop-app) is quicker. It needs no terminal, and it brings everything that Catervas needs.
+[A desktop app](/guide/desktop-app) that needs no terminal will come later. It is not available yet.
 :::
 
 This page takes you from nothing to the first task done by your agent, in four steps. The first time takes about 30 minutes. Each step links to a page with more detail.
