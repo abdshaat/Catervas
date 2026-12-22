@@ -11,7 +11,7 @@ import { agentState, ago, threadState } from "../../src/words";
 /** One agent: its state, and its threads with the unsettled ones first. */
 export default function Agent() {
   const { agent: id } = useLocalSearchParams<{ agent: string }>();
-  const { agents, threads } = usePhone(phone);
+  const { agents, threads, link } = usePhone(phone);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
@@ -43,7 +43,7 @@ export default function Agent() {
       <LinkBar />
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
         <View style={{ paddingHorizontal: 20, paddingTop: 16, gap: 14 }}>
-          <StateMark {...agentState(agent)} />
+          {link === "online" && <StateMark {...agentState(agent)} />}
           {(agent.retired ?? agent.error) && <Words size={14}>{agent.retired ?? agent.error}</Words>}
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Button

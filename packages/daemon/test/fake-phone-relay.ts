@@ -91,6 +91,11 @@ export class FakePhoneRelay {
     }
   }
 
+  /** Say that a phone was removed, though it was not, as a relay in the wrong hands could. */
+  claimRemoved(phone: string): void {
+    for (const { computer } of this.meetings.values()) computer.send(JSON.stringify({ type: "removed", phone }));
+  }
+
   /** Give the computer a frame that no phone sent, as a relay in the wrong hands could. */
   forge(channel: number, bytes: Buffer, open?: "pair" | "phone"): void {
     for (const { computer } of this.meetings.values()) {
@@ -131,6 +136,8 @@ export class FakePhoneRelay {
   private phone(computer: string, ws: WebSocket, phone: string | null): void {
     const meeting = this.meetings.get(computer);
     if (!meeting) return ws.close(4404);
+    // A phone that comes back leaves a dead connection behind.
+    if (phone !== null) for (const each of meeting.phones.values()) if (each.phone === phone) each.socket.close(4409);
     const channel = ++this.channel;
     meeting.phones.set(channel, { socket: ws, phone });
     meeting.computer.send(JSON.stringify({ type: "open", channel, kind: phone === null ? "pair" : "phone", ...(phone !== null && { phone }) }));

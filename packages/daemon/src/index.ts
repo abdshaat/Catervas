@@ -442,6 +442,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     computerName: () => os.hostname(),
     version: () => ownInstall()?.version ?? "",
     answer,
+    newestEvent: (agentId) => (store.agents.getAgent(agentId) ? manager.lastEventNumber(agentId) : null),
     own: () => ({ url: baseUrl(), token }),
     ...(options.phoneTimes && { times: options.phoneTimes }),
   });

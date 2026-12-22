@@ -1,4 +1,4 @@
-import { SecureChannel, PROLOGUE, TO_PHONE_LIMIT } from "./channel.js";
+import { SecureChannel, PROLOGUE, TO_COMPUTER_LIMIT, TO_PHONE_LIMIT } from "./channel.js";
 import { fromBase64url, textOf, toBase64url, utf8 } from "./bytes.js";
 import { CLOSED, ComputerMessage, Hello, PairAnswer, type CallMethod, type LiveMessage, type PairAsk, type PhoneMessage } from "./messages.js";
 import { Initiator, keyPairOf, makeKeyPair } from "./noise.js";
@@ -186,16 +186,18 @@ export class ComputerLink {
   }
 
   /** Ask the computer for something, as the dashboard asks: a method, an address and what to send. */
-  call<T>(method: CallMethod, path: string, body?: unknown): Promise<T> {
+  call<T>(method: CallMethod, path: string, body?: unknown, once?: string): Promise<T> {
     if (!this.channel) return Promise.reject(new RemoteError(503, "The computer is not connected."));
     const id = ++this.lastCall;
+    const message: PhoneMessage = { t: "call", id, method, path, ...(body !== undefined && { body }), ...(once !== undefined && { once }) };
+    if (utf8(JSON.stringify(message)).length > TO_COMPUTER_LIMIT) return Promise.reject(new RemoteError(413, "This is too long to send from a phone."));
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.calls.delete(id);
         reject(new RemoteError(504, NO_REPLY));
       }, CALL_MS);
       this.calls.set(id, { resolve: resolve as (body: unknown) => void, reject, timer });
-      this.say({ t: "call", id, method, path, ...(body !== undefined && { body }) });
+      this.say(message);
     });
   }
 

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ComputerLink, Initiator, PROLOGUE, makeKeyPair, pairWith, readPairing, utf8, type Connect, type LinkState, type LiveMessage, type PairedComputer, type PhoneAgent } from "@catervas/remote";
 import type { AgentView, PhonesView, SessionView } from "../src/index.js";
+import { MISSED_LIMIT } from "../src/phones/phone-session.js";
 import { FakeAccounts } from "./fake-accounts.js";
 import { FakePhoneRelay } from "./fake-phone-relay.js";
 import { Client, boot, sleep, tempHome } from "./helpers.js";
@@ -207,6 +208,58 @@ describe("a paired phone", () => {
     await sleep(5);
     await client.call("POST", "/api/account/refresh");
     expect((await phones()).phones.map((each) => each.id)).toEqual([kept.phone]);
+  });
+
+  it("stops counting at the account service when it was removed here while catervas.com was away", async () => {
+    const [gone, kept] = [await pair(), await pair()];
+    const known = accounts.phones.get(gone.phone)!;
+    await client.call("DELETE", `/api/phones/${gone.phone}`);
+    accounts.phones.set(gone.phone, known);
+    await sleep(5);
+    await client.call("POST", "/api/account/refresh");
+    await until("it is removed there too", () => [...accounts.phones.keys()], (ids) => ids.length === 1);
+    expect([...accounts.phones.keys()]).toEqual([kept.phone]);
+  });
+
+  it("stays when only the relay says that it was removed", async () => {
+    const paired = await pair();
+    const { states, online } = open(paired);
+    await online();
+    relay.claimRemoved(paired.phone);
+    await sleep(200);
+    expect((await phones()).phones.map((each) => each.id)).toEqual([paired.phone]);
+    expect(states.at(-1)).toBe("online");
+  });
+
+  it("does a thing once when it asks again with the same name", async () => {
+    const { link, online } = open(await pair());
+    await online();
+    const own = await client.newSession(agent.id);
+    const send = () => link.call("POST", `/api/agents/${agent.id}/sessions/${own.id}/prompt`, { text: "echo only once" }, "the-same-name");
+    expect(await Promise.all([send(), send()])).toEqual([{ ok: true }, { ok: true }]);
+    expect(await send()).toEqual({ ok: true });
+    await client.waitForEvents(agent.id, (events) => events.some((each) => each.sessionId === own.id && each.event.type === "turn.end"));
+    const said = (await client.events(agent.id)).filter((each) => each.sessionId === own.id && each.event.type === "message.delta" && each.event.role === "user");
+    expect(said).toHaveLength(1);
+  });
+
+  it("is told of a gap instead of every event it missed in a long absence", async () => {
+    const own = await client.newSession(agent.id);
+    await client.ask(agent.id, own.id, `stream ${MISSED_LIMIT + 20} 0`);
+    const { link, live, online } = open(await pair());
+    await online();
+    link.follow(agent.id, 1);
+    await until("the agent is followed", () => live.some((each) => each.type === "subscribed"));
+    expect(live.filter((each) => each.type === "event")).toEqual([]);
+    expect(live.map((each) => each.type)).toContain("gap");
+  });
+
+  it("is not sent a message that is too long, and stays connected", async () => {
+    const { link, states, online } = open(await pair());
+    await online();
+    await expect(link.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/prompt`, { text: "x".repeat(1_100_000) })).rejects.toMatchObject({ status: 413 });
+    expect(await link.call("GET", "/api/agents")).toEqual(expect.any(Array));
+    expect(states.at(-1)).toBe("online");
   });
 
   it("comes back by itself after the relay was away, and misses nothing", async () => {

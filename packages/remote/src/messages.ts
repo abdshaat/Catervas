@@ -28,7 +28,11 @@ export const CallMethod = z.enum(["GET", "POST"]);
 export type CallMethod = z.infer<typeof CallMethod>;
 
 export const PhoneMessage = z.discriminatedUnion("t", [
-  z.object({ t: z.literal("call"), id: z.number().int().positive(), method: CallMethod, path: z.string().max(2000), body: z.unknown().optional() }),
+  /**
+   * `once` names something the person does one time, such as sending a message. A phone that lost the answer asks again
+   * with the same name, and the computer gives the first answer instead of doing it twice.
+   */
+  z.object({ t: z.literal("call"), id: z.number().int().positive(), method: CallMethod, path: z.string().max(2000), body: z.unknown().optional(), once: z.string().min(8).max(64).optional() }),
   /** Hear an agent's events: everything after the number given, or only what happens from now on. */
   z.object({ t: z.literal("follow"), agentId: z.string().min(1).max(100), after: z.number().int().min(0).optional() }),
   z.object({ t: z.literal("leave"), agentId: z.string().min(1).max(100) }),
@@ -54,4 +58,6 @@ export const CLOSED = {
   /** A newer connection of the same computer took this one's place. */
   replaced: 4409,
   tooMuch: 4429,
+  /** Something in the encrypted channel could not be read or understood. A new connection begins afresh. */
+  broken: 4400,
 } as const;

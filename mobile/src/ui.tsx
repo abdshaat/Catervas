@@ -63,14 +63,14 @@ export function StateMark({ words, tone }: { words: string; tone: Tone }) {
   );
 }
 
-export function Row({ title, detail, state, onPress }: { title: string; detail?: string | null; state?: { words: string; tone: Tone }; onPress: () => void }) {
+export function Row({ title, detail, state, inCard, onPress }: { title: string; detail?: string | null; state?: { words: string; tone: Tone } | undefined; inCard?: boolean; onPress: () => void }) {
   const colours = useColours();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[title, state?.words, detail].filter(Boolean).join(", ")}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { borderBottomColor: colours.line, backgroundColor: pressed ? colours.sunken : "transparent" }]}
+      style={({ pressed }) => [styles.row, { borderBottomColor: colours.line, backgroundColor: pressed ? colours.sunken : "transparent" }, inCard && styles.inCard]}
     >
       <View style={styles.grow}>
         <Words bold lines={2}>
@@ -94,5 +94,6 @@ export const styles = StyleSheet.create({
   state: { flexDirection: "row", alignItems: "center", gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60, paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  inCard: { paddingHorizontal: 0, paddingVertical: 0, minHeight: 44, borderBottomWidth: 0 },
   grow: { flex: 1, minWidth: 0 },
 });

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { ChatAnswer, StoredEvent, ThreadRequest, ThreadState } from "@catervas/core";
-import { ComputerLink, RemoteError, pairWith, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAgent, type PhoneGroup } from "@catervas/remote";
+import { ComputerLink, RemoteError, makeSecret, pairWith, toBase64url, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAgent, type PhoneGroup } from "@catervas/remote";
 import { withComputer, type Keychain } from "./computers";
 import { mergeEvents } from "./words";
 
@@ -20,6 +20,8 @@ export interface Chat {
   /** Whether the computer has older turns than these. */
   more: boolean;
   loading: boolean;
+  /** Whether its latest turns were read. Live events alone are never the whole thread. */
+  read: boolean;
 }
 
 export interface State {
@@ -40,6 +42,7 @@ export interface State {
 }
 
 const EMPTY = { link: "connecting" as LinkState, loaded: false, groups: [], agents: [], threads: {}, chats: {} };
+const NEW_CHAT: Chat = { events: [], more: false, loading: true, read: false };
 const chatKey = (agentId: string, sessionId: string) => `${agentId}/${sessionId}`;
 
 /**
@@ -55,6 +58,10 @@ export class Phone {
   private open: { agentId: string; sessionId: string } | null = null;
   private readonly stale = new Map<string, ReturnType<typeof setTimeout>>();
   private subscribed: { agentId: string; done: () => void } | null = null;
+  /** Histories that are read at this moment. */
+  private readonly reading = new Set<string>();
+  /** The keychain could not be read, so nothing may be written over what it holds. */
+  private locked = false;
 
   constructor(
     private readonly keychain: Keychain,
@@ -73,12 +80,29 @@ export class Phone {
 
   async begin(): Promise<void> {
     if (this.state.ready) return;
-    const computers = await this.keychain.read().catch(() => []);
-    this.set({ ready: true, computers });
+    try {
+      await this.unlock();
+    } catch {
+      this.locked = true;
+      this.set({ problem: "This phone's keychain could not be read. Close the app and open it again." });
+    }
+    this.set({ ready: true });
+  }
+
+  private async unlock(): Promise<void> {
+    const computers = await this.keychain.read();
+    this.locked = false;
+    this.set({ computers });
     if (computers[0]) this.show(computers[0].id);
   }
 
   async pair(text: string, me: { name: string; platform: PairAsk["platform"] }): Promise<void> {
+    // The computers that are there must be known first, or this one would be written in their place.
+    if (this.locked) {
+      await this.unlock().catch(() => {
+        throw new RemoteError(500, "This phone's keychain could not be read. Close the app and open it again.");
+      });
+    }
     const computer = await pairWith(text, me, this.connect);
     const computers = withComputer(this.state.computers, computer);
     await this.keychain.write(computers);
@@ -155,8 +179,7 @@ export class Phone {
       this.set({ groups, agents, loaded: true });
       await Promise.all(groups.map((group) => this.readThreads(group.id)));
       // A thread that was opened while the computer was away.
-      const { open } = this;
-      if (open && !this.state.chats[chatKey(open.agentId, open.sessionId)]?.events.length) await this.readHistory(open.agentId, open.sessionId, null);
+      await this.readOpen();
     } catch {
       // The connection ended meanwhile. The next one reads everything again.
     }
@@ -174,12 +197,20 @@ export class Phone {
         if (stored.sessionId === null) return;
         const key = chatKey(stored.agentId, stored.sessionId);
         const chat = this.state.chats[key];
-        if (chat) this.set({ chats: { ...this.state.chats, [key]: { ...chat, events: mergeEvents(chat.events, [{ seq: stored.seq, sessionId: stored.sessionId, ts: stored.ts, event: stored.event }]) } } });
+        // A thread that is not on the screen is read afresh when it opens, so its events are not gathered.
+        if (chat && this.open?.sessionId === stored.sessionId) this.set({ chats: { ...this.state.chats, [key]: { ...chat, events: mergeEvents(chat.events, [{ seq: stored.seq, sessionId: stored.sessionId, ts: stored.ts, event: stored.event }]) } } });
         return;
       }
       case "subscribed":
         if (this.subscribed?.agentId === message.agentId) this.subscribed?.done();
+        else if (this.open?.agentId === message.agentId) void this.readOpen();
         return;
+      case "gap": {
+        // The phone was away for so long that its open thread is read afresh, once the agent is followed again.
+        const { open } = this;
+        if (open?.agentId === message.agentId) this.set({ chats: { ...this.state.chats, [chatKey(open!.agentId, open!.sessionId)]: { ...NEW_CHAT } } });
+        return;
+      }
       case "agent": {
         const agent = message.agent as PhoneAgent;
         const known = this.state.agents.some((each) => each.id === agent.id);
@@ -210,58 +241,70 @@ export class Phone {
   /** Show a thread: hear its agent first, then read its latest turns, so that nothing falls between the two. */
   async openChat(agentId: string, sessionId: string): Promise<void> {
     this.open = { agentId, sessionId };
-    const key = chatKey(agentId, sessionId);
-    if (this.state.chats[key]?.events.length) this.link?.follow(agentId, this.state.chats[key].events.at(-1)!.seq);
-    else {
-      this.set({ chats: { ...this.state.chats, [key]: { events: [], more: false, loading: true } } });
-      if (this.state.link !== "online") {
-        // It is read once the computer is connected (load).
-        this.link?.follow(agentId);
-        return;
-      }
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, 5_000);
-        this.subscribed = {
-          agentId,
-          done: () => {
-            clearTimeout(timer);
-            this.subscribed = null;
-            resolve();
-          },
-        };
-        this.link?.follow(agentId);
-      });
-      await this.readHistory(agentId, sessionId, null);
+    this.set({ chats: { [chatKey(agentId, sessionId)]: { ...NEW_CHAT } } });
+    if (this.state.link !== "online") {
+      // It is read once the computer is connected (load).
+      this.link?.follow(agentId);
+      return;
     }
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 5_000);
+      this.subscribed = {
+        agentId,
+        done: () => {
+          clearTimeout(timer);
+          this.subscribed = null;
+          resolve();
+        },
+      };
+      this.link?.follow(agentId);
+    });
+    await this.readOpen();
+  }
+
+  /** Read the latest turns of the thread on the screen, unless they were read. */
+  private async readOpen(): Promise<void> {
+    const { open } = this;
+    if (open && !this.state.chats[chatKey(open.agentId, open.sessionId)]?.read) await this.readHistory(open.agentId, open.sessionId, null);
   }
 
   closeChat(agentId: string, sessionId: string): void {
     if (this.open?.agentId !== agentId || this.open.sessionId !== sessionId) return;
     this.open = null;
     this.link?.leave(agentId);
+    this.set({ chats: {} });
   }
 
   older(agentId: string, sessionId: string): void {
     const chat = this.state.chats[chatKey(agentId, sessionId)];
-    if (chat?.more && !chat.loading && chat.events[0]) void this.readHistory(agentId, sessionId, chat.events[0].seq);
+    if (chat?.read && chat.more && !chat.loading && chat.events[0]) void this.readHistory(agentId, sessionId, chat.events[0].seq);
   }
 
   private async readHistory(agentId: string, sessionId: string, before: number | null): Promise<void> {
     const key = chatKey(agentId, sessionId);
+    if (this.reading.has(key)) return;
+    this.reading.add(key);
     const update = (change: Partial<Chat>) => {
       const chat = this.state.chats[key];
       if (chat) this.set({ chats: { ...this.state.chats, [key]: { ...chat, ...change } } });
     };
     update({ loading: true });
     const read = await this.attempt((link) => link.call<{ events: StoredEvent[]; more: boolean }>("GET", `/api/agents/${agentId}/sessions/${sessionId}/history${before === null ? "" : `?before=${before}`}`));
-    if (read) update({ events: mergeEvents(this.state.chats[key]?.events ?? [], read.events), more: read.more, loading: false });
+    this.reading.delete(key);
+    if (read) update({ events: mergeEvents(this.state.chats[key]?.events ?? [], read.events), more: read.more, loading: false, read: true });
     else update({ loading: false });
   }
 
   /** Send a message. True when the computer took it, so that the words stay in the box otherwise. */
   async send(agentId: string, sessionId: string, text: string): Promise<boolean> {
-    return (await this.attempt((link) => link.call("POST", `/api/agents/${agentId}/sessions/${sessionId}/prompt`, { text }))) !== null;
+    // The same words sent again after a lost answer are the same message, which the computer takes once.
+    const same = this.unsent?.sessionId === sessionId && this.unsent.text === text ? this.unsent : { sessionId, text, once: toBase64url(makeSecret()) };
+    this.unsent = same;
+    const sent = (await this.attempt((link) => link.call("POST", `/api/agents/${agentId}/sessions/${sessionId}/prompt`, { text }, same.once))) !== null;
+    if (sent) this.unsent = null;
+    return sent;
   }
+  private unsent: { sessionId: string; text: string; once: string } | null = null;
 
   stopReply(agentId: string, sessionId: string): Promise<unknown> {
     return this.attempt((link) => link.call("POST", `/api/agents/${agentId}/sessions/${sessionId}/cancel`));

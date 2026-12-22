@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { CLOSED } from "@catervas/remote";
 import type { PhoneSession } from "./phone-session.js";
 
 /**
@@ -15,8 +16,8 @@ export interface LinkHost {
   session(kind: "pair" | "phone", out: (frame: Uint8Array) => void, end: (code: number) => void): PhoneSession;
   /** The code on the screen that the relay is to expect a phone for: the hash of its ticket and when it ends. */
   pairing(): { hash: string; until: number } | null;
-  /** The person removed this phone on their account page. */
-  removed(phone: string): void;
+  /** The relay says that the person removed a phone on their account page: ask the account service itself. */
+  removed(): void;
   /** The relay does not admit this computer: ask the account service itself whether it is still linked. */
   refused(): void;
   changed(): void;
@@ -29,6 +30,8 @@ export interface LinkTimes {
 const TIMES: LinkTimes = { waits: [1_000, 2_000, 5_000, 15_000, 30_000, 60_000], pingMs: 30_000 };
 /** More waiting than this means the relay does not take what is sent, so the connection starts again. */
 const HELD_LIMIT = 32 * 1024 * 1024;
+/** The relay lets in fewer connections of phones than this. More come only from a relay that cheats. */
+const SESSIONS_LIMIT = 16;
 
 export class RelayLink {
   private socket: WebSocket | null = null;
@@ -86,7 +89,6 @@ export class RelayLink {
     this.socket = socket;
     let alive = true;
     socket.on("open", () => {
-      this.tries = 0;
       this.online = true;
       if (this.host.pairing()) this.announcePairing();
       this.pings = setInterval(() => {
@@ -97,7 +99,11 @@ export class RelayLink {
       }, this.times.pingMs);
       this.host.changed();
     });
-    socket.on("pong", () => (alive = true));
+    socket.on("pong", () => {
+      alive = true;
+      // A connection that lasted counts as good. One that ends at once does not begin the waits anew.
+      this.tries = 0;
+    });
     socket.on("message", (data: Buffer, binary: boolean) => {
       alive = true;
       if (binary) this.frame(data);
@@ -110,7 +116,12 @@ export class RelayLink {
       this.lost(socket);
     });
     socket.on("error", () => this.lost(socket));
-    socket.on("close", () => this.lost(socket));
+    socket.on("close", (code: number) => {
+      // Another copy of this Catervas, such as one from a backup, has the same key. Two that hurry back would end each
+      // other's connection without end.
+      if (code === CLOSED.replaced) this.tries = this.times.waits.length;
+      this.lost(socket);
+    });
   }
 
   private control(text: string): void {
@@ -121,10 +132,11 @@ export class RelayLink {
       return;
     }
     const channel = message.channel;
-    if (message.type === "removed" && typeof message.phone === "string") return this.host.removed(message.phone);
+    if (message.type === "removed") return this.host.removed();
     if (typeof channel !== "number" || !Number.isInteger(channel) || channel < 0 || channel > 0xffffffff) return;
     if (message.type === "open" && (message.kind === "pair" || message.kind === "phone")) {
       this.sessions.get(channel)?.close();
+      if (this.sessions.size >= SESSIONS_LIMIT) return this.tell({ type: "close", channel, code: CLOSED.tooMuch });
       const head = Buffer.alloc(4);
       head.writeUInt32BE(channel);
       const session = this.host.session(

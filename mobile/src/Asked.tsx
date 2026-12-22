@@ -21,7 +21,8 @@ export function Approval({ agentId, permission }: { agentId: string; permission:
       <Words size={13} tone="waitingInk" bold>
         Asks for your approval
       </Words>
-      <Words lines={12}>{permission.tool}</Words>
+      {/* Never shortened: the person must see all of what they allow. */}
+      <Words>{permission.tool}</Words>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {orderedOptions(permission).map((option) => (
           <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : option.kind === "allow_always" ? "quiet" : "plain"} busy={busy === option.id} disabled={busy !== null} onPress={() => void choose(option.id)}>

@@ -45,6 +45,8 @@ The relay knows which phone and which computer connect, when they connect, and h
 
 Only the code on your computer's screen adds a phone. A person who gets into your Catervas account cannot control your computer with it.
 
+An agent that runs on your computer without a container works as your own user. Such an agent can reach what you can reach, and that includes this setting. Look at the list of phones now and then, and remove a phone that you do not know. An agent in a container cannot reach it. See [Where agents run](/guide/where-agents-run).
+
 With **Phones** switched off, or with no phone added, your computer makes no connection to the relay.
 
 ## If something is wrong

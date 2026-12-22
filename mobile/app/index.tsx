@@ -24,7 +24,8 @@ export default function Home() {
       .find((each) => each.agentId === agentId && each.sessionId === sessionId)?.title ?? "New thread";
   const chatting = agents.filter((agent) => !agent.jobsOnly);
   const loose = chatting.filter((agent) => !groups.some((group) => group.id === agent.groupId));
-  const rows = (list: typeof agents) => list.map((agent) => <Row key={agent.id} title={agent.name} state={agentState(agent)} onPress={() => router.push(`/agent/${agent.id}`)} />);
+  // What an agent did last is not what it does now, so its state shows only while the computer is connected.
+  const rows = (list: typeof agents) => list.map((agent) => <Row key={agent.id} title={agent.name} state={link === "online" ? agentState(agent) : undefined} onPress={() => router.push(`/agent/${agent.id}`)} />);
 
   return (
     <View style={{ flex: 1 }}>
@@ -44,7 +45,7 @@ export default function Home() {
         {waiting.length > 0 && <Heading>{`Waiting on you · ${waiting.length}`}</Heading>}
         {waiting.map((each) => (
           <Card key={each.key}>
-            <Row title={titleOf(each.agent.id, each.sessionId)} detail={each.agent.name} onPress={() => each.sessionId && router.push(`/thread/${each.agent.id}/${each.sessionId}`)} />
+            <Row inCard title={titleOf(each.agent.id, each.sessionId)} detail={each.agent.name} onPress={() => each.sessionId && router.push(`/thread/${each.agent.id}/${each.sessionId}`)} />
             {each.permission && <Approval agentId={each.agent.id} permission={each.permission} />}
             {each.question && each.sessionId && <Questions agentId={each.agent.id} sessionId={each.sessionId} id={each.question.id} questions={each.question.questions} />}
           </Card>

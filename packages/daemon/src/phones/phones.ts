@@ -24,6 +24,7 @@ export const PHONE_RELAY_URL = "https://remote.catervas.com";
 /** How long a QR code works, and the most phones of one computer (the account service holds to the same number). */
 export const PAIRING_MS = 5 * 60_000;
 export const PHONES_LIMIT = 5;
+const ONCE_LIMIT = 200;
 
 export interface PhoneView {
   id: string;
@@ -58,6 +59,8 @@ export interface PhonesOptions {
   version: () => string;
   /** Answer a call with Catervas's own routes, as this computer's one person. */
   answer: (call: Request) => Promise<Response>;
+  /** The number of an agent's newest event, or null when there is no such agent. */
+  newestEvent: (agentId: string) => number | null;
   /** This daemon's own address and secret, for its live stream and its routes. They never leave this computer. */
   own: () => { url: string; token: string };
   times?: LinkTimes;
@@ -69,6 +72,12 @@ export class Phones {
   private readonly link: RelayLink;
   private readonly now: () => number;
   private pairing: { secret: Uint8Array; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** Phones that are registered at this moment, and when the last one was. */
+  private asking = false;
+  private adding = 0;
+  private addedAt = 0;
+  /** The answers to what phones did one time, by phone and name, for a while. */
+  private readonly done = new Map<string, Promise<{ status: number; body: unknown }>>();
   private closed = false;
   private started = false;
 
@@ -80,7 +89,11 @@ export class Phones {
         admission: () => this.admission(),
         session: (kind, out, end) => this.session(kind, out, end),
         pairing: () => (this.pairing ? { hash: ticketHashOf(ticketOf(this.pairing.secret)), until: this.pairing.until } : null),
-        removed: (phone) => this.forget(phone),
+        removed: () => {
+          if (this.asking) return;
+          this.asking = true;
+          void options.account.refresh().finally(() => (this.asking = false));
+        },
         refused: () => void options.account.refresh(),
         changed: () => {},
       },
@@ -89,6 +102,10 @@ export class Phones {
     options.account.onPhones((ids, askedAt) => {
       // Removed on the account page while it was not connected. One paired after the question was asked is not in it.
       for (const phone of this.book.phones(options.account.computer)) if (!ids.includes(phone.id) && phone.addedAt < askedAt) this.forget(phone.id);
+      // Removed here while catervas.com could not be reached, so that it still counts there.
+      if (this.adding > 0 || this.addedAt >= askedAt) return;
+      const known = new Set(this.book.phones(options.account.computer).map((phone) => phone.id));
+      for (const id of ids) if (!known.has(id)) void options.account.removePhone(id);
     });
     options.account.onLinkChange(() => {
       // Signed out, or linked anew under another number: the old phones cannot connect any more.
@@ -209,6 +226,8 @@ export class Phones {
         phoneByKey: (key) => this.book.phones(computer).find((phone) => phone.key === key) ?? null,
         arrived: (phone) => this.book.seen(phone.id, this.now()),
         answer: (method, path, body) => this.answer(method, path, body),
+        answerOnce: (phone, once, method, path, body) => this.answerOnce(phone, once, method, path, body),
+        newestEvent: this.options.newestEvent,
         live: (onMessage, onEnd) => this.live(onMessage, onEnd),
       },
       out,
@@ -222,6 +241,7 @@ export class Phones {
     clearTimeout(this.pairing.timer);
     this.pairing = null;
     this.link.announcePairing();
+    this.adding += 1;
     try {
       const id = await this.options.account.addPhone(ask.name, ask.key);
       this.book.add(computer, { id, name: ask.name, platform: ask.platform, key, addedAt: this.now(), lastSeenAt: null });
@@ -229,9 +249,29 @@ export class Phones {
     } catch (error) {
       return { ok: false, words: error instanceof CatervasError ? error.message : "The computer could not add this phone. Try again." };
     } finally {
+      this.adding -= 1;
+      this.addedAt = this.now();
       // Left for a moment when nothing came of it, so that the phone still reads why.
       if (!this.needed()) setTimeout(() => this.settle(), 5_000).unref();
     }
+  }
+
+  private answerOnce(phone: string, once: string, method: string, path: string, body: unknown): Promise<{ status: number; body: unknown }> {
+    const name = `${phone} ${once}`;
+    const before = this.done.get(name);
+    if (before) return before;
+    const answer = this.answer(method, path, body);
+    this.done.set(name, answer);
+    // Only what was done is kept. After a refusal the person tries again, perhaps when the reason is gone.
+    void answer.then(
+      ({ status }) => status >= 300 && this.done.delete(name),
+      () => this.done.delete(name),
+    );
+    for (const oldest of this.done.keys()) {
+      if (this.done.size <= ONCE_LIMIT) break;
+      this.done.delete(oldest);
+    }
+    return answer;
   }
 
   /** The call is made afresh here: a phone chooses the method, the path and the JSON body, and nothing else of it. */

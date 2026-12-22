@@ -39,12 +39,21 @@ export interface SessionHost {
   arrived(phone: PairedPhone): void;
   /** Run one call as this computer's own person, after the route list allowed it. */
   answer(method: string, path: string, body: unknown): Promise<{ status: number; body: unknown }>;
+  /** The same for something the person does one time: the name they gave it gets one answer, however often it comes. */
+  answerOnce(phone: string, once: string, method: string, path: string, body: unknown): Promise<{ status: number; body: unknown }>;
+  /** The number of an agent's newest event, or null when there is no such agent. */
+  newestEvent(agentId: string): number | null;
   live(onMessage: (message: Record<string, unknown>) => void, onEnd: () => void): LiveStream;
 }
 
 /** A phone's calls that may run at the same time, and how long live changes are gathered before they are sent. */
 const CALLS_AT_ONCE = 20;
 const GATHER_MS = 80;
+/**
+ * The most missed events a phone is sent one by one. After a longer absence it reads its open thread again, which is
+ * less to send than everything a busy agent did meanwhile.
+ */
+export const MISSED_LIMIT = 1_000;
 /** The most changes in one message, so that a long gap is sent in parts. */
 const CHANGES_AT_ONCE = 200;
 
@@ -84,7 +93,8 @@ export class PhoneSession {
       if (this.kind === "pair") this.greetNew(frame);
       else this.greetKnown(frame);
     } catch {
-      this.finish(CLOSED.refused);
+      // Before the handshake ends it is a phone this computer does not know. After it, a fault that a new connection heals.
+      this.finish(this.channel ? CLOSED.broken : CLOSED.refused);
     }
   }
 
@@ -124,8 +134,7 @@ export class PhoneSession {
       case "ping":
         return this.say({ t: "pong" });
       case "follow":
-        this.followed.add(message.agentId);
-        this.stream?.send({ type: "subscribe", agentId: message.agentId, ...(message.after !== undefined && { after: message.after }) });
+        this.follow(message.agentId, message.after);
         return;
       case "leave":
         this.followed.delete(message.agentId);
@@ -135,6 +144,16 @@ export class PhoneSession {
     }
   }
 
+  private follow(agentId: string, after?: number): void {
+    this.followed.add(agentId);
+    const missed = after === undefined ? 0 : (this.host.newestEvent(agentId) ?? 0) - after;
+    if (missed > MISSED_LIMIT) {
+      this.say({ t: "live", messages: [{ type: "gap", agentId }] });
+      after = undefined;
+    }
+    this.stream?.send({ type: "subscribe", agentId, ...(after !== undefined && { after }) });
+  }
+
   private async run(call: Extract<PhoneMessage, { t: "call" }>): Promise<void> {
     const refuse = (status: number, error: string) => this.say({ t: "answer", id: call.id, status, body: { error } });
     const route = phoneRoute(call.method, call.path);
@@ -142,7 +161,9 @@ export class PhoneSession {
     if (this.running >= CALLS_AT_ONCE) return refuse(429, "The computer is still busy with your earlier requests.");
     this.running += 1;
     try {
-      const { status, body } = await this.host.answer(call.method, call.path, call.body);
+      const { status, body } = await (call.once !== undefined && this.phone
+        ? this.host.answerOnce(this.phone.id, call.once, call.method, call.path, call.body)
+        : this.host.answer(call.method, call.path, call.body));
       this.say({ t: "answer", id: call.id, status, body: status < 300 ? phoneAnswer(route, body) : body });
     } catch {
       refuse(500, "Something went wrong inside Catervas.");
