@@ -19,7 +19,9 @@ type Status = {
   waiting: boolean;
   error?: string;
   reviews?: MailReview[];
-  drafts?: DraftBatch;
+  drafts?: DraftBatch[];
+  /** The person allowed Catervas to put emails into the Drafts folder. */
+  mayDraft?: boolean;
   /** How the mailbox was connected: with the person's own app, or with Catervas's app for a Catervas account. */
   way?: "own" | "account";
   /** Whether the account way is open to this person. An older service sends none. */

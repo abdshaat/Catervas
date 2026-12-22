@@ -4,7 +4,7 @@ import type { Operation } from "./mail-provider.js";
 import type { Secrets } from "./vault.js";
 
 /*
- * The emails that an agent wrote and the person did not send yet (owner, 22 December 2026). An agent never waits for
+ * Emails that an agent wrote and the person did not send yet (owner, 22 December 2026). An agent never waits for
  * a yes to a send: agent programs give up on a tool after 60 seconds, and an agent can write many emails at once. It
  * hands each email over as a draft and goes on. One card in the chat holds all drafts of that chat, and only the
  * person sends them. They are kept in the vault, because they hold what the person writes to other people.
@@ -54,11 +54,13 @@ export class MailDrafts {
   constructor(
     private readonly vault: Secrets,
     private readonly host: DraftHost,
+    /** "mailbox" for emails that go into the Drafts folder as soon as the person allows that. */
+    private readonly kind: "chat" | "mailbox" = "chat",
   ) {}
 
   // Beside the mailbox and not inside it, so that a new connection to the mailbox keeps the drafts.
   private key(p: DraftPlace) {
-    return ["agent", p.agent, "mail-drafts", p.group, p.person, p.provider].join("/");
+    return ["agent", p.agent, "mail-drafts", p.group, p.person, p.provider, this.kind].join("/");
   }
   private batches(p: DraftPlace): DraftBatch[] {
     const batches = JSON.parse(this.vault.get(this.key(p)) ?? "[]") as DraftBatch[];
@@ -86,8 +88,25 @@ export class MailDrafts {
     return this.batches(p).find((each) => each.thread === thread);
   }
 
+  all(p: DraftPlace): DraftBatch[] {
+    return this.batches(p);
+  }
+
+  /** Take the drafts out of a chat, to put them in another place. The card of the chat goes away without a word. */
+  take(p: DraftPlace, thread: string, ids?: readonly string[]): MailDraft[] {
+    const batches = this.batches(p);
+    const batch = batches.find((each) => each.thread === thread);
+    if (!batch) return [];
+    const taken = batch.drafts.filter((each) => (each.state === "waiting" || each.state === "failed") && (!ids || ids.includes(each.id)));
+    batch.drafts = batch.drafts.filter((each) => !taken.includes(each));
+    const open = batch.drafts.some((each) => each.state !== "sent");
+    this.keep(p, open ? batches : batches.filter((each) => each !== batch));
+    if (!open) this.host.closed(p, thread, batch.id, batch.drafts.length, batch.drafts.length + batch.discarded);
+    return taken;
+  }
+
   /** Keep an email of the agent. With `draft`, it takes the place of that draft, which the person did not send yet. */
-  add(p: DraftPlace, thread: string, { action: _, draft: replaces, ...email }: Send, about?: string): { id: string; waiting: number } {
+  add(p: DraftPlace, thread: string, { draft: replaces, ...email }: Omit<Send, "action">, about?: string): { id: string; waiting: number } {
     const batches = this.batches(p);
     let batch = batches.find((each) => each.thread === thread);
     const first = !batch;

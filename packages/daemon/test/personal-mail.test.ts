@@ -163,10 +163,10 @@ it("keeps an email of the agent in draft until the person sends it, even with fu
     const { id: thread } = await client.newSession(agent.id);
     const input = { provider: "gmail", action: "send", to: ["sam@example.org"], subject: "Review", body: "Sample text" };
     // The agent does not wait: its reply ends while the email is in draft.
-    expect(await client.ask(agent.id, thread, "workspace-tool personal_mail " + JSON.stringify(input))).toContain("in draft");
+    expect(await client.ask(agent.id, thread, "workspace-tool personal_mail " + JSON.stringify(input))).toContain("on a card in the chat");
     expect(api.mock.calls.filter(([url]) => url.includes("gmailmcp"))).toHaveLength(0);
-    type Shown = { gmail: { drafts?: { drafts: Array<{ id: string; body: string; state: string }> } } };
-    const drafts = async (of = thread) => (await client.call<Shown>("GET", path + "?thread=" + of)).gmail.drafts?.drafts;
+    type Shown = { gmail: { drafts: Array<{ drafts: Array<{ id: string; body: string; state: string }> }> } };
+    const drafts = async (of = thread) => (await client.call<Shown>("GET", path + "?thread=" + of)).gmail.drafts[0]?.drafts;
     expect(await drafts()).toMatchObject([{ body: input.body, state: "waiting" }]);
     expect(await drafts("another")).toBeUndefined();
     const press = { provider: "gmail", action: "send-drafts", thread, ids: [(await drafts())![0]!.id] };
@@ -411,31 +411,114 @@ function mailbox() {
   const outlook: MailScope = { ...scope, provider: "outlook" };
   at.data.set(mailKey(outlook), JSON.stringify({ address: "me@example.org", identity: "x", token: "token", refresh: "r", expires: Date.now() + 3600000, send: true }));
   const valid = () => true;
-  const write = (n: number, more: object = {}) => at.box.use(outlook, "t", { action: "send", to: [`person${n}@example.org`], subject: `Hello ${n}`, body: `Text ${n}`, ...more }, valid);
+  /** A single email, in a reply of its own. */
+  const write = async (n: number, more: object = {}) => {
+    const answer = await together(n, more);
+    at.box.withdraw("agent", "t", true);
+    return answer;
+  };
+  const together = (n: number, more: object = {}) => at.box.use(outlook, "t", { action: "send", to: [`person${n}@example.org`], subject: `Hello ${n}`, body: `Text ${n}`, ...more }, valid);
   const opened: string[] = [], closed: string[] = [], late: string[] = [];
   at.box.host = {
-    opened: (_place, thread) => void opened.push(thread),
-    closed: (_place, thread, _id, sent, total) => void closed.push(`${thread} ${sent}/${total}`),
+    opened: (_place, thread, _id, mailbox) => void opened.push(mailbox ? `${thread} mailbox` : thread),
+    closed: (_place, thread, _id, sent, total, mailbox) => void closed.push(`${thread} ${mailbox ? "mailbox " : ""}${sent}/${total}`),
     answeredLate: (_place, thread, allowed) => void late.push(`${thread}: ${allowed}`),
   };
   const drafts = () => at.box.drafts.of(outlook, "t")?.drafts ?? [];
   const send = (ids = drafts().map((each) => each.id)) => at.box.drafts.send(outlook, "t", ids, (draft) => at.box.deliver(outlook, draft, valid));
-  return { ...at, outlook, valid, write, opened, closed, late, drafts, send };
+  const allowDrafts = () => at.data.set(mailKey(outlook), JSON.stringify({ ...JSON.parse(at.data.get(mailKey(outlook))!), drafts: true }));
+  const draft = (n: number, more: object = {}) => at.box.use(outlook, "t", { action: "draft", to: [`person${n}@example.org`], subject: `Hello ${n}`, body: `Text ${n}`, ...more }, valid);
+  return { ...at, outlook, valid, write, together, draft, allowDrafts, opened, closed, late, drafts, send };
 }
 
-it("takes many emails at the same moment, and shows one card for all of them", async () => {
+it("puts several emails into the Drafts folder of the mailbox, with no card and nothing sent", async () => {
   const at = mailbox();
-  const answers = await Promise.all(Array.from({ length: 12 }, (_, n) => at.write(n)));
-  expect(answers.at(-1)).toContain("12 drafts wait");
+  at.allowDrafts();
+  at.http.mockImplementation(async () => Response.json({ id: "x", isDraft: true }, { status: 201 }));
+  const answers = await Promise.all(Array.from({ length: 12 }, (_, n) => at.draft(n)));
+  expect(answers.every((each) => each.includes("Saved in the Drafts folder of Outlook"))).toBe(true);
+  expect(at.opened).toEqual([]);
+  expect(at.box.batches(at.outlook, "t")).toEqual([]);
+  expect(at.http).toHaveBeenCalledTimes(12);
+  // Only the address that makes a draft is used, never one that sends.
+  expect(new Set(at.http.mock.calls.map(([url]) => String(url)))).toEqual(new Set(["https://graph.microsoft.com/v1.0/me/messages"]));
+  expect(new Set(at.http.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).toRecipients[0].emailAddress.address)).size).toBe(12);
+});
+
+it("treats a second send in one reply as several emails, and takes the first one off its card", async () => {
+  const at = mailbox();
+  at.allowDrafts();
+  at.http.mockImplementation(async () => Response.json({ id: "x" }, { status: 201 }));
+  expect(await at.together(1)).toContain("on a card in the chat");
   expect(at.opened).toEqual(["t"]);
   expect(at.http).not.toHaveBeenCalled();
+  expect(await at.together(2)).toContain("Drafts folder");
+  expect(await at.together(3)).toContain("Drafts folder");
+  expect(at.closed).toEqual(["t 0/0"]);
+  expect(at.drafts()).toEqual([]);
+  expect(at.http.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).subject)).toEqual(["Hello 1", "Hello 2", "Hello 3"]);
+  // One email in the next reply has its card again.
+  at.box.withdraw("agent", "t", true);
+  expect(await at.together(4)).toContain("on a card in the chat");
+  expect(at.http).toHaveBeenCalledTimes(3);
+});
+
+it("asks one time for the Drafts folder, and then puts the emails there by itself", async () => {
+  const { data, http, box } = setup();
+  const saved = { ...credentials, address: "me@example.org", identity: "me@example.org", token: "token", refresh: "renew", expires: Date.now() + 3600000, send: true };
+  data.set(mailKey(scope), JSON.stringify(saved));
+  const cards: string[] = [];
+  box.host = { opened: (_p, _t, _id, mailbox) => void cards.push(`open ${mailbox}`), closed: (_p, _t, _id, sent, total, mailbox) => void cards.push(`closed ${mailbox} ${sent}/${total}`), answeredLate: () => undefined };
+  for (const n of [1, 2, 3]) expect(await box.use(scope, "t", { action: "draft", to: [`p${n}@example.org`], subject: `S${n}`, body: "B" }, () => true)).toContain("must allow drafts one time");
+  expect(cards).toEqual(["open true"]);
+  expect(box.batches(scope, "t")).toMatchObject([{ mailbox: true, drafts: [{}, {}, {}] }]);
+  expect(http).not.toHaveBeenCalled();
+  const { url } = await box.begin(scope, {}, false, () => true, false, true);
+  const params = new URL(url).searchParams;
+  // The new permission comes on top of the ones from before.
+  expect(params.get("scope")!.split(" ").map((each) => each.split("/").pop())).toEqual(["gmail.readonly", "gmail.send", "gmail.compose"]);
+  http
+    .mockResolvedValueOnce(Response.json({ access_token: "new", refresh_token: "r2", expires_in: 3600, scope: params.get("scope") }))
+    .mockResolvedValueOnce(Response.json({ emailAddress: "me@example.org" }))
+    .mockImplementation(async () => Response.json({ result: { structuredContent: { id: "d" } } }));
+  const back = new URL(params.get("redirect_uri")!);
+  back.searchParams.set("state", params.get("state")!);
+  back.searchParams.set("code", "sample");
+  expect((await fetch(back)).status).toBe(200);
+  await vi.waitFor(() => expect(cards).toEqual(["open true", "closed true 3/3"]));
+  expect(http.mock.calls.slice(2).map(([, init]) => JSON.parse(String(init!.body)).params.name)).toEqual(["create_draft", "create_draft", "create_draft"]);
+  expect(box.status(scope)).toMatchObject({ send: true, mayDraft: true });
+});
+
+it("shows the emails in the chat for a person who does not allow the Drafts folder", async () => {
+  const at = mailbox();
+  await at.draft(1);
+  await at.draft(2);
+  at.box.keepInChat(at.outlook, "t");
+  expect(at.closed).toEqual(["t mailbox 0/0"]);
+  expect(at.drafts().map((each) => each.subject)).toEqual(["Hello 1", "Hello 2"]);
   at.http.mockImplementation(async () => new Response(null, { status: 202 }));
   await at.send();
-  expect(at.http).toHaveBeenCalledTimes(12);
-  const recipients = at.http.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).message.toRecipients[0].emailAddress.address);
-  expect(new Set(recipients).size).toBe(12);
-  expect(at.closed).toEqual(["t 12/12"]);
-  expect(at.drafts()).toEqual([]);
+  expect(at.closed.at(-1)).toBe("t 2/2");
+});
+
+it("stops an agent that repeats itself, and renews the sign-in one time for many emails", async () => {
+  const at = mailbox();
+  at.data.set(mailKey(at.outlook), JSON.stringify({ clientId: "00001111-aaaa-2222-bbbb-3333cccc4444", tenant: "consumers", address: "me@example.org", identity: "x", token: "old", refresh: "r", expires: 0, send: true, drafts: true }));
+  at.http.mockImplementation(async (url) => (String(url).includes("/token") ? Response.json({ access_token: "new", expires_in: 3600 }) : Response.json({ id: "x" }, { status: 201 })));
+  const all = await Promise.allSettled(Array.from({ length: 55 }, (_, n) => at.draft(n)));
+  expect(all.filter((each) => each.status === "fulfilled")).toHaveLength(50);
+  expect(at.http.mock.calls.filter(([url]) => String(url).includes("/token"))).toHaveLength(1);
+});
+
+it("keeps a reply in its conversation as a draft, and only to the address of the sender", async () => {
+  const at = mailbox();
+  at.allowDrafts();
+  at.http.mockImplementation(async (url) => (String(url).includes("$select") ? Response.json({ from: { emailAddress: { address: "kim@example.org" } } }) : Response.json({ id: "x" }, { status: 201 })));
+  await at.draft(1, { to: ["kim@example.org"], replyTo: "m1" });
+  expect(String(at.http.mock.calls[1]![0])).toBe("https://graph.microsoft.com/v1.0/me/messages/m1/createReply");
+  await expect(at.draft(2, { to: ["other@example.org"], replyTo: "m1" })).rejects.toThrow("reply address");
+  expect(at.http).toHaveBeenCalledTimes(3);
 });
 
 it("sends the others when one email fails, and keeps the failed one with the reason", async () => {
@@ -542,8 +625,8 @@ it("counts the drafts for the person after the reply ended, and also while the a
     expect(JSON.stringify(asked)).not.toContain("private subject");
     await at.client.call("POST", `/api/agents/${at.agent.id}/stop`);
     await vi.waitFor(async () => expect(await at.waiting()).toMatchObject([{ review: "drafts" }]), { timeout: 8000 });
-    const { gmail } = await at.client.call<{ gmail: { drafts: { drafts: Array<{ id: string }> } } }>("GET", at.path + "?thread=" + thread);
-    await at.client.call("POST", at.path, { provider: "gmail", action: "send-drafts", thread, ids: gmail.drafts.drafts.map((each) => each.id) });
+    const { gmail } = await at.client.call<{ gmail: { drafts: Array<{ drafts: Array<{ id: string }> }> } }>("GET", at.path + "?thread=" + thread);
+    await at.client.call("POST", at.path, { provider: "gmail", action: "send-drafts", thread, ids: gmail.drafts[0]!.drafts.map((each) => each.id) });
     await vi.waitFor(async () => expect(await at.waiting()).toEqual([]), { timeout: 8000 });
     expect(at.mailCalls()).toBe(1);
   } finally {

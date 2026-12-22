@@ -451,7 +451,9 @@ describe("an agent reporting its steps", () => {
   it("allows finish_step itself for an agent set to ask, and nothing that only shares its name", async () => {
     const job = await draw([task("one", "ask-first"), task("two", "ask-other")], { create: { approvals: "ask" } });
     await wakeUp(job);
-    // The first step's request is answered by Catervas, so the run reaches the second.
+    // The first step's request is answered by Catervas, so the run reaches the second. The first one also waits for a
+    // moment before that answer, so the look at what waits comes after the second was asked.
+    await client.waitForEvents(job.agent.id, (all) => all.filter((stored) => stored.event.type === "permission.request").length === 2);
     const waiting = await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
     // Both requests show the same words. Only the tool's own name, given beside them, tells them apart.
     expect(waiting.pendingPermissions[0]!.tool).toBe("Finish step");
