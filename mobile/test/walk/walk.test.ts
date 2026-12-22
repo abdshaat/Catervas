@@ -113,11 +113,14 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await shot(phone, "phone-thread");
 
   // The agent asks before it acts. The person allows it on the phone.
-  await box.fill("tool");
+  await box.fill("tool-long");
   await phone.getByRole("button", { name: "Send", exact: true }).click();
   await seen("Asks for your approval").waitFor();
   await shot(phone, "phone-approval");
-  await phone.getByRole("button", { name: /^(Allow|Yes)/ }).last().click();
+  // The lasting answer has long words. The person must be able to read all of them before they press.
+  const lasting = await seen(/^Yes, and don't ask again for/).boundingBox();
+  expect(lasting!.x + lasting!.width).toBeLessThanOrEqual(390 - 32);
+  await phone.getByRole("button", { name: "Allow", exact: true }).last().click();
   await seen("Asks for your approval").waitFor({ state: "detached" });
   await shot(phone, "phone-approved");
 
