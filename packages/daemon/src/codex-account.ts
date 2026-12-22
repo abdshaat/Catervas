@@ -80,7 +80,7 @@ export function pluginsIn(installed: unknown, skills: unknown): ChatGptPlugin[] 
   });
 }
 
-/** Ask the installed Codex. `dir` keeps the plugins that Codex fetched for the next time. The sign-in leaves it at the end. */
+/** Ask the installed Codex. `dir` keeps the plugins that Codex fetched for the next time. Everything else leaves it at the end, the sign-in too. */
 export async function readCodexAccount(program: string, dir: string, tokens: ChatGptTokens): Promise<CodexAccount> {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const signIn = path.join(dir, "auth.json");
@@ -160,6 +160,6 @@ export async function readCodexAccount(program: string, dir: string, tokens: Cha
     const hard = setTimeout(() => child.kill("SIGKILL"), 3_000);
     await closed;
     clearTimeout(hard);
-    fs.rmSync(signIn, { force: true });
+    for (const each of fs.readdirSync(dir)) if (each !== "plugins") fs.rmSync(path.join(dir, each), { recursive: true, force: true });
   }
 }

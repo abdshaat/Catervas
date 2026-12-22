@@ -64,7 +64,7 @@ import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
-import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ModelSourceKind } from "@catervas/core";
+import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ChatGptPart, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
@@ -135,6 +135,8 @@ export interface State {
   modelCenters: Record<string, ModelCenterView>;
   /** The Claude account of each agent and its connectors, by agent, once read. */
   claudeConnectors: Record<string, ClaudeConnectorsView>;
+  /** The tab ChatGPT Connectors, by agent, once it was opened. */
+  chatgptConnectors: Record<string, ChatGptConnectorsView>;
   /** The agent whose Model center each workspace's Settings show, by workspace. */
   modelCenterAgents: Record<string, string>;
   /** Who else has each open page open, by the item's id, as the live stream last said. */
@@ -352,6 +354,7 @@ class Store {
     spendingChanges: {},
     modelCenters: {},
     claudeConnectors: {},
+    chatgptConnectors: {},
     modelCenterAgents: {},
     activityChanges: {},
     threads: {},
@@ -946,6 +949,9 @@ class Store {
     } else if (message.type === "claudeConnectors") {
       const agentId = message.agentId as string;
       if (this.state.claudeConnectors[agentId]) void this.loadClaudeConnectors(agentId);
+    } else if (message.type === "chatgptConnectors") {
+      const agentId = message.agentId as string;
+      if (this.state.chatgptConnectors[agentId]) void this.loadChatGptConnectors(agentId);
     } else if (message.type === "spending") {
       const groupId = message.groupId as string;
       this.set({ spendingChanges: { ...this.state.spendingChanges, [groupId]: (this.state.spendingChanges[groupId] ?? 0) + 1 } });
@@ -2425,6 +2431,35 @@ class Store {
 
   async allowClaude(agentId: string, names: string[], on: boolean): Promise<void> {
     for (const name of names) await this.changeClaude(agentId, "PUT", "allowed", { name, on });
+  }
+
+  /* ---------- The connectors and skills of the person's own ChatGPT account (the tab ChatGPT Connectors) ---------- */
+
+  async loadChatGptConnectors(agentId: string): Promise<void> {
+    const view = await call<ChatGptConnectorsView>("GET", `/api/agents/${agentId}/chatgpt-connectors`).catch(() => null);
+    if (view) this.keepChatGptConnectors(agentId, view);
+  }
+
+  private keepChatGptConnectors(agentId: string, view: ChatGptConnectorsView): void {
+    this.set({ chatgptConnectors: { ...this.state.chatgptConnectors, [agentId]: view } });
+  }
+
+  private async changeChatGpt(agentId: string, method: string, what: string, body: unknown = {}): Promise<void> {
+    const view = await this.attempt(() => call<ChatGptConnectorsView>(method, `/api/agents/${agentId}/chatgpt-connectors/${what}`, body), `chatgpt:${what}`);
+    if (view) this.keepChatGptConnectors(agentId, view);
+  }
+
+  async refreshChatGpt(agentId: string): Promise<void> {
+    await this.changeChatGpt(agentId, "POST", "refresh");
+  }
+
+  /** The person goes to chatgpt.com to add connectors and plugins for this agent. */
+  async chooseChatGpt(agentId: string): Promise<void> {
+    await this.changeChatGpt(agentId, "POST", "choose");
+  }
+
+  async allowChatGpt(agentId: string, parts: { part: ChatGptPart; id: string }[], on: boolean): Promise<void> {
+    for (const { part, id } of parts) await this.changeChatGpt(agentId, "PUT", "allowed", { part, id, on });
   }
 
   /** Open the Model center in the workspace's Settings on this agent's tab. */

@@ -4,7 +4,7 @@ Each agent needs an AI model to think with, such as Claude or GPT. Catervas prov
 
 Each agent has its own **Model center**, which keeps its keys and plans. An agent uses only the keys in its own Model center. Other agents of the workspace do not get them, so you choose the models of each agent apart.
 
-With a sign-in to Claude, an agent on Claude Code can also use the connectors that you have at claude.ai. See [Claude Connectors](./connectors-and-skills.md#claude-connectors).
+With a sign-in to Claude, an agent on Claude Code can also use the connectors that you have at claude.ai. See [Claude Connectors](./connectors-and-skills.md#claude-connectors). With a ChatGPT plan, an agent on Codex can use the connectors and skills of your ChatGPT account. See [ChatGPT Connectors](./connectors-and-skills.md#chatgpt-connectors).
 
 ## Each agent's Model center
 

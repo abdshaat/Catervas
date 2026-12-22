@@ -25,6 +25,7 @@ import { CommandBar } from "./CommandBar";
 import { ConversationBar } from "./Conversations";
 import { Discord } from "./Discord";
 import { AgentConnectors } from "./AgentConnectors";
+import { ChatGptConnectors } from "./ChatGptConnectors";
 import { ClaudeConnectors } from "./ClaudeConnectors";
 import { GlobalSettings } from "./GlobalSettings";
 import { VoiceTyping } from "./VoiceTyping";
@@ -654,9 +655,9 @@ function AgentPage({
   // The Terminal tab left the header with the redesign of 16 December 2026 (the owner's decision of 28 November that
   // the terminal leaves); the agent's ⋯ menu still opens it, and while it is open its tab shows where the person is.
   const tabList = agentTabsFor(agent, offers).filter((each) => each !== "terminal" || tab === "terminal");
-  // In a chat the header also names the conversation. With Claude Connectors there too, the words of every tab would
+  // In a chat the header also names the conversation. With the tab of the person's own account there too, the words of every tab would
   // push the last ones out of sight, so on a middling screen only the open tab and that one keep theirs.
-  const tight = tab === "chat" && tabList.includes("claude-connectors");
+  const tight = tab === "chat" && tabList.some(isAccountTab);
   const tabPill = useSlidingPill(tabs, tab);
   const tabPanel = useFadeOnChange<HTMLDivElement>(tab);
   // An agent whose program refused a message for want of a sign-in says so, instead of a plain "Ready".
@@ -727,7 +728,7 @@ function AgentPage({
                   <span aria-hidden className="inline-flex shrink-0 [&_svg]:size-[14px]">
                     {AGENT_TAB_ICONS[id]}
                   </span>
-                  <span className={tight && id !== tab && id !== "claude-connectors" ? "max-2xl:hidden" : "max-xl:hidden"}>{TAB_LABELS[id]}</span>
+                  <span className={tight && id !== tab && !isAccountTab(id) ? "max-2xl:hidden" : "max-xl:hidden"}>{TAB_LABELS[id]}</span>
                 </button>
               ))}
             </div>
@@ -770,6 +771,8 @@ function AgentPage({
             <AgentConnectors agent={agent} />
           ) : tab === "claude-connectors" && agent.claudeConnectors ? (
             <ClaudeConnectors key={agent.id} agent={agent} />
+          ) : tab === "chatgpt-connectors" && agent.chatgptConnectors ? (
+            <ChatGptConnectors key={agent.id} agent={agent} />
           ) : tab === "loops" && offers.loops ? (
             <LoopsView agent={agent} />
           ) : tab === "skills" ? (
@@ -796,6 +799,8 @@ function AgentPage({
 }
 
 type Tab = AgentTab;
+/** The tab of the account that the person has with the maker of the agent's program. An agent has at most one. */
+const isAccountTab = (tab: Tab) => tab === "claude-connectors" || tab === "chatgpt-connectors";
 const TAB_LABELS = AGENT_TAB_LABELS;
 
 /**
