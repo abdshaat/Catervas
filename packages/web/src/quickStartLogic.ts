@@ -82,7 +82,7 @@ export const QUICK_WORDS = {
   paste: "Paste the code here",
   typeCode: "Type this code on the page:",
   useCode: "Use a code instead",
-  key: "Use an API key instead",
+  key: (program: StartProgram) => (program.prepare === "install" ? `Install ${program.program} and use an API key` : "Use an API key instead"),
   stop: "Cancel",
 };
 

@@ -294,7 +294,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
             {/* Only Claude Code takes a key. Codex runs on a ChatGPT plan. */}
             {program?.plan === "claude" && (
               <Button variant="quiet" dense onClick={() => void withKey()}>
-                {WORDS.key}
+                {WORDS.key(program)}
               </Button>
             )}
             <Button variant="quiet" dense onClick={onSteps}>

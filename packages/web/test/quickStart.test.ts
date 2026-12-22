@@ -29,6 +29,8 @@ it("installs a program only by a button that says so", () => {
   const [missing] = startPrograms([harness("claude-code", { installed: false })], {});
   expect(QUICK_WORDS.button(claude!)).toBe("Connect Claude");
   expect(QUICK_WORDS.button(missing!)).toBe("Install Claude Code and connect");
+  expect(QUICK_WORDS.key(claude!)).toBe("Use an API key instead");
+  expect(QUICK_WORDS.key(missing!)).toBe("Install Claude Code and use an API key");
   expect(QUICK_WORDS.after(missing!)).toContain("Catervas installs Claude Code from Anthropic.");
 });
 
