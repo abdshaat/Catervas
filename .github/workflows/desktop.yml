@@ -95,13 +95,18 @@ jobs:
         if: always()
         with: { name: walk-mac, path: desktop/e2e/shots, if-no-files-found: warn }
 
-  # Two Windows computers: one as most are, and one where Windows does not carry its browser's connections into Linux
+  # Windows computers: one as most are, and one where Windows does not carry its browser's connections into Linux
   # (localhostForwarding=false), so that the app must do it.
   windows:
     needs: runtime
     strategy:
       fail-fast: false
-      matrix: { forwarding: ["true", "false"] }
+      matrix:
+        include:
+          - { app: installer, forwarding: "true" }
+          - { app: installer, forwarding: "false" }
+          # The package for the Microsoft Store, which Windows keeps apart from the rest of the computer.
+          - { app: store, forwarding: "true" }
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -113,11 +118,23 @@ jobs:
         with: { name: runtime-linux-x64, path: release }
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
-      - run: node scripts/build.mjs && pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version")
+      - run: node scripts/build.mjs
+        working-directory: desktop
+      - name: The installer
+        if: matrix.app == 'installer'
+        run: pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version")
         working-directory: desktop
         shell: bash
+      - name: The package for the Microsoft Store
+        if: matrix.app == 'store'
+        working-directory: desktop
+        shell: bash
+        run: pnpm exec electron-builder --win appx --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version")
       - uses: actions/upload-artifact@v4
-        if: matrix.forwarding == 'true'
+        if: matrix.app == 'store'
+        with: { name: Catervas-Store, path: "release/desktop/Catervas-Store-*.appx", retention-days: 14, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        if: matrix.app == 'installer' && matrix.forwarding == 'true'
         with: { name: Catervas-Setup, path: "release/desktop/Catervas-Setup-*.exe", retention-days: 14, compression-level: 0 }
       - name: Prepare a Linux system
         shell: pwsh
@@ -128,11 +145,11 @@ jobs:
         working-directory: desktop
         shell: bash
         env: { WALK_MODEL: "yes" }
-        run: node e2e/walk.mjs ../release/desktop/Catervas-Setup-*.exe
+        run: node e2e/walk.mjs ../release/desktop/${{ matrix.app == 'store' && 'Catervas-Store-*.appx' || 'Catervas-Setup-*.exe' }}
       - name: What the stand-in model was asked
         if: always()
         shell: bash
         run: MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u root --exec tail -n 40 /opt/walk/model.log
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "walk-windows-${{ matrix.forwarding }}", path: desktop/e2e/shots, if-no-files-found: warn }
+        with: { name: "walk-windows-${{ matrix.app }}-${{ matrix.forwarding }}", path: desktop/e2e/shots, if-no-files-found: warn }
