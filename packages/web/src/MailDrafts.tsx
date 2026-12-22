@@ -277,11 +277,11 @@ export function MailDrafts({ item, agent, sessionId }: { item: Extract<ChatItem,
     const accounts = await loadMailAccounts(agent, sessionId);
     const service = (["gmail", "outlook"] as const).find((each) => accounts[each].drafts?.some((batch) => item.id.endsWith(batch.id)));
     if (!service) return;
-    const { drafts, address, send, mayDraft, waiting, error: refused } = accounts[service];
-    setFound({ service, batch: drafts!.find((batch) => item.id.endsWith(batch.id))!, address, canSend: Boolean(address) && send, mayDraft: mayDraft === true });
+    const { drafts, address, send, mayDraft, again, waiting, error: refused } = accounts[service];
+    setFound({ service, batch: drafts!.find((batch) => item.id.endsWith(batch.id))!, address, canSend: Boolean(address) && send && !again, mayDraft: mayDraft === true && !again });
     // The provider's page is open for as long as Catervas waits for the person to come back from it.
     if (!waiting) setAllowing(false);
-    if (!waiting && refused) setError(refused);
+    if (!waiting && refused && !again) setError(refused);
   }, [agent.id, sessionId, item.id]);
   // The agent can add drafts while the card shows, and each email that goes out changes its row.
   const moves = agent.activity !== "idle" || allowing || (found?.batch.drafts.some((draft) => draft.state === "sending") ?? false);

@@ -27,6 +27,7 @@ import type { Toolchain } from "@catervas/runtimes";
 import { createBackup, listBackups } from "./backup.js";
 import { catalogOffered, skillCatalogEntries } from "./catalog.js";
 import { pageTextAnswer } from "./page-search.js";
+import type { CatervasAccount } from "./catervas-account.js";
 import { isAppProvider, type AppProvider, type OwnApps } from "./own-apps.js";
 import type { SignInRelay } from "./sign-in-relay.js";
 import { ECOSYSTEMS } from "./ecosystems.js";
@@ -102,6 +103,12 @@ export interface ApiOptions {
   ownApps?: OwnApps;
   /** Catervas's sign-in relay, which signs people in with Catervas's own apps where they registered none. */
   signInRelay?: SignInRelay;
+  /** The optional Catervas account of this copy. Left out, no account is offered. */
+  account?: CatervasAccount;
+  /** Where the account service sends the browser back to, on this computer. */
+  accountReturn?: () => string;
+  /** The name this computer is known by on the person's account page. */
+  computerName?: () => string;
 }
 
 const PromptBody = z
@@ -342,7 +349,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // protects it instead.
   const needsSignIn = (path: string) =>
     path.startsWith("/api/") &&
-    !["/api/health", "/api/auth", "/api/oauth/callback"].includes(path);
+    !["/api/health", "/api/auth", "/api/oauth/callback", "/api/account/callback"].includes(path);
   // Who made a call. A person seen for the first time is kept, and their invitations become memberships.
   const caller = async (headers: Record<string, string | string[] | undefined>): Promise<Person | null> => {
     const person = await identity.who(callOf(headers));
@@ -490,6 +497,30 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   routes.get("/api/github", async () => ({ available: github.offered, accounts: github.accounts() }));
 
+  // The optional Catervas account (owner, 21 December 2026). Reading it calls nothing: `view` knows only what this
+  // computer keeps. Only Sign in, a refresh of a linked copy and Sign out reach the account service.
+  const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, tester: false, page: null, problem: null };
+  routes.get("/api/account", async () => options.account?.view() ?? NO_ACCOUNT);
+  routes.post("/api/account/sign-in", async () => {
+    if (!options.account || !options.accountReturn) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");
+    return options.account.begin(options.accountReturn(), options.computerName?.() ?? "This computer");
+  });
+  routes.post("/api/account/refresh", async () => (await options.account?.refresh()) ?? NO_ACCOUNT);
+  routes.post("/api/account/sign-out", async () => (await options.account?.signOut()) ?? NO_ACCOUNT);
+  // Where the account service sends the browser back to after the person confirmed the link. The browser comes from
+  // another site and carries no sign-in of the dashboard; the one-time state protects this address instead.
+  routes.get<{ Querystring: { code?: string; state?: string } }>("/api/account/callback", async (request, reply) => {
+    const { code, state } = request.query;
+    try {
+      if (!options.account || typeof code !== "string" || typeof state !== "string") throw new CatervasError(400, "The link was not complete. Go back to Catervas and select Sign in again.");
+      await options.account.finish(code, state);
+    } catch (error) {
+      reply.code(error instanceof CatervasError && error.status >= 400 && error.status < 500 ? 400 : 502);
+      return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.", false);
+    }
+    return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.");
+  });
+
   // The apps the person registered with Microsoft, Google, Slack and GitHub, for this copy of Catervas only.
   const ownApps = (): OwnApps => {
     if (!options.ownApps) throw new CatervasError(404, "This copy of Catervas keeps its own apps with each service.");
@@ -562,7 +593,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     "/api/oauth/callback",
     async (request, reply) => {
       const { code, state, error, iss } = request.query;
-      const page = (title: string, detail: string) => signInResultPage(reply, title, detail);
+      const page = (title: string, detail: string) => signInResultPage(reply, title, detail, title === "Connected");
       if (error !== undefined || code === undefined || state === undefined) {
         return page("Not connected", "The sign-in was not completed. You can close this tab and press Connect again.");
       }
@@ -1554,9 +1585,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", (request, reply) => {
     reply.header("cache-control", "no-store");
     const status = (provider: "gmail" | "outlook") => {
-      const s = manager.mailScope(request.params.id, personOf(request).id, provider);
+      const person = personOf(request).id;
+      const s = manager.mailScope(request.params.id, person, provider);
       const { thread } = z.object({ thread: z.string().optional() }).parse(request.query);
-      return { ...manager.mail.status(s), reviews: thread ? manager.mail.reviews(s, thread) : [], drafts: thread ? manager.mail.batches(s, thread) : [] };
+      return { ...manager.mail.status(s, manager.rights.mayReachMachine(person)), reviews: thread ? manager.mail.reviews(s, thread) : [], drafts: thread ? manager.mail.batches(s, thread) : [] };
     };
     return { gmail: status("gmail"), outlook: status("outlook") };
   });
@@ -1568,7 +1600,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     }).parse(request.body);
     const s = manager.mailScope(request.params.id, personOf(request).id, body.provider);
     if (body.action === "connect" || body.action === "enable" || body.action === "allow-drafts") {
-      return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s), body.action === "allow-drafts");
+      const owner = manager.rights.mayReachMachine(personOf(request).id);
+      return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s), owner, body.action === "allow-drafts");
     }
     if (body.action === "answer") {
       const { thread, id, allow, always } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean(), always: z.boolean().optional() }).parse(request.body);
@@ -1587,7 +1620,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.mail.drafts.edit(s, thread, id, DraftEdit.parse(request.body));
     } else if (body.action === "cancel") manager.mail.cancel(s);
     else manager.mail.disconnect(s);
-    return manager.mail.status(s);
+    return manager.mail.status(s, manager.rights.mayReachMachine(personOf(request).id));
   });
 
   await registerConnectorProxy(app, manager);
@@ -1698,21 +1731,30 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 const safe = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 /** The small page a browser sees when it comes back from a sign-in on another site. */
-function signInResultPage(reply: RouteReply, rawTitle: string, rawDetail: string) {
+/**
+ * The page a browser shows at the end of a sign-in, in the look of the account pages at accounts.catervas.com. It
+ * loads nothing. `good` draws Cato happy with the line joined; otherwise the line is broken and the words say what to do.
+ */
+function signInResultPage(reply: RouteReply, rawTitle: string, rawDetail: string, good = true) {
   const title = safe(rawTitle);
   const detail = safe(rawDetail);
+  const tuft = "M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78Z";
+  const face = good
+    ? `<path d="M-15 2Q-9.5-7-4 2M4 2Q9.5-7 15 2" fill="none" stroke="#14161A" stroke-width="4" stroke-linecap="round"/>`
+    : `<g fill="#14161A"><rect x="-14" y="0" width="9" height="4.5" rx="2.2"/><rect x="5" y="0" width="9" height="4.5" rx="2.2"/></g>`;
   return reply
     .type("text/html")
     .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'")
     .send(
-      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>` +
-        // Brand kit v2 colours; this page is shown outside the dashboard, so it carries its own small style.
-        `<style>body{margin:0;background:#0C0E10;color:#E6E4DF;font:16px/1.5 system-ui,sans-serif}` +
-        `main{max-width:28rem;margin:18vh auto 0;padding:0 1.5rem}` +
-        `h1{font-size:1.6rem;letter-spacing:-.02em;margin:2rem 0 .5rem}p{color:#B5B8B9;margin:0}` +
-        `.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;font-size:1.2rem;letter-spacing:-.02em}</style>` +
-        `<main><div class="brand"><svg aria-hidden="true" viewBox="0 0 100 100" height="22" width="22" fill="#E6E4DF">` +
-        `<path d="M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78ZM54 64Q54 54 64 54L90 54Q100 54 100 64L100 90Q100 100 90 100L64 100Q54 100 54 90Z"/></svg>Catervas</div>` +
-        `<h1>${title}</h1><p>${detail}</p></main>`,
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>` +
+        // The colours of the design system "Catervas website"; this page is shown outside the dashboard, so it carries its own small style.
+        `<style>:root{color-scheme:light dark;--ink:light-dark(#14161A,#F7F4EE);--page:light-dark(#fff,#0E0F12)}` +
+        `body{margin:0;min-height:100dvh;display:flex;flex-direction:column;background:radial-gradient(50% 45% at 12% 0,light-dark(#007F8A24,#1A8C9630),transparent 75%),radial-gradient(45% 45% at 92% 6%,light-dark(#7951CA20,#8E6DD22c),transparent 75%),radial-gradient(60% 40% at 50% 104%,#FFC23D2b,transparent 75%),var(--page);color:light-dark(#575B63,#A7ABB3);font:17px/1.5 Geist,ui-sans-serif,system-ui,sans-serif}` +
+        `.brand{display:flex;align-items:center;gap:.6rem;padding:2rem 2.5rem;font-weight:650;letter-spacing:-.02em;color:var(--ink)}` +
+        `main{margin:auto;padding:0 1.5rem 14vh;max-width:28rem;text-align:center}h1{margin:1.75rem 0 .6rem;font:600 clamp(1.9rem,5vw,2.4rem)/1.1 "Schibsted Grotesk",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.025em;color:var(--ink);text-wrap:balance}p{margin:0;text-wrap:balance}` +
+        `.cato{width:104px;height:118px}@media(prefers-reduced-motion:no-preference){.good .cato{animation:hop .7s cubic-bezier(.2,0,0,1) .1s both}@keyframes hop{0%{transform:translateY(10px)}45%{transform:translateY(-12px)}100%{transform:none}}}</style>` +
+        `<div class="brand"><svg aria-hidden="true" viewBox="0 0 100 100" height="24" width="24"><path fill="currentColor" d="${tuft}"/><rect x="55" y="55" width="44" height="44" rx="9" fill="#FFC23D" stroke="#9A6600" stroke-width="3"/></svg>Catervas</div>` +
+        `<main${good ? ` class="good"` : ""}><svg class="cato" viewBox="-42 -68 84 110" aria-hidden="true"><path transform="translate(-40 -66) scale(.36)" fill="light-dark(#007F8A,#1A8C96)" d="${tuft}"/><rect x="-40" y="-40" width="80" height="80" rx="22" fill="#FFC23D"/>${face}</svg>` +
+        `<h1>${title}</h1><p>${detail}</p></main></html>`,
     );
 }

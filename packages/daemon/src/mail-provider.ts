@@ -141,15 +141,20 @@ export async function mailRequest(
   http: typeof fetch,
   ask: (message: string) => Promise<boolean>,
   valid: () => boolean = () => true,
+  /** Makes each call to the provider in its turn, for a mailbox on Catervas's own app. */
+  inTurn: <T>(call: () => Promise<T>) => Promise<T> = (call) => call(),
 ) {
   const send = op.action === "send";
   async function request(url: string, init: RequestInit) {
-    if (!valid()) throw new CatervasError(403, "Email access changed. The action stopped.");
-    const response = await http(url, {
-      ...init,
-      redirect: "error",
-      signal: AbortSignal.timeout(25000),
-      headers: { ...init.headers, "Content-Type": "application/json", Authorization: "Bearer " + token },
+    const response = await inTurn(async () => {
+      // Checked when the turn comes: the person can disconnect while the call waits. The time limit starts here too.
+      if (!valid()) throw new CatervasError(403, "Email access changed. The action stopped.");
+      return http(url, {
+        ...init,
+        redirect: "error",
+        signal: AbortSignal.timeout(25000),
+        headers: { ...init.headers, "Content-Type": "application/json", Authorization: "Bearer " + token },
+      });
     });
     if ([401, 403].includes(response.status))
       throw new CatervasError(403, "The provider refused access. Check permissions and reconnect in Catervas Skills & Connectors.");

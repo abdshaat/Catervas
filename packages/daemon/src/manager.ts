@@ -1,4 +1,4 @@
-import { PersonalMail, type MailScope } from "./personal-mail.js";
+import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
 import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -349,6 +349,8 @@ export interface EcosystemAdded {
 }
 
 export interface ManagerOptions {
+  /** The account way of Personal email: the sign-in relay and this copy's Catervas account. Left out, only own apps. */
+  mailByAccount?: MailByAccount;
   catervasHome: string;
   /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
   threadContinueMs?: number;
@@ -599,7 +601,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.host = options.host;
     this.library = options.library;
     this.vault = options.vault;
-    this.mail = new PersonalMail(this.vault);
+    this.mail = new PersonalMail(this.vault, fetch, options.mailByAccount);
     this.mail.host = {
       opened: ({ agent, provider }, thread, id, mailbox) => {
         this.noteDrafts(agent, (open) => [...open, id]);
@@ -5130,6 +5132,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.setState(id, "stopping");
       this.live.get(id)?.client?.close();
       await this.runtime(record.spec).destroy(record.spec);
+      this.mail.forgetAgent(id);
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
       this.claudeConnectors.forget(id);

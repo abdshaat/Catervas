@@ -522,7 +522,7 @@ it("asks one time for the Drafts folder, and then puts the emails there by itsel
   expect(cards).toEqual(["open true"]);
   expect(box.batches(scope, "t")).toMatchObject([{ mailbox: true, drafts: [{}, {}, {}] }]);
   expect(http).not.toHaveBeenCalled();
-  const { url } = await box.begin(scope, {}, false, () => true, true);
+  const { url } = await box.begin(scope, {}, false, () => true, false, true);
   const params = new URL(url).searchParams;
   // The new permission comes on top of the ones from before.
   expect(params.get("scope")!.split(" ").map((each) => each.split("/").pop())).toEqual(["gmail.readonly", "gmail.send", "gmail.compose"]);
