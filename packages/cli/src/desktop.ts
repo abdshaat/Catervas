@@ -214,6 +214,22 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     return { type: "ready", port: info.port, token, version, kind: info.kind ?? null, newer, started, ...(started && took && { took }) };
   }
 
+  /** Whether the Catervas that runs belongs to the app, so that the app starts it again when it ends by itself. */
+  let ours = false;
+  let busy = false;
+  /** Start Catervas again after it ended without being told to, such as when Linux ran out of memory. */
+  async function watch(): Promise<void> {
+    if (!ours || busy || running()) return;
+    busy = true;
+    // Its end may be the first half of a restart that someone else asked for.
+    await sleep(1_500);
+    if (ours && !running()) {
+      console.error("Catervas ended by itself. It starts again.");
+      await open(false).catch(failed);
+    }
+    busy = false;
+  }
+
   async function open(replace: boolean): Promise<void> {
     let info = running();
     if (info && !(await healthy(info.port))) {
@@ -227,23 +243,34 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     // Catervas was started by the person, and is replaced only when they ask. Its agents keep running either way.
     const older = info !== null && own?.kind === "ready" && info.kind === "ready" && info.version !== undefined && compareVersions(own.version, info.version) > 0;
     if (info && (replace || older)) {
+      ours = false;
       if (fs.existsSync(paths.db)) await createBackup(paths.home);
       if (!(await stop())) return tunnel.send({ type: "problem", text: "The Catervas that runs did not stop. Restart the computer, then open Catervas again.", log } satisfies DesktopHello);
       info = null;
     }
-    if (info) return tunnel.send(hello(info, false));
+    if (info) {
+      ours = own?.kind === "ready" && info.kind === "ready";
+      return tunnel.send(hello(info, false));
+    }
     const started = await start();
-    if (started) return tunnel.send(hello(started, true));
+    if (started) {
+      ours = true;
+      return tunnel.send(hello(started, true));
+    }
     tunnel.send({ type: "problem", text: `Catervas did not start. ${lastLine(log)}`.trim(), log } satisfies DesktopHello);
   }
 
   tunnel.on("message", (message) => {
     const type = (message as { type?: unknown } | null)?.type;
     if (type === "replace") void open(true).catch(failed);
-    else if (type === "stop") void stop().then((stopped) => tunnel.send({ type: "stopped", stopped }));
+    else if (type === "stop") {
+      ours = false;
+      void stop().then((stopped) => tunnel.send({ type: "stopped", stopped }));
+    }
   });
   const failed = (error: Error) => tunnel.send({ type: "problem", text: `Catervas did not start. ${error.message}`, log } satisfies DesktopHello);
   await open(false).catch(failed);
+  setInterval(() => void watch(), 2_000).unref();
   if (own?.kind === "ready") {
     setTimeout(() => {
       try {

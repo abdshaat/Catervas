@@ -33,7 +33,7 @@ export function readHello(message: unknown): Ready | Obstacle | null {
 }
 
 /** The open connection to Catervas. While it is open, Windows keeps Linux awake. */
-export class Connection extends EventEmitter<{ lost: [] }> {
+export class Connection extends EventEmitter<{ lost: []; ready: [Ready] }> {
   private closing = false;
 
   private constructor(
@@ -42,6 +42,13 @@ export class Connection extends EventEmitter<{ lost: [] }> {
     public ready: Ready,
   ) {
     super();
+    // Catervas may start again while the connection stays, such as after an update or when it ended by itself.
+    tunnel.on("message", (message) => {
+      const said = readHello(message);
+      if (said === null || said instanceof Obstacle) return;
+      this.ready = said;
+      this.emit("ready", said);
+    });
     tunnel.once("close", () => {
       this.child.kill();
       if (!this.closing) this.emit("lost");

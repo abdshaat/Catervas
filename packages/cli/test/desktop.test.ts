@@ -83,9 +83,21 @@ describe("catervas desktop", () => {
     expect(pid()).not.toBe(before);
     expect(fs.readdirSync(path.join(home, "backups")).length).toBeGreaterThan(0);
 
+    // When Catervas ends by itself, it starts again, and the app hears where.
+    const again = second.next();
+    process.kill(pid(), "SIGKILL");
+    expect(await again).toMatchObject({ type: "ready", port, started: true, token });
+    expect((await fetch(`http://127.0.0.1:${port}/api/health`)).ok).toBe(true);
+    // Told to stop, it stays stopped.
+    const stopped = second.next();
+    second.tunnel.send({ type: "stop" });
+    expect(await stopped).toEqual({ type: "stopped", stopped: true });
+    await new Promise((resolve) => setTimeout(resolve, 4_500));
+    await expect(fetch(`http://127.0.0.1:${port}/api/health`)).rejects.toThrow();
+
     // The secret stays out of everything that is printed or kept in a log.
     expect(first.printed() + second.printed() + fs.readFileSync(path.join(home, "logs", "daemon.log"), "utf8")).not.toContain(token);
-  });
+  }, 60_000);
 
   it("says why when Catervas cannot start", async () => {
     const taken = net.createServer();

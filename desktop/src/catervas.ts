@@ -83,6 +83,7 @@ export class Catervas {
       this.connection = null;
       if (!this.closed) void this.comeBack();
     });
+    connection.on("ready", onReady);
     onReady(connection.ready);
   }
 
@@ -102,10 +103,7 @@ export class Catervas {
   }
 
   async replace(): Promise<void> {
-    if (!this.connection) return;
-    const ready = await this.connection.replace();
-    this.connection.ready = ready;
-    this.options.onReady(ready);
+    await this.connection?.replace();
   }
 
   /** Ask Windows to install WSL. Windows shows its own question for permission, and its own window with the progress. */

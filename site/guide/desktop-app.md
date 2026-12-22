@@ -54,6 +54,15 @@ If you have several Linux systems, the app uses the main one. To choose another 
 
 If you started Catervas from the repository before, the app opens that Catervas with your workspaces. It never starts a second one on the same data.
 
+## Remove it
+
+1. Quit Catervas from its symbol.
+2. On Windows, open **Settings**, then **Apps**, and remove **Catervas**. On a Mac, move Catervas from **Applications** to the bin.
+
+Your workspaces stay on the computer. To remove them too, delete the folders `.catervas` and `.local/share/catervas-app` in your home folder. On Windows, that is the home folder of your Linux system.
+
+Warning: Do not delete `.catervas` if you want to keep your work. It holds all your workspaces, conversations and sign-ins.
+
 ## Is it safe?
 
 - Catervas listens only on your own computer.
