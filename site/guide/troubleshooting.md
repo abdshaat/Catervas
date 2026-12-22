@@ -44,6 +44,16 @@ Since 27 November 2026, the browser keeps a sign-in of its own in place of Cater
 
 Catervas shows only the agent programs that it found on your computer. Check that the program is installed and works in a terminal. Then run `catervas doctor`.
 
+### "Claude Code … is too old for this version of Catervas"
+
+A Claude Code agent needs Claude Code 2.1.328 or newer on your computer. With an older version, the agent does not start.
+
+1. Open a terminal on your computer.
+2. Run `claude update`.
+3. Start the agent again in Catervas.
+
+Your conversations stay as they were.
+
 ### An agent says that it has no model
 
 Add a key or a plan in the agent's Model center, in the workspace's **Settings**. Each agent takes its model only from its own Model center, so a sign-in to the program on your own computer does not give an agent a model. See [Giving agents a model](/guide/signing-in).

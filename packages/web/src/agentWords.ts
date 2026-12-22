@@ -2,9 +2,14 @@ import type { AgentView, SessionView } from "@catervas/daemon";
 
 /** Words about an agent that the dashboard says in more than one place, kept here so that they read the same. */
 
-/** The line under a conversation that is not open in the agent program now, or null for none. */
-export function conversationNote(session: Pick<SessionView, "live" | "resumable">): string | null {
+/**
+ * The line under a conversation that is not open in the agent program now, or null for none. `asleep` names an agent
+ * that is not running: a message wakes it up (owner, 21 December 2026), and only a running agent says whether it can
+ * carry a conversation on.
+ */
+export function conversationNote(session: Pick<SessionView, "live" | "resumable">, asleep?: string): string | null {
   if (session.live) return null;
+  if (asleep !== undefined) return `${asleep} is asleep. Your next message wakes it up, and it carries this conversation on where its program can.`;
   return session.resumable
     ? "The agent was restarted since this conversation. Your next message carries it on."
     : "This conversation ended when the agent was stopped. Your next message starts a new one.";
