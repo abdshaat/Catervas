@@ -53,6 +53,9 @@ importers:
       '@catervas/core':
         specifier: workspace:*
         version: link:../core
+      '@catervas/remote':
+        specifier: workspace:*
+        version: link:../remote
       '@catervas/runtimes':
         specifier: workspace:*
         version: link:../runtimes
@@ -114,6 +117,21 @@ importers:
       ws:
         specifier: ^8.22.2
         version: 8.22.2
+
+  packages/remote:
+    dependencies:
+      '@noble/ciphers':
+        specifier: 2.5.0
+        version: 2.5.0
+      '@noble/curves':
+        specifier: 2.5.1
+        version: 2.5.1
+      '@noble/hashes':
+        specifier: 2.5.1
+        version: 2.5.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/runner:
     dependencies:
@@ -841,6 +859,10 @@ packages:
 
   '@noble/ciphers@2.5.0':
     resolution: {integrity: sha512-8GB6VZwFrAex77/Mu3UBHhoTKxod8lc0yXxoGyhhyp9uXDLBVE4LoIQCJyOcQInmU7s7GcT0jqa3Vm7aTu7Xww==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/curves@2.5.1':
+    resolution: {integrity: sha512-1FShlPp+nntgIrpGmAShGLiF/hOJGFV7oP99Wckc1VQEXnt9NURZQqXwdAe9f/1lC3tbYs30ca3tiGI/Kg0wdQ==}
     engines: {node: '>= 20.19.0'}
 
   '@noble/hashes@2.5.1':
@@ -3340,6 +3362,10 @@ snapshots:
   '@lukeed/ms@2.0.2': {}
 
   '@noble/ciphers@2.5.0': {}
+
+  '@noble/curves@2.5.1':
+    dependencies:
+      '@noble/hashes': 2.5.1
 
   '@noble/hashes@2.5.1': {}
 
