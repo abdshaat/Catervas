@@ -4,7 +4,7 @@ Each agent needs an AI model to think with, such as Claude or GPT. Catervas prov
 
 Each agent has its own **Model center**, which keeps its keys and plans. An agent uses only the keys in its own Model center. Other agents of the workspace do not get them, so you choose the models of each agent apart.
 
-An agent on Claude Code can also sign in to your Claude account itself, in its **Claude Connectors** tab. While one of those connectors is on, the agent thinks with the plan of that account, and the keys in its Model center wait. See [Claude Connectors](./connectors-and-skills.md#claude-connectors).
+With a sign-in to Claude, an agent on Claude Code can also use the connectors that you have at claude.ai. See [Claude Connectors](./connectors-and-skills.md#claude-connectors).
 
 ## Each agent's Model center
 
@@ -14,7 +14,7 @@ The line under the tabs names the agent's program and the kinds of key that the 
 
 A Model center keeps any number of each kind:
 
-- For Claude Code: API keys from Anthropic, and Claude subscription tokens, which the command `claude setup-token` prints.
+- For Claude Code: one sign-in to your Claude account, and API keys from Anthropic.
 - For Codex: ChatGPT plans, one for each ChatGPT account.
 
 The **Model** section of an agent's settings says which key it uses. **Open the Model center** opens the workspace's **Settings** on that agent's tab.
@@ -76,11 +76,14 @@ The list **Model**, under the message box, holds the models that the agent's pro
 
 ### Which program can use which kind
 
-Codex can use a ChatGPT plan. Claude Code can use Anthropic keys and Claude subscription tokens, but not a ChatGPT plan, because Claude Code talks only to Anthropic. For a fallback after a Claude subscription, add an Anthropic key. A change reaches a running agent at its next start, or at its next limit.
+Codex can use a ChatGPT plan. Claude Code can use your Claude plan and Anthropic keys, but not a ChatGPT plan, because Claude Code talks only to Anthropic. For a fallback after a Claude subscription, add an Anthropic key. A change reaches a running agent at its next start, or at its next limit.
 
 Catervas keeps the keys encrypted on your computer and shows only their last four characters.
 
-No agent holds a real key from the Model center. An agent gets only a stand-in key, which works for that one agent and only through Catervas. Each call to a model goes through Catervas on your computer, which puts the real key on the call and passes it to the model's maker. As a result, no command that an agent runs can read a real key. This holds for API keys and Claude subscription tokens. A ChatGPT plan is different: the agent holds the plan's current pass, which ends after a short time, but never the sign-in that renews it.
+No agent holds a real API key from the Model center. An agent gets only a stand-in key, which works for that one agent and only through Catervas. Each call to a model goes through Catervas on your computer, which puts the real key on the call and passes it to the model's maker. As a result, no command that an agent runs can read a real key. This holds for API keys and pasted Claude tokens. Two kinds are different:
+
+- **A sign-in to Claude**: Claude Code keeps it in the agent's own folder on your computer, and Catervas does not read it. A command that the agent runs can read that folder.
+- **A ChatGPT plan**: the agent holds the plan's current pass, which ends after a short time, but never the sign-in that renews it.
 
 An agent starts on one kind, such as an API key or a ChatGPT plan, and it stays on that kind until it starts again. If only keys of other kinds are left, the chat says so. Then the agent changes kind the next time it starts.
 
@@ -88,12 +91,14 @@ An agent starts on one kind, such as an API key or a ChatGPT plan, and it stays 
 
 A new agent has no model while its Model center is empty. Until then, its chat shows a box, such as **Connect Catervas-agent to a model**, in place of the message box. Everything that you give in this box goes in that agent's own Model center. The box offers what the agent's program can use.
 
-For Claude Code, the box has one field, which takes two kinds of key:
+For Claude Code, the box has the button **Sign in to Claude**, which uses your Claude plan:
 
-- A Claude token starts with `sk-ant-oat`. With a Claude plan, the command `claude setup-token` prints one.
-- An Anthropic API key starts with `sk-ant-api`. Make one at platform.claude.com, under API keys.
+1. Press **Sign in to Claude**. Anthropic's page opens in a new tab.
+2. Sign in there and approve. Catervas then starts the agent again.
 
-The field refuses a key that starts with neither of these, and says so. Press **Connect** after you paste the key. Catervas then starts the agent again.
+If your browser is on another computer than Catervas, press **Get a code from Claude**. Then paste the code in the box.
+
+If you pay Anthropic by use, paste an API key in the field below the button instead. It starts with `sk-ant-api`. Make one at platform.claude.com, under API keys. Press **Connect** after you paste it.
 
 For Codex, the box has the button **Sign in with ChatGPT**, which adds your ChatGPT plan:
 
@@ -105,20 +110,21 @@ The box closes when the agent's Model center has a model that the agent can use,
 
 If you signed in to the agent program itself, for example in the agent's **Terminal**, press **I signed in another way**. The message box then shows. An agent that answered you before keeps its message box.
 
-## Making a Claude subscription token
+## A sign-in to Claude
 
-You do not need a terminal of your own for this task. Each agent has a **Terminal** tab, which is a window where you type instructions instead of clicking. This tab is enough here.
+Each agent has its own sign-in, also when you use the same Claude account for several agents. To add one to an agent that has a model already:
 
-1. Open an agent's **Terminal** tab.
-2. Type `claude setup-token` and press Enter. A sign-in page for your Claude account opens, or the tab shows a link to it.
-3. Sign in on that page.
-4. Do what the Terminal tab asks next.
-5. In the Terminal tab, copy the long code that it prints, which starts with `sk-ant-oat`.
-6. Open the workspace's **Settings**, and choose the agent's tab in the Model center.
-7. Paste the code in the box **Paste any key**.
-8. Press **Save**.
+1. Open the workspace's **Settings**, and choose the agent's tab in the Model center.
+2. Press **Sign in** beside **Claude subscription**.
+3. Sign in on Anthropic's page.
 
-Then that agent can use your Claude subscription. Paste the same code in the Model center of each other Claude Code agent that needs it.
+The sign-in then shows under **Claude subscription**, named after your account. It joins the end of the agent's order. Move it to the top if it must be the main one. To sign the agent out, press **Remove** there.
+
+Anthropic ends a sign-in after some weeks. The **Claude Connectors** tab of the agent says so in the last week. Sign in again then.
+
+### Claude tokens that you pasted before
+
+A Claude token starts with `sk-ant-oat`. Until December 2026, Catervas asked for one. A token that you saved goes on, and the box **Paste any key** still takes one. An agent in a container still needs a token, because it cannot sign in itself. The command `claude setup-token` prints one. A token does not give an agent the connectors of your Claude account.
 
 ## Agents on Cato or Hermes
 

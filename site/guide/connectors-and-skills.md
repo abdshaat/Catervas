@@ -226,12 +226,12 @@ Every connector of your Claude account is off at first. Switch on the ones that 
 
 After you switch a connector on or off, the agent starts again and its task carries on. If you switch one off, Catervas refuses it at once.
 
-- **While a connector is on, the agent thinks with your Claude plan.** The keys in its Model center wait until every Claude connector is off. If the plan reaches its limit, the agent does not move to one of those keys.
+- **While a connector is on, the agent thinks with your Claude plan** before the other keys in its Model center. If the plan reaches its limit, the agent moves to the next key, and the connectors pause until the limit ends.
 - **The levels of access do not cover these connectors.** Claude Code asks you before it uses one, unless the agent's mode or approvals let it act alone.
 - **The plugins and skills of your Claude account stay out.** Only connectors reach the agent.
 - **Claude Code keeps the sign-in** in the agent's own folder on this computer. Catervas reads your email address, your plan and the names of your connectors, and not the sign-in.
 
-**Sign out** in the same tab removes the sign-in and every choice. To disconnect a service itself, use claude.ai.
+If you signed the agent in to Claude already, for example in its chat, the tab shows your connectors at once. **Sign out** in the same tab removes the sign-in and every choice, and the agent loses that Claude plan too. To disconnect a service itself, use claude.ai.
 
 ## The list of well-known services
 

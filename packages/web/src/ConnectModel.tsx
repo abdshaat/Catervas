@@ -1,6 +1,7 @@
 import { KeyRound, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { AgentView } from "@catervas/daemon";
+import { ClaudeSignInButton, ClaudeSignInState } from "./ClaudeSignIn";
 import { CONNECT_WORDS as WORDS, connectableKinds, needsModel, pastedKeyKind } from "./connectModel";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal } from "./ui";
@@ -68,6 +69,9 @@ export function ConnectModel({
   const center = useCatervas().modelCenters[agent.id];
   const signingIn = center?.signingIn ?? null;
   const kinds = connectableKinds(center);
+  // An agent on this computer signs in to Claude itself. One in a container still takes a pasted token.
+  const signsIn = center?.agent.claudeSignIn === true;
+  const claudeWaits = useCatervas().claudeConnectors[agent.id]?.signingIn != null;
   const takesKey = kinds.includes("claude") || kinds.includes("anthropic");
 
   async function signInChatGpt() {
@@ -122,6 +126,18 @@ export function ConnectModel({
         </div>
       )}
 
+      {signsIn && (
+        <div className="space-y-2.5 px-4 pt-3">
+          {!claudeWaits && (
+            <div className="flex flex-col items-start gap-1">
+              <ClaudeSignInButton agentId={agent.id} disabled={busy !== null} />
+              <p className="text-[12px] text-pretty text-ink-3">{WORDS.claude}</p>
+            </div>
+          )}
+          <ClaudeSignInState agentId={agent.id} />
+        </div>
+      )}
+
       {signingIn && (
         <div className="mx-4 mt-3 rounded-md border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
           {signingIn.page ? (
@@ -155,7 +171,7 @@ export function ConnectModel({
         >
           <label htmlFor={keyId} className="flex items-center gap-1.5 text-[13px] font-medium">
             <KeyRound size={14} aria-hidden className="text-ink-3" />
-            {WORDS.keyLabel}
+            {signsIn ? WORDS.apiKeyLabel : WORDS.keyLabel}
           </label>
           <div className="mt-1.5 flex items-center gap-2">
             <input
@@ -190,7 +206,7 @@ export function ConnectModel({
             </p>
           )}
           <ul id={`${keyId}-where`} className="mt-2 space-y-0.5 text-[12px] text-pretty text-ink-3">
-            <li>{WORDS.claudeWhere}</li>
+            {!signsIn && <li>{WORDS.claudeWhere}</li>}
             <li>{WORDS.anthropicWhere}</li>
           </ul>
         </form>

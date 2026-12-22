@@ -2347,6 +2347,8 @@ class Store {
   /** Sign an agent in to Claude: Claude Code gives Anthropic's page, which opens in the tab that the press made. */
   async signInClaude(agentId: string): Promise<void> {
     const tab = window.open("about:blank", "_blank");
+    // Every screen that offers the sign-in shows its state from here on.
+    if (!this.state.claudeConnectors[agentId]) void this.loadClaudeConnectors(agentId);
     const view = await this.changeClaude(agentId, "POST", "sign-in", {});
     const page = view?.signingIn?.page;
     // Without a page yet, or with tabs blocked, the tab Claude Connectors shows a link to it.

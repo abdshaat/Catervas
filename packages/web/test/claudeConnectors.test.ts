@@ -6,13 +6,13 @@ import type { AgentView } from "@catervas/daemon";
 import { agentTabsFor, AGENT_TAB_LABELS } from "../src/agentTabs";
 import { ClaudeConnectors } from "../src/ClaudeConnectors";
 import { CLAUDE_CONNECTORS_PAGE, claudeLogo, endsSoonWords, planWords } from "../src/claudeConnectors";
-import { needsModel } from "../src/connectModel";
+import { ConnectModel } from "../src/ConnectModel";
 import { placeAt } from "../src/address";
 import { store } from "../src/store";
 
 /** The tab Claude Connectors of an agent on Claude Code (owner, 22 December 2026). */
 const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, connectors: [], claudeConnectors: true, state: "running" } as unknown as AgentView;
-const base: ClaudeConnectorsView = { account: null, connectors: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], usesPlan: false, hasKey: true };
+const base: ClaudeConnectorsView = { account: null, connectors: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], otherKey: false, limitedUntil: null };
 const account = { email: "ada@example.com", plan: "max", endsAt: null };
 const draw = (view: Partial<ClaudeConnectorsView> | null) => {
   vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), claudeConnectors: view ? { ag_1: { ...base, ...view } } : {} });
@@ -59,7 +59,7 @@ describe("after the sign-in", () => {
   ];
 
   it("names the account and gives each connected service a switch", () => {
-    const html = draw({ account, connectors, usesPlan: true });
+    const html = draw({ account, connectors });
     expect(html).toContain("ada@example.com");
     expect(html).toContain("Max plan");
     expect(html).toMatch(/role="switch" aria-checked="true" aria-label="Gmail for Rosa"/);
@@ -69,8 +69,10 @@ describe("after the sign-in", () => {
   });
 
   it("says that the agent thinks with the Claude plan while a connector is on, only when it has a key that waits", () => {
-    expect(draw({ account, connectors, usesPlan: true, hasKey: true })).toContain("thinks with this Claude plan");
-    expect(draw({ account, connectors, usesPlan: true, hasKey: false })).not.toContain("thinks with this Claude plan");
+    expect(draw({ account, connectors, otherKey: true })).toContain("thinks with this Claude plan");
+    expect(draw({ account, connectors, otherKey: false })).not.toContain("thinks with this Claude plan");
+    expect(draw({ account, connectors: connectors.map((each) => ({ ...each, on: false })), otherKey: true })).not.toContain("thinks with this Claude plan");
+    expect(draw({ account, connectors, limitedUntil: Date.now() + 60_000 })).toContain("at its limit until");
   });
 
   it("says that Catervas's levels of access do not cover these connectors", () => {
@@ -101,9 +103,31 @@ describe("the words and marks", () => {
     expect(claudeLogo("Notion")).toBe("notion");
     expect(claudeLogo("Gmail")).toBe("gmail");
   });
+});
 
-  it("asks for no key where the agent thinks with its own Claude sign-in", () => {
-    const center = { sources: [], order: [], agent: { id: "ag_1", kinds: ["claude"], sourceId: null, claudePlan: true } };
-    expect(needsModel({ id: "ag_1", jobsOnly: false, group: agent.group } as never, center as never)).toBe(false);
+describe("the sign-in in place of a pasted token", () => {
+  const center = (claudeSignIn: boolean) => ({ sources: [], order: [], atLimit: "fallback", continueAfterLimit: true, signingIn: null, agent: { id: "ag_1", name: "Rosa", program: "Claude Code", kinds: ["anthropic", "claude"], sourceId: null, why: null, ...(claudeSignIn && { claudeSignIn: true }) } });
+  const panel = (claudeSignIn: boolean, more: Record<string, unknown> = {}) => {
+    vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), modelCenters: { ag_1: center(claudeSignIn) }, ...more } as never);
+    return renderToStaticMarkup(createElement(ConnectModel, { agent: { ...agent, harness: { id: "claude-code" } } as never, onBusy: () => undefined, onClose: () => undefined }));
+  };
+
+  it("is the main button of a new agent's chat, and nothing there asks for a token", () => {
+    const html = panel(true);
+    expect(html).toContain("Sign in to Claude");
+    expect(html).toContain("Or paste an Anthropic API key");
+    expect(html).not.toMatch(/sk-ant-oat|setup-token|Claude token/);
+  });
+
+  it("shows the steps while it waits", () => {
+    const html = panel(true, { claudeConnectors: { ag_1: { ...base, signingIn: { page: "https://claude.com/cai/oauth/authorize?code=true", codePage: null } } } });
+    expect(html).toContain("Open the page again");
+    expect(html).not.toContain(">Sign in to Claude<");
+  });
+
+  it("leaves the token to an agent in a container, which cannot sign in", () => {
+    const html = panel(false);
+    expect(html).not.toContain("Sign in to Claude");
+    expect(html).toContain("sk-ant-oat");
   });
 });

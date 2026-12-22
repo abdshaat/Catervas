@@ -22,14 +22,27 @@ interface Saved {
   checkedAt: number | null;
   /** The names of the connectors that are on. */
   allowed: string[];
+  /** Where the sign-in stood in the Model center's order when it ended, so that a new one takes the same place. */
+  place: number | null;
 }
 
-const EMPTY: Saved = { account: null, connectors: [], checkedAt: null, allowed: [] };
+const EMPTY: Saved = { account: null, connectors: [], checkedAt: null, allowed: [], place: null };
 const settingKey = (agentId: string) => `claude-connectors/${agentId}`;
 
 const SIGN_IN_MS = 10 * 60_000;
 const PAGE_MS = 15_000;
 const COMMAND_MS = 60_000;
+/** A list this new is taken as what the account had before a visit to claude.ai, without another look. */
+const FRESH_MS = 5 * 60_000;
+/** How often, and how far apart, Claude Code is asked for the state of the connectors when it answers with none. */
+const STATE_TRIES = 3;
+const STATE_PAUSE_MS = 1_500;
+/**
+ * A run of Claude Code that calls no model: "/cost" is one of its own commands. Its first line names each connector
+ * with its true state. `claude mcp list` says "Connected" also of one, such as Gmail, that claude.ai has no
+ * authorization for yet (seen with 2.1.354 on 22 December 2026).
+ */
+const STATE_ARGS = ["-p", "/cost", "--output-format", "stream-json", "--verbose", "--settings", '{"syncClaudeAiPlugins":false,"syncClaudeAiSkills":false}'];
 /** How long a visit to claude.ai from an agent's tab counts as choosing connectors for that agent. */
 const CHOOSING_MS = 15 * 60_000;
 /** The addresses a sign-in page of Claude Code may have, so that nothing else is shown to the person as one. */
@@ -78,6 +91,27 @@ export function readConnectorList(printed: string): ClaudeConnector[] | null {
   return found;
 }
 
+/** The state of each connector in the first line that a run of Claude Code printed, by name. Empty when it names none. */
+export function readConnectorStates(printed: string): Map<string, ClaudeConnector["state"]> {
+  const states = new Map<string, ClaudeConnector["state"]>();
+  for (const line of printed.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    let message: { type?: unknown; subtype?: unknown; mcp_servers?: unknown };
+    try {
+      message = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (message.type !== "system" || message.subtype !== "init" || !Array.isArray(message.mcp_servers)) continue;
+    for (const { name, status } of message.mcp_servers as { name?: unknown; status?: unknown }[]) {
+      if (typeof name !== "string" || !name.startsWith("claude.ai ")) continue;
+      // "pending" is one that still connects: claude.ai has its authorization.
+      states.set(name.slice("claude.ai ".length), status === "needs-auth" ? "sign-in" : status === "connected" || status === "pending" ? "ready" : "problem");
+    }
+  }
+  return states;
+}
+
 /** The name Claude Code gives a connector in its tools: "Microsoft 365" is "claude_ai_Microsoft_365". */
 export function connectorKey(name: string): string {
   return `claude.ai ${name}`.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
@@ -95,11 +129,17 @@ export interface ClaudeConnectorsHost {
   hostSetting(key: string): string | null;
   setHostSetting(key: string, value: string): void;
   /** Run one of Claude Code's own commands in the agent's environment. */
-  run(agentId: string, args: string[], timeoutMs: number): Promise<RunResult>;
+  run(agentId: string, args: string[], timeoutMs: number, env?: Record<string, string>): Promise<RunResult>;
   /** Start its sign-in. `pages` is the file that the page to open is written into. */
   signIn(agentId: string): Promise<{ terminal: AgentTerminal; pages: string }>;
-  /** Whether the agent's Model center has a key that the agent could use. */
-  hasKey(agentId: string): boolean;
+  /** Keep the sign-in in the agent's Model center as one of its sources, at its former place when it had one. Nothing changes when it is there. */
+  addSource(agentId: string, account: string | null, place: number | null): void;
+  /** Take the sign-in out of the Model center. Answers the place it had in the order, or null. */
+  removeSource(agentId: string): number | null;
+  /** Make sure that the order of the Model center holds the sign-in. */
+  useSource(agentId: string): void;
+  /** Whether the Model center holds another key the agent could use, and until when the sign-in's plan rests. */
+  source(agentId: string): { otherKey: boolean; limitedUntil: number | null };
   /** Tell the dashboards that something of this agent changed. */
   changed(agentId: string): void;
   /** Restart the agent, if it runs, so that it starts with what is on now. */
@@ -155,19 +195,17 @@ export class ClaudeConnectors {
       signingIn: live.signingIn ? { page: live.signingIn.page, codePage: live.signingIn.codePage } : null,
       problem: live.problem,
       justAdded: live.justAdded,
-      usesPlan: this.usesPlan(agentId),
-      hasKey: this.host.hasKey(agentId),
+      ...this.host.source(agentId),
     };
   }
 
   /**
-   * Whether the agent thinks with the plan of its own Claude sign-in. Claude Code loads the account's connectors only
-   * then: a key or a pasted token in its environment switches them off. So it is the case while one is on, and also
-   * where the agent has no key at all. Otherwise the agent keeps the key of its Model center.
+   * Whether the agent has to think with its own Claude sign-in before any other key. Claude Code loads the account's
+   * connectors only then: a key or a pasted token in its environment switches them off.
    */
-  usesPlan(agentId: string): boolean {
+  needsPlan(agentId: string): boolean {
     const saved = this.read(agentId);
-    return saved.account !== null && (saved.allowed.length > 0 || !this.host.hasKey(agentId));
+    return saved.account !== null && saved.allowed.length > 0;
   }
 
   /** What an agent starts with: the settings of each of its conversations, and the variables of its program. */
@@ -259,8 +297,8 @@ export class ClaudeConnectors {
     if (wrong) return state.end(wrong);
     await this.refresh(agentId);
     state.end(this.read(agentId).account === null ? "The sign-in ended before it was complete. Try again." : this.of(agentId).problem);
-    // An agent with no key takes the plan at once.
-    if (this.usesPlan(agentId)) this.host.restart(agentId);
+    // An agent with no other key takes the plan at once.
+    if (this.read(agentId).account !== null && !this.host.source(agentId).otherKey) this.host.restart(agentId);
   }
 
   /** The code that Anthropic's page shows when the browser cannot hand the sign-in back by itself. */
@@ -284,14 +322,21 @@ export class ClaudeConnectors {
 
   /** The person goes to claude.ai from this agent's tab: what they connect there now is switched on for this agent. */
   choose(agentId: string): Promise<ClaudeConnectorsView> {
+    const live = this.of(agentId);
+    live.choosing = null;
+    live.justAdded = [];
+    const begin = () => {
+      const ready = this.read(agentId).connectors.filter((each) => each.state === "ready").map((each) => each.name);
+      live.choosing = { ready: new Set(ready), until: this.now() + CHOOSING_MS };
+    };
+    // A look that starts now could end after a quick person connected the first service, and count it as there before.
+    const { checkedAt } = this.read(agentId);
+    if (checkedAt !== null && this.now() - checkedAt < FRESH_MS && live.reading === 0) {
+      begin();
+      return Promise.resolve(this.view(agentId));
+    }
     return this.queued(agentId, async () => {
-      const live = this.of(agentId);
-      live.choosing = null;
-      live.justAdded = [];
-      if (await this.readAgain(agentId)) {
-        const ready = this.read(agentId).connectors.filter((each) => each.state === "ready").map((each) => each.name);
-        live.choosing = { ready: new Set(ready), until: this.now() + CHOOSING_MS };
-      }
+      if (await this.readAgain(agentId)) begin();
     });
   }
 
@@ -326,19 +371,22 @@ export class ClaudeConnectors {
     if (account === null) {
       live.problem = before.account === null ? live.problem : "The Claude sign-in of this agent ended. Sign in again.";
       // The person's choices stay for a new sign-in to the same account.
-      this.write(agentId, { ...before, account: null });
+      this.write(agentId, { ...before, account: null, place: before.account === null ? before.place : this.host.removeSource(agentId) });
       if (before.account !== null && before.allowed.length > 0) this.host.restart(agentId);
       return false;
     }
     // Another account's connectors are other connectors, even under the same names.
-    const known = before.account === null || before.account.email === account.email ? before : EMPTY;
-    const printed = await this.host.run(agentId, ["mcp", "list"], COMMAND_MS);
-    const connectors = printed.timedOut ? null : readConnectorList(printed.output);
-    if (connectors === null) {
+    const known = before.account === null || before.account.email === account.email ? before : { ...EMPTY, place: this.host.removeSource(agentId) };
+    this.host.addSource(agentId, account.email, known.place);
+    this.write(agentId, { ...known, account });
+    const listed = await this.readConnectors(agentId, known.connectors);
+    if (listed === null) {
       live.problem = unread;
-      this.write(agentId, { ...known, account });
       return false;
     }
+    // Claude Code leaves a connector out of a list now and then. One that is on stays on, and says that it is not there.
+    const missing = known.connectors.filter((each) => known.allowed.includes(each.name) && !listed.some((one) => one.name === each.name));
+    const connectors = [...listed, ...missing.map((each) => ({ ...each, state: "problem" as const }))];
     live.problem = null;
     const { choosing } = live;
     const added =
@@ -349,11 +397,31 @@ export class ClaudeConnectors {
       for (const name of added) choosing.ready.add(name);
       live.justAdded = [...live.justAdded, ...added];
     }
-    const there = new Set(connectors.map((each) => each.name));
-    const allowed = [...known.allowed.filter((name) => there.has(name)), ...added];
-    this.write(agentId, { account, connectors, checkedAt: this.now(), allowed });
-    if (allowed.join("\n") !== before.allowed.join("\n")) this.host.restart(agentId);
+    // A switch pressed while the list was read counts.
+    const now = this.read(agentId);
+    const allowed = [...now.allowed, ...added.filter((name) => !now.allowed.includes(name))];
+    if (added.length > 0) this.host.useSource(agentId);
+    this.write(agentId, { ...now, account, connectors, checkedAt: this.now(), allowed });
+    if (added.length > 0 || known.allowed.length !== before.allowed.length) this.host.restart(agentId);
     return true;
+  }
+
+  /** The account's connectors with their true state, or null when they cannot be read. */
+  private async readConnectors(agentId: string, before: ClaudeConnector[]): Promise<ClaudeConnector[] | null> {
+    const printed = await this.host.run(agentId, ["mcp", "list"], COMMAND_MS);
+    const listed = printed.timedOut ? null : readConnectorList(printed.output);
+    if (listed === null || listed.length === 0) return listed;
+    let states = new Map<string, ClaudeConnector["state"]>();
+    for (let tries = 0; tries < STATE_TRIES && states.size === 0; tries++) {
+      if (tries > 0) await new Promise((resolve) => setTimeout(resolve, STATE_PAUSE_MS));
+      // Without the variable, Claude Code answers before it knows the account's connectors.
+      states = readConnectorStates((await this.host.run(agentId, STATE_ARGS, COMMAND_MS, { MCP_CONNECTION_NONBLOCKING: "0" })).output);
+    }
+    return listed.map((each) => {
+      // Without a true state, "Connected" is not enough: what was known before counts, or else a person has to look.
+      const state = states.get(each.name) ?? (each.state === "ready" ? (before.find((one) => one.name === each.name)?.state ?? "problem") : each.state);
+      return { ...each, state };
+    });
   }
 
   allow(agentId: string, name: string, on: boolean): ClaudeConnectorsView {
@@ -368,6 +436,7 @@ export class ClaudeConnectors {
     if (on) allowed.push(name);
     this.of(agentId).justAdded = this.of(agentId).justAdded.filter((each) => each !== name);
     if (saved.allowed.includes(name) !== on) {
+      if (on) this.host.useSource(agentId);
       this.write(agentId, { ...saved, allowed });
       this.host.changed(agentId);
       this.host.restart(agentId);
@@ -385,6 +454,7 @@ export class ClaudeConnectors {
       live.problem = null;
       live.justAdded = [];
       live.choosing = null;
+      this.host.removeSource(agentId);
       this.write(agentId, EMPTY);
       if (had.account !== null) this.host.restart(agentId);
     });

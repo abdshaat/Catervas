@@ -1,11 +1,12 @@
 import type { ClaudeConnectorsView } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
-import { Check, CircleAlert, ExternalLink, Info, LoaderCircle, RefreshCw } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Check, CircleAlert, ExternalLink, Info, RefreshCw } from "lucide-react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ServiceLogo } from "./Catalog";
-import { CLAUDE_CONNECTORS_PAGE, claudeLogo, endsSoonWords, inOrder, listWords, planWords } from "./claudeConnectors";
+import { ClaudeSignInButton, ClaudeSignInWaiting, Spinner } from "./ClaudeSignIn";
+import { CLAUDE_CONNECTORS_PAGE, claudeLogo, endsSoonWords, inOrder, listWords, planWords, restEndWords } from "./claudeConnectors";
 import { store, useCatervas } from "./store";
-import { Button, ConfirmButton, FIELD, Switch } from "./ui";
+import { Button, ConfirmButton, Switch } from "./ui";
 
 /** How old a list may be before the tab reads it again when it opens. */
 const FRESH_MS = 60_000;
@@ -62,10 +63,6 @@ export function ClaudeConnectors({ agent }: { agent: AgentView }) {
   );
 }
 
-function Spinner() {
-  return <LoaderCircle size={14} aria-hidden className="shrink-0 animate-spin motion-reduce:animate-none" />;
-}
-
 function ClaudeMark({ size = 40 }: { size?: number }) {
   return (
     <span aria-hidden className="inline-flex shrink-0 items-center justify-center rounded-lg border border-line bg-canvas" style={{ width: size, height: size }}>
@@ -85,7 +82,6 @@ function Problem({ children }: { children: ReactNode }) {
 
 /** Before the sign-in: what it gives, the three steps, and the one button. */
 function SignedOut({ agent, view }: { agent: AgentView; view: ClaudeConnectorsView }) {
-  const [starting, setStarting] = useState(false);
   const titleId = useId();
   const steps: [string, string][] = [
     ["Sign in to Claude", "On Anthropic's own page, with your Claude plan."],
@@ -119,21 +115,10 @@ function SignedOut({ agent, view }: { agent: AgentView; view: ClaudeConnectorsVi
       <div className="space-y-3 border-t border-line bg-sunken px-5 py-4">
         {view.problem && !view.signingIn && <Problem>{view.problem}</Problem>}
         {view.signingIn ? (
-          <Waiting agent={agent} {...view.signingIn} />
+          <ClaudeSignInWaiting agentId={agent.id} {...view.signingIn} />
         ) : (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button
-              variant="primary"
-              disabled={starting}
-              aria-busy={starting}
-              icon={starting ? <Spinner /> : undefined}
-              onClick={() => {
-                setStarting(true);
-                void store.signInClaude(agent.id).finally(() => setStarting(false));
-              }}
-            >
-              Sign in to Claude
-            </Button>
+            <ClaudeSignInButton agentId={agent.id} />
             <p className="min-w-0 flex-1 basis-64 text-[12px] text-pretty text-ink-3">
               Claude Code keeps the sign-in on this computer. Catervas does not read it. An API key or a pasted token has no connectors.
             </p>
@@ -141,57 +126,6 @@ function SignedOut({ agent, view }: { agent: AgentView; view: ClaudeConnectorsVi
         )}
       </div>
     </section>
-  );
-}
-
-/** A sign-in that waits for the person: its page again, and for a browser on another computer the page that shows a code. */
-function Waiting({ agent, page, codePage }: { agent: AgentView } & NonNullable<ClaudeConnectorsView["signingIn"]>) {
-  const [code, setCode] = useState("");
-  const [sent, setSent] = useState(false);
-  const codeId = useId();
-  return (
-    <div className="space-y-3" aria-live="polite">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]">
-        <span className="flex items-center gap-2 text-ink-2">
-          <Spinner />
-          {page ? "Finish the sign-in on Claude's page. This page then changes by itself." : "Claude Code prepares the sign-in page…"}
-        </span>
-        {page && (
-          <a href={page} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium underline underline-offset-2">
-            Open the page again <ExternalLink size={12} aria-hidden />
-          </a>
-        )}
-        <Button dense variant="quiet" onClick={() => void store.cancelClaudeSignIn(agent.id)}>
-          Cancel
-        </Button>
-      </div>
-      {codePage && (
-        <form
-          className="space-y-1.5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setSent(true);
-            void store.sendClaudeCode(agent.id, code.trim()).then((ok) => {
-              if (!ok) setSent(false);
-            });
-          }}
-        >
-          <label htmlFor={codeId} className="block text-[12px] text-ink-2">
-            Is this browser not on the computer that runs Catervas?{" "}
-            <a href={codePage} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-              Get a code from Claude
-            </a>
-            , then paste the code here.
-          </label>
-          <span className="flex max-w-md items-center gap-2">
-            <input id={codeId} className={`${FIELD} min-w-0 flex-1`} autoComplete="off" spellCheck={false} value={code} disabled={sent} onChange={(event) => setCode(event.target.value)} />
-            <Button type="submit" disabled={code.trim().length < 4 || sent} aria-busy={sent}>
-              Continue
-            </Button>
-          </span>
-        </form>
-      )}
-    </div>
   );
 }
 
@@ -231,7 +165,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
 
       {view.signingIn && (
         <div className="panel bg-sunken px-4 py-3">
-          <Waiting agent={agent} {...view.signingIn} />
+          <ClaudeSignInWaiting agentId={agent.id} {...view.signingIn} />
         </div>
       )}
       {view.problem && <Problem>{view.problem}</Problem>}
@@ -291,13 +225,14 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
                     {row.state === "sign-in" ? "Not connected at claude.ai yet" : row.state === "problem" ? "Claude could not reach this service" : row.on ? `On for ${agent.name}` : "Off"}
                   </span>
                 </span>
-                {row.state === "ready" || row.on ? (
-                  <Switch label={`${row.name} for ${agent.name}`} on={row.on} onChange={(next) => void store.allowClaude(agent.id, [row.name], next)} />
-                ) : row.state === "sign-in" ? (
+                {row.state === "sign-in" && (
                   <Button dense onClick={onChoose} aria-label={`Connect ${row.name} at claude.ai`}>
                     Connect
                   </Button>
-                ) : null}
+                )}
+                {(row.state === "ready" || row.on) && (
+                  <Switch label={`${row.name} for ${agent.name}`} on={row.on} onChange={(next) => void store.allowClaude(agent.id, [row.name], next)} />
+                )}
               </li>
             ))}
           </ul>
@@ -305,9 +240,12 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
       </section>
 
       <div className="space-y-1.5 text-[12px] text-pretty text-ink-3">
-        {view.usesPlan && view.hasKey && (
+        {on > 0 && view.limitedUntil !== null && (
+          <Note>This Claude plan is at its limit until {restEndWords(view.limitedUntil)}. The connectors pause until then.</Note>
+        )}
+        {on > 0 && view.otherKey && (
           <Note>
-            While a connector is on, {agent.name} thinks with this Claude plan. The key in its Model center waits until every connector here is off.
+            While a connector is on, {agent.name} thinks with this Claude plan before the other keys in its Model center. At the plan's limit, {agent.name} moves to the next key without these connectors.
           </Note>
         )}
         <Note>

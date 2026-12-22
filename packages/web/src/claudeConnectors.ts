@@ -23,6 +23,13 @@ export function endsSoonWords(endsAt: number | null, now: number): string | null
   return days > 7 ? null : `This sign-in ends in ${days} ${days === 1 ? "day" : "days"}.`;
 }
 
+/** When a limit ends, in the reader's own time: "16:00", or with the day when it is not today. */
+export function restEndWords(until: number, now: number = Date.now()): string {
+  const at = new Date(until);
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return at.toDateString() === new Date(now).toDateString() ? time : `${at.toLocaleDateString([], { weekday: "long" })} at ${time}`;
+}
+
 /** The name under which Catervas keeps a service's mark. A service without one shows its first letter. */
 export function claudeLogo(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

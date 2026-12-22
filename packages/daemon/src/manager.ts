@@ -606,9 +606,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.claudeConnectors = new ClaudeConnectors({
       hostSetting: (key) => this.store.hostSetting(key),
       setHostSetting: (key, value) => this.store.setHostSetting(key, value),
-      run: (agentId, args, timeoutMs) => this.runClaude(agentId, args, timeoutMs),
+      run: (agentId, args, timeoutMs, env) => this.runClaude(agentId, args, timeoutMs, env),
       signIn: (agentId) => this.openClaudeSignIn(agentId),
-      hasKey: (agentId) => this.hasModelKey(agentId),
+      addSource: (agentId, account, place) => {
+        if (!this.claudeSource(agentId)) this.modelCenter.addSignIn(agentId, account, place);
+      },
+      removeSource: (agentId) => this.dropClaudeSource(agentId),
+      useSource: (agentId) => {
+        const { order } = this.modelCenter.read(agentId);
+        const own = this.claudeSource(agentId);
+        if (own && !order.includes(own.id)) this.modelCenter.setOrder(agentId, [...order, own.id]);
+      },
+      source: (agentId) => {
+        const own = this.claudeSource(agentId);
+        const rests = own?.limitedUntil ?? null;
+        return { otherKey: this.hasOtherModelKey(agentId), limitedUntil: rests !== null && rests > Date.now() ? rests : null };
+      },
       changed: (agentId) => {
         this.emit("claude-connectors", agentId);
         // The Model center and the chat say which access the agent thinks with.
@@ -2086,16 +2099,32 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return agentId;
   }
 
-  private onClaudePlan(spec: AgentSpec, adapter: HarnessAdapter): boolean {
-    return adapter.claudeAccount === true && spec.runtime.type === "local" && this.claudeConnectors.usesPlan(spec.id);
+  /** The agent's own Claude sign-in among the sources of its Model center. */
+  private claudeSource(agentId: string): ModelSource | undefined {
+    return this.modelCenter.read(agentId).sources.find((each) => each.signIn);
   }
 
-  /** Whether the agent's Model center holds a key it could think with, also one that rests at its limit. */
-  private hasModelKey(agentId: string): boolean {
+  private dropClaudeSource(agentId: string): number | null {
+    const own = this.claudeSource(agentId);
+    if (!own) return null;
+    const place = this.modelCenter.read(agentId).order.indexOf(own.id);
+    this.modelCenter.remove(agentId, own.id);
+    return place === -1 ? null : place;
+  }
+
+  /** The sign-in's source while a connector of its account is on, which then goes before every other key. */
+  private neededClaudeSource(spec: AgentSpec): string | undefined {
+    return this.offersClaudeConnectors(spec) && this.claudeConnectors.needsPlan(spec.id) ? this.claudeSource(spec.id)?.id : undefined;
+  }
+
+  /** Whether the Model center holds a key beside the sign-in that the agent could think with. */
+  private hasOtherModelKey(agentId: string): boolean {
     const spec = this.store.getAgent(agentId)?.spec;
     const adapter = spec ? getAdapter(spec.harness.id) : undefined;
     if (!spec?.group || !adapter) return false;
-    return this.modelCenter.pick(agentId, this.modelKindsOf(adapter), undefined, undefined, true) !== null;
+    const { sources, order } = this.modelCenter.read(agentId);
+    const kinds = this.modelKindsOf(adapter);
+    return sources.some((each) => !each.signIn && kinds.has(each.kind) && order.includes(each.id));
   }
 
   /** What Claude Code's own commands run with: the agent's profile, and none of its Model center keys. */
@@ -2107,9 +2136,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { spec, command: detected.path, cwd: paths.workspace, env: { ...adapter.profileEnv?.(paths, detected), ...this.agentEnv(spec) } };
   }
 
-  private async runClaude(agentId: string, args: string[], timeoutMs: number): Promise<RunResult> {
+  private async runClaude(agentId: string, args: string[], timeoutMs: number, more: Record<string, string> = {}): Promise<RunResult> {
     const { spec, command, cwd, env } = await this.claudeProgram(agentId);
-    return this.runtime(spec).run(spec, command, args, { cwd, env, timeoutMs, outputLimit: 200_000 });
+    return this.runtime(spec).run(spec, command, args, { cwd, env: { ...env, ...more }, timeoutMs, outputLimit: 400_000 });
   }
 
   /** Claude Code's sign-in, which hands the page to open to a program of Catervas's in place of a browser. */
@@ -2179,7 +2208,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.checkAgentSecret(agentId, secret);
     const source = this.modelCenter.read(agentId).sources.find((each) => each.id === sourceId);
     const key = source?.kind === kind ? this.vault.get(modelSecretKey(agentId, sourceId)) : undefined;
-    if (key === undefined) throw new CatervasError(409, "That key is no longer in this agent's Model center. Restart the agent.");
+    if (key === undefined || source?.signIn) throw new CatervasError(409, "That key is no longer in this agent's Model center. Restart the agent.");
     return { upstream: proxy.upstream, auth: proxy.auth, key };
   }
 
@@ -2194,15 +2223,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private modelCenterSource(spec: AgentSpec, adapter: HarnessAdapter, orResting = false, prefer?: string): ReturnType<ModelCenter["pick"]> {
     if (!spec.group || !adapter.modelKinds) return null;
-    // On the plan of its own Claude sign-in it takes no key: one in its environment switches the account's connectors
-    // off. Asked here, so that neither a start nor the next message moves the agent back to a key that is ready.
-    if (this.onClaudePlan(spec, adapter)) return null;
     const kinds = this.modelKindsOf(adapter);
     // A ChatGPT sign-in file is read inside the agent's own folder, which only an agent on this computer has as a
     // plain folder.
     if (spec.runtime.type !== "local") kinds.delete("chatgpt");
     const chosen = readModelPick(spec.settings[MODEL_PICK_SETTING]);
-    return this.modelCenter.pick(spec.id, kinds, undefined, prefer ?? chosen?.sourceId, orResting);
+    return this.modelCenter.pick(spec.id, kinds, undefined, prefer ?? this.neededClaudeSource(spec) ?? chosen?.sourceId, orResting);
   }
 
   /**
@@ -2234,7 +2260,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const order = this.modelCenter.read(agentId).order;
       const chosen = readModelPick(record.spec.settings[MODEL_PICK_SETTING]);
       const now = order.indexOf(inUse.sourceId);
-      const better = chosen?.sourceId === ready.source.id || now === -1 || order.indexOf(ready.source.id) < now;
+      // A connector of the person's Claude account needs that account's plan, wherever it stands in the order.
+      const better = this.neededClaudeSource(record.spec) === ready.source.id || chosen?.sourceId === ready.source.id || now === -1 || order.indexOf(ready.source.id) < now;
       if (!better) return;
     }
     if ((this.live.get(agentId)?.busy.size ?? 0) > 0 || this.waitingAfterReply(agentId).length > 0) return;
@@ -2402,7 +2429,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // Marks the file as the Model center's, so that the next start gives it back instead of keeping it.
       fs.writeFileSync(`${file}.catervas-model-center`, chosen.source.id, { mode: 0o600 });
       Object.assign(launch.env, signIn.env ?? {});
-    } else {
+    } else if (!chosen.source.signIn) {
+      // The agent's own Claude sign-in needs nothing here: Claude Code finds it in the agent's folder, and any key in
+      // the environment would go before it.
       this.giveModelKey(spec, chosen.source, way, launch, chosen.secret);
       for (const [name, value] of Object.entries(way.extraEnv ?? {})) launch.env[name] = fill(value);
       for (const helper of way.helpers ?? []) {
@@ -2610,7 +2639,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Remove a source from an agent's Model center. A Codex agent that runs on it loses the plan's sign-in file at
    * once, because Codex reads it before each call.
    */
-  removeModelSource(agentId: string, sourceId: string): void {
+  async removeModelSource(agentId: string, sourceId: string): Promise<void> {
+    if (this.claudeSource(agentId)?.id === sourceId) {
+      // Claude Code keeps this sign-in, so it signs out itself. That takes the source away too.
+      const { problem } = await this.claudeConnectors.signOut(agentId);
+      if (problem !== null) throw new CatervasError(502, problem);
+      return;
+    }
     this.modelCenter.remove(agentId, sourceId);
     const use = this.modelInUse.get(agentId);
     if (use?.centerId !== agentId || use.sourceId !== sourceId) return;
@@ -2754,7 +2789,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     let why: string | null = null;
     if (retiredProgram(record.spec.harness.id) !== null) why = retiredProgramWords(program);
     else if (!adapter?.modelKinds) why = `${program} cannot use the Model center yet.`;
-    else if (this.onClaudePlan(record.spec, adapter)) why = "Uses the plan of its Claude sign-in, from its Claude Connectors tab. The keys here wait until every Claude connector is off.";
     else {
       const inUse = this.modelInUse.get(agentId);
       const running = record.state === "running" || record.state === "starting";
@@ -2776,7 +2810,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const signingIn = helper === undefined ? null : this.devicePrompts.get(agentId) ?? { page: this.ownSignInsUnderWay.get(helper)?.page ?? null };
     return {
       ...saved,
-      agent: { id: agentId, name: record.spec.name, program, kinds: MODEL_SOURCE_KINDS.filter((each) => kinds.has(each)), otherKinds, ...(retiredProgram(record.spec.harness.id) !== null && { retired: true as const }), answered: this.store.hasFinishedReply(agentId), ...(adapter && this.onClaudePlan(record.spec, adapter) && { claudePlan: true as const }), sourceId, why },
+      agent: { id: agentId, name: record.spec.name, program, kinds: MODEL_SOURCE_KINDS.filter((each) => kinds.has(each)), otherKinds, ...(retiredProgram(record.spec.harness.id) !== null && { retired: true as const }), answered: this.store.hasFinishedReply(agentId), ...(this.offersClaudeConnectors(record.spec) && { claudeSignIn: true as const }), sourceId, why },
       signingIn,
     };
   }

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
 import type { ClaudeConnectorsView, ModelCenterView } from "@catervas/core";
 import type { AgentView, GroupView } from "../src/index.js";
-import { connectorKey, connectorKeyOfTool, readAuthStatus, readConnectorList } from "../src/claude-connectors.js";
+import { connectorKey, connectorKeyOfTool, readAuthStatus, readConnectorList, readConnectorStates } from "../src/claude-connectors.js";
 import { Client, boot, send, tempHome } from "./helpers.js";
 
 /**
@@ -43,6 +43,16 @@ describe("what Claude Code prints", () => {
     expect(readConnectorList("something else went wrong")).toBeNull();
   });
 
+  it("takes the true state of each connector from a run, because the list calls one without authorization connected", () => {
+    const printed = [
+      "Warning: something first",
+      JSON.stringify({ type: "system", subtype: "init", mcp_servers: [{ name: "claude.ai Gmail", status: "needs-auth" }, { name: "claude.ai Notion", status: "connected" }, { name: "claude.ai Trello", status: "pending" }, { name: "claude.ai Broken", status: "failed" }, { name: "my-own", status: "connected" }] }),
+      JSON.stringify({ type: "result", subtype: "success" }),
+    ].join("\n");
+    expect([...readConnectorStates(printed)]).toEqual([["Gmail", "sign-in"], ["Notion", "ready"], ["Trello", "ready"], ["Broken", "problem"]]);
+    expect(readConnectorStates("nothing").size).toBe(0);
+  });
+
   it("matches a tool to its connector as Claude Code names it", () => {
     expect(connectorKey("Microsoft 365")).toBe("claude_ai_Microsoft_365");
     expect(connectorKeyOfTool("mcp__claude_ai_Microsoft_365__get_me")).toBe("claude_ai_Microsoft_365");
@@ -57,6 +67,7 @@ describe("an agent's Claude connectors", () => {
   let client: Client;
   let group: GroupView;
   const originalPath = process.env.PATH;
+  const ALL = ["Gmail https://gmail.example/mcp Connected", "Notion https://notion.example/mcp Connected", "Plane https://plane.example/mcp Needs authentication"];
 
   const view = (id: string) => client.call<ClaudeConnectorsView>("GET", `/api/agents/${id}/claude-connectors`);
   const post = (id: string, what: string, body: unknown = {}) => client.call<ClaudeConnectorsView>("POST", `/api/agents/${id}/claude-connectors/${what}`, body);
@@ -89,7 +100,7 @@ describe("an agent's Claude connectors", () => {
     account = path.join(home, "claude-account");
     const bin = path.join(home, "host-bin");
     for (const dir of [account, bin, path.join(home, "manifests")]) fs.mkdirSync(dir, { recursive: true });
-    connectors("Gmail https://gmail.example/mcp Connected", "Notion https://notion.example/mcp Connected", "Plane https://plane.example/mcp Needs authentication");
+    connectors(...ALL);
     fs.writeFileSync(path.join(bin, "standin.mjs"), STAND_IN.replaceAll("ACCOUNT", JSON.stringify(account)).replaceAll("FAKE_AGENT", JSON.stringify(fakeAgentPath)));
     fs.writeFileSync(path.join(bin, "claudish"), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, "standin.mjs")}" "$@"\n`, { mode: 0o755 });
     process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
@@ -139,7 +150,11 @@ describe("an agent's Claude connectors", () => {
       { name: "Notion", host: "notion.example", state: "ready", on: false },
       { name: "Plane", host: "plane.example", state: "sign-in", on: false },
     ]);
-    expect(now.usesPlan).toBe(false);
+    // The sign-in joins the end of the Model center's order, so the key that was there stays the main one.
+    expect(now.otherKey).toBe(true);
+    const center = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
+    expect(center.sources.map((each) => [each.kind, each.label, each.signIn ?? false])).toEqual([["anthropic", "Anthropic key", false], ["claude", "ada@example.com", true]]);
+    expect(center.agent).toMatchObject({ claudeSignIn: true, sourceId: center.order[0] });
     await until(agent, "ANTHROPIC_API_KEY", "sk-ant-api03-test-0001");
   });
 
@@ -150,7 +165,6 @@ describe("an agent's Claude connectors", () => {
     expect((await gate(agent, "mcp__claude_ai_Gmail__send_message")).text).toContain('"allow":false');
     const on = await allow(agent.id, "Gmail", true);
     expect(on.connectors.find((each) => each.name === "Gmail")?.on).toBe(true);
-    expect(on.usesPlan).toBe(true);
     // Any key in the environment would switch the connectors off in Claude Code.
     await until(agent, "ANTHROPIC_API_KEY", "(unset)");
     // A second message must not move the agent back to the key that is ready in its Model center.
@@ -161,8 +175,8 @@ describe("an agent's Claude connectors", () => {
     expect(settings.deniedMcpServers).toEqual([{ serverName: "claude.ai Notion" }, { serverName: "claude.ai Plane" }]);
     expect(settings.hooks.PreToolUse[0].matcher).toBe("^mcp__claude_ai_");
     const center = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
-    expect(center.agent.sourceId).toBeNull();
-    expect(center.agent.claudePlan).toBe(true);
+    const own = center.sources.find((each) => each.signIn)!;
+    expect(center.agent.sourceId).toBe(own.id);
 
     // The check before each call: only what is on, and nothing that Catervas never saw.
     expect(JSON.parse((await gate(agent, "mcp__claude_ai_Gmail__send_message")).text)).toEqual({ allow: true });
@@ -231,17 +245,60 @@ describe("an agent's Claude connectors", () => {
     await signedIn(agent);
     await allow(agent.id, "Gmail", true);
     const out = await client.call<ClaudeConnectorsView>("DELETE", `/api/agents/${agent.id}/claude-connectors/account`);
-    expect(out).toMatchObject({ account: null, connectors: [], usesPlan: false });
+    expect(out).toMatchObject({ account: null, connectors: [] });
+    expect((await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`)).sources).toEqual([]);
     await until(agent, "ENABLE_CLAUDEAI_MCP_SERVERS", "false");
     await signedIn(agent);
     expect((await view(agent.id)).connectors.some((each) => each.on)).toBe(false);
   });
 
-  it("gives a new agent with no key a model as soon as it is signed in", async () => {
+  it("gives a new agent a model by its sign-in alone, with no key or token to paste", async () => {
     const agent = await make();
     await signedIn(agent);
     const center = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
-    expect(center.agent.claudePlan).toBe(true);
+    expect(center.sources).toHaveLength(1);
+    await vi.waitFor(async () => {
+      const now = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
+      expect(now.agent).toMatchObject({ sourceId: center.sources[0]!.id, why: null });
+    }, { timeout: 20_000, interval: 200 });
+    expect(await env(agent, "ANTHROPIC_API_KEY")).toBe("(unset)");
+    // Taking the source out of the Model center signs the program itself out.
+    const left = await client.call<ModelCenterView>("DELETE", `/api/agents/${agent.id}/model-center/sources/${center.sources[0]!.id}`);
+    expect(left.sources).toEqual([]);
+    expect((await view(agent.id)).account).toBeNull();
+    expect((await post(agent.id, "refresh")).account).toBeNull();
+  });
+
+  it("goes on with the next key while the plan of the sign-in is at its limit, and comes back after it", async () => {
+    const agent = await make();
+    await client.call<ModelCenterView>("POST", `/api/agents/${agent.id}/model-center/keys`, { key: "sk-ant-api03-test-0003" });
+    await signedIn(agent);
+    await allow(agent.id, "Gmail", true);
+    await until(agent, "ANTHROPIC_API_KEY", "(unset)");
+    const { modelCenter } = client.daemon.manager;
+    const own = modelCenter.read(agent.id).sources.find((each) => each.signIn)!;
+    modelCenter.markLimited(agent.id, own.id, "You've hit your 5-hour limit");
+    expect((await view(agent.id)).limitedUntil).toBeGreaterThan(Date.now());
+    expect(await env(agent, "ANTHROPIC_API_KEY")).toBe("sk-ant-api03-test-0003");
+    modelCenter.clearLimit(agent.id, own.id);
+    expect(await env(agent, "ANTHROPIC_API_KEY")).toBe("(unset)");
+  });
+
+  it("does not offer a connector as ready that claude.ai has no authorization for", async () => {
+    const agent = await make();
+    connectors("Gmail https://gmail.example/mcp Unfinished", "Notion https://notion.example/mcp Connected");
+    await signedIn(agent);
+    const now = await view(agent.id);
+    expect(now.connectors.map((each) => [each.name, each.state])).toEqual([["Gmail", "sign-in"], ["Notion", "ready"]]);
+    // The person finishes it at claude.ai, from this agent's tab: it is on.
+    await post(agent.id, "choose");
+    connectors("Gmail https://gmail.example/mcp Connected", "Notion https://notion.example/mcp Connected");
+    expect((await post(agent.id, "refresh")).connectors[0]).toMatchObject({ name: "Gmail", state: "ready", on: true });
+    // A list that leaves it out once does not switch it off.
+    connectors("Notion https://notion.example/mcp Connected");
+    expect((await post(agent.id, "refresh")).connectors.find((each) => each.name === "Gmail")).toMatchObject({ state: "problem", on: true });
+    connectors(...ALL);
+    expect((await post(agent.id, "refresh")).connectors.find((each) => each.name === "Gmail")).toMatchObject({ state: "ready", on: true });
   });
 });
 
@@ -279,8 +336,17 @@ if (first === "auth" && second === "login") {
   console.log("Checking MCP server health…\\n");
   for (const line of fs.readFileSync(path.join(account, "connectors"), "utf8").split("\\n").filter(Boolean)) {
     const [name, url, ...state] = line.split(" ");
-    console.log("claude.ai " + name + ": " + url + " - " + (state[0] === "Connected" ? "✔ " : "! ") + state.join(" "));
+    console.log("claude.ai " + name + ": " + url + " - " + (state[0] === "Needs" ? "! Needs authentication" : "✔ Connected"));
   }
+  process.exit(0);
+} else if (first === "-p" && second === "/cost") {
+  // Plays the run that calls no model: its first line names each connector with its true state.
+  const status = { Connected: "connected", Needs: "needs-auth", Unfinished: "needs-auth" };
+  const servers = fs.existsSync(mine) && process.env.MCP_CONNECTION_NONBLOCKING === "0"
+    ? fs.readFileSync(path.join(account, "connectors"), "utf8").split("\\n").filter(Boolean).map((line) => ({ name: "claude.ai " + line.split(" ")[0], status: status[line.split(" ")[2]] }))
+    : [];
+  console.log(JSON.stringify({ type: "system", subtype: "init", mcp_servers: servers }));
+  console.log(JSON.stringify({ type: "result", subtype: "success", total_cost_usd: 0 }));
   process.exit(0);
 } else {
   await import(FAKE_AGENT);

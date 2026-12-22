@@ -58,6 +58,11 @@ export interface ModelSource {
   limitedUntil: number | null;
   /** The maker's own words when it last refused, shortened, for the person to read. */
   lastProblem: string | null;
+  /**
+   * Set for the agent's own Claude sign-in (`claude auth login`, owner, 22 December 2026), which Claude Code keeps
+   * itself: Catervas has no secret of it, and the agent starts on it with no key in its environment.
+   */
+  signIn?: true;
   /** What the last connection test showed: signed in, called a tool, renewal, isolation. Left out until it has run. */
   capability?: ModelCapability;
 }
@@ -91,10 +96,10 @@ export interface ModelCenterView {
    * program that cannot use the Model center yet), the source it uses now or starts on next, and why when that needs
    * saying. `otherKinds` are those that only another program of this Catervas can use, `retired` marks an agent
    * whose program left Catervas, and `answered` one that finished a reply before. Such an agent had a model, possibly
-   * by a sign-in of its program's own that Catervas does not see. `claudePlan` marks one that thinks with the plan of
-   * its own Claude sign-in (its Claude Connectors tab), so that the keys here wait.
+   * by a sign-in of its program's own that Catervas does not see. `claudeSignIn` marks one that can sign in to
+   * a Claude account itself, in place of a pasted Claude token.
    */
-  agent: { id: string; name: string; program: string; kinds: ModelSourceKind[]; otherKinds?: ModelSourceKind[]; retired?: true; answered?: boolean; claudePlan?: true; sourceId: string | null; why: string | null };
+  agent: { id: string; name: string; program: string; kinds: ModelSourceKind[]; otherKinds?: ModelSourceKind[]; retired?: true; answered?: boolean; claudeSignIn?: true; sourceId: string | null; why: string | null };
   /** An active ChatGPT sign-in, with the page to open once it is known. Only Codex supplies a device code. */
   signingIn: { page: string | null; code?: string } | null;
 }

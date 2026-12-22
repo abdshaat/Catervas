@@ -38,8 +38,8 @@ export interface ClaudeConnectorsView {
   problem: string | null;
   /** The connectors that the person's last visit to claude.ai from this tab switched on. */
   justAdded: string[];
-  /** The agent thinks with the Claude plan of this account rather than with a key of its Model center. */
-  usesPlan: boolean;
-  /** The Model center holds a key or subscription that this agent could use instead. */
-  hasKey: boolean;
+  /** The Model center also holds another key or subscription, which waits while a connector is on. */
+  otherKey: boolean;
+  /** Until when the plan of this account is at its limit. The connectors pause until then. Null when it is not. */
+  limitedUntil: number | null;
 }
