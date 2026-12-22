@@ -1,12 +1,28 @@
 import type { ClaudeConnectorsView } from "@catervas/core";
+import { connectorId } from "./claudeLogo";
+import { POPULAR_CONNECTORS, type PopularConnector } from "./claudePopular";
 
 /*
  * The words and small rules of an agent's tab Claude Connectors (ClaudeConnectors.tsx): the connectors that a person
  * connects in their own Claude account at claude.ai, for an agent on Claude Code (owner, 22 December 2026).
  */
 
-/** Where a person chooses the connectors of their Claude account. */
+/** Where a person finds every connector that Claude offers. */
+export const CLAUDE_DIRECTORY_PAGE = "https://claude.ai/directory";
+/** Where a person sees and connects the connectors that their Claude account has. */
 export const CLAUDE_CONNECTORS_PAGE = "https://claude.ai/customize/connectors";
+
+/** The popular connectors that this account does not list yet, in Claude's own order. */
+export function popularLeft(connectors: { name: string }[]): readonly PopularConnector[] {
+  const have = new Set(connectors.map((each) => connectorId(each.name)));
+  return POPULAR_CONNECTORS.filter((each) => !have.has(connectorId(each.name)));
+}
+
+/** The page at claude.ai where a person connects one: its own page when Catervas knows it. */
+export function connectPage(name: string): string {
+  const popular = POPULAR_CONNECTORS.find((each) => connectorId(each.name) === connectorId(name));
+  return popular ? `${CLAUDE_DIRECTORY_PAGE}/${popular.id}` : CLAUDE_CONNECTORS_PAGE;
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -28,11 +44,6 @@ export function restEndWords(until: number, now: number = Date.now()): string {
   const at = new Date(until);
   const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return at.toDateString() === new Date(now).toDateString() ? time : `${at.toLocaleDateString([], { weekday: "long" })} at ${time}`;
-}
-
-/** The name under which Catervas keeps a service's mark. A service without one shows its first letter. */
-export function claudeLogo(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 /** The connectors that can be switched come first, each part by name, so that a switch never moves a row. */
