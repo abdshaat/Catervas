@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { PhoneAgent, PhonePermission } from "@catervas/remote";
 import { readAccount, readComputers, withAccountComputers, withComputer } from "../../src/computers";
-import { ago, agentState, answered, linkWords, mergeEvents, orderedOptions, waitingOf } from "../../src/words";
+import type { PhoneThread } from "../../src/phone";
+import { ago, agentState, answered, answeredWords, linkWords, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, withSteps, type ToolItem } from "../../src/words";
 
 const agent: PhoneAgent = { id: "ag_1", name: "Website-agent", program: "claude-code", groupId: "grp_1", state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [] };
 const permission: PhonePermission = {
@@ -30,7 +31,8 @@ describe("what the app says", () => {
     expect(linkWords("online", "Desk")).toBeNull();
     expect(linkWords("computer-away", "Desk")).toMatchObject({ title: "Desk is away", retry: true });
     expect(linkWords("waiting", "Desk")).toMatchObject({ title: "Allow this phone on the computer", retry: true });
-    expect(linkWords("removed", "Desk")).toMatchObject({ retry: false });
+    // Phones can be switched off on the computer and on again, so the phone can always try again.
+    expect(linkWords("removed", "Desk")).toMatchObject({ title: "Desk does not let this phone in", retry: true });
   });
 
   it("lists what waits on the person, newest first", () => {
@@ -48,8 +50,44 @@ describe("what the app says", () => {
     expect(answered(questions, [{ picked: ["Yes"], own: null }, { picked: [], own: "blue" }])).toBe(true);
   });
 
+  it("tells the person what they answered", () => {
+    expect(saidWords("allow_once")).toBe("You said yes");
+    expect(saidWords("allow_always")).toBe("You said yes, also for the next times");
+    expect(saidWords("reject_once")).toBe("You said no");
+    expect(answeredWords([{ picked: ["Blue", "Red"], own: null }, { picked: [], own: " at noon " }])).toBe("You answered: Blue, Red. at noon");
+  });
+
   it("says how long ago something was", () => {
     expect([ago(0, 30_000), ago(0, 300_000), ago(0, 7_200_000)]).toEqual(["now", "5 min", "2 h"]);
+  });
+});
+
+describe("the threads of all workspaces", () => {
+  const thread = (sessionId: string, reason: "needs-you" | "working" | "idle" | null, lastActiveAt: number): PhoneThread => ({ agentId: "ag_1", sessionId, agentName: "Website-agent", title: sessionId, lastActiveAt, state: reason === null ? { settled: true } : { settled: false, reason, detail: null }, requests: [] });
+  const threads = [thread("a", "working", 1), thread("b", "working", 2), thread("c", null, 3), thread("d", "needs-you", 4), thread("e", "needs-you", 5)];
+  it("are found by their reason, newest first, without the settled ones", () => {
+    expect(threadsOf(threads, "working").map((each) => each.sessionId)).toEqual(["b", "a"]);
+    expect(threadsOf(threads, "idle")).toEqual([]);
+  });
+  it("name one that needs the person only where no card asks for it already", () => {
+    const waiting = waitingOf([{ ...agent, pendingPermissions: [{ ...permission, sessionId: "e" }] }]);
+    expect(needsYou(threads, waiting).map((each) => each.sessionId)).toEqual(["d"]);
+  });
+});
+
+describe("the steps of a reply", () => {
+  let key = 0;
+  const tool = (toolKind: ToolItem["toolKind"], name = "x"): ToolItem => ({ kind: "tool", key: ++key, id: String(key), name, toolKind, status: "ok" });
+  it("are one line while nothing stands between them", () => {
+    const said = { kind: "assistant" as const, key: 90, text: "Done." };
+    const [one, two, three] = [tool("read"), tool("read"), tool("edit")];
+    expect(withSteps([one, two, said, three] as never)).toEqual([{ kind: "steps", key: one.key, tools: [one, two] }, said, { kind: "steps", key: three.key, tools: [three] }]);
+  });
+  it("are told in few words", () => {
+    expect(stepsWords([tool("read"), tool("read"), tool("edit")])).toBe("Read 2 files, changed 1 file");
+    expect(stepsWords([tool("execute")])).toBe("Ran 1 command");
+    expect(stepsWords([tool("other", "mcp__catervas-workspace__create_page")])).toBe("Made a page");
+    expect(stepsWords([tool("read"), tool("other", "mcp__catervas-workspace__create_page"), tool("other", "mcp__catervas-workspace__edit_page")])).toBe("Read 1 file, 2 other steps");
   });
 });
 

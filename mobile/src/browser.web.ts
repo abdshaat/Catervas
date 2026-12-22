@@ -6,6 +6,8 @@ const asked = new URLSearchParams(window.location.search).get("accounts");
 if (asked) sessionStorage.setItem("catervas.accounts", asked);
 export const accounts = sessionStorage.getItem("catervas.accounts") ?? "https://accounts.catervas.com";
 export const returnTo = `${window.location.origin}/signed-in`;
+/** `?code-only=1` shows the app as it is inside Expo Go, where only a code from the computer works. */
+export const signInOffered = !new URLSearchParams(window.location.search).has("code-only");
 
 export async function openSignIn(url: string): Promise<string | null> {
   const other = window.open(url, "_blank");

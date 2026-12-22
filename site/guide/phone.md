@@ -41,6 +41,12 @@ The code works once, for five minutes. Do not share it.
 - Answer a question, and approve or refuse an action.
 - Settle a thread, and start or stop an agent.
 
+The app has three places at the bottom of the screen:
+
+- **Waiting on you** shows each question and each approval of every workspace. You answer there. The work that goes on is below.
+- **Agents** shows each workspace and its agents. Open an agent to see its threads. Write in the box at the bottom to start a new thread.
+- **Computers** shows the computer on the screen, your other computers and your account.
+
 A phone cannot reach your keys, your connections, your settings, your exports or a command line. It also cannot delete an agent or add another phone.
 
 ## Remove a phone
@@ -64,6 +70,6 @@ A computer that is signed in keeps a connection to the relay, so that your phone
 ## If something is wrong
 
 - **"The computer is away."** The computer is off, asleep or offline. Wake it. The phone connects again by itself.
-- **"This phone was removed."** Somebody removed the phone on the computer or on the account page, or you signed out of your account on the computer. Sign in on the phone again, or use a new code.
+- **"Your computer does not let this phone in."** Somebody removed the phone on the computer or on the account page, you signed out of your account on the computer, or phones are switched off there. If phones are switched off, switch them on, then press **Try again**. If not, sign in on the phone again, or use a new code.
 - **"Allow this phone on the computer."** You asked to say yes first. On the computer, open **Phones** and press **Allow**.
 - **"This code is used or too old."** Press **Add a phone with a code** again and scan the new code.

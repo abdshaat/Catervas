@@ -44,6 +44,8 @@ function serve(folder: string): Promise<http.Server> {
 
 /** The words on the screen in front. The screens behind it stay in the page, so the last one found is the one seen. */
 const seen = (words: string | RegExp) => phone.getByText(words).last();
+/** Go to one of the three places at the bottom. */
+const place = (name: string) => phone.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 
 let count = 0;
 const shot = (page: Page, name: string) => page.screenshot({ path: path.join(shots, `${String(++count).padStart(2, "0")}-${name}.png`) });
@@ -95,18 +97,22 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await page.getByRole("link", { name: "Sign in on this phone" }).click();
 
   // The computer shows by itself.
-  await phone.getByRole("button", { name: /^Bakery-agent/ }).waitFor();
-  await phone.getByText("Nothing waits on you.").waitFor();
+  await seen("Nothing waits on you").waitFor();
   await shot(phone, "phone-home");
+  await place("Agents");
+  await phone.getByRole("button", { name: /^Bakery-agent/ }).waitFor();
+  await shot(phone, "phone-agents");
   await desk.getByText("Connected now").waitFor({ timeout: 20_000 });
   await shot(desk, "computer-phone-listed");
 
   // Talk to the agent.
   await phone.getByRole("button", { name: /^Bakery-agent/ }).click();
-  await phone.getByRole("button", { name: "New thread" }).click();
+  await phone.getByLabel("New task").fill("Say **hello** to the bakery");
+  await shot(phone, "phone-agent");
+  await phone.getByRole("button", { name: "Send", exact: true }).last().click();
+  // The first message starts the thread and opens it.
   const box = phone.getByLabel("Message", { exact: true });
-  await box.fill("Say **hello** to the bakery");
-  await phone.getByRole("button", { name: "Send", exact: true }).click();
+  await box.waitFor();
   // The stand-in agent says the words again, so they are there twice: the person's and the agent's.
   await expect.poll(() => phone.getByText(/to the bakery/).count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
   await expect.poll(() => box.inputValue()).toBe("");
@@ -114,7 +120,7 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
 
   // The agent asks before it acts. The person allows it on the phone.
   await box.fill("tool-long");
-  await phone.getByRole("button", { name: "Send", exact: true }).click();
+  await phone.getByRole("button", { name: "Send", exact: true }).last().click();
   await seen("Asks for your approval").waitFor();
   await shot(phone, "phone-approval");
   // The lasting answer has long words. The person must be able to read all of them before they press.
@@ -122,25 +128,30 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   expect(lasting!.x + lasting!.width).toBeLessThanOrEqual(390 - 32);
   await phone.getByRole("button", { name: "Allow", exact: true }).last().click();
   await seen("Asks for your approval").waitFor({ state: "detached" });
+  await seen(/^You said yes: /).waitFor();
+  // The steps are one line, which opens in its place.
+  await phone.getByRole("button", { name: "Ran 1 command" }).click();
+  await seen(/^run mkdir -p reports/).waitFor();
   await shot(phone, "phone-approved");
 
   // A long reply is stopped from the phone.
   await box.fill("stream 400 100");
-  await phone.getByRole("button", { name: "Send", exact: true }).click();
+  await phone.getByRole("button", { name: "Send", exact: true }).last().click();
   await phone.getByRole("button", { name: "Stop the reply" }).click();
   await seen("Stopped.").waitFor();
 
   // The agent asks a question, which waits on the first screen too.
   const ask = JSON.stringify({ questions: [{ question: "Which colour does the shop want?", kind: "choice", choices: ["Blue", "Red"] }] });
   await box.fill(`workspace-tool ask_in_chat ${ask}`);
-  await phone.getByRole("button", { name: "Send", exact: true }).click();
+  await phone.getByRole("button", { name: "Send", exact: true }).last().click();
   await seen("Asks you").waitFor();
   await phone.goto(app);
-  await phone.getByText("Waiting on you · 1").waitFor();
+  await phone.getByRole("tab", { name: "Waiting on you, 1" }).waitFor();
   await shot(phone, "phone-waiting");
   await phone.getByRole("radio", { name: "Blue" }).click();
   await phone.getByRole("button", { name: "Send answer" }).click();
-  await phone.getByText("Nothing waits on you.").waitFor();
+  await seen("You answered: Blue").waitFor();
+  await seen("Nothing waits on you").waitFor();
 
   // The computer goes away and comes back. The phone says so, and needs no press.
   await client.call("PUT", "/api/phones", { on: false });
@@ -155,7 +166,7 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await phone.emulateMedia({ colorScheme: "light" });
 
   // The account and its computer.
-  await phone.getByRole("button", { name: "Computers" }).last().click();
+  await place("Computers");
   await phone.getByText("sam@example.com").last().waitFor();
   await shot(phone, "phone-computers");
 
@@ -180,11 +191,11 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await phone.getByRole("button", { name: "Paste the code as text" }).click();
   await phone.getByLabel("The code as text").fill("https://example.com");
   await phone.getByRole("button", { name: "Add this computer" }).click();
-  await phone.getByText("This is not a code from Catervas.").waitFor();
+  await phone.getByText("This is not a code from Catervas").waitFor();
   await shot(phone, "phone-wrong-code");
   await phone.getByLabel("The code as text").fill(read!.data);
   await phone.getByRole("button", { name: "Add this computer" }).click();
-  await phone.getByRole("button", { name: /^Bakery-agent/ }).last().waitFor();
+  await seen(/^Connected to /).waitFor();
   await expect.poll(() => code.count()).toBe(0);
 
   expect(faults).toEqual([]);

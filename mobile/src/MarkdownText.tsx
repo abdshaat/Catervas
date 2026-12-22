@@ -1,27 +1,26 @@
 import { memo } from "react";
 import { Linking, ScrollView, Text, View } from "react-native";
 import { readMarkdown, type Inline } from "./markdown";
-import { useColours } from "./theme";
+import { FONT, useColours } from "./theme";
 
-const MONO = "Menlo, monospace";
 
 function Line({ inline, size = 16, bold }: { inline: Inline[]; size?: number; bold?: boolean }) {
   const colours = useColours();
   return (
-    <Text selectable style={{ color: colours.ink, fontSize: size, lineHeight: Math.round(size * 1.5), fontWeight: bold ? "600" : "400" }}>
+    <Text selectable style={{ color: colours.ink, fontSize: size, lineHeight: Math.round(size * 1.5), fontFamily: bold ? FONT.bold : FONT.text }}>
       {inline.map((part, index) => {
         switch (part.kind) {
           case "text":
             return part.text;
           case "bold":
             return (
-              <Text key={index} style={{ fontWeight: "600" }}>
+              <Text key={index} style={{ fontFamily: FONT.bold }}>
                 {part.text}
               </Text>
             );
           case "code":
             return (
-              <Text key={index} style={{ fontFamily: MONO, fontSize: size - 2, backgroundColor: colours.sunken }}>
+              <Text key={index} style={{ fontFamily: FONT.mono, fontSize: size - 2, backgroundColor: colours.sunken }}>
                 {part.text}
               </Text>
             );
@@ -57,7 +56,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
           case "item":
             return (
               <View key={index} style={{ flexDirection: "row", gap: 8, paddingLeft: block.depth * 16, marginTop: -4 }}>
-                <Text style={{ color: colours.ink3, fontSize: 16, lineHeight: 24 }}>{block.mark}</Text>
+                <Text style={{ color: colours.ink3, fontFamily: FONT.text, fontSize: 16, lineHeight: 24 }}>{block.mark}</Text>
                 <View style={{ flex: 1 }}>
                   <Line inline={block.inline} />
                 </View>
@@ -66,7 +65,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
           case "code":
             return (
               <ScrollView key={index} horizontal style={{ backgroundColor: colours.sunken, borderRadius: 10 }} contentContainerStyle={{ padding: 12 }}>
-                <Text selectable style={{ color: colours.ink, fontFamily: MONO, fontSize: 13, lineHeight: 19 }}>
+                <Text selectable style={{ color: colours.ink, fontFamily: FONT.mono, fontSize: 13, lineHeight: 19 }}>
                   {block.text}
                 </Text>
               </ScrollView>

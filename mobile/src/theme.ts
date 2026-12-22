@@ -3,8 +3,15 @@ import { useColorScheme } from "react-native";
 /** The colours of the design system "Catervas dashboard", in its light and its dark look. */
 const light = {
   canvas: "#FFFFFF",
+  /** A quiet panel, such as "Nothing waits on you". */
+  panel: "#F7F7F5",
+  /** A well inside a card, such as a command. */
   sunken: "#F3F3F1",
+  /** The person's own messages, and what they answered. */
+  bubble: "#F3F3F1",
   raised: "#FFFFFF",
+  active: "#EBEBE8",
+  press: "rgba(20,22,26,0.045)",
   line: "#E8E8E5",
   lineStrong: "#D4D4D0",
   ink: "#14161A",
@@ -15,6 +22,7 @@ const light = {
   link: "#2450C8",
   ready: "#169B66",
   working: "#1A86CF",
+  merge: "#7951CA",
   waiting: "#E0336E",
   waitingSoft: "#FFE5EE",
   waitingInk: "#9C1846",
@@ -24,8 +32,12 @@ const light = {
 export type Colours = typeof light;
 const dark: Colours = {
   canvas: "#121316",
-  sunken: "#1D2024",
+  panel: "#17191C",
+  sunken: "#0E0F12",
+  bubble: "#1D2024",
   raised: "#1D2024",
+  active: "#262A30",
+  press: "rgba(247,244,238,0.05)",
   line: "#25282D",
   lineStrong: "#363B43",
   ink: "#F2F0EB",
@@ -36,6 +48,7 @@ const dark: Colours = {
   link: "#7FA6FF",
   ready: "#2ECF9A",
   working: "#3FB6FF",
+  merge: "#8E6DD2",
   waiting: "#FF5C8A",
   waitingSoft: "#3A1C27",
   waitingInk: "#FFA3BD",
@@ -45,3 +58,22 @@ const dark: Colours = {
 
 export const useColours = (): Colours => (useColorScheme() === "dark" ? dark : light);
 export const YELLOW = "#FFC23D";
+
+/** The colour of each workspace, for its tile and for the tuft of its agents' Cato: light, then dark. */
+const WORKSPACES: Record<string, [string, string]> = {
+  teal: ["#007F8A", "#1A8C96"],
+  violet: ["#7951CA", "#8E6DD2"],
+  moss: ["#5B7F1D", "#68892F"],
+  plum: ["#973787", "#AE63A1"],
+  indigo: ["#3550B3", "#657AC5"],
+  ochre: ["#9B690B", "#A3751F"],
+  slate: ["#52657A", "#718192"],
+  clay: ["#93573B", "#A4725A"],
+};
+export function useWorkspaceColour(name: string | undefined): string {
+  const pair = WORKSPACES[name ?? ""] ?? WORKSPACES.slate!;
+  return useColorScheme() === "dark" ? pair[1] : pair[0];
+}
+
+/** The typefaces of the design system. Each weight is a family of its own on a phone. */
+export const FONT = { text: "Geist_400Regular", medium: "Geist_500Medium", bold: "Geist_600SemiBold", title: "SchibstedGrotesk_600SemiBold", mono: "GeistMono_400Regular" } as const;

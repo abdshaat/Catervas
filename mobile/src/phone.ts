@@ -45,6 +45,8 @@ export interface State {
 
 const EMPTY = { link: "connecting" as LinkState, loaded: false, groups: [], agents: [], threads: {}, chats: {} };
 const NEW_CHAT: Chat = { events: [], more: false, loading: true, read: false };
+/** How long an agent may take to start. */
+const STARTS_MS = 30_000;
 const chatKey = (agentId: string, sessionId: string) => `${agentId}/${sessionId}`;
 
 /**
@@ -242,7 +244,11 @@ export class Phone {
   }
 
   retry(): void {
-    this.link?.wake();
+    // A link that was refused does not try again by itself. The person can ask it to, such as when phones are on again.
+    if (this.state.link !== "removed") return this.link?.wake();
+    const { open } = this;
+    this.show(this.state.current);
+    if (open) void this.openChat(open.agentId, open.sessionId);
   }
 
   closeProblem(): void {
@@ -401,20 +407,37 @@ export class Phone {
     return this.attempt((link) => link.call("POST", `/api/agents/${agentId}/sessions/${sessionId}/cancel`));
   }
 
+  /** Begin a thread. A stopped agent is started for it, as the dashboard does when the person writes to one. */
   async newThread(agentId: string): Promise<string | null> {
-    return (await this.attempt((link) => link.call<{ id: string }>("POST", `/api/agents/${agentId}/sessions`)))?.id ?? null;
+    return (
+      await this.attempt(async (link) => {
+        const stateOf = () => this.state.agents.find((each) => each.id === agentId)?.state;
+        if (stateOf() !== "running") {
+          if (stateOf() !== "starting") await link.call("POST", `/api/agents/${agentId}/start`);
+          for (const end = Date.now() + STARTS_MS; stateOf() !== "running"; await new Promise((resolve) => setTimeout(resolve, 100))) {
+            if (Date.now() > end || stateOf() === "failed") throw new RemoteError(409, "The agent did not start. Try again, or look at it on your computer.");
+          }
+        }
+        return link.call<{ id: string }>("POST", `/api/agents/${agentId}/sessions`);
+      })
+    )?.id ?? null;
   }
 
-  approve(agentId: string, permission: string, optionId: string): Promise<unknown> {
-    return this.attempt((link) => link.call("POST", `/api/agents/${agentId}/permissions/${permission}`, { optionId }));
+  /** Do something whose answer says nothing more. True when the computer did it. */
+  private async did(path: string, body?: unknown): Promise<boolean> {
+    return (await this.attempt(async (link) => (await link.call("POST", path, body), true))) === true;
   }
 
-  answer(agentId: string, sessionId: string, question: string, answers: ChatAnswer[]): Promise<unknown> {
-    return this.attempt((link) => link.call("POST", `/api/agents/${agentId}/sessions/${sessionId}/questions/${question}`, { answers }));
+  approve(agentId: string, permission: string, optionId: string): Promise<boolean> {
+    return this.did(`/api/agents/${agentId}/permissions/${permission}`, { optionId });
   }
 
-  settle(agentId: string, sessionId: string): Promise<unknown> {
-    return this.attempt((link) => link.call("POST", `/api/agents/${agentId}/sessions/${sessionId}/settle`));
+  answer(agentId: string, sessionId: string, question: string, answers: ChatAnswer[]): Promise<boolean> {
+    return this.did(`/api/agents/${agentId}/sessions/${sessionId}/questions/${question}`, { answers });
+  }
+
+  settle(agentId: string, sessionId: string): Promise<boolean> {
+    return this.did(`/api/agents/${agentId}/sessions/${sessionId}/settle`);
   }
 
   run(agentId: string, what: "start" | "stop"): Promise<unknown> {

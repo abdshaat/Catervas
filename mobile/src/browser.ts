@@ -1,3 +1,4 @@
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
 import { ACCOUNTS_URL, PHONE_RETURN } from "@catervas/remote";
 
@@ -13,3 +14,9 @@ export async function openSignIn(url: string): Promise<string | null> {
   const result = await WebBrowser.openAuthSessionAsync(url, PHONE_RETURN);
   return result.type === "success" ? result.url : null;
 }
+
+/**
+ * Whether this app can sign in to an account. Inside Expo Go the browser cannot come back to the app, because only an
+ * installed app owns its address. A code from the computer works there.
+ */
+export const signInOffered = Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
