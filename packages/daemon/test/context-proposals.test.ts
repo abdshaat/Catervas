@@ -239,7 +239,7 @@ describe("propose_context_change on the installed version", () => {
       await accept(true);
       const file = await memory();
       const subjects = ["invoice", "printer", "warehouse", "holiday", "drawer", "receipt"];
-      const items = subjects.map((subject) => ({ kind: "trap", text: `${subject}: ${`${subject}detail `.repeat(60)}`.slice(0, 955) }));
+      const items = subjects.map((subject) => ({ kind: "trap", text: `${subject}: ${`${subject}detail `.repeat(90)}`.slice(0, 955).replace(/ $/, "x") }));
       await client.call("PUT", context(`/files/${file.id}`), { items });
       const session = await conversation("Fix the till");
       const lesson = { ...trap, text: `The till rounds down when the drawer is open, so close the drawer before a test of the totals. ${"Close it first. ".repeat(12)}` };
