@@ -1,5 +1,6 @@
 # Starts an installed package as the Start menu does, with words for the program, and says its process number.
-param([string]$name, [string]$words)
+# The words come in APP_WORDS, because PowerShell takes one that starts with a dash for a switch of its own.
+param([string]$name)
 $ErrorActionPreference = "Stop"
 Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices;
@@ -14,4 +15,4 @@ public static class Start {
   }
 }
 "@
-[Start]::It($name, $words)
+[Start]::It($name, $env:APP_WORDS)

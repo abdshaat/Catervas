@@ -56,7 +56,8 @@ if (WINDOWS && given.toLowerCase().endsWith(".exe") && path.basename(given).incl
   mark("installed");
 }
 // The package for the Store, which Windows starts by a name and not by a file.
-const powershell = (file, ...args) => spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.resolve("e2e", file), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+const powershell = (file, arg, env = {}) =>
+  spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.resolve("e2e", file), arg], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ...env } });
 let packaged = null;
 if (WINDOWS && given.toLowerCase().endsWith(".appx")) {
   const done = powershell("store.ps1", given);
@@ -75,7 +76,7 @@ const alive = (pid) => {
 };
 /** The app as Windows started it: only its number is known. */
 function openPackaged(...words) {
-  const done = powershell("activate.ps1", packaged, words.join(" "));
+  const done = powershell("activate.ps1", packaged, { APP_WORDS: words.join(" ") });
   const pid = Number(done.stdout.trim());
   if (!pid) throw new Error(`Windows did not start the package. ${done.stdout}`);
   return {
@@ -118,7 +119,7 @@ const shoot = (page, name) => page.screenshot({ path: path.join(shots, `${name}.
 const logs = () => {
   console.log("---- app.log");
   const file = packaged
-    ? path.join(process.env.LOCALAPPDATA, "Packages", packaged.split("!")[0], "LocalCache", "Roaming", "catervas-desktop", "logs", "app.log")
+    ? path.join(process.env.LOCALAPPDATA, "Packages", packaged.split("!")[0], "LocalCache", "Roaming", "Catervas", "logs", "app.log")
     : WINDOWS ? path.join(process.env.APPDATA, "catervas-desktop", "logs", "app.log") : path.join(os.homedir(), process.platform === "darwin" ? "Library/Logs/catervas-desktop/app.log" : ".config/catervas-desktop/logs/app.log");
   for (const each of [file, file.replaceAll("catervas-desktop", "Catervas")]) if (fs.existsSync(each)) console.log(fs.readFileSync(each, "utf8"));
   console.log("---- Claude Code's log");
