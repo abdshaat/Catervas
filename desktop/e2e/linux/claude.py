@@ -37,5 +37,7 @@ elif args[:1] == ["setup-token"]:
     print("\033[32mToken created\033[39m\n\n\033[33m" + token + "\033[39m\n", flush=True)
     time.sleep(1)
 else:
-    # Bun, which Claude Code is built with, reads the certificate of the stand-in model from this variable too.
+    # Its own log says why, when it does not reach the stand-in model.
+    if len(args) > 1:
+        args += ["--debug-file", "/tmp/walk-claude.log"]
     os.execv(REAL, [REAL] + args)

@@ -17,6 +17,8 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        sys.stderr.write("read %s\n" % self.path.split("?")[0])
+        sys.stderr.flush()
         self.answer(404, {"type": "error", "error": {"type": "not_found_error", "message": "not here"}})
 
     def do_POST(self):
@@ -46,7 +48,21 @@ class Model(http.server.BaseHTTPRequestHandler):
         pass
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 443), Model)
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, address):
+        sys.stderr.write("a connection failed: %s\n" % sys.exc_info()[1])
+        sys.stderr.flush()
+
+    def get_request(self):
+        try:
+            return super().get_request()
+        except ssl.SSLError as error:
+            sys.stderr.write("no safe connection: %s\n" % error)
+            sys.stderr.flush()
+            raise OSError(str(error))
+
+
+server = Server(("127.0.0.1", 443), Model)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain("/opt/walk/model.pem", "/opt/walk/model.key")
 server.socket = context.wrap_socket(server.socket, server_side=True)

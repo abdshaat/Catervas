@@ -95,6 +95,8 @@ const logs = () => {
   console.log("---- app.log");
   const file = WINDOWS ? path.join(process.env.APPDATA, "catervas-desktop", "logs", "app.log") : path.join(os.homedir(), process.platform === "darwin" ? "Library/Logs/catervas-desktop/app.log" : ".config/catervas-desktop/logs/app.log");
   for (const each of [file, file.replaceAll("catervas-desktop", "Catervas")]) if (fs.existsSync(each)) console.log(fs.readFileSync(each, "utf8"));
+  console.log("---- Claude Code's log");
+  console.log(inside("grep -iE 'error|fail|certificate|connect|401|403|retry' /tmp/walk-claude.log | cut -c1-240 | tail -n 25; echo; tail -n 6 /tmp/walk-claude.log | cut -c1-240"));
   console.log("---- daemon.log");
   console.log(inside("tail -n 60 ~/.catervas/logs/daemon.log"));
 };
