@@ -159,10 +159,10 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   // The person removes the phone on the computer, which signs it out.
   await desk.getByRole("button", { name: /^Remove / }).click();
   await desk.getByRole("button", { name: "Remove", exact: true }).click();
-  await phone.goto(app);
-  await phone.getByText("Your agents, from your phone").waitFor();
   await seen(/signed out of your Catervas account/).waitFor();
   await shot(phone, "phone-signed-out");
+  await phone.goto(app);
+  await phone.getByText("Your agents, from your phone").waitFor();
 
   // The second way in: the code on the computer's screen, read from its picture as a camera does.
   await desk.getByRole("button", { name: "Add a phone with a code" }).click();
