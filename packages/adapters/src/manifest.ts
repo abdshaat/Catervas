@@ -27,7 +27,7 @@ const MODEL_PROXY = z
 export const HarnessManifest = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   displayName: z.string(),
-  /** One sentence on what the harness is, shown beside its name, such as "Cato is built on Goose". */
+  /** One sentence on what the harness is, shown beside its name. */
   description: z.string().optional(),
   /** Program names to look for. */
   binaries: z.array(z.string()).min(1),
@@ -166,8 +166,6 @@ export const HarnessManifest = z.object({
       neverAsks: z.array(z.string()).optional(),
     })
     .optional(),
-  /** Whether the program is Cato, Catervas's own agent. See HarnessAdapter.cato. */
-  cato: z.boolean().optional(),
   /** The effort levels a job's run can be given. See HarnessAdapter.effort. */
   effort: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
   /** How the harness is told that it runs under Catervas. See HarnessAdapter.briefing. */
@@ -296,7 +294,6 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     ...(manifest.signIns && { signIns: manifest.signIns }),
     ...(manifest.hideOptions && { hideOptions: manifest.hideOptions }),
     askMode: manifest.askMode,
-    ...(manifest.cato && { cato: true }),
     effort: manifest.effort,
     briefing: manifest.briefing,
     detect: (host) => detectBinary(manifest.binaries, manifest.versionArgs, host),

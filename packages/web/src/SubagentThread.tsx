@@ -252,7 +252,6 @@ export function SubagentThread({
   subagents,
   events,
   sessionId,
-  program,
   agentName,
   renderItem,
   onOpen,
@@ -262,8 +261,6 @@ export function SubagentThread({
   subagents: Subagent[];
   events: StoredEvent[];
   sessionId: string;
-  /** The agent program's id, such as "goose", for the words on a subagent whose steps it does not report. */
-  program: string;
   /** The name of the agent that started it, which a subagent works for. */
   agentName: string;
   renderItem: (item: ChatItem) => ReactNode;
@@ -299,7 +296,7 @@ export function SubagentThread({
     if (element && atEnd.current) element.scrollTop = element.scrollHeight;
   }, [thread.items.length, subagent.id, subagent.state]);
   const unreported =
-    program === "goose"
+    subagent.kind === "Cato helper"
       ? "This helper ran before Catervas could follow a Cato helper's steps. You see what it was asked and its answer."
       : "This subagent's steps are not marked as its own, so they show in the main chat.";
   const runsOn = runsOnWords(subagent, agentName);

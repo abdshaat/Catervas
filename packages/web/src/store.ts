@@ -1389,7 +1389,7 @@ class Store {
    */
   async newChat(agentId: string): Promise<void> {
     const agent = this.state.agents.find((each) => each.id === agentId);
-    if (!agent || agent.jobsOnly) return;
+    if (!agent || agent.jobsOnly || agent.retired !== undefined) return;
     void this.selectAgent(agentId, "chat");
     const last = this.newChats.get(agentId);
     if (last && this.isSamePress(agentId, last)) {
@@ -1423,7 +1423,7 @@ class Store {
   /** Home hands the message to the new conversation immediately, including its files. */
   async promptFromHome(agentId: string, text: string, onStarting?: () => void, attachments: Attached[] = []): Promise<string | null> {
     const agent = this.state.agents.find(each => each.id === agentId);
-    if (!agent || agent.jobsOnly) return "This agent cannot open a chat.";
+    if (!agent || agent.jobsOnly || agent.retired !== undefined) return "This agent cannot open a chat.";
     if (agent.state !== "running") onStarting?.();
     void this.selectAgent(agentId, "chat");
     const opened = this.newSession(agentId);

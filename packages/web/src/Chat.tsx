@@ -37,7 +37,7 @@ import { clock, HOLD_MS, insertSpoken, isShortcut, SHORTCUT } from "./voice";
 import { Button, Cato, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
 import { PersonMark } from "./PersonMark";
 import { answeredWords, firstReaderWords, isShared } from "./people";
-import { ConnectCato, useNeedsModel } from "./ConnectCato";
+import { ConnectModel, useNeedsModel } from "./ConnectModel";
 
 /** How close to the top of the messages held the reader must come for earlier ones to be fetched. */
 const EARLIER_WITHIN_PX = 240;
@@ -178,8 +178,9 @@ export function Chat({
   const workspace = agent.group ? people[agent.group.id] : undefined;
   const shared = isShared(workspace);
   const youId = workspace?.you.personId ?? me?.personId ?? null;
-  // A Cato agent on this computer with no model shows "Connect Cato to a model" in place of the message box.
-  // The panel stays while a key is connected, through the agent's new start; "I set a model another way" closes it.
+  // An agent with no model shows "Connect <agent> to a model" in place of the message box. The panel stays while a key
+  // is connected, through the agent's new start; "I signed in another way" closes it.
+  const [, setClosed] = useState(0);
   const [connecting, setConnecting] = useState<string | null>(null);
   const needsModel = useNeedsModel(agent) || connecting === agent.id;
   const scroller = useRef<HTMLDivElement>(null);
@@ -361,13 +362,20 @@ export function Chat({
           <ConnectorNotices agent={agent} />
           {agent.group && !agent.jobsOnly && !shared && !store.isLocal(sessionId) && <ChatMail key={conversationKey} agent={agent} thread={sessionId} busy={transcript.busy} />}
           {needsModel && (
-            <ConnectCato
+            <ConnectModel
               key={agent.id}
               agent={agent}
               onBusy={(busy) => setConnecting(busy ? agent.id : null)}
+              onClose={() => setClosed((count) => count + 1)}
             />
           )}
-          {!needsModel && !(agent.jobsOnly && sessionId === null) && <Composer
+          {agent.retired !== undefined && (
+            <p role="status" className="panel flex items-start gap-2 px-4 py-3 text-[13px] text-pretty text-ink-2">
+              <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
+              {agent.retired.why}
+            </p>
+          )}
+          {!needsModel && agent.retired === undefined && !(agent.jobsOnly && sessionId === null) && <Composer
             agent={agent}
             sessionId={sessionId}
             busy={transcript.busy}
@@ -399,7 +407,6 @@ export function Chat({
             subagents={subagents}
             events={events}
             sessionId={sessionId}
-            program={agent.harness.id}
             agentName={agent.name}
             renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} />}
             onOpen={openThread}
@@ -505,6 +512,8 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
       </div>
     );
   }
+  // The line at the foot of the chat says why an agent whose program left Catervas cannot start.
+  if (agent.retired !== undefined) return null;
   if (agent.state === "error") {
     return (
       <div className="panel flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-[13px]">
@@ -700,10 +709,10 @@ function Item({
                 <OpenModelCenter agent={agent} />
               </span>
             ) : (
-              // A harness that is set up in a terminal, as Hermes is, does not say that
-              // it has no account or model yet. It answers only "Internal error".
+              // A harness that is set up in a terminal does not say that it has no
+              // account or model yet. It can answer only "Internal error".
               /internal error/i.test(item.message) &&
-              agent.harness.id === "hermes" && (
+              (agent.setup?.length ?? 0) > 0 && (
                 <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ink-2">
                   This is what the agent program answers when it has not been set up yet. If that is the
                   case, set it up in the workspace's Settings, under the agent's name.

@@ -45,6 +45,16 @@ beforeAll(async () => {
       launch: { kind: "binary", args: ["acp"] },
     }),
   );
+  fs.writeFileSync(
+    path.join(home, "manifests", "waiting.json"),
+    JSON.stringify({
+      id: "waiting",
+      displayName: "Waiting Harness",
+      binaries: ["catervas-test-harness-that-is-never-installed"],
+      launch: { kind: "binary", args: ["acp"] },
+      unsupported: "Waiting Harness needs a connection of its own, which Catervas does not have yet.",
+    }),
+  );
   fs.writeFileSync(path.join(home, "manifests", "broken.json"), "{ not json");
   client = await boot(home);
 });
@@ -75,15 +85,15 @@ describe("the list of harnesses", () => {
     });
     // A harness with effort levels for jobs lists them, from least to most.
     expect(harnesses.find((harness) => harness.id === "claude-code")?.effort?.map((level) => level.label)).toEqual(["Low", "Medium", "High", "Extra high"]);
-    expect(harnesses.map((harness) => harness.id)).toEqual(
-      expect.arrayContaining(["claude-code", "codex", "hermes", "openclaw"]),
-    );
+    // The programs that come with Catervas (owner, 21 December 2026), then those of this computer's manifests.
+    expect(harnesses.map((harness) => harness.id).slice(0, 2)).toEqual(["claude-code", "codex"]);
+    expect(harnesses.map((harness) => harness.id).sort()).toEqual(["absent", "claude-code", "codex", "toy", "waiting"]);
   });
 
   it("says which harnesses can run in a container", async () => {
     const harnesses = await client.call<HarnessView[]>("GET", "/api/harnesses");
     expect(harnesses.find((harness) => harness.id === "claude-code")!.container).toBe(true);
-    expect(harnesses.find((harness) => harness.id === "openclaw")!.container).toBe(false);
+    expect(harnesses.find((harness) => harness.id === "toy")!.container).toBe(false);
   });
 
   it("does not offer the test harness", async () => {
@@ -93,9 +103,9 @@ describe("the list of harnesses", () => {
 
   it("says why a harness cannot be used yet", async () => {
     const harnesses = await client.call<HarnessView[]>("GET", "/api/harnesses");
-    const openclaw = harnesses.find((harness) => harness.id === "openclaw")!;
-    expect(openclaw.supported).toBe(false);
-    expect(openclaw.reason).toMatch(/OpenClaw/);
+    const waiting = harnesses.find((harness) => harness.id === "waiting")!;
+    expect(waiting.supported).toBe(false);
+    expect(waiting.reason).toMatch(/Waiting Harness/);
   });
 });
 
@@ -129,7 +139,7 @@ describe("a harness that cannot be used", () => {
   });
 
   it("is refused when Catervas has no connection for it yet", async () => {
-    await expect(client.createAgent({ harness: { id: "openclaw" } })).rejects.toMatchObject({
+    await expect(client.createAgent({ harness: { id: "waiting" } })).rejects.toMatchObject({
       status: 400,
     });
   });

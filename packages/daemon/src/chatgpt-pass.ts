@@ -1,18 +1,16 @@
 /**
- * A ChatGPT plan shared by every agent of a workspace (owner, 12 December 2026).
+ * A ChatGPT plan in an agent's Model center (owner, 12 and 20 December 2026).
  *
- * Goose's ChatGPT provider (chatgpt_codex, Goose 1.62.0) keeps its sign-in in a file, `tokens.json`, which it reads
- * again before every call. It renews the sign-in itself only when the expiry written in that file is less than a
- * minute away, and OpenAI ends the old sign-in at each renewal. So two agents that each held a copy of one sign-in
- * would sign each other out.
+ * An agent program that uses a ChatGPT plan keeps its sign-in in a file of its own and renews it by itself. OpenAI
+ * ends the old sign-in at each renewal, so two copies of one sign-in would sign each other out.
  *
  * Catervas therefore keeps the only real sign-in, in the Model center, and renews it itself, once, before it
- * expires. Each agent gets a file whose expiry lies far in the future and whose renewal token is worth nothing, so
- * that Goose never renews. On a person's computer the file holds the real access token, and Catervas writes the
- * new one into every agent's file after each renewal.
+ * expires. The agent gets a file whose expiry lies far in the future and whose renewal token is worth nothing, so
+ * that its program never renews. The file holds the real access token, and Catervas writes the new one into it after
+ * each renewal. Codex's own file is written by codex-plan.ts.
  */
 
-/** Goose's sign-in file for chatgpt_codex, as Goose writes and reads it (its TokenData). */
+/** The sign-in as the Model center keeps it, and as a program with a sign-in of its own (HarnessAdapter.signIns) reads it. */
 export interface ChatGptTokens {
   access_token: string;
   refresh_token: string;
@@ -22,11 +20,11 @@ export interface ChatGptTokens {
   account_id?: string | null;
 }
 
-/** OpenAI's sign-in service and the public client id that Codex and Goose sign in with. */
+/** OpenAI's sign-in service and the public client id that Codex signs in with. */
 export const CHATGPT_ISSUER = "https://auth.openai.com";
 export const CHATGPT_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 
-/** The expiry written in an agent's file, so that Goose never renews by itself. */
+/** The expiry written in an agent's file, so that its program never renews by itself. */
 export const AGENT_EXPIRY = "2099-01-01T00:00:00Z";
 /** The renewal token written in an agent's file. OpenAI refuses it, so it signs nobody out. */
 export const AGENT_REFRESH = "catervas-shared-plan";
@@ -74,7 +72,7 @@ export class ChatGptRenewalError extends Error {
 }
 
 /**
- * Renew the sign-in with OpenAI, as Goose would: the renewal token is traded for a new access token and a new
+ * Renew the sign-in with OpenAI, as an agent program would: the renewal token is traded for a new access token and a new
  * renewal token. The answer is the new file.
  */
 export async function renewChatGpt(tokens: ChatGptTokens, send: (url: string, init: RequestInit) => Promise<Response> = (url, init) => fetch(url, init), now = Date.now()): Promise<ChatGptTokens> {

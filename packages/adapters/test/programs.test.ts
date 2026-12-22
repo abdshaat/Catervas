@@ -1,0 +1,60 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { builtinAdapters, getAdapter, manifestAdapter, registerAdapter, retiredProgram, retiredProgramWords } from "../src/index.js";
+
+// Catervas supports two agent programs for now (owner, 21 December 2026): Claude Code and Codex. Cato (built on Goose),
+// Hermes and OpenClaw left it.
+
+describe("the agent programs that come with Catervas", () => {
+  it("are Claude Code and Codex, with Claude Code first", () => {
+    expect(builtinAdapters.map((adapter) => adapter.displayName)).toEqual(["Claude Code", "Codex"]);
+    for (const id of ["goose", "hermes", "openclaw"]) expect(getAdapter(id), id).toBeUndefined();
+  });
+
+  it("take only the Model center kinds they can think with", () => {
+    expect(Object.keys(getAdapter("claude-code")!.modelKinds!).sort()).toEqual(["anthropic", "claude"]);
+    expect(Object.keys(getAdapter("codex")!.modelKinds!)).toEqual(["chatgpt"]);
+  });
+});
+
+describe("an agent program that left Catervas", () => {
+  it("is known by the name people knew it by, and the words say what to do", () => {
+    expect(retiredProgram("goose")).toBe("Cato");
+    expect(retiredProgram("hermes")).toBe("Hermes");
+    expect(retiredProgram("claude-code")).toBeNull();
+    expect(retiredProgram("never-heard-of")).toBeNull();
+    expect(retiredProgramWords("Cato")).toContain("make a new agent on Claude Code or Codex");
+  });
+
+  it("runs again when a person describes it in a manifest of their own", () => {
+    registerAdapter(manifestAdapter({ id: "openclaw", displayName: "My OpenClaw", binaries: ["openclaw"], launch: { kind: "binary", args: ["acp"] } }));
+    expect(retiredProgram("openclaw")).toBeNull();
+  });
+
+  it("is named nowhere else in the product or its guide", () => {
+    const root = path.join(import.meta.dirname, "..", "..", "..");
+    // Files whose words must stay: the list itself, credits for text and pictures taken over, and this test's own kind.
+    const allowed = new Set(["packages/adapters/src/builtin.ts", "packages/core/src/soul.ts", "packages/web/src/logos.ts"]);
+    const files = [...["packages", "site/guide", "scripts"].flatMap((folder) => listed(root, folder)), "README.md"];
+    const named = files
+      .filter((file) => /\.(ts|tsx|mjs|css|md|mts)$/.test(file) && !/\/(test|dist|node_modules|skill-catalog)\//.test(file) && !allowed.has(file))
+      .filter((file) => /goose|hermes|openclaw/i.test(fs.readFileSync(path.join(root, file), "utf8")));
+    expect(named).toEqual([]);
+  });
+});
+
+/** The files of a folder that belong to the repository, or every file where there is no git, as in a clean copy. */
+function listed(root: string, folder: string): string[] {
+  try {
+    const out = execFileSync("git", ["ls-files", "--", folder], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const files = out.split("\n").filter((file) => file !== "" && fs.existsSync(path.join(root, file)));
+    if (files.length > 0) return files;
+  } catch {
+    // No git here: every file under the folder is read instead.
+  }
+  return (fs.readdirSync(path.join(root, folder), { recursive: true }) as string[])
+    .map((file) => path.join(folder, file).split(path.sep).join("/"))
+    .filter((file) => !file.includes("node_modules/") && fs.statSync(path.join(root, file)).isFile());
+}

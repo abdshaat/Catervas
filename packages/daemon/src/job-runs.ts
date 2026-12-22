@@ -289,7 +289,7 @@ export function modelRefusal(message: string): string | null {
 const ACTIVE: ReadonlySet<JobRunState> = new Set(["waiting", "running", "asking"]);
 
 /**
- * A tool's names as programs give them, with Goose's form made the usual one: Goose 1.62.0 names a connector's tool in
+ * A tool's names as programs give them, with a titled form made the usual one: a program can name a connector's tool in
  * its approval requests and tool calls only by a title, such as "catervas-jobs: finish step", which becomes
  * "catervas-jobs__finish_step". Other forms ("mcp__c__t", "c__t") are kept as they are.
  */

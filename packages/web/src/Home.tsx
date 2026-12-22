@@ -364,7 +364,7 @@ export function AgentListRow({
           {detail === "state" && <span className="truncate">{status.label}</span>}
         </span>
         <span className="flex opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-          <Button
+          {agent.retired === undefined && <Button
             variant="quiet"
             iconOnly
             className="!size-7 max-sm:!size-11"
@@ -383,7 +383,7 @@ export function AgentListRow({
             ) : (
               <Play size={12} fill="currentColor" aria-hidden />
             )}
-          </Button>
+          </Button>}
           <AgentMenuButton agent={agent} className="!size-7 max-sm:!size-11" />
         </span>
       </span>

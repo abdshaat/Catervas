@@ -21,7 +21,6 @@ import {
 } from "@catervas/core";
 import type { GroupView } from "@catervas/daemon";
 import { ContextCenterSees } from "./ContextCenterSees";
-import { programOf } from "./cato";
 import { ago } from "./overview";
 import { store, useCatervas } from "./store";
 import { guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
@@ -29,9 +28,9 @@ import { Button, EmptyNote, FIELD, ROW, rowTone, Switch } from "./ui";
 
 /*
  * The Context center (epic kcard_00f632befa, task kcard_15ba525201), the workspace tab "Context" at
- * /workspaces/:id/context. It shows the files Cato reads in each conversation of the workspace: the project
+ * /workspaces/:id/context. It shows the files the agents read in each conversation of the workspace: the project
  * description, the memory, the three workflows and the code map of each connected repository. The person edits a
- * file and saves it as a new version, reads its earlier versions, and approves or refuses the changes that Cato and
+ * file and saves it as a new version, reads its earlier versions, and approves or refuses the changes that agents and
  * the context jobs propose. Both hosts serve the same routes (daemon context/context-routes.ts and
  * context/codemap/routes.ts), so this screen is the same on both.
  *
@@ -106,7 +105,7 @@ export const CONTEXT_WORDS = {
   indexes: "Code map indexes",
   waiting: "Waiting proposals",
   repeats: "Repeated faults",
-  repeatsAbout: "Faults that came back in a later conversation of this workspace. The count goes down when the context helps Cato avoid them.",
+  repeatsAbout: "Faults that came back in a later conversation of this workspace. The count goes down when the context helps agents avoid them.",
   files: "Files",
   workflows: "Workflows",
   codemap: "Code map",
@@ -117,7 +116,7 @@ export const CONTEXT_WORDS = {
   building: "Building…",
   notBuilt: "Not built yet",
   old: "Old",
-  oldAbout: "The code changed after Catervas wrote this note. Cato proposes new items for it the next time its work touches this area.",
+  oldAbout: "The code changed after Catervas wrote this note. An agent proposes new items for it the next time its work touches this area.",
   save: "Save",
   saving: "Saving…",
   undo: "Undo changes",
@@ -975,7 +974,7 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
   // The guides come with the workspace's items, which the daemon keeps up to date on the dashboard.
   const state = useCatervas();
   const fullGroup = state.groups.find((each) => each.id === group.id);
-  const agents = state.agents.filter((agent) => agent.group?.id === group.id).map((agent) => ({ name: agent.name, cato: programOf(agent.harness.id) === "goose" }));
+  const agents = state.agents.filter((agent) => agent.group?.id === group.id && agent.retired === undefined).map((agent) => ({ name: agent.name }));
   const guides = fullGroup ? [...guidesOf(fullGroup)].sort((a, b) => (a.path ?? a.name).localeCompare(b.path ?? b.name)) : [];
   editing.current = { file, draft };
 
@@ -1189,7 +1188,6 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
             )}
             {chosen.kind === "sees" && (
               <ContextCenterSees
-                groupId={group.id}
                 agents={agents}
                 files={{
                   project: list.files.find((each) => each.kind === "project")?.characters ?? 0,

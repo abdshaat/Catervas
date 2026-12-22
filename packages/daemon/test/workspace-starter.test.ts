@@ -5,8 +5,8 @@ import { Client, tempHome } from "./helpers.js";
 
 /**
  * A workspace made from the dashboard comes with its own agent, named after it, and a page called "Welcome"
- * (owner's request, 2026-11-26). The agent copies the program, place and saved sign-in of the person's most
- * recent agent.
+ * (owner's request, 2026-11-26). The agent copies the program and place of the person's most recent
+ * agent.
  */
 
 let client: Client;
@@ -51,11 +51,11 @@ describe("a new workspace's agent and Welcome page", () => {
     const group = await newWorkspace({ name: "R&D (EU)", welcomePage: true, firstAgent: true });
     expect(group.members).toHaveLength(1);
     const agent = await client.agent(group.members[0]!);
-    expect(agent).toMatchObject({ name: "RD EU-agent", harness: { id: "goose" }, runtime: { type: "local" }, group: { id: group.id } });
+    expect(agent).toMatchObject({ name: "RD EU-agent", harness: { id: "fake" }, runtime: { type: "local" }, group: { id: group.id } });
     // It is started, ready for its first conversation.
     expect(agent.state).toBe("running");
 
-    // The default Cato has no model in this test, so a stand-in agent in the workspace reads the page.
+    // Another agent of the workspace reads the page.
     const reader = await client.createAgent({ name: "RD-reader", groupId: group.id });
     const page = await workspaceTool(reader, "read_page", { page: "Welcome" });
     expect(page).toMatchObject({ name: "Welcome", emoji: "👋", inside: null });
@@ -88,8 +88,8 @@ describe("a new workspace's agent and Welcome page", () => {
     expect((await client.agent(group.members[0]!)).name).toBe("Catervas-agent-2");
   });
 
-  it("still makes the workspace and its page when the agent cannot be made, then makes exactly one default Cato later", async () => {
-    const manager = client.daemon.manager as unknown as { create: (...args: unknown[]) => Promise<unknown>; ensureDefaultCato: (id: string) => Promise<void> };
+  it("still makes the workspace and its page when the agent cannot be made, then makes exactly one later", async () => {
+    const manager = client.daemon.manager as unknown as { create: (...args: unknown[]) => Promise<unknown>; ensureFirstAgent: (id: string) => Promise<void> };
     const create = manager.create.bind(manager);
     manager.create = async () => {
       throw new Error("no room for another agent");
@@ -106,19 +106,19 @@ describe("a new workspace's agent and Welcome page", () => {
     expect(page.markdown).toContain("If there is none yet, add one from the workspace's Home.");
     await client.call("DELETE", `/api/agents/${agent.id}`);
     // Called twice at once, as a retry and a restart could, it still makes one.
-    await Promise.all([manager.ensureDefaultCato(group.id), manager.ensureDefaultCato(group.id)]);
-    await manager.ensureDefaultCato(group.id);
+    await Promise.all([manager.ensureFirstAgent(group.id), manager.ensureFirstAgent(group.id)]);
+    await manager.ensureFirstAgent(group.id);
     const members = await Promise.all(((await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!.members).map((id) => client.agent(id)));
-    expect(members.filter((member) => member.harness.id === "goose")).toHaveLength(1);
+    expect(members).toHaveLength(1);
     // Once made, deleting it does not bring a second one.
     await client.call("DELETE", `/api/agents/${members[0]!.id}`);
-    await manager.ensureDefaultCato(group.id);
+    await manager.ensureFirstAgent(group.id);
     expect((await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!.members).toHaveLength(0);
   });
 
   it("leaves a workspace made without a first agent alone", async () => {
     const group = await newWorkspace({ name: "Left alone" });
-    await (client.daemon.manager as unknown as { ensureDefaultCato: (id: string) => Promise<void> }).ensureDefaultCato(group.id);
+    await (client.daemon.manager as unknown as { ensureFirstAgent: (id: string) => Promise<void> }).ensureFirstAgent(group.id);
     expect((await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!.members).toHaveLength(0);
   });
 

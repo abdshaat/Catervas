@@ -7,8 +7,8 @@ import { Client, boot, reply, tempHome } from "./helpers.js";
 
 /**
  * Steering (owner, 5 December 2026): a person sends a message while the agent works, and the agent reads it at its
- * next pause and goes on, without stopping. The stand-in steers as claude-agent-acp and codex-acp do, or, with a file
- * "goose-steer", as goose-acp does, or not at all, with a file "no-steer".
+ * next pause and goes on, without stopping. The stand-in steers as claude-agent-acp and codex-acp do, or not at
+ * all, with a file "no-steer".
  */
 
 let home: string;
@@ -26,7 +26,7 @@ afterAll(async () => {
 });
 
 /** An agent whose stand-in harness steers the way `kind` says, or the usual way. */
-async function agentThatSteers(kind?: "goose-steer" | "no-steer"): Promise<AgentView> {
+async function agentThatSteers(kind?: "no-steer"): Promise<AgentView> {
   const agent = await client.createAgent();
   if (kind) {
     const fake = path.join(agentPaths(agent.id, home).home, ".fake");
@@ -57,34 +57,31 @@ async function untilTurnEnds(agentId: string, sessionId: string, before: number)
 }
 
 describe("a message sent into the agent's work", () => {
-  for (const kind of [undefined, "goose-steer"] as const) {
-    it(`reaches the turn that is going, which reads it and goes on without stopping (${kind ?? "standard"})`, async () => {
-      const agent = await agentThatSteers(kind);
-      expect(agent.canSteer).toBe(true);
-      const session = await client.newSession(agent.id);
-      const before = await startSteps(agent.id, session.id);
+  it("reaches the turn that is going, which reads it and goes on without stopping", async () => {
+    const agent = await agentThatSteers();
+    expect(agent.canSteer).toBe(true);
+    const session = await client.newSession(agent.id);
+    const before = await startSteps(agent.id, session.id);
 
-      expect(await steer(agent.id, session.id, "skip the rest")).toEqual({ ok: true, outcome: "steered" });
-      const events = await untilTurnEnds(agent.id, session.id, before);
+    expect(await steer(agent.id, session.id, "skip the rest")).toEqual({ ok: true, outcome: "steered" });
+    const events = await untilTurnEnds(agent.id, session.id, before);
 
-      // One turn from start to end: the message did not stop the work and start another.
-      expect(events.filter((stored) => stored.event.type === "turn.start")).toHaveLength(1);
-      expect(events.find((stored) => stored.event.type === "turn.end")?.event).toEqual({ type: "turn.end", reason: "done" });
-      // The agent read it at a pause and acted on it, instead of doing all five steps.
-      const said = reply(events);
-      expect(said).toContain("steered: skip the rest");
-      expect(said).not.toContain("done after 5 steps");
-      // The history shows the message once, marked, after the work it arrived in the middle of. Goose shows it
-      // again when it reads it, which is not kept a second time.
-      const users = events.filter((stored) => stored.event.type === "message.delta" && stored.event.role === "user");
-      expect(users.map((stored) => stored.event)).toEqual([
-        { type: "message.delta", role: "user", text: "steerable 5 300" },
-        { type: "message.delta", role: "user", text: "skip the rest", steer: true },
-      ]);
-      const firstStep = events.findIndex((stored) => stored.event.type === "tool.update");
-      expect(events.indexOf(users[1]!)).toBeGreaterThan(firstStep);
-    });
-  }
+    // One turn from start to end: the message did not stop the work and start another.
+    expect(events.filter((stored) => stored.event.type === "turn.start")).toHaveLength(1);
+    expect(events.find((stored) => stored.event.type === "turn.end")?.event).toEqual({ type: "turn.end", reason: "done" });
+    // The agent read it at a pause and acted on it, instead of doing all five steps.
+    const said = reply(events);
+    expect(said).toContain("steered: skip the rest");
+    expect(said).not.toContain("done after 5 steps");
+    // The history shows the message once, marked, after the work it arrived in the middle of.
+    const users = events.filter((stored) => stored.event.type === "message.delta" && stored.event.role === "user");
+    expect(users.map((stored) => stored.event)).toEqual([
+      { type: "message.delta", role: "user", text: "steerable 5 300" },
+      { type: "message.delta", role: "user", text: "skip the rest", steer: true },
+    ]);
+    const firstStep = events.findIndex((stored) => stored.event.type === "tool.update");
+    expect(events.indexOf(users[1]!)).toBeGreaterThan(firstStep);
+  });
 
   it("keeps the conversation busy until the steered work is over, so a waiting message still waits", async () => {
     const agent = await agentThatSteers();

@@ -8,7 +8,7 @@ import type { Wakeups, WakeupsFor } from "../src/wakeups.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
- * The job context-learn (card kcard_9939e3533c, spec "Context center: each project's context for Cato", "How the
+ * The job context-learn (card kcard_9939e3533c, spec "Context center: each project's context", "How the
  * context improves itself", 6, and finished check 13): a week after the first fault, Catervas starts a run that reads
  * the conversations that failed, and the run proposes one trap item with both runs as evidence. The faults here are
  * recorded in the Context center directly (the factory's record_evidence, their first source, left with the factory),

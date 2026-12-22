@@ -54,7 +54,7 @@ afterAll(async () => {
 });
 
 describe("an agent's terminal", () => {
-  it("runs the setup of a harness that is set up in a terminal, as Hermes is", async () => {
+  it("runs the setup of a harness that is set up in a terminal", async () => {
     const agent = await client.createAgent({ name: "Needs Setup", start: false });
     const marker = path.join(agentPaths(agent.id, home).home, ".fake", "needs-setup");
     fs.mkdirSync(path.dirname(marker), { recursive: true });

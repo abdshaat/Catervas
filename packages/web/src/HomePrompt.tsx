@@ -16,8 +16,8 @@ import {
   rememberAgent,
   rememberedAgent,
 } from "./homePrompt";
-import { useNeedsModel } from "./ConnectCato";
-import { CONNECT_CATO_WORDS } from "./connectCato";
+import { useNeedsModel } from "./ConnectModel";
+import { CONNECT_WORDS } from "./connectModel";
 import { store, useCatervas } from "./store";
 import { Button, LogoMark } from "./ui";
 import { ScheduleSymbol } from "./placeSymbols";
@@ -77,7 +77,7 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
   const agent = offeredAgent(candidates, chosen);
   const active = offers.agents && agent !== null;
   const agentId = active ? agent.id : null;
-  // A Cato agent with no model cannot answer, so the box points to the panel in its chat instead (Cato build 3).
+  // An agent with no model cannot answer, so the box points to the panel in its chat instead.
   const needsModel = useNeedsModel(active ? agent : null);
 
   const upload = (chosen: { attached: Attached; file: File }[], forAgent: string) =>
@@ -164,7 +164,7 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
   async function send() {
     if (!agent || !canSend) return;
     if (needsModel) {
-      setProblem(CONNECT_CATO_WORDS.home);
+      setProblem(CONNECT_WORDS.home(agent.name));
       return;
     }
     setProblem(null);
@@ -312,9 +312,9 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
       )}
       {needsModel && (
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-2">
-          {problem === CONNECT_CATO_WORDS.home ? null : CONNECT_CATO_WORDS.home}
+          {problem === CONNECT_WORDS.home(agent.name) ? null : CONNECT_WORDS.home(agent.name)}
           <Button dense onClick={() => void store.selectAgent(agent.id)}>
-            {CONNECT_CATO_WORDS.title}
+            {CONNECT_WORDS.title(agent.name)}
           </Button>
         </p>
       )}

@@ -7,7 +7,7 @@ import type { ContextCenter } from "./context-center.js";
 import type { ContextFaultRecord } from "./context-data.js";
 
 /*
- * The job context-learn (spec "Context center: each project's context for Cato", "How the context improves itself", 6;
+ * The job context-learn (spec "Context center: each project's context", "How the context improves itself", 6;
  * card kcard_9939e3533c): once a week, Catervas starts a run of this job, in which an agent of the workspace reads the
  * threads whose work went wrong, groups the faults that repeat, and proposes
  * one `trap` item for each group, with the runs as evidence, through propose_context_change.

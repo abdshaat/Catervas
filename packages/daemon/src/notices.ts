@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { GOAL_REPORT_LIMIT, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
+import { retiredProgram } from "@catervas/adapters";
 import { CatervasError, waitsToWake } from "./errors.js";
 import { timerWakeups, type Wakeups, type WakeupsFor } from "./wakeups.js";
 import type { AgentRecord, Store, TeamMessageRecord } from "./store.js";
@@ -143,11 +144,12 @@ function clip(text: string, limit: number): string {
 }
 
 /**
- * The agent of a workspace that Catervas tells about the goal: the oldest one that does not only run jobs. A
+ * The agent of a workspace that Catervas tells about the goal: the oldest one that does not only run jobs and
+ * whose program Catervas still runs. A
  * workspace may hold several agents that the person talks to (owner, 7 December 2026).
  */
 export function chatAgentOf(members: AgentSpec[]): AgentSpec | null {
-  return members.find((member) => !member.jobsOnly) ?? null;
+  return members.find((member) => !member.jobsOnly && retiredProgram(member.harness.id) === null) ?? null;
 }
 
 export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {

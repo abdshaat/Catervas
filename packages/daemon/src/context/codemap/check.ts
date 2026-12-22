@@ -6,7 +6,7 @@ import type { CodemapSource, GitHubGet } from "./github-source.js";
 import { codemapPaths, mappedPath } from "./map.js";
 
 /*
- * The job context-codemap-check (task kcard_5fc0024c93; spec "Context center: each project's context for Cato", "The
+ * The job context-codemap-check (task kcard_5fc0024c93; spec "Context center: each project's context", "The
  * code map", steps 3 and 4), with no model. After each merge to the base branch of a repository whose code map was
  * built, it builds the map again at the new tip and marks as old each note that may no longer hold:
  *
@@ -157,7 +157,7 @@ export interface NoteBefore {
   old: boolean;
   /** The "Structure" part, as the earlier build wrote it. */
   structure: string;
-  /** The texts of Cato's items. */
+  /** The texts of the agents' items. */
   items: string[];
 }
 
@@ -170,7 +170,7 @@ export function whyOld(note: NoteBefore, folder: string, comparison: Comparison 
   if (comparison === null) return { why: "cannot compare" };
   const moved = comparison.moved.get(folder);
   if (moved !== undefined) return { why: "folder changed", path: moved };
-  // Cato's items can hold commands between backticks, such as `pnpm test`. A text between backticks counts as a path
+  // The agents' items can hold commands between backticks, such as `pnpm test`. A text between backticks counts as a path
   // only when it was a file or folder of the repository at the note's commit, so a command never counts. A path that
   // was already missing at that commit is not this merge's change, so it does not count either.
   for (const path of codemapPaths([note.structure, ...note.items].join("\n"))) {
