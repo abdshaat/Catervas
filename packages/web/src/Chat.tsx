@@ -347,7 +347,7 @@ export function Chat({
                 </Button>
               </p>
             )}
-            {session && !session.live && transcript.items.length > 0 && (
+            {session && !session.live && agent.retired === undefined && transcript.items.length > 0 && (
               <p className="border-t border-line pt-3 text-[13px] text-ink-2">{conversationNote(session)}</p>
             )}
           </div>
@@ -372,7 +372,12 @@ export function Chat({
           {agent.retired !== undefined && (
             <p role="status" className="panel flex items-start gap-2 px-4 py-3 text-[13px] text-pretty text-ink-2">
               <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
-              {agent.retired.why}
+              <span className="min-w-0 flex-1">{agent.retired.why}</span>
+              {agent.group && (
+                <Button dense onClick={() => store.showGroup(agent.group!.id, "overview")}>
+                  Add an agent
+                </Button>
+              )}
             </p>
           )}
           {!needsModel && agent.retired === undefined && !(agent.jobsOnly && sessionId === null) && <Composer
@@ -394,7 +399,7 @@ export function Chat({
               <span className="max-sm:hidden">· everyone in {agent.group!.name} sees this conversation</span>
             </p>
           )}
-          {!embedded && !store.isLocal(sessionId) && <ConversationChoices agent={agent} session={session ?? null} />}
+          {!embedded && agent.retired === undefined && !store.isLocal(sessionId) && <ConversationChoices agent={agent} session={session ?? null} />}
         </div>
       </section>
     </div>

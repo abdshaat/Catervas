@@ -45,6 +45,12 @@ describe("when the chat shows the panel", () => {
     expect(needsModel(agent(), center("src_1"))).toBe(false);
   });
 
+  it("stays away from an agent that finished a reply before, which then has a sign-in of another kind", () => {
+    const view = center(null) as unknown as { agent: Record<string, unknown> };
+    expect(needsModel(agent(), { ...view, agent: { ...view.agent, answered: true } } as never)).toBe(false);
+    expect(needsModel(agent(), { ...view, agent: { ...view.agent, answered: false } } as never)).toBe(true);
+  });
+
   it("never shows for a program with nothing to connect, a retired agent, an agent in no workspace or one that only runs jobs", () => {
     expect(needsModel(agent(), center(null, "agt_1", []))).toBe(false);
     expect(needsModel(agent({ retired: { program: "Cato", why: "Catervas no longer runs Cato." } }), center(null))).toBe(false);

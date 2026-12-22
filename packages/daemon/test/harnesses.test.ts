@@ -43,6 +43,8 @@ beforeAll(async () => {
       displayName: "Absent Harness",
       binaries: ["catervas-test-harness-that-is-never-installed"],
       launch: { kind: "binary", args: ["acp"] },
+      // Its command would leave a file, which shows that Catervas never runs it without the person's press.
+      install: { command: `touch '${path.join(home, "install-ran")}'`, docs: "https://example.com/absent" },
     }),
   );
   fs.writeFileSync(
@@ -136,6 +138,8 @@ describe("a harness that cannot be used", () => {
       status: 400,
       message: "Absent Harness is not installed on this machine.",
     });
+    // Catervas offers its install button and never installs a program by itself.
+    expect(fs.existsSync(path.join(home, "install-ran"))).toBe(false);
   });
 
   it("is refused when Catervas has no connection for it yet", async () => {

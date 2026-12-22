@@ -5,15 +5,31 @@ import { CONNECT_WORDS as WORDS, connectableKinds, needsModel, pastedKeyKind } f
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal } from "./ui";
 
-/** The agents whose person closed the panel in this visit, because the agent has a sign-in that Catervas does not see. */
-const closedFor = new Set<string>();
+/** The key in this browser that says the person closed the panel, because the agent has a sign-in that Catervas does not see. */
+const closedKey = (agentId: string) => `catervas.connect-closed.${agentId}`;
+
+function isClosed(agentId: string): boolean {
+  try {
+    return localStorage.getItem(closedKey(agentId)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function closePanel(agentId: string): void {
+  try {
+    localStorage.setItem(closedKey(agentId), "1");
+  } catch {
+    // A browser that keeps nothing asks again at the next visit.
+  }
+}
 
 /**
  * Whether this agent's chat shows "Connect <agent> to a model" in place of the message box. It reads the agent's own
  * Model center once, because a key there also gives the agent a model.
  */
 export function useNeedsModel(agent: AgentView | null): boolean {
-  const { modelCenters, firstUse } = useCatervas();
+  const { modelCenters } = useCatervas();
   const groupId = agent?.group?.id ?? null;
   const candidate = agent !== null && agent.retired === undefined && groupId !== null;
   // Read again each time the agent starts or stops, because a running agent takes a Model center key only at its
@@ -23,9 +39,7 @@ export function useNeedsModel(agent: AgentView | null): boolean {
     void store.loadModelCenter(agent.id);
   }, [candidate, agent?.id, agent?.state]);
   if (!candidate || agent === null) return false;
-  // An agent that has answered once had a model, so the box stays: a key that ran out is said in the chat instead.
-  if (firstUse?.replies[agent.id] !== undefined) return false;
-  return !closedFor.has(agent.id) && needsModel(agent, modelCenters[agent.id]);
+  return needsModel(agent, modelCenters[agent.id]) && !isClosed(agent.id);
 }
 
 /**
@@ -188,7 +202,7 @@ export function ConnectModel({
           dense
           disabled={busy !== null}
           onClick={() => {
-            closedFor.add(agent.id);
+            closePanel(agent.id);
             onClose();
           }}
         >

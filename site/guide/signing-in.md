@@ -101,7 +101,7 @@ For Codex, the box has the button **Sign in with ChatGPT**, which adds your Chat
 
 The box closes when the agent's Model center has a model that the agent can use, and the message box takes its place. Until then, the message box on the workspace's Home does not send to the agent. Instead, it offers a button that opens the box.
 
-If you signed in to the agent program itself, for example in the agent's **Terminal**, press **I signed in another way**. The message box then shows.
+If you signed in to the agent program itself, for example in the agent's **Terminal**, press **I signed in another way**. The message box then shows. An agent that answered you before keeps its message box.
 
 ## Making a Claude subscription token
 
@@ -127,7 +127,7 @@ To go on with its work:
 1. Press the **+** beside the heading **Agents** in the sidebar.
 2. Choose **Claude Code** or **Codex**.
 3. Connect the new agent to a model.
-4. If the old agent ran jobs, open **Schedule** and choose the new agent for each job.
+4. If the old agent ran jobs, open **Schedule** and choose the new agent for each job. Until then, these jobs do not run, and each one says why.
 
 The new agent reads the same pages, guides and Context center, because these belong to the workspace. It does not get the conversations, the project folder or the keys of the old agent.
 

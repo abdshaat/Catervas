@@ -821,6 +821,15 @@ export class AgentData {
     return author ? (JSON.parse(author.payload) as { personId: string }).personId : null;
   }
 
+  /** Whether the agent ever finished a reply, which it can do only when it has a model, wherever its sign-in is. */
+  hasFinishedReply(agentId: string): boolean {
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM events INDEXED BY events_type WHERE agent_id = ? AND type = 'turn.end' AND json_extract(payload, '$.reason') = 'done' LIMIT 1`)
+        .get(agentId) !== undefined
+    );
+  }
+
   /** Whether the person, or anyone, wrote to the agent in a conversation after the event with this number. */
   userMessageAfter(agentId: string, sessionId: string, seq: number): boolean {
     return (

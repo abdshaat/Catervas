@@ -45,6 +45,20 @@ describe("an agent program that left Catervas", () => {
   });
 });
 
+describe("a program file", () => {
+  it("takes extraEnv and helpers on a kind of key", () => {
+    const adapter = manifestAdapter({
+      id: "personal",
+      displayName: "Personal",
+      binaries: ["personal"],
+      launch: { kind: "binary", args: [] },
+      keyEnv: "KEY",
+      keyEnvFor: [{ prefix: "x-", env: "X_KEY", extraEnv: { SERVICE: "x" }, helpers: [{ package: "p", version: "1.0.0", env: "P" }] }],
+    });
+    expect(adapter.keyEnvFor).toEqual([{ prefix: "x-", env: "X_KEY", extraEnv: { SERVICE: "x" }, helpers: [{ package: "p", version: "1.0.0", env: "P" }] }]);
+  });
+});
+
 /** The files of a folder that belong to the repository, or every file where there is no git, as in a clean copy. */
 function listed(root: string, folder: string): string[] {
   try {

@@ -32,15 +32,24 @@ const MODE_ICON: Record<HomeMode, ReactNode> = {
 /**
  * The top of a workspace's Home, as in the owner's design of 25 November 2026 ("Catervas Home redesign: message box
  * first"): the mark, a greeting, four choices of what to do, and the message box, in the middle of the page. Where
- * there is no agent to write to, only the greeting shows.
+ * there is no agent to write to, only the greeting shows, and a New agent button (`newAgent`) when the agents of the
+ * workspace all run on a program that left Catervas.
  */
-export function HomeHero({ agents, workspaceName }: { agents: AgentView[]; workspaceName: string }) {
+export function HomeHero({ agents, workspaceName, newAgent }: { agents: AgentView[]; workspaceName: string; newAgent?: ReactNode }) {
+  // A workspace whose every agent runs on a program that left Catervas has nobody to write to, so it offers a new one.
+  const retired = promptableAgents(agents).length === 0 ? agents.find((agent) => agent.retired !== undefined)?.retired : undefined;
   return (
     <section aria-label="Start something" className="mx-auto flex w-full max-w-[720px] flex-col items-center pt-4 pb-2 md:pt-[9vh]">
       <LogoMark size={30} className="text-ink" />
       <h2 className="mt-4 text-center text-[24px] leading-tight font-semibold tracking-tight text-balance md:text-[28px]">
         {greetingFor(new Date().getHours())}. What should happen in {workspaceName}?
       </h2>
+      {retired && (
+        <div role="status" className="panel mt-6 flex w-full flex-wrap items-center gap-3 !overflow-visible px-4 py-3 text-[13px] text-ink-2">
+          <p className="min-w-0 flex-1 basis-72 text-pretty">{retired.why}</p>
+          {newAgent}
+        </div>
+      )}
       <div className="mt-6 w-full empty:hidden">
         <HomePrompt agents={agents} />
       </div>

@@ -1,3 +1,4 @@
+import { retiredProgram } from "@catervas/adapters";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
@@ -548,7 +549,14 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   /** What stops a job from running, in sentences. Empty when it is ready. */
   private problems(job: JobRow): string[] {
     const members = job.groupId === null ? null : this.host.members(job.groupId);
-    return checkWorkflow(job.workflow, { members }).map((problem) => problem.message);
+    const problems = checkWorkflow(job.workflow, { members }).map((problem) => problem.message);
+    // An agent whose program left Catervas (21 December 2026) stays the job's runner until the person chooses another,
+    // so the job keeps its steps and says what it needs instead of failing at each wake.
+    const runnerId = this.runnerOf(job);
+    const runner = runnerId === null ? null : this.host.agent(runnerId);
+    const left = runner ? retiredProgram(runner.spec.harness.id) : null;
+    if (runner && left !== null) problems.unshift(`${runner.spec.name} runs this job, but Catervas no longer runs ${left}. Choose another agent for the job.`);
+    return problems;
   }
 
   /** The agent that runs a job: the agent whose own board it is on, or the one chosen for a workspace's job. */

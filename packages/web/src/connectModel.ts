@@ -43,7 +43,8 @@ export const CONNECT_WORDS = {
 /**
  * Whether an agent's chat shows the panel: an agent of a workspace whose own Model center gives it no model (owner,
  * 20 December 2026). An agent in no workspace has no Model center, a program that cannot use the Model center has
- * nothing to connect there, and an agent whose program left Catervas cannot start. Until the Model center is read
+ * nothing to connect there, and an agent whose program left Catervas cannot start. An agent that finished a reply before
+ * had a model, so its message box stays: a key that ran out is said in the chat instead. Until the Model center is read
  * (`center` undefined), nothing is said, so that the panel never shows for a moment before a source there closes it.
  */
 export function needsModel(
@@ -52,7 +53,7 @@ export function needsModel(
 ): boolean {
   if (agent.retired !== undefined || agent.jobsOnly || agent.group === null) return false;
   if (!center || center.agent.id !== agent.id) return false;
-  return connectableKinds(center).length > 0 && center.agent.sourceId === null;
+  return connectableKinds(center).length > 0 && center.agent.sourceId === null && center.agent.answered !== true;
 }
 
 /** The kinds of access the panel can connect for this agent, by what its program takes. */
