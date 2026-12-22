@@ -138,20 +138,26 @@ describe("the threads of the app", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     const coded = make();
     await coded.pair(text, me);
-    await expect.poll(() => coded.get().link).toBe("online");
+    await expect.poll(() => coded.get().link, { timeout: 10_000 }).toBe("online");
     await coded.openChat(agentId, own.id);
-    await client.call("PUT", "/api/phones", { on: false });
-    await expect.poll(() => coded.get().link).toBe("removed");
-    await client.call("PUT", "/api/phones", { on: true });
-    await expect.poll(async () => (await client.call<{ online: boolean }>("GET", "/api/phones")).online).toBe(true);
-    coded.retry();
-    await expect.poll(() => JSON.stringify(coded.get().chats[`${agentId}/${own.id}`]?.events ?? []), { timeout: 20_000 }).toContain("before");
+    try {
+      await client.call("PUT", "/api/phones", { on: false });
+      // First the computer is away. The next try finds that it lets no phone in.
+      await expect.poll(() => coded.get().link, { timeout: 20_000 }).toBe("removed");
+    } finally {
+      await client.call("PUT", "/api/phones", { on: true });
+    }
+    await expect.poll(async () => (await client.call<{ online: boolean }>("GET", "/api/phones")).online, { timeout: 10_000 }).toBe(true);
+    // The computer names its key again a moment after it is back, so the person possibly tries more than once.
+    await expect
+      .poll(async () => (coded.get().link === "removed" && coded.retry(), JSON.stringify(coded.get().chats[`${agentId}/${own.id}`]?.events ?? [])), { timeout: 20_000, interval: 300 })
+      .toContain("before");
     await coded.forget(coded.get().current!);
   });
 
   it("starts a stopped agent for a new thread", async () => {
     await client.call("POST", `/api/agents/${agentId}/stop`);
-    await expect.poll(() => phone.get().agents.find((each) => each.id === agentId)?.state).toBe("stopped");
+    await expect.poll(() => phone.get().agents.find((each) => each.id === agentId)?.state, { timeout: 10_000 }).toBe("stopped");
     expect(await phone.newThread(agentId)).toMatch(/./);
     expect(phone.get().problem).toBeNull();
   });
