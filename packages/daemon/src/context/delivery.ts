@@ -82,8 +82,8 @@ export function workflowFileText(workflow: WorkflowName, text: string, project: 
   return [`# ${title}`, "", description.replace(/\s*\n\s*/g, " "), "", baseBranchWords(project), "", text.trim(), ""].join("\n");
 }
 
-/** The most characters of the lessons under the code maps, of one lesson there, and how much of a lesson's words count. */
-export const LESSON_LIMITS = { characters: 1800, each: 150 } as const;
+/** The most characters of the lessons under the code maps, of those in the note of a run, and of one lesson there. */
+export const LESSON_LIMITS = { characters: 1800, run: 900, each: 150 } as const;
 
 /** A lesson that sits in a code map note: its area, and the item. */
 export interface NoteLesson {
@@ -105,17 +105,21 @@ function lessonStart(text: string): string {
  * newest. A lesson in a note helps only an agent that opens the note, and nothing else says that it is there: on 21
  * December 2026 four conversations repeated a fault whose lesson was in a note that none of them opened.
  */
-export function lessonLines(lessons: readonly NoteLesson[], request = ""): string[] {
+export function lessonLines(lessons: readonly NoteLesson[], request = "", limit: number = LESSON_LIMITS.characters): string[] {
   if (lessons.length === 0) return [];
   const scores = fitScores(request, lessons.map((lesson) => `${lesson.area} ${lesson.item.text}`));
   const ordered = lessons.map((lesson, at) => ({ lesson, at, score: scores[at]! })).sort((a, b) => b.score - a.score || b.lesson.item.date.localeCompare(a.lesson.item.date) || a.at - b.at);
-  const several = new Set(lessons.map((lesson) => lesson.repository)).size > 1;
+  const repositories = [...new Set(lessons.map((lesson) => lesson.repository))];
+  const short = (repository: string) => repository.slice(repository.lastIndexOf("/") + 1);
+  // One repository needs no name, and the name without its owner is enough when no other has the same.
+  const named = (repository: string) =>
+    repositories.length === 1 ? "" : `${repositories.some((other) => other !== repository && short(other) === short(repository)) ? repository : short(repository)}/`;
   const lines = ["Lessons in the notes, each by its start (open the note of its area for the whole text):"];
   let used = lines[0]!.length;
   let left = 0;
   for (const { lesson } of ordered) {
-    const line = `- ${several ? `${lesson.repository}/` : ""}${lesson.area}: ${lessonStart(lesson.item.text)}`;
-    if (used + line.length + 1 > LESSON_LIMITS.characters) left += 1;
+    const line = `- ${named(lesson.repository)}${lesson.area}: ${lessonStart(lesson.item.text)}`;
+    if (used + line.length + 1 > limit) left += 1;
     else {
       lines.push(line);
       used += line.length + 1;
@@ -135,12 +139,21 @@ export function codemapText(indexes: { repository: string | null; text: string }
   return [...maps, lessonLines(lessons, request).join("\n")].filter(Boolean).join("\n\n");
 }
 
+/** The files of one kind in a workspace's Context center, each as its newest version holds it. */
+const filesOf = (context: ContextCenter, groupId: string, kind: string) =>
+  context
+    .list(groupId)
+    .files.filter((file) => file.kind === kind)
+    .map((file) => context.read(groupId, file.id));
+
+/** Every lesson that sits in a code map note of a workspace. */
+export function noteLessons(context: ContextCenter, groupId: string): NoteLesson[] {
+  return filesOf(context, groupId, "codemap-note").flatMap((note) => (note.items ?? []).map((item) => ({ repository: note.repository ?? "", area: note.name, item })));
+}
+
 /** The code map of a workspace as the note gives it, with the lessons of its notes. */
 export function codemapForNote(context: ContextCenter, groupId: string, request = ""): string {
-  const files = context.list(groupId).files;
-  const read = (kind: string) => files.filter((file) => file.kind === kind).map((file) => context.read(groupId, file.id));
-  const lessons = read("codemap-note").flatMap((note) => (note.items ?? []).map((item) => ({ repository: note.repository ?? "", area: note.name, item })));
-  return codemapText(read("codemap-index"), lessons, request);
+  return codemapText(filesOf(context, groupId, "codemap-index"), noteLessons(context, groupId), request);
 }
 
 /**
