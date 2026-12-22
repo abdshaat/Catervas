@@ -83,7 +83,7 @@ export function workflowFileText(workflow: WorkflowName, text: string, project: 
 }
 
 /** The most characters of the lessons under the code maps, of those in the note of a run, and of one lesson there. */
-export const LESSON_LIMITS = { characters: 1800, run: 900, each: 150 } as const;
+export const LESSON_LIMITS = { characters: 2000, run: 900, each: 120 } as const;
 
 /** A lesson that sits in a code map note: its area, and the item. */
 export interface NoteLesson {
