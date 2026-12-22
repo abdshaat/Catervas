@@ -156,8 +156,8 @@ describe("the line under a job's name", () => {
 
 describe("a job that wakes when someone comments on a pull request (card kcard_716c18fa97)", () => {
   it("is read, checked and saved with its repository, or for every connected one", () => {
-    const draft = draftOf({ ...source, schedule: null, pullRequestComment: { repository: "acme/site", perHour: 20 } });
-    expect(wakeToSave(draft)).toEqual({ pullRequestComment: { repository: "acme/site", perHour: 20 } });
+    const draft = draftOf({ ...source, schedule: null, pullRequestComment: { repository: "catervas/site", perHour: 20 } });
+    expect(wakeToSave(draft)).toEqual({ pullRequestComment: { repository: "catervas/site", perHour: 20 } });
     expect(wakeToSave({ ...draft, pullRequestComment: { repository: null, perHour: 5 } })).toEqual({ pullRequestComment: { perHour: 5 } });
     expect(problemsOf({ ...draft, pullRequestComment: { repository: "no slash", perHour: 20 } }, null).count).toBeGreaterThan(0);
     expect(problemsOf(draft, null).count).toBe(0);
@@ -170,14 +170,14 @@ describe("sameDraft and how a job wakes", () => {
     expect(sameDraft(draft, { ...draft, cardColumn: "To do" })).toBe(false);
     const onComments = { ...draft, pullRequestComment: { repository: null, perHour: 20 } };
     expect(sameDraft(draft, onComments)).toBe(false);
-    expect(sameDraft(onComments, { ...onComments, pullRequestComment: { repository: "acme/site", perHour: 20 } })).toBe(false);
+    expect(sameDraft(onComments, { ...onComments, pullRequestComment: { repository: "catervas/site", perHour: 20 } })).toBe(false);
     expect(sameDraft(onComments, { ...onComments })).toBe(true);
   });
 });
 
 describe("a job read from before email left Catervas (16 December 2026)", () => {
   it("leaves the old email out of its draft, so that it is saved on a schedule", () => {
-    const old = { ...source, schedule: { days: [], time: "07:00" }, email: { address: "support@acme.com", folder: "inbox", from: [], subject: [], perHour: 20 } };
+    const old = { ...source, schedule: { days: [], time: "07:00" }, email: { address: "support@catervas.com", folder: "inbox", from: [], subject: [], perHour: 20 } };
     const draft = draftOf(old as never);
     expect("email" in draft).toBe(false);
     expect(wakeToSave(draft)).toEqual({ schedule: { days: [], time: "07:00" } });

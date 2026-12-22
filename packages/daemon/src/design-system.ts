@@ -887,6 +887,7 @@ export class DesignSystem {
     const at = this.now();
     this.store.putDesignSystemSection(groupId, systemId, { section, notes, data: JSON.stringify(data), changed_at: at, changed_by: by.name });
     this.changed(groupId);
+    this.items.designSystemSaved(groupId, systemId);
     if (rename !== null) this.items.listChanged(groupId);
     return this.sections(groupId, systemId)[section];
   }
@@ -947,6 +948,7 @@ export class DesignSystem {
     };
     this.store.putDesignSystemEntry(groupId, systemId, { id: entry.id, section, name: entry.name, position: entry.position, data: JSON.stringify(data), changed_at: at, changed_by: by.name });
     this.changed(groupId);
+    this.items.designSystemSaved(groupId, systemId);
     return entry;
   }
 
@@ -973,6 +975,7 @@ export class DesignSystem {
       });
     });
     this.changed(groupId);
+    this.items.designSystemSaved(groupId, systemId);
     return this.entries(groupId, systemId).filter((each) => each.section === entry.section);
   }
 
@@ -997,6 +1000,7 @@ export class DesignSystem {
     }
     this.store.deleteDesignSystemEntry(groupId, systemId, id);
     this.changed(groupId);
+    this.items.designSystemSaved(groupId, systemId);
   }
 
   /** Find an entry by its id or its name, in one section or in all of them. */

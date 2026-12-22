@@ -9,7 +9,7 @@ import { parseFiles, readFromWire, slimRead, type RepositoryRead } from "./read.
 /*
  * "Build the code map" of one repository that the workspace connects (task kcard_ba01fb968f). Catervas reads the
  * repository at the tip of the base branch that the project description names, parses it with no model, and saves the
- * index and the "Structure" part of each area's note, each with the commit it describes. Cato's items in "Notes" stay
+ * index and the "Structure" part of each area's note, each with the commit it describes. The agents' items in "Notes" stay
  * as they are. The job context-codemap-check (a later task) calls `build` after each merge.
  */
 
@@ -65,7 +65,7 @@ function belowCleanup(limit: number, limits: ContextLimits): number {
 
 /**
  * The most characters of a note's "Structure" part, so that the rest of the note, below the clean-up size, stays free
- * for Cato's items in "Notes". With items in the note, the part is smaller still.
+ * for the agents' items in "Notes". With items in the note, the part is smaller still.
  */
 export const STRUCTURE_MAX = 3500;
 
@@ -158,7 +158,7 @@ export class CodemapBuilder {
       );
     }
     // Each path the map names must exist at the commit it describes. This holds by how the map is made; the check
-    // keeps a mistake from reaching Cato.
+    // keeps a mistake from reaching an agent.
     const missing = missingPaths([map.index, ...map.notes.map((note) => note.structure)], files);
     if (missing.length > 0) throw new CatervasError(500, `The code map named paths that are not in ${repository}: ${missing.slice(0, 5).join(", ")}.`);
 
@@ -169,7 +169,7 @@ export class CodemapBuilder {
       areas.push({ area: note.area, folder: note.folder, noteId: saved.id, characters: saved.text.length });
     }
     const index = context.saveCodemap(groupId, { kind: "codemap-index", repository, name: "index", text: map.index, describesCommit: commit });
-    // A note of an earlier build whose area is gone stays, with Cato's items, but is marked old.
+    // A note of an earlier build whose area is gone stays, with the agents' items, but is marked old.
     const built = new Set(map.notes.map((note) => note.area));
     const old: string[] = [];
     for (const file of context.list(groupId).files) {

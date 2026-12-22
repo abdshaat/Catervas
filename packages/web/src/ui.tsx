@@ -171,11 +171,6 @@ export function Cato({
 }
 
 /** Every agent's own colour, worked out once for all the agents Catervas knows. */
-function useAgentColours(): Map<string, AgentColour> {
-  const agents = useSyncExternalStore(store.subscribe, () => store.snapshot().agents);
-  return useMemo(() => agentColours(agents), [agents]);
-}
-
 /**
  * An agent's own mark: its Cato. It appears wherever that agent's things
  * appear, beside the agent's name. The body shows which program the agent runs
@@ -187,13 +182,13 @@ function useAgentColours(): Map<string, AgentColour> {
  * the pointer rests on it, and screen readers read it out.
  */
 export function Seal({ agent, size = 28, alive = false }: { agent: Pick<AgentView, "id" | "name">; size?: number; alive?: boolean }) {
-  const agents = useSyncExternalStore(store.subscribe, () => store.snapshot().agents);
-  const harnesses = useSyncExternalStore(store.subscribe, () => store.snapshot().harnesses);
-  const groups = useSyncExternalStore(store.subscribe, () => store.snapshot().groups);
-  const colours = useAgentColours();
+  const agents = useSyncExternalStore(store.subscribe, () => store.snapshot().agents, () => store.snapshot().agents);
+  const harnesses = useSyncExternalStore(store.subscribe, () => store.snapshot().harnesses, () => store.snapshot().harnesses);
+  const groups = useSyncExternalStore(store.subscribe, () => store.snapshot().groups, () => store.snapshot().groups);
+  const colours = useMemo(() => agentColours(agents), [agents]);
   const full = agents.find((candidate) => candidate.id === agent.id);
   const workspaceColour = full?.group ? groups.find((group) => group.id === full.group!.id)?.colour : undefined;
-  const programName = full ? (harnesses.find((harness) => harness.id === full.harness.id)?.name ?? full.harness.id) : undefined;
+  const programName = full ? (harnesses.find((harness) => harness.id === full.harness.id)?.name ?? full.retired?.program ?? full.harness.id) : undefined;
   return (
     <span className="inline-flex shrink-0" role={programName ? "img" : undefined} aria-label={programName} title={programName}>
       <Cato
@@ -350,8 +345,9 @@ export function Button({
  * the harness's id. The id is shown only while the list of harnesses is loading.
  */
 export function useHarnessName(): (id: string) => string {
-  const { harnesses } = useCatervas();
-  return (id) => harnesses.find((harness) => harness.id === id)?.name ?? id;
+  const { harnesses, agents } = useCatervas();
+  // An agent whose program left Catervas carries the program's name itself.
+  return (id) => harnesses.find((harness) => harness.id === id)?.name ?? agents.find((agent) => agent.harness.id === id)?.retired?.program ?? id;
 }
 
 /**

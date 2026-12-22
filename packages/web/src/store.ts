@@ -1,9 +1,12 @@
+import { localThread, recoverLocal, rememberLocal } from "./localThreads";
+import { request } from "./requestProgress";
+import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type ConversationOverview, type ChatAnswer, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { artifactsOf, guidesOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
-import { movedWords, placeOf } from "./pageTree";
+import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
 import type {
   WorkspaceRepositories,
@@ -63,7 +66,7 @@ import type { ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/c
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
-import { firstPage, startReads } from "./hostOffers";
+import { firstPage, hostOffers, startReads } from "./hostOffers";
 import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
@@ -197,6 +200,8 @@ export interface State {
    * waiting to be sent once it is free. They are kept only while this page is open.
    */
   waiting: Record<string, WaitingMessage[]>;
+  submitting: Record<string, { text: string; after: number }>;
+  failedThreads: Record<string, boolean>;
   /** The last thing that went wrong, in words fit to show. */
   problem: string | null;
   /**
@@ -271,7 +276,7 @@ function base(id: string): string {
 export async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(route, {
+    response = await request(route, {
       method,
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -290,6 +295,8 @@ export async function call<T>(method: string, route: string, body?: unknown): Pr
 export { LOOSE_SPACE };
 
 const SPACE_KEY = "catervas.space";
+/** Presses of New thread closer together than this are one press: longer than a slow double click. */
+const SAME_PRESS_MS = 1000;
 
 /** The workspace that was on screen last time, so that Catervas opens where the person left off. */
 function readSpace(): string | null {
@@ -363,6 +370,8 @@ class Store {
     history: {},
     restartWaiting: {},
     waiting: {},
+    submitting: {},
+    failedThreads: {},
     problem: null,
     doneNotice: null,
     viewingVersion: null,
@@ -389,7 +398,40 @@ class Store {
     return () => this.listeners.delete(listener);
   };
 
-  snapshot = (): State => this.state;
+  // Live updates always enter state. The screen applies unconfirmed edits on top,
+  // so a refused change never restores a stale copy of the whole workspace.
+  private edits = new Set<(base: State) => Partial<State>>();
+  private visible?: State;
+  private tails = new Map<string, Promise<unknown>>();
+
+  snapshot = (): State => {
+    if (!this.edits.size) return this.state;
+    if (!this.visible) {
+      let result = this.state;
+      for (const edit of this.edits) result = { ...result, ...edit(result) };
+      this.visible = result;
+    }
+    return this.visible;
+  };
+
+  private async edit<T>(key: string, preview: (base: State) => Partial<State>, save: () => Promise<T>): Promise<T | undefined> {
+    this.edits.add(preview);
+    this.set({});
+    const previous = this.tails.get(key);
+    const apply = async () => {
+      const ok = await this.attempt(async () => ({ value: await save() }), key);
+      this.edits.delete(preview);
+      this.set(ok ? preview(this.state) : {});
+      return ok?.value;
+    };
+    const task = previous ? previous.then(apply) : apply();
+    this.tails.set(key, task);
+    try {
+      return await task;
+    } finally {
+      if (this.tails.get(key) === task) this.tails.delete(key);
+    }
+  }
 
   // A single return point in this tab, never persisted or shared across workspaces.
   sheetReturn?: { groupId: string; itemId: string; kind: ArtifactKindChoice; query: string; top: number };
@@ -405,7 +447,17 @@ class Store {
       }
     }
     if (patch.space !== undefined && patch.space !== this.state.space) keepSpace(patch.space);
-    this.state = { ...this.state, ...patch };
+    this.visible = undefined;
+    const before = this.state;
+    this.state = { ...before, ...patch };
+    if (patch.sessions || patch.waiting) {
+      for (const [agent, rows] of Object.entries(this.state.sessions)) {
+        if (rows === before.sessions[agent] && !patch.waiting) continue;
+        if (rows.some(row => this.isLocal(row.id)) || before.sessions[agent]?.some(row => this.isLocal(row.id))) {
+          rememberLocal(agent, rows, this.state.waiting);
+        }
+      }
+    }
     if (this.sheetReturn) {
       const { page, selectedGroupId, workspaceTab, selectedItem } = this.state;
       const sameSheet = page === "item" && selectedItem?.itemId === this.sheetReturn.itemId;
@@ -459,6 +511,12 @@ class Store {
     // Any place but the first-use question takes the question away, and closes an agent's settings.
     const leaving = { askingFirstUse: back.askingFirstUse === true, settingsPanel: null };
     if (place.page === "agents") {
+      // The composer reads the draft on its first render. Restore queued words
+      // before selecting a temporary URL, even if the session list is slow.
+      if (place.sessionId && this.isLocal(place.sessionId) && !this.state.sessions[place.agentId]) {
+        const rows = recoverLocal(place.agentId);
+        this.set({ sessions: { ...this.state.sessions, [place.agentId]: rows } });
+      }
       if (place.sessionId) this.set({ ...leaving, selectedSession: { ...this.state.selectedSession, [place.agentId]: place.sessionId } });
       else this.set(leaving);
       void this.selectAgent(place.agentId, back.agentTab ?? "chat");
@@ -614,8 +672,11 @@ class Store {
     await this.start();
   }
 
+  private startup = 0;
+
   /** Read what the dashboard shows from Catervas and open the live connection. Also what "Try again" does. */
   async start(): Promise<void> {
+    const startup = ++this.startup;
     if (this.state.phase !== "loading") this.set({ phase: "loading" });
     const read = async <T>(route: string): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> => {
       try {
@@ -626,91 +687,54 @@ class Store {
     };
     // What this Catervas offers comes first; what it does not offer is not asked for, and starts empty.
     const host = await read<HostOffers>("/api/host");
-    const offers: HostOffers = host.ok ? { ...EVERYTHING_OFFERED, ...host.value } : EVERYTHING_OFFERED;
+    const offers = hostOffers(host.ok ? host.value : undefined);
     const offered = startReads(offers);
     const ask = <T>(route: string, nothing: T): ReturnType<typeof read<T>> =>
       offered[route] !== false ? read<T>(route) : Promise.resolve({ ok: true as const, value: nothing });
-    const [
-      agents,
-      harnesses,
-      groups,
-      toolchains,
-      connectors,
-      skills,
-      catalog,
-      skillCatalog,
-      github,
-      runtimes,
-      discord,
-      voice,
-      jobStatuses,
-      firstUse,
-    ] = await Promise.all([
+    const [agents, harnesses, groups] = await Promise.all([
       ask<AgentView[]>("/api/agents", []),
       ask<HarnessView[]>("/api/harnesses", []),
       read<GroupView[]>("/api/groups"),
-      ask<Toolchain[]>("/api/toolchains", []),
-      ask<LibraryConnector[]>("/api/connectors", []),
-      ask<SkillInfo[]>("/api/skills", []),
-      ask<CatalogEntry[]>("/api/catalog", []),
-      ask<SkillCatalogEntry[]>("/api/skill-catalog", []),
-      ask<State["github"]>("/api/github", { available: false, accounts: [] }),
-      ask<string[]>("/api/runtimes", []),
-      ask<DiscordStatus>("/api/discord", { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null } as DiscordStatus),
-      ask<VoiceStatus>("/api/voice", null as unknown as VoiceStatus),
-      ask<JobStatus[]>("/api/jobs", []),
-      ask<FirstUseView>("/api/first-use", null as unknown as FirstUseView),
     ]);
-    // The dashboard cannot be shown without its agents, harnesses and workspaces.
-    // Everything else starts from an empty value when it could not be read, so
-    // that one failing part does not make the whole dashboard say Catervas is
-    // not answering.
-    const begun = startWith(
-      { agents, harnesses, groups, toolchains, connectors, skills, catalog, skillCatalog, github, runtimes, discord, voice, jobStatuses, firstUse },
-      {
-        toolchains: [] as Toolchain[],
-        connectors: [] as LibraryConnector[],
-        skills: [] as SkillInfo[],
-        catalog: [] as CatalogEntry[],
-        skillCatalog: [] as SkillCatalogEntry[],
-        github: { available: false, accounts: [] } as State["github"],
-        runtimes: [] as string[],
-        discord: { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null } as DiscordStatus,
-        voice: null as unknown as VoiceStatus,
-        jobStatuses: [] as JobStatus[],
-        firstUse: null as unknown as FirstUseView,
-      },
-    );
+    if (startup !== this.startup) return;
+    const begun = startWith({ agents, harnesses, groups }, {});
     if ("failed" in begun) {
       this.set({ phase: isSignedOut(begun.failed) ? "signed-out" : "offline" });
       return;
     }
-    // A part that was refused because this browser is not signed in means none of it can be trusted.
-    const all = [agents, harnesses, groups, toolchains, connectors, skills, catalog, skillCatalog, github, runtimes, discord, voice, jobStatuses, firstUse];
-    if (all.some((each) => !each.ok && isSignedOut(each.error))) {
-      this.set({ phase: "signed-out" });
-      return;
-    }
     const got = begun.values;
-    this.set({
-      phase: "ready",
-      offers,
-      agents: got.agents,
-      harnesses: got.harnesses,
-      toolchains: got.toolchains,
-      connectors: got.connectors,
-      skills: got.skills,
-      catalog: got.catalog,
-      skillCatalog: got.skillCatalog,
-      github: got.github,
-      discord: got.discord,
-      groups: got.groups,
-      voice: got.voice,
-      firstUse: got.firstUse,
-      jobStatuses: got.jobStatuses,
-      containers: got.runtimes.includes("docker"),
-      connection: "live",
-      partsMissing: begun.missing.length > 0,
+    this.set({ ...got, phase: "ready", offers, connection: "live", partsMissing: false });
+
+    // A slow optional panel cannot block Home or the other panels. A live
+    // update or a local edit that arrived after this read takes precedence.
+    const extra = async <K extends keyof State>(key: K, route: string, fallback: State[K]) => {
+      const before = this.state[key];
+      const answer = await ask(route, fallback);
+      if (startup !== this.startup || this.state.phase !== "ready") return;
+      if (!answer.ok && isSignedOut(answer.error)) {
+        this.set({ phase: "signed-out" });
+        return;
+      }
+      if (this.state[key] !== before) return;
+      const result = startWith({ part: answer }, { part: fallback }, []);
+      if ("failed" in result) return;
+      this.set({ [key]: result.values.part, ...(result.missing.length && { partsMissing: true }) });
+    };
+    void extra("toolchains", "/api/toolchains", []);
+    void extra("connectors", "/api/connectors", []);
+    void extra("skills", "/api/skills", []);
+    void extra("catalog", "/api/catalog", []);
+    void extra("skillCatalog", "/api/skill-catalog", []);
+    void extra("github", "/api/github", { available: false, accounts: [] });
+    void extra("discord", "/api/discord", { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null });
+    void extra("voice", "/api/voice", null);
+    void extra("jobStatuses", "/api/jobs", []);
+    void extra("firstUse", "/api/first-use", null);
+    void ask<string[]>("/api/runtimes", []).then(answer => {
+      if (startup !== this.startup || this.state.phase !== "ready") return;
+      if (answer.ok) this.set({ containers: answer.value.includes("docker") });
+      else if (isSignedOut(answer.error)) this.set({ phase: "signed-out" });
+      else this.set({ partsMissing: true });
     });
     // A Catervas without one live connection shows changes when the page is read again.
     if (offers.live && this.socket === null && !this.reconnecting) this.connect();
@@ -874,19 +898,14 @@ class Store {
           : [...this.state.agents, agent],
       });
       if (agent.state === "running") {
-        const sendAll = () => {
-          for (const key of Object.keys(this.state.waiting)) {
-            const [owner, sessionId] = key.split(" ");
-            if (owner === agent.id && sessionId) this.sendWaiting(agent.id, sessionId);
-          }
-        };
+        const sendAll = () => this.sendAllWaiting(agent.id);
         // An agent that has just started again has new conversation states: one
         // from before may now be carried on, or may not. The list is read again
         // first, so that a waiting message goes where it can be carried on, and
         // does not start a new conversation because the list was out of date.
         const restarted = before !== undefined && before.state !== "running";
         if (restarted && Object.keys(this.state.waiting).some((key) => key.startsWith(`${agent.id} `))) {
-          void this.loadSessions(agent.id).then(sendAll);
+          void this.readFreshSessions(agent.id).then(sendAll);
         } else sendAll();
       }
     } else if (message.type === "groups") {
@@ -970,6 +989,7 @@ class Store {
    * fall between what is fetched and what arrives live.
    */
   async loadHistory(agentId: string, sessionId: string): Promise<void> {
+    if (this.isLocal(sessionId)) return;
     const key = historyKey(agentId, sessionId);
     if (!this.live.has(agentId) || this.state.history[key]) return;
     await this.fetchHistory(agentId, sessionId, null);
@@ -981,6 +1001,7 @@ class Store {
    * when it fails, because the panel still shows what it can.
    */
   async conversationOverview(agentId: string, sessionId: string): Promise<ConversationOverview | null> {
+    if (this.isLocal(sessionId)) return null;
     try {
       return await call<ConversationOverview>("GET", `/api/agents/${agentId}/sessions/${sessionId}/overview`);
     } catch {
@@ -1050,11 +1071,26 @@ class Store {
     );
   }
 
-  private async loadSessions(agentId: string): Promise<void> {
-    const sessions = await this.attempt(() =>
-      call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`),
-    );
-    if (!sessions) return;
+  private sessionReads = new Map<string, number>();
+
+  private nextRead(agentId: string): number {
+    const read = (this.sessionReads.get(agentId) ?? 0) + 1;
+    this.sessionReads.set(agentId, read);
+    return read;
+  }
+
+  /** Read an agent's thread list again. True when this reading was kept, false when it failed or a newer one overtook it. */
+  private async loadSessions(agentId: string, quiet = false): Promise<boolean> {
+    const read = this.nextRead(agentId);
+    const get = () => call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
+    const list = quiet ? await get().catch(() => undefined) : await this.attempt(get);
+    if (!list || this.sessionReads.get(agentId) !== read) return false;
+    const local = this.state.sessions[agentId]?.filter(row => this.isLocal(row.id)) ?? recoverLocal(agentId);
+    const sessions = [...local, ...list.filter(row => !this.deleting.has(row.id))];
+    if (quiet) {
+      this.set({ sessions: { ...this.state.sessions, [agentId]: sessions } });
+      return true;
+    }
     const current = this.state.selectedSession[agentId];
     const keep = sessions.some((session) => session.id === current);
     this.set({
@@ -1064,6 +1100,7 @@ class Store {
         [agentId]: keep ? current! : (sessions[0]?.id ?? null),
       },
     });
+    return true;
   }
 
   /** Show one of the open agent's tabs. */
@@ -1153,7 +1190,10 @@ class Store {
 
   /** Change the model or the effort of one thread alone. */
   async setSessionOption(agentId: string, sessionId: string, optionId: string, value: string): Promise<void> {
-    const view = await this.attempt(() =>
+    const view = await this.edit("options:" + sessionId, state => ({
+      sessions: { ...state.sessions, [agentId]: (state.sessions[agentId] ?? []).map(row =>
+        row.id === sessionId ? { ...row, choices: { ...row.choices, [optionId]: value } } : row) },
+    }), () =>
       call<SessionView>("PUT", `/api/agents/${agentId}/sessions/${sessionId}/options/${encodeURIComponent(optionId)}`, { value }),
     );
     if (view) {
@@ -1168,6 +1208,15 @@ class Store {
 
   /** Change an agent's setup. True when the change was made. */
   async update(agentId: string, input: UpdateAgentInput): Promise<boolean> {
+    const name = input.name;
+    if (name !== undefined && Object.keys(input).length === 1) {
+      return await this.edit("agent:" + agentId, state => ({
+        agents: state.agents.map(agent => agent.id === agentId ? { ...agent, name } : agent),
+      }), async () => {
+        await call("PATCH", `/api/agents/${agentId}`, input);
+        return true;
+      }) ?? false;
+    }
     const atNextStart =
       input.approvals !== undefined ||
       input.toolchains !== undefined ||
@@ -1213,7 +1262,71 @@ class Store {
     });
   }
 
+  private opening = new Map<string, Promise<string | undefined>>();
+  private deleting = new Set<string>();
+  private starts = new Map<string, Promise<AgentView | undefined>>();
+
+  isLocal(id: string | null): boolean {
+    return id?.startsWith("local-") ?? false;
+  }
+
+  private async ensureStarted(agentId: string): Promise<boolean> {
+    const agent = this.state.agents.find(each => each.id === agentId);
+    if (agent?.state === "running") return true;
+    let start = this.starts.get(agentId);
+    if (!start) {
+      start = this.attempt(() => call<AgentView>("POST", `/api/agents/${agentId}/start`));
+      this.starts.set(agentId, start);
+    }
+    const view = await start;
+    if (this.starts.get(agentId) === start) {
+      this.starts.delete(agentId);
+      if (view) {
+        this.set({ agents: this.state.agents.map(other => other.id === agentId ? { ...other, ...view } : other) });
+        this.clearRestart(agentId);
+      }
+    }
+    if (view && view.state !== "running") this.raise(view.error || "The agent did not start.", "start");
+    return view?.state === "running";
+  }
+
   async newSession(agentId: string): Promise<string | undefined> {
+    const id = "local-" + crypto.randomUUID();
+    const row = localThread(id);
+    const current = this.state.sessions[agentId] ?? recoverLocal(agentId);
+    this.set({
+      sessions: { ...this.state.sessions, [agentId]: [row, ...current] },
+      selectedSession: { ...this.state.selectedSession, [agentId]: id },
+    });
+    return this.openLocal(agentId, id);
+  }
+
+  private openLocal(agentId: string, id: string): Promise<string | undefined> {
+    const active = this.opening.get(id);
+    if (active) return active;
+    this.markFailed(id, false);
+    const result = this.createRemote(agentId, id).then(saved => {
+      if (!saved && !this.deleting.has(id)) this.markFailed(id, true);
+      return saved;
+    }).finally(() => this.opening.delete(id));
+    this.opening.set(id, result);
+    return result;
+  }
+
+  private markFailed(id: string, failed: boolean): void {
+    if (Boolean(this.state.failedThreads[id]) === failed) return;
+    const { [id]: _old, ...rest } = this.state.failedThreads;
+    this.set({ failedThreads: failed ? { ...rest, [id]: true } : rest });
+  }
+
+  async retryThread(agentId: string, id: string): Promise<void> {
+    if (this.isLocal(id) && this.state.sessions[agentId]?.some(row => row.id === id)) {
+      await this.openLocal(agentId, id);
+    }
+  }
+
+  private async createRemote(agentId: string, id: string): Promise<string | undefined> {
+    if (!(await this.ensureStarted(agentId))) return undefined;
     const session = await this.attempt(async () => {
       try {
         return await call<SessionView>("POST", `/api/agents/${agentId}/sessions`);
@@ -1228,13 +1341,27 @@ class Store {
       }
     });
     if (!session) return undefined;
-    this.set({
-      sessions: {
-        ...this.state.sessions,
-        [agentId]: [session, ...(this.state.sessions[agentId] ?? [])],
-      },
-      selectedSession: { ...this.state.selectedSession, [agentId]: session.id },
-    });
+    this.nextRead(agentId);
+    const rows = this.state.sessions[agentId] ?? [];
+    if (this.deleting.has(id)) {
+      // The person deleted the draft while the service opened it.
+      await this.deleteSession(agentId, session.id, session);
+      return undefined;
+    }
+    const draft = chatDraftKey(agentId, id);
+    const words = readChatDraft(draft);
+    if (words) {
+      keepChatDraft(chatDraftKey(agentId, session.id), words);
+      keepChatDraft(draft, "");
+    }
+    this.byItselfDo(() => this.set({
+      sessions: { ...this.state.sessions, [agentId]: rows.filter(row => row.id !== session.id).map(row => row.id === id ? session : row) },
+      ...(this.state.selectedSession[agentId] === id && {
+        selectedSession: { ...this.state.selectedSession, [agentId]: session.id },
+      }),
+      waiting: followConversation(this.state.waiting, agentId, id, session.id),
+    }));
+    this.sendWaiting(agentId, session.id);
     return session.id;
   }
 
@@ -1254,51 +1381,51 @@ class Store {
 
   /**
    * New chat with an agent, from the sidebar and the agent's menu. A stopped agent is started first, as Home starts it
-   * when a message is sent (owner, 19 December 2026), so that one press gives a new conversation.
+   * when a message is sent (owner, 19 December 2026), so that one press gives a new conversation. Pressing again at
+   * once, as in a double click, shows the empty conversation of the first press (owner, 21 December 2026).
    */
   async newChat(agentId: string): Promise<void> {
     const agent = this.state.agents.find((each) => each.id === agentId);
-    if (!agent || agent.jobsOnly) return;
-    await this.selectAgent(agentId, "chat");
-    if (agent.state !== "running") {
-      if (agent.state === "starting" || agent.state === "stopping") return;
-      const view = await this.attempt(() => call<AgentView>("POST", `/api/agents/${agentId}/start`));
-      if (!view) return;
-      this.set({ agents: this.state.agents.map((other) => (other.id === agentId ? { ...other, ...view } : other)) });
-      this.clearRestart(agentId);
-      if (view.state !== "running") return;
+    if (!agent || agent.jobsOnly || agent.retired !== undefined) return;
+    void this.selectAgent(agentId, "chat");
+    const last = this.newChats.get(agentId);
+    if (last && this.isSamePress(agentId, last)) {
+      last.at = Date.now();
+      await last.opened;
+      return;
     }
-    await this.newSession(agentId);
+    const opened = this.newSession(agentId);
+    const press = { id: this.state.selectedSession[agentId]!, at: Date.now(), opened };
+    this.newChats.set(agentId, press);
+    press.id = (await opened) ?? press.id;
   }
 
+  /** The conversation each agent's last New thread press opened, and when it was last pressed. */
+  private newChats = new Map<string, { id: string; at: number; opened: Promise<string | undefined> }>();
+
   /**
-   * The message box on Home (idea 13, 25 November 2026): start the agent when it is stopped, send the message in a
-   * new conversation, then open that conversation.
-   * Says what went wrong, or null once the message has reached the agent; the box then keeps what was typed.
-   * Files the person attached on Home go with the message, by the ids their uploads were given.
+   * Whether New thread is pressed again for the conversation it has just opened: within SAME_PRESS_MS, or while that
+   * conversation still opens. One that the person left, deleted or wrote in is theirs, so the press opens another.
    */
+  private isSamePress(agentId: string, last: { id: string; at: number }): boolean {
+    const key = chatDraftKey(agentId, last.id);
+    return (
+      (Date.now() - last.at < SAME_PRESS_MS || this.opening.has(last.id)) &&
+      this.state.selectedSession[agentId] === last.id &&
+      !this.state.waiting[key]?.length &&
+      !readChatDraft(key)
+    );
+  }
+
+  /** Home hands the message to the new conversation immediately, including its files. */
   async promptFromHome(agentId: string, text: string, onStarting?: () => void, attachments: Attached[] = []): Promise<string | null> {
-    const agent = this.state.agents.find((each) => each.id === agentId);
-    if (!agent) return "That agent is not here any more.";
-    if (agent.state !== "running") {
-      onStarting?.();
-      let view: AgentView;
-      try {
-        view = await call<AgentView>("POST", `/api/agents/${agentId}/start`);
-      } catch (error) {
-        if (isSignedOut(error)) this.set({ phase: "signed-out" });
-        return `${agent.name} could not be started: ${(error as Error).message}`;
-      }
-      this.set({ agents: this.state.agents.map((other) => (other.id === agentId ? { ...other, ...view } : other)) });
-      this.clearRestart(agentId);
-      if (view.state !== "running") return view.error ? `${agent.name} could not be started: ${view.error}` : `${agent.name} did not start.`;
-    }
-    // Null as the conversation: the message always opens a new one, as a fresh start from Home should.
-    const reached = await this.deliver(agentId, text, null, attachments);
-    if (reached === null) return `The message did not reach ${agent.name}. It is still in the box.`;
-    await this.selectAgent(agentId);
-    this.selectSession(agentId, reached);
-    return null;
+    const agent = this.state.agents.find(each => each.id === agentId);
+    if (!agent || agent.jobsOnly || agent.retired !== undefined) return "This agent cannot open a chat.";
+    if (agent.state !== "running") onStarting?.();
+    void this.selectAgent(agentId, "chat");
+    const opened = this.newSession(agentId);
+    this.wait(agentId, this.state.selectedSession[agentId]!, text, attachments);
+    return await opened ? null : "The message is still in the new thread.";
   }
 
   /**
@@ -1340,6 +1467,13 @@ class Store {
     sessionId: string | null,
     attachments: Attached[] = [],
   ): Promise<string | null> {
+    if (sessionId && this.isLocal(sessionId)) {
+      if (this.deleting.has(sessionId) || !this.state.sessions[agentId]?.some(row => row.id === sessionId)) return null;
+      const saved = await this.openLocal(agentId, sessionId);
+      if (!saved) return null;
+      sessionId = saved;
+    }
+    if (sessionId && this.deleting.has(sessionId)) return null;
     const sessions = this.state.sessions[agentId] ?? [];
     const selected = sessions.find((session) => session.id === sessionId);
     // A conversation from before a restart is carried on where the harness can pick it up again.
@@ -1348,7 +1482,22 @@ class Store {
     if (!target) return null;
     // The files went ahead on their own; the message names them by the ids their uploads were given.
     const uploads = attachments.flatMap((each) => (each.id === null ? [] : [each.id]));
-    const say = (id: string) => call("POST", `/api/agents/${agentId}/sessions/${id}/prompt`, uploads.length > 0 ? { text, uploads } : { text });
+    const say = async (id: string) => {
+      const key = chatDraftKey(agentId, id);
+      const pending = { text, after: lastSeq(this.state.events[agentId] ?? []) };
+      this.set({ submitting: { ...this.state.submitting, [key]: pending } });
+      try {
+        await call("POST", `/api/agents/${agentId}/sessions/${id}/prompt`, uploads.length > 0 ? { text, uploads } : { text });
+        this.sentAt.set(key, pending.after);
+      } finally {
+        if (this.state.submitting[key] === pending) {
+          const { [key]: _sent, ...submitting } = this.state.submitting;
+          this.set({ submitting });
+          // The turn can finish over the live connection before the POST replies.
+          if (this.sentAt.get(key) === pending.after) this.sendWaiting(agentId, id);
+        }
+      }
+    };
     let sent: string | null = null;
     try {
       await say(target);
@@ -1387,12 +1536,78 @@ class Store {
     for (const key of [...this.sentAt.keys()]) if (key.startsWith(`${agentId} `)) this.sentAt.delete(key);
   }
 
+  /** Agents that wake up for a message written to them, until their thread list is read again after the start. */
+  private waking = new Set<string>();
+
+  /**
+   * A message written to a stopped agent (owner, 21 December 2026): the person does not press Start first. The message
+   * waits in its thread, the agent starts, and the thread list is read again before it goes, because only a running
+   * agent says which threads it can carry on: sent earlier, it would open a new thread. With no thread open, a new
+   * one opens, as from Home. Gives false when the agent did not start; the message then stays in the waiting list,
+   * where the person can take it back, and goes when the agent next starts.
+   */
+  async wakeAndSend(agentId: string, sessionId: string | null, text: string, attachments: Attached[] = []): Promise<boolean> {
+    if (sessionId === null) {
+      const opened = this.newSession(agentId);
+      this.wait(agentId, this.state.selectedSession[agentId]!, text, attachments);
+      return (await opened) !== undefined;
+    }
+    if (this.isLocal(sessionId)) {
+      // A new thread opens only once the agent runs, and then sends what waits in it.
+      this.wait(agentId, sessionId, text, attachments);
+      return (await this.openLocal(agentId, sessionId)) !== undefined;
+    }
+    // One wake for each agent: a message written while it wakes only joins the waiting list and the same wake.
+    this.waking.add(agentId);
+    this.wait(agentId, sessionId, text, attachments);
+    let wake = this.wakes.get(agentId);
+    if (!wake) {
+      wake = this.wake(agentId);
+      this.wakes.set(agentId, wake);
+    }
+    return await wake;
+  }
+
+  /** The wake of each agent now in progress, so that several messages share one. */
+  private wakes = new Map<string, Promise<boolean>>();
+
+  private async wake(agentId: string): Promise<boolean> {
+    let woke = false;
+    try {
+      woke = await this.ensureStarted(agentId);
+      if (woke) await this.readFreshSessions(agentId);
+    } finally {
+      this.wakes.delete(agentId);
+      this.waking.delete(agentId);
+    }
+    if (woke) this.sendAllWaiting(agentId);
+    return woke;
+  }
+
+  /**
+   * Read an agent's thread list until a reading is kept. Another reading can overtake one, such as one the live
+   * connection asks for when the agent runs, and a waiting message must not go before a list from after the start is
+   * kept. A few tries are enough; after them the message goes all the same, and at worst opens a new thread.
+   */
+  private async readFreshSessions(agentId: string): Promise<void> {
+    for (let tries = 0; tries < 5; tries += 1) if (await this.loadSessions(agentId)) return;
+  }
+
+  /** Send what waits in each of an agent's threads, where it is free. */
+  private sendAllWaiting(agentId: string): void {
+    for (const key of Object.keys(this.state.waiting)) {
+      const [owner, sessionId] = key.split(" ");
+      if (owner === agentId && sessionId) this.sendWaiting(agentId, sessionId);
+    }
+  }
+
   /** Keep a message until the agent is free in this conversation, then send it. */
   wait(agentId: string, sessionId: string, text: string, attachments: Attached[] = []): void {
     const key = `${agentId} ${sessionId}`;
     const message: WaitingMessage = { id: this.nextWaitingId++, text, ...(attachments.length > 0 && { attachments }) };
     this.set({ waiting: { ...this.state.waiting, [key]: [...(this.state.waiting[key] ?? []), message] } });
-    this.sendWaiting(agentId, sessionId);
+    if (this.isLocal(sessionId)) void this.retryThread(agentId, sessionId);
+    else this.sendWaiting(agentId, sessionId);
   }
 
   /**
@@ -1439,9 +1654,11 @@ class Store {
   /** Send the first waiting message of a conversation if the agent is free there. */
   private sendWaiting(agentId: string, sessionId: string): void {
     const key = `${agentId} ${sessionId}`;
+    if (this.isLocal(sessionId) || this.deleting.has(sessionId)) return;
     const first = this.state.waiting[key]?.[0];
-    if (!first || this.sending.has(key)) return;
+    if (!first || this.sending.has(key) || this.state.submitting[key]) return;
     if (this.state.agents.find((agent) => agent.id === agentId)?.state !== "running") return;
+    if (this.waking.has(agentId)) return;
     const events = this.state.events[agentId] ?? [];
     if (!freeFor(events, sessionId, this.sentAt.get(key) ?? null)) return;
     this.sending.add(key);
@@ -1467,31 +1684,58 @@ class Store {
       // A message that did not reach the agent goes back to the front, and
       // waits until the person sends something again or the agent starts again.
       this.sentAt.delete(key);
+      if (!this.state.sessions[agentId]?.some(row => row.id === sessionId) && !this.deleting.has(sessionId)) return;
       this.setWaiting(key, [first, ...(this.state.waiting[key] ?? [])]);
     });
   }
 
   /** Delete a conversation and everything said in it. The open one moves to the newest left. */
-  async deleteSession(agentId: string, sessionId: string): Promise<void> {
-    const done = await this.attempt(async () => {
-      await call("DELETE", `/api/agents/${agentId}/sessions/${sessionId}`);
-      return true;
-    });
-    if (!done) return;
-    this.setWaiting(`${agentId} ${sessionId}`, []);
-    const { [historyKey(agentId, sessionId)]: _gone, ...history } = this.state.history;
-    const left = (this.state.sessions[agentId] ?? []).filter((session) => session.id !== sessionId);
-    const selected = this.state.selectedSession[agentId] ?? null;
-    const newest = [...left].sort((a, b) => b.createdAt - a.createdAt)[0];
+  async deleteSession(agentId: string, sessionId: string, justCreated?: SessionView): Promise<void> {
+    if (this.deleting.has(sessionId)) return;
+    this.deleting.add(sessionId);
+    this.nextRead(agentId);
+    const rows = this.state.sessions[agentId] ?? [];
+    const removed = rows.find(row => row.id === sessionId) ?? justCreated;
+    const left = rows.filter(row => row.id !== sessionId);
+    const selected = this.state.selectedSession[agentId] === sessionId;
+    const next = [...left].sort((a, b) => b.createdAt - a.createdAt)[0]?.id ?? null;
     this.set({
       sessions: { ...this.state.sessions, [agentId]: left },
-      selectedSession: {
-        ...this.state.selectedSession,
-        [agentId]: selected === sessionId ? (newest?.id ?? null) : selected,
-      },
+      ...(selected && { selectedSession: { ...this.state.selectedSession, [agentId]: next } }),
+    });
+    const groupId = this.state.agents.find(agent => agent.id === agentId)?.group?.id;
+    const done = await this.edit("delete:" + sessionId, state => {
+      const list = groupId && state.threads[groupId];
+      return groupId && list ? {
+        threads: { ...state.threads, [groupId]: list.filter(row => row.sessionId !== sessionId) },
+      } : {};
+    }, async () => {
+      if (this.isLocal(sessionId)) await this.opening.get(sessionId);
+      else await call("DELETE", `/api/agents/${agentId}/sessions/${sessionId}`);
+      return true;
+    });
+    this.deleting.delete(sessionId);
+    this.nextRead(agentId);
+    if (groupId) this.threadReads.set(groupId, (this.threadReads.get(groupId) ?? 0) + 1);
+    if (!done) {
+      const current = this.state.sessions[agentId] ?? [];
+      if (removed) this.set({
+        sessions: { ...this.state.sessions, [agentId]: [...current, removed].sort((a,b) => b.createdAt - a.createdAt) },
+        ...(selected && this.state.selectedSession[agentId] === next && {
+          selectedSession: { ...this.state.selectedSession, [agentId]: sessionId },
+        }),
+      });
+      return;
+    }
+    this.setWaiting(`${agentId} ${sessionId}`, []);
+    this.sentAt.delete(chatDraftKey(agentId, sessionId));
+    this.markFailed(sessionId, false);
+    keepChatDraft(chatDraftKey(agentId, sessionId), "");
+    const { [historyKey(agentId, sessionId)]: _gone, ...history } = this.state.history;
+    this.set({
       events: {
         ...this.state.events,
-        [agentId]: (this.state.events[agentId] ?? []).filter((stored) => stored.sessionId !== sessionId),
+        [agentId]: (this.state.events[agentId] ?? []).filter(stored => stored.sessionId !== sessionId),
       },
       history,
     });
@@ -1643,7 +1887,9 @@ class Store {
 
   /** Start a run of a job straight away. */
   async runJobById(jobId: string): Promise<boolean> {
-    return (await this.attempt(() => call("POST", `/api/jobs/${jobId}/run`))) !== undefined;
+    return this.once.run("run:" + jobId, async () =>
+      (await this.attempt(() => call("POST", `/api/jobs/${jobId}/run`))) !== undefined);
+
   }
 
   /** A job's earlier runs, newest first. Fails quietly with none, for a job that has just been deleted. */
@@ -1820,7 +2066,7 @@ class Store {
    */
   async transcribe(recording: Blob): Promise<{ text: string } | { error: string }> {
     try {
-      const response = await fetch("/api/voice/transcribe", {
+      const response = await request("/api/voice/transcribe", {
         method: "POST",
         headers: { "content-type": recording.type || "audio/webm" },
         body: recording,
@@ -1888,16 +2134,7 @@ class Store {
    * dashboard, from Discord or Slack.
    */
   async peek(agentIds: string[]): Promise<void> {
-    await Promise.all(
-      agentIds.map(async (agentId) => {
-        try {
-          const list = await call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
-          this.set({ sessions: { ...this.state.sessions, [agentId]: list } });
-        } catch {
-          // The dashboard shows the conversations it could read.
-        }
-      }),
-    );
+    await Promise.all(agentIds.map(agentId => this.loadSessions(agentId, true)));
   }
 
   /**
@@ -2244,23 +2481,29 @@ class Store {
     const asked = (this.threadReads.get(groupId) ?? 0) + 1;
     this.threadReads.set(groupId, asked);
     const read = () => call<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`);
+    void this.loadNotices(groupId);
     const answer = quiet ? await read().catch(() => undefined) : await this.attempt(read, "loadThreads");
-    const notices = await call<{ notices: WorkspaceNotice[] }>("GET", `/api/groups/${groupId}/notices`).catch(() => undefined);
     if (answer && this.threadReads.get(groupId) === asked) {
-      this.set({ threads: { ...this.state.threads, [groupId]: answer.threads }, ...(notices && { notices: { ...this.state.notices, [groupId]: notices.notices } }) });
+      this.set({ threads: { ...this.state.threads, [groupId]: answer.threads } });
     }
   }
 
+  private noticeReads = new Map<string, number>();
+
   /** Read a workspace's notices from Catervas again, as when one came or went. */
   async loadNotices(groupId: string): Promise<void> {
+    const read = (this.noticeReads.get(groupId) ?? 0) + 1;
+    this.noticeReads.set(groupId, read);
     const answer = await call<{ notices: WorkspaceNotice[] }>("GET", `/api/groups/${groupId}/notices`).catch(() => undefined);
-    if (answer) this.set({ notices: { ...this.state.notices, [groupId]: answer.notices } });
+    if (answer && read === this.noticeReads.get(groupId)) this.set({ notices: { ...this.state.notices, [groupId]: answer.notices } });
   }
 
   /** The person dismisses a notice from Catervas. */
   async dismissNotice(groupId: string, noticeId: string): Promise<void> {
-    await this.attempt(() => call("POST", `/api/groups/${groupId}/notices/${encodeURIComponent(noticeId)}/dismiss`), "dismissNotice");
-    await this.loadNotices(groupId);
+    await this.edit("dismiss:" + noticeId, state => ({
+      notices: { ...state.notices, [groupId]: (state.notices[groupId] ?? []).filter(row => row.id !== noticeId) },
+    }), () => call("POST", `/api/groups/${groupId}/notices/${encodeURIComponent(noticeId)}/dismiss`));
+    void this.loadNotices(groupId);
   }
 
   /** Read a workspace's threads again about 300 ms from now, once, however many changes come before then; only for threads read already. */
@@ -2281,10 +2524,7 @@ class Store {
    */
   async closeRequest(agentId: string, sessionId: string, requestId: string): Promise<void> {
     const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/requests/${encodeURIComponent(requestId)}/close`;
-    const done = await this.attempt(() => call("POST", route).then(() => true), "closeRequest");
-    if (!done) return;
-    const groupId = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
-    if (groupId) await this.loadThreads(groupId, true);
+    await this.changeThread(agentId, sessionId, route, requestId);
   }
 
   /**
@@ -2293,16 +2533,35 @@ class Store {
    */
   async settleThread(agentId: string, sessionId: string): Promise<void> {
     const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/settle`;
-    const done = await this.attempt(() => call("POST", route).then(() => true), "settleThread");
-    if (!done) return;
-    const groupId = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
-    if (groupId) await this.loadThreads(groupId, true);
+    await this.changeThread(agentId, sessionId, route);
   }
 
   /** What a workspace's agents spent on model use this month and the months before, where this Catervas counts it. */
   loadMonthSpending(groupId: string): Promise<WorkspaceSpending | undefined> {
     if (!this.state.offers.monthSpending) return Promise.resolve(undefined);
     return this.attempt(() => call<WorkspaceSpending>("GET", `/api/groups/${groupId}/spending-by-month`));
+  }
+
+  private async changeThread(agentId: string, sessionId: string, route: string, requestId?: string): Promise<void> {
+    const group = this.state.agents.find(agent => agent.id === agentId)?.group?.id;
+    const now = Date.now();
+    await this.edit("thread:" + sessionId, state => {
+      if (!group || !state.threads[group]) return {};
+      const threads = state.threads[group].map((thread): WorkspaceThread => {
+        if (thread.sessionId !== sessionId) return thread;
+        return {
+          ...thread,
+          ...(!requestId && { state: { settled: true as const }, settledByPersonAt: now }),
+          requests: thread.requests.map(request => {
+            if (requestId && request.id !== requestId) return request;
+            if (request.state !== "open" && request.state !== "merge") return request;
+            return { ...request, state: requestId ? "closed" : "settled", endedAt: now };
+          }),
+        };
+      });
+      return { threads: { ...state.threads, [group]: threads } };
+    }, () => call("POST", route));
+    if (group) void this.loadThreads(group, true);
   }
 
   /** A workspace's record of what its agents did, newest first; "before" reads the entries older than that one. */
@@ -2339,8 +2598,10 @@ class Store {
     this.set({ page: "item", selectedItem: { groupId, itemId }, itemPlace: itemPlaceFor(this.state), selectedGroupId: groupId, settingsPanel: null, viewingVersion: null });
   }
 
-  /** Make a page or sheet, then open it. The live list can arrive before or after the response. */
+  /** Open the new item immediately. Only the service can supply its saved id. */
   async createItem(groupId: string, kind: Makeable, name: string, parentId?: string): Promise<boolean> {
+    const opening = "opening-" + kind + "-" + crypto.randomUUID();
+    this.showItem(groupId, opening);
     const item = await this.attempt(async (): Promise<WorkspaceItemSummary> => {
       if (kind === "page") return call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, parentId });
       // The sheet endpoint returns content, not a list entry. Keep only its summary until the workspace update arrives.
@@ -2348,14 +2609,18 @@ class Store {
       const now = Date.now();
       return { id: sheet.id, kind, name: sheet.name, parentId, version: sheet.version, createdAt: now, updatedAt: now, updatedBy: null };
     });
-    if (!item) return false;
-    this.set({
+    const stillHere = this.state.page === "item" && this.state.selectedItem?.itemId === opening;
+    if (!item) {
+      if (stillHere) this.byItselfDo(() => this.showArtifacts(groupId));
+      return false;
+    }
+    this.byItselfDo(() => this.set({
+      ...(stillHere && { selectedItem: { groupId, itemId: item.id } }),
       groups: this.state.groups.map((group) => {
         if (group.id !== groupId || !group.items || group.items.some((each) => each.id === item.id)) return group;
         return { ...group, items: [...group.items, item] };
       }),
-    });
-    this.showItem(groupId, item.id);
+    }));
     return true;
   }
 
@@ -2367,7 +2632,7 @@ class Store {
     await this.attempt(async () => {
       let response: Response;
       try {
-        response = await fetch(pageExportAddress(itemId, format));
+        response = await request(pageExportAddress(itemId, format));
       } catch {
         throw new HttpError(0, NOT_ANSWERING);
       }
@@ -2387,8 +2652,16 @@ class Store {
     }, "exportPage");
   }
 
+  private async patchItem(id: string, patch: { name: string } | { emoji: string | null }): Promise<void> {
+    await this.edit("item:" + id, state => ({
+      groups: state.groups.map(group => !group.items?.some(item => item.id === id) ? group : {
+        ...group, items: group.items.map(item => item.id === id ? { ...item, ...patch } : item),
+      }),
+    }), () => call("PATCH", `/api/items/${id}`, patch));
+  }
+
   async renameItem(itemId: string, name: string): Promise<void> {
-    await this.attempt(() => call("PATCH", `/api/items/${itemId}`, { name }));
+    await this.patchItem(itemId, { name });
   }
 
   /**
@@ -2403,7 +2676,18 @@ class Store {
     const items = group ? (isGuide ? guidesOf(group) : artifactsOf(group)) : [];
     const page = items.find((each) => each.id === pageId);
     const was = placeOf(items, pageId);
-    const moved = await this.attempt(() => call<WorkspaceItemSummary>("PATCH", `/api/items/${pageId}`, { parentId, before }), "move-page");
+    const moved = await this.edit("item:" + pageId, state => ({
+      groups: state.groups.map(current => {
+        if (current.id !== groupId) return current;
+        const peers = siblingsOf(isGuide ? guidesOf(current) : artifactsOf(current), parentId)
+          .map(row => row.id).filter(id => id !== pageId);
+        const index = before ? peers.indexOf(before) : -1;
+        peers.splice(index < 0 ? peers.length : index, 0, pageId);
+        const positions = new Map(peers.map((id, position) => [id, position]));
+        return { ...current, items: current.items.map(row => positions.has(row.id)
+          ? { ...row, parentId, position: positions.get(row.id) } : row) };
+      }),
+    }), () => call<WorkspaceItemSummary>("PATCH", `/api/items/${pageId}`, { parentId, before }));
     if (!moved || !page || !group) return false;
     const undo = was
       ? () => {
@@ -2442,7 +2726,7 @@ class Store {
 
   /** Set a page's emoji, or remove it with null. */
   async setPageEmoji(pageId: string, emoji: string | null): Promise<void> {
-    await this.attempt(() => call("PATCH", `/api/items/${pageId}`, { emoji }), "page-emoji");
+    await this.patchItem(pageId, { emoji });
   }
 
   private noticeIds = 0;
@@ -2507,12 +2791,15 @@ class Store {
    * bottom says how many went, with Undo, for ten seconds. `names` are the pages' names, for the notice.
    */
   async deletePages(pageIds: string[], names: string[]): Promise<boolean> {
-    let inside = 0;
-    const done = await this.attempt(async () => {
-      for (const id of pageIds) inside += (await call<{ inside: number }>("DELETE", `/api/items/${id}`)).inside;
-      return true;
-    }, "delete-page");
-    if (!done) return false;
+    const removed = await Promise.all(pageIds.map(id => this.edit("item:" + id, state => ({
+      groups: state.groups.map(group => {
+        if (!group.items?.some(item => item.id === id)) return group;
+        const gone = cannotMoveInto(group.items, id);
+        return { ...group, items: group.items.filter(row => !gone.has(row.id)) };
+      }),
+    }), () => call<{ inside: number }>("DELETE", `/api/items/${id}`))));
+    if (removed.some(answer => !answer)) return false;
+    const inside = removed.reduce((sum, answer) => sum + (answer?.inside ?? 0), 0);
     const open = this.state.selectedItem;
     if (this.state.page === "item" && open && pageIds.includes(open.itemId)) this.byItselfDo(() => this.showGroup(open.groupId));
     // A design system deleted from its row while it is open leaves its screen for the Artifacts place.
@@ -2530,12 +2817,15 @@ class Store {
 
   /** Bring pages back from the Deleted list, with the pages that went with them. */
   async undeletePages(pageIds: string[]): Promise<boolean> {
-    return (
-      (await this.attempt(async () => {
-        for (const id of pageIds) await call("POST", `/api/items/${id}/undelete`);
-        return true;
-      }, "undelete-page")) ?? false
-    );
+    const restored = await Promise.all(pageIds.map(id => this.edit("item:" + id, state => ({
+      groups: state.groups.map(group => !group.deletedPages?.some(row => row.rootId === id) ? group : {
+        ...group, deletedPages: group.deletedPages.filter(row => row.rootId !== id),
+      }),
+    }), async () => {
+      await call("POST", `/api/items/${id}/undelete`);
+      return true;
+    })));
+    return restored.every(Boolean);
   }
 
   /** Bring a page back from the Deleted list and say where it went. */
@@ -2628,7 +2918,7 @@ class Store {
 
   /** Send one file for a message the person is writing to an agent, as raw bytes. Catervas checks it now. */
   async uploadAttachment(agentId: string, file: File): Promise<UploadAnswer> {
-    const response = await fetch(`/api/agents/${agentId}/uploads?name=${encodeURIComponent(file.name)}`, {
+    const response = await request(`/api/agents/${agentId}/uploads?name=${encodeURIComponent(file.name)}`, {
       method: "POST",
       headers: { "content-type": "application/octet-stream" },
       body: file,
@@ -2642,7 +2932,7 @@ class Store {
 
   /** Send a picture to a workspace's files. */
   async uploadPicture(groupId: string, file: File): Promise<WorkspaceFileSummary> {
-    const response = await fetch(`/api/groups/${groupId}/files?name=${encodeURIComponent(file.name)}`, {
+    const response = await request(`/api/groups/${groupId}/files?name=${encodeURIComponent(file.name)}`, {
       method: "POST",
       headers: { "content-type": file.type.startsWith("image/") ? file.type : "image/png" },
       body: file,
@@ -2720,18 +3010,28 @@ class Store {
     return true;
   }
 
+  setAutomaticMessage(id: string, key: "resumeAfterReset" | "continueOpenRequests", value: boolean) {
+    return this.patchGroup(id, { [key]: value });
+  }
+
+  private patchGroup(id: string, patch: Partial<Pick<GroupView, "name" | "colour" | "logo" | "resumeAfterReset" | "continueOpenRequests">>) {
+    return this.edit("group:" + id, state => ({
+      groups: state.groups.map(group => group.id === id ? { ...group, ...patch } : group),
+    }), () => call("PATCH", `/api/groups/${id}`, patch));
+  }
+
   async renameGroup(groupId: string, name: string): Promise<void> {
-    await this.attempt(() => call("PATCH", `/api/groups/${groupId}`, { name }));
+    await this.patchGroup(groupId, { name });
   }
 
   /** Give a workspace another colour, for its tile and its agents' Cato tufts. */
   async setGroupColour(groupId: string, colour: WorkspaceColour): Promise<void> {
-    await this.attempt(() => call("PATCH", `/api/groups/${groupId}`, { colour }));
+    await this.patchGroup(groupId, { colour });
   }
 
   /** Give a workspace a logo, as the text of a small picture, or take it away with null. Answers whether it was kept. */
   async setGroupLogo(groupId: string, logo: string | null): Promise<boolean> {
-    return (await this.attempt(() => call("PATCH", `/api/groups/${groupId}`, { logo }))) !== undefined;
+    return (await this.patchGroup(groupId, { logo })) !== undefined;
   }
 
   // ---- goals ------------------------------------------------------------
@@ -2759,8 +3059,11 @@ class Store {
 
   /** Set what the workspace's agent is to achieve. An empty text takes the goal away. */
   async setGoal(groupId: string, goal: string): Promise<boolean> {
-    const done = await this.attempt(() => call("PATCH", `/api/groups/${groupId}`, { goal }));
-    if (done !== undefined) await this.reloadGoal(groupId);
+    const done = await this.edit("group:" + groupId, state => {
+      const previous = state.goals[groupId];
+      return previous ? { goals: { ...state.goals, [groupId]: { ...previous, text: goal } } } : {};
+    }, () => call("PATCH", `/api/groups/${groupId}`, { goal }));
+    if (done !== undefined) void this.reloadGoal(groupId);
     return done !== undefined;
   }
 
@@ -3046,6 +3349,10 @@ class Store {
 
   async actAs(agentId: string, accountId: string | null): Promise<void> {
     await this.attempt(() => call("PATCH", base(agentId), { githubAccountId: accountId }));
+  }
+
+  githubInstallation(accountId: string) {
+    return this.inPlace(() => call<{ installUrl: string | null }>("GET", `/api/github/accounts/${accountId}/installation`));
   }
 
   repositories(accountId: string): Promise<{ fullName: string; private: boolean }[] | undefined> {

@@ -90,10 +90,10 @@ describe("several agents in each workspace", () => {
   });
 
   it("keeps an agent to talk to when the first is deleted, and lets an agent that only runs jobs talk at any time", async () => {
-    // The fault of 7 December 2026: Goose was added beside Claude Code, Claude Code was deleted, and no agent was left to talk to.
+    // The fault of 7 December 2026: a second agent was added beside Claude Code, Claude Code was deleted, and no agent was left to talk to.
     const group = await newGroup();
     const first = await client.createAgent({ name: `Claude${counter}`, groupId: group.id, start: false });
-    const added = await client.createAgent({ name: `Goose${counter}`, groupId: group.id, start: false });
+    const added = await client.createAgent({ name: `Added${counter}`, groupId: group.id, start: false });
     const jobs = await client.createAgent({ name: `Runner${counter}`, groupId: group.id, start: false, jobsOnly: true });
     const switched = await client.call<AgentView>("PATCH", `/api/agents/${jobs.id}`, { jobsOnly: false });
     expect(switched.jobsOnly).toBe(false);

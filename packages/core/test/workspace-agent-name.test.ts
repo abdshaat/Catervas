@@ -3,7 +3,7 @@ import { AgentName, workspaceAgentName } from "../src/index.js";
 
 describe("the name of a new workspace's agent", () => {
   it("is the workspace's name followed by -agent", () => {
-    expect(workspaceAgentName("Acme")).toBe("Acme-agent");
+    expect(workspaceAgentName("Catervas")).toBe("Catervas-agent");
     expect(workspaceAgentName("My first workspace")).toBe("My first workspace-agent");
   });
 
@@ -25,8 +25,8 @@ describe("the name of a new workspace's agent", () => {
   });
 
   it("adds a number when the name is taken", () => {
-    expect(workspaceAgentName("Acme", new Set(["Acme-agent"]))).toBe("Acme-agent-2");
-    expect(workspaceAgentName("Acme", new Set(["Acme-agent", "Acme-agent-2"]))).toBe("Acme-agent-3");
+    expect(workspaceAgentName("Catervas", new Set(["Catervas-agent"]))).toBe("Catervas-agent-2");
+    expect(workspaceAgentName("Catervas", new Set(["Catervas-agent", "Catervas-agent-2"]))).toBe("Catervas-agent-3");
     expect(workspaceAgentName("x".repeat(64), new Set(["x".repeat(58) + "-agent"])).length).toBe(64);
   });
 });

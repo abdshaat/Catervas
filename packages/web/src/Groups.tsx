@@ -23,11 +23,10 @@ import { HomeHero } from "./HomePrompt";
 import { PageMark } from "./PageMark";
 import { ArtifactsSymbol, ConnectorsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 import { ago, groupJobCount, recentActivity, recentConversations, runningCount, type RecentEntry } from "./overview";
-import { toneFor } from "./itemIcon";
 import { NewAgent, WorkspaceMark, WorkspaceMenu } from "./Rail";
 import { SETTINGS_TABS } from "./Sidebar";
 import { stepWorkspace } from "./workspaceOrder";
-import { artifactsOf, itemsOf, itemLabel, recentItems, type WorkspaceItemSummary } from "./workspaceItems";
+import { artifactsOf, itemsOf, itemLabel, recentItems, recentWord, type WorkspaceItemSummary } from "./workspaceItems";
 import { Connectors, GitHubSection, Section, Skills } from "./Settings";
 import { WorkspaceGitHubButton } from "./WorkspaceGitHub";
 import { store, useCatervas, type State, type WorkspaceTab } from "./store";
@@ -353,7 +352,7 @@ function Workspace({
           <div className="@container">
             {/* The greeting and the message box come first, in the middle (the owner's design of 25 November 2026). */}
             <div className="mb-8">
-              <HomeHero agents={members} workspaceName={group.name} />
+              <HomeHero agents={members} workspaceName={group.name} newAgent={<NewAgent variant="group" group={group} harnesses={harnesses} containers={containers} />} />
             </div>
             <div className="home-lists mx-auto max-w-[720px]">
             {/* The first-use checklist sits under the message box, on the Home of the workspace it is about. */}
@@ -433,7 +432,7 @@ function Workspace({
                 </Panel>
                     )}
                     {/* The card keeps the id "pages", so that a choice saved to hide it still holds; it shows the
-                        newest artifacts, pages and design systems, since 19 December 2026. */}
+                        artifacts changed most recently, new ones included (owner, 20 December 2026), pages, sheets and design systems. */}
                     {card === "pages" && items !== null && (
                   <Panel
                     title="Artifacts"
@@ -574,7 +573,7 @@ function RecentActivityList({ group, entries }: { group: GroupView; entries: Rec
             className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-hover"
           >
             {entry.kind === "item" ? (
-              <span className={`inline-flex size-6 shrink-0 items-center justify-center ${toneFor(entry.item)}`}>
+              <span className={`inline-flex size-6 shrink-0 items-center justify-center`}>
                 <PageMark page={entry.item} size={14} />
               </span>
             ) : (
@@ -598,21 +597,21 @@ function RecentActivityList({ group, entries }: { group: GroupView; entries: Rec
 
 function RecentFiles({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
   return (
-    <ul aria-label="Newest artifacts">
+    <ul aria-label="Artifacts changed most recently">
       {items.map((item) => (
         <li key={item.id} className="border-t border-line first:border-t-0">
           <button
             onClick={() => store.showItem(group.id, item.id)}
             className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-hover"
           >
-            <span className={`inline-flex size-6 shrink-0 items-center justify-center ${toneFor(item)}`}>
+            <span className={`inline-flex size-6 shrink-0 items-center justify-center`}>
               {/* A page shows its own emoji, as in the sidebar; the page symbol stands in when it has none. */}
               <PageMark page={item} size={14} />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px]">{item.name}</span>
               <span className="block truncate text-[12px] text-ink-3">
-                {itemLabel(item)} · Made {changedWhen(item.createdAt)}
+                {itemLabel(item)} · {recentWord(item)} {changedWhen(recentWord(item) === "Made" ? item.createdAt : item.updatedAt)}
               </span>
             </span>
           </button>

@@ -9,9 +9,9 @@ import { Client, boot, tempHome } from "./helpers.js";
 
 /**
  * A ChatGPT plan joins an agent's own Model center (owner, 20 December 2026) through a sign-in that the harness runs
- * itself, as Goose's does, on the agent when it runs, or else on another running agent of its workspace. An agent
+ * itself, on the agent when it runs, or else on another running agent of its workspace. An agent
  * never keeps a plan as a loose file, and an old one moves into its Model center when Catervas starts. A stand-in
- * harness plays Goose, so the tests need no account.
+ * harness plays such a program, so the tests need no account.
  */
 let home: string;
 let client: Client;
@@ -151,7 +151,7 @@ describe("a ChatGPT plan in the Model center", () => {
   });
 });
 
-it('connects a stopped local Codex without Cato and keeps the device code with that agent', async () => {
+it('connects a stopped local Codex and keeps the device code with that agent', async () => {
   const group = await newGroup('Codex alone');
   const other = await newGroup('Other');
   const binary = path.join(home, 'host-bin', 'codex');

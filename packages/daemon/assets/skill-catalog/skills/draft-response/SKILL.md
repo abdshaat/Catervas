@@ -17,7 +17,7 @@ Draft a professional, customer-facing response tailored to the situation, custom
 ```
 
 Examples:
-- `/draft-response Acme Corp is asking when the new dashboard feature will ship`
+- `/draft-response Example Co is asking when the new dashboard feature will ship`
 - `/draft-response Customer escalation — their integration has been down for 2 days`
 - `/draft-response Responding to a feature request we won't be building`
 - `/draft-response Customer hit a billing error and wants a resolution ASAP`

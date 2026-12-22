@@ -9,7 +9,13 @@ import type { ThreadMarks } from "../src/store-agent.js";
 function memoryStore() {
   const requests = new Map<string, ThreadRequest>();
   const marks = new Map<string, ThreadMarks>();
+  const reviews = new Map<string, string>();
   const store = {
+    requestReview: (agent: string, id: string) => reviews.get(`${agent} ${id}`),
+    setRequestReview: (agent: string, id: string, value: string | null) => {
+      if (value === null) reviews.delete(`${agent} ${id}`);
+      else reviews.set(`${agent} ${id}`, value);
+    },
     unrecordedThreads: (agentId: string) => [...marks].flatMap(([key, mark]) => {
       const [owner, sessionId] = key.split(" ");
       if (owner !== agentId || mark.personAt <= mark.handledAt || store.threadRequests(agentId, sessionId).length) return [];
@@ -36,7 +42,7 @@ function setUp(answers: (route: string) => { status: number | null; body: unknow
   const asked: string[] = [];
   const watch = new ThreadPullRequests(store, threads, {
     agents: () => [{ agentId: "alice", groupId: "launch" }],
-    account: () => ({ accountId: "acct", repositories: ["acme/site"] }),
+    account: () => ({ accountId: "acct", repositories: ["catervas/site"] }),
     get: async (_account, route) => {
       asked.push(route);
       return answers(route);
@@ -46,7 +52,7 @@ function setUp(answers: (route: string) => { status: number | null; body: unknow
 }
 
 describe("ThreadPullRequests", () => {
-  const merged = { number: 356, html_url: "https://github.com/acme/site/pull/356", title: "Fix the sidebar", state: "closed", merged_at: "2026-12-20T05:58:48Z" };
+  const merged = { number: 356, html_url: "https://github.com/catervas/site/pull/356", title: "Fix the sidebar", state: "closed", merged_at: "2026-12-20T05:58:48Z" };
 
   it("recovers an idle conversation with no request from its exact branch without hiding a later message", async () => {
     for (const later of [false, true]) {
@@ -72,7 +78,7 @@ describe("ThreadPullRequests", () => {
     const request = threads.add("alice", "s", "Fix both", true);
     threads.settle("alice", "s", request.id, "Both", [merged.html_url]);
     const checking = watch.tick();
-    threads.linkPullRequest("alice", "s", request.id, "https://github.com/acme/site/pull/357");
+    threads.linkPullRequest("alice", "s", request.id, "https://github.com/catervas/site/pull/357");
     await checking;
     expect(threads.view("alice", "s").requests[0]).toMatchObject({ state: "merge", pullRequests: [{ number: 356 }, { number: 357 }] });
   });
@@ -81,7 +87,7 @@ describe("ThreadPullRequests", () => {
     const { threads, watch } = setUp(route => ({
       status: 200,
       body: route.includes("?state")
-        ? [{ number: 357, html_url: "https://github.com/acme/site/pull/357", state: "open" }]
+        ? [{ number: 357, html_url: "https://github.com/catervas/site/pull/357", state: "open" }]
         : route.endsWith("/356") ? merged : { state: "open" },
     }));
     const r = threads.add("alice", "s", "Fix both", true);
@@ -101,26 +107,26 @@ describe("ThreadPullRequests", () => {
     let merged = false;
     const { threads, watch, asked } = setUp((route) =>
       route.includes("?state=all")
-        ? { status: 200, body: [{ html_url: "https://github.com/acme/site/pull/5", number: 5, title: "Dark mode", state: "open" }] }
+        ? { status: 200, body: [{ html_url: "https://github.com/catervas/site/pull/5", number: 5, title: "Dark mode", state: "open" }] }
         : { status: 200, body: { title: "Dark mode", state: merged ? "closed" : "open", merged_at: merged ? "2026-12-19T10:00:00Z" : null } },
     );
     const request = threads.add("alice", "ses_1", "Add a dark mode", true);
     await watch.tick();
-    expect(asked[0]).toBe(`/repos/acme/site/pulls?state=all&per_page=100&head=${encodeURIComponent(`acme:${threadBranch("ses_1")}`)}`);
+    expect(asked[0]).toBe(`/repos/catervas/site/pulls?state=all&per_page=100&head=${encodeURIComponent(`catervas:${threadBranch("ses_1")}`)}`);
     let view = threads.view("alice", "ses_1");
     expect(view.requests[0]).toMatchObject({ id: request.id, state: "merge", pullRequests: [{ number: 5, state: "open", title: "Dark mode" }] });
     expect(view.state).toMatchObject({ settled: false, reason: "merge" });
     merged = true;
     await watch.tick();
     view = threads.view("alice", "ses_1");
-    expect(view.requests[0]).toMatchObject({ state: "settled", result: "Dark mode: https://github.com/acme/site/pull/5 (merged)" });
+    expect(view.requests[0]).toMatchObject({ state: "settled", result: "Dark mode: https://github.com/catervas/site/pull/5 (merged)" });
     expect(view.state).toEqual({ settled: true });
   });
 
   it("opens a request again when its only pull request is closed without a merge, and shows Needs you", async () => {
     const { threads, watch } = setUp(() => ({ status: 200, body: { title: "Fix", state: "closed", merged_at: null } }));
     const request = threads.add("alice", "ses_2", "Fix the footer", true);
-    threads.settle("alice", "ses_2", request.id, "Fixed.", ["https://github.com/acme/site/pull/9"]);
+    threads.settle("alice", "ses_2", request.id, "Fixed.", ["https://github.com/catervas/site/pull/9"]);
     expect(threads.view("alice", "ses_2").state).toMatchObject({ reason: "merge" });
     await watch.tick();
     const view = threads.view("alice", "ses_2");
@@ -131,7 +137,7 @@ describe("ThreadPullRequests", () => {
   it("keeps the request waiting when GitHub cannot be reached", async () => {
     const { threads, watch } = setUp(() => ({ status: null, body: null }));
     const request = threads.add("alice", "ses_3", "Change the logo", true);
-    threads.settle("alice", "ses_3", request.id, "Changed.", ["https://github.com/acme/site/pull/11"]);
+    threads.settle("alice", "ses_3", request.id, "Changed.", ["https://github.com/catervas/site/pull/11"]);
     await watch.tick();
     expect(threads.view("alice", "ses_3").requests[0]?.state).toBe("merge");
   });
@@ -140,7 +146,7 @@ describe("ThreadPullRequests", () => {
     const { threads } = setUp(() => ({ status: 200, body: [] }));
     threads.add("alice", "ses_4", "Write the notes", false);
     const code = threads.add("alice", "ses_4", "Add search", true);
-    threads.linkFromSession("alice", "ses_4", "https://github.com/acme/site/pull/20", "open");
+    threads.linkFromSession("alice", "ses_4", "https://github.com/catervas/site/pull/20", "open");
     const view = threads.view("alice", "ses_4");
     expect(view.requests.find((each) => each.id === code.id)?.pullRequests.map((pull) => pull.number)).toEqual([20]);
     expect(view.requests.find((each) => each.id !== code.id)?.pullRequests).toEqual([]);
@@ -149,7 +155,7 @@ describe("ThreadPullRequests", () => {
   it("makes the newest open request a code request when a command opens a pull request and none is marked", () => {
     const { threads } = setUp(() => ({ status: 200, body: [] }));
     const plain = threads.add("alice", "ses_5", "Tidy the readme", false);
-    threads.linkFromSession("alice", "ses_5", "https://github.com/acme/site/pull/21", "open");
+    threads.linkFromSession("alice", "ses_5", "https://github.com/catervas/site/pull/21", "open");
     expect(threads.view("alice", "ses_5").requests[0]).toMatchObject({ id: plain.id, code: true });
   });
 });
@@ -168,7 +174,7 @@ describe("faults of threads (gap 2)", () => {
     });
     const watch = new ThreadPullRequests(store, threads, {
       agents: () => [{ agentId: "alice", groupId: "launch" }],
-      account: () => ({ accountId: "acct", repositories: ["acme/site"] }),
+      account: () => ({ accountId: "acct", repositories: ["catervas/site"] }),
       get: async (_account, route) => answers(route),
     });
     return { threads, watch, faults, sent };
@@ -178,17 +184,19 @@ describe("faults of threads (gap 2)", () => {
     const { threads, faults } = withFaults(() => ({ status: 200, body: [] }));
     const request = threads.add("alice", "s1", "Write the notes", false);
     threads.settle("alice", "s1", request.id, "Page: Notes");
-    threads.reopen("alice", "s1", request.id);
+    threads.review("alice", "s1", request.id, "updated");
+    const reopened = threads.reopen("alice", "s1", request.id);
+    expect(threads.reviewStatus(reopened)).toBeUndefined();
     expect(faults).toEqual([{ key: "reopened", text: 'The person opened the request "Write the notes" again. Its result was: Page: Notes' }]);
   });
 
   it("counts a code request whose pull requests all closed without a merge, once", async () => {
     const { threads, watch, faults } = withFaults(() => ({ status: 200, body: { title: "Fix", state: "closed", merged_at: null } }));
     const request = threads.add("alice", "s2", "Fix the footer", true);
-    threads.settle("alice", "s2", request.id, "Fixed.", ["https://github.com/acme/site/pull/9"]);
+    threads.settle("alice", "s2", request.id, "Fixed.", ["https://github.com/catervas/site/pull/9"]);
     await watch.tick();
     await watch.tick();
-    expect(faults.map((each) => each.key)).toEqual(["pull request closed: acme/site"]);
+    expect(faults.map((each) => each.key)).toEqual(["pull request closed: catervas/site"]);
   });
 
   it("counts each failed check of an open pull request's newest commit once", async () => {
@@ -198,10 +206,10 @@ describe("faults of threads (gap 2)", () => {
         : { status: 200, body: { title: "Add search", state: "open", head: { sha: "abc123def4567890" } } },
     );
     const request = threads.add("alice", "s3", "Add search", true);
-    threads.settle("alice", "s3", request.id, "Built.", ["https://github.com/acme/site/pull/12"]);
+    threads.settle("alice", "s3", request.id, "Built.", ["https://github.com/catervas/site/pull/12"]);
     await watch.tick();
     await watch.tick();
-    expect(faults.map((each) => each.key)).toEqual(["check failed: acme/site: test"]);
+    expect(faults.map((each) => each.key)).toEqual(["check failed: catervas/site: test"]);
   });
 
   it("counts an agent that stopped three times without progress, once", async () => {
@@ -228,7 +236,7 @@ describe("settling a thread by hand", () => {
     threads.personMessage("alice", "s1");
     const open = threads.add("alice", "s1", "Write the summary", false);
     const code = threads.add("alice", "s1", "Fix the footer", true);
-    threads.linkPullRequest("alice", "s1", code.id, "https://github.com/acme/site/pull/14");
+    threads.linkPullRequest("alice", "s1", code.id, "https://github.com/catervas/site/pull/14");
     tick();
     const view = threads.settleByPerson("alice", "s1");
     expect(view.state).toEqual({ settled: true });
@@ -274,5 +282,33 @@ describe("settling a thread by hand", () => {
     threads.settleByPerson("alice", "s4");
     expect(await threads.continueIfNeeded("alice", "s4")).toBeNull();
     expect(prompts).toEqual([]);
+  });
+});
+
+// The sidebar colours a thread's pull request symbol by its state (owner, 20 December 2026), so each change on GitHub
+// must reach the dashboard at the next check, not only the merge.
+describe("ThreadPullRequests tells the dashboard of every state change", () => {
+  it("moves a linked pull request from draft to open to merged, with a change for each", async () => {
+    let github: Record<string, unknown> = { state: "open", draft: true };
+    const { threads, watch, changes } = setUp(route => ({ status: 200, body: route.includes("?state") ? [] : github }));
+    const request = threads.add("alice", "s", "Fix the sidebar", true);
+    threads.linkPullRequest("alice", "s", request.id, "https://github.com/catervas/site/pull/360");
+    const stateNow = () => threads.view("alice", "s").requests[0]!.pullRequests[0]!.state;
+
+    changes.length = 0;
+    await watch.tick();
+    expect(stateNow()).toBe("draft");
+
+    changes.length = 0;
+    github = { state: "open", draft: false };
+    await watch.tick();
+    expect(stateNow()).toBe("open");
+    expect(changes).toContain("s");
+
+    changes.length = 0;
+    github = { state: "closed", merged_at: "2026-12-20T07:00:00Z" };
+    await watch.tick();
+    expect(stateNow()).toBe("merged");
+    expect(changes).toContain("s");
   });
 });

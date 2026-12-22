@@ -1,5 +1,4 @@
 import type { RouteTable } from "./routes.js";
-import { CONNECTOR_CONVERSATION_PARAM, CONNECTOR_SECRET_PARAM } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 
 /**
@@ -110,18 +109,10 @@ export async function respond<Caller>(
   return result === null ? { status: 202 } : { status: 200, answer: result };
 }
 
-/** One value of a request's query, when it was given once. */
-function queryValue(query: unknown, name: string): string | undefined {
-  const value = typeof query === "object" && query !== null ? (query as Record<string, unknown>)[name] : undefined;
-  return typeof value === "string" && value !== "" ? value : undefined;
-}
-
 /**
- * The agent's secret and the conversation a request to one of its connectors comes from. The address is read
- * before the headers: a harness that passes headers on with their values replaced, as Goose does for Claude Code,
- * still passes the address unchanged (see CONNECTOR_SECRET_PARAM).
+ * The agent's secret and the conversation a request to one of its connectors comes from.
  */
-export function connectorCaller(request: { headers: Record<string, string | string[] | undefined>; query?: unknown }): {
+export function connectorCaller(request: { headers: Record<string, string | string[] | undefined> }): {
   secret: string | undefined;
   conversation: string | undefined;
 } {
@@ -130,8 +121,8 @@ export function connectorCaller(request: { headers: Record<string, string | stri
     return typeof value === "string" ? value : undefined;
   };
   return {
-    secret: queryValue(request.query, CONNECTOR_SECRET_PARAM) ?? header("authorization")?.replace(/^Bearer\s+/i, ""),
-    conversation: queryValue(request.query, CONNECTOR_CONVERSATION_PARAM) ?? header(CONVERSATION_HEADER),
+    secret: header("authorization")?.replace(/^Bearer\s+/i, ""),
+    conversation: header(CONVERSATION_HEADER),
   };
 }
 

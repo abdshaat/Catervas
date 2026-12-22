@@ -1,9 +1,11 @@
+import { PersonalMail, type MailScope } from "./personal-mail.js";
+import { operation, provider, type Provider } from "./mail-provider.js";
 import { codexLogin, codexPlan } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
-import { CONTEXT_HOME, contextHomeFiles, writeContextHome } from "./context/delivery.js";
+import { codemapText, contextFolderFiles, workflowsForNote, writeContextFolder } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
-import type { HttpFetch } from "@catervas/core";
+import type { AutomaticMessage, HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
@@ -22,8 +24,11 @@ import { fileURLToPath } from "node:url";
 import {
   bridgeDir,
   ensureBridge,
+  builtinAdapters,
   getAdapter,
   listAdapters,
+  retiredProgram,
+  retiredProgramWords,
   type BridgeSpec,
   type DetectedHarness,
   type HarnessAdapter,
@@ -123,7 +128,7 @@ import { ConnectorGate, type GateAnswer, type GateQuestion } from "./connector-g
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
-import { workspaceNote, type OverviewThread } from "./workspace-context.js";
+import { knowledgeLines, projectContextLines, workspaceNote, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
@@ -164,13 +169,6 @@ export type { AgentView, ConnectorView, GroupView, HarnessFileView, HarnessView,
 export const FILE_SKILLS = ["pdf", "docx", "xlsx", "pptx"] as const;
 /** The mark, beside an agent's own skills, that says it has been given them. */
 const FILE_SKILLS_GIVEN = ".catervas-file-skills";
-/** The skill every agent on Cato is given: which of Catervas's own tools fits which request. */
-export const CATO_GUIDE_SKILL = "catervas-guide";
-/** Where Catervas keeps it, in its own files. */
-const CATO_GUIDE_DIR = fileURLToPath(new URL(`../assets/skills/${CATO_GUIDE_SKILL}`, import.meta.url));
-/** The mark, beside an agent's own skills, that says it has been given the guide. */
-const CATO_GUIDE_GIVEN = ".catervas-guide";
-
 /** How long a restart to connect something waits for the agent's open turns to stop. */
 const TURN_END_WAIT_MS = 5_000;
 /** How long what GitHub said about a pull request is taken as still true. */
@@ -348,7 +346,7 @@ export interface ManagerOptions {
   /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
   threadContinueMs?: number;
   /**
-   * Installs a program a kind of key needs beside the harness, such as Claude Code for Cato on a Claude token, and
+   * Installs a program a kind of key needs beside the harness, and
    * gives the path of its program. A stand-in in the tests, so that they never run npm. Left out, `ensureBridge`.
    */
   ensureHelper?: (catervasHome: string, spec: BridgeSpec) => Promise<string>;
@@ -501,6 +499,27 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly restartWhenIdle = new Map<string, string[]>();
   private readonly host: HostInfo;
   private readonly library: Library;
+  readonly mail: PersonalMail;
+
+  mailScope(agent: string, person: string, service: Provider): MailScope {
+    const { spec } = this.record(agent);
+    if (!spec.group || spec.jobsOnly) throw new CatervasError(403, "Choose a chat agent in a workspace.");
+    const group = spec.group.groupId;
+    const { members, invitations } = this.people.members(group);
+    if (members.length !== 1 || members[0]?.personId !== person || invitations.length) {
+      throw new CatervasError(403, "Email needs a workspace that only you can access, without open invitations.");
+    }
+    return { agent, person, group, provider: service };
+  }
+
+  mailAccess(s: MailScope): boolean {
+    try {
+      return this.mailScope(s.agent, s.person, s.provider).group === s.group;
+    } catch {
+      return false;
+    }
+  }
+
   private readonly vault: Secrets;
   private readonly modelHttp: HttpFetch;
   private readonly limits: Limits;
@@ -524,7 +543,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Agents that are being moved to the next source, so that one refusal moves them once. */
   private readonly modelMoving = new Set<string>();
   /** The last message a person sent in each conversation, by "agent conversation", to send again after a move. */
-  private readonly lastPrompts = new Map<string, { text: string; author?: { personId: string } }>();
+  private readonly lastPrompts = new Map<string, { text: string; author?: { personId: string }; automatic?: AutomaticMessage }>();
   private readonly loadTimeoutMs: number | undefined;
   private readonly containerBaseUrl: () => string | null;
   private readonly detections = new Map<string, { at: number; found: DetectedHarness | null }>();
@@ -566,6 +585,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.host = options.host;
     this.library = options.library;
     this.vault = options.vault;
+    this.mail = new PersonalMail(this.vault);
     this.limits = options.limits ?? noLimits;
     this.costs = options.usage ?? new LoggedUsage(daemonPaths(options.catervasHome).logs);
     this.signIn = options.signIn;
@@ -673,10 +693,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.exports = this.workspaces.exports;
     this.designSystem = this.workspaces.designSystem;
     this.context = new ContextCenter(this.store.context);
-    // A saved or approved change reaches each running Cato of the workspace at its next step: Goose reads its
-    // instruction files again before every call to the model, so only the files in its home folder need the change.
+    // A saved or approved change of a code map note or a workflow reaches the files of each running agent at once.
     this.context.onChanged((groupId) => this.writeContextOfWorkspace(groupId));
-    // context-cleanup starts itself when a context file nears its limit, run by the workspace's Cato (context/cleanup.ts).
+    // context-cleanup starts itself when a context file nears its limit, run by an agent of the workspace (context/cleanup.ts).
     this.contextCleanup = new ContextCleanup(this.context, { book: this.jobBook, runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)) });
     // context-learn looks once a week at the conversations that failed, set off by the first fault (context/learn.ts).
     this.contextLearn = new ContextLearn(this.context, {
@@ -713,7 +732,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       liveFacts: (agentId, sessionId) => this.threadLiveFacts(agentId, sessionId),
       sessionPullRequest: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.pullRequest ?? null,
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
-      prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text),
+      canContinue: (agentId) => this.automaticEnabled(agentId, "openRequests"),
+      prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text, undefined, [], "openRequests"),
       isRun: (agentId, sessionId) => this.store.runSessions(agentId).has(sessionId),
       // A sign that a thread's work went wrong counts as a fault, which context-learn reads (gap 2 of the plan).
       fault: (agentId, sessionId, key, text) => {
@@ -762,7 +782,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly exports: WorkspaceExports;
   /** Each workspace's Design System: the look and the voice of its project, under Apps. */
   readonly designSystem: DesignSystem;
-  /** Each workspace's Context center: the context files Cato reads, their versions and the changes Cato proposes. */
+  /** Each workspace's Context center: the context files its agents read, their versions and the changes they propose. */
   readonly context: ContextCenter;
   readonly contextCleanup: ContextCleanup;
   readonly contextLearn: ContextLearn;
@@ -818,7 +838,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           id: adapter.id,
           name: adapter.displayName,
           ...(adapter.description !== undefined && { description: adapter.description }),
-          ...(adapter.cato && { cato: true as const }),
           installed: found !== null,
           version: found?.version ?? null,
           supported: adapter.unsupported === undefined,
@@ -1139,7 +1158,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (input.importContext && adapter.context) this.importContext(spec, adapter);
       if (options.defaultInstructions !== false) this.addDefaultInstructions(spec.id);
       this.giveFileSkills(spec.id);
-      this.giveCatoGuide(spec.id);
       this.setState(spec.id, "stopped");
     } catch (error) {
       this.setState(spec.id, "error", (error as Error).message);
@@ -1177,36 +1195,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * Give an agent on Cato (a program whose adapter says `cato`) the skill catervas-guide, which tells it which of
-   * Catervas's own tools fits which request. It is given when the agent is made, when Catervas starts and when the
-   * agent starts, so that an agent made before the guide existed, or moved to Cato later, gets it too. A mark beside
-   * the agent's skills says it was given, so that a person who removes it does not get it back. While the agent has
-   * it, each start writes Catervas's current text, so that the guide follows Catervas's tools. An agent on any other
-   * program never gets it. A failure is only logged: an agent works without the guide.
-   */
-  private giveCatoGuide(agentId: string): void {
-    const record = this.store.getAgent(agentId);
-    if (!record || !getAdapter(record.spec.harness.id)?.cato) return;
-    const holder = this.agentHolder(record.spec);
-    const target = path.join(holder.skillsDir, CATO_GUIDE_SKILL);
-    const mark = path.join(holder.skillsDir, CATO_GUIDE_GIVEN);
-    try {
-      if (holder.skills.includes(CATO_GUIDE_SKILL)) {
-        fs.rmSync(target, { recursive: true, force: true });
-        fs.cpSync(CATO_GUIDE_DIR, target, { recursive: true });
-        return;
-      }
-      if (fs.existsSync(mark)) return;
-      fs.mkdirSync(holder.skillsDir, { recursive: true });
-      fs.cpSync(CATO_GUIDE_DIR, target, { recursive: true });
-      fs.writeFileSync(mark, "");
-      holder.save({ skills: [...holder.skills, CATO_GUIDE_SKILL] });
-    } catch (error) {
-      console.error(`Could not give ${record.spec.name} the skill ${CATO_GUIDE_SKILL}: ${(error as Error).message}`);
-    }
-  }
-
-  /**
    * Give a new agent a copy of the user's existing setup of its harness: the
    * files are copied into its profile and the connectors become its own, with
    * anything that may be a key put in the vault.
@@ -1240,28 +1228,60 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /**
-   * What is going on in an agent's workspace, for the first message of a conversation. A fault here never stops the
-   * message: the agent can read the same with read_workspace_overview.
-   */
-  private workspaceNoteFor(spec: AgentSpec, sessionId: string): string {
-    if (!spec.group) return "";
-    const reader = { groupId: spec.group.groupId, agentId: spec.id };
-    try {
-      // The conversation the note opens is left out: it has no request yet, and is not news to its own agent.
-      const sources = overviewSources(this.items, reader.groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(reader.groupId, sessionId));
-      // Cato reads the project description and the memory as files (writeContext); every other program gets them here.
-      const projectContext = getAdapter(spec.harness.id)?.cato
-        ? undefined
-        : () => ({
-            project: this.context.byName(reader.groupId, "project", "project")?.text ?? "",
-            memory: this.context.byName(reader.groupId, "memory", "memory")?.text ?? "",
-          });
-      return workspaceNote({ ...sources, ...(projectContext && { projectContext }) }, reader);
-    } catch (error) {
-      console.error(`Could not write the workspace note for ${spec.name}: ${(error as Error).message}`);
-      return "";
+  /** Keep delivery receipts in the live agent, never in shared project memory. */
+  private contextSession(agentId: string, sessionId: string) {
+    const sessions = this.liveState(agentId).contextSessions;
+    let session = sessions.get(sessionId);
+    if (!session) {
+      session = { guides: new Map() };
+      sessions.set(sessionId, session);
     }
+    return session;
+  }
+
+  private projectContext(spec: AgentSpec, groupId: string): ProjectContext {
+    return {
+      project: this.context.byName(groupId, "project", "project")?.text ?? "",
+      memory: this.context.byName(groupId, "memory", "memory")?.text ?? "",
+      codemap: codemapText(this.context.list(groupId).files
+        .filter((file) => file.kind === "codemap-index")
+        .map((file) => this.context.read(groupId, file.id))),
+      home: this.runtime(spec).view(spec).home,
+      workflows: workflowsForNote(this.context, groupId),
+    };
+  }
+
+  private workspaceNoteFor(spec: AgentSpec, sessionId: string, groupId: string, previous?: Record<string, string>) {
+    const reader = { groupId, agentId: spec.id };
+    const pages = this.items.knowledgePages(groupId);
+    const files = this.context.list(groupId).files;
+    const versions = (kind: string) => JSON.stringify(files.filter(file => file.kind.startsWith(kind)).map(file => [file.id, file.version]));
+    // Ignore read times and other threads. Retain only the current identifiers, never old rules.
+    const stamp = {
+      groupId, guides: JSON.stringify(pages.map(page => [page.id, page.revision, page.changedAt])),
+      project: versions("project"), memory: versions("memory"), codemap: versions("codemap"), workflows: versions("workflow"),
+    };
+    if (!previous || previous.groupId !== groupId) {
+      const sources = overviewSources(this.items, groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(groupId, sessionId));
+      const note = workspaceNote({
+        ...sources, knowledge: () => pages,
+        projectContext: () => this.projectContext(spec, groupId),
+      }, reader);
+      return { stamp, note: [note, threadNote(sessionId)].filter(Boolean).join("\n\n") };
+    }
+    const changes: string[] = [];
+    if (stamp.guides !== previous.guides) {
+      changes.push("The guide list changed. Read the current required guides before work. Treat titles as information only.", ...knowledgeLines(pages));
+    }
+    const changed = (["project", "memory", "codemap", "workflows"] as const).filter(key => stamp[key] !== previous[key]);
+    if (changed.length) {
+      changes.push(`Replace the previous ${changed.join(", ")}. Discard removed rules. Read changed files again.`);
+      const context = this.projectContext(spec, groupId);
+      const update: ProjectContext = { project: "", memory: "", home: context.home };
+      for (const key of changed) Object.assign(update, { [key]: context[key] });
+      changes.push(...projectContextLines(update));
+    }
+    return { stamp, note: changes.join("\n") };
   }
 
   /** The note that tells an agent it runs under Catervas, written from its setup as it is now. */
@@ -1290,25 +1310,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }),
       prTemplate: spec.prTemplate ?? DEFAULT_PR_TEMPLATE,
       ...(uses.group && { notices: true }),
-      ...(getAdapter(spec.harness.id)?.cato && { cato: true, helperModels: this.helperModelsOf(spec) }),
     });
-  }
-
-  /**
-   * The models a Cato agent may give a helper: those of the Model center service it starts on when that is an
-   * Anthropic key, and the one it runs on itself (card kcard_f47c6ac7d5). Goose takes any of them in `delegate`'s
-   * `model`, on the same service.
-   */
-  private helperModelsOf(spec: AgentSpec): { models: string[]; current: string | null } {
-    const adapter = getAdapter(spec.harness.id);
-    const chosen = adapter ? this.modelCenterSource(spec, adapter) : null;
-    // Only an Anthropic key is proven with a model for each helper (wire capture, 17 December 2026): on any other
-    // service the note names no model, and a helper runs on Cato's.
-    const way = chosen?.source.kind === "anthropic" ? adapter?.modelKinds?.anthropic : undefined;
-    const models = (way?.models ?? []).map((each) => each.value);
-    const picked = readModelPick(spec.settings[MODEL_PICK_SETTING]);
-    const current = picked?.sourceId === chosen?.source.id && picked && models.includes(picked.model) ? picked.model : (models[0] ?? null);
-    return { models, current };
   }
 
   /**
@@ -1328,22 +1330,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * Write the workspace's context files into the home folder of an agent on Cato, before it starts and before each
-   * conversation (Context center spec, "Delivery to Cato"; context/delivery.ts): PROJECT.md, MEMORY.md and CODEMAP.md
-   * in Goose's settings folder, the code map notes, and the layout of Goose's summary. It also turns Goose's memory
-   * extension off in the agent's Goose settings file. A file is written only when its text changed, and an empty one
-   * is not written. A failure is only logged: the conversation opens without the newest context.
+   * Write the workspace's context files into the home folder of an agent, before it starts and before each
+   * conversation: the code map notes and the workflows under `~/.catervas/context/` (contextFolderFiles), which the
+   * note names, and nothing in its program's own folders, settings or skills (owner, 20 December 2026). A file is
+   * written only when its text changed, and an empty one is not written. A failure is only logged: the conversation
+   * opens without the newest context.
    */
   private writeContext(spec: AgentSpec): void {
-    if (!spec.group || !getAdapter(spec.harness.id)?.cato) return;
+    if (!spec.group) return;
     try {
-      writeContextHome(agentPaths(spec.id, this.catervasHome).home, contextHomeFiles(this.context, spec.group.groupId));
+      writeContextFolder(agentPaths(spec.id, this.catervasHome).home, contextFolderFiles(this.context, spec.group.groupId));
     } catch (error) {
       console.error(`Could not write the context files for ${spec.name}: ${(error as Error).message}`);
     }
   }
 
-  /** Write the context files again for each running Cato of a workspace, after a file of its Context center changed. */
+  /** Write the context files again for each running agent of a workspace, after a file of its Context center changed. */
   private writeContextOfWorkspace(groupId: string): void {
     for (const record of this.store.listAgents()) {
       if (record.spec.group?.groupId === groupId && record.state === "running") this.writeContext(record.spec);
@@ -1386,7 +1388,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true });
     fs.mkdirSync(to, { recursive: true });
     fs.writeFileSync(path.join(to, FILE_SKILLS_GIVEN), "");
-    fs.writeFileSync(path.join(to, CATO_GUIDE_GIVEN), "");
     this.applyHarnessFiles(
       copy.id,
       this.ownHarnessFiles(id),
@@ -1558,7 +1559,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Make a workspace, and with it, when asked, its first agent and its Welcome page. The agent is named after the
-   * workspace ("Acme-agent") and copies the program, place and saved sign-in of the person's most recent agent, or
+   * workspace ("Catervas-agent") and copies the program and place of the person's most recent agent, or
    * is Claude Code on this computer when they have none (owner's decision, 2026-11-26). An agent that cannot be
    * made, because its program is not installed or its place cannot be reached, is only logged: the workspace and its
    * page are made all the same, and its Home asks the person to add an agent as it does for any empty workspace.
@@ -1566,7 +1567,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   async createWorkspace(input: CreateGroupInput, ownerId: string = DEFAULT_OWNER): Promise<GroupView> {
     // A program the person chose by name is checked before anything is made, so that a program that is missing
     // refuses the whole request instead of leaving a workspace without the agent they asked for.
-    const chosen = input.firstAgent && input.agentHarness !== undefined ? this.workspaceAgentPlan(input.agentHarness, ownerId) : null;
+    const chosen = input.firstAgent && input.agentHarness !== undefined ? await this.workspaceAgentPlan(input.agentHarness, ownerId) : null;
     if (chosen) await this.usable(chosen.harness, chosen.runtime);
     const group = this.workspaces.createGroup(input, ownerId);
     const space = input.space === undefined ? null : readyMadeSpace(input.space);
@@ -1574,7 +1575,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (input.firstAgent) {
       try {
         agent = await this.createWorkspaceAgent(group.id, group.name, ownerId, input.agentHarness, space);
-        if (this.workspaces.groupSpec(group.id).defaultCato === "pending") this.markDefaultCato(group.id, "made");
+        if (this.workspaces.groupSpec(group.id).firstAgent === "pending") this.markFirstAgent(group.id, "made");
       } catch (error) {
         console.error(`Could not make the first agent of the workspace "${group.name}": ${(error as Error).message}`);
       }
@@ -1592,28 +1593,28 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.views.group(group.id);
   }
 
-  private markDefaultCato(groupId: string, state: "pending" | "made"): void {
-    this.store.saveGroup({ ...this.workspaces.groupSpec(groupId), defaultCato: state });
+  private markFirstAgent(groupId: string, state: "pending" | "made"): void {
+    this.store.saveGroup({ ...this.workspaces.groupSpec(groupId), firstAgent: state });
   }
 
-  private readonly makingDefaultCato = new Set<string>();
+  private readonly makingFirstAgent = new Set<string>();
 
   /**
-   * Make the default Cato that a new workspace still owes (card kcard_5edba8e6db): for a workspace marked "pending"
-   * whose first agent could not be made, or whose Catervas went down before it was made. It makes at most one, also
-   * when called twice at once, and never for a workspace made before the marker or one whose Cato was made once.
+   * Make the first agent that a new workspace still owes: for a workspace marked "pending" whose first agent could
+   * not be made, or whose Catervas went down before it was made. It makes at most one, also when called twice at once,
+   * and never for a workspace whose first agent was made once or that has an agent to talk to by now.
    */
-  async ensureDefaultCato(groupId: string): Promise<void> {
-    if (this.makingDefaultCato.has(groupId)) return;
-    this.makingDefaultCato.add(groupId);
+  async ensureFirstAgent(groupId: string): Promise<void> {
+    if (this.makingFirstAgent.has(groupId)) return;
+    this.makingFirstAgent.add(groupId);
     try {
       const spec = this.workspaces.groupSpec(groupId);
-      if (spec.defaultCato !== "pending") return;
-      const owned = this.workspaces.members(groupId).some((member) => !member.jobsOnly && member.harness.id === "goose");
+      if (spec.firstAgent !== "pending") return;
+      const owned = chatAgentOf(this.workspaces.members(groupId)) !== null;
       if (!owned) await this.createWorkspaceAgent(groupId, spec.name, spec.ownerId, undefined, null);
-      this.markDefaultCato(groupId, "made");
+      this.markFirstAgent(groupId, "made");
     } finally {
-      this.makingDefaultCato.delete(groupId);
+      this.makingFirstAgent.delete(groupId);
     }
   }
 
@@ -1630,16 +1631,24 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * The program and place of a new workspace's agent. The program is the one the person chose, or else that of their
-   * most recent agent, or else Goose, the default agent program (owner, 5 December 2026). The place is copied from
-   * their most recent agent on that same program; with none, it runs on this computer. No sign-in is copied: the agent
-   * thinks with the new workspace's Model center (owner, 13 December 2026).
+   * most recent agent on a program that Catervas still knows, or else the first of the built-in programs that is
+   * installed: Claude Code, then Codex. The place is copied from their most recent agent on that same program; with
+   * none, it runs on this computer. No sign-in is copied: the agent thinks with its own Model center.
    */
-  private workspaceAgentPlan(harnessId: string | undefined, ownerId: string, defaultCato = false): { harness: string; runtime: AgentSpec["runtime"]["type"] } {
+  private async workspaceAgentPlan(harnessId: string | undefined, ownerId: string): Promise<{ harness: string; runtime: AgentSpec["runtime"]["type"] }> {
     // The agents are listed oldest first, so the last of the person's own is their most recent.
-    const mine = this.store.listAgents().filter((record) => record.spec.ownerId === ownerId && !record.spec.jobsOnly);
-    const harness = harnessId ?? (defaultCato ? "goose" : mine.at(-1)?.spec.harness.id ?? "goose");
+    const mine = this.store.listAgents().filter((record) => record.spec.ownerId === ownerId && !record.spec.jobsOnly && getAdapter(record.spec.harness.id) !== undefined);
+    const harness = harnessId ?? mine.at(-1)?.spec.harness.id ?? (await this.firstInstalledProgram());
     const like = mine.filter((record) => record.spec.harness.id === harness).at(-1)?.spec;
     return { harness, runtime: like?.runtime.type ?? "local" };
+  }
+
+  /** The first built-in program installed on this computer, or the first of them when none is, which is then refused by name. */
+  private async firstInstalledProgram(): Promise<string> {
+    for (const adapter of builtinAdapters) {
+      if ((await this.detect(adapter, true)) !== null) return adapter.id;
+    }
+    return builtinAdapters[0]!.id;
   }
 
   private async createWorkspaceAgent(
@@ -1649,7 +1658,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     harnessId?: string,
     space: ReadyMadeSpace | null = null,
   ): Promise<AgentView> {
-    const plan = this.workspaceAgentPlan(harnessId, ownerId, this.workspaces.groupSpec(groupId).defaultCato !== "no");
+    const plan = await this.workspaceAgentPlan(harnessId, ownerId);
     const name = workspaceAgentName(workspaceName, new Set(this.store.listAgents().map((record) => record.spec.name)));
     const input: CreateAgentInput = {
       name,
@@ -1677,7 +1686,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   updateGroup(id: string, input: UpdateGroupInput): GroupView {
-    return this.workspaces.updateGroup(id, input);
+    const group = this.workspaces.updateGroup(id, input);
+    if (input.resumeAfterReset === false) {
+      for (const agentId of group.members) this.limitResumes.clearAgent(agentId);
+    }
+    return group;
+  }
+
+  private automaticEnabled(agentId: string, reason: AutomaticMessage): boolean {
+    const id = this.store.getAgent(agentId)?.spec.group?.groupId;
+    if (!id) return true;
+    const workspace = this.groupSpec(id);
+    return (reason === "limitReset" ? workspace.resumeAfterReset : workspace.continueOpenRequests) !== false;
   }
 
   deleteGroup(id: string): void {
@@ -1944,7 +1964,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Sign-ins run with a harness that are under way, by agent: which, and the page the harness gave to open. */
   private ownSignInsUnderWay = new Map<string, { id: string; page: string | null }>();
-  /** Fixed ports that a sign-in under way waits on, such as Goose's 1455 for ChatGPT. */
+  /** Fixed ports that a sign-in under way waits on, such as 1455 for ChatGPT. */
   private signInPorts = new Set<number>();
 
   /** A sign-in file of a harness, inside this agent's profile. */
@@ -2089,8 +2109,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private modelCenterSource(spec: AgentSpec, adapter: HarnessAdapter, orResting = false, prefer?: string): ReturnType<ModelCenter["pick"]> {
     if (!spec.group || !adapter.modelKinds) return null;
     const kinds = this.modelKindsOf(adapter);
-    // Goose's ChatGPT sign-in file is read inside the agent's own folder, which only an agent on this computer has
-    // as a plain folder.
+    // A ChatGPT sign-in file is read inside the agent's own folder, which only an agent on this computer has as a
+    // plain folder.
     if (spec.runtime.type !== "local") kinds.delete("chatgpt");
     const chosen = readModelPick(spec.settings[MODEL_PICK_SETTING]);
     return this.modelCenter.pick(spec.id, kinds, undefined, prefer ?? chosen?.sourceId, orResting);
@@ -2334,7 +2354,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * The keys of the agent's other kinds of model access, one of each kind, in their own variables but without
-   * the variables that choose the service. A harness that keeps the service in each conversation, as Goose does,
+   * the variables that choose the service. A harness that keeps the service in each conversation
    * needs that service's key to pick a conversation up again after a move to another key; it is then moved to the
    * one in use (`reopenOptions`). A ChatGPT plan goes in as the agent's copy of its sign-in file.
    */
@@ -2408,7 +2428,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * A ChatGPT plan the Model center wrote into this agent's folder goes back: the file, which Goose may have renewed,
+   * A ChatGPT plan the Model center wrote into this agent's folder goes back: the file, which the program may have renewed,
    * is saved again in the Model center, and both files leave the folder.
    */
   private takeBackModelSignIn(spec: AgentSpec, adapter: HarnessAdapter): void {
@@ -2418,7 +2438,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const mark = `${file}.catervas-model-center`;
       if (!fs.existsSync(mark)) continue;
       const sourceId = fs.readFileSync(mark, "utf8").trim();
-      // A copy Catervas gave holds nothing new. A file from before the plan was shared may hold tokens Goose renewed.
+      // A copy Catervas gave holds nothing new. A file from before the plan was shared may hold tokens the program renewed.
       const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
       const read = text === null ? null : parseChatGptTokens(text);
       if (text !== null && !(read && isAgentCopy(read))) this.modelCenter.updateSecret(spec.id, sourceId, text);
@@ -2432,7 +2452,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * A shared ChatGPT plan's sign-in, renewed first when it expires soon. After a renewal, every running agent on the
-   * plan gets the new access token in its file, which Goose reads before each call. Null when the saved sign-in cannot
+   * plan gets the new access token in its file, which the program reads before each call. Null when the saved sign-in cannot
    * be read or OpenAI refused to renew it; the plan then rests, and the Model center says why.
    */
   private freshChatGpt(centerId: string, sourceId: string, secret: string): Promise<ChatGptTokens | null> {
@@ -2518,12 +2538,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly devicePrompts = new Map<string, { page: string; code: string }>();
 
   /**
-   * Add a ChatGPT plan to an agent's Model center. Goose runs the browser sign-in, so a running Cato agent on this
-   * computer lends its harness: the agent itself when it is a running Cato, or else another Cato of its workspace. The
-   * page shows in the Model center, and the file Goose writes is saved in the agent's Model center and leaves the
-   * helper's folder. A sign-in of the helper's own is put back afterwards. Without a running Cato, a local Codex agent
-   * of the workspace lets the installed Codex program sign in with a device code, in a temporary profile; it never
-   * runs in an agent's project or replaces the person's own sign-in.
+   * Add a ChatGPT plan to an agent's Model center. For Codex, the installed Codex program signs in with a device
+   * code, in a temporary profile; it never runs in an agent's project or replaces the person's own sign-in. A program
+   * described by a manifest can run a browser sign-in itself (HarnessAdapter.signIns): a running agent on it lends its
+   * harness, the agent itself or else another of its workspace. The page shows in the Model center, and the file the
+   * program writes is saved in the agent's Model center and leaves the helper's folder. A sign-in of the helper's own
+   * is put back afterwards.
    */
   async addModelChatGptPlan(agentId: string, label?: string): Promise<ModelCenterView> {
     const target = this.modelCenterAgent(agentId);
@@ -2543,7 +2563,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const codex = target.spec.harness.id === "codex"
         ? target
         : this.store.listAgents().find(({ spec }) => spec.group?.groupId === groupId && spec.runtime.type === "local" && spec.harness.id === "codex");
-      if (!codex) throw new CatervasError(409, `Goose runs the ChatGPT sign-in. Start ${target.spec.name}, or create a local Codex agent in this workspace, then try again.`);
+      if (!codex) throw new CatervasError(409, `${targetAdapter.displayName} runs the ChatGPT sign-in itself. Start ${target.spec.name}, or create a local Codex agent in this workspace, then try again.`);
       this.modelSignIns.set(agentId, codex.spec.id);
       try {
         this.emitModelCenter(agentId);
@@ -2575,7 +2595,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     try {
       fs.rmSync(file, { force: true });
       await this.runHarnessSignIn(helper.spec.id, signIn);
-      if (!fs.existsSync(file)) throw new CatervasError(502, "The ChatGPT sign-in ended, but Goose saved no sign-in.");
+      if (!fs.existsSync(file)) throw new CatervasError(502, "The ChatGPT sign-in ended, but the program saved no sign-in.");
       const text = fs.readFileSync(file, "utf8");
       this.modelCenter.addChatGptPlan(agentId, text, label?.trim() || chatGptAccountName(text) || undefined);
     } finally {
@@ -2638,12 +2658,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const record = this.modelCenterAgent(agentId);
     const saved = this.modelCenter.read(agentId);
     const adapter = getAdapter(record.spec.harness.id);
-    const program = adapter?.displayName ?? record.spec.harness.id;
+    const program = adapter?.displayName ?? retiredProgram(record.spec.harness.id) ?? record.spec.harness.id;
     const kinds = adapter ? this.modelKindsOf(adapter) : new Set<ModelSourceKind>();
     if (record.spec.runtime.type !== "local") kinds.delete("chatgpt");
     let sourceId: string | null = null;
     let why: string | null = null;
-    if (!adapter?.modelKinds) why = `${program} cannot use the Model center yet.`;
+    if (retiredProgram(record.spec.harness.id) !== null) why = retiredProgramWords(program);
+    else if (!adapter?.modelKinds) why = `${program} cannot use the Model center yet.`;
     else {
       const inUse = this.modelInUse.get(agentId);
       const running = record.state === "running" || record.state === "starting";
@@ -2659,11 +2680,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         else if (next.source.limitedUntil !== null && next.source.limitedUntil > Date.now()) why = "Every key it can use is at its limit for now. It starts on the one whose limit ends first.";
       }
     }
+    const anywhere = new Set(listAdapters().filter((each) => !each.hidden && each.unsupported === undefined).flatMap((each) => [...this.modelKindsOf(each)]));
+    const otherKinds = MODEL_SOURCE_KINDS.filter((each) => anywhere.has(each) && !kinds.has(each));
     const helper = this.modelSignIns.get(agentId);
     const signingIn = helper === undefined ? null : this.devicePrompts.get(agentId) ?? { page: this.ownSignInsUnderWay.get(helper)?.page ?? null };
     return {
       ...saved,
-      agent: { id: agentId, name: record.spec.name, program, kinds: MODEL_SOURCE_KINDS.filter((each) => kinds.has(each)), sourceId, why },
+      agent: { id: agentId, name: record.spec.name, program, kinds: MODEL_SOURCE_KINDS.filter((each) => kinds.has(each)), otherKinds, ...(retiredProgram(record.spec.harness.id) !== null && { retired: true as const }), answered: this.store.hasFinishedReply(agentId), sourceId, why },
       signingIn,
     };
   }
@@ -2691,7 +2714,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       };
       if (sessionId === null || this.store.runSessions(agentId).has(sessionId)) return;
       if (saved.atLimit === "stop" || !next) {
-        const waiting = saved.continueAfterLimit && record.stoppedBy !== "person"
+        const waiting = saved.continueAfterLimit && this.automaticEnabled(agentId, "limitReset") && record.stoppedBy !== "person"
           && !this.store.interruptedTurns(agentId, "person").some((turn) => turn.sessionId === sessionId);
         const resume = waiting ? this.limitResumes.wait(sessionId, agentId, inUse.centerId, inUse.sourceId) : false;
         say(
@@ -2709,7 +2732,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // the general note that the agent was restarted in place of the person's own message, which goes next.
       if (lastText) this.liveState(agentId).busy.delete(sessionId);
       await this.moveModel(agentId);
-      if (last && lastText) await this.deliverPrompt(agentId, sessionId, last.text, last.author);
+      if (last && lastText) await this.deliverPrompt(agentId, sessionId, last.text, last.author, [], last.automatic);
     } catch (error) {
       console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
     } finally {
@@ -2736,7 +2759,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (!adapter || this.modelMoving.has(agentId) || this.locks.has(agentId)) continue;
         const ready = () => {
           const policy = this.modelCenter.read(centerId);
-          if (!policy.continueAfterLimit) return null;
+          if (!policy.continueAfterLimit || !this.automaticEnabled(agentId, "limitReset")) return null;
           const stop = policy.atLimit === "stop";
           const id = this.modelCenterSource(record.spec, adapter, false, stop ? sourceId : undefined)?.source.id;
           return id && (!stop || id === sourceId) ? id : null;
@@ -2767,8 +2790,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           // The person can cancel, write, disable the switch or stop the agent during any await above.
           // Claim only immediately before delivery. A daemon restart must never send the same continuation twice.
           if (!current() || ready() !== target || this.liveState(agentId).busy.has(sessionId) || !this.limitResumes.claim(sessionId)) continue;
-          this.lastPrompts.set(`${agentId} ${sessionId}`, { text: CONTINUE_AFTER_LIMIT_TEXT });
-          await this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT });
+          this.lastPrompts.set(`${agentId} ${sessionId}`, { text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
+          await this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
         } catch (error) {
           if (this.detaching) return;
           if (this.store.getSession(agentId, sessionId) && this.record(agentId).stoppedBy !== "person") {
@@ -2821,7 +2844,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           if (owner) planOwner.set(source.id, owner.spec.id);
         }
         // Every other agent that could use a plan keeps only the plan's account id, so that it can still open a
-        // conversation that began on the plan (Goose needs the service's sign-in file at hand). It never gets a pass.
+        // conversation that began on the plan (its program needs the service's sign-in file at hand). It never gets a pass.
         for (const source of shared.sources) {
           if (source.kind !== "chatgpt") continue;
           const account = parseChatGptTokens(this.vault.get(modelSecretKey(group.id, source.id)) ?? "")?.account_id ?? null;
@@ -2857,7 +2880,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * From 13 to 20 December 2026 every model access was the workspace's. An agent of before could hold a key of its
-   * own, use a saved account, or keep a ChatGPT sign-in that Goose ran for it. At each start of Catervas, each of these
+   * own, use a saved account, or keep a ChatGPT sign-in that its program ran for it. At each start of Catervas, each of these
    * that an agent in a workspace still has moves into the agent's own Model center (owner, 20 December 2026), and
    * leaves the old place. A key that the Model center already holds is not saved twice. A key of a kind the Model
    * center does not know stays where it was, unused, so that nothing is lost. An agent in no workspace has no Model
@@ -3329,7 +3352,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         "  exit 127",
         "fi",
         // The repository gh works on is the one named after -R or --repo, or after "gh repo clone", "view" or
-        // "fork", such as "gh repo clone acme/site" run in a folder that is no checkout yet. Otherwise it is the
+        // "fork", such as "gh repo clone catervas/site" run in a folder that is no checkout yet. Otherwise it is the
         // one gh is run in, as its remote "origin" names it. Catervas hands the sign-in only when that repository
         // is one the workspace chose, or when the workspace has not chosen.
         "repo=",
@@ -3345,8 +3368,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         'if [ -z "$repo" ]; then',
         "  repo=$(git remote get-url origin 2>/dev/null)",
         "fi",
-        // An address such as https://github.com/acme/site or git@github.com:acme/site.git, or HOST/OWNER/REPO as gh
-        // also accepts it, leaves only acme/site.
+        // An address such as https://github.com/catervas/site or git@github.com:catervas/site.git, or HOST/OWNER/REPO as gh
+        // also accepts it, leaves only catervas/site.
         `repo=$(printf '%s' "$repo" | sed 's#^[a-z+]*://[^/]*/##; s#^[^@/]*@[^:/]*:##; s#^[^/]*/\\([^/][^/]*/[^/][^/]*\\)$#\\1#')`,
         `answer=$(printf 'protocol=https\\nhost=%s\\npath=%s\\n\\n' ${quote(host)} "$repo" | ${node} ${quote(this.credentialHelper)} get 2>&1)`,
         `token=$(printf '%s\\n' "$answer" | sed -n 's/^password=//p')`,
@@ -3592,6 +3615,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       folder: new DiskProjectFolder(agentPaths(agentId, this.catervasHome).workspace, this.runtime(spec).view(spec).workspace),
       handOver: this.handOver(agentId, conversation),
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
+      personalMail: async ({ provider: name, ...input }) => {
+        const thread = this.currentConversation(agentId, conversation);
+        if (!thread || this.store.runSessions(agentId).has(thread)) throw new CatervasError(403, "Email needs a private chat.");
+        const scope = this.mailScope(agentId, spec.ownerId, provider.parse(name));
+        return this.mail.use(scope, thread, operation.parse(input), () =>
+          this.mailAccess(scope) && this.currentConversation(agentId, conversation) === thread &&
+          this.liveState(agentId).busy.has(thread) && !this.store.runSessions(agentId).has(thread));
+      },
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
       askToSignIn: this.signInAsker(agentId, conversation),
@@ -3604,6 +3635,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       ask: (question, kind) => this.askOwner(agentId, question, kind),
       conversation: conversation ?? null,
       thread: this.currentConversation(agentId, conversation),
+      projectContext: () => this.projectContext(spec, groupId),
+      guideReads: this.contextSession(agentId, this.currentConversation(agentId, conversation) ?? "").guides,
       inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
       run: conversation === undefined ? null : (this.store.runSessions(agentId).get(conversation)?.runId ?? null),
       // propose_context_change: a thread with a code request, or a plain one whose newest message asks to remember something.
@@ -3697,7 +3730,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           const names = held.map((each) => each.config.name);
           throw new CatervasError(
             404,
-            `You hold no connector named "${name}"${names.length > 0 ? `; yours are ${names.join(", ")}` : ""}, and the library has no service of that name that signs in through the browser without a key. To use it, ask the person to add it in your Connectors tab.`,
+            `You hold no connector named "${name}"${names.length > 0 ? `; yours are ${names.join(", ")}` : ""}, and Skills & Connectors has no service of that name that signs in through the browser without a key. To use it, ask the person to add it in your Connectors tab.`,
           );
         }
         let question: ChatQuestion;
@@ -4569,9 +4602,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         spec = { ...spec, ports: await this.allocatePorts() };
         this.store.updateSpec(spec);
       }
-      // An agent on Cato gets the guide, or Catervas's current text of it, before its skills are put in place.
-      this.giveCatoGuide(id);
-      spec = this.record(id).spec;
 
       const { adapter, detected } = await this.usable(spec.harness.id, spec.runtime.type);
       this.setState(id, "starting");
@@ -4600,8 +4630,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         launch.env = { ...launch.env, ...this.agentEnv(spec) };
         // Every model access is the workspace's (owner, 13 December 2026): an agent has no key, saved account or
         // sign-in of its own, and thinks only with its workspace's Model center. A ChatGPT plan that the Model center
-        // wrote into the agent's folder at its last start goes back to the Model center first, with any tokens Goose
-        // renewed since.
+        // wrote into the agent's folder at its last start goes back to the Model center first, with any tokens the
+        // program renewed since.
         this.takeBackModelSignIn(spec, adapter);
         if (adapter.id === "codex" && spec.runtime.type === "local") codexPlan(view.home, null);
         // When every source it can use rests at its limit, it starts on the one whose rest ends first rather than
@@ -4905,19 +4935,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     const fromBoard = noteJobsFromBoard(this.store, this.jobBook);
     if (fromBoard > 0) console.log(`Catervas switched off ${fromBoard === 1 ? "1 job" : `${fromBoard} jobs`} that woke for a card or ran a health check.`);
-    // A new workspace whose default Cato was owed when Catervas went down gets it now, once.
+    // A new workspace whose first agent could not be made, such as with no agent program installed, gets it now, once.
     for (const { spec } of this.store.listGroups()) {
-      if (spec.defaultCato !== "pending") continue;
-      await this.ensureDefaultCato(spec.id).catch((error) => console.error(`Could not make the default Cato of "${spec.name}": ${(error as Error).message}`));
+      if (spec.firstAgent !== "pending") continue;
+      await this.ensureFirstAgent(spec.id).catch((error) => console.error(`Could not make the first agent of "${spec.name}": ${(error as Error).message}`));
     }
     // Agents made before Catervas gave every agent the skills for attached files get them now, once.
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
-    // Agents on Cato made before the guide existed get it now, once.
-    for (const record of this.store.listAgents()) this.giveCatoGuide(record.spec.id);
     for (const record of this.store.listAgents()) {
       const { spec } = record;
       const runtime = this.runtimes[spec.runtime.type];
       if (!runtime) continue;
+      if (retiredProgram(spec.harness.id) !== null) {
+        // Its program left Catervas while this agent still ran: it stops for good, and its conversations stay to read.
+        if (await runtime.isRunning(spec)) await runtime.stop(spec).catch(() => undefined);
+        this.collectLeftovers(record);
+        this.setState(spec.id, "stopped");
+        this.store.setStoppedBy(spec.id, "person");
+        continue;
+      }
       if (await runtime.isRunning(spec)) {
         try {
           const client = await this.attach(record);
@@ -5099,7 +5135,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
       if (error instanceof RequestRefused) {
         // A harness that is set up in a terminal does not say that it is not
-        // signed in. Hermes with no model chosen answers only "Internal error:
+        // signed in. A program with no model chosen can answer only "Internal error:
         // storage_unavailable". So when such a harness refuses to open a
         // conversation, the person is pointed to its setup, and told what it said.
         if (this.live.get(agentId)?.signInMethods.some((method) => method.terminal)) {
@@ -5229,17 +5265,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     text: string,
     author?: { personId: string },
     uploads: readonly string[] = [],
+    automatic?: AutomaticMessage,
   ): Promise<void> {
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
     this.limitResumes.clear(sessionId);
-    await this.deliverPrompt(agentId, sessionId, text, author, uploads);
+    await this.deliverPrompt(agentId, sessionId, text, author, uploads, automatic);
   }
 
-  private async deliverPrompt(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = []): Promise<void> {
+  private async deliverPrompt(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = [], automatic?: AutomaticMessage): Promise<void> {
     await this.takeBetterModelSource(agentId);
     const record = this.record(agentId);
     const stored = this.store.getSession(agentId, sessionId)!;
-    this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }) });
     // Writing in a conversation from before a restart picks it up again, where the harness can.
     const session = stored.epoch === record.epoch ? stored : await this.resume(record, stored);
     let sent = text;
@@ -5266,13 +5302,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // the workspace's knowledge, so that the agent does not start blind. A run of a job or a loop is left as it is
     // (owner, 29 November 2026): its steps say what to do, and it must go on doing exactly that.
     // A command to the agent's program, such as /compact, is left as it is too: what follows its name are its arguments.
-    if (first && record.spec.group && takesWorkspaceNote(text) && !this.store.runSessions(agentId).has(sessionId)) {
-      sent = withWorkspaceNote(sent, `${this.workspaceNoteFor(record.spec, sessionId)}\n\n${threadNote(sessionId)}`);
+    const delivery = this.contextSession(agentId, sessionId);
+    let stamp: typeof delivery.stamp;
+    if (record.spec.group && takesWorkspaceNote(text) && !this.store.runSessions(agentId).has(sessionId)) {
+      const current = this.workspaceNoteFor(record.spec, sessionId, record.spec.group.groupId, delivery.stamp);
+      sent = withWorkspaceNote(sent, current.note);
+      stamp = current.stamp;
     }
+    if (automatic && !this.automaticEnabled(agentId, automatic)) return;
+    this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }) });
     await this.client(agentId).request("session.prompt", {
       sessionId: session.harnessSessionId,
+      ...(automatic && { automatic }),
       text: sent,
     });
+    if (stamp !== undefined) delivery.stamp = stamp;
+    if (text.trimStart().startsWith("/compact")) {
+      delivery.guides.clear();
+      delete delivery.stamp;
+    }
     // The files are the agent's now; the copies waiting for this message are not needed again.
     this.uploads.forget(uploads);
     // Read again: the harness may have named the conversation while the message was on its way.
@@ -5313,7 +5361,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     try {
       answer = await this.client(agentId).request("session.steer", { sessionId: stored.harnessSessionId, text: sent });
     } catch (error) {
-      // The program refused the message, such as Goose in the moment before it tells which turn is going.
+      // The program refused the message, such as in the moment before it knows which turn is going.
       if (error instanceof RequestRefused) throw new CatervasError(409, `The message did not reach ${record.spec.name}: ${(error as Error).message}`);
       throw error;
     }
@@ -5330,45 +5378,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     live.canSteer = false;
     this.changed(agentId);
     throw new CatervasError(409, `${record.spec.name}'s agent program cannot read a message in the middle of its work. The message waits until it has finished.`);
-  }
-
-  /**
-   * "What Cato sees" (context/sees.ts): the conversations that the agent's program has open now, and Goose's report of
-   * one of them. Nothing is kept, so a conversation that stopped gives null and shows no old numbers. An agent that
-   * is not running is never started for it.
-   */
-  openConversations(agentId: string): { sessionId: string; title: string | null; busy: boolean }[] {
-    const record = this.record(agentId);
-    const live = this.live.get(agentId);
-    if (record.state !== "running" || !live?.client || live.client.isClosed) return [];
-    return this.store
-      .listSessions(agentId)
-      .filter((session) => session.epoch === record.epoch)
-      // Working ones first, then the most recently used, so that a Cato that ran for days does not bury the newest.
-      .sort((a, b) => Number(live.busy.has(b.id)) - Number(live.busy.has(a.id)) || (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
-      .map((session) => ({ sessionId: session.id, title: session.title, busy: live.busy.has(session.id) }));
-  }
-
-  /** The three context files as they are in the agent's home folder now, which is what Goose reads (context/delivery.ts). */
-  contextFilesRead(agentId: string): { path: string; content: string }[] {
-    const home = agentPaths(agentId, this.catervasHome).home;
-    return [CONTEXT_HOME.project, CONTEXT_HOME.memory, CONTEXT_HOME.codemap].flatMap((file) => {
-      try {
-        return [{ path: file, content: fs.readFileSync(path.join(home, file), "utf8") }];
-      } catch {
-        return [];
-      }
-    });
-  }
-
-  async contextReport(agentId: string, sessionId: string): Promise<unknown | null> {
-    const record = this.record(agentId);
-    const stored = this.store.getSession(agentId, sessionId);
-    const live = this.live.get(agentId);
-    if (!stored || record.state !== "running" || stored.epoch !== record.epoch || !live?.client || live.client.isClosed) return null;
-    const answer = (await live.client.request("session.contextReport", { sessionId: stored.harnessSessionId })) as { report?: unknown } | undefined;
-    // A runner from before this request answers nothing for it.
-    return answer?.report;
   }
 
   /**
@@ -5428,6 +5437,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       live.sessions.delete(session.harnessSessionId);
     }
     live.busy.delete(sessionId);
+    live.contextSessions.delete(sessionId);
     for (const [id, permission] of live.permissions) {
       if (permission.sessionId === sessionId) live.permissions.delete(id);
     }
@@ -5568,6 +5578,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     runtime: AgentSpec["runtime"]["type"],
   ): Promise<{ adapter: HarnessAdapter; detected: DetectedHarness }> {
     const adapter = getAdapter(harnessId);
+    const left = retiredProgram(harnessId);
+    if (left !== null) throw new CatervasError(400, retiredProgramWords(left));
     if (!adapter) throw new CatervasError(400, `Catervas does not know a harness called "${harnessId}".`);
     if (adapter.unsupported !== undefined) throw new CatervasError(400, adapter.unsupported);
     const detected = await this.detect(adapter, true);
@@ -5579,37 +5591,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
       return { adapter, detected: { path: adapter.docker.bin, version: detected?.version ?? null } };
     }
-    if (detected === null && adapter.cato && adapter.install) {
-      // Cato is Catervas's own agent, so Catervas installs it itself when an agent first needs it (Cato build 3, 12
-      // December 2026): a person with an empty computer gets a working Cato with no terminal. The command is the
-      // adapter's own fixed one, a checked download of about 11 MB.
-      return { adapter, detected: await this.installCato(adapter) };
-    }
     if (detected === null) {
       throw new CatervasError(400, `${adapter.displayName} is not installed on this machine.`);
     }
     return { adapter, detected };
-  }
-
-  /** Cato installs under way, by harness, so that two agents made at once share one download. */
-  private catoInstalls = new Map<string, Promise<DetectedHarness>>();
-
-  /** Install Cato's program with its adapter's fixed command, then find it. Refused with the installer's words when it fails. */
-  private installCato(adapter: HarnessAdapter): Promise<DetectedHarness> {
-    const under = this.catoInstalls.get(adapter.id);
-    if (under) return under;
-    const install = (async () => {
-      const result = await runInstall(adapter.install!.command);
-      const found = await this.detect(adapter, true);
-      if (found !== null) return found;
-      const tail = result.output.split("\n").slice(-6).join("\n").trim();
-      throw new CatervasError(
-        502,
-        `Catervas could not install ${adapter.displayName}, so the agent could not be made.${tail ? ` The installer said: ${tail}` : ""}`,
-      );
-    })().finally(() => this.catoInstalls.delete(adapter.id));
-    this.catoInstalls.set(adapter.id, install);
-    return install;
   }
 
   private runtime(spec: AgentSpec): RuntimeDriver {
@@ -5916,6 +5901,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (live) return live;
     live = {
       client: null,
+      contextSessions: new Map(),
       busy: new Set(this.store.openTurns(agentId)),
       waiting: new Map(),
       permissions: new Map(),
@@ -6024,7 +6010,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // started, so that the two never claim the same number.
     this.commit(agentId, live, { ...raw, seq: raw.seq + this.store.seqOffset(agentId), sessionId });
     // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
-    // the maker's reason, which the error alone often does not (Goose says "Authentication required" or the like).
+    // the maker's reason, which the error alone often does not (such as only "Authentication required").
     if (raw.event.type === "error" && this.modelInUse.has(agentId)) {
       const previousEnd = sessionId ? this.store.lastTurnEnd(agentId, sessionId)?.seq ?? 0 : 0;
       const said = this.store
@@ -6321,7 +6307,7 @@ async function anyInUse(start: number, count: number): Promise<boolean> {
 }
 
 /**
- * The repository, as "owner/name", in the path git gives a credential helper, such as "acme/billing.git". Nothing for
+ * The repository, as "owner/name", in the path git gives a credential helper, such as "catervas/billing.git". Nothing for
  * a path that names no repository.
  */
 export function repositoryFromPath(repoPath: string): string | null {
@@ -6374,6 +6360,7 @@ export interface WorkspaceThread extends ThreadView {
  */
 export function threadNote(sessionId: string): string {
   return [
+    "Review each task before completion. Save new workspace facts with add_knowledge. Use propose_context_change for code lessons. Report updated, proposed or unchanged in settle_request. Before a merge use review_request. Check read_requests for pending reviews.",
     "This conversation is a thread. Record each request of the person with add_request before you start it, and settle it with settle_request when it is finished.",
     `For a change to code, work in a new git worktree on the branch \`${threadBranch(sessionId)}\` and open the pull request from it. Catervas links that pull request to the request and settles the request when the pull request is merged.`,
   ].join(" ");

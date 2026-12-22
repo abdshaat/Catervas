@@ -1,5 +1,7 @@
+import { Chooser } from "./Chooser";
+import { request } from "./requestProgress";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, BookOpen, Check, FileText, GitBranch, History, Inbox, ListChecks, Lock, Plus, RefreshCw, ScrollText, Trash2, X } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, ChevronDown, FileCode, FileText, GitBranch, History, Inbox, ListChecks, Lock, Plus, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
 import {
   ALWAYS_LOADED_KINDS,
   DEFAULT_WORKFLOWS,
@@ -22,14 +24,13 @@ import { ContextCenterSees } from "./ContextCenterSees";
 import { ago } from "./overview";
 import { store, useCatervas } from "./store";
 import { guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
-import { MAKE_TONE } from "./itemIcon";
 import { Button, EmptyNote, FIELD, ROW, rowTone, Switch } from "./ui";
 
 /*
  * The Context center (epic kcard_00f632befa, task kcard_15ba525201), the workspace tab "Context" at
- * /workspaces/:id/context. It shows the files Cato reads in each conversation of the workspace: the project
+ * /workspaces/:id/context. It shows the files the agents read in each conversation of the workspace: the project
  * description, the memory, the three workflows and the code map of each connected repository. The person edits a
- * file and saves it as a new version, reads its earlier versions, and approves or refuses the changes that Cato and
+ * file and saves it as a new version, reads its earlier versions, and approves or refuses the changes that agents and
  * the context jobs propose. Both hosts serve the same routes (daemon context/context-routes.ts and
  * context/codemap/routes.ts), so this screen is the same on both.
  *
@@ -93,7 +94,8 @@ export type Draft = { text: string } | { items: DraftItem[] };
 
 export const CONTEXT_WORDS = {
   title: "Context",
-  about: "What the agents of this workspace read: the files Cato reads in each conversation, and the guides, the pages for agents. Change them here, and approve or refuse the changes Cato proposes.",
+  about:
+    "What the agents of this workspace read: the project description, the memory, the workflows, the code map and the guides (the pages for agents). Change them here, and approve or refuse the changes that agents propose.",
   guides: "Guides",
   guidesAbout: "Pages for agents, such as rules, code maps, runbooks, decision logs and plans. Move a page here from its ⋯ menu.",
   noGuides: "No guides yet.",
@@ -103,18 +105,18 @@ export const CONTEXT_WORDS = {
   indexes: "Code map indexes",
   waiting: "Waiting proposals",
   repeats: "Repeated faults",
-  repeatsAbout: "Faults that came back in a later conversation of this workspace. The count goes down when the context helps Cato avoid them.",
+  repeatsAbout: "Faults that came back in a later conversation of this workspace. The count goes down when the context helps agents avoid them.",
   files: "Files",
   workflows: "Workflows",
   codemap: "Code map",
-  sees: "What Cato sees",
+  sees: "What agents see",
   noRepositories: "This workspace connects no GitHub repository yet, so it has no code map.",
   build: "Build the code map",
   rebuild: "Build again",
   building: "Building…",
   notBuilt: "Not built yet",
   old: "Old",
-  oldAbout: "The code changed after Catervas wrote this note. Cato proposes new items for it the next time its work touches this area.",
+  oldAbout: "The code changed after Catervas wrote this note. An agent proposes new items for it the next time its work touches this area.",
   save: "Save",
   saving: "Saving…",
   undo: "Undo changes",
@@ -131,7 +133,7 @@ export const CONTEXT_WORDS = {
   version: "Version",
   close: "Close",
   fromProposal: "from a proposal",
-  noWaiting: "No proposal waits for you. Cato proposes changes at the end of a card's work, and the context jobs propose some too.",
+  noWaiting: "No proposal waits for you. Agents propose changes after their work, and the context jobs propose some too.",
   acceptLessons: "Accept lessons by themselves",
   acceptLessonsAbout:
     "Catervas approves a proposal that has evidence. Rules from a person, changes to the project description and large removals still wait for you.",
@@ -147,7 +149,69 @@ export const CONTEXT_WORDS = {
   failed: "Catervas could not read the context of this workspace.",
   changedElsewhere: "This file changed while you edited it. Your text stays here, but a save is refused until you open the new version.",
   openNew: "Open the new version",
+  find: "Find a file by its name",
+  noMatch: "No file has this name.",
+  showMore: (count: number, left: number) => `Show ${Math.min(count, left)} more (${number(left)} not shown)`,
+  showFewer: "Show fewer",
+  projectEmpty:
+    "The project description is empty. Write here only what the code does not show: what the product does, who uses it, its repositories, its main rules, its base branch and the command that checks each repository. Every agent of this workspace reads it in each conversation.",
+  outline: "Start from an outline",
 };
+
+/** How many rows a long list of the left column shows first, and how many more each press of its button shows. */
+export const LIST_FIRST = 8;
+export const LIST_MORE = 20;
+/** The left column offers the field "Find a file" when its guides and code map notes are more than this. */
+const FIND_ABOVE = 12;
+
+/** The rows of a long list to show, and how many stay hidden. */
+export function listPage<T>(rows: readonly T[], shown: number): { rows: T[]; left: number } {
+  return { rows: rows.slice(0, shown), left: Math.max(0, rows.length - shown) };
+}
+
+/** Whether a file's name holds the words the person typed in "Find a file", in any case. */
+export function matchesName(name: string, query: string): boolean {
+  const wanted = query.trim().toLowerCase();
+  return wanted === "" || name.toLowerCase().includes(wanted);
+}
+
+/** The outline an empty project description starts from: one section for each subject of the spec. */
+export const PROJECT_OUTLINE = [
+  "## What the product does",
+  "",
+  "## Who uses it",
+  "",
+  "## Repositories",
+  "",
+  "## Main rules",
+  "",
+  "## Base branch",
+  "",
+  "main",
+  "",
+  "## Verify command",
+  "",
+].join("\n");
+
+/** The text the person typed in a file and did not save, kept while they open other files. */
+export type KeptDrafts = Record<string, { version: number; draft: Draft }>;
+
+/**
+ * The kept text of each workspace, outside the page, so that it also stays while the person opens a guide, which
+ * leaves the Context center, and comes back. It lasts until the dashboard is reloaded.
+ */
+const KEPT_BY_WORKSPACE = new Map<string, KeptDrafts>();
+export function keptDraftsOf(groupId: string): KeptDrafts {
+  let kept = KEPT_BY_WORKSPACE.get(groupId);
+  if (!kept) KEPT_BY_WORKSPACE.set(groupId, (kept = {}));
+  return kept;
+}
+
+/** The editor's state for a file opened again: the kept text while the file has the same version, else the saved text. */
+export function draftToOpen(file: ContextFile, kept: KeptDrafts): Draft {
+  const mine = kept[file.id];
+  return mine && mine.version === file.version ? mine.draft : draftOf(file);
+}
 
 const KIND_WORDS: Record<ContextItemKind, string> = {
   "project-fact": "Project fact",
@@ -259,7 +323,7 @@ class RouteError extends Error {
 }
 
 async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
-  const response = await fetch(route, {
+  const response = await request(route, {
     method,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -342,8 +406,42 @@ export function ContextFileList({
   onChoose: (choice: ContextChoice) => void;
   onBuild: (repository: string) => void;
 }) {
+  const [query, setQuery] = useState("");
+  // How many rows each long list shows: "guides", and each repository by its name.
+  const [shown, setShown] = useState<Record<string, number>>({});
   const one = (kind: ContextKind) => list.files.find((file) => file.kind === kind);
-  const workflows = list.files.filter((file) => file.kind === "workflow");
+  const finding = query.trim() !== "";
+  const workflows = list.files.filter((file) => file.kind === "workflow" && matchesName(fileTitle(file), query));
+  const allNotes = list.files.filter((file) => file.kind === "codemap-note");
+  const offerFind = guides.length + allNotes.length > FIND_ABOVE;
+  const foundGuides = guides.filter((guide) => matchesName(guide.name, query));
+  // While the person looks for a name, every match shows; else a long list shows one page of rows at a time.
+  const pageOf = <T,>(key: string, rows: T[]) => (finding ? { rows, left: 0 } : listPage(rows, shown[key] ?? LIST_FIRST));
+  const more = (key: string, left: number, total: number) =>
+    left > 0 ? (
+      <li>
+        <button
+          type="button"
+          className={`${ROW} ${rowTone(false)} text-ink-3`}
+          onClick={() =>
+            setShown((all) => ({
+              ...all,
+              [key]: (all[key] ?? LIST_FIRST) + LIST_MORE,
+            }))
+          }
+        >
+          <ChevronDown size={14} aria-hidden="true" className="shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{CONTEXT_WORDS.showMore(LIST_MORE, left)}</span>
+        </button>
+      </li>
+    ) : !finding && (shown[key] ?? LIST_FIRST) > LIST_FIRST && total > LIST_FIRST ? (
+      <li>
+        <button type="button" className={`${ROW} ${rowTone(false)} text-ink-3`} onClick={() => setShown((all) => ({ ...all, [key]: LIST_FIRST }))}>
+          <span className="min-w-0 flex-1 truncate">{CONTEXT_WORDS.showFewer}</span>
+        </button>
+      </li>
+    ) : null;
+  const guidePage = pageOf("guides", foundGuides);
   // The connected repositories, and any repository whose map the store still holds after it was disconnected.
   const names = [...new Set([...(repositories ?? []).map((each) => each.repository), ...list.files.filter((file) => file.repository).map((file) => file.repository!)])];
   const isChosen = (choice: ContextChoice) => JSON.stringify(choice) === JSON.stringify(chosen);
@@ -360,6 +458,19 @@ export function ContextFileList({
     file ? row({ kind: "file", id: file.id }, fileTitle(file), file.old ? <OldMark /> : null, icon) : null;
   return (
     <nav aria-label={CONTEXT_WORDS.files} className="space-y-4">
+      {offerFind && (
+        <label className="relative block">
+          <span className="sr-only">{CONTEXT_WORDS.find}</span>
+          <Search size={14} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
+          <input
+            type="search"
+            className={`${FIELD} h-8 w-full pl-8 text-[13px]`}
+            placeholder={CONTEXT_WORDS.find}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+      )}
       <ul>
         {row(
           { kind: "proposals" },
@@ -381,24 +492,26 @@ export function ContextFileList({
           {CONTEXT_WORDS.guides}
         </h3>
         {guides.length === 0 && <p className="px-2 text-[12.5px] text-ink-3">{CONTEXT_WORDS.noGuides}</p>}
+        {guides.length > 0 && foundGuides.length === 0 && <p className="px-2 text-[12.5px] text-ink-3">{CONTEXT_WORDS.noMatch}</p>}
         <ul aria-label={CONTEXT_WORDS.guides}>
-          {guides.map((guide) => {
+          {guidePage.rows.map((guide) => {
             const depth = Math.max(0, (guide.path ?? guide.name).split("/").length - 1);
             return (
               <li key={guide.id}>
                 <button type="button" className={`${ROW} ${rowTone(false)}`} style={{ paddingLeft: `${0.5 + depth * 0.85}rem` }} onClick={() => onOpenGuide?.(guide.id)}>
-                  <span className="shrink-0 text-ink-3">{guide.emoji ? <span aria-hidden="true">{guide.emoji}</span> : <FileText size={14} aria-hidden="true" className={MAKE_TONE.page} />}</span>
+                  <span className="shrink-0 text-ink-3">{guide.emoji ? <span aria-hidden="true">{guide.emoji}</span> : <FileText size={14} aria-hidden="true" />}</span>
                   <span className="min-w-0 flex-1 truncate">{guide.name}</span>
                   {guide.appendOnly && <Lock size={12} aria-label={CONTEXT_WORDS.appendOnly} className="shrink-0 text-ink-3" />}
                 </button>
               </li>
             );
           })}
+          {more("guides", guidePage.left, foundGuides.length)}
         </ul>
       </div>
       <div>
         <h3 className="px-2 pb-1 text-[11.5px] font-medium text-ink-3">{CONTEXT_WORDS.workflows}</h3>
-        <ul>{workflows.map((file) => fileRow(file))}</ul>
+        <ul>{workflows.map((file) => fileRow(file, <ListChecks size={14} aria-hidden="true" />))}</ul>
       </div>
       <div>
         <h3 className="px-2 pb-1 text-[11.5px] font-medium text-ink-3">{CONTEXT_WORDS.codemap}</h3>
@@ -406,7 +519,8 @@ export function ContextFileList({
         {names.map((repository) => {
           const connected = repositories?.find((each) => each.repository === repository);
           const index = list.files.find((file) => file.kind === "codemap-index" && file.repository === repository);
-          const notes = list.files.filter((file) => file.kind === "codemap-note" && file.repository === repository).sort((a, b) => a.name.localeCompare(b.name));
+          const notes = allNotes.filter((file) => file.repository === repository && matchesName(file.name, query)).sort((a, b) => a.name.localeCompare(b.name));
+          const notePage = pageOf(repository, notes);
           const message = buildMessages[repository];
           return (
             <section key={repository} aria-label={repository} className="mb-3">
@@ -428,8 +542,13 @@ export function ContextFileList({
                 </p>
               )}
               <ul>
-                {index ? fileRow(index) : <li className="px-2 text-[12.5px] text-ink-3">{CONTEXT_WORDS.notBuilt}</li>}
-                {notes.map((note) => fileRow(note))}
+                {index ? (
+                  fileRow(index, <FileCode size={14} aria-hidden="true" />)
+                ) : (
+                  <li className="px-2 text-[12.5px] text-ink-3">{CONTEXT_WORDS.notBuilt}</li>
+                )}
+                {notePage.rows.map((note) => fileRow(note, <FileCode size={14} aria-hidden="true" />))}
+                {more(repository, notePage.left, notes.length)}
               </ul>
             </section>
           );
@@ -438,6 +557,13 @@ export function ContextFileList({
     </nav>
   );
 }
+
+/** A text box as tall as its text, so that a long item reads in full with no scroll bar of its own. */
+const growToText = (box: HTMLTextAreaElement | null) => {
+  if (!box) return;
+  box.style.height = "auto";
+  box.style.height = `${box.scrollHeight + 2}px`;
+};
 
 /** One item of the memory or of a note's "Notes", in the editor. */
 function ItemRow({
@@ -453,12 +579,22 @@ function ItemRow({
   onChange: (item: DraftItem) => void;
   onRemove: () => void;
 }) {
+  const box = useRef<HTMLTextAreaElement | null>(null);
+  // The box takes the height of its text again after any change, Undo changes included, and when the window resizes.
+  useEffect(() => growToText(box.current), [item.text]);
+  useEffect(() => {
+    const again = () => growToText(box.current);
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, []);
   return (
     <li className="rounded-md border border-line px-3 py-2">
       <div className="flex items-start gap-2">
         <textarea
+          ref={box}
+          rows={2}
           aria-label={`Item ${position}`}
-          className={`${FIELD} min-h-[3.25rem] flex-1 resize-y text-[13px]`}
+          className={`${FIELD} min-h-[3.25rem] flex-1 resize-none overflow-hidden text-[13px] leading-relaxed`}
           value={item.text}
           onChange={(event) => onChange({ ...item, text: event.target.value })}
         />
@@ -467,16 +603,19 @@ function ItemRow({
         </Button>
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-ink-3">
-        <select aria-label={`Kind of item ${position}`} className={`${FIELD} h-7 w-auto text-[12px]`} value={item.kind} onChange={(event) => onChange({ ...item, kind: event.target.value as ContextItemKind })}>
-          {kinds.map((kind) => (
-            <option key={kind} value={kind}>
-              {KIND_WORDS[kind]}
-            </option>
-          ))}
-        </select>
+        <Chooser
+          look="field"
+          label={`Kind of item ${position}`}
+          size={16}
+          className="h-7 w-auto text-[12px]"
+          value={item.kind}
+          onChange={(next) => onChange({ ...item, kind: next as ContextItemKind })}
+          choices={kinds.map((value) => ({ value, name: KIND_WORDS[value] }))}
+        />
+        {item.date && <span className="tabular-nums">{item.date}</span>}
         {item.source && <span>From {item.source === "person" ? "the person" : item.source}</span>}
-        {item.evidence && <span className="min-w-0 truncate">Evidence: {item.evidence}</span>}
       </div>
+      {item.evidence && <p className="mt-1 text-[12px] leading-relaxed break-words text-ink-2">Evidence: {item.evidence}</p>}
     </li>
   );
 }
@@ -531,6 +670,14 @@ export function FileEditorView({
           <p className="mt-3 text-[12.5px] text-ink-2">{CONTEXT_WORDS.indexAbout}</p>
           <pre className="mt-2 max-h-[28rem] overflow-auto rounded-md bg-sunken px-3 py-2 font-mono text-[12px] whitespace-pre-wrap text-ink">{file.text}</pre>
         </>
+      )}
+      {file.kind === "project" && "text" in draft && draft.text.trim() === "" && (
+        <div className="mt-3 rounded-md bg-sunken px-3 py-2.5 text-[13px] text-ink-2">
+          <p>{CONTEXT_WORDS.projectEmpty}</p>
+          <Button className="mt-2" dense variant="plain" icon={<ScrollText size={14} aria-hidden="true" />} onClick={() => onDraft({ text: PROJECT_OUTLINE })}>
+            {CONTEXT_WORDS.outline}
+          </Button>
+        </div>
       )}
       {!readOnly && "text" in draft && (
         <textarea
@@ -737,6 +884,7 @@ export function ProposalsView({
   details,
   settings,
   settingsError,
+  settingPending,
   busy,
   errors,
   onSetting,
@@ -749,6 +897,7 @@ export function ProposalsView({
   details: Record<string, ContextFile>;
   settings: ContextSettingsView | null;
   settingsError: string | null;
+  settingPending?: boolean;
   busy: string | null;
   errors: Record<string, string>;
   onSetting: (on: boolean) => void;
@@ -767,7 +916,7 @@ export function ProposalsView({
             </p>
           )}
         </div>
-        <Switch on={settings?.acceptLessons ?? false} disabled={settings === null} label={CONTEXT_WORDS.acceptLessons} onChange={onSetting} />
+        <Switch on={settings?.acceptLessons ?? false} disabled={settings === null || settingPending} label={CONTEXT_WORDS.acceptLessons} onChange={onSetting} />
       </div>
       {proposals !== null && proposals.length === 0 && <EmptyNote>{CONTEXT_WORDS.noWaiting}</EmptyNote>}
       <ul className="space-y-3">
@@ -816,19 +965,29 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
   const [buildMessages, setBuildMessages] = useState<Record<string, { error: boolean; text: string }>>({});
   // The editor's state, read by the refresh without restarting it at each key press.
   const editing = useRef<{ file: ContextFile | null; draft: Draft | null }>({ file: null, draft: null });
+  // The text the person typed and did not save, for each file, kept while they open other files.
+  const kept = useRef<KeptDrafts>(keptDraftsOf(group.id));
+  // Only the newest open of a file shows, when two clicks come fast and their answers come in another order.
+  const opening = useRef(0);
+  // The right column, brought into view after a click, so that the chosen file never opens out of sight.
+  const shownPart = useRef<HTMLDivElement | null>(null);
   // The guides come with the workspace's items, which the daemon keeps up to date on the dashboard.
-  const fullGroup = useCatervas().groups.find((each) => each.id === group.id);
+  const state = useCatervas();
+  const fullGroup = state.groups.find((each) => each.id === group.id);
+  const agents = state.agents.filter((agent) => agent.group?.id === group.id && agent.retired === undefined).map((agent) => ({ name: agent.name }));
   const guides = fullGroup ? [...guidesOf(fullGroup)].sort((a, b) => (a.path ?? a.name).localeCompare(b.path ?? b.name)) : [];
   editing.current = { file, draft };
 
   const openFile = useCallback(
     async (fileId: string) => {
+      const number = ++opening.current;
       const [read, history] = await Promise.all([
         call<ContextFile>("GET", `${base}/files/${encodeURIComponent(fileId)}`),
         call<{ versions: ContextVersion[] }>("GET", `${base}/files/${encodeURIComponent(fileId)}/versions`),
       ]);
+      if (number !== opening.current) return;
       setFile(read);
-      setDraft(draftOf(read));
+      setDraft(draftToOpen(read, kept.current));
       setVersions(history.versions);
       setOpenVersion(null);
       setSaveError(null);
@@ -893,8 +1052,24 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
     if (!draftChanged(now.file, now.draft)) void openFile(summary.id).catch(() => undefined);
   }, [summary?.id, summary?.version, openFile]);
 
+  const keepDraft = () => {
+    const now = editing.current;
+    if (!now.file || !now.draft) return;
+    if (draftChanged(now.file, now.draft)) kept.current[now.file.id] = { version: now.file.version, draft: now.draft };
+    else delete kept.current[now.file.id];
+  };
+
+  const bringIntoView = () => {
+    const part = shownPart.current;
+    if (!part) return;
+    const top = part.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight * 0.5) part.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+
   const choose = (choice: ContextChoice) => {
+    keepDraft();
     setChosen(choice);
+    requestAnimationFrame(bringIntoView);
     if (choice.kind === "file") void openFile(choice.id).catch((error) => setSaveError(error instanceof Error ? error.message : String(error)));
   };
 
@@ -909,6 +1084,7 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
       answer = { error: error instanceof Error ? error.message : String(error) };
     }
     const next = afterSave(draft, answer);
+    if (next.saved) delete kept.current[file.id];
     setDraft(next.draft);
     setSaveError(next.error);
     setSaved(next.saved);
@@ -946,12 +1122,19 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
     setBuilding(null);
   };
 
+  const [settingPending, setSettingPending] = useState(false);
   const setting = async (on: boolean) => {
+    if (!settings || settingPending) return;
+    setSettingPending(true);
+    setSettings({ ...settings, acceptLessons: on });
     setSettingsError(null);
     try {
       setSettings(await call<ContextSettingsView>("PUT", `${base}/settings`, { acceptLessons: on }));
     } catch (error) {
+      setSettings(settings);
       setSettingsError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSettingPending(false);
     }
   };
 
@@ -970,18 +1153,24 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
       {list && <ContextSummary list={list} />}
       {list && (
         <div className="grid gap-4 md:grid-cols-[15rem_minmax(0,1fr)]">
-          <ContextFileList
-            list={list}
-            repositories={repositories}
-            chosen={chosen}
-            building={building}
-            buildMessages={buildMessages}
-            onChoose={choose}
-            onBuild={(repository) => void build(repository)}
-            guides={guides}
-            onOpenGuide={(id) => store.showItem(group.id, id)}
-          />
-          <div className="min-w-0 space-y-4">
+          {/* The left column scrolls by itself, so that a long list never pushes the open file out of sight. */}
+          <div className="md:sticky md:top-2 md:max-h-[calc(100dvh-6rem)] md:self-start md:overflow-y-auto md:pr-1">
+            <ContextFileList
+              list={list}
+              repositories={repositories}
+              chosen={chosen}
+              building={building}
+              buildMessages={buildMessages}
+              onChoose={choose}
+              onBuild={(repository) => void build(repository)}
+              guides={guides}
+              onOpenGuide={(id) => {
+                keepDraft();
+                store.showItem(group.id, id);
+              }}
+            />
+          </div>
+          <div ref={shownPart} className="min-w-0 scroll-mt-4 space-y-4">
             {chosen.kind === "proposals" && (
               <ProposalsView
                 proposals={proposals}
@@ -989,6 +1178,7 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
                 details={details}
                 settings={settings}
                 settingsError={settingsError}
+                settingPending={settingPending}
                 busy={busy}
                 errors={errors}
                 onSetting={(on) => void setting(on)}
@@ -996,7 +1186,15 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
                 onRefuse={(proposal) => void decide(proposal, "refuse")}
               />
             )}
-            {chosen.kind === "sees" && <ContextCenterSees groupId={group.id} />}
+            {chosen.kind === "sees" && (
+              <ContextCenterSees
+                agents={agents}
+                files={{
+                  project: list.files.find((each) => each.kind === "project")?.characters ?? 0,
+                  memory: list.files.find((each) => each.kind === "memory")?.characters ?? 0,
+                }}
+              />
+            )}
             {chosen.kind === "file" && file && draft && (
               <>
                 <FileEditorView
@@ -1013,6 +1211,7 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
                   }}
                   onSave={() => void save()}
                   onUndo={() => {
+                    delete kept.current[file.id];
                     setDraft(draftOf(file));
                     setSaveError(null);
                   }}

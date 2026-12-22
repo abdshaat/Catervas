@@ -1,27 +1,46 @@
 # Context center
 
-The Context center holds what Cato knows about the project of a workspace. Cato reads these files in each conversation of the workspace, so you do not tell it the same things again. Each workspace has its own context, and nothing in it reaches another workspace.
+The Context center gives each agent the same project rules, guides and lessons. New agents receive the current context at the first ordinary message. Each workspace has its own context, and nothing in it reaches another workspace.
 
 The Context center also holds the workspace's **guides**: the pages for agents, such as rules, code maps, runbooks, decision logs and the plans that agents build from. Pages for people stay in Artifacts. See [Guides](#guides) below.
 
 The context has four kinds of file:
 
 - **Project description**: the facts that the code does not show. Examples are what the product does, who uses it, its repositories, its base branch and the command that checks each repository.
-- **Memory**: a list of items. Each item is a lasting rule from a person, or a lesson that Cato learned, such as a trap to avoid.
-- **Workflows**: the steps that Cato follows to fix a bug, to build a feature and to build a new application.
+- **Memory**: a list of items. Each item is a lasting rule from a person, or a lesson that an agent learned, such as a trap to avoid.
+- **Workflows**: the steps that an agent follows to fix a bug, to build a feature and to build a new application.
 - **Code map**: for each connected GitHub repository, an index of its areas and one note for each area.
 
 ## Guides
 
-A guide is a page for the agents of the workspace, not for people. Every agent program reads guides: Cato, Claude Code, Codex and Hermes. A guide keeps every version, as any page does.
+A guide is a page for the agents of the workspace, not for people. Every agent of the workspace reads guides. A guide keeps every version, as any page does.
 
 - **Where guides show.** The Context center lists the guides under **Guides**. Press a guide to open it in the page editor. Guides do not show in Artifacts.
-- **What the agents know.** At the start of each conversation, Catervas tells the agent which guides there are and what the first line of each one says. Start that line with **Use when:**, for example "Use when: a deploy fails." The agent reads a guide when its line fits the task.
+- **Required guides come first.** Start a guide with `Use when: every task.` to make it required. Catervas also recognises **About this workspace**, **Standing rules** and **Agent guide: standing rules**. Keep required guides short. Put detailed steps in separate guides for specific tasks.
+- **Other guides depend on the task.** The first message includes a short list. Agents can search all guides. For example, a guide can start with `Use when: a release fails.`
 - **New guides.** When an agent makes a page whose first line starts with "Use when:", the page becomes a guide. A page that you or an agent make inside a guide is a guide too. A page that you write in the editor stays in Artifacts until you move it. Agents make guides for their own notes, rules and plans.
 - **Moving a page.** To move a page to the Context center, open its **⋯** menu and choose **Move to Context center**. To move a guide back, choose **Move to Artifacts**. The pages inside it move with it, and it keeps its text and versions.
 - **Append-only guides.** A guide can be append-only, such as a decision log. Agents can then only add text at its end, and you can still change any part of it. To switch this on or off, open the guide's **⋯** menu. A guide that moves back to Artifacts stops being append-only.
 
 When you update Catervas, it moves each page whose first line starts with "Use when:" to the Context center one time, with the pages inside it. A page that you move back to Artifacts after that stays there.
+
+## How agents receive changes
+
+Catervas checks the current project context before each ordinary message. A command keeps its own arguments. If a command starts the thread, the next ordinary message receives the context.
+
+A change to memory sends the current memory to the agent on its next ordinary message. Older versions remain available for recovery.
+
+In an ordinary thread, Catervas checks that the agent read each nonempty required guide before it changes workspace pages or settles a request. A change to a required guide requires a new read. This check applies to the workspace connection. It cannot check every local command or prove that an agent followed each instruction.
+
+## What happens after a task
+
+Before an agent settles a request, it must report one of three outcomes.
+
+- **Updated** means the agent reports that it saved a fact or corrected a guide.
+- **Proposed** means the agent reports that it proposed a code lesson. The usual approval rules still apply.
+- **Unchanged** means the agent found no new lesson. Catervas adds nothing to project memory.
+
+The agent can record the review before a merge. If a merge, a person or a job ends the task first, the review stays pending in the thread. The agent can check pending reviews through `read_requests` and record one through `review_request`. A review alone never adds text to shared memory.
 
 ## Opening the Context center
 
@@ -39,8 +58,12 @@ The top of the Context center shows four numbers:
 
 - **Loads on every call**: the characters of these three kinds of file together, against the limit of 12,000.
 - **Code map indexes**: the characters of the indexes of all repositories together, against their limit of 4,000.
-- **Waiting proposals**: the number of changes that Cato proposed and that wait for your answer.
-- **Repeated faults**: the number of times that a fault came back in a later conversation of this workspace. This number goes down when the context helps Cato avoid a fault.
+- **Waiting proposals**: the number of changes that agents proposed and that wait for your answer.
+- **Repeated faults**: the number of times that a fault came back in a later conversation of this workspace. This number goes down when the context helps agents avoid a fault.
+
+## Finding a file in a long list
+
+The list on the left scrolls by itself, so the file that you open stays in view. A long list of guides, or of the notes of one repository, shows its first 8 rows. Press **Show 20 more** at its end to see the next rows, and **Show fewer** to fold it again. When the list holds many files, type part of a name in **Find a file by its name** at its top. The list then shows every file whose name holds those letters.
 
 ## Changing a file
 
@@ -48,7 +71,7 @@ The top of the Context center shows four numbers:
 2. Change the text. For the memory and for the notes of the code map, change, add or remove items, and choose the kind of each item.
 3. Press **Save**.
 
-Each save makes a new version of the file. Cato reads the new version at its next step, also in a conversation that runs now.
+Each save makes a new version of the file. An agent in an open conversation gets the change with your next message.
 
 The editor shows the size of the file against its limit while you type. A number in red is over the limit. Catervas refuses a save over the file's limit, or over the limit of the text that loads on every call. The reason then shows under the editor, and your text stays in the editor, so you can make it shorter and save again.
 
@@ -56,18 +79,24 @@ If someone else saved the file while you edited it, Catervas refuses your save. 
 
 Press **Undo changes** to go back to the saved text.
 
+If you open another file or a guide before you save, Catervas keeps your text. When you come back to the file, your text is still in the editor. Catervas does not keep it after you reload the dashboard, or if someone saves the file in the meantime.
+
+Each item of the memory shows its full text, its kind, the day it was written, where it came from and its evidence.
+
+When the project description is empty, the editor says what to write in it. Press **Start from an outline** to fill the editor with one heading for each subject. Then write under each heading and press **Save**.
+
 ## Earlier versions
 
 The **History** under the editor lists each version of the file, the newest first. Each line says who saved the version and when. A version that came from an approved proposal says "from a proposal". Press a version to read its text.
 
-## Proposals from Cato
+## Proposals from agents
 
-In a thread with a request that changes code, Cato can propose one change to the context when it learns something. A proposal adds, changes or removes one item of the memory or of a code map note, or one section of the project description. Two jobs of Catervas also propose changes: one that keeps the files small, and one that looks each week for faults that repeat.
+In a thread with a request that changes code, an agent can propose one change to the context when it learns something. A proposal adds, changes or removes one item of the memory or of a code map note, or one section of the project description. Two jobs of Catervas also propose changes: one that keeps the files small, and one that looks each week for faults that repeat.
 
 Press **Waiting proposals** in the list to see them. Each proposal shows:
 
 - what it changes and in which file,
-- why Cato proposes it,
+- why the agent proposes it,
 - the evidence, such as a test, a pull request or a run,
 - the text now and the text after the change.
 
@@ -77,7 +106,7 @@ For each proposal, do one of these:
 - Press **Change, then approve** to change the text first. Then press **Approve**.
 - Press **Refuse** to leave the file as it is.
 
-In a conversation that you start with a plain message, Cato proposes a change only when you ask it to remember something. Questions, research and other short requests never change the context.
+In a conversation that you start with a plain message, an agent proposes a change only when you ask it to remember something. Questions, research and other short requests never change the context.
 
 ### Accept lessons by themselves
 
@@ -91,12 +120,16 @@ The setting is off at first. Only a person who can change the workspace's settin
 
 ## The code map
 
-The code map shows Cato where the code of each connected repository is. Catervas builds the index and the "Structure" part of each note from the code, with no model. Cato adds the "Notes" part, such as traps and the reasons for a design, through proposals.
+The code map shows the agents where the code of each connected repository is. Catervas builds the index and the "Structure" part of each note from the code, with no model. Agents add the "Notes" part, such as traps and the reasons for a design, through proposals.
 
 To build the code map, press **Build the code map** under the repository's name. If the map exists, the button says **Build again**. The workspace needs a GitHub account and a chosen repository first. See [GitHub](/guide/github). If Catervas cannot build the map, the reason shows under the button.
 
-After a merge to the base branch, Catervas checks the code map. A note whose folder changed is marked **Old**. Cato proposes new items for an old note the next time its work touches that area. Each build makes every note current again.
+After a merge to the base branch, Catervas checks the code map. A note whose folder changed is marked **Old**. An agent proposes new items for an old note the next time its work touches that area. Each build makes every note current again.
 
-## What Cato sees
+## What agents see
 
-Press **What Cato sees** to see the parts of Cato's context in a conversation that runs now, and their size. The size is in tokens, the pieces of words that the model reads. Choose the conversation from the list. When no conversation of Cato runs, this part shows no numbers.
+Press **What agents see** to learn what each agent of the workspace receives from the Context center.
+
+Every agent receives the project description, the memory, the code map index and the list of workflows in the note on the first message of each conversation. The code map notes and the workflows are Markdown files in the folder `~/.catervas/context` of the agent's home folder, and the note gives the path of each one. Catervas writes nothing in the agent program's own folders, settings or skills: the agent reads these files only when it needs them.
+
+This part also shows the size of the project description and of the memory, in characters.

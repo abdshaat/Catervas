@@ -20,7 +20,7 @@ Google's bulk-sender rules apply to mail sent to personal Gmail accounts, not to
 
 **Never send cold email from your primary domain.** One bad campaign can damage the domain your customers, invoices, and password resets depend on.
 
-1. **Buy secondary domains** that are obviously yours (`getacme.com`, `acmehq.com`, `tryacme.com`). Redirect each to your main site.
+1. **Buy secondary domains** that are obviously yours (`getexample.com`, `examplehq.com`, `tryexample.com`). Redirect each to your main site.
 2. **Authenticate every domain:** SPF, DKIM, and DMARC (start at `p=none` with reporting), aligned to the From domain. Add a custom tracking domain only if you track clicks (see Tracking, below).
 3. **Create 2–3 mailboxes per domain**, each a real-looking person with a name, photo, and signature. Never use aliases of a single mailbox; both Google and Microsoft treat that as abuse of their terms.
 4. **Only buy mailboxes from properly licensed tenants.** In late 2025 Google reportedly suspended large numbers of resold Workspace mailboxes built on education, nonprofit, or legacy accounts. Cheap "reseller" inboxes are disposable at best.

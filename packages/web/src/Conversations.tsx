@@ -3,11 +3,7 @@ import {
   ChevronDown,
   Clock,
   ExternalLink,
-  GitMerge,
-  GitPullRequest,
   GitPullRequestArrow,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
   LoaderCircle,
   PanelRight,
   Search,
@@ -17,9 +13,11 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AgentView, SessionView } from "@catervas/daemon";
+import { PullRequestSymbol } from "./PullRequestSymbol";
 import { buttonTitle, conversationGroups, isWorking, shownSessions, UNTITLED } from "./conversationMenu";
 import { remoteMark, statusMark, type RemoteMark, type StatusMark } from "./conversationMarks";
 import { store, useCatervas } from "./store";
+import { newChatWith } from "./Menu";
 import { choosePanel, usePanelChoice } from "./chatPanelChoice";
 import { canWrite } from "./agentState";
 import { ScheduleSymbol } from "./placeSymbols";
@@ -165,28 +163,25 @@ function StatusIcon({ mark }: { mark: StatusMark }) {
   );
 }
 
-const REMOTE_ICON = {
-  pushed: { Icon: GitPullRequestArrow, tone: "text-ink-3" },
-  draft: { Icon: GitPullRequestDraft, tone: "text-ink-3" },
-  open: { Icon: GitPullRequest, tone: "text-pr-open" },
-  merged: { Icon: GitMerge, tone: "text-pr-merged" },
-  closed: { Icon: GitPullRequestClosed, tone: "text-fail" },
-} as const;
+/** What a conversation did in a repository elsewhere: pushed only, or a pull request in GitHub's symbol and colour. */
+function RemoteSymbol({ mark }: { mark: RemoteMark }) {
+  if (mark.kind === "pushed") return <GitPullRequestArrow size={13} aria-hidden className="text-ink-3" />;
+  return <PullRequestSymbol state={mark.kind} size={13} />;
+}
 
 /** What a conversation did in a repository elsewhere. A pull request opens in a new tab. */
 function RemoteIcon({ mark, className }: { mark: RemoteMark; className: string }) {
-  const { Icon, tone } = REMOTE_ICON[mark.kind];
-  const box = `flex size-6 items-center justify-center rounded-md ${tone} ${className}`;
+  const box = `flex size-6 items-center justify-center rounded-md ${className}`;
   if (mark.url === null) {
     return (
       <span role="img" aria-label={mark.label} title={mark.label} className={box}>
-        <Icon size={13} aria-hidden />
+        <RemoteSymbol mark={mark} />
       </span>
     );
   }
   return (
     <a href={mark.url} target="_blank" rel="noreferrer" aria-label={mark.label} title={mark.label} className={`${box} hover:bg-hover`}>
-      <Icon size={13} aria-hidden />
+      <RemoteSymbol mark={mark} />
     </a>
   );
 }
@@ -423,16 +418,15 @@ export function ConversationBar({
           )}
         </Button>
       )}
-      {!agent.jobsOnly && (
+      {!agent.jobsOnly && agent.retired === undefined && (
         <Button
           variant="quiet"
           dense
           icon={<SquarePen size={14} aria-hidden />}
-          disabled={!running}
           aria-label="New conversation"
-          title={running ? (agent.state === "running" ? "Begin a new conversation" : `Begin a new conversation. ${agent.name} wakes up for it.`) : `Start ${agent.name} to begin a conversation`}
+          title={running ? "Begin a new conversation" : `Begin a new conversation. ${agent.name} wakes up for it.`}
           onClick={() => {
-            void store.newSession(agent.id);
+            newChatWith(agent);
             onPick();
           }}
         >
@@ -487,7 +481,7 @@ export function ConversationBar({
               )}
               {sessions.length === 0 && !agent.jobsOnly && (
                 <p className="px-2 py-1.5 text-[13px] text-ink-3">
-                  {running ? "No conversations yet." : `No conversations yet. Start ${agent.name} to begin one.`}
+                  {running ? "No conversations yet." : `No conversations yet. Your first message wakes ${agent.name} up.`}
                 </p>
               )}
               {sessions.length > 0 && groups.working.length === 0 && groups.bands.length === 0 && (

@@ -1,3 +1,4 @@
+import { provider as mailProvider } from "./mail-provider.js";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -57,8 +58,6 @@ import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
 import { registerContextRoutes } from "./context/context-routes.js";
 import { registerCodemapRoutes } from "./context/codemap/routes.js";
-import { registerCatoSeesRoutes } from "./context/sees.js";
-import { getAdapter } from "@catervas/adapters";
 import { registerJobsMcp } from "./jobs-mcp.js";
 import { parseLoopSave, parseLoopSettings, parseLoopTemplateDetails } from "./loop-book.js";
 import { parseJobSave } from "./job-book.js";
@@ -285,7 +284,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   const sidebarEntry = (item: ItemChange): WorkspaceItemSummary | null => {
     let entry = sidebarEntries.get(item);
     if (entry === undefined) {
-      entry = options.manager.items.summaryOne(item.id);
+      // A page or a sheet; a design system, whose content changed, through the list of artifacts (20 December 2026).
+      const items = options.manager.items;
+      entry = items.kindOf(item.id) === "design_system" ? items.artifactSummary(item.id) : items.summaryOne(item.id);
       sidebarEntries.set(item, entry);
     }
     return entry;
@@ -509,6 +510,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.removeGitHubAccount(request.params.id);
     return reply.code(204).send();
   });
+  routes.get<{ Params: Params }>("/api/github/accounts/:id/installation", async (request) =>
+    github.installation(request.params.id),
+  );
   routes.get<{ Params: Params }>("/api/github/accounts/:id/repositories", async (request) =>
     github.repositories(request.params.id),
   );
@@ -1044,7 +1048,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
     },
   });
-  // The Context center (context/): the context files Cato reads in each conversation, their versions and proposals.
+  // The Context center (context/): the context files the agents read in each conversation, their versions and proposals.
   registerContextRoutes(routes, {
     context: (groupId) => {
       manager.group(groupId);
@@ -1065,26 +1069,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.group(groupId);
       return manager.codemap;
     },
-  });
-  // "What Cato sees" (context/sees.ts): only this workspace's Cato agents that the caller may see, and only what
-  // their programs have open now.
-  const catoOf = (groupId: string, agentId: string, request: RouteRequest) => {
-    const agent = manager.workspaces.members(groupId).find((member) => member.id === agentId);
-    return agent !== undefined && getAdapter(agent.harness.id)?.cato === true && seesAgent(request, agentId);
-  };
-  registerCatoSeesRoutes(routes, {
-    conversations: async (groupId, request) => {
-      manager.group(groupId);
-      return manager.workspaces
-        .members(groupId)
-        .filter((member) => catoOf(groupId, member.id, request))
-        .flatMap((member) => manager.openConversations(member.id).map((open) => ({ agentId: member.id, agentName: member.name, ...open })));
-    },
-    report: async (groupId, agentId, sessionId, request) => {
-      manager.group(groupId);
-      return catoOf(groupId, agentId, request) ? manager.contextReport(agentId, sessionId) : null;
-    },
-    delivered: (_groupId, agentId) => ({ write: manager.contextFilesRead(agentId) }),
   });
   // A workspace's export on a schedule into storage the company owns. Only an Owner sets it; agents have no tool for it.
   routes.get<{ Params: Params }>("/api/groups/:id/export", async (request) => {
@@ -1529,6 +1513,33 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
         send({ type: "error", error: (error as Error).message });
       }
     });
+  });
+
+  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", (request, reply) => {
+    reply.header("cache-control", "no-store");
+    const status = (provider: "gmail" | "outlook") => {
+      const s = manager.mailScope(request.params.id, personOf(request).id, provider);
+      const { thread } = z.object({ thread: z.string().optional() }).parse(request.query);
+      return { ...manager.mail.status(s), review: thread ? manager.mail.review(s, thread) : undefined };
+    };
+    return { gmail: status("gmail"), outlook: status("outlook") };
+  });
+  routes.post<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    const body = z.object({
+      provider: mailProvider,
+      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer"]),
+    }).parse(request.body);
+    const s = manager.mailScope(request.params.id, personOf(request).id, body.provider);
+    if (body.action === "connect" || body.action === "enable") {
+      return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s));
+    }
+    if (body.action === "answer") {
+      const { thread, id, allow } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean() }).parse(request.body);
+      manager.mail.answer(s, thread, id, allow);
+    } else if (body.action === "cancel") manager.mail.cancel(s);
+    else manager.mail.disconnect(s);
+    return manager.mail.status(s);
   });
 
   await registerConnectorProxy(app, manager);

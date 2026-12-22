@@ -4,13 +4,13 @@
 
 While you have no workspace, the dashboard opens on **Set up your first project**. Every project gets its own workspace and its own agent, so give each product or client a project of its own. The page has three parts:
 
-1. **What is the project called?** Type the name of one product or one client, such as "Acme Studio". The workspace takes this name, and you can rename it later.
+1. **What is the project called?** Type the name of one product or one client, such as "Catervas website". The workspace takes this name, and you can rename it later.
 2. **What kind of project is it?** Choose one of six kinds: **Software product**, **Financial management**, **Content generation**, **Marketing**, **Client work** or **Something else**. The first four are [ready-made spaces](/guide/workspaces#ready-made-spaces): the workspace starts with starter pages, a ready-made set of skills and connectors, and a job for that kind of work.
 3. **Connect**, with GitHub's logo. After you press **Make the workspace**, this part signs the new workspace in to GitHub on the same page. GitHub is where code is kept. The workspace's agents then work as your GitHub account.
 
 For **Something else**, you can describe the project in a few words. Catervas keeps those words to remember what the project is for.
 
-Above **Make the workspace**, a yellow figure shows the workspace's agent: **Cato**, Catervas's own agent, built on Goose. If Cato is not on your computer yet, Catervas installs it for you when it makes the workspace, a download of about 11 MB. To choose another agent program, press **Other agent programs**. **Make the workspace** makes the workspace and its agent. Then sign the workspace in to GitHub in the third part: choose one of the GitHub accounts that this computer is signed in to.
+Above **Make the workspace**, **Its agent** shows the agent program of the workspace's agent. Choose **Claude Code** or **Codex**. If neither is on your computer yet, this place lists both with an **Install** button. **Make the workspace** makes the workspace and its agent. Then sign the workspace in to GitHub in the third part: choose one of the GitHub accounts that this computer is signed in to.
 
 **Open the workspace** takes you to the workspace's Home. You can also connect GitHub later, from the GitHub button at the right end of the bar at the top. Each later product or client gets a new workspace, from the switcher at the top of the sidebar.
 
@@ -22,7 +22,7 @@ The **×** at the top right of the checklist hides it from Home. The **First ste
 
 ## Making an agent by hand
 
-The first time you open the dashboard, it lists Cato first, then the other agent programs that Catervas found on your computer under **Other agent programs**, each with its logo. Catervas installs Cato itself when you start a Cato agent. The small **i** beside a name shows its version, and the round arrow looks for the programs again. Catervas lists the programs that it did not find under **Not installed on this machine**. To install one of these programs, do these steps:
+The first time you open the dashboard, it lists the agent programs that Catervas found on your computer, each with its logo. The small **i** beside a name shows its version, and the round arrow looks for the programs again. Catervas lists the programs that it did not find under **Not installed on this machine**. To install one of these programs, do these steps:
 
 1. Press **Install**.
 2. Check the command that Catervas shows you.
@@ -32,9 +32,9 @@ The first time you open the dashboard, it lists Cato first, then the other agent
 
 ## 1. Choose an agent program
 
-Press **Start an agent** next to the program that you want, such as Cato. Your first agent always goes into a workspace. This workspace is the one that you made on **Set up your first project**. Every new workspace that starts with an agent gets one Cato, whatever program your other agents use. If Catervas cannot make it at once, it makes it when it starts again. It never makes a second one, and it never adds one to a workspace that you made earlier.
+Press **Start an agent** next to the program that you want, such as Claude Code. Your first agent always goes into a workspace. This workspace is the one that you made on **Set up your first project**. If Catervas cannot make the agent of a new workspace at once, it makes it when it starts again. It never makes a second one, and it never adds one to a workspace that you made earlier.
 
-An agent made with a new workspace takes its name from the workspace, such as "My first workspace-agent". The new workspace starts with a page called **Welcome** that introduces the main places. A workspace made on **Set up your first project** gets a Cato agent on this computer at once, unless you chose another program. The checklist's step **Add an agent to it** then ticks itself.
+An agent made with a new workspace takes its name from the workspace, such as "My first workspace-agent". The new workspace starts with a page called **Welcome** that introduces the main places. A workspace made on **Set up your first project** gets its agent on this computer at once, on the program that you chose. The checklist's step **Add an agent to it** then ticks itself.
 
 You cannot move an agent into a workspace later, and only agents in a workspace can use pages, threads and jobs. A workspace can hold several agents. Later, you can make another agent with one of these controls:
 
@@ -65,7 +65,7 @@ Catervas makes the copy one time only. What the agent learns or changes after th
 
 ## 4. Give it a model
 
-The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the agent's own Model center, and no other agent uses it. A new Cato agent asks for a model in its chat, in the box **Connect Cato to a model**. The box takes a ChatGPT plan, an Anthropic API key, a Claude subscription token or an OpenRouter key. [Giving agents a model](/guide/signing-in#connect-cato-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, on the agent's tab in the Model center.
+The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the agent's own Model center, and no other agent uses it. A new agent asks for a model in its chat. For Claude Code, the box takes an Anthropic API key or a Claude subscription token. For Codex, it takes a ChatGPT plan. [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, on the agent's tab in the Model center.
 
 ## 5. Talk to it
 

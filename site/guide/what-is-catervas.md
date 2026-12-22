@@ -8,7 +8,7 @@ description: Catervas gives every project its own workspace and its own AI agent
 
 Catervas is open source under the MIT License, and it is released. [Release status](/guide/status) lists what is tried and what is not.
 
-Every new workspace gets **Cato**, an agent program built on the open-source program Goose. Catervas installs Cato by itself. On your own computer, you can also choose Claude Code, Codex or Hermes.
+Each agent runs on an **agent program** on your computer: **Claude Code** or **Codex**. If neither is there, Catervas offers to install one for you.
 
 ## Who it is for
 
@@ -45,12 +45,12 @@ Each workspace keeps these things for its own project:
 - Make jobs: work that starts by itself on a schedule and asks you where it needs an answer.
 - Ask an agent for anything in a thread. The agent keeps a list of your requests, and Catervas follows each thread until every request is finished. A change to code is finished only when its pull request is merged.
 - See on **Waiting on you** every thread that still needs something, and on **Settled** what is finished.
-- Keep each project's context in the Context center: a project description, a memory and notes on the code. Cato reads it, and you approve each change that Cato suggests.
+- Keep each project's context in the Context center: a project description, a memory and notes on the code. Every agent of the workspace reads it, and you approve each change that an agent suggests.
 - Run an agent as a normal program on your computer, or inside its own Docker container.
 
 ## What Catervas does not do
 
-Catervas provides no AI model. It does not include, resell or charge for model use. Each workspace uses your own key or plan from the company that makes the model. Examples are an Anthropic API key, a Claude subscription, a ChatGPT plan and an OpenRouter account. You keep them in each agent's Model center, and you pay that company directly.
+Catervas provides no AI model. It does not include, resell or charge for model use. Each workspace uses your own key or plan from the company that makes the model. Examples are an Anthropic API key, a Claude subscription and a ChatGPT plan. You keep them in each agent's Model center, and you pay that company directly.
 
 Catervas is not a hosted service. It runs on your computer, and only that computer can open the dashboard. You do not need a Catervas account. Catervas is open source under the MIT License.
 

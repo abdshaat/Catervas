@@ -3,8 +3,8 @@ import { buildTranscript, type Transcript } from "./chat";
 
 /**
  * A subagent that the main agent of a conversation started (owner, 15 December 2026, card kcard_e92066c12f): Claude
- * Code's Agent call, or Cato's (Goose's) delegate call. The Progress panel lists each one, and a click opens its thread
- * beside the chat.
+ * Code's Agent call, or, in a conversation from before 21 December 2026, Cato's delegate call. The
+ * Progress panel lists each one, and a click opens its thread beside the chat.
  */
 export interface Subagent {
   /** The id of the call that started it, which marks every step it took. */
@@ -100,9 +100,10 @@ const record = (value: unknown): Record<string, unknown> => (value && typeof val
 const words = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value.trim() : null);
 
 /**
- * Whether a call started a subagent, by what went into it: Claude Code's Agent tool, or Goose's delegate. A real Claude
- * Code (Haiku, 15 December 2026) named the call "Task", then renamed it after its description, and gave no
- * subagent_type, so the first name counts, so that a subagent shows before its first step.
+ * Whether a call started a subagent, by what went into it: Claude Code's Agent tool, or the delegate call of
+ * Cato, an agent program that left Catervas and whose conversations stay to read. A real Claude Code (Haiku,
+ * 15 December 2026) named the call "Task", then renamed it after its description, and gave no subagent_type, so the
+ * first name counts, so that a subagent shows before its first step.
  */
 function startsSubagent(call: Call, marked: Set<string>): boolean {
   if (marked.has(call.id) || call.task !== null) return true;
@@ -132,7 +133,7 @@ export function outputText(output: unknown): string | null {
 /** Claude Code's answer to a launch in the background, which is a note for the model and not the subagent's answer. */
 const LAUNCH_NOTE = /^Async agent launched successfully/;
 
-/** Cato's (Goose's) answer to a delegate call in a conversation from before 17 December 2026, which is a note too. */
+/** Cato's answer to a delegate call in a conversation from before 17 December 2026, which is a note too. */
 const DELEGATED_NOTE = /^Delegated to subagent \S+$/;
 
 /** What a subagent's step does, as its latest step shows it: the command it runs, or the tool's name. */
@@ -233,14 +234,14 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
       ended = null;
     }
     const type = words(call.input.subagent_type);
-    const goose = /delegate/i.test(call.name) && type === null;
+    const delegated = /delegate/i.test(call.name) && type === null;
     // Cato's helper has no short name of its own, so the first line of its instructions names it.
     const firstLine = words(call.input.instructions)?.split("\n")[0]!.slice(0, 80) ?? null;
-    const name = words(call.input.description) ?? (goose ? (firstLine ?? "Helper") : call.name.trim() === "" || /^(Agent|Task)$/.test(call.name) ? "Subagent" : call.name.trim());
+    const name = words(call.input.description) ?? (delegated ? (firstLine ?? "Helper") : call.name.trim() === "" || /^(Agent|Task)$/.test(call.name) ? "Subagent" : call.name.trim());
     list.push({
       id: call.id,
       name,
-      kind: type !== null ? (KIND_WORDS[type] ?? type.replace(/[-_]+/g, " ").replace(/^\w/, (letter) => letter.toUpperCase())) : goose ? "Cato helper" : null,
+      kind: type !== null ? (KIND_WORDS[type] ?? type.replace(/[-_]+/g, " ").replace(/^\w/, (letter) => letter.toUpperCase())) : delegated ? "Cato helper" : null,
       instructions: words(call.input.prompt) ?? words(call.input.instructions),
       background,
       state,

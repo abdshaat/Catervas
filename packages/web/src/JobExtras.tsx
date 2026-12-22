@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { useState } from "react";
 import type { AgentView, JobDetail } from "@catervas/daemon";
 import type { Draft } from "./jobEdit";
@@ -6,7 +7,7 @@ import { Button, FIELD } from "./ui";
 
 /** The models a job can choose from: those its agent's program offers, as the job or the agent last heard them. */
 export function modelChoices(detail: JobDetail | null, runner: AgentView | undefined): { value: string; label: string }[] {
-  if (detail?.models && detail.models.length > 0) return detail.models;
+  if (runner && detail?.agent?.id === runner.id && detail.models?.length) return detail.models;
   const option = runner?.options.find((each) => each.category === "model");
   return option ? option.choices.map((choice) => ({ value: choice.value, label: choice.name || choice.value })) : [];
 }
@@ -57,19 +58,19 @@ export function JobExtrasSettings({
       <div className="space-y-1">
         <label className="block space-y-1">
           <span className="font-medium">Model</span>
-          <select
-            className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`}
+          <Chooser
+            look="field"
+            label="Model"
+            className="w-full max-sm:h-11 pointer-coarse:h-11"
             value={draft.model ?? ""}
-            onChange={(event) => update({ ...draft, model: event.target.value === "" ? null : event.target.value })}
-          >
-            <option value="">Same as the agent</option>
-            {models.map((each) => (
-              <option key={each.value} value={each.value}>
-                {each.label}
-              </option>
-            ))}
-            {draft.model !== null && !models.some((each) => each.value === draft.model) && <option value={draft.model}>{draft.model}</option>}
-          </select>
+            onChange={(next) => update({ ...draft, model: next === "" ? null : next })}
+            choices={[
+              { value: "", name: "Same as the agent" },
+              ...models.map(({ value, label }) => ({ value, name: label })),
+              ...(draft.model !== null && !models.some((each) => each.value === draft.model)
+                ? [{ value: draft.model, name: draft.model }] : []),
+            ]}
+          />
         </label>
         <p className="text-[12px] text-ink-2">
           {models.length === 0
@@ -84,7 +85,7 @@ export function JobExtrasSettings({
       <div className="space-y-2">
         <span className="block font-medium">Only for this job</span>
         <p className="text-[12px] text-ink-2">
-          Connectors and skills from the Library, given to this job's runs and taken away when each run ends. The agent's ordinary chats never
+          Connectors and skills from Skills & Connectors, given to this job's runs and taken away when each run ends. The agent's ordinary chats never
           see them, so their cost stays with this job.
         </p>
         <ul className="space-y-2" aria-label="Connectors and skills for this job">
@@ -118,39 +119,26 @@ export function JobExtrasSettings({
         {(left.connectors.length > 0 || left.skills.length > 0) && (
           <label className="block space-y-1">
             <span className="sr-only">Add a connector or skill to this job</span>
-            <select
-              className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`}
+            <Chooser
+              look="field"
+              label="Add a connector or skill to this job"
+              placeholder="Add a connector or skill…"
+              className="w-full max-sm:h-11 pointer-coarse:h-11"
               value=""
-              onChange={(event) => {
-                const [kind, name] = event.target.value.split(":", 2) as [string, string];
+              onChange={(next) => {
+                const [kind, name] = next.split(":", 2) as [string, string];
                 if (kind === "c") update({ ...draft, connectors: [...draft.connectors, name] });
                 if (kind === "s") update({ ...draft, skills: [...draft.skills, name] });
               }}
-            >
-              <option value="">Add a connector or skill…</option>
-              {left.connectors.length > 0 && (
-                <optgroup label="Connectors">
-                  {left.connectors.map((name) => (
-                    <option key={name} value={`c:${name}`}>
-                      {name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {left.skills.length > 0 && (
-                <optgroup label="Skills">
-                  {left.skills.map((name) => (
-                    <option key={name} value={`s:${name}`}>
-                      {name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+              choices={[
+                ...left.connectors.map((name) => ({ value: `c:${name}`, name, group: "Connectors" })),
+                ...left.skills.map((name) => ({ value: `s:${name}`, name, group: "Skills" })),
+              ]}
+            />
           </label>
         )}
         {shelf.connectors.length === 0 && shelf.skills.length === 0 && (
-          <p className="text-[12px] text-ink-3">Nothing is in the Library yet. Add a connector or skill there first.</p>
+          <p className="text-[12px] text-ink-3">Nothing is in Skills & Connectors yet. Add a connector or skill there first.</p>
         )}
       </div>
       )}

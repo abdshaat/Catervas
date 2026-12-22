@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import {
   ArrowDown,
   ArrowUp,
@@ -47,15 +48,15 @@ import {
   type DraftStep,
   type EditKind,
 } from "./jobEdit";
-import { JobExtrasSettings } from "./JobExtras";
-import { BackToJobs, EFFORT_HELP, everyWords, KindLabel, Label, showJob, wakesWords, type JobsOwner } from "./JobParts";
+import { JobExtrasSettings, modelChoices } from "./JobExtras";
+import { BackToJobs, EFFORT_HELP, everyWords, KindLabel, Label, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { NewJobChat } from "./NewJobChat";
 import { ScheduleList } from "./ScheduleList";
 import { runStats } from "./scheduleLogic";
 import { FloatingMenu, MenuItem, MenuSeparator, anchorBelow } from "./Menu";
 import { ago, wakeWords } from "./overview";
 import { HttpError, store, useCatervas } from "./store";
-import { Button, EmptyNote, FIELD, Seal, Switch } from "./ui";
+import { Button, EmptyNote, FIELD, Seal } from "./ui";
 
 /** What each kind of step is, in a sentence, as "Add a step" explains it. */
 const KIND_HELP: Record<EditKind, string> = {
@@ -223,7 +224,8 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
       effort = "low";
       setEffortNote(`${agent?.name ?? "That agent"}'s program has no level called "${draft.effort}", so the effort went back to Low.`);
     } else setEffortNote(null);
-    update({ ...draft, runner: id, effort });
+    const model = modelChoices(detail, agent).some((choice) => choice.value === draft.model) ? draft.model : null;
+    update({ ...draft, runner: id, effort, model });
   };
   const save = async () => {
     setSaving(true);
@@ -291,14 +293,15 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
       ) : (
       <label className="block space-y-1">
         <span className="font-medium">Runs as</span>
-        <select className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`} value={draft.runner ?? ""} onChange={(event) => chooseRunner(event.target.value)}>
-          {draft.runner === null && <option value="">Choose an agent</option>}
-          {members.map((agent) => (
-            <option key={agent.id} value={agent.id}>
-              {agent.name}
-            </option>
-          ))}
-        </select>
+        <Chooser
+          look="field"
+          label="Runs as"
+          placeholder="Choose an agent"
+          className="w-full max-sm:h-11 pointer-coarse:h-11"
+          value={draft.runner ?? ""}
+          onChange={chooseRunner}
+          choices={members.map((agent) => ({ value: agent.id, name: agent.name, agent }))}
+        />
       </label>
       )}
       {detail?.agent && detail.accessNeeds.length > 0 && <AccessNeeds agentId={detail.agent.id} needs={detail.accessNeeds} />}
@@ -313,13 +316,14 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
           <>
             <label className="block space-y-1">
               <span className="font-medium">Effort</span>
-              <select className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`} value={draft.effort} onChange={(event) => update({ ...draft, effort: event.target.value })}>
-                {efforts.map((level) => (
-                  <option key={level.value} value={level.value}>
-                    {level.label}
-                  </option>
-                ))}
-              </select>
+              <Chooser
+                look="field"
+                label="Effort"
+                className="w-full max-sm:h-11 pointer-coarse:h-11"
+                value={draft.effort}
+                onChange={(next) => update({ ...draft, effort: next })}
+                choices={efforts.map(({ value, label }) => ({ value, name: label }))}
+              />
             </label>
             <p className="text-[12px] text-ink-2">
               {EFFORT_HELP[draft.effort] ?? "A higher level thinks longer, so each run takes longer and costs more."} Only this job uses it; the agent's own
@@ -427,6 +431,7 @@ function JobHeader({
 }) {
   const [menu, setMenu] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [starting, setStarting] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const going = detail?.run ?? null;
   return (
@@ -442,20 +447,17 @@ function JobHeader({
         />
         {detail && jobId !== null && (
           <span className="flex items-center gap-2">
-            <Switch
-              on={detail.on}
-              label={`${detail.name}, ${detail.on ? "switched on" : "switched off"}`}
-              disabled={!detail.ready && !detail.on}
-              onChange={(on) => void store.switchJobById(jobId, on).then((read) => read && onDetail(read))}
-            />
-            <span className="w-[5.5rem] text-[13px] text-ink-2">{detail.on ? "Switched on" : "Switched off"}</span>
+            <JobSwitch job={detail} onDetail={onDetail} />
             {going ? (
               <Button icon={<Square size={13} aria-hidden />} onClick={() => void store.stopRun(going.id)}>
                 Stop the run
               </Button>
             ) : (
-              <Button icon={<Play size={13} aria-hidden />} disabled={!detail.ready} onClick={() => void store.runJobById(jobId)}>
-                Run now
+              <Button icon={<Play size={13} aria-hidden />} disabled={!detail.ready || starting} onClick={() => {
+                setStarting(true);
+                void store.runJobById(jobId).finally(() => setStarting(false));
+              }}>
+                {starting ? "Starting…" : "Run now"}
               </Button>
             )}
             <Button ref={opener} variant="quiet" iconOnly aria-label="More for this job" title="More for this job" onClick={() => setMenu(true)}>
@@ -557,7 +559,7 @@ function WakesUp({
           <input
             aria-label="Which repository"
             className={`${FIELD} w-full max-sm:h-11 pointer-coarse:h-11`}
-            placeholder="Every chosen repository, or one, such as acme/website"
+            placeholder="Every chosen repository, or one, such as catervas/website"
             value={draft.pullRequestComment?.repository ?? ""}
             onChange={(event) =>
               onChange({ ...draft, pullRequestComment: { perHour: draft.pullRequestComment?.perHour ?? 20, repository: event.target.value === "" ? null : event.target.value } })
@@ -570,12 +572,12 @@ function WakesUp({
       ) : (
         <>
       <div className="flex gap-2">
-        <select
-          aria-label="On which days"
-          className={`${FIELD} min-w-0 flex-1 max-sm:h-11 pointer-coarse:h-11`}
+        <Chooser
+          look="field"
+          label="On which days"
+          className="min-w-0 flex-1 max-sm:h-11 pointer-coarse:h-11"
           value={own ? "chosen" : choice}
-          onChange={(event) => {
-            const value = event.target.value;
+          onChange={(value) => {
             if (value === "chosen") {
               setOwn(true);
               return;
@@ -583,30 +585,22 @@ function WakesUp({
             setOwn(false);
             onChange({ ...draft, days: DAY_CHOICES.find((each) => each.value === value)!.days });
           }}
-        >
-          {DAY_CHOICES.map((each) => (
-            <option key={each.value} value={each.value}>
-              {each.label}
-            </option>
-          ))}
-          <option value="chosen">Days I choose</option>
-        </select>
+          choices={[...DAY_CHOICES.map(({ value, label }) => ({ value, name: label })), { value: "chosen", name: "Days I choose" }]}
+        />
         {(draft.everyMinutes || codeOnly) && (
-          <select
-            aria-label="How often"
-            className={`${FIELD} w-40 max-sm:h-11 pointer-coarse:h-11`}
+          <Chooser
+            look="field"
+            label="How often"
+            className="w-40 max-sm:h-11 pointer-coarse:h-11"
             value={draft.everyMinutes ? String(draft.everyMinutes) : "at"}
-            onChange={(event) => onChange({ ...draft, everyMinutes: event.target.value === "at" ? null : Number(event.target.value) })}
-          >
-            <option value="at">At a time</option>
-            {[...new Set([...EVERY_CHOICES, ...(draft.everyMinutes ? [draft.everyMinutes] : [])])]
-              .sort((a, b) => a - b)
-              .map((minutes) => (
-                <option key={minutes} value={String(minutes)}>
-                  {everyWords(minutes)}
-                </option>
-              ))}
-          </select>
+            onChange={(next) => onChange({ ...draft, everyMinutes: next === "at" ? null : Number(next) })}
+            choices={[
+              { value: "at", name: "At a time" },
+              ...[...new Set([...EVERY_CHOICES, ...(draft.everyMinutes ? [draft.everyMinutes] : [])])]
+                .sort((a, b) => a - b)
+                .map((minutes) => ({ value: String(minutes), name: everyWords(minutes) })),
+            ]}
+          />
         )}
         {!draft.everyMinutes && (
           <input
@@ -970,34 +964,19 @@ function StepCard({
                 return (
                   <label key={exit} className="contents">
                     <span className="text-[12.5px] text-ink-2">{exit === "next" ? "Then" : EXIT_WORDS[exit]}</span>
-                    <select
-                      aria-label={EXIT_WORDS[exit]}
-                      className={`${FIELD} w-full min-w-0 max-sm:h-11 max-sm:mb-1 pointer-coarse:h-11`}
+                    <Chooser
+                      look="field"
+                      label={EXIT_WORDS[exit]}
+                      placeholder="Choose where it goes"
+                      className="w-full min-w-0 max-sm:h-11 max-sm:mb-1 pointer-coarse:h-11"
                       value={value}
-                      onChange={(event) => onChange(setExit(draft, step.key, exit, targetOf(event.target.value)))}
-                    >
-                      {value === "" && <option value="">Choose where it goes</option>}
-                      <optgroup label="Go on">
-                        {places
-                          .filter((place) => place.group === "forward")
-                          .map((place) => (
-                            <option key={place.value} value={place.value}>
-                              {place.label}
-                            </option>
-                          ))}
-                      </optgroup>
-                      {places.some((place) => place.group === "repeat") && (
-                        <optgroup label="Go back">
-                          {places
-                            .filter((place) => place.group === "repeat")
-                            .map((place) => (
-                              <option key={place.value} value={place.value}>
-                                {place.label}
-                              </option>
-                            ))}
-                        </optgroup>
-                      )}
-                    </select>
+                      onChange={(next) => onChange(setExit(draft, step.key, exit, targetOf(next)))}
+                      choices={places.map((place) => ({
+                        value: place.value,
+                        name: place.label,
+                        group: place.group === "forward" ? "Go on" : "Go back",
+                      }))}
+                    />
                   </label>
                 );
               })}

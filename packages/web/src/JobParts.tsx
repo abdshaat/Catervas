@@ -1,5 +1,7 @@
 import { Bot, CircleHelp, HeartPulse, StickyNote, UserRound, ArrowLeft, SquareTerminal } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import type { JobDetail, JobSummary } from "@catervas/daemon";
+import { Switch } from "./ui";
 import { DAY_CHOICES, dayChoice, KIND_WORDS, SHORT_DAYS, type EditKind } from "./jobEdit";
 import { pullRequestCommentWords } from "./board";
 import { store } from "./store";
@@ -92,5 +94,38 @@ export function BackToJobs({ owner }: { owner: JobsOwner }) {
         {owner.name} / Schedule
       </button>
     </nav>
+  );
+}
+
+/** The same pending choice in Schedule, the editor and the new-job chat.
+ * Keep the confirmed choice until the list refresh catches up to its version. */
+export function JobSwitch({ job, onDetail, compact }: {
+  job: JobSummary;
+  onDetail?: (detail: JobDetail) => void;
+  compact?: boolean;
+}) {
+  const [saving, setSaving] = useState<boolean | null>(null);
+  const [saved, setSaved] = useState<Pick<JobDetail, "id" | "version" | "on"> | null>(null);
+  const on = saving ?? (saved?.id === job.id && saved.version > job.version ? saved.on : job.on);
+  const label = saving !== null ? "Saving…" : on ? "Switched on" : "Switched off";
+  return (
+    <>
+      <Switch
+        on={on}
+        label={`${job.name}, ${label.toLowerCase()}`}
+        disabled={saving !== null || (!job.ready && !on)}
+        onChange={(next) => {
+          setSaving(next);
+          void store.switchJobById(job.id, next).then(read => {
+            if (read) {
+              setSaved({ id: read.id, version: read.version, on: read.on });
+              onDetail?.(read);
+            }
+            setSaving(null);
+          });
+        }}
+      />
+      {!compact && <span className="w-[5.5rem] text-[13px] text-ink-2">{label}</span>}
+    </>
   );
 }

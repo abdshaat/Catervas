@@ -1,7 +1,6 @@
 import { Check, ExternalLink, Pin as PinIcon, PinOff, Plus, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { toneFor } from "./itemIcon";
 import { PageMark } from "./PageMark";
 import { WaitingSymbol } from "./placeSymbols";
 import { pinLink, pinnableUrl, shownPins, unpin, usePins } from "./pins";
@@ -20,7 +19,8 @@ import { Button, buttonClass, orderedAnswers, Seal } from "./ui";
 export const HOME_CARDS = [
   { id: "waiting", label: "Waiting on you" },
   { id: "recent", label: "Recent" },
-  // The id stays "pages", so that a choice saved before 19 December 2026 still holds; the card shows the newest artifacts.
+  // The id stays "pages", so that a choice saved before 19 December 2026 still holds; the card shows the artifacts changed
+  // most recently, new ones included (owner, 20 December 2026).
   { id: "pages", label: "Artifacts" },
   { id: "jobs", label: "Coming up on the schedule" },
   { id: "agents", label: "Agents" },
@@ -300,7 +300,7 @@ export function PinnedCard({ group }: { group: GroupView }) {
               return (
                 <li key={`item-${pin.id}`} className="group/pin flex items-center border-t border-line first:border-t-0">
                   <button onClick={() => store.showItem(group.id, item.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-left hover:bg-hover">
-                    <span className={`inline-flex size-6 shrink-0 items-center justify-center ${toneFor(item)}`}>
+                    <span className={`inline-flex size-6 shrink-0 items-center justify-center`}>
                       <PageMark page={item} size={14} />
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[13px]">{item.name}</span>

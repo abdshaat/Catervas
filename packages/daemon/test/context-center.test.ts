@@ -215,7 +215,7 @@ describe("the shared limit of the text that loads on every call", () => {
       const project = context.byName("grp_one", "project", "project")!;
       const memory = context.byName("grp_one", "memory", "memory")!;
       context.save("grp_one", project.id, { text: "p".repeat(7000) }, "Owner");
-      context.saveCodemap("grp_one", { kind: "codemap-index", repository: "acme/shop", name: "index", text: "i".repeat(3000), describesCommit: "abc123" });
+      context.saveCodemap("grp_one", { kind: "codemap-index", repository: "catervas/shop", name: "index", text: "i".repeat(3000), describesCommit: "abc123" });
       const items = [{ text: "m".repeat(900), kind: "trap" }, { text: "n".repeat(900), kind: "trap" }, { text: "o".repeat(900), kind: "trap" }];
       expect(() => context.save("grp_one", memory.id, { items }, "Owner")).toThrow(/load on every call to the model, and together they can hold at most 12,000 characters/);
       expect(context.read("grp_one", memory.id)).toMatchObject({ version: 1, text: "", items: [] });
@@ -233,7 +233,7 @@ describe("the shared limit of the text that loads on every call", () => {
     const files = [{ id: "one", kind: "codemap-index" as const, text: "a".repeat(3000) }];
     expect(contextSizeRefusal(files, { id: "two", kind: "codemap-index", text: "b".repeat(1001) })).toMatch(/all repositories can hold at most 4,000 characters together/);
     expect(contextSizeRefusal(files, { id: "two", kind: "codemap-index", text: "b".repeat(1000) })).toBeNull();
-    // A workflow loads only when Cato opens it, so it never counts towards the shared limit.
+    // A workflow loads only when an agent opens it, so it never counts towards the shared limit.
     const full = [{ id: "p", kind: "project" as const, text: "p".repeat(4000) }, { id: "m", kind: "memory" as const, text: "m".repeat(4000) }, ...files];
     expect(contextSizeRefusal(full, { id: "w", kind: "workflow", text: "w".repeat(6000) })).toBeNull();
   });
@@ -244,12 +244,12 @@ describe("the shared limit of the text that loads on every call", () => {
       const store = new Store(path.join(home, "catervas.db"));
       store.saveGroup({ id: "grp_two", ownerId: "local", name: "Two", connectors: [], skills: [], github: null } as never);
       const context = new ContextCenter(store.context);
-      const note = context.saveCodemap("grp_two", { kind: "codemap-note", repository: "acme/shop", name: "web", text: "- src/web/main.ts", describesCommit: "c1" });
+      const note = context.saveCodemap("grp_two", { kind: "codemap-note", repository: "catervas/shop", name: "web", text: "- src/web/main.ts", describesCommit: "c1" });
       const proposal = context.propose("grp_two", { file: note.id, action: "add", text: "Never import the database from the web code.", reason: "A fault.", evidence: "PR 3", kind: "codemap", source: "card kcard_x" });
       context.approve("grp_two", proposal.id, "Owner");
       context.markOld("grp_two", note.id, true);
       expect(context.read("grp_two", note.id).old).toBe(true);
-      const rebuilt = context.saveCodemap("grp_two", { kind: "codemap-note", repository: "acme/shop", name: "web", text: "- src/web/app.ts", describesCommit: "c2" });
+      const rebuilt = context.saveCodemap("grp_two", { kind: "codemap-note", repository: "catervas/shop", name: "web", text: "- src/web/app.ts", describesCommit: "c2" });
       expect(rebuilt).toMatchObject({ old: false, describesCommit: "c2", structure: "- src/web/app.ts", version: 3 });
       expect(rebuilt.items!.map((item) => item.text)).toEqual(["Never import the database from the web code."]);
       expect(rebuilt.text.startsWith("## Structure\n\n- src/web/app.ts\n\n## Notes\n\n- [ctx_")).toBe(true);

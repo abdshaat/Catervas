@@ -20,10 +20,10 @@ export const AgentName = z
   .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]*$/u, "Use letters, digits, spaces, dots and dashes.");
 
 /**
- * The name of the agent Catervas makes with a new workspace: the workspace's name followed by "-agent", as "Acme-agent".
+ * The name of the agent Catervas makes with a new workspace: the workspace's name followed by "-agent", as "Catervas-agent".
  * A workspace's name may hold punctuation an agent's name may not (& ' ( ) ,), so those are left out ("R&D" gives
  * "RD-agent"), and a long name is shortened so that the whole stays within 64 characters. When the name is taken, a
- * number is added: "Acme-agent-2".
+ * number is added: "Catervas-agent-2".
  */
 export function workspaceAgentName(workspaceName: string, taken: ReadonlySet<string> = new Set()): string {
   const words = workspaceName
@@ -194,8 +194,8 @@ export interface SignInMethod {
   description: string | null;
   /**
    * Set when this way is the harness's own setup, which a person goes through
-   * in a terminal: what to add to the harness's command to run it. Hermes signs
-   * in this way and no other.
+   * in a terminal: what to add to the harness's command to run it. Some harnesses
+   * sign in this way and no other.
    */
   terminal?: string[];
   /**
@@ -346,6 +346,8 @@ function fromOlderGroup(value: unknown): unknown {
  * Secret values are kept in the vault under the group, never here.
  */
 export const GroupSpec = z.preprocess(fromOlderGroup, z.object({
+  continueOpenRequests: z.boolean().optional(),
+  resumeAfterReset: z.boolean().optional(),
   id: z.string(),
   ownerId: z.string(),
   name: GroupName,
@@ -368,12 +370,11 @@ export const GroupSpec = z.preprocess(fromOlderGroup, z.object({
   /** The levels of access the person set for the workspace's connectors, by connector name, for every agent in it. */
   access: AccessByConnector.default({}),
   /**
-   * The workspace's default Cato (MVP epic, card kcard_5edba8e6db). "no" is a workspace made before this existed, or
-   * one made without a first agent: Catervas never adds an agent to it. "pending" is a new workspace whose default
-   * Cato is owed, and Catervas makes it once, also after a restart. "made" means it was made, so that Catervas never
-   * makes a second one, even when the person later deletes the first.
+   * The workspace's first agent, which Catervas makes itself. "no" is a workspace made without one: Catervas never adds
+   * an agent to it. "pending" is a new workspace whose first agent is owed, and Catervas makes it once, also after a
+   * restart. "made" means it was made, so that Catervas never makes a second one, even when the person deletes the first.
    */
-  defaultCato: z.enum(["no", "pending", "made"]).default("no"),
+  firstAgent: z.enum(["no", "pending", "made"]).default("no"),
 }));
 export type GroupSpec = z.infer<typeof GroupSpec>;
 
@@ -389,13 +390,14 @@ export const CreateGroupInput = z.object({
   /** Also give the new workspace a page called "Welcome", which says what a workspace holds and how to begin. */
   welcomePage: z.boolean().optional(),
   /**
-   * Also make the workspace's first agent, named after it ("Acme-agent"), with the same program, place and saved
+   * Also make the workspace's first agent, named after it ("Catervas-agent"), with the same program, place and saved
    * sign-in as the person's most recent agent. When it cannot be made, the workspace is made all the same.
    */
   firstAgent: z.boolean().optional(),
   /**
    * The agent program of that first agent, by its id, such as "codex", as the person chose it when making the
-   * workspace. Left out, it is the program of the person's most recent agent, or Claude Code when they have none.
+   * workspace. Left out, it is the program of the person's most recent agent, or the first installed of Claude Code and Codex when
+   * they have none.
    */
   agentHarness: z.string().min(1).max(100).optional(),
   /**
@@ -412,6 +414,8 @@ export const CreateGroupInput = z.object({
 export type CreateGroupInput = z.infer<typeof CreateGroupInput>;
 
 export const UpdateGroupInput = z.object({
+  continueOpenRequests: z.boolean().optional(),
+  resumeAfterReset: z.boolean().optional(),
   name: GroupName.optional(),
   /** A new logo, or null to take the logo away and show the workspace's first letter again. */
   logo: WorkspaceLogo.nullable().optional(),

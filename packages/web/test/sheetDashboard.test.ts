@@ -62,7 +62,8 @@ describe("sheets in the Artifacts place", () => {
     expect(html).toContain("Sheets");
     expect(html).toContain("Sheet · You");
     expect(html.match(/More for Budget/g)).toHaveLength(2);
-    expect(html).toContain("text-kind-sheet");
+    // Symbols are plain lines since 20 December 2026, so the sheet mark has no green of its own.
+    expect(html).not.toContain("kind-sheet");
   });
 
   it("opens a sheet from its address only in the workspace that holds it", () => {

@@ -33,25 +33,25 @@ describe("a workspace's colour", () => {
   });
 
   it("can be chosen when the workspace is made, also one that another workspace already has", async () => {
-    const first = await newGroup("Acme website");
+    const first = await newGroup("Catervas website");
     expect(first.colour).toBe("teal");
-    const second = await client.call<GroupView>("POST", "/api/groups", { name: "Acme shop", colour: "teal" });
+    const second = await client.call<GroupView>("POST", "/api/groups", { name: "Catervas shop", colour: "teal" });
     expect(second.colour).toBe("teal");
-    const third = await client.call<GroupView>("POST", "/api/groups", { name: "Acme blog", colour: "clay" });
+    const third = await client.call<GroupView>("POST", "/api/groups", { name: "Catervas blog", colour: "clay" });
     expect(third.colour).toBe("clay");
     // A workspace made without a choice still gets the colour the fewest have.
-    expect((await newGroup("Acme shop two")).colour).toBe("violet");
-    await expect(client.call("POST", "/api/groups", { name: "Acme yellow", colour: "yellow" })).rejects.toMatchObject({ status: 400 });
-    expect((await groups()).some((each) => each.name === "Acme yellow")).toBe(false);
+    expect((await newGroup("Catervas shop two")).colour).toBe("violet");
+    await expect(client.call("POST", "/api/groups", { name: "Catervas yellow", colour: "yellow" })).rejects.toMatchObject({ status: 400 });
+    expect((await groups()).some((each) => each.name === "Catervas yellow")).toBe(false);
   });
 
   it("is kept through a rename, can be changed, and refuses a colour that is not one of the eight", async () => {
-    const space = await newGroup("Acme website");
+    const space = await newGroup("Catervas website");
     expect(space.colour).toBe("teal");
     const changed = await client.call<GroupView>("PATCH", `/api/groups/${space.id}`, { colour: "ochre" });
     expect(changed.colour).toBe("ochre");
-    await client.call("PATCH", `/api/groups/${space.id}`, { name: "Acme shop" });
-    expect((await groups()).find((each) => each.id === space.id)).toMatchObject({ name: "Acme shop", colour: "ochre" });
+    await client.call("PATCH", `/api/groups/${space.id}`, { name: "Catervas shop" });
+    expect((await groups()).find((each) => each.id === space.id)).toMatchObject({ name: "Catervas shop", colour: "ochre" });
     await expect(client.call("PATCH", `/api/groups/${space.id}`, { colour: "yellow" })).rejects.toMatchObject({ status: 400 });
     expect((await groups()).find((each) => each.id === space.id)!.colour).toBe("ochre");
   });

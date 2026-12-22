@@ -18,6 +18,18 @@ export interface ThreadCaller {
 
 const REQUEST = { type: "string", description: "The request's id, as add_request or read_requests gave it, such as req_1a2b3c4d5e." } as const;
 
+const REVIEW = {
+  type: "string",
+  enum: ["updated", "proposed", "unchanged"],
+  description: "Review what future tasks need. Save new workspace facts with add_knowledge or correct a guide, then report updated. For a code lesson use propose_context_change, then report proposed. If nothing needs a change, report unchanged. Never copy private chat into a guide.",
+} as const;
+
+function reviewOutcome(value: unknown): string {
+  const found = REVIEW.enum.find(each => each === value);
+  if (!found) throw new CatervasError(400, "Give a context review of updated, proposed or unchanged.");
+  return found;
+}
+
 export const THREAD_TOOLS = [
   {
     name: "add_request",
@@ -40,11 +52,17 @@ export const THREAD_TOOLS = [
       type: "object",
       properties: {
         request: REQUEST,
+        review: REVIEW,
         result: { type: "string", description: "What came of the request, with its links, at most 2,000 characters." },
         pull_requests: { type: "array", items: { type: "string" }, description: "The addresses of the request's pull requests on GitHub, if the work made any." },
       },
-      required: ["request", "result"],
+      required: ["request", "result", "review"],
     },
+  },
+  {
+    name: "review_request",
+    description: "Record the context review for this request before a merge or after automatic completion. Use read_requests to find pending reviews. This does not settle a request or write shared memory.",
+    inputSchema: { type: "object", properties: { request: REQUEST, review: REVIEW }, required: ["request", "review"] },
   },
   {
     name: "reopen_request",
@@ -118,13 +136,19 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
       return answer(`Recorded the request ${request.id}${request.code ? ", which changes code" : ""}. Settle it with settle_request when it is finished.`);
     }
     case "settle_request": {
+      const review = reviewOutcome(args.review);
       const pulls = Array.isArray(args.pull_requests) ? args.pull_requests.filter((value): value is string => typeof value === "string") : [];
       const request = threads.settle(agentId, sessionId, text(args, "request"), text(args, "result"), pulls);
+      threads.review(agentId, sessionId, request.id, review);
       return answer(
         request.state === "settled"
           ? `Settled the request "${request.words}".`
           : `The request "${request.words}" waits for the merge of its pull request. Catervas settles it by itself when GitHub says it is merged.`,
       );
+    }
+    case "review_request": {
+      threads.review(agentId, sessionId, text(args, "request"), reviewOutcome(args.review));
+      return answer("Recorded the context review.");
     }
     case "reopen_request": {
       const request = threads.reopen(agentId, sessionId, text(args, "request"));
@@ -139,7 +163,10 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
       return answer("Noted: the person's newest message asks for nothing new.");
     case "read_requests": {
       const view = threads.view(agentId, sessionId);
-      const lines = view.requests.map(requestLine);
+      const lines = view.requests.map(request => {
+        const status = threads.reviewStatus(request);
+        return requestLine(request) + (status ? ` · Context review: ${status}` : "");
+      });
       return `${lines.length === 0 ? "This thread has no requests yet." : lines.join("\n")}\n${stateLine(view.state)}`;
     }
     case "link_pull_request": {

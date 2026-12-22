@@ -159,7 +159,7 @@ describe("the workspace's overview", () => {
     const finished = await client.newSession(ada.id);
     await client.ask(ada.id, finished.id, "Old work");
     const done = /req_[a-z0-9]+/.exec(await tool(ada, finished.id, "add_request", { words: "Finished work" }))![0];
-    await tool(ada, finished.id, "settle_request", { request: done, result: "Done." });
+    await tool(ada, finished.id, "settle_request", { request: done, review: "unchanged", result: "Done." });
     const asking = await client.newSession(ada.id);
     await client.ask(ada.id, asking.id, "Prices");
     expect(await tool(ada, asking.id, "ask_the_person", { question: "Which price should the plan have?", kind: "text" })).toMatch(/in this chat/);
@@ -262,10 +262,13 @@ describe("the note on the first message of a conversation", () => {
     const cal = await client.createAgent({ name: "cal", groupId: calm.id });
     await client.waitForAgent(cal.id, (view) => view.state === "running");
     // Since threads every first message in a workspace says how to keep the thread; the conversation it opens is not listed.
+    // Since 20 December 2026 (owner) every agent also gets the workflows of the Context center, which each workspace
+    // holds from the start, so the note names them even in a quiet workspace, and nothing else of the workspace.
     const note = await client.ask(cal.id, (await client.newSession(cal.id)).id, "workspace");
-    expect(note).toMatch(/^<catervas-workspace>\nThis conversation is a thread\./);
+    expect(note).toContain("This conversation is a thread.");
+    expect(note).toContain("- The workflows of the Context center:");
     expect(note).not.toContain("Threads that are not settled");
-    expect(note).not.toContain("Catervas added this note");
+    expect(note).not.toContain("The code map of the Context center");
     const loner = await client.createAgent({ name: "loner" });
     await client.waitForAgent(loner.id, (view) => view.state === "running");
     expect(await client.ask(loner.id, (await client.newSession(loner.id)).id, "workspace")).toBe("no workspace note");
@@ -295,11 +298,11 @@ describe("the workspace's knowledge pages", () => {
   });
 
   it("start in a new workspace with the page About this workspace, which the Welcome page explains", async () => {
-    const fresh = await client.call<GroupView & { items?: { name: string }[] }>("POST", "/api/groups", { name: "Acme", welcomePage: true });
+    const fresh = await client.call<GroupView & { items?: { name: string }[] }>("POST", "/api/groups", { name: "Catervas", welcomePage: true });
     const groups = await client.call<{ id: string; items: { kind: string; name: string }[] }[]>("GET", "/api/groups");
     const names = groups.find((each) => each.id === fresh.id)!.items.filter((item) => item.kind === "page").map((item) => item.name);
     expect(names).toEqual(expect.arrayContaining(["Welcome", "About this workspace"]));
-    const agent = await client.createAgent({ name: "acme-helper", groupId: fresh.id });
+    const agent = await client.createAgent({ name: "catervas-helper", groupId: fresh.id });
     const tools = await Mcp.of(client, agent);
     expect((await tools.call("read_workspace_overview")) as string).toContain("About this workspace (page_");
     expect((await tools.call("read_page", { page: "Welcome" })).markdown).toContain('first line starts with "Use when:"');

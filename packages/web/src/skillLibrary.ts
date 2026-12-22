@@ -29,18 +29,6 @@ export interface LibrarySkill {
 }
 
 /**
- * Skills that Catervas gives by itself and that are in no catalogue: the skill catervas-guide, which every agent on
- * Cato gets. They show by their own title and words, as ready-made skills, never as skills the person wrote.
- */
-const CATERVAS_OWN_SKILLS: Record<string, { title: string; category: string; description: string }> = {
-  "catervas-guide": {
-    title: "Catervas guide",
-    category: "Planning and working with agents",
-    description: "Catervas gives it to Cato: which of Catervas's own tools fits which request.",
-  },
-};
-
-/**
  * Every skill one agent or workspace could have, under its heading, with
  * whether it has it. The ready-made skills come first, in the order Catervas lists
  * them, which is also the order of their headings; skills the owner wrote come
@@ -84,12 +72,6 @@ export function skillLibrary({
     .filter((name, index, all) => all.indexOf(name) === index)
     .sort();
   for (const name of others) {
-    const catervas = CATERVAS_OWN_SKILLS[name];
-    if (catervas) {
-      // Catervas gives it once, so a person who switches it off does not get it back: that is its last copy.
-      library.push({ name, ...catervas, state: stateOf(name), readyMade: true, lastCopy: stateOf(name) === "on" });
-      continue;
-    }
     library.push({
       name,
       title: name,

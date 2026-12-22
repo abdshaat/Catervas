@@ -441,3 +441,14 @@ describe("a message sent into the agent's work", () => {
     expect(items.filter((item) => item.kind === "user").map((item) => ("text" in item ? item.text : null))).toEqual(["do five steps", "and be quick"]);
   });
 });
+
+it("distinguishes a Catervas prompt from identical words a person sent", () => {
+  const text = "Continue with the open requests of this thread";
+  const { items } = buildTranscript(history("s", [
+    { type: "message.delta", role: "user", text },
+    { type: "message.delta", role: "user", text, automatic: "openRequests" },
+  ]), "s");
+  expect(items).toHaveLength(2);
+  expect(items[0]).not.toHaveProperty("automatic");
+  expect(items[1]).toMatchObject({ automatic: "openRequests" });
+});

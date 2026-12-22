@@ -1,4 +1,9 @@
-import type { HostOffers } from "@catervas/core";
+import { EVERYTHING_OFFERED, type HostOffers } from "@catervas/core";
+
+/** Older services have no personal mail routes, even if they serve a newer dashboard. */
+export function hostOffers(host?: Partial<HostOffers>): HostOffers {
+  return { ...EVERYTHING_OFFERED, ...host, personalMail: host?.personalMail === true };
+}
 
 /** Whether this Catervas shows the page "Connectors and skills": for its own shelf, or for the Ecosystems section alone. */
 export function offersLibrary(offers: Pick<HostOffers, "shelf" | "ecosystems">): boolean {

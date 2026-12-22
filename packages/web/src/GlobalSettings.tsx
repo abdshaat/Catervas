@@ -1,3 +1,4 @@
+import { useGitHubSignIn } from "./GitHubSignIn";
 import { GitHubMark } from "./WorkspaceGitHub";
 import {
   Archive,
@@ -33,9 +34,9 @@ import { Section } from "./Settings";
 import { store, useCatervas, type State } from "./store";
 import { choiceOf } from "./firstUse";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
-import { Button, buttonClass, ConfirmButton, FIELD, PageHeader, ROW, rowTone } from "./ui";
+import { Button, ConfirmButton, FIELD, PageHeader, ROW, rowTone } from "./ui";
 import { hoursText, limitsOf } from "./loops";
-import { HarnessLogo } from "./Welcome";
+import { HarnessLogo } from "./InstallPrograms";
 
 const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden className="max-sm:hidden" /> },
@@ -457,50 +458,16 @@ function Accounts({
 
 /** Connecting one more GitHub account, with the code GitHub asks for. */
 function ConnectGitHub({ first }: { first: boolean }) {
-  const [attempt, setAttempt] = useState<{ id: string; userCode: string; verificationUri: string } | null>(null);
   const [done, setDone] = useState<string | null>(null);
-
-  // While a sign-in is in progress, keep asking whether it has been confirmed.
-  useEffect(() => {
-    if (!attempt) return;
-    const timer = setInterval(async () => {
-      const now = await store.checkGitHubSignIn(attempt.id);
-      if (!now || now.status === "waiting") return;
-      clearInterval(timer);
-      setAttempt(null);
-      if (now.status === "done" && now.account) setDone(now.account.login);
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [attempt]);
-
-  if (attempt) {
-    return (
-      <div className="max-w-md rounded-md bg-sunken px-3.5 py-3">
-        <p className="text-[13px]">Enter this code on GitHub to connect:</p>
-        <p className="mt-1.5 font-mono text-[22px] font-medium tracking-[0.12em]">{attempt.userCode}</p>
-        <div className="mt-2.5 flex flex-wrap items-center gap-3">
-          <a href={attempt.verificationUri} target="_blank" rel="noreferrer" className={buttonClass({ variant: "primary" })}>
-            Open GitHub
-          </a>
-          <span className="flex items-center gap-2 text-[13px] text-ink-3" aria-live="polite">
-            <span className="pulse inline-block size-2 rounded-full bg-wait" />
-            Waiting for you to confirm…
-          </span>
-          <Button variant="quiet" onClick={() => setAttempt(null)}>
-            Cancel
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  const { panel, begin } = useGitHubSignIn(account => setDone(account.login));
+  if (panel) return panel;
   return (
     <div className="flex flex-wrap items-center gap-3">
       <Button
         variant={first ? "plain" : "quiet"}
         onClick={async () => {
           setDone(null);
-          const started = await store.beginGitHubSignIn();
-          if (started) setAttempt(started);
+          await begin();
         }}
       >
         {first ? "Connect a GitHub account" : "Connect another account"}

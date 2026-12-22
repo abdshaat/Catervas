@@ -8,7 +8,7 @@ import type { Wakeups, WakeupsFor } from "../src/wakeups.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
- * The job context-learn (card kcard_9939e3533c, spec "Context center: each project's context for Cato", "How the
+ * The job context-learn (card kcard_9939e3533c, spec "Context center: each project's context", "How the
  * context improves itself", 6, and finished check 13): a week after the first fault, Catervas starts a run that reads
  * the conversations that failed, and the run proposes one trap item with both runs as evidence. The faults here are
  * recorded in the Context center directly (the factory's record_evidence, their first source, left with the factory),
@@ -38,14 +38,14 @@ describe("the runs context-learn reads", () => {
       at: 1_000 - index,
       faults: [{ fault: `task kcard_1: requirement R${index}`, text: "x".repeat(600) }],
     }));
-    const { text, listed } = learnStep(runs, { traps: ["- [ctx_aaaaaaaa · trap · 2026-12-14] Set TEST_DB before the tests."], notes: ["acme/shop/billing"] });
+    const { text, listed } = learnStep(runs, { traps: ["- [ctx_aaaaaaaa · trap · 2026-12-14] Set TEST_DB before the tests."], notes: ["catervas/shop/billing"] });
     expect(text.length).toBeLessThanOrEqual(9_800);
     expect(listed.length).toBeGreaterThan(1);
     expect(listed.length).toBeLessThan(30);
     expect(listed.map((run) => run.conversation)).toEqual(runs.slice(0, listed.length).map((run) => run.conversation));
     expect(text).toContain(`${listed.length} are listed, the newest of 30`);
     expect(text).toContain("Set TEST_DB before the tests.");
-    expect(text.endsWith("The code map notes: acme/shop/billing.")).toBe(true);
+    expect(text.endsWith("The code map notes: catervas/shop/billing.")).toBe(true);
     expect(text).not.toContain(`conversation sess_${listed.length} `);
   });
 });

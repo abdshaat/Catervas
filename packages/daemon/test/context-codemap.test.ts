@@ -5,7 +5,7 @@ import { startDaemon, type GitHubAccount, type GroupView, type SignInAttempt } f
 import type { ContextList } from "../src/context/context-center.js";
 import { CLEANUP_JOB } from "../src/context/cleanup.js";
 import { LEARN_JOB } from "../src/context/learn.js";
-import { codemapNotePath, contextHomeFiles } from "../src/context/delivery.js";
+import { codemapNotePath, contextFolderFiles } from "../src/context/delivery.js";
 import { STRUCTURE_MAX, buildCodemap, codemapPaths, isSource, missingPaths, untarGz, type CodemapBuild, type CodemapRepository, type ParsedFile } from "../src/context/codemap/index.js";
 import { treeSitterParser } from "../src/context/codemap/tree-sitter.js";
 import { FakeGitHub, tarGz } from "./fakes.js";
@@ -212,8 +212,8 @@ describe("building the code map of a connected repository", () => {
     const indexText = (await read(space, index.id)).text;
     const notePaths = [...indexText.matchAll(/note (~\/\S+)/g)].map((match) => match[1]);
     expect(notePaths).toEqual(notes.map((note) => `~/${codemapNotePath("me/Shop", note.name)}`).sort());
-    // Each note the index names is a file Cato finds in its home folder.
-    const delivered = contextHomeFiles(client.daemon.manager.context, space.id).write.map((file) => `~/${file.path}`);
+    // Each note the index names is a file the agent finds in its home folder.
+    const delivered = contextFolderFiles(client.daemon.manager.context, space.id).write.map((file) => `~/${file.path}`);
     for (const path of notePaths) expect(delivered).toContain(path);
 
     const api = await read(space, notes.find((note) => note.name === "packages-api")!.id);

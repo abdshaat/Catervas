@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, SignInMethod, SteerOutcome } from "@catervas/core";
+import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, SignInMethod, SteerOutcome } from "@catervas/core";
 import type { ContextSummary, ImportedConnector } from "./context.js";
 
 /**
@@ -96,15 +96,14 @@ export interface HarnessKeyKind {
   /** The variable the key goes in. */
   env: string;
   /**
-   * Variables set beside this kind of key, in place of the harness's `keyExtraEnv`. Goose takes an Anthropic key with
-   * GOOSE_PROVIDER=anthropic and a Claude token with GOOSE_PROVIDER=claude-acp, where an OpenRouter key has its own.
+   * Variables set beside this kind of key, in place of the harness's `keyExtraEnv`, such as the variable
+   * that names the service this kind of key belongs to.
    */
   extraEnv?: Record<string, string>;
   /**
    * Programs this kind of key needs beside the harness, which Catervas installs in its own folder with
    * `ensureBridge` at the agent's start. The folder of each one's programs goes first on PATH, and `env`, when
-   * given, names a variable that is set to the path of its program. Goose's `claude-acp` service needs Claude Code
-   * and claude-agent-acp.
+   * given, names a variable that is set to the path of its program.
    */
   helpers?: { package: string; version: string; optional?: boolean; setup?: string; env?: string }[];
 }
@@ -112,7 +111,7 @@ export interface HarnessKeyKind {
 /**
  * How one kind of key or subscription of a workspace's Model center reaches this harness at an agent's start. A key
  * goes in `env`, with `extraEnv` beside it and `helpers` installed as for `HarnessKeyKind`. A sign-in that the
- * harness keeps in a file of its own, such as Goose's ChatGPT plan, names that sign-in in `signIn`: Catervas writes
+ * harness keeps in a file of its own, such as a ChatGPT plan, names that sign-in in `signIn`: Catervas writes
  * the saved file into the agent's profile and sets the sign-in's own variables.
  */
 export type ModelKindLaunch = (
@@ -139,7 +138,7 @@ export type ModelKindLaunch = (
 
 /** See ModelKindLaunch.proxy. */
 export interface ModelProxyWay {
-  /** The variable that holds the address the program calls, such as Goose's ANTHROPIC_HOST. */
+  /** The variable that holds the address the program calls, such as Claude Code's ANTHROPIC_BASE_URL. */
   hostEnv: string;
   /** The maker's own address, which the program's paths are added to, such as https://api.anthropic.com. */
   upstream: string;
@@ -205,39 +204,38 @@ export interface HarnessAdapter {
    */
   modelKinds?: Partial<Record<ModelSourceKind, ModelKindLaunch>>;
   /**
-   * The variable that names the model the harness starts on, such as Goose's GOOSE_MODEL. With it, a model chosen in
+   * The variable that names the model the harness starts on. With it, a model chosen in
    * the chat's model list from the Model center is put there at the start; a choice on another kind of access starts
    * the harness again on that access.
    */
   modelEnv?: string;
   /**
    * The harness's own options that a conversation started on another kind of model access is moved with when it is
-   * picked up again, each with the start variable that holds its new value: Goose keeps the service and the model in
-   * each conversation, so { provider: "GOOSE_PROVIDER", model: "GOOSE_MODEL" }.
+   * picked up again, each with the start variable that holds its new value. It is for a harness that keeps the
+   * service and the model in each conversation, such as { provider: "SAMPLE_SERVICE", model: "SAMPLE_MODEL" }.
    */
   reopenOptions?: Record<string, string>;
   /**
-   * Start variables for an agent whose Model center has another key or subscription to move to at a limit. Goose
-   * waits as long as a refusal's retry-after says, up to an hour, before it reports the limit, so that the move would
-   * wait as long; GOOSE_PROVIDER_SKIP_BACKOFF makes it report the refusal at once.
+   * Start variables for an agent whose Model center has another key or subscription to move to at a limit. A
+   * harness can wait as long as a refusal's retry-after says before it reports the limit, so that the move would wait
+   * as long; such a variable makes it report the refusal at once.
    */
   fallbackEnv?: Record<string, string>;
   /** A sentence telling a person where to get a key for this harness. */
   keyHelp?: string;
   /**
-   * Variables set beside a key, such as Goose's GOOSE_PROVIDER, which says which service the key is for. A kind of key
+   * Variables set beside a key, such as one that says which service the key is for. A kind of key
    * in `keyEnvFor` with its own `extraEnv` gets those in place of these.
    */
   keyExtraEnv?: Record<string, string>;
   /**
-   * The ways to sign in that Catervas offers for this harness, in place of the ones the harness lists itself. Goose
-   * lists only "run goose configure", a terminal, so Catervas offers ChatGPT and OpenRouter instead (owner,
-   * 5 December 2026).
+   * The ways to sign in that Catervas offers for this harness, in place of the ones the harness lists itself, such as when
+   * the harness lists only a setup in a terminal.
    */
   signIns?: HarnessSignIn[];
   /**
-   * The harness's own options that the dashboard does not show. Goose offers a choice among 91 services, most of
-   * which have no sign-in in Catervas, so its service follows the sign-in instead.
+   * The harness's own options that the dashboard does not show, such as a choice of service that follows
+   * the sign-in instead.
    */
   hideOptions?: string[];
   /** The variable through which this harness accepts a key, for those who use one instead of signing in. */
@@ -250,11 +248,6 @@ export interface HarnessAdapter {
    * without asking anyone, so the dashboard can warn when one is picked.
    */
   askMode?: { option: string; value: string; neverAsks?: string[] };
-  /**
-   * The program is Cato, Catervas's own agent (the built-in Goose). Its agents are told that their name is Cato, and
-   * each one is given the skill catervas-guide, which maps requests to Catervas's own tools.
-   */
-  cato?: boolean;
   /**
    * The effort levels a job's run can be given, each with its plain name, in
    * order from least to most. The harness must offer the same values in its
@@ -316,7 +309,7 @@ export interface HarnessConnection {
   /** Change one option in an open conversation, from its next message on. */
   setOption(sessionId: string, configId: string, value: string): Promise<HarnessOption[]>;
   /** Resolves when the turn has ended, however it ended. */
-  prompt(sessionId: string, text: string): Promise<void>;
+  prompt(sessionId: string, text: string, automatic?: AutomaticMessage): Promise<void>;
   /** Whether the harness can read a message in the middle of a turn. */
   canSteer(): boolean;
   /**
@@ -324,8 +317,6 @@ export interface HarnessConnection {
    * on without stopping. "idle" means no turn was going and nothing was sent.
    */
   steer(sessionId: string, text: string): Promise<SteerOutcome>;
-  /** What fills a conversation's context, part by part, as Goose reports it. Other programs refuse the request. */
-  contextReport(sessionId: string): Promise<unknown>;
   cancel(sessionId: string): void;
   /** Answer a pending permission request. Returns false if it is not pending. */
   resolvePermission(id: string, optionId: string | null): boolean;

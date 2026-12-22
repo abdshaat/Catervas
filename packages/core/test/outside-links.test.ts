@@ -4,7 +4,7 @@ import { connectorTool, isNotionAddress, notionLinks } from "../src/outside-link
 describe("links to Notion pages an agent made or changed", () => {
   it("takes only https addresses of Notion pages, on notion.so, its parts or notion.site", () => {
     expect(isNotionAddress("https://www.notion.so/Team-plan-1a2b3c4d5e6f40718293a4b5c6d7e8f9")).toBe(true);
-    expect(isNotionAddress("https://acme.notion.site/1a2b3c4d5e6f40718293a4b5c6d7e8f9")).toBe(true);
+    expect(isNotionAddress("https://catervas.notion.site/1a2b3c4d5e6f40718293a4b5c6d7e8f9")).toBe(true);
     expect(isNotionAddress("http://www.notion.so/1a2b3c4d5e6f40718293a4b5c6d7e8f9")).toBe(false);
     expect(isNotionAddress("https://evil.com/notion.so/1a2b3c4d5e6f40718293a4b5c6d7e8f9")).toBe(false);
     expect(isNotionAddress("https://notion.so.evil.com/1a2b3c4d5e6f40718293a4b5c6d7e8f9")).toBe(false);

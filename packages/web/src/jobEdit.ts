@@ -445,7 +445,7 @@ export function problemsOf(draft: Draft, members: string[] | null): DraftProblem
   if (draft.name.trim() === "") add(null, "Give the job a name.");
   if (draft.pullRequestComment) {
     const repository = draft.pullRequestComment.repository;
-    if (repository !== null && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository.trim())) add(WAKE, 'Write the repository as "owner/name", such as "acme/website".');
+    if (repository !== null && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository.trim())) add(WAKE, 'Write the repository as "owner/name", such as "catervas/website".');
   } else if (draft.cardColumn != null) {
     if (draft.cardColumn.trim() === "") add(WAKE, "Choose the column a card lands in.");
   } else if (draft.days.length === 0) add(WAKE, "Choose at least one day to wake up on.");

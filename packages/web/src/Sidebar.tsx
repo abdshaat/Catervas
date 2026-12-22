@@ -1,7 +1,5 @@
 import {
   ArrowLeft,
-  GitPullRequest,
-  GitMerge,
   Check,
   ChevronDown,
   KeyRound,
@@ -46,7 +44,8 @@ import { Button, LogoMark, Seal, statusOf } from "./ui";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import { changedPages } from "./pageVersions";
 import { groupJobCount } from "./overview";
-import { conversationPulls, threadOf } from "./threads";
+import { conversationPulls, shownPullState, threadOf } from "./threads";
+import { PullRequestSymbol } from "./PullRequestSymbol";
 import { UNTITLED } from "./conversationMenu";
 import { chooseHistory } from "./conversationSidebarChoice";
 import type { GlobalSection } from "./globalSettings";
@@ -202,8 +201,9 @@ function MainNav({
   const jobs = group ? groupJobCount(state.jobStatuses, group.id) : 0;
   const changed = changedPages(items);
   const places = sidebarPlaces(offers, group !== undefined, group !== undefined && itemsOf(group) !== null);
-  const firstAgent = members.find((agent) => !agent.jobsOnly);
-  const chatAgent = (page === "agents" && members.find((agent) => agent.id === selectedAgentId && !agent.jobsOnly)) || firstAgent;
+  const canChat = (agent: AgentView) => !agent.jobsOnly && agent.retired === undefined;
+  const firstAgent = members.find(canChat);
+  const chatAgent = (page === "agents" && members.find((agent) => agent.id === selectedAgentId && canChat(agent))) || firstAgent;
   return (
     <>
       <div className="flex h-12 shrink-0 items-center gap-1 px-2 pt-1">
@@ -427,10 +427,9 @@ function ConversationPulls({ agent, session }: { agent: AgentView; session: Sess
   const label = (pull: typeof first) => `${pull.url.split("/").slice(3, 5).join("/")} #${pull.number} · ${pull.state}`;
   const style = "inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-[12px] text-ink-2 hover:bg-active hover:text-ink";
   if (pulls.length === 1) {
-    const Icon = first.state === "merged" ? GitMerge : GitPullRequest;
     return (
       <a className={style} href={first.url} target="_blank" rel="noopener noreferrer" title={label(first)} aria-label={`Pull request ${label(first)}`}>
-        <Icon size={14} aria-hidden />#{first.number}
+        <PullRequestSymbol state={first.state} size={14} />#{first.number}
       </a>
     );
   }
@@ -439,13 +438,14 @@ function ConversationPulls({ agent, session }: { agent: AgentView; session: Sess
     <>
       <button ref={opener} type="button" className={style} aria-label={name} title={name} aria-haspopup="menu" aria-expanded={!!at}
         onClick={() => setAt(at ? null : anchorBelow(opener.current, 260))}>
-        <GitPullRequest size={14} aria-hidden />{pulls.length}
+        <PullRequestSymbol state={shownPullState(pulls)} size={14} />{pulls.length}
       </button>
       {at && (
         <FloatingMenu at={at} label={name} width={260} opener={opener} onClose={(focus) => { setAt(null); if (focus) opener.current?.focus(); }}>
           {pulls.map(pull => (
             <a key={pull.url} role="menuitem" tabIndex={-1} className={MENU_ITEM} href={pull.url} target="_blank" rel="noopener noreferrer"
               title={label(pull)} onClick={() => setAt(null)}>
+              <PullRequestSymbol state={pull.state} size={14} />
               <span className="truncate">{label(pull)}</span>
             </a>
           ))}
@@ -574,7 +574,7 @@ function lastActive(session: SessionView): number {
   return session.lastActiveAt ?? session.createdAt;
 }
 
-/** Library, Settings and the person, at the foot of the sidebar. */
+/** Skills & Connectors, Settings and the person, at the foot of the sidebar. */
 function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView[]; onShown: () => void }) {
   const { offers, page, groups } = useCatervas();
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
@@ -584,7 +584,7 @@ function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView
       {(offers.shelf || offers.agents) && (
         <SideRow
           icon={<LibrarySymbol size={16} />}
-          label="Library"
+          label="Skills & Connectors"
           active={page === "library"}
           onClick={() => {
             store.showPage("library");

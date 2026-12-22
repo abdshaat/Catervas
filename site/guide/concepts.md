@@ -22,13 +22,13 @@ A workspace can have several agents that you talk to, and agents that only run i
 
 ### Agent program
 
-An **agent program** is the program that gives an AI model its tools, such as Cato, Claude Code, Codex or Hermes. Cato is the default. Cato is Catervas's own agent program, built on the open-source program Goose, and Catervas installs it by itself. Catervas does not include the other agent programs. It runs the ones that are on your computer, and it offers to install a missing program with the command that its makers publish.
+An **agent program** is the program that gives an AI model its tools, such as Claude Code or Codex. These are the two agent programs that Catervas supports. Catervas does not include them. It runs the ones that are on your computer, and it offers to install a missing program with the command that its makers publish.
 
-An agent needs an AI key or plan of your own, from the company that makes the model. Catervas provides no AI model, and you pay that company directly. Each agent has its own **Model center**, in the workspace's Settings, and it takes its model only from there. Cato takes four kinds: an Anthropic API key, a Claude subscription token, a ChatGPT plan or an OpenRouter key. Read more in [Giving agents a model](/guide/signing-in).
+An agent needs an AI key or plan of your own, from the company that makes the model. Catervas provides no AI model, and you pay that company directly. Each agent has its own **Model center**, in the workspace's Settings, and it takes its model only from there. Claude Code takes an Anthropic API key or a Claude subscription token. Codex takes a ChatGPT plan. Read more in [Giving agents a model](/guide/signing-in).
 
 ### Cato
 
-**Cato** is the small square with two eyes that shows each agent. The colour of its body tells the agent program: yellow for Cato, orange for Claude Code, white for Codex, pale stone for Hermes and red for OpenClaw. The small tuft on its head has the colour of the agent's workspace. The agent's name always shows beside its Cato.
+**Cato** is the Catervas character: the small square with two eyes that shows each agent. The colour of its body tells the agent program: orange for Claude Code and white for Codex. The small tuft on its head has the colour of the agent's workspace. The agent's name always shows beside its Cato.
 
 ## Talking to an agent
 
@@ -66,11 +66,11 @@ A **goal** is a larger result that you want the workspace's agent to reach. You 
 
 ### Connector
 
-A **connector** lets an agent use an outside service or a program on your computer. Examples are Notion, a database and a web browser. About 150 connectors are ready to add from the **Library**. For people who know the term: a connector is an MCP server, and MCP (Model Context Protocol) is the common standard for extra tools for agents. Read more in [Connectors and skills](/guide/connectors-and-skills).
+A **connector** lets an agent use an outside service or a program on your computer. Examples are Notion, a database and a web browser. About 150 connectors are ready to add from **Skills & Connectors**. For people who know the term: a connector is an MCP server, and MCP (Model Context Protocol) is the common standard for extra tools for agents. Read more in [Connectors and skills](/guide/connectors-and-skills).
 
 ### Skill
 
-A **skill** is a set of written instructions that an agent uses when a task needs it, for example how to review code. The Library holds about three hundred ready-made skills.
+A **skill** is a set of written instructions that an agent uses when a task needs it, for example how to review code. Skills & Connectors holds about three hundred ready-made skills.
 
 ### GitHub account
 

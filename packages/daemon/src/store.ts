@@ -1668,7 +1668,7 @@ const MIGRATIONS: string[] = [
      (SELECT id FROM workspace_activity WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design'));
    DELETE FROM workspace_activity WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design');
    DELETE FROM workspace_items WHERE kind = 'design';`,
-  // The software factory's runs (MVP epic, card kcard_a1c469168f): one row for each run of Cato from an approved spec,
+  // The software factory's runs (MVP epic, card kcard_a1c469168f): one row for each run of an agent from an approved spec,
   // holding the validated record as JSON, and a table of the evidence of each run, so that evidence is listed
   // without reading the run. Both are the workspace's own, and a workspace's rows go with it.
   `CREATE TABLE IF NOT EXISTS factory_runs (
@@ -1697,8 +1697,8 @@ const MIGRATIONS: string[] = [
      card_id TEXT PRIMARY KEY REFERENCES kanban_cards(id) ON DELETE CASCADE,
      data TEXT NOT NULL
    );`,
-  // The Context center (epic kcard_00f632befa): each workspace's context files for Cato, their versions, the items of
-  // the memory and the notes, and the changes Cato proposes. The statements are in context/schema.ts.
+  // The Context center (epic kcard_00f632befa): each workspace's context files for its agents, their versions, the items of
+  // the memory and the notes, and the changes agents propose. The statements are in context/schema.ts.
   CONTEXT_TABLES_STEP_SQL,
   // The health checks of maintained applications (MVP epic, card kcard_1fe3900834). factory_health holds, for each
   // policy, the job that runs its checks, whether a person stopped them, and the scheduled wake-up of the last check,
@@ -1877,7 +1877,7 @@ const MIGRATIONS: string[] = [
    );`,
   // Each thread's own model and effort (owner, 19 December 2026: one thread on Opus, another on Sonnet). One row per
   // harness option the person chose in that thread, such as Claude Code's "model"; the key `catervas.model` holds a
-  // Cato thread's choice from the Model center list. A thread with no row opens on the agent's own choices. A table
+  // thread's choice from the Model center list. A thread with no row opens on the agent's own choices. A table
   // of its own, so that the step is safe to apply twice.
   `CREATE TABLE IF NOT EXISTS session_choices (
      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
@@ -1915,6 +1915,14 @@ const MIGRATIONS: string[] = [
      marked_at INTEGER NOT NULL
    );
    CREATE INDEX IF NOT EXISTS context_guides_group ON context_guides(group_id);`,
+  // Keep review outcomes separate from shared memory. A settled request without one needs review.
+  `CREATE TABLE IF NOT EXISTS request_reviews (
+     agent_id TEXT NOT NULL,
+     request_id TEXT NOT NULL,
+     outcome TEXT NOT NULL,
+     PRIMARY KEY (agent_id, request_id),
+     FOREIGN KEY (agent_id, request_id) REFERENCES thread_requests(agent_id, id) ON DELETE CASCADE
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2557,6 +2565,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   workspace_notices: "workspace",
   context_guides: "workspace",
   thread_requests: "agent",
+  request_reviews: "agent",
   team_conversations: "agent",
   // Workspace data.
   artifact_order: "workspace",

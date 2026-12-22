@@ -46,6 +46,12 @@ describe("a conversation that is not open in the agent program", () => {
     expect(conversationNote({ live: false, resumable: true })).toBe("The agent was restarted since this conversation. Your next message carries it on.");
     expect(conversationNote({ live: true, resumable: false })).toBeNull();
   });
+
+  it("says that the next message wakes a stopped agent, because only a running agent knows what it can carry on", () => {
+    expect(conversationNote({ live: false, resumable: false }, "Alex")).toBe(
+      "Alex is asleep. Your next message wakes it up, and it carries this conversation on where its program can.",
+    );
+  });
 });
 
 describe("the terminal's line", () => {
@@ -84,10 +90,10 @@ describe("opening a question", () => {
 
 describe("the Members tab", () => {
   it("gives an Owner the workspace's form, which says that Catervas sends no email", () => {
-    const group = { id: "grp_1", name: "Acme" } as never;
+    const group = { id: "grp_1", name: "Catervas" } as never;
     const people = { members: [{ personId: "p1", email: "ada@example.com", name: "Ada", role: "owner", since: 1, lastSeenAt: null, invitedBy: null }], invitations: [], you: { personId: "p1", role: "owner" } } as never;
     const page = renderToStaticMarkup(createElement(MembersView, { group, people }));
-    expect(page).toContain("Add to Acme");
+    expect(page).toContain("Add to Catervas");
     expect(page).toContain("They join when they first sign in with this email address.");
   });
 });

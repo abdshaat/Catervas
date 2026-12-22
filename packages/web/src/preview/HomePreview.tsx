@@ -24,7 +24,7 @@ import { WorkspaceMark } from "../Rail";
 import { GitHubMark } from "../WorkspaceGitHub";
 import { AppsSymbol, BoardSymbol, HomeSymbol, LibrarySymbol, PagesSymbol, ScheduleSymbol, WaitingSymbol } from "../placeSymbols";
 import { Button, Cato, LogoMark, StatusDot, StatusPill } from "../ui";
-import { MAKE_ICON, MAKE_TONE } from "../itemIcon";
+import { MAKE_ICON } from "../itemIcon";
 import type { SampleAgent, SampleCard, SampleEvent, SampleItem, SampleQuestion, SampleWorkspace } from "./sample";
 
 /*
@@ -49,7 +49,7 @@ const RAIL: { label: string; icon: ReactNode; count?: number; lit?: boolean }[] 
   { label: "Waiting on you", icon: <WaitingSymbol size={20} /> },
   { label: "Pages", icon: <PagesSymbol size={20} /> },
   { label: "Board", icon: <BoardSymbol size={20} /> },
-  { label: "Library", icon: <LibrarySymbol size={20} /> },
+  { label: "Skills & Connectors", icon: <LibrarySymbol size={20} /> },
   { label: "Apps", icon: <AppsSymbol size={20} /> },
 ];
 
@@ -210,7 +210,7 @@ function Sidebar({ workspace }: { workspace: SampleWorkspace }) {
               .filter((item) => item.kind === "page")
               .map((item) => (
                 <div key={item.name} className={row}>
-                  <FileText size={15} aria-hidden className={MAKE_TONE.page} />
+                  <FileText size={15} aria-hidden />
                   <span className="truncate">{item.name}</span>
                 </div>
               ))}
@@ -277,7 +277,7 @@ function Header({ workspace }: { workspace: SampleWorkspace }) {
 /** Each way to start, with the symbol of what it makes: a page in its blue, a job and a card as on the rail. */
 const MODES = [
   { id: "ask", label: "Ask", icon: <MessageSquare size={13} aria-hidden /> },
-  { id: "page", label: "Write a page", icon: <FileText size={13} aria-hidden className={MAKE_TONE.page} /> },
+  { id: "page", label: "Write a page", icon: <FileText size={13} aria-hidden /> },
   { id: "job", label: "Schedule a job", icon: <ScheduleSymbol size={13} /> },
   { id: "card", label: "Add a card", icon: <BoardSymbol size={13} /> },
 ] as const;
@@ -541,7 +541,7 @@ function SchedulePanel({ workspace }: { workspace: SampleWorkspace }) {
 }
 
 const ITEM_ICON: Record<SampleItem["kind"], { icon: typeof FileText; tone: string; word: string }> = {
-  page: { icon: MAKE_ICON.page, tone: MAKE_TONE.page, word: "Page" },
+  page: { icon: MAKE_ICON.page, tone: "text-ink-2", word: "Page" },
 };
 
 function ItemsPanel({ items }: { items: SampleItem[] }) {

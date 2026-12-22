@@ -55,7 +55,16 @@ export function useDismiss(
 ) {
   useEffect(() => {
     if (!open) return;
-    const inside = (target: EventTarget | null) => parts.some((part) => part.current?.contains(target as Node));
+    // A field in a menu (for example New agent) opens its list outside the
+    // menu so it can escape clipping. Treat that list as part of its parent.
+    const inside = (target: EventTarget | null) => {
+      if (!(target instanceof Node)) return false;
+      if (parts.some((part) => part.current?.contains(target))) return true;
+      const list = target instanceof Element && target.closest('[role="listbox"]');
+      return !!list && parts.some((part) =>
+        part.current?.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]')?.getAttribute("aria-controls") === list.id,
+      );
+    };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") close(true);
     };
@@ -87,7 +96,7 @@ export function useDismiss(
 }
 
 export const MENU_ITEM =
-  "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-ink transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none disabled:opacity-50 disabled:hover:bg-transparent";
+  "flex min-h-9 pointer-coarse:min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-ink transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none disabled:opacity-50 disabled:hover:bg-transparent";
 
 export function MenuItem({
   icon,
@@ -167,10 +176,14 @@ export function FloatingMenu({
     const element = menu.current;
     if (!element) return;
     const box = element.getBoundingClientRect();
-    if (box.bottom <= window.innerHeight - 8) return;
+    const left = Math.max(8, Math.min(at.left, window.innerWidth - box.width - 8));
+    if (box.bottom <= window.innerHeight - 8) {
+      if (left !== at.left) setPlace({ ...at, left });
+      return;
+    }
     const above = opener?.current?.getBoundingClientRect();
     const top = above ? above.top - 4 - box.height : window.innerHeight - 8 - box.height;
-    setPlace({ ...at, top: Math.max(8, top) });
+    setPlace({ left, top: Math.max(8, top) });
   }, [at, opener]);
   useEffect(() => {
     // What had the keyboard before the menu opened is remembered, so a panel opened from it can give it back.
@@ -185,8 +198,8 @@ export function FloatingMenu({
       ref={menu}
       role="menu"
       aria-label={label}
-      className="pop fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto p-1"
-      style={{ ...place, width }}
+      className="pop fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain p-1.5"
+      style={{ ...place, width, maxWidth: "calc(100vw - 16px)" }}
       // The menu sits inside the row that opened it, so its clicks must not open the row.
       onClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => {
@@ -235,7 +248,8 @@ const TAB_ICONS: Record<AgentTab, ReactNode> = {
 
 /**
  * Opens a new conversation with an agent, from the sidebar's New thread buttons and from the agent's menu. A stopped
- * agent is started first (owner, 19 December 2026), so one press always gives a new conversation.
+ * agent is started first (owner, 19 December 2026), so one press always gives a new conversation, and a double click
+ * gives one too.
  */
 export function newChatWith(agent: AgentView): void {
   void store.newChat(agent.id);
@@ -255,8 +269,8 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
           Open
         </MenuItem>
       )}
-      {/* An agent that only runs jobs has no chat. */}
-      {!agent.jobsOnly && (
+      {/* An agent that only runs jobs has no chat, and one whose program left Catervas cannot start. */}
+      {!agent.jobsOnly && agent.retired === undefined && (
         <MenuItem icon={<SquarePen size={14} />} onSelect={act(() => newChatWith(agent))}>
           New thread
         </MenuItem>
@@ -278,7 +292,7 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
             Restart
           </MenuItem>
         </>
-      ) : (
+      ) : agent.retired !== undefined ? null : (
         <MenuItem
           icon={<Play size={13} fill="currentColor" />}
           disabled={changing}

@@ -1,4 +1,5 @@
-import { ArrowUp, ChevronDown, FileText, MessageSquare, Plus, X } from "lucide-react";
+import { Chooser } from "./Chooser";
+import { ArrowUp, FileText, MessageSquare, Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { acceptedExtensions, acceptedKinds, attachmentSize } from "@catervas/core";
@@ -15,32 +16,40 @@ import {
   rememberAgent,
   rememberedAgent,
 } from "./homePrompt";
-import { useNeedsModel } from "./ConnectCato";
-import { CONNECT_CATO_WORDS } from "./connectCato";
+import { useNeedsModel } from "./ConnectModel";
+import { CONNECT_WORDS } from "./connectModel";
 import { store, useCatervas } from "./store";
-import { Button, LogoMark, Seal } from "./ui";
-import { MAKE_TONE } from "./itemIcon";
+import { Button, LogoMark } from "./ui";
 import { ScheduleSymbol } from "./placeSymbols";
 
 /** The symbol of what each way to start makes: a page in its blue, and a job as on the rail. */
 const MODE_ICON: Record<HomeMode, ReactNode> = {
   ask: <MessageSquare size={15} aria-hidden />,
-  page: <FileText size={15} aria-hidden className={MAKE_TONE.page} />,
+  page: <FileText size={15} aria-hidden />,
   job: <ScheduleSymbol size={15} />,
 };
 
 /**
  * The top of a workspace's Home, as in the owner's design of 25 November 2026 ("Catervas Home redesign: message box
  * first"): the mark, a greeting, four choices of what to do, and the message box, in the middle of the page. Where
- * there is no agent to write to, only the greeting shows.
+ * there is no agent to write to, only the greeting shows, and a New agent button (`newAgent`) when the agents of the
+ * workspace all run on a program that left Catervas.
  */
-export function HomeHero({ agents, workspaceName }: { agents: AgentView[]; workspaceName: string }) {
+export function HomeHero({ agents, workspaceName, newAgent }: { agents: AgentView[]; workspaceName: string; newAgent?: ReactNode }) {
+  // A workspace whose every agent runs on a program that left Catervas has nobody to write to, so it offers a new one.
+  const retired = promptableAgents(agents).length === 0 ? agents.find((agent) => agent.retired !== undefined)?.retired : undefined;
   return (
     <section aria-label="Start something" className="mx-auto flex w-full max-w-[720px] flex-col items-center pt-4 pb-2 md:pt-[9vh]">
       <LogoMark size={30} className="text-ink" />
       <h2 className="mt-4 text-center text-[24px] leading-tight font-semibold tracking-tight text-balance md:text-[28px]">
         {greetingFor(new Date().getHours())}. What should happen in {workspaceName}?
       </h2>
+      {retired && (
+        <div role="status" className="panel mt-6 flex w-full flex-wrap items-center gap-3 !overflow-visible px-4 py-3 text-[13px] text-ink-2">
+          <p className="min-w-0 flex-1 basis-72 text-pretty">{retired.why}</p>
+          {newAgent}
+        </div>
+      )}
       <div className="mt-6 w-full empty:hidden">
         <HomePrompt agents={agents} />
       </div>
@@ -70,7 +79,6 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
   // How many dragged things are over the page: leaving a child element counts as leaving once more.
   const [over, setOver] = useState(0);
   const boxId = useId();
-  const pickId = useId();
   const chooser = useRef<HTMLInputElement>(null);
   // The files themselves stay in the browser while the page is open, so that they can be uploaded again when
   // the person picks another agent.
@@ -78,7 +86,7 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
   const agent = offeredAgent(candidates, chosen);
   const active = offers.agents && agent !== null;
   const agentId = active ? agent.id : null;
-  // A Cato agent with no model cannot answer, so the box points to the panel in its chat instead (Cato build 3).
+  // An agent with no model cannot answer, so the box points to the panel in its chat instead.
   const needsModel = useNeedsModel(active ? agent : null);
 
   const upload = (chosen: { attached: Attached; file: File }[], forAgent: string) =>
@@ -165,7 +173,7 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
   async function send() {
     if (!agent || !canSend) return;
     if (needsModel) {
-      setProblem(CONNECT_CATO_WORDS.home);
+      setProblem(CONNECT_WORDS.home(agent.name));
       return;
     }
     setProblem(null);
@@ -271,32 +279,23 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
         >
           <Plus size={16} aria-hidden />
         </Button>
-        <label htmlFor={pickId} className="sr-only">
-          Which agent
-        </label>
-        <span className="relative inline-flex h-8 items-center gap-2 rounded-lg pr-7 pl-1.5 text-[13px] font-medium text-ink-2 hover:bg-hover">
-          <Seal agent={agent} size={20} />
-          <span className="max-w-48 truncate">{agent.name}</span>
-          <ChevronDown size={14} aria-hidden className="pointer-events-none absolute right-2 text-ink-3" />
-          {/* The real choice is the browser's own list, laid invisibly over the agent's name. */}
-          <select
-            id={pickId}
-            value={agent.id}
-            disabled={sending !== null}
-            className="absolute inset-0 cursor-pointer opacity-0"
-            onChange={(event) => {
-              setChosen(event.target.value);
-              rememberAgent(event.target.value);
-            }}
-          >
-            {candidates.map((each) => (
-              <option key={each.id} value={each.id}>
-                {each.name}
-                {each.state === "running" ? "" : " (stopped)"}
-              </option>
-            ))}
-          </select>
-        </span>
+        <Chooser
+          label="Which agent"
+          look="field"
+          className="w-auto max-w-56 border-transparent bg-transparent px-1.5 font-medium hover:bg-hover"
+          value={agent.id}
+          disabled={sending !== null}
+          choices={candidates.map((each) => ({
+            value: each.id,
+            name: each.name,
+            agent: each,
+            description: each.state === "running" ? null : "Stopped",
+          }))}
+          onChange={(id) => {
+            setChosen(id);
+            rememberAgent(id);
+          }}
+        />
         <p role="status" className="min-w-0 flex-1 truncate text-[12px] text-ink-3">
           {sending === "starting"
             ? `Starting ${agent.name}…`
@@ -322,9 +321,9 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
       )}
       {needsModel && (
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-2">
-          {problem === CONNECT_CATO_WORDS.home ? null : CONNECT_CATO_WORDS.home}
+          {problem === CONNECT_WORDS.home(agent.name) ? null : CONNECT_WORDS.home(agent.name)}
           <Button dense onClick={() => void store.selectAgent(agent.id)}>
-            {CONNECT_CATO_WORDS.title}
+            {CONNECT_WORDS.title(agent.name)}
           </Button>
         </p>
       )}

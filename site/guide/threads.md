@@ -8,7 +8,7 @@ Each conversation with an agent is a **thread**. You ask for what you want in pl
 
 ## Starting a thread
 
-Press **New thread** in the sidebar (a pen on a square), then write to the agent. You can ask for anything: a question, a page, a bug fix or a whole new feature. You can also start a thread from the message box on the workspace's **Home**.
+Press **New thread** in the sidebar (a pen on a square), then write to the agent. You can ask for anything: a question, a page, a bug fix or a whole new feature. You can also start a thread from the message box on the workspace's **Home**. A double click on **New thread** starts only one thread.
 
 You can ask for several things in one thread. You can also add a new request to an old thread at any time, also to a thread that is settled.
 
@@ -41,6 +41,17 @@ A thread that is not settled is **unsettled**. Catervas decides this by itself, 
 ## Pull requests in the sidebar
 
 A pull request icon beside a conversation shows its pull request number. Select the number to open GitHub. If the conversation has several pull requests, select the count to see each repository, number and state. A conversation without a known pull request has no icon.
+
+The icon is the same symbol that GitHub uses, and its colour shows the state of the pull request:
+
+| Icon | What it means |
+| --- | --- |
+| Grey | The pull request is a draft. It is not ready for review yet. |
+| Green | The pull request is open and waits for review. |
+| Purple | Somebody merged the pull request. |
+| Red | Somebody closed the pull request without a merge. |
+
+If the conversation has several pull requests, the icon beside the count shows one state. It shows green if one pull request is open. Otherwise, it shows grey for a draft, then red for a closed one. It shows purple only when every pull request is merged.
 
 Catervas checks the thread's branch in the repositories you chose. If the agent forgot to record a request, Catervas can recover it from that branch. A later message still needs an answer. A pull request on another branch needs a link from the agent.
 
@@ -88,6 +99,8 @@ The thread stays settled until you write in it again. A new message makes it an 
 ## Settled: what is finished
 
 **Settled**, under **Waiting on you** in the sidebar, lists the settled threads of the workspace. It shows what the agents finished, day by day. The threads are in groups by the day they settled: **Today**, **Yesterday**, and then the date. The newest is at the top.
+
+Each card shows one request at a time. Press **Show more** to see the next request in that card. Press **Previous** to return to the prior request. If the text exceeds the space in the card, scroll inside the card.
 
 Under each request, **Settled** shows the first line of its result, with its links, such as the merged pull request. A request that you closed shows "Closed by you". Press a thread's title to open it and continue.
 

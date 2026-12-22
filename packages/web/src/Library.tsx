@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
 import { ChevronDown, MoreHorizontal } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -23,6 +24,7 @@ function words(text: string): string[] {
 
 /** An agent or a group, as someone a connector or a skill can be given to. */
 interface Target {
+  workspace?: boolean;
   id: string;
   name: string;
 }
@@ -79,20 +81,16 @@ function GiveTo({
       <label htmlFor={`${id}-target`} className="block text-[12px] font-medium">
         Which agent is {what} for?
       </label>
-      <select
+      <Chooser
+        look="field"
+        label={`Which agent is ${what} for?`}
+        placeholder="Choose an agent…"
         id={`${id}-target`}
         value={target}
-        required
-        className={`${FIELD} w-full`}
-        onChange={(event) => setTarget(event.target.value)}
-      >
-        <option value="">Choose an agent…</option>
-        {targets.map((each) => (
-          <option key={each.id} value={each.id}>
-            {each.name}
-          </option>
-        ))}
-      </select>
+        className="w-full"
+        onChange={setTarget}
+        choices={targets.map((each) => ({ value: each.id, name: each.name, agent: each.workspace ? undefined : each }))}
+      />
       {keys.length > 0 && note && <p className="text-[12px] text-ink-2">{note}</p>}
       {keys.map((key) => (
         <div key={key} className="flex items-center gap-2">
@@ -144,7 +142,7 @@ interface ShelfEntry {
  * Catervas has no shelf, the shelf and Add are left out.
  */
 export function Library({
-  skillTargets,
+  workspaceTargets,
   agents,
   groups,
   connectors,
@@ -162,7 +160,7 @@ export function Library({
   connectors: LibraryConnector[];
   skills: SkillInfo[];
   /** Those a connector or a skill can be given to. */
-  skillTargets: ReadonlySet<string>;
+  workspaceTargets: ReadonlySet<string>;
   agents: AgentView[];
   groups: GroupView[];
   onBack: () => void;
@@ -185,14 +183,14 @@ export function Library({
     ...groups.map((group) => ({
       id: group.id,
       name: `${group.name} (workspace)`,
+      workspace: true,
       connectors: group.connectors.map((own) => own.name),
       skills: group.skills,
     })),
   ];
-  const recipients = (entry: ShelfEntry) =>
-    entry.kind === "skill" ? everyone.filter((one) => skillTargets.has(one.id)) : everyone;
+  const recipients = everyone.filter((one) => workspaceTargets.has(one.id));
   const holders = (entry: ShelfEntry) =>
-    recipients(entry).filter((one) => (entry.kind === "connector" ? one.connectors : one.skills).includes(entry.name));
+    recipients.filter((one) => (entry.kind === "connector" ? one.connectors : one.skills).includes(entry.name));
 
   const yours: ShelfEntry[] = shelf
     ? [
@@ -219,11 +217,11 @@ export function Library({
   return (
     <main className="fade-in min-h-0 flex-1 overflow-y-auto">
       {/* The thin header of the redesign of 16 December 2026, as every other screen has. */}
-      <PageHeader title="Library" onBack={onBack} alwaysBack={alwaysBack} />
+      <PageHeader title="Skills & Connectors" onBack={onBack} alwaysBack={alwaysBack} />
       <div className={`w-full max-w-[1120px] px-4 pt-6 pb-12 md:px-10 md:pt-8 mx-auto`}>
         <Directory
           headingLevel={1}
-          title="Library"
+          title="Skills & Connectors"
           intro={
             agents.length === 0
               ? "Make an agent to give these to. Each agent gets its own copy and sign-in."
@@ -288,7 +286,7 @@ export function Library({
             shelf ? (
               <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-6 py-5">
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-[15px] font-semibold">Not in the library?</h3>
+                  <h3 className="text-[15px] font-semibold">Not in this list?</h3>
                   <p className="text-[13px] text-ink-2">
                     Add an MCP server or write your own skill.
                   </p>
@@ -340,7 +338,7 @@ export function Library({
           <div className="mt-4 border-t border-line pt-4">
             <GiveTo
               what={managed.title}
-              targets={recipients(managed).filter((one) => !holders(managed).includes(one))}
+              targets={recipients.filter((one) => !holders(managed).includes(one))}
               keys={managed.connector?.config.secrets}
               note={catalog.find((entry) => entry.name === managed.name)?.note}
               signsIn={managed.connector?.config.kind === "http" && managed.connector.config.signIn}

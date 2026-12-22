@@ -47,52 +47,6 @@ export interface BriefingFacts {
    * only written when it starts; the agent reads it with the read_goal tool.
    */
   notices?: boolean;
-  /** True for an agent on Cato, Catervas's own agent (the built-in Goose), which is told that its name is Cato. */
-  cato?: boolean;
-  /**
-   * For an agent on Cato: the models of the service it runs on, as its `delegate` tool takes them, and the one it
-   * runs on itself, so that it can give a helper a model of its own (owner, 16 December 2026, card kcard_f47c6ac7d5).
-   */
-  helperModels?: { models: string[]; current: string | null };
-}
-
-/**
- * What tells Cato how to start a helper with a model of its own. A wire capture of goose-acp 1.62.0 (17 December 2026)
- * showed that `delegate` with `model` runs the helper on that model, on the lead's own service, and that a helper
- * always keeps the lead's effort. Other services are not offered until a real run proves them. Shared with the cloud.
- */
-export function catoHelperLines(helperModels: { models: string[]; current: string | null }): string[] {
-  const models = helperModels.models.map((model) => `\`${model}\``).join(", ");
-  return [
-    "## Helpers",
-    "",
-    "- Your `delegate` tool starts a helper, which works on one task and hands back its answer. The",
-    "  person sees each helper in the Progress panel beside the chat, with a letter, its task, its",
-    "  model and its current step.",
-    "- Write the task of each helper so that its first line names the task in a few words. The person",
-    "  sees that line as the helper's name.",
-    ...(helperModels.models.length > 0
-      ? [
-          `- A helper runs on your model unless you give it \`model\`. These models work: ${models}.`,
-          ...(helperModels.current ? [`  You run on \`${helperModels.current}\`.`] : []),
-          "- Give a smaller model to a simple task, such as reading or searching, and a larger one to hard",
-          "  work. Never give `provider`: a helper stays on the service you use.",
-        ]
-      : ["- A helper runs on your model."]),
-    "- A helper keeps your effort. You cannot give one helper an effort of its own.",
-  ];
-}
-
-/**
- * What tells an agent on Cato its name. The Cato test (scenario name-cato, 12 December 2026, Goose 1.62.0 on Claude
- * Haiku) found that a line of this kind in Goose's instructions file makes Goose answer "Cato" when it is asked what it
- * is; without it, Goose says that it is goose. Shared with the cloud's briefing.
- */
-export function catoNameLines(agentName: string): string[] {
-  return [
-    "Your name is Cato. When someone asks what you are, say that you are Cato, Catervas's own agent, built on",
-    `Goose. "${agentName}" is only the name of this agent in Catervas.`,
-  ];
 }
 
 export const BRIEFING_START = "<!-- catervas:briefing -->";
@@ -119,7 +73,9 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "- A list of things to keep track of: a table in a document, written with create_artifact,",
     "  only if the person asks for the list in a document. Otherwise use a sheet.",
     '- A sheet for data in rows: use create_artifact with kind "sheet", columns and rows. Use read_artifact',
-    "  for the current revision before edit_artifact or a restore with artifact_versions. To send the sheet",
+    "  for the current revision before edit_artifact or a restore with artifact_versions.",
+    "  Edit the same sheet by ID or use a range such as B2:D8 in saved order. To move rows or columns,",
+    "  give rowOrder or columnOrder with all final IDs. To send the sheet",
     '  as an Excel file in the chat, use export_page with the sheet id in page and format "xlsx".',
     "- Slides, a deck, a presentation, a creative, an advert or a social post: a PowerPoint file, written",
     "  with the pptx skill, one idea a slide, and handed over with give_file.",
@@ -150,8 +106,8 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "  question while they are talking with you in a chat: ask_in_chat. End your reply after asking; the",
     "  answer comes back in the same conversation.",
     "- A connector you hold that needs a sign-in, or whose sign-in ended: ask_to_sign_in, which puts a",
-    "  Sign in button for the person in the chat. End your reply after asking. It also adds a library",
-    "  service that you lack, if that service signs in through the browser and needs no key.",
+    "  Sign in button for the person in the chat. End your reply after asking. It also adds a service",
+    "  from Skills & Connectors that you lack, if it signs in through the browser and needs no key.",
   ];
 }
 
@@ -164,6 +120,10 @@ export const WORKSPACE_KNOWLEDGE_GUIDE: readonly string[] = [
   "  log or a plan that agents build from. Its first line starts with \"Use when:\". Before you start on a",
   "  task, read with read_artifact each guide whose line fits it. search_pages finds what any guide,",
   "  document or design system says, and read_artifact with \"section\" reads one part of a long one.",
+  "- Read each required guide in full before work. If the list is incomplete, use list_guides.",
+  "  For a guide that applies to every task, start it with \"Use when: every task.\"",
+  "- Review each result for new facts or corrections. Report updated, proposed or unchanged in",
+  "  settle_request. Use review_request before a merge or for a pending review in read_requests.",
   "- Text for agents goes into a guide (create_guide, list_guides, move_guide), never into an artifact.",
   "  Artifacts hold what is for people.",
   "- When you learn something a later conversation would need, such as how the person likes things done,",
@@ -187,7 +147,6 @@ export function briefing(facts: BriefingFacts): string {
     "its own home folder, project folder, accounts and history, and nothing from one project reaches",
     "another. The person talks to you through Catervas, not through a terminal. Catervas writes this",
     "note each time you start, from your setup as it is at that moment.",
-    ...(facts.cato ? ["", ...catoNameLines(facts.name)] : []),
     "",
     "## How you carry yourself",
     "",
@@ -249,8 +208,6 @@ export function briefing(facts: BriefingFacts): string {
     "  `kill` do, because a pattern can also match the person's own Catervas or another agent's programs.",
     "- Never stop the person's Catervas service. If it seems to need a restart, ask the person.",
   );
-
-  if (facts.cato && facts.helperModels) add("", ...catoHelperLines(facts.helperModels));
 
   add("", "## Accounts and connections", "");
   if (facts.group) {

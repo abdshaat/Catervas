@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ThreadCard } from "../src/Threads";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EVERYTHING_OFFERED, type ThreadRequest, type ThreadState } from "@catervas/core";
@@ -242,11 +245,33 @@ describe("the threads in the store", () => {
 });
 
 it("combines the conversation mark and distinct thread links, including merged ones", () => {
-  const mark = { url: "https://github.com/acme/site/pull/1", number: 1, state: "open" as const };
-  const merged = { ...mark, repo: "acme/site", title: null, state: "merged" as const, checkedAt: 5 };
-  const second = { ...merged, repo: "acme/docs", url: "https://github.com/acme/docs/pull/1" };
+  const mark = { url: "https://github.com/catervas/site/pull/1", number: 1, state: "open" as const };
+  const merged = { ...mark, repo: "catervas/site", title: null, state: "merged" as const, checkedAt: 5 };
+  const second = { ...merged, repo: "catervas/docs", url: "https://github.com/catervas/docs/pull/1" };
   const requests = [request("a", { pullRequests: [merged] }), request("b", { pullRequests: [merged, second] })];
   expect(conversationPulls(null, null)).toEqual([]);
   expect(conversationPulls(null, mark)).toEqual([mark]);
   expect(conversationPulls({ requests }, mark)).toEqual([merged, second]);
+});
+
+describe("Settled cards", () => {
+  const render = (requests: ThreadRequest[]) =>
+    renderToStaticMarkup(createElement(ThreadCard, { thread: thread("s", SETTLED, 10, { requests }), onOpen: () => {}, outcome: true }));
+
+  it("shows only the first request and its result until the reader advances", () => {
+    const html = render([request("a", { state: "settled", result: "First result" }), request("b", { state: "closed" })]);
+    expect(html).toContain("Request a");
+    expect(html).toContain("First result");
+    expect(html).not.toContain("Request b");
+    expect(html).toContain("1 of 2");
+    expect(html).toContain("Show more");
+  });
+
+  it("offers no next page for a single or empty thread", () => {
+    for (const requests of [[], [request("a", { state: "closed" })]]) {
+      const html = render(requests);
+      expect(html).toContain(requests.length ? "Closed by you" : "No requests");
+      expect(html).toMatch(/<button[^>]*disabled[^>]*>Show more<\/button>/);
+    }
+  });
 });

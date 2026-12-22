@@ -71,6 +71,35 @@ export function RequestRow({ request, outcome = false }: { request: ThreadReques
   );
 }
 
+/** Keep the controls in place while a reader moves through one settled thread. */
+function SettledRequests({ requests, title }: { requests: ThreadRequest[]; title: string }) {
+  const [page, setPage] = useState(0);
+  const index = Math.min(page, requests.length - 1);
+  const current = requests[index];
+  return (
+    <>
+      {current ? (
+        <ul key={current.id} aria-label="Requests" className="my-3 min-h-0 flex-1 overflow-y-auto">
+          <RequestRow request={current} outcome />
+        </ul>
+      ) : (
+        <p className="my-3 flex-1 text-[13px] text-ink-3">No requests</p>
+      )}
+      <div role="group" aria-label={`Requests in ${title}`} className="flex items-center justify-between border-t border-line pt-2">
+        <Button dense variant="quiet" disabled={index <= 0} onClick={() => setPage(index - 1)}>
+          Previous
+        </Button>
+        <span aria-live="polite" aria-atomic="true" className="text-[12px] tabular-nums text-ink-3">
+          {current ? `${index + 1} of ${requests.length}` : "0 of 0"}
+        </span>
+        <Button dense variant="quiet" disabled={index + 1 >= requests.length} onClick={() => setPage(index + 1)}>
+          Show more
+        </Button>
+      </div>
+    </>
+  );
+}
+
 /** The sentence about a thread's state, as a soft pill: pink when it needs the person, grey otherwise. */
 export function DetailPill({ detail, needsYou }: { detail: string; needsYou: boolean }) {
   return (
@@ -109,7 +138,7 @@ export function ThreadCard({
   const title = threadTitle(thread);
   const detail = thread.state.settled ? null : thread.state.detail;
   return (
-    <li className="panel min-w-0 px-4 py-3.5">
+    <li className={`panel min-w-0 px-4 py-3.5 ${outcome ? "flex h-56 flex-col" : ""}`}>
       <div className="flex items-start gap-2">
         <button
           type="button"
@@ -117,7 +146,7 @@ export function ThreadCard({
           title={`Open the conversation “${title}”`}
           onClick={() => openThread(thread, onOpen)}
         >
-          {title}
+          {outcome ? <span className="line-clamp-2">{title}</span> : title}
         </button>
         {settle && !thread.state.settled && (
           <Button
@@ -137,13 +166,15 @@ export function ThreadCard({
           </Button>
         )}
       </div>
-      <p className="mt-0.5 text-[12px] text-ink-3">
+      <p className={`mt-0.5 text-[12px] text-ink-3 ${outcome ? "truncate" : ""}`}>
         {thread.agentName} · {whenWords(when)}
       </p>
-      {requests.length > 0 && (
+      {outcome ? (
+        <SettledRequests requests={requests} title={title} />
+      ) : requests.length > 0 && (
         <ul aria-label="Requests" className="mt-2 space-y-1">
           {requests.map((request) => (
-            <RequestRow key={request.id} request={request} outcome={outcome} />
+            <RequestRow key={request.id} request={request} />
           ))}
         </ul>
       )}

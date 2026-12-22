@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Check, Code2, Copy, Download, ExternalLink, LayoutTemplate, Maximize2, MessageSquare, MessageSquarePlus, Pencil, Plus, Send, Trash2, Upload, X } from "lucide-react";
 import type { GroupView } from "@catervas/daemon";
@@ -11,6 +12,7 @@ import { CommentThreads, pinNumbers } from "./DesignSystemComments";
 import { AnimationPoster, CanvasEditor, CanvasView, canvasOf, PlayControl, PreviewFrame, stageClass, type Canvas, type PreviewTheme } from "./DesignSystemPreview";
 import {
   call,
+  placeEntry,
   CODE_SECTIONS,
   contrast,
   easingCurve,
@@ -151,7 +153,7 @@ function OneDesignSystem({ group, systemId, onBack }: { group: GroupView; system
   const nothingYet = SECTIONS.every((each) => isEmpty(view, each.id));
   const openCount = view.comments.filter((comment) => comment.parentId === null && comment.state === "open").length;
   const viewed = viewing ? view.entries.find((entry) => entry.id === viewing) : undefined;
-  const changed = () => void load();
+  const changed = () => load();
   const shared = { view, base, groupId: group.id, theme, onChanged: changed, onProblem: setProblem };
 
   return (
@@ -526,15 +528,21 @@ function SectionView(
 }
 
 /** Items that the person reorders by dragging, or with Alt and an arrow key on a focused item. */
-function Reorderable({ entries, grid, base, onChanged, onProblem, children }: Shared & { entries: DesignEntry[]; grid: boolean; children: (entry: DesignEntry) => ReactNode }) {
+function Reorderable({ entries: saved, grid, base, onChanged, onProblem, children }: Shared & { entries: DesignEntry[]; grid: boolean; children: (entry: DesignEntry) => ReactNode }) {
   const [dragged, setDragged] = useState<string | null>(null);
   const [landing, setLanding] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ id: string; before: string | null } | null>(null);
+  const entries = pending ? placeEntry(saved, pending.id, pending.before) : saved;
   const move = async (id: string, before: string | null) => {
+    if (pending) return;
+    setPending({ id, before });
     try {
       await call("PUT", `${base}/entries/${id}/place`, { before });
-      onChanged();
+      await onChanged();
     } catch (error) {
       onProblem((error as Error).message);
+    } finally {
+      setPending(null);
     }
   };
   const keys = (entry: DesignEntry) => (event: ReactKeyboardEvent) => {
@@ -1783,13 +1791,13 @@ function FieldInput({ field, value, onChange }: { field: FieldSpec; value: strin
     return (
       <label className="block">
         {label}
-        <select className="field" value={value} onChange={(event) => onChange(event.target.value)}>
-          {field.options!.map((option) => (
-            <option key={option} value={option}>
-              {option === "" ? "Not set" : option}
-            </option>
-          ))}
-        </select>
+        <Chooser
+          look="field"
+          label={field.label}
+          value={value}
+          onChange={onChange}
+          choices={field.options!.map((value) => ({ value, name: value || "Not set" }))}
+        />
         {hint}
       </label>
     );

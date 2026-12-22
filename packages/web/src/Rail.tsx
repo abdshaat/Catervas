@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import type { WorkspaceColour } from "@catervas/core";
 import { ArrowDown, ArrowUp, ArrowUpRight, FileText, MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -6,11 +7,10 @@ import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, useDismiss } from "
 import { store, useCatervas } from "./store";
 import { addAgentRefusal } from "./people";
 import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
-import { MAKE_TONE } from "./itemIcon";
 import { Button, Cato, FIELD } from "./ui";
-import { HarnessLogo, ImportQuestion, WhereQuestion, type Where } from "./Welcome";
+import { HarnessLogo, InstallPrograms } from "./InstallPrograms";
+import { ImportQuestion, WhereQuestion, type Where } from "./Welcome";
 import { workspacePrograms } from "./workspaceProgram";
-import { PROGRAM_WORDS } from "./WorkspaceProgram";
 import { NameForm as RenameForm } from "./ItemMenu";
 import { itemsOf, MAKE_PLACEHOLDER, type Makeable } from "./workspaceItems";
 
@@ -262,8 +262,6 @@ export function NewAgent({
   const chosen = group ?? groups.find((each) => each.id === groupId);
   const refusedHere = chosen ? addAgentRefusal(people[chosen.id], chosen.name) : null;
   const [asking, setAsking] = useState<HarnessView | null>(null);
-  // Cato is offered before it is installed, because Catervas installs it when the agent is made (Cato build 3). The
-  // menu listed only installed programs until 13 December 2026, so Cato was missing on a computer without it.
   const usable = workspacePrograms(harnesses);
   const [where, setWhere] = useState<Where | null>(null);
   /** Whether the agent being made only runs jobs. */
@@ -361,7 +359,7 @@ export function NewAgent({
                 </span>
               </button>}
               <button role="menuitem" className={CHOICE} onClick={() => setMaking("page")}>
-                <FileText size={16} aria-hidden className={`mt-0.5 ${MAKE_TONE.page}`} />
+                <FileText size={16} aria-hidden className="mt-0.5" />
                 <span className="font-medium">New page</span>
               </button>
             </div>
@@ -418,10 +416,7 @@ export function NewAgent({
             <div className="p-1">
               {refusedHere && <p className="px-3 py-2 text-[13px] text-ink-2">{refusedHere}</p>}
               {!refusedHere && usable.length === 0 && (
-                <p className="px-3 py-2 text-[13px] text-ink-2">
-                  No agent program that Catervas can run was found on this machine. Install Claude Code, Codex
-                  or Hermes, then try again.
-                </p>
+                <InstallPrograms className="p-2" />
               )}
               {!refusedHere && usable.length > 0 && (
                 <p className="px-3 pt-1.5 pb-1 text-[12px] text-ink-3">Choose an agent program</p>
@@ -433,10 +428,7 @@ export function NewAgent({
                   onClick={() => setAsking(harness)}
                 >
                   <HarnessLogo harness={harness} size={22} />
-                  <span>
-                    <span className="block font-medium">{harness.name}</span>
-                    {!harness.installed && <span className="block text-[12px] leading-snug text-ink-3">{PROGRAM_WORDS.install}</span>}
-                  </span>
+                  <span className="font-medium">{harness.name}</span>
                 </button>
               ))}
               {!refusedHere && usable.length > 0 && (
@@ -453,19 +445,15 @@ export function NewAgent({
                   <label htmlFor={`new-agent-group-${variant}`} className="block text-[12px] text-ink-2">
                     Workspace
                   </label>
-                  <select
+                  <Chooser
+                    look="field"
+                    label="Workspace"
                     id={`new-agent-group-${variant}`}
                     value={groupId ?? ""}
-                    className={`${FIELD} mt-1 w-full`}
-                    onChange={(event) => setChosenGroup(event.target.value)}
-                  >
-                    <option value="">None</option>
-                    {groups.map((each) => (
-                      <option key={each.id} value={each.id}>
-                        {each.name}
-                      </option>
-                    ))}
-                  </select>
+                    className="mt-1 w-full"
+                    onChange={setChosenGroup}
+                    choices={[{ value: "", name: "None" }, ...groups.map(({ id, name }) => ({ value: id, name }))]}
+                  />
                   <p className="mt-1 text-[12px] text-ink-3">This cannot be changed after the agent is made.</p>
                 </div>
               )}

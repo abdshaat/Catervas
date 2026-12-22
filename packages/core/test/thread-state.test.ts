@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { mergedResult, stateAfterPullRequests, threadState, type LinkedPullRequest, type ThreadFacts, type ThreadRequest } from "../src/thread-state.js";
 
 const pull = (number: number, state: LinkedPullRequest["state"]): LinkedPullRequest => ({
-  url: `https://github.com/acme/site/pull/${number}`,
-  repo: "acme/site",
+  url: `https://github.com/catervas/site/pull/${number}`,
+  repo: "catervas/site",
   number,
   state,
   title: `Change ${number}`,
@@ -97,6 +97,6 @@ describe("stateAfterPullRequests", () => {
   });
 
   it("writes the result of a merged code request from its pull requests", () => {
-    expect(mergedResult(request({ pullRequests: [pull(1, "merged"), pull(2, "closed")] }))).toBe("Change 1: https://github.com/acme/site/pull/1 (merged)");
+    expect(mergedResult(request({ pullRequests: [pull(1, "merged"), pull(2, "closed")] }))).toBe("Change 1: https://github.com/catervas/site/pull/1 (merged)");
   });
 });

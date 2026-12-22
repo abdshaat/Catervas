@@ -68,7 +68,7 @@ const jobSchema = {
   pullRequestComment: {
     type: "object",
     description:
-      'Instead of a schedule: wake up each time someone comments on a pull request in a repository the person chose for the workspace, such as {"repository": "acme/website"}, or {} for every chosen repository. Only comments from the repository\'s owner, members of the organisation that owns it and people invited to work on it count, and never a comment from the workspace\'s own GitHub account, which is the account its agents use. Catervas looks for new comments once a minute, and the new comments on one pull request start one run together. Only in Catervas on a person\'s own computer for now. Give only one of "schedule", "card", "pullRequestComment" and "email".',
+      'Instead of a schedule: wake up each time someone comments on a pull request in a repository the person chose for the workspace, such as {"repository": "catervas/website"}, or {} for every chosen repository. Only comments from the repository\'s owner, members of the organisation that owns it and people invited to work on it count, and never a comment from the workspace\'s own GitHub account, which is the account its agents use. Catervas looks for new comments once a minute, and the new comments on one pull request start one run together. Only in Catervas on a person\'s own computer for now. Give only one of "schedule", "card", "pullRequestComment" and "email".',
     properties: {
       repository: { type: "string", description: 'The repository, as "owner/name", one of those chosen for the workspace. Left out, every chosen repository.' },
       perHour: { type: "number", description: "The most runs it starts in an hour; 20 if left out." },

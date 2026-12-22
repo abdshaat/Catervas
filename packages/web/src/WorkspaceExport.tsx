@@ -1,3 +1,5 @@
+import { Chooser } from "./Chooser";
+import { request } from "./requestProgress";
 import { useEffect, useState, type ReactNode } from "react";
 import type { GroupView } from "@catervas/daemon";
 import { mayManagePeople, type Members } from "./people";
@@ -35,7 +37,7 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const EMPTY = { endpoint: "", region: "auto", bucket: "", prefix: "catervas", accessKeyId: "", secretAccessKey: "", frequency: "daily" as "daily" | "weekly", weekday: 1, time: "02:00", keep: 30, passphrase: "", lockChange: "keep" as "keep" | "set" | "remove" };
 
 async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
-  const response = await fetch(route, { method, headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await request(route, { method, headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await response.json().catch(() => undefined);
   if (!response.ok) throw new Error(data?.error ?? "Something went wrong.");
   return data as T;
@@ -130,21 +132,24 @@ export function WorkspaceExport({ group, people }: { group: GroupView; people: M
       <div className="flex flex-wrap items-end gap-3">
         {field(
           "How often",
-          <select className={`${FIELD}`} value={form.frequency} onChange={(event) => set({ frequency: event.target.value as "daily" | "weekly" })}>
-            <option value="daily">Every day</option>
-            <option value="weekly">Every week</option>
-          </select>,
+          <Chooser
+            look="field"
+            label="How often"
+            value={form.frequency}
+            onChange={(next) => set({ frequency: next as "daily" | "weekly" })}
+            choices={[{ value: "daily", name: "Every day" }, { value: "weekly", name: "Every week" }]}
+          />,
         )}
         {form.frequency === "weekly" &&
           field(
             "On",
-            <select className={`${FIELD}`} value={form.weekday} onChange={(event) => set({ weekday: Number(event.target.value) })}>
-              {DAYS.map((day, index) => (
-                <option key={day} value={index}>
-                  {day}
-                </option>
-              ))}
-            </select>,
+            <Chooser
+              look="field"
+              label="On"
+              value={String(form.weekday)}
+              onChange={(next) => set({ weekday: Number(next) })}
+              choices={DAYS.map((name, index) => ({ value: String(index), name }))}
+            />,
           )}
         {field("At", <input type="time" className={`${FIELD} w-28`} value={form.time} onChange={(event) => event.target.value && set({ time: event.target.value })} />)}
         {field("Keep the newest", <input type="number" min={1} max={365} className={`${FIELD} w-20`} value={form.keep} onChange={(event) => set({ keep: Number(event.target.value) || 30 })} />)}

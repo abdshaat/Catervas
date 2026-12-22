@@ -1,14 +1,11 @@
 import { startWords } from "./agentWords";
-import { ExternalLink, Info, LoaderCircle, RefreshCw, Settings as SettingsIcon } from "lucide-react";
+import { Info, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { useId, useState } from "react";
 import type { HarnessView } from "@catervas/daemon";
 import { workspaceAgentName } from "@catervas/core";
-import { LOGOS } from "./logos";
+import { HarnessLogo, MissingHarness } from "./InstallPrograms";
 import { store, useCatervas } from "./store";
 import { choiceOf } from "./firstUse";
-import { catoProgram } from "./workspaceProgram";
-import { programOf } from "./cato";
-import { PROGRAM_WORDS } from "./WorkspaceProgram";
 import { FirstUseInvite } from "./FirstUse";
 import { Button, Cato, FIELD, LogoLockup, ThemeChoiceControl } from "./ui";
 import type { Where } from "./where";
@@ -48,31 +45,6 @@ export function ImportQuestion({
 }
 
 /**
- * A harness's mark on a small neutral tile, in the interface's own ink, only to
- * say which program it is. A harness Catervas has no mark for shows its first letter.
- */
-export function HarnessLogo({ harness, size = 36 }: { harness: Pick<HarnessView, "id" | "name">; size?: number }) {
-  const outline = LOGOS[harness.id];
-  return (
-    <span
-      aria-hidden
-      className="inline-flex shrink-0 items-center justify-center rounded-md border border-line-mid bg-raised text-ink"
-      style={{ width: size, height: size }}
-    >
-      {outline ? (
-        <svg viewBox="0 0 24 24" width={size * 0.5} height={size * 0.5} fill="currentColor">
-          <path d={outline} />
-        </svg>
-      ) : (
-        <span className="font-display font-semibold text-ink-2" style={{ fontSize: size * 0.42 }}>
-          {harness.name.slice(0, 1).toUpperCase()}
-        </span>
-      )}
-    </span>
-  );
-}
-
-/**
  * The facts about an installed harness that most people never need (its
  * version), behind a small details button. They show while the button is
  * pointed at or has keyboard focus, and a tap gives it focus on a phone.
@@ -99,88 +71,6 @@ function HarnessDetails({ harness }: { harness: HarnessView }) {
         <span className="block font-mono text-ink">{harness.version ?? "Not reported by the program"}</span>
       </span>
     </span>
-  );
-}
-
-/**
- * A harness that is not on this machine. Catervas offers to install it with the
- * fixed command its makers publish, after showing that command and asking;
- * then it looks again, and the harness moves up to the installed list.
- */
-function MissingHarness({ harness }: { harness: HarnessView }) {
-  const [step, setStep] = useState<"idle" | "confirm" | "installing">("idle");
-  const [problem, setProblem] = useState<string | null>(null);
-  const canInstall = harness.install !== null && harness.supported;
-  async function install() {
-    setStep("installing");
-    setProblem(null);
-    const failed = await store.installHarness(harness.id);
-    setStep("idle");
-    setProblem(failed);
-  }
-  return (
-    <li>
-      <div className="flex items-center gap-3 px-4 py-3">
-        <HarnessLogo harness={harness} />
-        <div className="min-w-0 flex-1">
-          <span className="block text-[13px] font-semibold">{harness.name}</span>
-          <p className="text-[12px] text-ink-2">{harness.supported ? "Not found on this machine." : harness.reason}</p>
-        </div>
-        {harness.install && (
-          <a
-            href={harness.install.docs}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink max-sm:hidden"
-          >
-            How to install
-            <ExternalLink size={12} aria-hidden />
-          </a>
-        )}
-        {canInstall && step === "idle" && <Button onClick={() => setStep("confirm")}>Install</Button>}
-        {step === "installing" && (
-          <span role="status" className="inline-flex items-center gap-2 text-[13px] text-ink-2">
-            <LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
-            Installing…
-          </span>
-        )}
-      </div>
-      {step === "confirm" && harness.install && (
-        <div className="pop-in border-t border-line bg-sunken px-4 py-3">
-          <p className="text-[13px] font-medium">Install {harness.name} on this computer?</p>
-          <p className="mt-0.5 text-[13px] text-pretty text-ink-2">
-            Catervas runs this command for you. It downloads {harness.name} from its makers on the internet and can take a few
-            minutes.
-          </p>
-          <pre className="mt-2 overflow-x-auto rounded-md border border-line bg-canvas px-3 py-2 font-mono text-[12px] text-ink">
-            {harness.install.command}
-          </pre>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            <Button variant="quiet" onClick={() => setStep("idle")}>
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={() => void install()}>
-              Install {harness.name}
-            </Button>
-          </div>
-        </div>
-      )}
-      {step === "installing" && (
-        <p className="border-t border-line bg-sunken px-4 py-2.5 text-[12px] text-ink-2">
-          This can take a few minutes. You can keep using Catervas.
-        </p>
-      )}
-      {problem && (
-        <div role="alert" className="border-t border-line bg-fail-soft px-4 py-2.5 text-[12px] text-pretty text-fail-ink">
-          {problem}{" "}
-          {harness.install && (
-            <a href={harness.install.docs} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-              Read {harness.name}&rsquo;s instructions
-            </a>
-          )}
-        </div>
-      )}
-    </li>
   );
 }
 
@@ -266,12 +156,10 @@ export function Welcome({
 }) {
   const [starting, setStarting] = useState<string | null>(null);
   // Programs that are installed but that Catervas cannot run yet are listed apart, so a newcomer does not read them as a fault to fix.
-  // Cato, Catervas's own agent, comes first, also before Catervas installs it; the others follow under "Other agent programs".
-  const cato = catoProgram(harnesses);
-  const found = harnesses.filter((harness) => harness !== cato && harness.installed && harness.supported);
+  const found = harnesses.filter((harness) => harness.installed && harness.supported);
   const unusable = harnesses.filter((harness) => harness.installed && !harness.supported);
-  const missing = harnesses.filter((harness) => harness !== cato && !harness.installed);
-  const firstSupported = cato?.id ?? found[0]?.id;
+  const missing = harnesses.filter((harness) => !harness.installed);
+  const firstSupported = found[0]?.id;
 
   const [asking, setAsking] = useState<string | null>(null);
   const [where, setWhere] = useState<Where | null>(null);
@@ -283,7 +171,7 @@ export function Welcome({
   const workspaceName = firstUse?.use ? choiceOf(firstUse.use).workspace : "My first workspace";
 
   // Where the host runs the agents, nothing is installed on the person's computer, and the words say so.
-  const words = startWords(found.length + (cato ? 1 : 0), firstWorkspace?.name ?? null, workspaceName, Boolean(firstUse?.use && !firstUse.hidden));
+  const words = startWords(found.length, firstWorkspace?.name ?? null, workspaceName, Boolean(firstUse?.use && !firstUse.hidden));
 
   async function begin(harnessId: string, place: Where, importContext: boolean) {
     setAsking(null);
@@ -305,18 +193,14 @@ export function Welcome({
     return (
       <li key={harness.id}>
         <div className="flex items-center gap-3 px-4 py-3">
-          {harness === cato ? <Cato program={programOf(harness.id)} size={36} /> : <HarnessLogo harness={harness} />}
+          <HarnessLogo harness={harness} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1">
               <span className="text-[13px] font-semibold">{harness.name}</span>
               {harness.installed && <HarnessDetails harness={harness} />}
             </div>
             <p className="text-[12px] text-ink-2">
-              {harness === cato
-                ? [harness.description, harness.installed ? null : PROGRAM_WORDS.install].filter(Boolean).join(" ")
-                : harness.supported
-                  ? words.installed
-                  : harness.reason}
+              {harness.supported ? words.installed : harness.reason}
             </p>
           </div>
           {harness.supported && asking !== harness.id && (
@@ -369,10 +253,10 @@ export function Welcome({
           <p className="mt-4 max-w-[34rem] text-[16px] leading-relaxed text-ink-2">
             {words.lead}
           </p>
-          {/* Cato, one for each agent program, beside the three words a newcomer needs first. */}
+          {/* Cato, the Catervas character, in three colours beside the three words a newcomer needs first. */}
           <div className="mt-6 flex items-start gap-4">
             <div className="flex shrink-0 items-end gap-1.5 pt-1" aria-hidden>
-              <Cato program="goose" workspaceColour="teal" size={34} alive />
+              <Cato program="brand" workspaceColour="teal" size={34} alive />
               <Cato program="claude" workspaceColour="violet" size={34} alive className="[&_.cato-figure]:[animation-delay:-0.9s]" />
               <Cato program="codex" workspaceColour="moss" size={34} alive className="[&_.cato-figure]:[animation-delay:-1.8s]" />
             </div>
@@ -399,21 +283,7 @@ export function Welcome({
         </div>
 
         <div className="panel">
-          {cato && (
-            <ul className="divide-y divide-line">
-              {row(cato)}
-            </ul>
-          )}
-          {found.length > 0 && (
-            <section aria-labelledby="other-programs" className={cato ? "border-t border-line" : ""}>
-              {cato && (
-                <h3 id="other-programs" className="px-4 pt-3 pb-1 text-[12px] font-medium text-ink-3">
-                  {PROGRAM_WORDS.others}
-                </h3>
-              )}
-              <ul className="divide-y divide-line">{found.map(row)}</ul>
-            </section>
-          )}
+          {found.length > 0 && <ul className="divide-y divide-line">{found.map(row)}</ul>}
 
           {unusable.length > 0 && (
             <section aria-labelledby="not-usable" className={found.length > 0 ? "border-t border-line" : ""}>
@@ -478,7 +348,7 @@ export function Welcome({
             Workspaces
           </Button>
           <Button variant="quiet" onClick={() => onPage("library")}>
-            Library
+            Skills & Connectors
           </Button>
           {offers.discord && (
             <Button variant="quiet" onClick={() => onPage("discord")}>

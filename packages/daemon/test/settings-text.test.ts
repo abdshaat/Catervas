@@ -36,8 +36,8 @@ describe("checking a TOML settings file before it is saved", () => {
 });
 
 describe("checking a YAML settings file before it is saved", () => {
-  it("passes what Hermes's own settings look like", () => {
-    const hermes = [
+  it("passes what a program's own settings look like", () => {
+    const settings = [
       "model:",
       "  provider: openrouter",
       '  name: "anthropic/claude" # chosen in setup',
@@ -48,7 +48,7 @@ describe("checking a YAML settings file before it is saved", () => {
       "  A tab\tinside a block of text is allowed.",
       "after: true",
     ].join("\n");
-    expect(yamlProblem(hermes)).toBeNull();
+    expect(yamlProblem(settings)).toBeNull();
   });
 
   it("refuses a tab used to indent, and a quotation left open", () => {

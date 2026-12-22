@@ -98,7 +98,7 @@ beforeAll(async () => {
   await s3.start();
   home = tempHome();
   client = await boot(home, undefined, { exportCheckMs: 3_600_000, threadContinueMs: 600_000 });
-  group = await client.call<GroupView>("POST", "/api/groups", { name: "Acme Ltd" });
+  group = await client.call<GroupView>("POST", "/api/groups", { name: "Catervas Solutions" });
   // Content of every kind.
   const page = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Plan" });
   const read = await client.call<{ revision: number }>("GET", `/api/items/${page.id}`);
@@ -114,7 +114,7 @@ beforeAll(async () => {
   await client.ask(agent.id, session.id, "Order the boxes");
   await tool("add_request", { words: "Order the boxes" });
   const counted = /req_[a-z0-9]+/.exec(await tool("add_request", { words: "Count the old ones" }))![0];
-  await tool("settle_request", { request: counted, result: "Ask two suppliers." });
+  await tool("settle_request", { request: counted, review: "unchanged", result: "Ask two suppliers." });
   // A file the agent gave the person (give_file); before threads a person attached it to a card.
   await client.daemon.manager.files.give(group.id, "quote.txt", new TextEncoder().encode("Quote: 120 boxes."), agent.name);
 });

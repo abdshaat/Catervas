@@ -393,6 +393,15 @@ export class WorkspaceItems extends EventEmitter<{
     return this.summaries(record.groupId).find((each) => each.id === id) ?? null;
   }
 
+  /**
+   * What a design system holds changed: tell the open dashboards its new entry, with its new last change, as a saved
+   * page or sheet does, so that the Artifacts place and Home move it up at once (owner, 20 December 2026). A design
+   * system has no revision, so no dashboard reads it again because of this.
+   */
+  designSystemSaved(groupId: string, id: string): void {
+    this.emit("item", { id, groupId, revision: 0 });
+  }
+
   summaries(groupId: string, viewer = "", tree = this.pageTree(groupId)): WorkspaceItemSummary[] {
     const records = this.pageRows(groupId);
     const changes = this.store.pages.changesFor(groupId, viewer);
@@ -1378,6 +1387,7 @@ export class WorkspaceItems extends EventEmitter<{
         name: record.name,
         path: tree.facts(record.id)?.path ?? record.name,
         useWhen,
+        revision: record.revision,
         changedAt: record.updatedAt,
         characters: measured.characters,
         empty: measured.empty,
@@ -1480,7 +1490,7 @@ export class WorkspaceItems extends EventEmitter<{
 
 /**
  * A name or id as an agent gave it, without the spaces at its ends and the characters that show as nothing, such as
- * a zero-width space. A Cato agent in the cloud sent "page_369e78794b" followed by a space and two zero-width spaces
+ * a zero-width space. An agent sent "page_369e78794b" followed by a space and two zero-width spaces
  * (12 December 2026), so that its first read_page found nothing.
  */
 export function withoutInvisible(given: string): string {

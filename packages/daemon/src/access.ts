@@ -107,6 +107,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/github/sign-in": machine,
   "GET /api/github/sign-in/:id": machine,
   "DELETE /api/github/accounts/:id": machine,
+  "GET /api/github/accounts/:id/installation": machine,
   "GET /api/github/accounts/:id/repositories": machine,
   "PUT /api/groups/order": machine,
 
@@ -146,6 +147,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/skills": at("agent", "manage-agents"),
   "DELETE /api/agents/:id/skills/:name": at("agent", "manage-agents"),
   "POST /api/agents/:id/repositories": at("agent", "manage-agents"),
+  "GET /api/agents/:id/personal-mail": at("agent", "manage-connections"),
+  "POST /api/agents/:id/personal-mail": at("agent", "manage-connections"),
   "POST /api/agents/:id/connectors": at("agent", "manage-connections"),
   "POST /api/agents/:id/ecosystems": at("agent", "manage-connections"),
   "DELETE /api/agents/:id/connectors/:name": at("agent", "manage-connections"),
@@ -269,7 +272,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "DELETE /api/groups/:id/design-systems/:system/comments/:comment": at("group", "write"),
   "POST /api/groups/:id/design-systems/:system/ask": at("group", "write"),
   "GET /api/groups/:id/design-systems/:system/frame/:entry": at("group", "write"),
-  // The Context center: anyone in the workspace may read and change its context files and decide Cato's proposals.
+  // The Context center: anyone in the workspace may read and change its context files and decide the agents' proposals.
   "GET /api/workspaces/:id/context": at("group", "write"),
   "GET /api/workspaces/:id/context/files/:fileId": at("group", "write"),
   "PUT /api/workspaces/:id/context/files/:fileId": at("group", "write"),
@@ -280,9 +283,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/workspaces/:id/context/guides": at("group", "write"),
   "POST /api/workspaces/:id/context/guides/:pageId/move": at("group", "write"),
   "PUT /api/workspaces/:id/context/guides/:pageId": at("group", "write"),
-  // What Cato sees: the parts of a running conversation's context, for this workspace's Cato agents only.
-  "GET /api/workspaces/:id/context/sees": at("group", "converse"),
-  "GET /api/workspaces/:id/context/sees/:agentId/:sessionId": at("group", "converse"),
   "POST /api/workspaces/:id/context/proposals/:proposalId/approve": at("group", "write"),
   "POST /api/workspaces/:id/context/proposals/:proposalId/refuse": at("group", "write"),
   // "Accept lessons by themselves" lets Catervas approve a proposal with no person, so switching it needs the settings right.

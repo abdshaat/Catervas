@@ -234,6 +234,60 @@ describe("the nine artifact tools", () => {
     expect(shown.map((event) => (event.type === "item.changed" ? event.versionBefore : null))).toEqual([1, 2, 3]);
   });
 
+  it("move an artifact's last change forward when an agent edits it, so Home lists it among the recently changed ones", async () => {
+    const { group, call, store } = await workspace();
+    const { docId, dsyId } = fixture(store, group.id);
+    const sheet = await call("create_artifact", { kind: "sheet", name: "Costs", columns: [{ id: "cost", name: "Cost", type: "number" }], rows: [{ id: "r0", cells: { cost: 1 } }] });
+    const listed = async (): Promise<Map<string, { createdAt: number; updatedAt: number }>> => {
+      const groups = await client.call<GroupView[]>("GET", "/api/groups");
+      const items = groups.find((each) => each.id === group.id)!.items ?? [];
+      return new Map(items.map((each) => [each.id, { createdAt: each.createdAt, updatedAt: each.updatedAt }]));
+    };
+    const pause = () => new Promise((done) => setTimeout(done, 5));
+    const before = await listed();
+    await pause();
+    await call("edit_artifact", { artifact: docId, append: "More." });
+    await pause();
+    const { revision } = await call("read_artifact", { artifact: sheet.id });
+    await call("edit_artifact", { artifact: sheet.id, revision, rows: [{ id: "r0", cells: { cost: 2 } }] });
+    await pause();
+    await call("edit_artifact", { artifact: dsyId, section: "colours", items: [{ name: "Primary", light: "#1F6FEB", dark: "#58A6FF" }] });
+    const after = await listed();
+    for (const id of [docId, sheet.id, dsyId]) {
+      expect(after.get(id)!.updatedAt).toBeGreaterThan(before.get(id)!.updatedAt);
+      expect(after.get(id)!.createdAt).toBe(before.get(id)!.createdAt);
+    }
+    // The newest change comes first: the design system, then the sheet, then the page, although the sheet was made last.
+    const order = [...after].sort((a, b) => b[1].updatedAt - a[1].updatedAt).map(([id]) => id);
+    expect(order.slice(0, 3)).toEqual([dsyId, sheet.id, docId]);
+  });
+
+  it("tell open dashboards of an agent's edit to a design system, with its new last change, as for a page or a sheet", async () => {
+    const { group, call, store } = await workspace();
+    const { dsyId } = fixture(store, group.id);
+    const items = client.daemon.manager.items;
+    const before = items.artifactSummary(dsyId)!;
+    expect(before).toMatchObject({ id: dsyId, kind: "design_system" });
+    const told: string[] = [];
+    const listen = (item: { id: string }) => told.push(item.id);
+    items.on("item", listen);
+    try {
+      await new Promise((done) => setTimeout(done, 5));
+      await call("edit_artifact", { artifact: dsyId, section: "colours", items: [{ name: "Primary", light: "#1F6FEB", dark: "#58A6FF" }] });
+      expect(told).toContain(dsyId);
+      const after = items.artifactSummary(dsyId)!;
+      expect(after.updatedAt).toBeGreaterThan(before.updatedAt);
+      told.length = 0;
+      await call("edit_artifact", { artifact: dsyId, section: "colours", notes: "Blue leads." });
+      expect(told).toContain(dsyId);
+      told.length = 0;
+      await call("edit_artifact", { artifact: dsyId, section: "colours", remove: ["Primary"] });
+      expect(told).toContain(dsyId);
+    } finally {
+      items.off("item", listen);
+    }
+  });
+
   it("show a document made, renamed, moved or brought back in the chat, and nothing for a design system or for deleting", async () => {
     const { group, agent, call, store } = await workspace();
     const { dsyId } = fixture(store, group.id);

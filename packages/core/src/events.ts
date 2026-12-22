@@ -17,6 +17,9 @@ export const ToolKind = z.enum([
 ]);
 export type ToolKind = z.infer<typeof ToolKind>;
 
+export const AutomaticMessage = z.enum(["limitReset", "openRequests"]);
+export type AutomaticMessage = z.infer<typeof AutomaticMessage>;
+
 export const PermissionOption = z.object({
   id: z.string(),
   label: z.string(),
@@ -71,6 +74,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("message.delta"),
     role: z.enum(["assistant", "user"]),
+    automatic: AutomaticMessage.optional(),
     text: z.string(),
     /** A person's message that reached the agent in the middle of its work, which it read without stopping. */
     steer: z.literal(true).optional(),
@@ -108,7 +112,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
     task: z.string().optional(),
     /**
      * For a call that started a subagent: the model the subagent runs on, as the agent program reports it, such as
-     * "claude-haiku-5-5" (Cato's helper, read from Goose's record of the helper; card kcard_f47c6ac7d5).
+     * "claude-haiku-5-5". Only conversations from before 21 December 2026 hold it.
      */
     model: z.string().optional(),
   }),
@@ -132,8 +136,9 @@ export const AgentEvent = z.discriminatedUnion("type", [
     input: z.unknown().optional(),
     options: z.array(PermissionOption),
     /**
-     * The call that started the subagent that asks, when a subagent asks: Cato's helper asks in the main conversation
-     * (goose-acp 1.62.0), where the person answers. Not `parent`, which would take the question out of the main chat.
+     * The call that started the subagent that asks, when a subagent asked in the main conversation. Not
+     * `parent`, which would take the question out of the main chat. Only conversations from before 21 December 2026
+     * hold it.
      */
     askedBy: z.string().optional(),
   }),

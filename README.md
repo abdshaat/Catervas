@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-<h3 align="center">Every project gets its own agent.</h3>
+<h3 align="center">Every project gets its own GitHub connection, connectors, skills and private context.</h3>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-303840?labelColor=161A1E"></a>
@@ -20,31 +20,39 @@
   <a href="https://github.com/ashaat-catervas/Catervas/issues">Issues</a>
 </p>
 
+Catervas runs on your computer. Give each project a workspace and connect the accounts that belong to it. Agents in that workspace share the project’s guides, decisions and skills. Each agent keeps its own conversations.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/dashboard-dark.svg">
-  <img src="docs/pictures/dashboard-light.svg" width="100%" alt="A drawing of the Catervas dashboard with a made-up workspace called Acme Corp website. On the left, the bar of places. Beside it, the workspace's board, schedule, agent and pages. On the right, the workspace's Home: a greeting, a box to ask the agent to do something, two questions waiting on you and the newest changes, a page and a card.">
+  <img src="docs/pictures/dashboard-light.svg" width="100%" alt="A drawing of the Catervas dashboard with a workspace called Catervas website, which has the Catervas logo. On the left, one sidebar with the places Home, Waiting on you, Settled, Artifacts and Schedule, and the workspace's agents. On the right, the workspace's Home: a greeting, a box to ask the agent to do something, two questions waiting on you and the newest changes, a document and a settled thread.">
 </picture>
 
 ---
 
-Catervas gives each of your projects its own workspace, with its own AI agent, on your own computer. Each workspace has its own GitHub account, connections, skills and files. Nothing crosses from one workspace to another.
+## Same services, separate accounts
 
-Catervas runs only on your own computer, and it needs no Catervas account. It is open source under the MIT License.
+Each workspace chooses its own accounts for each service. For example, two clients can both use Vercel and Cloudflare on the same computer:
 
-Catervas provides no AI model. You bring your own AI keys or plans, put them in each agent's own Model center, and pay the model's maker directly.
+| What belongs to the workspace | Orchard storefront | Harbor website |
+| --- | --- | --- |
+| GitHub account | Orchard’s GitHub account | Harbor’s GitHub account |
+| Vercel account | Orchard’s Vercel account | Harbor’s Vercel account |
+| Cloudflare account | Orchard’s Cloudflare account | Harbor’s Cloudflare account |
+| Supabase connection | Orchard’s database | None |
+| Shared project context | Orchard’s rule: check the database before release. | Harbor’s rule: send the preview to the editor. |
 
-## What you get
+Ask “What needs to happen before release?” in either workspace. All agents in Orchard can use Orchard’s release rule. All agents in Harbor can use Harbor’s rule. Each workspace keeps its project context private from other workspaces.
 
-- **A workspace for each project**, with its own sign-ins, files and agent.
-- **Cato**, the agent of every new workspace, built on Goose. Catervas installs it for you. Claude Code, Codex and Hermes are other choices.
-- **One dashboard** in your browser for every workspace's chat, tool calls and approvals.
-- **Pages and a board of cards** that you and the agent share.
-- **Jobs** that wake the agent on a schedule.
-- **Epics** that build a whole application from a spec that you approve, task by task, with proof for each task and a pull request at the end.
-- **A Context center** for each project: the description, memory and notes on the code that Cato reads.
-- **Maintenance** of a delivered application: health checks, repairs and improvements, each released only as a tested pull request.
-- **Connectors and skills**, such as Notion, for one agent or a whole workspace.
-- **Local or Docker**: run an agent on your computer, or in a container for stronger separation.
+## What stays with the project
+
+- **GitHub and service accounts.** Connect the project’s repositories and services once. Its agents can open pull requests under the project’s GitHub identity.
+- **Skills.** Give Orchard a workspace skill for release checks. Any agent in Orchard can follow that checklist. Field Notes can keep a different one.
+- **Private project context.** Save a decision or a guide in the workspace’s Context center. Another agent in the same workspace can use it without access to the original conversation.
+- **Threads and documents.** Track a change through review and merge in its thread. Keep editable release notes beside the work.
+- **Schedules and approvals.** Schedule a weekly issue review for one project. Answer an agent’s approval request in the dashboard, on Slack or on Discord.
+- **Agent choice.** Use Claude Code or Codex. Each agent has its own settings, and you can restart it independently.
+
+Catervas is free under the MIT License. Bring your own model key or plan and pay the model provider directly. Run agents as local programs or choose Docker for stronger isolation.
 
 ## Get started
 

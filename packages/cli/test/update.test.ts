@@ -160,7 +160,7 @@ describe("catervas update, in a copy of the repository", () => {
 
 describe("catervas update, for an installed package", () => {
   const install: Install = { root: "/usr/lib/node_modules/catervas", version: "0.1.2", kind: "package" };
-  const packageUrl = "https://github.com/ashaat-catervas/Catervas/releases/download/v0.1.3/catervas-0.1.3.tgz";
+  const packageUrl = "https://github.com/abdshaat/Catervas/releases/download/v0.1.3/catervas-0.1.3.tgz";
 
   it("installs the release's package with npm and starts the new Catervas with its own command", async () => {
     const { given, said, ran, start } = steps({ install, latest: async () => release("0.1.3", { packageUrl }) });

@@ -36,6 +36,7 @@ export interface ThreadsHost {
   /** A thread's requests or marks changed. */
   changed(agentId: string, sessionId: string): void;
   /** Send the agent a message in the thread, as Catervas. Left out where Catervas cannot, and then it never continues a thread. */
+  canContinue?(agentId: string): boolean;
   prompt?(agentId: string, sessionId: string, text: string): Promise<void>;
   /** Whether a conversation is a run of a job or a loop, whose steps Catervas sends itself. */
   isRun?(agentId: string, sessionId: string): boolean;
@@ -115,7 +116,7 @@ export class Threads {
 
   /** Send "Continue" if the thread still needs it, and say what was sent, or null. */
   async continueIfNeeded(agentId: string, sessionId: string): Promise<string | null> {
-    if (!this.host.prompt || this.host.isRun?.(agentId, sessionId)) return null;
+    if (!this.host.prompt || this.host.isRun?.(agentId, sessionId) || this.host.canContinue?.(agentId) === false) return null;
     const facts = this.host.liveFacts(agentId, sessionId);
     // A question, a reply that goes on, something it started, an error, a usage limit or the person's stop: no message.
     if (facts.asking || facts.busy || facts.waitsOnStarted || facts.helpersWorking || facts.agentFailed || facts.lastEnd !== "done") return null;
@@ -199,6 +200,17 @@ export class Threads {
     return request;
   }
 
+  reviewStatus(request: ThreadRequest): string | undefined {
+    return this.store.requestReview(request.agentId, request.id) ??
+      (request.state === "settled" || request.state === "merge" ? "pending" : undefined);
+  }
+
+  review(agentId: string, sessionId: string, id: string, outcome: string): void {
+    const request = this.own(agentId, sessionId, id);
+    if (request.state === "closed") throw new CatervasError(409, "This request was cancelled.");
+    this.store.setRequestReview(agentId, id, outcome);
+  }
+
   /**
    * Settle a request with its result. A request that changes code is never settled here: with a pull request it
    * waits for the merge, and Catervas settles it when GitHub says that every linked pull request is merged.
@@ -269,6 +281,7 @@ export class Threads {
   reopen(agentId: string, sessionId: string, id: string): ThreadRequest {
     const request = this.own(agentId, sessionId, id);
     if (request.state === "open") throw new CatervasError(409, `The request "${request.words}" is open already.`);
+    this.store.setRequestReview(agentId, id, null);
     // A merged pull request stays a part of the history, but no longer settles the request by itself.
     const next: ThreadRequest = {
       ...request,
@@ -328,7 +341,7 @@ export class Threads {
   linkPullRequest(agentId: string, sessionId: string, id: string, url: string): ThreadRequest {
     const request = this.own(agentId, sessionId, id);
     if (request.state === "closed") throw new CatervasError(409, `The request "${request.words}" is closed.`);
-    if (!pullRequestIn(url)) throw new CatervasError(400, "Give the pull request's address on GitHub, such as https://github.com/acme/site/pull/12.");
+    if (!pullRequestIn(url)) throw new CatervasError(400, "Give the pull request's address on GitHub, such as https://github.com/catervas/site/pull/12.");
     const pullRequests = withPullRequests(request.pullRequests, [url]);
     const next: ThreadRequest = { ...request, code: true, pullRequests, state: "merge", endedAt: null };
     this.store.updateThreadRequest(next);

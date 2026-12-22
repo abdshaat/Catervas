@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
-const version = process.argv[2] ?? read(path.join(root, "package.json")).version ?? "0.0.0";
+const project = read(path.join(root, "package.json"));
+const version = process.argv[2] ?? project.version ?? "0.0.0";
 
 /** The workspace packages that run on the user's machine, and what to take from each. */
 const PARTS = {
@@ -140,8 +141,8 @@ fs.writeFileSync(
         "Catervas gives every project you work on its own workspace, with its own AI agent. Nothing from one project reaches another.",
       license: "MIT",
       homepage: "https://docs.catervas.com",
-      repository: { type: "git", url: "git+https://github.com/ashaat-catervas/Catervas.git" },
-      bugs: { url: "https://github.com/ashaat-catervas/Catervas/issues" },
+      repository: project.repository,
+      bugs: project.bugs,
       type: "module",
       bin: { catervas: "bin/catervas.mjs" },
       engines: { node: ">=22" },

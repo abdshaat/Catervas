@@ -1,3 +1,4 @@
+import { Chooser } from "./Chooser";
 import { Ban, Check, ChevronRight, CircleHelp, Info, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import {
@@ -410,22 +411,17 @@ function ToolList({
             {tool.isNew && <span className="text-work-ink">new</span>}
             {tool.moved && <span className="text-ink-3">moved by you</span>}
             {connector.movesHere && others.length > 0 && (
-              <select
-                aria-label={`Move ${tool.name} to another category`}
-                className="ml-auto rounded border border-line bg-surface px-1 py-0.5 text-[12px]"
+              <Chooser
+                look="field"
+                label={`Move ${tool.name} to another category`}
+                placeholder="Move to…"
+                className="ml-auto h-7 w-auto text-[12px]"
                 value=""
-                onChange={(event) => {
-                  const to = event.target.value;
+                onChange={(to) => {
                   if (to) void onChange({ moves: { [tool.name]: to } });
                 }}
-              >
-                <option value="">Move to…</option>
-                {others.map((each) => (
-                  <option key={each.name} value={each.name}>
-                    {each.name}
-                  </option>
-                ))}
-              </select>
+                choices={others.map(({ name }) => ({ value: name, name }))}
+              />
             )}
           </li>
         ))}

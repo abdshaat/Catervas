@@ -75,11 +75,11 @@ function NewComment({ base, target, spot, onSaved, onProblem }: { base: string; 
   const [kind, setKind] = useState<"comment" | "suggestion">("comment");
   const [busy, setBusy] = useState(false);
   const save = async () => {
-    if (text.trim() === "") return;
+    if (busy || text.trim() === "") return;
     setBusy(true);
     try {
       await call("POST", `${base}/comments`, { target, kind, text, ...(spot && { x: spot.x, y: spot.y }) });
-      setText("");
+      setText(current => current === text ? "" : current);
       onProblem(null);
       onSaved();
     } catch (error) {
@@ -145,13 +145,20 @@ function Thread({
   const [reply, setReply] = useState("");
   const [replying, setReplying] = useState(false);
   const replies = view.comments.filter((each) => each.parentId === comment.id);
+  const [busy, setBusy] = useState(false);
   const act = async (method: string, route: string, body?: unknown) => {
+    if (busy) return false;
+    setBusy(true);
     try {
       await call(method, route, body);
       onProblem(null);
-      onChanged();
+      await onChanged();
+      return true;
     } catch (error) {
       onProblem((error as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -176,6 +183,7 @@ function Thread({
         </div>
       ))}
       {comment.threadId && comment.state === "open" && <p className="mt-1.5 text-[12px] text-ink-2">Sent to {view.agent ?? "the agent"} in a new thread.</p>}
+      <fieldset className="min-w-0" disabled={busy} aria-busy={busy}>
       {replying && (
         <div className="mt-2">
           <textarea aria-label="Reply" className="field min-h-12 resize-y py-1.5" value={reply} onChange={(event) => setReply(event.target.value)} autoFocus />
@@ -187,7 +195,7 @@ function Thread({
               dense
               variant="primary"
               disabled={reply.trim() === ""}
-              onClick={() => void act("POST", `${base}/comments`, { parentId: comment.id, text: reply }).then(() => (setReply(""), setReplying(false)))}
+              onClick={() => void act("POST", `${base}/comments`, { parentId: comment.id, text: reply }).then(saved => { if (saved) { setReply(""); setReplying(false); } })}
             >
               Reply
             </Button>
@@ -220,6 +228,7 @@ function Thread({
           </ConfirmButton>
         </span>
       </footer>
+      </fieldset>
     </article>
   );
 }

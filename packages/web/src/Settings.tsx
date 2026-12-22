@@ -1,3 +1,4 @@
+import { useGitHubSignIn } from "./GitHubSignIn";
 import { GitHubMark } from "./WorkspaceGitHub";
 import {
   AgentProgramSymbol,
@@ -553,7 +554,7 @@ function AgentModel({ agent }: { agent: AgentView }) {
     return <p className="text-[13px] text-ink-2">This agent is in no workspace, so it has no Model center and cannot use a model.</p>;
   }
   const center = modelCenters[agent.id];
-  // Hermes cannot use the Model center yet: its setup is in the workspace's Settings, under the agent's name.
+  // A program with a setup of its own does not use the Model center: its setup is in the workspace's Settings, under the agent's name.
   if ((agent.setup?.length ?? 0) > 0) {
     return <p className="text-[13px] text-ink-2">{agent.name}'s program keeps its model in a setup of its own, in the workspace's Settings, under its name.</p>;
   }
@@ -622,9 +623,8 @@ function TerminalSetup({ agent }: { agent: AgentView }) {
   );
 }
 
-export function GitHubSection({ agent, github }: { agent: Holder; github: State["github"] }) {
+export function GitHubSection({ agent, github, autoStart = false }: { agent: Holder; github: State["github"]; autoStart?: boolean }) {
   const { groups } = useCatervas();
-  const [attempt, setAttempt] = useState<{ id: string; userCode: string; verificationUri: string } | null>(null);
   const [repos, setRepos] = useState<{ fullName: string }[] | null>(null);
   const [cloning, setCloning] = useState(false);
   // Counts sign-ins renewed here, so that the repositories are asked for again afterwards.
@@ -632,22 +632,10 @@ export function GitHubSection({ agent, github }: { agent: Holder; github: State[
   const accountId = agent.github?.id;
   const hasWorkspace = agent.repositories !== undefined;
 
-  // While a sign-in is in progress, keep asking whether it has been confirmed.
-  useEffect(() => {
-    if (!attempt) return;
-    const timer = setInterval(async () => {
-      const now = await store.checkGitHubSignIn(attempt.id);
-      if (!now || now.status === "waiting") return;
-      clearInterval(timer);
-      setAttempt(null);
-      if (now.status !== "done" || !now.account) return;
-      // Signing in again as the account already in use renews its sign-in in
-      // place, for every agent and workspace that uses it; nothing else changes.
-      if (now.account.id === accountId) setRenewed((count) => count + 1);
-      else void store.actAs(agent.id, now.account.id);
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [attempt, agent.id, accountId]);
+  const { panel, begin, chooseAccount } = useGitHubSignIn(account => {
+    if (account.id === accountId) setRenewed(count => count + 1);
+    else void store.actAs(agent.id, account.id);
+  }, autoStart);
 
   useEffect(() => {
     setRepos(null);
@@ -655,33 +643,7 @@ export function GitHubSection({ agent, github }: { agent: Holder; github: State[
     if (accountId && hasWorkspace) void store.repositories(accountId).then((list) => setRepos(list ?? []));
   }, [accountId, hasWorkspace, renewed]);
 
-  async function begin() {
-    const started = await store.beginGitHubSignIn();
-    if (started) setAttempt(started);
-  }
-
-  // The way to give this holder an account: a code to confirm while a sign-in is under way,
-  // otherwise the accounts already known and a way to connect another.
-  const chooser = attempt ? (
-      <div className="rounded-md bg-sunken px-3.5 py-3">
-        <p className="text-[13px]">Enter this code on GitHub to connect:</p>
-        <p className="mt-1.5 font-mono text-[22px] font-medium tracking-[0.12em]">{attempt.userCode}</p>
-        <div className="mt-2.5 flex items-center gap-3">
-          <a
-            href={attempt.verificationUri}
-            target="_blank"
-            rel="noreferrer"
-            className={buttonClass({ variant: "primary" })}
-          >
-            Open GitHub
-          </a>
-          <span className="flex items-center gap-2 text-[13px] text-ink-3" aria-live="polite">
-            <span className="pulse inline-block size-2 rounded-full bg-wait" />
-            Waiting for you to confirm…
-          </span>
-        </div>
-      </div>
-  ) : (
+  const chooser = panel ?? (
     <div className="space-y-2">
       {github.accounts.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -689,7 +651,7 @@ export function GitHubSection({ agent, github }: { agent: Holder; github: State[
             // The account the agent already has from its group is not offered as a different one.
             .filter((account) => !(agent.githubInherited && account.id === agent.github?.id))
             .map((account) => (
-            <Button key={account.id} onClick={() => void store.actAs(agent.id, account.id)}>
+            <Button key={account.id} onClick={() => chooseAccount(account)}>
               Use {account.login}
             </Button>
           ))}
@@ -728,7 +690,7 @@ export function GitHubSection({ agent, github }: { agent: Holder; github: State[
             )}
             <span className="block truncate text-[12px] text-ink-3">{agent.github.email}</span>
           </p>
-          {github.available && !attempt && (
+          {github.available && !panel && (
             <Button variant="quiet" onClick={() => void begin()}>
               Sign in again
             </Button>
@@ -741,7 +703,7 @@ export function GitHubSection({ agent, github }: { agent: Holder; github: State[
         </div>
         {/* The code to confirm while the account is being signed in again; an
             inherited account shows it in the chooser further down instead. */}
-        {attempt && !agent.githubInherited && chooser}
+        {panel && !agent.githubInherited && chooser}
         {repositories !== undefined && repositories.length > 0 && (
           <ul className="divide-y divide-line">
             {repositories.map((name) => (
@@ -1615,8 +1577,7 @@ function InstructionsCard({
 }
 
 /**
- * A settings file written in TOML or YAML, such as Codex's config.toml or
- * Hermes's config.yaml: a plain box in a fixed-width typeface, with no preview,
+ * A settings file written in TOML or YAML, such as Codex's config.toml: a plain box in a fixed-width typeface, with no preview,
  * saved only when Catervas's check of the text finds nothing wrong. Until
  * 2026-11-17 these files opened in the editor meant for instructions, whose
  * preview drew a comment as a large heading, and broken text was saved.
@@ -1843,31 +1804,36 @@ function FormControl({
 }) {
   if (field.kind === "toggle") {
     return (
-      <select
+      <Chooser
+        look="field"
+        label={field.label}
         id={id}
         value={value === undefined ? "" : value === true ? "on" : "off"}
-        className={FIELD}
-        onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value === "on")}
-      >
-        <option value="">Program default</option>
-        <option value="on">On</option>
-        <option value="off">Off</option>
-      </select>
+        onChange={(next) => onChange(next === "" ? undefined : next === "on")}
+        choices={[
+          { value: "", name: "Program default" },
+          { value: "on", name: "On" },
+          { value: "off", name: "Off" },
+        ]}
+      />
     );
   }
   if (field.kind === "choice") {
     const chosen = typeof value === "string" ? value : "";
     const choices = field.choices ?? [];
     return (
-      <select id={id} value={chosen} className={FIELD} onChange={(event) => onChange(event.target.value || undefined)}>
-        <option value="">Program default</option>
-        {choices.map((choice) => (
-          <option key={choice.value} value={choice.value}>
-            {choice.label}
-          </option>
-        ))}
-        {chosen !== "" && !choices.some((choice) => choice.value === chosen) && <option value={chosen}>{chosen}</option>}
-      </select>
+      <Chooser
+        look="field"
+        label={field.label}
+        id={id}
+        value={chosen}
+        onChange={(next) => onChange(next || undefined)}
+        choices={[
+          { value: "", name: "Program default" },
+          ...choices.map(({ value, label }) => ({ value, name: label })),
+          ...(chosen && !choices.some((choice) => choice.value === chosen) ? [{ value: chosen, name: chosen }] : []),
+        ]}
+      />
     );
   }
   if (field.kind === "text") {
@@ -2052,43 +2018,35 @@ function ContainerLimits({ agent }: { agent: AgentView }) {
         <label htmlFor="limit-memory" className="block text-[13px] font-medium">
           Most memory it may use
         </label>
-        <select
+        <Chooser
+          look="field"
+          label="Most memory it may use"
           id="limit-memory"
           value={memory}
-          className={`${FIELD} mt-1 w-72 max-w-full`}
-          onChange={(event) =>
-            void store.update(agent.id, { limits: { memory: event.target.value || null } })
+          className="mt-1 w-72 max-w-full"
+          onChange={(next) =>
+            void store.update(agent.id, { limits: { memory: next || null } })
           }
-        >
-          {withCurrent(MEMORY_CHOICES, memory, memory).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+          choices={withCurrent(MEMORY_CHOICES, memory, memory).map(([value, name]) => ({ value, name }))}
+        />
       </div>
       <div>
         <label htmlFor="limit-processors" className="block text-[13px] font-medium">
           Most processor time it may use
         </label>
-        <select
+        <Chooser
+          look="field"
+          label="Most processor time it may use"
           id="limit-processors"
           value={processors}
-          className={`${FIELD} mt-1 w-72 max-w-full`}
-          onChange={(event) =>
+          className="mt-1 w-72 max-w-full"
+          onChange={(next) =>
             void store.update(agent.id, {
-              limits: { cpus: event.target.value === "" ? null : Number(event.target.value) },
+              limits: { cpus: next === "" ? null : Number(next) },
             })
           }
-        >
-          {withCurrent(PROCESSOR_CHOICES, processors, `${processors} processors`).map(
-            ([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ),
-          )}
-        </select>
+          choices={withCurrent(PROCESSOR_CHOICES, processors, `${processors} processors`).map(([value, name]) => ({ value, name }))}
+        />
       </div>
       <p className="text-[12px] text-ink-3" aria-live="polite">
         {!running
@@ -2161,7 +2119,7 @@ function Details({ agent }: { agent: AgentView }) {
         "None"
       ),
     ],
-    ["Agent program", harness ? `${harness.name}${harness.version ? ` ${harness.version}` : ""}` : agent.harness.id],
+    ["Agent program", harness ? `${harness.name}${harness.version ? ` ${harness.version}` : ""}` : (agent.retired?.program ?? agent.harness.id)],
     ["Runs", agent.runtime.type === "local" ? "On this computer" : "In a container"],
     ["Model", agent.group ? "Its own Model center" : "None, because it is in no workspace"],
     ["GitHub", agent.github ? `${agent.github.login}${agent.githubInherited ? ", from the workspace" : ""}` : "Not connected"],
@@ -2524,18 +2482,15 @@ export function AgentProgramOptions({ agent }: { agent: AgentView }) {
                 <label htmlFor={`option-${option.id}`} className="block text-[13px] font-medium">
                   {option.name}
                 </label>
-                <select
+                <Chooser
+                  look="field"
+                  label={option.name}
                   id={`option-${option.id}`}
                   value={option.value}
-                  className={`${FIELD} mt-1 w-72 max-w-full`}
-                  onChange={(event) => void store.setOption(agent.id, option.id, event.target.value)}
-                >
-                  {option.choices.map((choice) => (
-                    <option key={choice.value} value={choice.value}>
-                      {choice.name}
-                    </option>
-                  ))}
-                </select>
+                  className="mt-1 w-72 max-w-full"
+                  onChange={(next) => void store.setOption(agent.id, option.id, next)}
+                  choices={option.choices}
+                />
                 {option.choices.find((choice) => choice.value === option.value)?.description && (
                   <p className="mt-1 text-[12px] text-ink-3">
                     {option.choices.find((choice) => choice.value === option.value)!.description}

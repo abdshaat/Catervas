@@ -9,8 +9,15 @@ import {
   FileEditorView,
   ProposalCard,
   VersionList,
+  LIST_FIRST,
+  LIST_MORE,
+  PROJECT_OUTLINE,
   afterSave,
   draftOf,
+  draftToOpen,
+  keptDraftsOf,
+  listPage,
+  matchesName,
   draftSizes,
   draftText,
   proposalBefore,
@@ -58,7 +65,7 @@ const note: ContextFile = {
   id: "ctxf_note",
   kind: "codemap-note",
   name: "packages-web",
-  repository: "acme/shop",
+  repository: "catervas/shop",
   structure: "Folder `packages/web/`, 40 files.",
   items: [],
   text: "## Structure\n\nFolder `packages/web/`, 40 files.",
@@ -117,7 +124,7 @@ describe("the list of files", () => {
     const page = draw(
       createElement(ContextFileList, {
         list,
-        repositories: [{ repository: "acme/shop", index: null, notes: 1, oldNotes: 1 }],
+        repositories: [{ repository: "catervas/shop", index: null, notes: 1, oldNotes: 1 }],
         chosen: { kind: "file", id: memory.id },
         building: null,
         buildMessages: {},
@@ -128,7 +135,7 @@ describe("the list of files", () => {
     expect(page).toContain("Project description");
     expect(page).toContain("Memory");
     expect(page).toContain("Fix a bug");
-    expect(page).toContain("acme/shop");
+    expect(page).toContain("catervas/shop");
     expect(page).toContain(CONTEXT_WORDS.build);
     expect(page).toContain(`packages-web ${CONTEXT_WORDS.old}`);
     expect(page).toContain(`${CONTEXT_WORDS.waiting} 1`);
@@ -141,10 +148,10 @@ describe("the list of files", () => {
     const page = draw(
       createElement(ContextFileList, {
         list,
-        repositories: [{ repository: "acme/shop", index: null, notes: 0, oldNotes: 0 }],
+        repositories: [{ repository: "catervas/shop", index: null, notes: 0, oldNotes: 0 }],
         chosen: { kind: "proposals" },
         building: null,
-        buildMessages: { "acme/shop": { error: true, text: "The workspace has no GitHub account." } },
+        buildMessages: { "catervas/shop": { error: true, text: "The workspace has no GitHub account." } },
         onChoose: () => undefined,
         onBuild: () => undefined,
       }),
@@ -247,5 +254,141 @@ describe("a waiting proposal", () => {
     expect(proposalHeading({ action: "remove", item: "ctx_aaaaaaaa" }, summary(memory))).toBe("Remove an item of Memory");
     expect(proposalBefore({ action: "change", item: "Base branch" }, project)).toBe("## Base branch\n\n`main`");
     expect(proposalBefore({ action: "add", item: null }, project)).toBeNull();
+  });
+});
+
+describe("long lists", () => {
+  const guides = Array.from({ length: 30 }, (_, at) => ({
+    id: `page_${at}`,
+    kind: "page" as const,
+    name: `Guide ${at + 1}`,
+    path: `Guide ${at + 1}`,
+    emoji: null,
+    appendOnly: false,
+  }));
+  const notes = Array.from({ length: 27 }, (_, at) => ({
+    ...summary(note),
+    id: `ctxf_note_${at}`,
+    name: `area-${String(at + 1).padStart(2, "0")}`,
+    old: false,
+  }));
+  const longList: ContextListView = {
+    ...list,
+    files: [...list.files.filter((file) => file.kind !== "codemap-note"), ...notes],
+  };
+  const drawList = () =>
+    draw(
+      createElement(ContextFileList, {
+        list: longList,
+        repositories: [{ repository: "catervas/shop", index: null, notes: 27, oldNotes: 0 }],
+        chosen: { kind: "file", id: memory.id },
+        building: null,
+        buildMessages: {},
+        onChoose: () => undefined,
+        onBuild: () => undefined,
+        guides: guides as never,
+      }),
+    );
+
+  it("shows the first rows of a long list, and a button for the next page of rows", () => {
+    expect(listPage(guides, LIST_FIRST)).toEqual({
+      rows: guides.slice(0, LIST_FIRST),
+      left: 30 - LIST_FIRST,
+    });
+    expect(listPage(guides, LIST_FIRST + LIST_MORE)).toEqual({
+      rows: guides.slice(0, 28),
+      left: 2,
+    });
+    expect(listPage(guides.slice(0, 3), LIST_FIRST)).toEqual({
+      rows: guides.slice(0, 3),
+      left: 0,
+    });
+    const page = drawList();
+    expect(page).toContain(`Guide ${LIST_FIRST}`);
+    expect(page).not.toContain(`Guide ${LIST_FIRST + 1} `);
+    expect(page).toContain(`area-${String(LIST_FIRST).padStart(2, "0")}`);
+    expect(page).not.toContain(`area-${String(LIST_FIRST + 1).padStart(2, "0")}`);
+    expect(page).toContain(CONTEXT_WORDS.showMore(LIST_MORE, 30 - LIST_FIRST));
+    expect(page).toContain(CONTEXT_WORDS.showMore(LIST_MORE, 27 - LIST_FIRST));
+  });
+
+  it("offers a field that finds a file by its name, when the list is long", () => {
+    expect(drawList()).toContain(CONTEXT_WORDS.find);
+    expect(matchesName("Build, test and ship", "test")).toBe(true);
+    expect(matchesName("Build, test and ship", "  TEST ")).toBe(true);
+    expect(matchesName("Glossary", "test")).toBe(false);
+    expect(matchesName("Glossary", "")).toBe(true);
+  });
+});
+
+describe("an empty project description", () => {
+  it("says what to write and offers an outline", () => {
+    const empty: ContextFile = { ...project, text: "" };
+    const page = editor({ file: empty, draft: draftOf(empty) });
+    expect(page).toContain(CONTEXT_WORDS.projectEmpty);
+    expect(page).toContain(CONTEXT_WORDS.outline);
+    for (const heading of ["What the product does", "Who uses it", "Repositories", "Main rules", "Base branch", "Verify command"])
+      expect(PROJECT_OUTLINE).toContain(`## ${heading}`);
+    expect(editor({ file: project, draft: draftOf(project) })).not.toContain(CONTEXT_WORDS.projectEmpty);
+  });
+});
+
+describe("the memory items", () => {
+  it("show the full text, the kind, the date, the source and the whole evidence", () => {
+    const evidence = "The deploy on 19 December failed with code 10182, and the owner said the cloud is being deprecated, so the check cannot run again.";
+    const long: ContextFile = {
+      ...memory,
+      items: [
+        {
+          ...memory.items![0],
+          kind: "trap",
+          source: "thread ses_123",
+          evidence,
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      createElement(FileEditorView, {
+        file: long,
+        draft: draftOf(long),
+        list,
+        onDraft: () => undefined,
+        onSave: () => undefined,
+        onUndo: () => undefined,
+      }),
+    );
+    const page = words(html);
+    expect(page).toContain("2026-12-14");
+    expect(page).toContain("From thread ses_123");
+    expect(page).toContain(`Evidence: ${evidence}`);
+    // The evidence wraps instead of being cut at one line.
+    expect(html).not.toMatch(/class="[^"]*truncate[^"]*">Evidence/);
+  });
+});
+
+describe("a file opened again", () => {
+  it("keeps the text the person typed and did not save, while the file has the same version", () => {
+    const typed: Draft = { text: "# Shop\n\nSells shoes and socks." };
+    expect(
+      draftToOpen(project, {
+        [project.id]: { version: project.version, draft: typed },
+      }),
+    ).toBe(typed);
+    expect(draftToOpen({ ...project, version: 2 }, { [project.id]: { version: project.version, draft: typed } })).toEqual(draftOf({ ...project, version: 2 }));
+    expect(draftToOpen(project, {})).toEqual(draftOf(project));
+  });
+
+  it("keeps the text of each workspace outside the page, so it stays after a guide opens and the page comes back", () => {
+    const first = keptDraftsOf("grp_kept_1");
+    first[project.id] = { version: project.version, draft: { text: "typed" } };
+    expect(keptDraftsOf("grp_kept_1")).toBe(first);
+    expect(draftToOpen(project, keptDraftsOf("grp_kept_1"))).toEqual({ text: "typed" });
+    expect(keptDraftsOf("grp_kept_2")).not.toBe(first);
+  });
+});
+
+describe("the words", () => {
+  it("no longer name cards, which left the product", () => {
+    expect(CONTEXT_WORDS.noWaiting).not.toMatch(/card/i);
   });
 });

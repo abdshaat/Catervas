@@ -32,7 +32,7 @@ export interface ModelCenterStore {
 const emptyCenter = (): Saved => ({ sources: [], order: [], atLimit: "fallback", continueAfterLimit: true });
 
 const settingKey = (centerId: string) => `model-center/${centerId}`;
-/** Where a source's secret is kept: a key, a token, or for a ChatGPT plan the sign-in file that Goose wrote. */
+/** Where a source's secret is kept: a key, a token, or for a ChatGPT plan the sign-in file. */
 export const modelSecretKey = (centerId: string, sourceId: string) => `model-center/${centerId}/${sourceId}`;
 
 /** The longest name a person can give a source. */
@@ -136,7 +136,7 @@ export class ModelCenter {
     return this.save(centerId, saved, { kind, secret: key, end: key.length > 12 ? key.slice(-4) : null, label: input.label });
   }
 
-  /** Save a ChatGPT plan: the sign-in file that Goose wrote, and the name of the account when it is known. */
+  /** Save a ChatGPT plan: its sign-in file, and the name of the account when it is known. */
   addChatGptPlan(centerId: string, file: string, label?: string): ModelSource {
     return this.save(centerId, this.read(centerId), { kind: "chatgpt", secret: file, end: null, label });
   }
@@ -260,7 +260,7 @@ export class ModelCenter {
     this.write(centerId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: null, lastProblem: null } : each)) });
   }
 
-  /** Update a ChatGPT plan's saved sign-in file, after Goose renewed its tokens in an agent's folder. */
+  /** Update a ChatGPT plan's saved sign-in file, after a renewal. */
   updateSecret(centerId: string, sourceId: string, secret: string): void {
     if (!this.read(centerId).sources.some((each) => each.id === sourceId)) return;
     this.vault.set(modelSecretKey(centerId, sourceId), secret);
