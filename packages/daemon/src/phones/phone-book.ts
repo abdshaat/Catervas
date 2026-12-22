@@ -69,7 +69,8 @@ export class PhoneBook {
   }
 
   stillRemoved(ids: string[]): void {
-    this.write({ ...this.read(), removed: ids });
+    const kept = this.read();
+    if (ids.length !== kept.removed.length) this.write({ ...kept, removed: ids });
   }
 
   get published(): string | null | undefined {
@@ -104,6 +105,8 @@ export class PhoneBook {
   add(computer: string, phone: PairedPhone): void {
     const kept = this.read();
     if (kept.computer !== computer) throw new Error("The phone was paired under another account link.");
+    // An id stands for one key. The person said yes to that key, and no other may come in under it.
+    if (kept.phones.some((each) => each.id === phone.id)) throw new Error("This computer has a phone of that number.");
     this.write({ ...kept, phones: [...kept.phones.filter((each) => each.key !== phone.key), phone] });
   }
 

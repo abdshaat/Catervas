@@ -254,6 +254,8 @@ export class ComputerLink {
     socket.onclose = (event) => {
       if (this.socket === socket) this.lost((event as { code?: number }).code ?? 0);
     };
+    // The computer sends nothing until it hears a word that only this phone can write.
+    this.say({ t: "ping" });
     for (const [agentId, after] of this.followed) this.say({ t: "follow", agentId, ...(after !== undefined && { after }) });
     const pingMs = this.options.pingMs ?? 20_000;
     this.pings = setInterval(() => {

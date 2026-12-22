@@ -38,18 +38,21 @@ export function phoneGroup(group: GroupView): PhoneGroup {
 
 /** The longest input or output of a tool that a phone is sent, in letters. */
 export const TOOL_TEXT_LIMIT = 4_000;
+/** A plan that waits for the person's yes is sent whole, because nobody can say yes to a part of it. */
+const PLAN_LIMIT = 200_000;
 
-function shortened(value: unknown): unknown {
+function shortened(value: unknown, limit = TOOL_TEXT_LIMIT): unknown {
   if (value === undefined) return undefined;
   const text = typeof value === "string" ? value : JSON.stringify(value);
-  if (text === undefined || text.length <= TOOL_TEXT_LIMIT) return value;
-  return `${text.slice(0, TOOL_TEXT_LIMIT)}\n… The rest is on your computer.`;
+  if (text === undefined || text.length <= limit) return value;
+  return `${text.slice(0, limit)}\n… The rest is on your computer.`;
 }
 
 export function phoneEvent(stored: StoredEvent): StoredEvent {
   const { event } = stored;
   if (event.type === "tool.call" || event.type === "permission.request") {
-    return event.input === undefined ? stored : { ...stored, event: { ...event, input: shortened(event.input) } };
+    const kind = event.type === "tool.call" ? event.kind : event.toolKind;
+    return event.input === undefined ? stored : { ...stored, event: { ...event, input: shortened(event.input, kind === "switch_mode" ? PLAN_LIMIT : TOOL_TEXT_LIMIT) } };
   }
   if (event.type === "tool.update") {
     if (event.input === undefined && event.output === undefined) return stored;

@@ -3,7 +3,7 @@ import type { PhonesView } from "@catervas/daemon";
 import { phoneSeen, phonesLine, qrPath, timeLeft } from "../src/phonesLogic";
 
 const view: PhonesView = { offered: true, linked: true, on: true, askFirst: false, email: "sam@example.com", online: true, phones: [], limit: 5, pairingUntil: null, removalWaits: false };
-const phone = { id: "phn_1", name: "Sam's phone", platform: "ios" as const, addedAt: 0, lastSeenAt: null, connected: false, way: "account" as const, allowed: true };
+const phone = { id: "phn_1", name: "Sam's phone", platform: "ios" as const, addedAt: 0, lastSeenAt: null, connected: false, way: "account" as const, allowed: true, code: "4831 0927" };
 
 describe("the words of Phones in Settings", () => {
   it("says what to do next, or what does not work", () => {
@@ -18,7 +18,7 @@ describe("the words of Phones in Settings", () => {
     const now = Date.UTC(2026, 11, 21, 12);
     expect(phoneSeen({ ...phone, connected: true }, now)).toBe("Connected now");
     expect(phoneSeen(phone, now)).toBe("Not used yet");
-    expect(phoneSeen({ ...phone, allowed: false }, now)).toBe("Waits for your yes");
+    expect(phoneSeen({ ...phone, allowed: false }, now)).toBe("Waits for your yes. Allow it only if the phone shows 4831 0927");
     expect(phoneSeen({ ...phone, lastSeenAt: now - 20_000 }, now)).toBe("Used a moment ago");
     expect(phoneSeen({ ...phone, lastSeenAt: now - 5 * 60_000 }, now)).toBe("Used 5 min ago");
     expect(phoneSeen({ ...phone, lastSeenAt: now - 3 * 3_600_000 }, now)).toBe("Used 3 h ago");

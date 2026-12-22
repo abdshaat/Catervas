@@ -39,6 +39,9 @@ export default function Thread() {
   const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
   const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
 
+  /** The plan that an approval is about, from the thread itself. */
+  const planOf = (id: string) => items.flatMap((item) => (item.kind === "permission" && item.id === id ? [item.detail ?? null] : []))[0] ?? null;
+
   const send = async () => {
     const words = text.trim();
     if (words === "" || sending) return;
@@ -104,7 +107,7 @@ export default function Thread() {
           <View>
             {permissions.map((permission) => (
               <AskCard key={permission.id}>
-                <Approval agentId={agentId} permission={permission} />
+                <Approval agentId={agentId} permission={permission} plan={planOf(permission.id)} />
               </AskCard>
             ))}
             {questions.map((each) => (

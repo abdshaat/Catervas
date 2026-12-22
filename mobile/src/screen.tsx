@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useRef, type ComponentRef, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { channelKeyOf, keyCode } from "@catervas/remote";
 import { phone } from "./app";
 import { Cato, Icon } from "./drawings";
 import { usePhone } from "./phone";
@@ -50,7 +51,7 @@ export function Place({ title, connection = true, children }: { title: string; c
 export function useAway(): { title: string; detail: string; retry: boolean } | null {
   const { link, computers, current } = usePhone(phone);
   const computer = computers.find((each) => each.id === current);
-  return computer && link !== "connecting" ? linkWords(link, computer.name) : null;
+  return computer && link !== "connecting" ? linkWords(link, computer.name, keyCode(channelKeyOf(computer))) : null;
 }
 
 /** A place while its computer cannot be used. */

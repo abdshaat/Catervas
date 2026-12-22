@@ -21,7 +21,7 @@ Your computer then shows in the app by itself. Each computer that signs in to th
 
 Warning: Keep your Catervas account safe. A person who signs in to it on a phone can control your agents, and your agents can run commands on your computer.
 
-You get an email for each phone that signs in. To give your own yes first, open **Settings**, then **Accounts**, then **Phones**, and switch on **Ask here before a new phone connects**. To let no phone in, switch off **Let phones reach this computer**.
+You get an email for each phone that signs in. To give your own yes first, open **Settings**, then **Accounts**, then **Phones**, and switch on **Ask here before a new phone connects**. Your phone then shows a code of eight digits. Allow it only if your computer shows the same code. To let no phone in, switch off **Let phones reach this computer**.
 
 ## Use a code instead
 

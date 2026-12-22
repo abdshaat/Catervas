@@ -9,6 +9,7 @@ export * from "./channel.js";
 export * from "./messages.js";
 export * from "./pairing.js";
 export * from "./proof.js";
+export * from "./key-code.js";
 export * from "./client.js";
 export * from "./account.js";
 export * from "./views.js";

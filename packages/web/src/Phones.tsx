@@ -46,7 +46,7 @@ export function PhonesSection() {
       title="Phones"
       icon={<Smartphone size={15} aria-hidden />}
       hint="Talk to your agents from your phone. They stay on this computer."
-      info="Your phone reaches this computer through catervas.com. The messages between them are encrypted, so catervas.com cannot read them, and it keeps none. A phone can read your threads, send messages, answer questions, approve actions, and start or stop an agent. Each phone that signs in to your Catervas account can do this, so keep your account safe. You get an email for each new phone. A phone cannot reach your keys, your connections or your settings. This computer must be on, awake and online."
+      info="Your phone reaches this computer through catervas.com. The messages between them are encrypted, so the relay that carries them cannot read them, and it keeps none. catervas.com says which phones belong to your account. To check each new phone yourself, switch on Ask here before a new phone connects. A phone can read your threads, send messages, answer questions, approve actions, and start or stop an agent. Each phone that signs in to your Catervas account can do this, so keep your account safe. You get an email for each new phone. A phone cannot reach your keys, your connections or your settings. This computer must be on, awake and online."
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
         <span className="min-w-0 flex-1 basis-56 text-[13px] text-ink-2">{phonesLine(phones)}</span>

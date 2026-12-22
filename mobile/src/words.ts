@@ -9,7 +9,7 @@ import type { PhoneThread } from "./phone";
 export type Tone = "quiet" | "working" | "waiting" | "ready" | "merge" | "problem";
 
 /** What the line at the top says while the computer cannot be used, or null while it can. */
-export function linkWords(state: LinkState, computer: string): { title: string; detail: string; retry: boolean } | null {
+export function linkWords(state: LinkState, computer: string, code?: string): { title: string; detail: string; retry: boolean } | null {
   switch (state) {
     case "online":
       return null;
@@ -20,7 +20,7 @@ export function linkWords(state: LinkState, computer: string): { title: string; 
     case "no-network":
       return { title: "No connection", detail: "Check the internet connection of this phone.", retry: true };
     case "waiting":
-      return { title: "Allow this phone on the computer", detail: `On ${computer}, open Settings, Accounts, Phones, and select Allow.`, retry: true };
+      return { title: "Allow this phone on the computer", detail: `On ${computer}, open Settings, Accounts, Phones, and select Allow.${code ? ` The computer must show the code ${code}.` : ""}`, retry: true };
     case "removed":
       return { title: `${computer} does not let this phone in`, detail: "The phone was removed there, or phones are switched off. If it was removed, use a new code.", retry: true };
   }
@@ -73,6 +73,9 @@ const ORDER = { allow_once: 0, reject_once: 1, allow_always: 2, reject_always: 3
 export function orderedOptions(permission: PhonePermission): PhonePermission["options"] {
   return [...permission.options].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
 }
+
+/** Whether an approval is about the agent's plan, which the person must read before they say yes. */
+export const isPlan = (permission: Pick<PhonePermission, "toolKind">): boolean => permission.toolKind === "switch_mode";
 
 /** What the person answered to an approval, told where the question was. */
 export function saidWords(kind: PhonePermission["options"][number]["kind"]): string {

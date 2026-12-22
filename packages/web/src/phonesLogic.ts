@@ -17,7 +17,7 @@ export function phonesLine(view: PhonesView): string {
 
 /** When a phone was last here, in words. */
 export function phoneSeen(phone: PhoneView, now: number): string {
-  if (!phone.allowed) return "Waits for your yes";
+  if (!phone.allowed) return `Waits for your yes. Allow it only if the phone shows ${phone.code}`;
   if (phone.connected) return "Connected now";
   if (phone.lastSeenAt === null) return "Not used yet";
   const minutes = Math.floor((now - phone.lastSeenAt) / 60_000);

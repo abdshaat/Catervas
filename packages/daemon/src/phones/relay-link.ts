@@ -70,7 +70,12 @@ export class RelayLink {
   }
 
   connected(): string[] {
-    return [...this.sessions.values()].flatMap((session) => (session.phone ? [session.phone.id] : []));
+    return [...this.sessions.values()].flatMap((session) => (session.phone && session.present ? [session.phone.id] : []));
+  }
+
+  /** End the connection of every phone. Each can come again, and is then looked up anew. */
+  cutAll(code: number): void {
+    for (const channel of [...this.sessions.keys()]) this.endSession(channel, code);
   }
 
   /** End every connection of a phone that was removed. */
@@ -106,8 +111,13 @@ export class RelayLink {
     });
     socket.on("message", (data: Buffer, binary: boolean) => {
       alive = true;
-      if (binary) this.frame(data);
-      else this.control(data.toString("utf8"));
+      // The relay is never trusted, so nothing it says may end more than this connection.
+      try {
+        if (binary) this.frame(data);
+        else this.control(data.toString("utf8"));
+      } catch {
+        socket.terminate();
+      }
     });
     socket.on("unexpected-response", (request, response) => {
       response.resume();
@@ -125,12 +135,13 @@ export class RelayLink {
   }
 
   private control(text: string): void {
-    let message: { type?: unknown; channel?: unknown; kind?: unknown; phone?: unknown };
+    let message: { type?: unknown; channel?: unknown; kind?: unknown; phone?: unknown } | null;
     try {
       message = JSON.parse(text) as typeof message;
     } catch {
       return;
     }
+    if (typeof message !== "object" || message === null) return;
     const channel = message.channel;
     if (message.type === "removed") return this.host.removed();
     if (typeof channel !== "number" || !Number.isInteger(channel) || channel < 0 || channel > 0xffffffff) return;

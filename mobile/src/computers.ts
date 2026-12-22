@@ -35,13 +35,19 @@ export function readComputers(texts: (string | null)[]): PairedComputer[] {
 }
 
 /**
- * The computers after the account named its own. Those that were paired with a code stay. A computer whose key is not
- * the one this phone knows is left out: only the computer itself could change its key, and it then has a new number.
+ * The computers after the account named its own. Those that were paired with a code stay. A computer keeps the key that
+ * this phone knows: only the computer itself can change its key, and it then has a new number. So another key under a
+ * known number is somebody else's, and the phone goes on with the one it has.
  */
 export function withAccountComputers(have: PairedComputer[], account: PhoneAccount, found: PairedComputer[]): PairedComputer[] {
   const coded = have.filter((each) => each.phone !== account.phone);
-  const trusted = found.filter((each) => !coded.some((one) => one.id === each.id) && have.every((one) => one.id !== each.id || one.key === each.key));
-  return [...coded, ...trusted];
+  const named = found.filter((each) => !coded.some((one) => one.id === each.id));
+  return [...coded, ...named.map((each) => have.find((one) => one.id === each.id && one.key !== each.key) ?? each)];
+}
+
+/** The name of a known computer that a code names with another key, or null. Such a code would put a stranger in its place. */
+export function underAnotherKey(computers: PairedComputer[], code: { computer: string; key: string }): string | null {
+  return computers.find((each) => each.id === code.computer && each.key !== code.key)?.name ?? null;
 }
 
 /** The list with a computer added. A computer that is paired anew takes the place of its older entry. */

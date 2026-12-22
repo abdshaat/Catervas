@@ -6,7 +6,7 @@ import { phone } from "./app";
 import { Markdown } from "./MarkdownText";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
-import { answered, answeredWords, onlyOnComputer, orderedOptions, saidWords } from "./words";
+import { answered, answeredWords, isPlan, onlyOnComputer, orderedOptions, saidWords } from "./words";
 
 /** The card of something that waits on the person, with the thread it belongs to at its top where that is not on the screen. */
 export function AskCard({ head, children }: { head?: ReactNode; children: ReactNode }) {
@@ -31,7 +31,7 @@ function Asks({ children }: { children: string }) {
 }
 
 /** An action that waits for the person's yes. The agent's program gives the answers and their words. */
-export function Approval({ agentId, permission, onSaid }: { agentId: string; permission: PhonePermission; onSaid?: (words: string, no: boolean) => void }) {
+export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentId: string; permission: PhonePermission; /** The agent's plan, where this approval is about one and its thread is on the screen. */ plan?: string | null; onOpen?: () => void; onSaid?: (words: string, no: boolean) => void }) {
   const colours = useColours();
   const [busy, setBusy] = useState<string | null>(null);
   const choose = async (option: PhonePermission["options"][number]) => {
@@ -39,6 +39,22 @@ export function Approval({ agentId, permission, onSaid }: { agentId: string; per
     if (await phone.approve(agentId, permission.id, option.id)) onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"));
     setBusy(null);
   };
+  // Nobody says yes to a plan that they cannot see. It is part of the thread, so the list only leads there.
+  if (isPlan(permission) && !plan) {
+    return (
+      <View>
+        <Asks>Asks for your approval of its plan</Asks>
+        <Words size={15} tone="ink2" style={{ marginTop: 10 }}>
+          {onOpen ? "Read the plan first. It is in the thread." : "This phone cannot show the plan. Read it on your computer and answer there."}
+        </Words>
+        {onOpen && (
+          <Button kind="primary" onPress={onOpen} style={{ marginTop: 14 }}>
+            Read the plan
+          </Button>
+        )}
+      </View>
+    );
+  }
   const options = orderedOptions(permission);
   const button = (option: PhonePermission["options"][number], style?: object) => (
     <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} left={option.kind.endsWith("always")} busy={busy === option.id} disabled={busy !== null} onPress={() => void choose(option)} style={style}>
@@ -54,6 +70,11 @@ export function Approval({ agentId, permission, onSaid }: { agentId: string; per
           {permission.tool}
         </Words>
       </View>
+      {plan ? (
+        <View style={{ marginTop: 14 }}>
+          <Markdown text={plan} />
+        </View>
+      ) : null}
       {options.length === 0 && (
         <Words size={15} tone="ink2" style={{ marginTop: 12 }}>
           Answer this on your computer.

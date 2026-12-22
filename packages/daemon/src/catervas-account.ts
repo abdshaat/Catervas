@@ -32,6 +32,7 @@ function isAccountPhone(value: unknown): value is AccountPhone {
   const phone = value as Partial<AccountPhone> | null;
   return (
     typeof phone?.id === "string" &&
+    /^phn_[A-Za-z0-9_-]{1,76}$/.test(phone.id) &&
     typeof phone.name === "string" &&
     ["ios", "android", "web"].includes(phone.platform ?? "") &&
     /^[A-Za-z0-9_-]{43}$/.test(phone.channel ?? "") &&
@@ -294,7 +295,9 @@ export class CatervasAccount {
       if (!link || link.computer !== asked) return this.view();
       if (response.ok && answer?.account?.email) {
         const phoneRelay = typeof answer.phoneRelay === "string" && isRelayAddress(answer.phoneRelay) ? answer.phoneRelay : null;
-        this.vault.set(LINK_KEY, JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true, phoneRelay }));
+        const next = JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true, phoneRelay });
+        // The whole vault is written anew for each change, so an answer with no news writes nothing.
+        if (next !== JSON.stringify(link)) this.vault.set(LINK_KEY, next);
         this.problem = null;
         if (phoneRelay !== (link.phoneRelay ?? null)) for (const listener of this.relayListeners) listener();
         if (Array.isArray(answer.phones)) for (const listener of this.phoneListeners) listener(answer.phones.filter(isAccountPhone), askedAt);

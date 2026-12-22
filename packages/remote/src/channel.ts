@@ -13,6 +13,7 @@ export const TO_COMPUTER_LIMIT = 1024 * 1024;
 export const TO_PHONE_LIMIT = 16 * 1024 * 1024;
 
 const PIECE_BYTES = NOISE_MESSAGE_LIMIT - TAG_BYTES - 1;
+const SMALLEST_PIECE = 1024;
 const NOTHING = new Uint8Array(0);
 
 export class SecureChannel {
@@ -42,6 +43,8 @@ export class SecureChannel {
     const opened = this.transport.receive.decrypt(NOTHING, frame);
     const more = opened[0];
     if (more !== 0 && more !== 1) throw new Error("The message was not understood.");
+    // `send` fills each piece before it begins the next. Many small ones would hold far more memory than their bytes.
+    if (more === 1 && opened.length - 1 < SMALLEST_PIECE) throw new Error("The message was not understood.");
     this.held += opened.length - 1;
     if (this.held > this.limit) throw new Error("The message is too long.");
     this.pieces.push(opened.subarray(1));

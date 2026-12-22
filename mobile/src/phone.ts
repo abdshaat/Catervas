@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ChatAnswer, StoredEvent, ThreadRequest, ThreadState } from "@catervas/core";
-import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneGroup } from "@catervas/remote";
-import { withAccountComputers, withComputer, type Held, type Keychain } from "./computers";
+import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, readPairing, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneGroup } from "@catervas/remote";
+import { underAnotherKey, withAccountComputers, withComputer, type Held, type Keychain } from "./computers";
 import { mergeEvents } from "./words";
 
 /** A thread as the computer lists it (`WorkspaceThread` of the daemon). */
@@ -196,6 +196,9 @@ export class Phone {
 
   async pair(text: string, me: { name: string; platform: PairAsk["platform"] }): Promise<void> {
     await this.unlocked();
+    const code = readPairing(text);
+    const known = code && underAnotherKey(this.state.computers, { computer: code.computer, key: toBase64url(code.key) });
+    if (known) throw new RemoteError(409, `This code is not from ${known}, although it uses its number. If you set up Catervas anew there, remove ${known} from this phone first.`);
     const computer = await pairWith(text, me, this.connect);
     await this.keep((now) => ({ computers: withComputer(now.computers, computer) }));
     this.show(computer.id);

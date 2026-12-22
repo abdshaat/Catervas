@@ -50,6 +50,8 @@ export interface SessionHost {
 /** A phone's calls that may run at the same time, and how long live changes are gathered before they are sent. */
 const CALLS_AT_ONCE = 20;
 const GATHER_MS = 80;
+/** How long a phone may stay silent after the handshake. The app speaks at once. */
+const FIRST_WORD_MS = 15_000;
 /**
  * The most missed events a phone is sent one by one. After a longer absence it reads its open thread again, which is
  * less to send than everything a busy agent did meanwhile.
@@ -64,12 +66,18 @@ const CHANGES_AT_ONCE = 200;
  */
 export class PhoneSession {
   phone: PairedPhone | null = null;
+  /**
+   * Whether the phone itself is there. Somebody who kept its first message, such as the relay, can send that again. Only
+   * the phone can then write a message that opens, so nothing of this computer is sent and it does not count before.
+   */
+  present = false;
   private channel: SecureChannel | null = null;
   private stream: LiveStream | null = null;
   private readonly followed = new Set<string>();
   private running = 0;
   private gathered: LiveMessage[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private silence: ReturnType<typeof setTimeout> | null = null;
   private started = false;
   private ended = false;
 
@@ -86,6 +94,7 @@ export class PhoneSession {
     try {
       if (this.channel) {
         const text = this.channel.receive(frame);
+        if (!this.present) this.arrive();
         if (text !== null) this.take(PhoneMessage.parse(JSON.parse(text)));
         return;
       }
@@ -133,11 +142,19 @@ export class PhoneSession {
     this.phone = phone;
     this.channel = new SecureChannel(transport, this.out, TO_COMPUTER_LIMIT);
     this.out(message);
+    this.silence = setTimeout(() => this.finish(CLOSED.broken), FIRST_WORD_MS);
+  }
+
+  /** The first message that only this phone can write came: it is here now. */
+  private arrive(): void {
+    this.present = true;
+    if (this.silence) clearTimeout(this.silence);
+    this.silence = null;
     this.stream = this.host.live(
       (live) => this.hear(live),
       () => this.finish(CLOSED.offline),
     );
-    this.host.arrived(phone);
+    this.host.arrived(this.phone!);
   }
 
   private take(message: PhoneMessage): void {
@@ -172,7 +189,8 @@ export class PhoneSession {
     if (this.running >= CALLS_AT_ONCE) return refuse(429, "The computer is still busy with your earlier requests.");
     this.running += 1;
     try {
-      const { status, body } = await (call.once !== undefined && this.phone
+      // Reading needs no name. An answer that is kept belongs to its call alone, so that no other call is given it.
+      const { status, body } = await (call.once !== undefined && call.method === "POST" && this.phone
         ? this.host.answerOnce(this.phone.id, call.once, call.method, call.path, call.body)
         : this.host.answer(call.method, call.path, call.body));
       this.say({ t: "answer", id: call.id, status, body: status < 300 ? phoneAnswer(route, body) : body });
@@ -217,6 +235,7 @@ export class PhoneSession {
   close(): void {
     this.ended = true;
     if (this.timer) clearTimeout(this.timer);
+    if (this.silence) clearTimeout(this.silence);
     this.stream?.close();
     this.stream = null;
   }

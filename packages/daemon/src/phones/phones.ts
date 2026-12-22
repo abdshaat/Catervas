@@ -1,5 +1,5 @@
 import WebSocket from "ws";
-import { CLOSED, makeSecret, pairingKeyOf, pairingText, ticketHashOf, ticketOf, toBase64url, type PairAnswer, type PairAsk } from "@catervas/remote";
+import { CLOSED, keyCode, makeSecret, pairingKeyOf, pairingText, ticketHashOf, ticketOf, toBase64url, type PairAnswer, type PairAsk } from "@catervas/remote";
 import type { AccountPhone, AccountView, CatervasAccount } from "../catervas-account.js";
 import { CatervasError } from "../errors.js";
 import type { Secrets } from "../vault.js";
@@ -31,6 +31,9 @@ import { RelayLink, type LinkTimes } from "./relay-link.js";
 export const PAIRING_MS = 5 * 60_000;
 export const PHONES_LIMIT = 5;
 const ONCE_LIMIT = 200;
+const FRESH_MS = 5 * 60_000;
+/** The relay can say as often as it likes that a phone was removed. This computer then asks once in this time. */
+const ASK_AGAIN_MS = 2_000;
 
 export interface PhoneView {
   id: string;
@@ -42,6 +45,8 @@ export interface PhoneView {
   way: PairedPhone["way"];
   /** False while it waits for the person's yes. */
   allowed: boolean;
+  /** A short code of its key, which the phone shows too while it waits. */
+  code: string;
 }
 
 /** What Settings shows. */
@@ -78,7 +83,9 @@ export interface PhonesOptions {
   newestEvent: (agentId: string) => number | null;
   /** This daemon's own address and secret, for its live stream and its routes. They never leave this computer. */
   own: () => { url: string; token: string };
-  times?: LinkTimes;
+  times?: LinkTimes | undefined;
+  /** How old the account service's list of phones may be when a phone comes in or stays. A test makes it short. */
+  freshMs?: number | undefined;
   /** How long to wait before the account service is told again what it did not hear. A test makes it short. */
   againMs?: number;
   now?: () => number;
@@ -92,6 +99,12 @@ export class Phones {
   /** Phones that are registered at this moment, and when the last one was. */
   private asking: Promise<AccountView> | null = null;
   private askedForKeyAt = 0;
+  private askLater: ReturnType<typeof setTimeout> | null = null;
+  private askedLastAt = 0;
+  /** When the question was asked whose answer was used last, and when that answer came. */
+  private listAskedAt = 0;
+  private listAt = 0;
+  private looks: ReturnType<typeof setInterval> | null = null;
   private publishing = false;
   private telling = false;
   /** When the account service confirmed each phone that was removed here. */
@@ -111,8 +124,8 @@ export class Phones {
         admission: () => this.admission(),
         session: (kind, out, end) => this.session(kind, out, end),
         pairing: () => (this.pairing ? { hash: ticketHashOf(ticketOf(this.pairing.secret)), until: this.pairing.until } : null),
-        removed: () => void this.askAccount(),
-        refused: () => void this.askAccount(),
+        removed: () => this.askSoon(),
+        refused: () => this.askSoon(),
         changed: () => {
           if (this.link.online) void this.publish();
         },
@@ -132,6 +145,8 @@ export class Phones {
       this.endPairing();
       this.link.want(false);
       this.book.forget();
+      this.listAskedAt = 0;
+      this.listAt = 0;
       this.settle();
       void this.learnRelay();
     });
@@ -151,6 +166,10 @@ export class Phones {
   private take(listed: AccountPhone[], askedAt: number): void {
     const { computer } = this.options.account;
     if (computer === null || this.relay === null) return;
+    // Answers can overtake one another. An older one could bring back a phone that a newer one left out.
+    if (askedAt < this.listAskedAt) return;
+    this.listAskedAt = askedAt;
+    this.listAt = this.now();
     this.book.identity(computer);
     const ids = new Set(listed.map((phone) => phone.id));
     // One added after the question was asked is not in the answer yet.
@@ -160,6 +179,7 @@ export class Phones {
     this.book.stillRemoved(removed);
     for (const phone of listed) {
       if (known.has(phone.id)) continue;
+      known.add(phone.id);
       if (removed.includes(phone.id)) {
         // Listed again by an answer to a question from after it was told: tell it once more. An older answer says nothing.
         if ((this.told.get(phone.id) ?? 0) < askedAt) this.told.delete(phone.id);
@@ -192,8 +212,34 @@ export class Phones {
     setTimeout(() => !this.closed && action(), this.options.againMs ?? 30_000).unref();
   }
 
+  /** Ask at the relay's word, at once or a little later when it was asked a moment ago. */
+  private askSoon(): void {
+    if (this.askLater || this.closed) return;
+    const wait = Math.max(0, this.askedLastAt + ASK_AGAIN_MS - this.now());
+    this.askLater = setTimeout(() => {
+      this.askLater = null;
+      if (!this.closed) void this.askAccount();
+    }, wait).unref();
+  }
+
+  /** Whether the list of phones is new enough to let one in by it. */
+  private fresh(times = 1): boolean {
+    return this.now() - this.listAt < (this.options.freshMs ?? FRESH_MS) * times;
+  }
+
+  /**
+   * While a phone is connected, look at the account service's list again and again. The relay is told of a phone that
+   * the person removed on the account page too, but nobody can rely on its word. With no answer for long, the phones go.
+   */
+  private async look(): Promise<void> {
+    if (this.closed || this.link.connected().length === 0) return;
+    await this.askAccount();
+    if (!this.fresh(3)) this.link.cutAll(CLOSED.broken);
+  }
+
   /** Ask the account service for its list, once for all who want it at this moment. */
   private askAccount(): Promise<AccountView> {
+    if (this.asking === null) this.askedLastAt = this.now();
     this.asking ??= this.options.account.refresh().finally(() => (this.asking = null));
     return this.asking;
   }
@@ -201,7 +247,13 @@ export class Phones {
   private async findPhone(computer: string, key: string): Promise<PairedPhone | null> {
     const find = () => this.book.phones(computer).find((phone) => phone.key === key) ?? null;
     const known = find();
-    if (known) return known;
+    if (known && this.fresh()) return known;
+    if (known) {
+      // The person possibly removed it since. The relay cannot let a phone in either while the service is away.
+      const { problem } = await this.askAccount();
+      if (problem !== null) throw new Error("The account service gave no list.");
+      return find();
+    }
     // It possibly signed in a moment ago. A stranger's key makes this computer ask at most once in two seconds.
     // Then, and when catervas.com cannot answer, the phone is told to try again, not that it was removed.
     if (this.asking === null && this.now() - this.askedForKeyAt < 2_000) throw new Error("Asked a moment ago.");
@@ -236,11 +288,14 @@ export class Phones {
     this.started = true;
     this.settle();
     void this.learnRelay();
+    this.looks = setInterval(() => void this.look(), this.options.freshMs ?? FRESH_MS).unref();
     if (this.book.removed.length > 0) void this.tellRemoved();
   }
 
   close(): void {
     this.closed = true;
+    if (this.looks) clearInterval(this.looks);
+    if (this.askLater) clearTimeout(this.askLater);
     if (this.pairing) clearTimeout(this.pairing.timer);
     this.pairing = null;
     this.link.want(false);
@@ -258,7 +313,7 @@ export class Phones {
       askFirst: this.book.askFirst,
       email: account.view().email,
       online: this.needed() ? this.link.online : null,
-      phones: phones.map(({ id, name, platform, addedAt, lastSeenAt, way, allowed }) => ({ id, name, platform, addedAt, lastSeenAt, way, allowed, connected: connected.has(id) })),
+      phones: phones.map(({ id, name, platform, key, addedAt, lastSeenAt, way, allowed }) => ({ id, name, platform, addedAt, lastSeenAt, way, allowed, code: keyCode(key), connected: connected.has(id) })),
       limit: PHONES_LIMIT,
       pairingUntil: this.pairing?.until ?? null,
       removalWaits: this.untold().length > 0,
@@ -386,7 +441,7 @@ export class Phones {
   }
 
   private answerOnce(phone: string, once: string, method: string, path: string, body: unknown): Promise<{ status: number; body: unknown }> {
-    const name = `${phone} ${once}`;
+    const name = `${phone} ${once} ${method} ${path}`;
     const before = this.done.get(name);
     if (before) return before;
     const answer = this.answer(method, path, body);

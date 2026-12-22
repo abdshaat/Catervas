@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadManifests, registerAdapter } from "@catervas/adapters";
-import { catervasHome, daemonPaths, setting } from "@catervas/core";
+import { catervasHome, daemonPaths, DEFAULT_OWNER, setting } from "@catervas/core";
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
 import { Backups } from "./backup.js";
@@ -171,7 +171,7 @@ export interface DaemonOptions {
    */
   phoneRelay?: string | null;
   /** How long the connection to the phone relay waits and how often it checks itself. Tests make it short. */
-  phoneTimes?: LinkTimes;
+  phoneTimes?: LinkTimes & { freshMs?: number };
   /**
    * Catervas's limits on calls to the services it reaches with Catervas's own apps, or null for none. A test gives
    * its own; the setting CATERVAS_CALL_LIMITS=off switches them off.
@@ -448,9 +448,13 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     computerName: () => os.hostname(),
     version: () => ownInstall()?.version ?? "",
     answer,
-    newestEvent: (agentId) => (store.agents.getAgent(agentId) ? manager.lastEventNumber(agentId) : null),
+    // The number of events of an agent is for the people who may read it, as its events are.
+    newestEvent: (agentId) => {
+      const place = store.agents.getAgent(agentId) ? manager.rights.placeOfAgent(agentId) : null;
+      return place !== null && manager.rights.may(DEFAULT_OWNER, "converse", place) ? manager.lastEventNumber(agentId) : null;
+    },
     own: () => ({ url: baseUrl(), token }),
-    ...(options.phoneTimes && { times: options.phoneTimes, againMs: options.phoneTimes.pingMs }),
+    ...(options.phoneTimes && { times: options.phoneTimes, againMs: options.phoneTimes.pingMs, freshMs: options.phoneTimes.freshMs }),
   });
   await app.listen({ port, host: "127.0.0.1" });
   port = (app.server.address() as AddressInfo).port;

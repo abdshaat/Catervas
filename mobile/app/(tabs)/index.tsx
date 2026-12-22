@@ -65,10 +65,11 @@ export default function WaitingOnYou() {
       ))}
       {waiting.map((each) => {
         const onSaid = (words: string, no: boolean) => setSaid((have) => [...have, { key: each.key, thread: each.sessionId ?? "", words, no }]);
+        const openThread = () => each.sessionId && router.push(`/thread/${each.agent.id}/${each.sessionId}`);
         const title = threadOf(each.agent.id, each.sessionId)?.title?.trim() || "New thread";
         return (
-          <AskCard key={each.key} head={<Head title={title} detail={`${each.agent.name}, ${ago(each.askedAt, Date.now())}`} agentId={each.agent.id} onPress={() => each.sessionId && router.push(`/thread/${each.agent.id}/${each.sessionId}`)} />}>
-            {each.permission && <Approval agentId={each.agent.id} permission={each.permission} onSaid={onSaid} />}
+          <AskCard key={each.key} head={<Head title={title} detail={`${each.agent.name}, ${ago(each.askedAt, Date.now())}`} agentId={each.agent.id} onPress={openThread} />}>
+            {each.permission && <Approval agentId={each.agent.id} permission={each.permission} onOpen={openThread} onSaid={onSaid} />}
             {each.question && each.sessionId && <Questions agentId={each.agent.id} sessionId={each.sessionId} id={each.question.id} questions={each.question.questions} onSaid={onSaid} />}
           </AskCard>
         );
