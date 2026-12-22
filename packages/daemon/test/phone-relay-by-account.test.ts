@@ -35,7 +35,10 @@ async function until(what: string, done: () => Promise<boolean>): Promise<void> 
   }
 }
 
+// The test setup switches the phone relay off for every other test. Here nothing names one, as in a person's Catervas.
+const setting = process.env.CATERVAS_PHONE_RELAY;
 beforeAll(async () => {
+  delete process.env.CATERVAS_PHONE_RELAY;
   accounts = await new FakeAccounts().start();
   relay = await new FakePhoneRelay(accounts).start();
 });
@@ -46,6 +49,7 @@ beforeEach(async () => {
   relay.arrivals.length = 0;
 });
 afterAll(async () => {
+  if (setting !== undefined) process.env.CATERVAS_PHONE_RELAY = setting;
   for (const client of [...open]) await stop(client);
   await relay.stop();
   await accounts.stop();
