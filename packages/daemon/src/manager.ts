@@ -5779,6 +5779,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (permission.sessionId === sessionId) live.permissions.delete(id);
     }
     this.store.deleteSession(agentId, sessionId);
+    // The emails that wait in the conversation go with it. Without it nothing shows them, and they still went out.
+    const { group, ownerId } = record.spec;
+    if (group) for (const each of provider.options) this.mail.forgetThread({ agent: agentId, group: group.groupId, person: ownerId, provider: each }, sessionId);
     this.openChatQuestions.delete(agentId);
     this.changed(agentId);
   }

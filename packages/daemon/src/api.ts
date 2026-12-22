@@ -1,4 +1,4 @@
-import { DraftEdit, provider as mailProvider } from "./mail-provider.js";
+import { readDraftEdit, provider as mailProvider } from "./mail-provider.js";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -1611,11 +1611,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     };
     return { gmail: status("gmail"), outlook: status("outlook") };
   });
+  // This work goes on after the answer. A fault in it must never end Catervas.
+  const lostMail = (error: unknown) => console.error("The work on the emails ended early:", error);
   routes.post<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
     reply.header("cache-control", "no-store");
     const body = z.object({
       provider: mailProvider,
-      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer", "send-drafts", "discard-drafts", "edit-draft", "allow-drafts", "save-drafts", "keep-in-chat"]),
+      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer", "send-drafts", "discard-drafts", "edit-draft", "allow-drafts", "save-drafts", "keep-in-chat", "hold-draft"]),
     }).parse(request.body);
     const s = manager.mailScope(request.params.id, personOf(request).id, body.provider);
     if (body.action === "connect" || body.action === "enable" || body.action === "allow-drafts") {
@@ -1626,17 +1628,20 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       const { thread, id, allow, always } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean(), always: z.boolean().optional() }).parse(request.body);
       manager.mail.answer(s, thread, id, allow, always);
     } else if (body.action === "send-drafts" || body.action === "discard-drafts") {
-      const { thread, ids } = z.object({ thread: z.string(), ids: z.array(z.string()).min(1).max(100) }).parse(request.body);
+      const { thread, ids, versions } = z.object({ thread: z.string(), ids: z.array(z.string()).min(1).max(100), versions: z.record(z.string(), z.number()).optional() }).parse(request.body);
       if (body.action === "discard-drafts") manager.mail.drafts.discard(s, thread, ids);
       // The emails go out one after the other. The card reads how far that is.
-      else void manager.mail.drafts.send(s, thread, ids, (draft) => manager.mail.deliver(s, draft, () => manager.mailAccess(s)));
+      else manager.mail.drafts.send(s, thread, ids, (draft) => manager.mail.deliver(s, draft, () => manager.mailAccess(s)), versions).catch(lostMail);
     } else if (body.action === "save-drafts" || body.action === "keep-in-chat") {
       const { thread } = z.object({ thread: z.string() }).parse(request.body);
       if (body.action === "keep-in-chat") manager.mail.keepInChat(s, thread);
-      else void manager.mail.saveWaiting(s, () => manager.mailAccess(s), thread);
+      else manager.mail.saveWaiting(s, () => manager.mailAccess(s), thread).catch(lostMail);
     } else if (body.action === "edit-draft") {
-      const { thread, id } = z.object({ thread: z.string(), id: z.string() }).parse(request.body);
-      manager.mail.drafts.edit(s, thread, id, DraftEdit.parse(request.body));
+      const { thread, id, version } = z.object({ thread: z.string(), id: z.string(), version: z.number().optional() }).parse(request.body);
+      manager.mail.drafts.edit(s, thread, id, readDraftEdit(request.body), version);
+    } else if (body.action === "hold-draft") {
+      const { thread, id, on } = z.object({ thread: z.string(), id: z.string(), on: z.boolean() }).parse(request.body);
+      manager.mail.drafts.hold(s, thread, id, on);
     } else if (body.action === "cancel") manager.mail.cancel(s);
     else manager.mail.disconnect(s);
     return manager.mail.status(s, manager.rights.mayReachMachine(personOf(request).id));
