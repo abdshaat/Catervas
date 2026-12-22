@@ -19,8 +19,11 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { CatervasAccountSection } from "./CatervasAccount";
 import { OwnAppsList } from "./OwnAppSetup";
-import type { AgentView, BackupInfo, Finding, GroupView, HarnessView } from "@catervas/daemon";
+import type { AgentView, BackupInfo, BackupState, Finding, GroupView, HarnessView } from "@catervas/daemon";
 import {
+  backupEndWords,
+  backupProgressWords,
+  backupSizeWords,
   findingSummary,
   forgetQuestion,
   gitHubAccountUsers,
@@ -486,8 +489,53 @@ function ConnectGitHub({ first }: { first: boolean }) {
 /* ---------- Backups ---------- */
 
 function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; onReload: () => void }) {
-  const [making, setMaking] = useState(false);
-  const [made, setMade] = useState<BackupInfo | null>(null);
+  // The backup belongs to Catervas and not to this page: after a reload, or in a second window, the bar is here again.
+  const [state, setState] = useState<BackupState>({ phase: "idle" });
+  const [stopping, setStopping] = useState(false);
+  const [lost, setLost] = useState(false);
+  // An end is told only to a page that saw the backup on its way, so that no old news shows. A failure always shows.
+  const [watched, setWatched] = useState(false);
+  const running = state.phase === "running";
+  // The button and the bar take each other's place. A person on the keyboard goes along with them.
+  const place = useRef<HTMLDivElement>(null);
+  const follow = useRef(false);
+  const go = (next: BackupState | undefined) => {
+    follow.current = place.current?.contains(document.activeElement) ?? false;
+    if (!next) return;
+    // Catervas started again in the meantime, and knows nothing of the backup that it was making.
+    setState((now) => (now.phase === "running" && next.phase === "idle" ? { phase: "failed", error: "Catervas stopped before the backup was finished. Make it again." } : next));
+  };
+  useEffect(() => {
+    if (follow.current) place.current?.querySelector("button")?.focus();
+    follow.current = false;
+  }, [running]);
+  const reload = useRef(onReload);
+  reload.current = onReload;
+
+  const ask = async () => {
+    const next = await store.backupProgress();
+    setLost("error" in next);
+    // While Catervas does not answer, the last known place of the bar stays.
+    if (!("error" in next)) go(next);
+  };
+  useEffect(() => void ask(), []);
+  useEffect(() => {
+    if (!running) return;
+    setWatched(true);
+    let over = false;
+    let timer: ReturnType<typeof setTimeout>;
+    // The next question waits for the answer to the last one.
+    const next = () => (timer = setTimeout(() => void ask().then(() => !over && next()), 700));
+    next();
+    return () => {
+      over = true;
+      clearTimeout(timer);
+      setStopping(false);
+      reload.current();
+    };
+  }, [running]);
+
+  const end = running || (!watched && state.phase !== "failed") ? "" : backupEndWords(state);
   const list = loaded?.phase === "ready" ? loaded.value : [];
   return (
     <>
@@ -495,29 +543,33 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
         title="Backups"
         icon={<Archive size={15} aria-hidden />}
         hint="A copy of your agents, conversations, keys and settings, kept on this computer."
-        info="A backup holds the record of your agents and their conversations, the saved keys and sign-ins together with what unlocks them, the connectors and skills, and each agent's own settings. Project folders are not copied: they can be large, and the code in them belongs in its repository. Because a backup can unlock your keys, it is kept inside Catervas's own folder and is as private as that folder."
+        info="A backup holds the record of your agents and their conversations, the saved keys and sign-ins together with what unlocks them, the connectors and skills, and each agent's own folder. Project folders are not copied: they can be large, and the code in them belongs in its repository. The downloads that programs keep for themselves, such as the cache of npm, are not copied either. Because a backup can unlock your keys, it is kept inside Catervas's own folder and is as private as that folder."
       >
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            variant="primary"
-            disabled={making}
-            onClick={async () => {
-              setMaking(true);
-              setMade(null);
-              const backup = await store.makeBackup();
-              setMaking(false);
-              if (backup) {
-                setMade(backup);
-                onReload();
-              }
-            }}
-          >
-            {making ? "Making a backup…" : "Make a backup now"}
-          </Button>
-          <span role="status" className="text-[13px] text-ink-2">
-            {made && !making ? `Backup made, ${sizeWords(made.bytes)}. It is safe to keep working.` : ""}
-          </span>
+        <div ref={place}>
+          {running ? (
+            <BackupBar
+              state={state}
+              lost={lost}
+              stopping={stopping}
+              onStop={async () => {
+                setStopping(true);
+                const next = await store.stopBackup();
+                setStopping(false);
+                go(next);
+              }}
+            />
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="primary" onClick={async () => go(await store.makeBackup())}>
+                Make a backup now
+              </Button>
+            </div>
+          )}
         </div>
+        {/* Always in the page, so that a screen reader hears the end. */}
+        <p role="status" className={`max-w-prose text-[13px] ${end ? "mt-2" : ""} ${state.phase === "failed" ? "text-fail-ink" : "text-ink-2"}`}>
+          {end}
+        </p>
 
         <div className="mt-5">
           {(loaded === null || loaded.phase === "loading") && <SkeletonRows label="Listing the backups…" />}
@@ -547,7 +599,7 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
                     <span className="min-w-0 flex-1">
                       <span className="tabular block text-[13px] font-medium">{whenWords(backup.createdAt)}</span>
                       <span className="block truncate text-[12px] text-ink-3">
-                        <span className="tabular">{sizeWords(backup.bytes)}</span>
+                        <span className="tabular">{backupSizeWords(backup.bytes)}</span>
                         <span aria-hidden> · </span>
                         <span className="font-mono">{backup.name}</span>
                       </span>
@@ -580,6 +632,40 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
         </p>
       </Section>
     </>
+  );
+}
+
+/** The bar of a backup on its way. While Catervas counts the files it has no end to show, so the whole bar beats. */
+function BackupBar({ state, lost, stopping, onStop }: { state: Extract<BackupState, { phase: "running" }>; lost: boolean; stopping: boolean; onStop: () => void }) {
+  const { percent, words } = backupProgressWords(state);
+  return (
+    <div className="max-w-xl">
+      <div className="flex items-center gap-3">
+        <p className="min-w-0 flex-1 text-[13px] font-medium">{stopping ? "Stopping the backup…" : "Making a backup…"}</p>
+        <span className="tabular text-[13px] text-ink-2">{percent === null ? "" : `${percent}%`}</span>
+        <Button variant="quiet" dense aria-disabled={stopping} onClick={() => !stopping && onStop()}>
+          Stop
+        </Button>
+      </div>
+      <div
+        className="mt-1 h-1.5 overflow-hidden rounded-full bg-active"
+        role="progressbar"
+        aria-label="Backup"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent ?? undefined}
+        aria-valuetext={percent === null ? words : `${percent}%, ${words}`}
+      >
+        {percent === null ? (
+          <div className="h-full animate-pulse rounded-full bg-line-strong" />
+        ) : (
+          <div className="h-full rounded-full bg-run transition-[width] duration-700 ease-linear" style={{ width: `${Math.max(1, percent)}%` }} />
+        )}
+      </div>
+      <p className="tabular mt-1.5 text-[12px] text-ink-3">
+        {lost ? "Catervas does not answer now. This page asks again." : `${words}. You can leave this page and keep working.`}
+      </p>
+    </div>
   );
 }
 

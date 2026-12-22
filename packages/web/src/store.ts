@@ -41,6 +41,7 @@ import type {
   AgentUsage,
   AgentView,
   BackupInfo,
+  BackupState,
   CatalogEntry,
   DiscordStatus,
   Finding,
@@ -2156,9 +2157,19 @@ class Store {
     return this.fetchForPage<BackupInfo[]>("/api/backups");
   }
 
-  /** Make a backup now. It is safe while agents are running. */
-  makeBackup(): Promise<BackupInfo | undefined> {
-    return this.attempt(() => call<BackupInfo>("POST", "/api/backups"));
+  /** Start a backup, or join the one that is made already. It is safe while agents are running. */
+  makeBackup(): Promise<BackupState | undefined> {
+    return this.attempt(() => call<BackupState>("POST", "/api/backups"));
+  }
+
+  /** How far the backup is, or how the last one since Catervas started ended. */
+  backupProgress(): Promise<BackupState | { error: string }> {
+    return this.fetchForPage<BackupState>("/api/backups/progress");
+  }
+
+  /** Stop the backup that is made now. */
+  stopBackup(): Promise<BackupState | undefined> {
+    return this.attempt(() => call<BackupState>("DELETE", "/api/backups/progress"));
   }
 
   /**
