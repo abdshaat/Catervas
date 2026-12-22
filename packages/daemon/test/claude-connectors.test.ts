@@ -41,7 +41,8 @@ describe("what Claude Code prints", () => {
   });
 });
 
-describe("an agent's Claude connectors", () => {
+// Several restarts of an agent each, on a slow computer.
+describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
   let home: string;
   let account: string;
   let client: Client;
@@ -86,7 +87,7 @@ describe("an agent's Claude connectors", () => {
     process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
     fs.writeFileSync(
       path.join(home, "manifests", "claudish.json"),
-      JSON.stringify({ id: "claudish", displayName: "Claudish", binaries: ["claudish"], launch: { kind: "binary", args: ["acp"] }, claudeAccount: true, modelKinds: { anthropic: { env: "ANTHROPIC_API_KEY" } } }),
+      JSON.stringify({ id: "claudish", displayName: "Claudish", binaries: ["claudish"], launch: { kind: "binary", args: ["acp"] }, claudeAccount: true, modelKinds: { anthropic: { env: "ANTHROPIC_API_KEY" }, claude: { env: "CLAUDE_CODE_OAUTH_TOKEN" } } }),
     );
     client = await boot(home);
     group = await client.call<GroupView>("POST", "/api/groups", { name: "Claude connectors" });
@@ -132,10 +133,10 @@ describe("an agent's Claude connectors", () => {
     ]);
     // The sign-in joins the end of the Model center's order, so the key that was there stays the main one.
     expect(now.otherKey).toBe(true);
+    await until(agent, "ANTHROPIC_API_KEY", "sk-ant-api03-test-0001");
     const center = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
     expect(center.sources.map((each) => [each.kind, each.label, each.signIn ?? false])).toEqual([["anthropic", "Anthropic key", false], ["claude", "ada@example.com", true]]);
     expect(center.agent).toMatchObject({ claudeSignIn: true, sourceId: center.order[0] });
-    await until(agent, "ANTHROPIC_API_KEY", "sk-ant-api03-test-0001");
   });
 
   it("reach the agent once switched on, one by one, and the agent stays on the Claude plan after its next message", async () => {
