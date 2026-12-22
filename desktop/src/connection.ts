@@ -133,9 +133,12 @@ export class Connection extends EventEmitter<{ lost: []; ready: [Ready] }> {
     return this.ask({ type: "replace" }, (message) => readHello(message), LIMIT_MS);
   }
 
-  /** Stop Catervas and its agents, before the app quits. */
-  async stop(): Promise<void> {
-    await this.ask({ type: "stop" }, (message) => ((message as { type?: unknown } | null)?.type === "stopped" ? true : null), 15_000).catch(() => undefined);
+  /** Stop Catervas and its agents. Gives whether they stopped. */
+  async stop(): Promise<boolean> {
+    return this.ask({ type: "stop" }, (message) => {
+      const said = message as { type?: unknown; stopped?: unknown } | null;
+      return said?.type === "stopped" ? { stopped: said.stopped === true } : null;
+    }, 15_000).then(({ stopped }) => stopped, () => false);
   }
 
   close(): void {

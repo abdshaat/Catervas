@@ -21,8 +21,12 @@ export function sayLater(version: string): void {
   }
 }
 
-/** The release to tell the person about: a newer one that they did not put away. */
-export function releaseToShow(news: UpdateNews | null, later: string | null): Release | null {
+/**
+ * The release to tell the person about: a newer one that they did not put away. The Microsoft Store updates its app by
+ * itself, so there the Catervas that belongs to the app has nothing to tell.
+ */
+export function releaseToShow(news: UpdateNews | null, later: string | null, store = false): Release | null {
+  if (store && news?.download !== undefined) return null;
   if (!news?.latest || news.latest.version === later) return null;
   return news.latest;
 }

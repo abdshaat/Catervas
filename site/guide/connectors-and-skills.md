@@ -244,7 +244,7 @@ Caution: If you added a domain for email in Catervas, remove its alias rules in 
 
 An agent on Claude Code can also use the connectors of your own Claude account. These are the services that you connect at claude.ai, such as Gmail, Google Calendar and Microsoft 365. They need no second setup in Catervas.
 
-You need a Claude plan and an agent that runs on this computer. An agent in a container and an agent on Codex do not have this tab.
+You need a Claude plan and an agent that runs on this computer. An agent in a container does not have this tab. An agent on Codex has [ChatGPT Connectors](#chatgpt-connectors) in its place.
 
 ### Give an agent your Claude connectors
 
@@ -271,6 +271,39 @@ After you switch a connector on or off, the agent starts again and its task carr
 - **Claude Code keeps the sign-in** in the agent's own folder on this computer. Catervas reads your email address, your plan and the names of your connectors, and not the sign-in.
 
 If you signed the agent in to Claude already, for example in its chat, the tab shows your connectors at once. **Sign out** in the same tab removes the sign-in and every choice, and the agent loses that Claude plan too. To disconnect a service itself, use claude.ai.
+
+## ChatGPT Connectors
+
+An agent on Codex can also use the connectors and skills of your own ChatGPT account. A connector is a service that you connect at chatgpt.com, such as Gmail, Google Drive or Slack. ChatGPT keeps skills in plugins, which you install at chatgpt.com. None of them needs a second setup in Catervas.
+
+You need a ChatGPT plan and an agent that runs on this computer, in a workspace. OpenAI decides which connectors and plugins your plan has.
+
+### Give an agent your ChatGPT connectors and skills
+
+1. Open the agent, then its **ChatGPT Connectors** tab.
+2. Press **Sign in with ChatGPT**. OpenAI's page opens in a new tab.
+3. Sign in there and approve. The tab in Catervas then shows your account.
+4. Under **Popular with ChatGPT**, press a service. Its own page at chatgpt.com opens.
+5. Connect the service there.
+6. Return to Catervas. The service that you connected is now on for this agent.
+
+For every other service, and for plugins with skills, press **Add from ChatGPT**. ChatGPT's whole directory then opens. What you add there from this tab is on for this agent when you return.
+
+If the agent has a ChatGPT plan already, for example from its chat, the tab shows your account at once.
+
+### Choose what the agent can use
+
+**Your connectors and skills** lists what you added in ChatGPT, with one switch each. A service such as Linear can bring a connector and skills. Its one switch is for both. **Comes with ChatGPT**, at the end, holds the tools that ChatGPT gives to everyone, such as Sites.
+
+Everything is off at first. Switch on what this agent needs. Your other agents do not get it, even when they use the same ChatGPT account. After a change, the agent starts again and its task carries on.
+
+- **Before this tab existed, a Codex agent on a ChatGPT plan had every connector and plugin of that account.** Now it has none until you switch one on.
+- **While something is on, the agent thinks with this ChatGPT plan first.** If the plan reaches its limit, the agent goes on with its next plan, without these connectors and skills. If an agent has two ChatGPT plans, the tab shows the first one.
+- **The levels of access do not cover these connectors.** Codex asks you before it changes or sends something with one, unless the agent's mode or approvals let it act alone. It can read without a question.
+- **Skills that you wrote in ChatGPT itself, outside a plugin, do not come along.** OpenAI keeps those apart from Codex.
+- **To read the list, Catervas asks the installed Codex.** No model is used for that.
+
+**Sign out** in the same tab removes the plan from the agent, with every choice. To disconnect a service itself, use chatgpt.com.
 
 ## The list of well-known services
 

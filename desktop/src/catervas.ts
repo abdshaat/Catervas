@@ -1,7 +1,7 @@
 import type { Duplex } from "node:stream";
 import { Connection, type Ready } from "./connection.js";
 import { LinuxInWindows, ThisComputer, type Host } from "./host.js";
-import { look, obstacle, Obstacle, unpack, type Archive } from "./runtime.js";
+import { look, obstacle, Obstacle, remove, unpack, type Archive } from "./runtime.js";
 import type { Progress } from "./setup/words.js";
 import { chooseSystem, linuxSystems, wsl } from "./wsl.js";
 
@@ -141,6 +141,24 @@ export class Catervas {
     if (!connection) return;
     if (connection.ready.kind === "ready") await connection.stop();
     connection.close();
+  }
+
+  /**
+   * Take the app's Catervas out of the system before the person removes the app, with their workspaces when they asked
+   * for that. Nothing is deleted while it still runs, and a Catervas that the person started themselves is not touched.
+   */
+  async remove(work: boolean): Promise<void> {
+    const connection = this.connection;
+    if (!connection || connection.ready.kind !== "ready") throw new Error("The Catervas that runs does not belong to the app.");
+    const host = await this.host();
+    this.closed = true;
+    if (!(await connection.stop())) {
+      this.closed = false;
+      throw new Error("Catervas did not stop. Nothing was deleted. Try again.");
+    }
+    this.connection = null;
+    connection.close();
+    await remove(host, work);
   }
 
   /** How many agents are at work now, for the question before the app quits. */

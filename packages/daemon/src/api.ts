@@ -24,7 +24,7 @@ import {
   type StoredEvent,
 } from "@catervas/core";
 import type { Toolchain } from "@catervas/runtimes";
-import { createBackup, listBackups } from "./backup.js";
+import { listBackups, type Backups } from "./backup.js";
 import { catalogOffered, skillCatalogEntries } from "./catalog.js";
 import { pageTextAnswer } from "./page-search.js";
 import type { CatervasAccount } from "./catervas-account.js";
@@ -87,8 +87,8 @@ export interface ApiOptions {
   webDir: string | null;
   /** Catervas's own folder. */
   home: string;
-  /** The key that locks the vault, written into a backup when it is kept in the keychain. */
-  vaultKey: Buffer;
+  /** Makes the backups that the dashboard asks for, one at a time. */
+  backups: Backups;
   /** Whether a newer release of Catervas exists. Left out, nothing is said about updates. */
   updates?: UpdateCheck;
   /**
@@ -129,6 +129,7 @@ const UploadQuery = z.object({ name: z.string().min(1).max(300) });
 const OptionBody = z.object({ value: z.string().min(1) });
 const ClaudeCodeBody = z.object({ code: z.string().trim().min(4).max(2000) });
 const ClaudeAllowedBody = z.object({ name: z.string().min(1).max(200), on: z.boolean() });
+const ChatGptAllowedBody = z.object({ id: z.string().min(1).max(300), on: z.boolean() });
 const SlackBody = z.object({ appToken: z.string().min(1), botToken: z.string().min(1) });
 const PermissionBody = z.object({
   optionId: z.string().nullable(),
@@ -462,9 +463,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // What Catervas last learned about a newer release. It never asks GitHub here: the daily check does.
   routes.get("/api/update", async () => options.updates?.news() ?? NO_UPDATE_NEWS);
   routes.get("/api/backups", async () => listBackups(options.home));
-  routes.post("/api/backups", async (_request, reply) =>
-    reply.code(201).send(await createBackup(options.home, options.vaultKey)),
-  );
+  // A backup can take minutes, so this answers at once. The dashboard then asks how far it is.
+  routes.post("/api/backups", async (_request, reply) => reply.code(202).send(options.backups.start()));
+  routes.get("/api/backups/progress", async () => options.backups.state());
+  routes.delete("/api/backups/progress", async () => options.backups.stop());
 
   // GitHub accounts. One sign-in can be given to any number of agents.
   // Discord, as a second way to reach agents. The bot is the owner's own.
@@ -1104,6 +1106,18 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return claude.allow(of(request), name, on);
     });
   }
+  // The connectors and skills of the person's own ChatGPT account, which is a plan of the agent's Model center.
+  {
+    const chatgpt = manager.chatgptConnectors;
+    const of = (request: { params: Params }) => manager.chatgptAgent(request.params.id);
+    routes.get<{ Params: Params }>("/api/agents/:id/chatgpt-connectors", async (request) => chatgpt.view(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/chatgpt-connectors/choose", async (request) => chatgpt.choose(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/chatgpt-connectors/refresh", async (request) => chatgpt.refresh(of(request)));
+    routes.put<{ Params: Params }>("/api/agents/:id/chatgpt-connectors/allowed", async (request) => {
+      const { id, on } = ChatGptAllowedBody.parse(request.body);
+      return chatgpt.allow(of(request), id, on);
+    });
+  }
   routes.get<{ Params: Params }>("/api/groups/:id/spending-by-month", async (request) => {
     manager.group(request.params.id);
     return manager.spending(request.params.id);
@@ -1494,6 +1508,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (seesAgentId(agentId)) send({ type: "claudeConnectors", agentId });
     };
     manager.on("claude-connectors", onClaudeConnectors);
+    const onChatGptConnectors = (agentId: string) => {
+      if (seesAgentId(agentId)) send({ type: "chatgptConnectors", agentId });
+    };
+    manager.on("chatgpt-connectors", onChatGptConnectors);
     // An agent did something the workspace's record notes: the dashboard reads the record again if it shows it.
     const onActivity = (groupId: string) => {
       if (inGroup(groupId)) send({ type: "activity", groupId });
@@ -1555,6 +1573,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.off("spending", onSpending);
       manager.off("model-center", onModelCenter);
       manager.off("claude-connectors", onClaudeConnectors);
+      manager.off("chatgpt-connectors", onChatGptConnectors);
       manager.off("activity", onActivity);
       manager.off("threads", onThreads);
       manager.off("notices", onNotices);

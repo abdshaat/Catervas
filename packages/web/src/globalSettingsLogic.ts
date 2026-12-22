@@ -1,4 +1,4 @@
-import type { AgentView, Finding, GroupView } from "@catervas/daemon";
+import type { AgentView, BackupState, Finding, GroupView } from "@catervas/daemon";
 
 /** The sections of the Settings page for the whole of Catervas. */
 export type GlobalSection = "appearance" | "accounts" | "loops" | "backups" | "check";
@@ -79,6 +79,27 @@ export function whenWords(time: number, now: Date = new Date(), locale?: string)
   if (sameDay(at, now)) return `Today at ${clock}`;
   if (sameDay(at, yesterday)) return `Yesterday at ${clock}`;
   return `${at.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" })} at ${clock}`;
+}
+
+/** A backup's size. One of an earlier version did not write its size down. */
+export function backupSizeWords(bytes: number | null): string {
+  return bytes === null ? "Size not known" : sizeWords(bytes);
+}
+
+/** How far a backup is, for the bar and the line under it. No percentage while Catervas still counts the files. */
+export function backupProgressWords(state: Extract<BackupState, { phase: "running" }>): { percent: number | null; words: string } {
+  if (state.stage === "counting") return { percent: null, words: `Counting your files: ${state.files.toLocaleString("en-US")} so far` };
+  return { percent: Math.min(99, Math.floor(state.done * 100)), words: `${sizeWords(state.bytes)} of ${sizeWords(state.totalBytes)} copied` };
+}
+
+/** How the last backup ended, or nothing when there was none. */
+export function backupEndWords(state: BackupState): string {
+  if (state.phase === "failed") return `The backup was not made. ${state.error}`;
+  if (state.phase === "stopped") return "You stopped the backup. Catervas removed its unfinished copy.";
+  if (state.phase !== "done") return "";
+  const { bytes, unread } = state.backup;
+  const missing = unread === 0 ? "" : ` Catervas could not read ${unread === 1 ? "1 file" : `${unread} files`}, so the backup does not hold ${unread === 1 ? "it" : "them"}.`;
+  return `Backup made, ${backupSizeWords(bytes)}.${missing}`;
 }
 
 /** The command that puts a backup back, for the person to copy. */

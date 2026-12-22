@@ -10,7 +10,7 @@ Your agents, files and chats stay on your computer in both cases.
 
 You can sign in from three places:
 
-- The first screen of a new Catervas, **Welcome to Catervas**.
+- The page **Welcome to Catervas**. A new Catervas shows it after you press **Set up step by step** on the first page.
 - The row at the foot of the sidebar, which says **Sign in** while you have no account.
 - **Settings**, then **Accounts**, then **Catervas account**.
 
@@ -23,7 +23,7 @@ There is one path for a new account and for a known one:
 5. Press **Link this computer**.
 6. Return to Catervas.
 
-If you do not want an account, press **Continue without an account** on the first screen. Catervas does not ask again in that browser, and you can sign in later.
+If you do not want an account, press **Continue without an account** on that page. Catervas does not ask again in that browser, and you can sign in later.
 
 Sign in on the computer that runs Catervas. If you open the dashboard from another device, it does not offer the sign-in, because the sign-in must return to that computer.
 

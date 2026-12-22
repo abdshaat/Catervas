@@ -245,6 +245,12 @@ export interface HarnessAdapter {
    */
   claudeAccount?: true;
   /**
+   * Set where this harness is Codex, which can use the connectors and plugins of a person's ChatGPT account. Its agents
+   * then have the tab ChatGPT Connectors. `program` is the start variable that names the program to run, so that
+   * Catervas can start it with what the person switched on.
+   */
+  chatgptAccount?: { program: string };
+  /**
    * The harness's own options that the dashboard does not show, such as a choice of service that follows
    * the sign-in instead.
    */
