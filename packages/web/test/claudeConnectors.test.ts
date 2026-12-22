@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -5,7 +6,9 @@ import type { ClaudeConnectorsView } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
 import { agentTabsFor, AGENT_TAB_LABELS } from "../src/agentTabs";
 import { ClaudeConnectors } from "../src/ClaudeConnectors";
-import { CLAUDE_CONNECTORS_PAGE, claudeLogo, endsSoonWords, planWords } from "../src/claudeConnectors";
+import { CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, planWords, popularLeft } from "../src/claudeConnectors";
+import { claudeLogo, connectorId } from "../src/claudeLogo";
+import { POPULAR_CONNECTORS } from "../src/claudePopular";
 import { ConnectModel } from "../src/ConnectModel";
 import { placeAt } from "../src/address";
 import { store } from "../src/store";
@@ -65,7 +68,7 @@ describe("after the sign-in", () => {
     expect(html).toMatch(/role="switch" aria-checked="true" aria-label="Gmail for Rosa"/);
     expect(html).not.toContain('aria-label="Plane for Rosa"');
     expect(html).toContain("Not connected at claude.ai yet");
-    expect(html).toContain("Choose at claude.ai");
+    expect(html).toContain("Add from Claude");
   });
 
   it("says that the agent thinks with the Claude plan while a connector is on, only when it has a key that waits", () => {
@@ -86,8 +89,11 @@ describe("after the sign-in", () => {
 });
 
 describe("the words and marks", () => {
-  it("sends people to the connectors page of claude.ai", () => {
-    expect(CLAUDE_CONNECTORS_PAGE).toBe("https://claude.ai/customize/connectors");
+  it("sends people to a connector's own page at claude.ai, or else to the connectors of their account", () => {
+    expect(CLAUDE_DIRECTORY_PAGE).toBe("https://claude.ai/directory");
+    expect(connectPage("Gmail")).toBe("https://claude.ai/directory/2701e52f-b826-4aaf-8b25-11f2a97c98b0");
+    expect(connectPage("Zoom for Claude")).toBe(connectPage("Zoom"));
+    expect(connectPage("My own server")).toBe("https://claude.ai/customize/connectors");
   });
 
   it("names the plan, and the end of a sign-in only in its last week", () => {
@@ -98,10 +104,53 @@ describe("the words and marks", () => {
     expect(endsSoonWords(Date.parse("2027-01-13T12:00:00Z"), now)).toBe("This sign-in ends in 3 days.");
     expect(endsSoonWords(Date.parse("2027-01-09T12:00:00Z"), now)).toBe("This sign-in ended. Sign in again.");
   });
+});
 
-  it("finds a known service's mark by its name", () => {
-    expect(claudeLogo("Notion")).toBe("notion");
-    expect(claudeLogo("Gmail")).toBe("gmail");
+describe("the logos", () => {
+  const file = (address: string) => new URL(`../public${address}`, import.meta.url);
+
+  it("are there for every popular connector, by its key and by its name", () => {
+    for (const each of POPULAR_CONNECTORS) {
+      for (const address of [claudeLogo(each.logo), claudeLogo(each.name)]) {
+        expect(address, each.name).not.toBeNull();
+        expect(fs.existsSync(file(address!)), `${each.name}: ${address}`).toBe(true);
+      }
+    }
+  });
+
+  it("are found under the names that an account gives, and never under a name that only begins alike", () => {
+    const same = [["Google Drive", "google-drive"], ["Microsoft 365", "microsoft"], ["monday.com", "monday"], ["Atlassian Rovo", "atlassian"], ["Hostinger Connector", "hostinger"], ["Adobe for creativity", "adobe"], ["Cal.com", "cal-tile"], ["Fly.io", "flyio-tile"], ["Salesforce - Beta", "salesforce"], ["Claude Docs", "claude"], ["Higgsfield", "higgsfield"], ["Datadog", "datadog-tile"]];
+    for (const [name, logo] of same) expect(claudeLogo(name!), name).toBe(`/logos/${logo}.svg`);
+    for (const name of ["Make My Trip", "Box Office", "Timeless", "Some new service"]) expect(claudeLogo(name), name).toBeNull();
+  });
+
+  it("carry nothing that could run or load something from elsewhere", () => {
+    for (const address of new Set(POPULAR_CONNECTORS.map((each) => claudeLogo(each.logo)!))) {
+      expect(fs.readFileSync(file(address), "utf8"), address).not.toMatch(/<script|<foreignObject|\son[a-z]+\s*=|javascript:|(?:href|src)\s*=\s*["'](?!#)|@import|url\(\s*['"]?(?!#)/i);
+    }
+  });
+});
+
+describe("the popular connectors", () => {
+  it("are each listed once, with a page of their own", () => {
+    expect(POPULAR_CONNECTORS.length).toBeGreaterThan(50);
+    expect(new Set(POPULAR_CONNECTORS.map((each) => each.id)).size).toBe(POPULAR_CONNECTORS.length);
+    expect(new Set(POPULAR_CONNECTORS.map((each) => connectorId(each.name))).size).toBe(POPULAR_CONNECTORS.length);
+    for (const each of POPULAR_CONNECTORS) expect(each.id).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  });
+
+  it("leave out what the account has already, however it names it", () => {
+    const left = popularLeft([{ name: "Gmail" }, { name: "Zoom for Claude" }, { name: "Atlassian Rovo" }]).map((each) => each.name);
+    expect(left[0]).toBe("Google Drive");
+    for (const name of ["Gmail", "Zoom", "Atlassian"]) expect(left).not.toContain(name);
+  });
+
+  it("show twelve at first, then a way to all of them and to Claude's whole directory", () => {
+    const html = draw({ account, connectors: [{ name: "Gmail", state: "ready", on: true }] });
+    expect(html.match(/aria-label="Connect [^"]+ at claude\.ai"/g)).toHaveLength(12);
+    expect(html).toContain(`Show all ${POPULAR_CONNECTORS.length - 1}`);
+    expect(html).toContain("Add more connectors from Claude");
+    expect(html).toContain('src="/logos/gmail.svg"');
   });
 });
 

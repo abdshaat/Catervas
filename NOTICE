@@ -109,3 +109,16 @@ ZoomInfo (zoominfo.svg, from Zoominfo/zoominfo-mcp-plugin, MIT), Customer.io
 (customerio.svg, from customerio/claude-plugin, MIT), Exa (exa.svg, from
 exa-labs/n8n-integration, MIT) and Tavily (tavily-tile.svg, from tavily-ai/tavily-hermes-plugin,
 MIT) are taken from each company's own repository on GitHub.
+So are those of Higgsfield (higgsfield.svg, from higgsfield-ai/skills, MIT),
+Granola (granola.svg, from granola-inc/granola-plugin, Apache License 2.0),
+Fireflies (fireflies.svg, from firefliesai/n8n-nodes-fireflies, MIT), HeyGen
+(heygen.svg, from heygen-com/n8n-integration-heygen-node, MIT), Gamma
+(gamma.svg, from gamma-app/n8n-nodes-gamma, MIT) and Mobbin (mobbin.svg, from
+mobbin/skills, MIT).
+The logos of Gmail, Google Drive, Google Calendar, Microsoft, Figma, Asana,
+Zoom and Adobe come from gilbarbara/logos, dedicated to the public domain under
+CC0 1.0 Universal. The logo of Canva comes from Devicon (MIT), and those of
+Firecrawl and Lovable from Lobe Icons (https://github.com/lobehub/lobe-icons, MIT,
+Copyright (c) 2023 LobeHub).
+The logo of Wavycloud (wavycloud.svg) belongs to another project of the team that
+makes Catervas.

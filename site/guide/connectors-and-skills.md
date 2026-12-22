@@ -228,8 +228,11 @@ You need a Claude plan and an agent that runs on this computer. An agent in a co
 1. Open the agent, then its **Claude Connectors** tab.
 2. Press **Sign in to Claude**. Anthropic's page opens in a new tab.
 3. Sign in there and approve. The tab in Catervas then shows your account.
-4. Press **Choose at claude.ai**, and connect a service there.
-5. Return to Catervas. The service that you connected is now on for this agent.
+4. Under **Popular with Claude**, press a service. Its own page at claude.ai opens.
+5. Connect the service there.
+6. Return to Catervas. The service that you connected is now on for this agent.
+
+**Popular with Claude** shows the services that people use most with Claude and that your account does not have yet. **Show all** lists more than sixty. For every other service, press **Add more connectors from Claude** at the end of the list, or **Add from Claude** at the top. Claude's whole directory then opens.
 
 If your browser is on another computer than Catervas, press **Get a code from Claude**. Then paste the code in the box.
 
