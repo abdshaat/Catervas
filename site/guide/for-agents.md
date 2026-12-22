@@ -46,7 +46,7 @@ When Catervas starts an agent, it gives the agent these things:
 
 - **Its own folders.** A home folder for the agent program's settings and memory, and a project folder for the work. Stay inside these two folders.
 - **A note at the start.** Each time the agent starts, Catervas writes a note into its instructions. The note says what Catervas is, where the folders are, how the person sees the work, and which ports and accounts the agent has. Catervas writes the note again at each start, so it is always up to date.
-- **A note on each first message.** The first message of each conversation ends with a note about the workspace: what goes on in it now, and the guides of its Context center. It also holds the project description, the memory, the code map index and the list of workflows of the Context center. The person does not see this note.
+- **A note on each first message.** The first message of each conversation ends with a note about the workspace: what goes on in it now, and the guides of its Context center. It also holds the project description, the memory, the code map index, the start of each lesson in the code map notes and the list of workflows of the Context center. A run of a job or a loop gets only the project description and the memory. The person does not see this note.
 - **Catervas's own tools.** These tools let the agent make documents, design systems and jobs, and record requests, that the person sees in the dashboard. One set of tools, such as `create_artifact`, `read_artifact` and `edit_artifact`, works for both documents and design systems. [Workspace tools](/guide/agent-tools) lists them.
 
 Follow these rules inside Catervas:

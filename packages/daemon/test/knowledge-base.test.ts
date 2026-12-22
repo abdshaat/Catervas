@@ -85,13 +85,13 @@ describe("a new workspace's knowledge base", () => {
     expect(base.markdown).toContain("↳ Decisions");
     expect(base.markdown).toContain("↳ Where things are");
     expect((await tools.call("read_page", { page: "Decisions" })).path).toBe("Knowledge base/Decisions");
-    // The index names each page by its path, says how long it is, and marks the pages with nothing written yet.
+    // The index names each page, says how long it is, and marks the pages with nothing written yet.
     const overview = (await tools.call("read_workspace_overview")) as string;
-    expect(overview).toMatch(/Knowledge base \(page_\w+\), [\d,]+ characters, changed /);
-    expect(overview).toMatch(/Knowledge base\/Where things are \(page_\w+\), nothing written yet, changed /);
-    expect(overview).toMatch(/Knowledge base\/Decisions \(page_\w+\), nothing written yet/);
-    expect(overview).toMatch(/Knowledge base\/About this workspace \(page_\w+\), nothing written yet/);
-    expect(overview).toContain("write it down with add_knowledge");
+    expect(overview).toMatch(/Knowledge base \(page_\w+, [\d.]+k\): use when /);
+    expect(overview).toMatch(/Where things are \(page_\w+, nothing written yet\): use when /);
+    expect(overview).toMatch(/ - Decisions \(page_\w+, nothing written yet\)/);
+    expect(overview).toMatch(/ - Required: About this workspace \(page_\w+, nothing written yet\)/);
+    expect(overview).toContain("a fact about the workspace or the person with add_knowledge");
     // The Welcome page explains it.
     expect((await tools.call("read_page", { page: "Welcome" })).markdown).toContain("**Knowledge base**");
   });
@@ -171,9 +171,9 @@ describe("add_knowledge", () => {
     expect(map).toContain("- The signed contracts are in the shared drive under Legal/2026.");
     expect(map).not.toContain("*Agents add a line here");
     const overview = (await tools.call("read_workspace_overview")) as string;
-    expect(overview).not.toMatch(/Where things are \(page_\w+\), nothing written yet/);
-    expect(overview).toMatch(/Knowledge base\/Where things are \(page_\w+\), \d+ characters/);
-    expect(overview).toContain("Knowledge base/How we write to clients");
+    expect(overview).not.toMatch(/Where things are \(page_\w+, nothing written yet/);
+    expect(overview).toMatch(/ - Where things are \(page_\w+, [\d.]+k\)/);
+    expect(overview).toContain("  - How we write to clients (page_");
     // A page of that name already exists.
     expect((await tools.call("add_knowledge", { lesson: "x y z", new_page: { name: "How we write to clients", use_when: "w" }, source: "person" })).error).toContain("already exists");
   });

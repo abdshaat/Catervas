@@ -23,7 +23,7 @@ In a workspace, Catervas adds a short note for the agent to the first message of
 - the jobs that wake up today and tomorrow
 - the workspace's [knowledge pages](/guide/artifacts#pages-every-agent-knows-about)
 
-The agent can ask for the same note again later. The chat shows your message as you typed it, without the note. A run of a job or a loop gets no note, so the run follows its steps exactly.
+The agent can ask for the same note again later. The chat shows your message as you typed it, without the note. A run of a job or a loop gets a shorter note, with only the project description and the memory of the [Context center](/guide/context-center). The steps of the run stay as you wrote them.
 
 A long conversation opens at its latest messages. To read further back, scroll up. Catervas loads the earlier messages when you reach the top. A **Show earlier messages** button at the top does the same.
 
