@@ -205,6 +205,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/claude-connectors/choose": at("agent", "manage-agents"),
   "POST /api/agents/:id/claude-connectors/refresh": at("agent", "manage-agents"),
   "PUT /api/agents/:id/claude-connectors/allowed": at("agent", "manage-agents"),
+  // The person's own ChatGPT account behind an agent on Codex, and what of it the agent may use.
+  "GET /api/agents/:id/chatgpt-connectors": at("agent", "manage-agents"),
+  "POST /api/agents/:id/chatgpt-connectors/choose": at("agent", "manage-agents"),
+  "POST /api/agents/:id/chatgpt-connectors/refresh": at("agent", "manage-agents"),
+  "PUT /api/agents/:id/chatgpt-connectors/allowed": at("agent", "manage-agents"),
   "GET /api/groups/:id/members": at("group", "converse"),
   "GET /api/groups/:id/connection-changes": at("group", "converse"),
   "POST /api/groups/:id/invitations": at("group", "manage-people"),

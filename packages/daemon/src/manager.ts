@@ -132,7 +132,9 @@ import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.
 import { changedGuideLines, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
+import { ChatGptConnectors, writeCodexStart } from "./chatgpt-connectors.js";
 import { ClaudeConnectors } from "./claude-connectors.js";
+import { readCodexAccount, type CodexAccount } from "./codex-account.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
 import { agentChatGptFile, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
 import type { ConnectorSignIn } from "./oauth.js";
@@ -326,6 +328,7 @@ interface ManagerEvents {
   "model-center": [groupId: string, agentId: string];
   /** The Claude account of an agent, its connectors or a sign-in under way changed. */
   "claude-connectors": [agentId: string];
+  "chatgpt-connectors": [agentId: string];
   /** An agent of a workspace did something that the workspace's record notes (card kcard_0ccf1ad774). */
   activity: [groupId: string];
   /** What the agent does with a card changed, so that an open card reads its work again (card kcard_4c5aa5ade1). */
@@ -395,7 +398,7 @@ export interface ManagerOptions {
 const DETECTION_TTL_MS = 30_000;
 const JUST_FOUND_MS = 5_000;
 /** How long a switch of a Claude connector waits for the next one, before the agent starts again. */
-const CLAUDE_RESTART_WAIT_MS = 1_500;
+const ACCOUNT_RESTART_WAIT_MS = 1_500;
 const HARNESS_SIGN_IN_TIMEOUT_MS = 15 * 60_000;
 /**
  * Where agents' blocks of ports begin. This sits below the range operating
@@ -543,8 +546,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly modelCenter: ModelCenter;
   /** The connectors of the person's own Claude account that each agent may use. See ClaudeConnectors. */
   readonly claudeConnectors: ClaudeConnectors;
+  /** The connectors and skills of the person's own ChatGPT account that each agent may use. See ChatGptConnectors. */
+  readonly chatgptConnectors: ChatGptConnectors;
   /** Agents about to start again for a change of those connectors, so that several switches give one restart. */
-  private readonly claudeRestarts = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly accountRestarts = new Map<string, ReturnType<typeof setTimeout>>();
   readonly limitResumes: LimitResumes;
   private checkingLimitResumes = false;
   /** The Model center source each running agent was started with, by agent. */
@@ -643,10 +648,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // The Model center and the chat say which access the agent thinks with.
         this.emitModelCenter(agentId);
       },
-      restart: (agentId, why) => this.restartForClaude(agentId, why),
+      restart: (agentId, why) => this.restartForAccount(agentId, "the connectors of the person's Claude account", why),
       gateCommand: `"${process.execPath}" "${path.join(path.dirname(options.credentialHelper), "claude-connector-gate.mjs")}"`,
     });
+    this.chatgptConnectors = new ChatGptConnectors({
+      hostSetting: (key) => this.store.hostSetting(key),
+      setHostSetting: (key, value) => this.store.setHostSetting(key, value),
+      plan: (agentId) => this.chatgptPlan(agentId),
+      read: (agentId, sourceId) => this.readChatGptAccount(agentId, sourceId),
+      useSource: (agentId, sourceId) => {
+        const { order } = this.modelCenter.read(agentId);
+        if (!order.includes(sourceId)) this.modelCenter.setOrder(agentId, [...order, sourceId]);
+      },
+      changed: (agentId) => this.emit("chatgpt-connectors", agentId),
+      restart: (agentId) => this.restartForAccount(agentId, "the connectors and skills of the person's ChatGPT account"),
+    });
     this.on("model-center", (_groupId, agentId) => {
+      // The tab ChatGPT Connectors names the plan of the Model center.
+      const spec = this.store.getAgent(agentId)?.spec;
+      if (spec && this.offersChatGptConnectors(spec)) this.emit("chatgpt-connectors", agentId);
       // Clear now, not on the timer: a person can switch off and on between two checks.
       if (!this.modelCenter.read(agentId).continueAfterLimit) this.limitResumes.clearAgent(agentId);
     });
@@ -670,6 +690,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         chatQuestions: (agentId) => this.chatQuestions(agentId),
         modelPicks: (spec) => this.modelPicks(spec),
         offersClaudeConnectors: (spec) => this.offersClaudeConnectors(spec),
+        offersChatGptConnectors: (spec) => this.offersChatGptConnectors(spec),
         get workspaces() {
           return workspaces();
         },
@@ -2184,6 +2205,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.offersClaudeConnectors(spec) && this.claudeConnectors.needsPlan(spec.id) ? this.claudeSource(spec.id)?.id : undefined;
   }
 
+  /** The same for the ChatGPT plan whose connectors or skills are on. */
+  private neededChatGptSource(spec: AgentSpec): string | undefined {
+    return this.offersChatGptConnectors(spec) ? this.chatgptConnectors.neededPlan(spec.id) : undefined;
+  }
+
   /** Whether the Model center holds a key beside the sign-in that the agent could think with. */
   private hasOtherModelKey(agentId: string): boolean {
     const spec = this.store.getAgent(agentId)?.spec;
@@ -2218,21 +2244,59 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { terminal, pages };
   }
 
-  /** Start a running agent again for a change of its Claude connectors, a moment later, once for several changes. */
-  private restartForClaude(agentId: string, why?: "new-plan"): void {
+  /** Start a running agent again for a change of what it gets from the person's own account, a moment later, once for several changes. */
+  private restartForAccount(agentId: string, what: string, why?: "new-plan"): void {
     // A restart that already waits takes the new plan too.
-    if (why === "new-plan" && this.claudeRestarts.has(agentId)) return;
-    clearTimeout(this.claudeRestarts.get(agentId));
+    if (why === "new-plan" && this.accountRestarts.has(agentId)) return;
+    clearTimeout(this.accountRestarts.get(agentId));
     const timer = setTimeout(() => {
-      this.claudeRestarts.delete(agentId);
+      this.accountRestarts.delete(agentId);
       if (this.detaching) return;
       // An agent that was started after the sign-in thinks with the plan already, and possibly writes its first reply.
       const plan = this.claudeSource(agentId);
       if (why === "new-plan" && plan && this.modelInUse.get(agentId)?.sourceId === plan.id) return;
-      void this.restartToConnect(agentId, ["the connectors of the person's Claude account"]).catch(() => undefined);
-    }, CLAUDE_RESTART_WAIT_MS);
+      void this.restartToConnect(agentId, [what]).catch(() => undefined);
+    }, ACCOUNT_RESTART_WAIT_MS);
     timer.unref?.();
-    this.claudeRestarts.set(agentId, timer);
+    this.accountRestarts.set(agentId, timer);
+  }
+
+  // ---- the connectors and skills of a person's own ChatGPT account ---------------
+
+  /** Whether an agent has the tab ChatGPT Connectors: on this computer, in a workspace, on a program that can use a ChatGPT account. */
+  offersChatGptConnectors(spec: AgentSpec): boolean {
+    return spec.runtime.type === "local" && spec.group !== null && getAdapter(spec.harness.id)?.chatgptAccount !== undefined;
+  }
+
+  /** The same for a call that needs it, with the reason when it does not. Answers the agent's id. */
+  chatgptAgent(agentId: string): string {
+    const { spec } = this.record(agentId);
+    if (!this.offersChatGptConnectors(spec)) throw new CatervasError(400, "ChatGPT connectors work only for an agent on Codex on this computer, in a workspace.");
+    return agentId;
+  }
+
+  /** The small program that starts Codex for an agent with what the person switched on. */
+  private codexStart(agentId: string): string {
+    return path.join(agentPaths(agentId, this.catervasHome).run, "codex-start");
+  }
+
+  /** The ChatGPT plan whose account the agent's tab shows: the first in the order of its Model center. */
+  private chatgptPlan(agentId: string): { sourceId: string; name: string; otherKey: boolean; limitedUntil: number | null } | null {
+    const { sources, order } = this.modelCenter.read(agentId);
+    const plans = sources.filter((each) => each.kind === "chatgpt");
+    const plan = order.map((id) => plans.find((each) => each.id === id)).find((each) => each !== undefined) ?? plans[0];
+    if (!plan) return null;
+    const rests = plan.limitedUntil !== null && plan.limitedUntil > Date.now() ? plan.limitedUntil : null;
+    return { sourceId: plan.id, name: plan.label, otherKey: order.some((id) => id !== plan.id), limitedUntil: rests };
+  }
+
+  private async readChatGptAccount(agentId: string, sourceId: string): Promise<CodexAccount> {
+    const { spec } = this.record(agentId);
+    const secret = this.vault.get(modelSecretKey(agentId, sourceId));
+    const tokens = secret === undefined ? null : await this.freshChatGpt(agentId, sourceId, secret);
+    if (!tokens) throw new CatervasError(409, "the sign-in of this ChatGPT plan ended. Add the plan again in the Model center.");
+    const { detected } = await this.usable(spec.harness.id, spec.runtime.type);
+    return readCodexAccount(detected.path, path.join(agentPaths(agentId, this.catervasHome).run, "chatgpt-account"), tokens);
   }
 
   // ---- the workspace's Model center ----------------------------------------------
@@ -2300,7 +2364,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // plain folder.
     if (spec.runtime.type !== "local") kinds.delete("chatgpt");
     const chosen = readModelPick(spec.settings[MODEL_PICK_SETTING]);
-    return this.modelCenter.pick(spec.id, kinds, undefined, prefer ?? this.neededClaudeSource(spec) ?? chosen?.sourceId, orResting);
+    return this.modelCenter.pick(spec.id, kinds, undefined, prefer ?? this.neededClaudeSource(spec) ?? this.neededChatGptSource(spec) ?? chosen?.sourceId, orResting);
   }
 
   /**
@@ -2719,6 +2783,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       return;
     }
     this.modelCenter.remove(agentId, sourceId);
+    this.chatgptConnectors.forgetPlan(agentId, sourceId);
     const use = this.modelInUse.get(agentId);
     if (use?.centerId !== agentId || use.sourceId !== sourceId) return;
     const record = this.store.getAgent(agentId);
@@ -4894,6 +4959,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         }
         const claude = this.offersClaudeConnectors(spec) ? this.claudeConnectors.launch(id) : null;
         if (claude) Object.assign(launch.env, claude.env);
+        if (adapter.chatgptAccount && spec.runtime.type === "local") {
+          // Codex would load every connector and plugin of the ChatGPT account it runs on.
+          const start = this.codexStart(id);
+          writeCodexStart(start, detected.path, this.chatgptConnectors.overrides(id, fromCenter?.source.kind === "chatgpt" ? fromCenter.source.id : null, detected.version));
+          launch.env[adapter.chatgptAccount.program] = start;
+        }
         // The new runner numbers its events on from the last one in the history.
         this.store.setSeqOffset(id, 0);
         await runtime.start(spec, launch, {
@@ -5133,6 +5204,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
       this.claudeConnectors.forget(id);
+      this.chatgptConnectors.forget(id);
       this.store.setHostSetting(reopenOnlyKey(id), "[]");
       this.live.delete(id);
       this.store.deleteAgent(id);
@@ -5217,6 +5289,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           this.setState(spec.id, "running");
           // A message Catervas still owed when it went down, in the middle of a restart.
           this.carryOn(spec.id);
+          // One that an older Catervas started has every connector and plugin of its ChatGPT account until it starts again.
+          if (this.offersChatGptConnectors(spec) && this.modelInUse.get(spec.id)?.kind === "chatgpt" && !fs.existsSync(this.codexStart(spec.id))) {
+            this.restartForAccount(spec.id, "the connectors and skills of the person's ChatGPT account");
+          }
           continue;
         } catch {
           await runtime.stop(spec).catch(() => undefined);
@@ -5260,7 +5336,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Called when the daemon stops. Disconnects from every agent and leaves them running. */
   shutdown(): void {
     clearInterval(this.planRenewal);
-    for (const timer of this.claudeRestarts.values()) clearTimeout(timer);
+    for (const timer of this.accountRestarts.values()) clearTimeout(timer);
     this.claudeConnectors.close();
     this.uploads.close();
     this.jobs.close();
