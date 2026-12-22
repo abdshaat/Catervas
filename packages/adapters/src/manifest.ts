@@ -144,6 +144,8 @@ export const HarnessManifest = z.object({
   hideOptions: z.array(z.string()).optional(),
   /** See HarnessAdapter.claudeAccount. */
   claudeAccount: z.literal(true).optional(),
+  /** See HarnessAdapter.chatgptAccount. */
+  chatgptAccount: z.object({ program: z.string() }).optional(),
   /** The ways to sign in that Catervas offers itself. See HarnessAdapter.signIns. */
   signIns: z
     .array(
@@ -298,6 +300,7 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     ...(manifest.fallbackEnv && { fallbackEnv: manifest.fallbackEnv }),
     ...(manifest.keyExtraEnv && { keyExtraEnv: manifest.keyExtraEnv }),
     ...(manifest.claudeAccount && { claudeAccount: true as const }),
+    ...(manifest.chatgptAccount && { chatgptAccount: manifest.chatgptAccount }),
     ...(manifest.signIns && { signIns: manifest.signIns }),
     ...(manifest.hideOptions && { hideOptions: manifest.hideOptions }),
     askMode: manifest.askMode,

@@ -20,6 +20,13 @@ describe("the update notice", () => {
     expect(releaseToShow(news("0.1.4"), "0.1.3")?.version).toBe("0.1.4");
   });
 
+  it("says nothing in the app from the Microsoft Store, which the Store updates, but does for a Catervas of the person's own", () => {
+    const own = news("0.1.3");
+    expect(releaseToShow({ ...own, download: "https://github.com/abdshaat/Catervas/releases" }, null, true)).toBeNull();
+    expect(releaseToShow({ ...own, download: "https://github.com/abdshaat/Catervas/releases" }, null)?.version).toBe("0.1.3");
+    expect(releaseToShow(own, null, true)?.version).toBe("0.1.3");
+  });
+
   it("shows nothing when there is no newer release, or nothing was read", () => {
     expect(releaseToShow(news(null), null)).toBeNull();
     expect(releaseToShow(null, null)).toBeNull();

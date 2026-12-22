@@ -271,7 +271,7 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
 
   async function backup(): Promise<void> {
     // The app waits only so long for an answer, and a copy of much work takes longer. It hears that the work goes on.
-    // The copy itself holds this process up, so it runs in one of its own.
+    // The copy runs in a process of its own, so that the app's messages are answered meanwhile.
     tunnel.send({ type: "working", what: "backup" } satisfies DesktopHello);
     const beat = setInterval(() => tunnel.send({ type: "working", what: "backup" } satisfies DesktopHello), 5_000);
     try {

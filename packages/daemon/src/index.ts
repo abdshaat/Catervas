@@ -9,6 +9,7 @@ import { loadManifests, registerAdapter } from "@catervas/adapters";
 import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
+import { Backups } from "./backup.js";
 import type { Sockets } from "./sockets.js";
 import { DiscordLink, type SurfaceFactory } from "./discord-bridge.js";
 import { discordSurface } from "./discord.js";
@@ -99,7 +100,7 @@ export {
 } from "./notices.js";
 export type { VoiceService, VoiceStatus } from "./voice.js";
 export { FIRST_USES, type FirstUseChoice, type FirstUseView } from "./first-use.js";
-export { createBackup, listBackups, restoreBackup, type BackupInfo } from "./backup.js";
+export { createBackup, listBackups, restoreBackup, type BackupInfo, type BackupProgress, type BackupState } from "./backup.js";
 export { systemKeyStore, type KeyStore } from "./keychain.js";
 export type { Finding } from "./doctor.js";
 export {
@@ -412,7 +413,9 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   // Whether a newer release of Catervas exists, asked of GitHub at most once a day and only told to the person.
   const updates = new UpdateCheck({ home, ...options.updates });
   let phones: Phones;
+  const backups = new Backups(home, vault.key);
   const { app, answer, routes } = await buildApi({
+    backups,
     manager,
     updates,
     library,
@@ -436,7 +439,6 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     accountReturn: () => `${baseUrl()}/api/account/callback`,
     computerName: () => os.hostname(),
     home,
-    vaultKey: vault.key,
   });
   const phoneRelay = options.phoneRelay === undefined ? setting("PHONE_RELAY") : options.phoneRelay;
   phones = new Phones({
@@ -526,6 +528,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       await activeLimitCheck;
       updates.stop();
       phones.close();
+      await backups.close();
       // Closing stops new connections at once, then waits for open requests to end.
       // Those still open after the grace period are cut, so that closing always ends.
       const cut = setTimeout(() => {

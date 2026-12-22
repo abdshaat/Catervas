@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ThisComputer, type Host } from "../src/host.js";
-import { desktopScript, look, obstacle, targetOf, unpack, type Archive, type Look } from "../src/runtime.js";
+import { desktopScript, look, obstacle, remove, targetOf, unpack, type Archive, type Look } from "../src/runtime.js";
 
 /** A computer of its own for each test: this one, with another home folder. Its name holds a space on purpose. */
 let home: string;
@@ -50,6 +50,28 @@ describe.skipIf(process.platform === "win32")("the ready-made Catervas", () => {
     fs.writeFileSync(archive.file, fs.readFileSync(archive.file).subarray(0, 60));
     await expect(unpack(host, archive)).rejects.toMatchObject({ title: "Catervas could not be copied" });
     expect(fs.readdirSync(top())).toEqual([]);
+  });
+
+  it("leaves Linux when the person removes it, and takes their work along only when they ask for that too", async () => {
+    await unpack(host, archive);
+    const work = path.join(home, ".catervas", "agents");
+    fs.mkdirSync(work, { recursive: true });
+    fs.writeFileSync(path.join(home, "notes.txt"), "the person's own");
+    await remove(host, false);
+    expect(fs.existsSync(top())).toBe(false);
+    expect(fs.existsSync(work)).toBe(true);
+    await remove(host, true);
+    expect(fs.existsSync(path.join(home, ".catervas"))).toBe(false);
+    expect(fs.existsSync(path.join(home, "notes.txt"))).toBe(true);
+  });
+
+  it("removes a link to the person's work, and never what the link leads to", async () => {
+    const elsewhere = path.join(home, "elsewhere");
+    fs.mkdirSync(elsewhere);
+    fs.writeFileSync(path.join(elsewhere, "kept.txt"), "kept");
+    fs.symlinkSync(elsewhere, path.join(home, ".catervas"));
+    await remove(host, true);
+    expect(fs.readdirSync(elsewhere)).toEqual(["kept.txt"]);
   });
 
   it("can be read only by the person", async () => {

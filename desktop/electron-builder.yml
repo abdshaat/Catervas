@@ -35,6 +35,21 @@ nsis:
   createDesktopShortcut: true
   artifactName: Catervas-Setup-${version}.${ext}
   differentialPackage: false
+# The package for the Microsoft Store: "electron-builder --win appx". Microsoft signs it, so it leaves here without a
+# signature. The three names come from the page "Product identity" of the Store's own site, and stand-ins are here until
+# the app has them (.github/workflows/desktop.yml).
+appx:
+  customManifestPath: store/AppxManifest.xml
+  applicationId: Catervas
+  identityName: Catervas.Test
+  publisher: CN=Catervas Test
+  publisherDisplayName: Catervas Test
+  displayName: Catervas
+  backgroundColor: transparent
+  # Windows 10 of 2020 or newer. WSL needs that too.
+  minVersion: 10.0.19041.0
+  maxVersionTested: 10.0.26100.0
+  artifactName: Catervas-Store-${version}.${ext}
 mac:
   target: [dmg, zip]
   icon: build/icon.png

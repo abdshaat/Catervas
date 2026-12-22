@@ -34,7 +34,7 @@ If Windows has no WSL, the app shows one button that installs it. Windows asks f
 
 Catervas makes a workspace for the project while you approve. To give the project a name, type it beside **Project** before you connect.
 
-If Claude Code or Codex is not on your computer, or is too old, Catervas installs or updates it in the same step.
+If Claude Code or Codex is not on your computer, the button says **Install Claude Code and connect** or **Install Codex and connect**. Catervas updates a program that is too old in the same step.
 
 ## If the browser does not come back
 
@@ -60,12 +60,16 @@ If you started Catervas from the repository before, the app opens that Catervas 
 
 ## Remove it
 
-1. Quit Catervas from its symbol.
-2. On Windows, open **Settings**, then **Apps**, and remove **Catervas**. On a Mac, move Catervas from **Applications** to the bin.
+1. Click the symbol of Catervas with the right button, and choose **Remove Catervas…**.
+2. To delete your work too, tick **Also delete my workspaces, conversations and sign-ins**.
+3. Press **Remove**.
+4. On Windows, remove **Catervas** in the list of apps that opens. On a Mac, move Catervas from **Applications** to the bin.
 
-Your workspaces stay on the computer. To remove them too, delete the folders `.catervas` and `.local/share/catervas-app` in your home folder. On Windows, that is the home folder of your Linux system.
+Without the tick, your workspaces stay on the computer, in the folder `.catervas` of your home folder. On Windows, that is the home folder of your Linux system.
 
-Warning: Do not delete `.catervas` if you want to keep your work. It holds all your workspaces, conversations and sign-ins.
+Warning: Do not tick the box if you want to keep your work. Nobody can bring deleted workspaces back.
+
+If you started Catervas from the repository yourself, the menu does not show **Remove Catervas…**, because that Catervas does not belong to the app.
 
 ## Is it safe?
 

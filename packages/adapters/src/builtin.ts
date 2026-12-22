@@ -188,6 +188,7 @@ const MANIFESTS: HarnessManifestInput[] = [
       },
     ],
     modelKinds: { chatgpt: { signIn: "codex-device" } },
+    chatgptAccount: { program: "CODEX_PATH" },
     keyEnv: "CODEX_API_KEY",
     // Codex starts in a mode that only asks about actions it judges unsafe. In
     // "read-only" it needs approval before it changes a file or uses the network.

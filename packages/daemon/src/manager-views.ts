@@ -32,6 +32,8 @@ export interface ViewsHost {
   modelPicks(spec: AgentRecord["spec"]): AgentView["modelPicks"];
   /** Whether the agent has the tab Claude Connectors. */
   offersClaudeConnectors(spec: AgentRecord["spec"]): boolean;
+  /** Whether the agent has the tab ChatGPT Connectors. */
+  offersChatGptConnectors(spec: AgentRecord["spec"]): boolean;
 }
 
 export interface ManagerViewsOptions {
@@ -130,6 +132,7 @@ export class ManagerViews {
       jobsOnly: spec.jobsOnly === true,
       connectors: used.connectors.map((each) => this.connectorView(each.holderId, each.config)),
       ...(this.host.offersClaudeConnectors(spec) && { claudeConnectors: true as const }),
+      ...(this.host.offersChatGptConnectors(spec) && { chatgptConnectors: true as const }),
       skills: spec.skills,
       inheritedSkills: used.skills.filter((skill) => skill.inherited).map((skill) => skill.name),
       ecosystems: spec.ecosystems ?? [],
