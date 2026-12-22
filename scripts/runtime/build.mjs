@@ -9,9 +9,11 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { planModules, writeModules } from "./layout.mjs";
+import { tryIt } from "./try.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(path.dirname(here));
@@ -92,8 +94,15 @@ exec "$top/node/bin/node" "$top/app/node_modules/@catervas/cli/dist/main.js" "$@
   { mode: 0o755 },
 );
 
+// One start here, so that the archive brings the code as Node.js prepares it, and the first start on the person's
+// computer is as quick as the second.
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-first-"));
+await tryIt(stage, home);
+fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+if (!fs.existsSync(path.join(stage, "cache"))) throw new Error("Node.js kept no prepared code.");
+
 const file = path.join(release, `catervas-runtime-${version}-${target}.tar.gz`);
-execFileSync("tar", ["-czf", file, "-C", stage, "node", "app", "bin", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"], {
+execFileSync("tar", ["-czf", file, "-C", stage, "node", "app", "bin", "cache", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"], {
   env: { ...process.env, GZIP: "-9", COPYFILE_DISABLE: "1" },
 });
 const about = { version, target, node: node.version, sha256: sha256(file), bytes: fs.statSync(file).size };

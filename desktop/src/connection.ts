@@ -14,6 +14,8 @@ export interface Ready {
   kind: "clone" | "package" | "ready" | null;
   newer: string | null;
   started: boolean;
+  /** How long the start took, for the app's log. */
+  took: string;
 }
 
 /** How long Catervas has to start. The program inside has a limit of its own that is shorter. */
@@ -27,7 +29,7 @@ export function readHello(message: unknown): Ready | Obstacle | null {
   if (said.type !== "ready") return null;
   if (!Number.isInteger(said.port) || said.port! < 1 || said.port! > 65_535 || typeof said.token !== "string" || !/^[a-f0-9]{32,}$/.test(said.token)) return null;
   const text = (value: unknown) => (typeof value === "string" ? value.slice(0, 40) : null);
-  return { port: said.port!, token: said.token, version: text(said.version), kind: text(said.kind) as Ready["kind"], newer: text(said.newer), started: said.started === true };
+  return { port: said.port!, token: said.token, version: text(said.version), kind: text(said.kind) as Ready["kind"], newer: text(said.newer), started: said.started === true, took: JSON.stringify(said.took ?? {}).slice(0, 80) };
 }
 
 /** The open connection to Catervas. While it is open, Windows keeps Linux awake. */

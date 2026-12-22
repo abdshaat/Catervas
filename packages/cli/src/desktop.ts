@@ -31,6 +31,8 @@ export type DesktopHello =
       newer: string | null;
       /** True when this command started Catervas, false when it already ran. */
       started: boolean;
+      /** How long the person's shell took to say its PATH, and the start after it, in milliseconds. */
+      took?: { shell: number; start: number };
     }
   | { type: "problem"; text: string; log: string };
 
@@ -177,10 +179,13 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     return running() === null;
   }
 
+  let took: { shell: number; start: number } | undefined;
   async function start(): Promise<DaemonInfo | null> {
+    const began = Date.now();
     fs.mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
     const bundled = path.dirname(process.execPath);
     const dirs = joinPath(await shellPath(), process.env.PATH, bundled);
+    const asked = Date.now();
     const env: NodeJS.ProcessEnv = { ...process.env, PATH: dirs, CATERVAS_DESKTOP: "1" };
     // Without an npm of the person's own, what Catervas installs for them goes in their own folder, because the
     // folder of the npm that travels with Catervas is replaced with each update.
@@ -195,7 +200,9 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     child.unref();
     for (const until = Date.now() + START_LIMIT_MS; Date.now() < until && !ended; await sleep(20)) {
       const info = running();
-      if (info && (await healthy(info.port))) return info;
+      if (!info || !(await healthy(info.port))) continue;
+      took = { shell: asked - began, start: Date.now() - asked };
+      return info;
     }
     return null;
   }
@@ -204,7 +211,7 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     const { token } = JSON.parse(fs.readFileSync(paths.auth, "utf8")) as { token: string };
     const version = info.version ?? null;
     const newer = own && !started && (version === null || compareVersions(own.version, version) > 0) ? own.version : null;
-    return { type: "ready", port: info.port, token, version, kind: info.kind ?? null, newer, started };
+    return { type: "ready", port: info.port, token, version, kind: info.kind ?? null, newer, started, ...(started && took && { took }) };
   }
 
   async function open(replace: boolean): Promise<void> {

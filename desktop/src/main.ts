@@ -141,7 +141,7 @@ async function main(): Promise<void> {
   lock(pages, () => origin);
 
   async function opened(ready: Ready): Promise<void> {
-    note(`ready: Catervas ${ready.version ?? "of before the app"} (${ready.kind ?? "unknown"}), started ${ready.started}`);
+    note(`ready: Catervas ${ready.version ?? "of before the app"} (${ready.kind ?? "unknown"}), started ${ready.started} ${ready.took}`);
     const next = `http://127.0.0.1:${ready.port}`;
     const same = next === origin;
     origin = next;

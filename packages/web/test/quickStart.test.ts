@@ -15,8 +15,8 @@ describe("the programs of the start page", () => {
 
   it("offers a program that is missing or too old, and says that Catervas takes care of it", () => {
     const [codex, claude] = startPrograms([harness("claude-code", { installed: false }), harness("codex", { update: "codex update" })], {});
-    expect(codex).toMatchObject({ id: "codex", prepare: "update", state: "Codex is updated for you", plan: "chatgpt" });
-    expect(claude).toMatchObject({ id: "claude-code", prepare: "install", state: "Claude Code is installed for you", plan: "claude" });
+    expect(codex).toMatchObject({ id: "codex", prepare: "update", state: "Catervas updates Codex for you", plan: "chatgpt" });
+    expect(claude).toMatchObject({ id: "claude-code", prepare: "install", state: "Catervas installs Claude Code for you", plan: "claude" });
   });
 
   it("leaves out what cannot run an agent here", () => {

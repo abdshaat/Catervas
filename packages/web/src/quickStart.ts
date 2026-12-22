@@ -38,9 +38,9 @@ export function startPrograms(harnesses: HarnessView[], signedIn: Record<string,
       const program = harness.name;
       const state =
         prepare === "install"
-          ? `${program} is installed for you`
+          ? `Catervas installs ${program} for you`
           : prepare === "update"
-            ? `${program} is updated for you`
+            ? `Catervas updates ${program} for you`
             : signedIn[harness.id]
               ? `You use ${program} on this computer`
               : `${program} is on this computer`;
