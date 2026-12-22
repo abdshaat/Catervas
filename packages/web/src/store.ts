@@ -295,6 +295,8 @@ export async function call<T>(method: string, route: string, body?: unknown): Pr
 export { LOOSE_SPACE };
 
 const SPACE_KEY = "catervas.space";
+/** Presses of New thread closer together than this are one press: longer than a slow double click. */
+const SAME_PRESS_MS = 1000;
 
 /** The workspace that was on screen last time, so that Catervas opens where the person left off. */
 function readSpace(): string | null {
@@ -1379,13 +1381,40 @@ class Store {
 
   /**
    * New chat with an agent, from the sidebar and the agent's menu. A stopped agent is started first, as Home starts it
-   * when a message is sent (owner, 19 December 2026), so that one press gives a new conversation.
+   * when a message is sent (owner, 19 December 2026), so that one press gives a new conversation. Pressing again at
+   * once, as in a double click, shows the empty conversation of the first press (owner, 21 December 2026).
    */
   async newChat(agentId: string): Promise<void> {
     const agent = this.state.agents.find((each) => each.id === agentId);
     if (!agent || agent.jobsOnly) return;
     void this.selectAgent(agentId, "chat");
-    await this.newSession(agentId);
+    const last = this.newChats.get(agentId);
+    if (last && this.isSamePress(agentId, last)) {
+      last.at = Date.now();
+      await last.opened;
+      return;
+    }
+    const opened = this.newSession(agentId);
+    const press = { id: this.state.selectedSession[agentId]!, at: Date.now(), opened };
+    this.newChats.set(agentId, press);
+    press.id = (await opened) ?? press.id;
+  }
+
+  /** The conversation each agent's last New thread press opened, and when it was last pressed. */
+  private newChats = new Map<string, { id: string; at: number; opened: Promise<string | undefined> }>();
+
+  /**
+   * Whether New thread is pressed again for the conversation it has just opened: within SAME_PRESS_MS, or while that
+   * conversation still opens. One that the person left, deleted or wrote in is theirs, so the press opens another.
+   */
+  private isSamePress(agentId: string, last: { id: string; at: number }): boolean {
+    const key = chatDraftKey(agentId, last.id);
+    return (
+      (Date.now() - last.at < SAME_PRESS_MS || this.opening.has(last.id)) &&
+      this.state.selectedSession[agentId] === last.id &&
+      !this.state.waiting[key]?.length &&
+      !readChatDraft(key)
+    );
   }
 
   /** Home hands the message to the new conversation immediately, including its files. */
