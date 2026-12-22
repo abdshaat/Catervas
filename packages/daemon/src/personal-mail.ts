@@ -16,7 +16,22 @@ type Account = Registration & {
   refresh: string;
   expires: number;
 };
-type Review = Operation & { idOfReview: string; address: string; google?: string };
+/** What the person knows an email by. It comes from the email itself, so it is shown as plain words only. */
+type About = { subject: string; from?: string };
+type Review = Operation & { idOfReview: string; address: string; google?: string; about?: About };
+/** How long a question about an email waits for the person. */
+const REVIEW_MS = 10 * 60_000;
+/** The emails of a search result, by their id, so that a later question can name one. */
+function emailsIn(value: unknown): Array<[string, About]> {
+  if (!value || typeof value !== "object") return [];
+  const lists = Object.values(value).filter(Array.isArray) as unknown[][];
+  return lists.flat().flatMap((each) => {
+    const { id, subject, from, sender } = (each ?? {}) as { id?: unknown; subject?: unknown; from?: { emailAddress?: { name?: unknown; address?: unknown } }; sender?: unknown };
+    if (typeof id !== "string" || typeof subject !== "string" || !subject.trim()) return [];
+    const who = from?.emailAddress?.name || from?.emailAddress?.address || sender;
+    return [[id, { subject: subject.slice(0, 200), ...(typeof who === "string" && who && { from: who.slice(0, 100) }) }] as [string, About]];
+  });
+}
 const opaque = () => randomBytes(32).toString("base64url");
 const fail = () => new CatervasError(403, "Check your account and reconnect in Skills & Connectors.");
 function registration(service: Provider, input: unknown) {
@@ -59,7 +74,11 @@ export class PersonalMail {
   ) {}
   private sessions = new Map<string, () => void>();
   private problems = new Map<string, string>();
-  private pending = new Map<string, { thread: string; review: Review; resolve: (answer: boolean) => void }>();
+  private pending = new Map<string, { thread: string; review: Review; resolve: (answer: boolean | null) => void }>();
+  /** The chats in which the person allowed every search and read, as "<mailbox> <thread>". Forgotten at a restart. */
+  private readable = new Set<string>();
+  /** The emails that a search found last, for each mailbox. */
+  private found = new Map<string, Map<string, About>>();
   private account(s: MailScope): Account | undefined {
     const saved = this.vault.get(mailKey(s));
     return saved ? JSON.parse(saved) : undefined;
@@ -77,8 +96,14 @@ export class PersonalMail {
   disconnect(s: MailScope) {
     const key = mailKey(s);
     this.cancel(s);
-    this.pending.get(key)?.resolve(false);
+    this.pending.get(key)?.resolve(null);
+    for (const each of this.readable) if (each.startsWith(key + " ")) this.readable.delete(each);
+    this.found.delete(key);
     this.vault.removePrefix(key);
+  }
+  /** The reply that asked ended, or the question was taken away: nothing it asked about happens. */
+  withdraw(agent: string, thread: string) {
+    for (const [key, entry] of this.pending) if (entry.thread === thread && key.startsWith(`agent/${agent}/`)) entry.resolve(null);
   }
   private async exchange(reg: Registration, params: Record<string, string>) {
     const response = await this.http(urls(reg).token, {
@@ -215,11 +240,18 @@ export class PersonalMail {
     const entry = this.pending.get(mailKey(s));
     return entry?.thread === thread ? entry.review : undefined;
   }
-  answer(s: MailScope, thread: string, id: string, allow: boolean) {
+  /** `always` allows every search and read in this chat. It means nothing for a send, which asks each time. */
+  answer(s: MailScope, thread: string, id: string, allow: boolean, always = false) {
     if (this.review(s, thread)?.idOfReview !== id) throw new CatervasError(409, "This review expired.");
-    this.pending.get(mailKey(s))!.resolve(allow);
+    const { review, resolve } = this.pending.get(mailKey(s))!;
+    if (allow && always && review.action !== "send") this.readable.add(`${mailKey(s)} ${thread}`);
+    resolve(allow);
   }
-  async use(s: MailScope, thread: string, op: Operation, valid: () => boolean) {
+  /**
+   * `shown` tells that a question waits and gives back what to call with its answer: true, false, or null when nobody
+   * answered it.
+   */
+  async use(s: MailScope, thread: string, op: Operation, valid: () => boolean, shown?: (review: Review) => (answer: boolean | null) => void) {
     const key = mailKey(s),
       account = this.account(s);
     if (!valid() || !account) throw fail();
@@ -230,17 +262,24 @@ export class PersonalMail {
       if (!current() || this.pending.has(key))
         throw new CatervasError(409, "Check the account or finish the current review first.");
       return new Promise<boolean>((done) => {
-        const resolve = (answer: boolean) => {
+        const resolve = (answer: boolean | null) => {
+          if (this.pending.get(key)?.review !== review) return;
           clearTimeout(timer);
           this.pending.delete(key);
-          done(answer);
+          answered?.(answer);
+          done(answer === true);
         };
-        const timer = setTimeout(() => resolve(false), 180000);
+        const timer = setTimeout(() => resolve(null), REVIEW_MS);
         timer.unref();
-        this.pending.set(key, { thread, review: { ...op, address: account.address, idOfReview: randomUUID(), google }, resolve });
+        const id = op.action === "read" ? op.id : op.action === "send" ? op.replyTo : undefined;
+        const about = id === undefined ? undefined : this.found.get(key)?.get(id);
+        const review: Review = { ...op, address: account.address, idOfReview: randomUUID(), google, ...(about && { about }) };
+        this.pending.set(key, { thread, review, resolve });
+        const answered = shown?.(review);
       }).then((answer) => answer && current());
     };
-    if (!(await ask())) throw new CatervasError(403, "The email action stopped.");
+    const allowed = op.action !== "send" && this.readable.has(`${key} ${thread}`);
+    if (!allowed && !(await ask())) throw new CatervasError(403, "The person did not allow this, or did not answer. Nothing happened. Do not try again by yourself.");
     if (account.expires < Date.now() + 60000) {
       const grant = await this.exchange(account, { grant_type: "refresh_token", refresh_token: account.refresh }).catch(() => {
         throw fail();
@@ -254,6 +293,7 @@ export class PersonalMail {
     const result = await mailRequest(s.provider, account.token, op, this.http, ask, current);
     if (!current()) throw fail();
     if (op.action === "send") this.vault.set(key + "attempt", JSON.stringify({ time: Date.now(), result: "accepted" }));
+    if (op.action === "search") this.found.set(key, new Map(emailsIn(result)));
     return result;
   }
 }

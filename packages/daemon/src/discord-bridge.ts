@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { catervasOpening, questionsInWords, readAttachmentNote, withoutWorkspaceNote, type PermissionOption, type StoredEvent } from "@catervas/core";
 import { givenFile, givenInstead, takeIncoming, type GivenEvent, type IncomingFile, type OutgoingFile } from "./bridge-files.js";
 import { deliver, deliveryNote, WaitingMessages, type Delivery } from "./bridge-steer.js";
+import { OPEN_CATERVAS } from "./relay.js";
 import { MESSAGE_LIMIT, channelName, oneLine, quoteMessage, shorten, splitMessage } from "./discord-format.js";
 import { CatervasError } from "./errors.js";
 import type { AgentManager, AgentView } from "./manager.js";
@@ -722,7 +723,7 @@ export class DiscordLink {
     const agentName = this.manager.list().find((agent) => agent.id === agentId)?.name ?? channel.name;
     this.enqueue(channel, async (surface) => {
       const messageId = await surface.send(channel.channelId, {
-        content: `**${shorten(agentName, "…", 200)} asks to use:** ${tool}`,
+        content: `**${shorten(agentName, "…", 200)} asks to use:** ${tool}${options.length === 0 ? OPEN_CATERVAS : ""}`,
         buttons: options.slice(0, 5).map((option, index) => ({
           id: buttonId(agentId, permissionId, index),
           label: option.label.slice(0, 80),

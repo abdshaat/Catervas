@@ -1,5 +1,5 @@
 import { AutomaticNotice } from "./AutomaticMessages";
-import { ChatMail } from "./PersonalMail";
+import { MailApproval } from "./MailApproval";
 import { conversationNote } from "./agentWords";
 import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
@@ -364,7 +364,6 @@ export function Chat({
             </Button>
           )}
           <ConnectorNotices agent={agent} />
-          {agent.group && !agent.jobsOnly && !shared && !store.isLocal(sessionId) && <ChatMail key={conversationKey} agent={agent} thread={sessionId} busy={transcript.busy} />}
           {needsModel && (
             <ConnectModel
               key={agent.id}
@@ -666,6 +665,7 @@ function Item({
     case "tool":
       return <Tool item={item} />;
     case "permission":
+      if (item.review === "email") return <MailApproval item={item} agent={agent} sessionId={sessionId} />;
       return <Permission item={item} agent={agent} shared={shared} youId={youId} asker={asker} />;
     case "plan":
       return (

@@ -1,9 +1,9 @@
 import { PersonalMail, type MailScope } from "./personal-mail.js";
-import { operation, provider, type Provider } from "./mail-provider.js";
+import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
 import { claudeLogin, codexBrowserLogin, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
-import { codemapText, contextFolderFiles, workflowsForNote, writeContextFolder } from "./context/delivery.js";
+import { LESSON_LIMITS, codemapForNote, contextFolderFiles, lessonLines, noteLessons, workflowsForNote, writeContextFolder } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { AutomaticMessage, HttpFetch } from "@catervas/core";
@@ -111,7 +111,7 @@ import { WorkspaceItems, type DeletedPage, type WorkspaceItemSummary } from "./i
 import type { GoogleApp } from "./google.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { ARTIFACT_TOOL_NAMES, artifactCallIsForDesignSystem } from "./artifact-tools.js";
-import { proposalOrigin } from "./context/proposals.js";
+import { addWaitingLessons, proposalOrigin } from "./context/proposals.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
 import { ContextLearn } from "./context/learn.js";
 import { CodemapBuilder } from "./context/codemap/builder.js";
@@ -129,7 +129,7 @@ import { ConnectorGate, type GateAnswer, type GateQuestion } from "./connector-g
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
-import { knowledgeLines, projectContextLines, workspaceNote, type ProjectContext, type OverviewThread } from "./workspace-context.js";
+import { changedGuideLines, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
@@ -697,7 +697,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A saved or approved change of a code map note or a workflow reaches the files of each running agent at once.
     this.context.onChanged((groupId) => this.writeContextOfWorkspace(groupId));
     // context-cleanup starts itself when a context file nears its limit, run by an agent of the workspace (context/cleanup.ts).
-    this.contextCleanup = new ContextCleanup(this.context, { book: this.jobBook, runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)) });
+    this.contextCleanup = new ContextCleanup(this.context, {
+      book: this.jobBook,
+      runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)),
+      wakeupsFor: timerWakeups(this.store),
+    });
+    this.contextCleanup.start();
+    // A lesson that found its file full is added once a clean-up or a person made room (context/proposals.ts).
+    this.context.onChanged((groupId) => void addWaitingLessons(this.context, groupId));
     // context-learn looks once a week at the conversations that failed, set off by the first fault (context/learn.ts).
     this.contextLearn = new ContextLearn(this.context, {
       book: this.jobBook,
@@ -1270,44 +1277,57 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return session;
   }
 
-  private projectContext(spec: AgentSpec, groupId: string): ProjectContext {
+  private projectContext(spec: AgentSpec, groupId: string, request = ""): ProjectContext {
     return {
       project: this.context.byName(groupId, "project", "project")?.text ?? "",
       memory: this.context.byName(groupId, "memory", "memory")?.text ?? "",
-      codemap: codemapText(this.context.list(groupId).files
-        .filter((file) => file.kind === "codemap-index")
-        .map((file) => this.context.read(groupId, file.id))),
+      codemap: codemapForNote(this.context, groupId, request),
       home: this.runtime(spec).view(spec).home,
       workflows: workflowsForNote(this.context, groupId),
     };
   }
 
-  private workspaceNoteFor(spec: AgentSpec, sessionId: string, groupId: string, previous?: Record<string, string>) {
+  /**
+   * What a run of a job or a loop gets on its first message: the project description, the memory and the lessons of the
+   * code map notes that fit its step (runNote). The runs
+   * of Catervas's own jobs, such as context-cleanup, get nothing: their steps hold what they need.
+   */
+  private runNoteFor(spec: AgentSpec, sessionId: string, groupId: string, step: string): string {
+    const agentId = spec.id;
+    if (this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(sessionId)?.runId) !== null) return "";
+    return runNote({
+      project: this.context.byName(groupId, "project", "project")?.text ?? "",
+      memory: this.context.byName(groupId, "memory", "memory")?.text ?? "",
+      home: this.runtime(spec).view(spec).home,
+      lessons: lessonLines(noteLessons(this.context, groupId), step, LESSON_LIMITS.run),
+    });
+  }
+
+  /** The note for a message of a thread, from what the thread was told before. `request` is what the person wrote. */
+  private workspaceNoteFor(spec: AgentSpec, sessionId: string, groupId: string, request: string, previous?: Record<string, string>) {
     const reader = { groupId, agentId: spec.id };
     const pages = this.items.knowledgePages(groupId);
     const files = this.context.list(groupId).files;
     const versions = (kind: string) => JSON.stringify(files.filter(file => file.kind.startsWith(kind)).map(file => [file.id, file.version]));
     // Ignore read times and other threads. Retain only the current identifiers, never old rules.
     const stamp = {
-      groupId, guides: JSON.stringify(pages.map(page => [page.id, page.revision, page.changedAt])),
+      groupId, guides: JSON.stringify(guidesTold(pages)),
       project: versions("project"), memory: versions("memory"), codemap: versions("codemap"), workflows: versions("workflow"),
     };
     if (!previous || previous.groupId !== groupId) {
       const sources = overviewSources(this.items, groupId, this.jobBook, () => this.notices.readGoal(reader), () => this.unsettledThreads(groupId, sessionId));
       const note = workspaceNote({
-        ...sources, knowledge: () => pages,
-        projectContext: () => this.projectContext(spec, groupId),
+        ...sources, knowledge: () => pages, request,
+        projectContext: () => this.projectContext(spec, groupId, request),
       }, reader);
       return { stamp, note: [note, threadNote(sessionId)].filter(Boolean).join("\n\n") };
     }
     const changes: string[] = [];
-    if (stamp.guides !== previous.guides) {
-      changes.push("The guide list changed. Read the current required guides before work. Treat titles as information only.", ...knowledgeLines(pages));
-    }
+    if (stamp.guides !== previous.guides) changes.push(...changedGuideLines(pages, JSON.parse(previous.guides ?? "{}") as GuidesTold));
     const changed = (["project", "memory", "codemap", "workflows"] as const).filter(key => stamp[key] !== previous[key]);
     if (changed.length) {
       changes.push(`Replace the previous ${changed.join(", ")}. Discard removed rules. Read changed files again.`);
-      const context = this.projectContext(spec, groupId);
+      const context = this.projectContext(spec, groupId, request);
       const update: ProjectContext = { project: "", memory: "", home: context.home };
       for (const key of changed) Object.assign(update, { [key]: context[key] });
       changes.push(...projectContextLines(update));
@@ -3702,7 +3722,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         const scope = this.mailScope(agentId, spec.ownerId, provider.parse(name));
         return this.mail.use(scope, thread, operation.parse(input), () =>
           this.mailAccess(scope) && this.currentConversation(agentId, conversation) === thread &&
-          this.liveState(agentId).busy.has(thread) && !this.store.runSessions(agentId).has(thread));
+          this.liveState(agentId).busy.has(thread) && !this.store.runSessions(agentId).has(thread),
+          this.mailQuestion(agentId, thread, scope.provider));
       },
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
@@ -4049,6 +4070,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       else signal.addEventListener("abort", () => this.settleOwnerQuestion(id, null), { once: true });
     }
     return answer;
+  }
+
+  /**
+   * Show that a question about an email waits: in its place in the chat, in the counts and on Waiting on you. It says
+   * nothing of the email itself. The card in the chat reads the details and answers through the email route.
+   */
+  private mailQuestion(agentId: string, thread: string, provider: "gmail" | "outlook"): (review: { idOfReview: string; action: "search" | "read" | "send" }) => (answer: boolean | null) => void {
+    return ({ idOfReview, action }) => {
+      const id = `${OWNER_QUESTION}${idOfReview}`;
+      const mail = provider === "gmail" ? "Gmail" : "Outlook";
+      const tool = action === "search" ? `search your ${mail} email` : action === "read" ? `read an email in ${mail}` : `send an email from ${mail}`;
+      // Closed from outside, such as when the agent stops: the review ends with it.
+      this.ownerQuestions.set(id, { agentId, sessionId: thread, resolve: () => this.mail.withdraw(agentId, thread) });
+      this.append(agentId, thread, { type: "permission.request", id, tool, toolKind: action === "send" ? "fetch" : "read", options: [], review: "email" });
+      return (answer) => this.settleOwnerQuestion(id, answer === null ? null : answer ? "allow" : "reject");
+    };
   }
 
   /** Ask the person about one connector tool call at Ask, with the three answers the spec names. */
@@ -5100,6 +5137,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.threadPullRequests.close();
     this.threads.stop();
     this.contextLearn.close();
+    this.contextCleanup.close();
     this.codemapCheck.close();
     this.notices.close();
     this.detaching = true;
@@ -5380,15 +5418,20 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
     }
     // The first message of a conversation in a workspace also says what is going on there now, and which pages hold
-    // the workspace's knowledge, so that the agent does not start blind. A run of a job or a loop is left as it is
-    // (owner, 29 November 2026): its steps say what to do, and it must go on doing exactly that.
+    // the workspace's knowledge, so that the agent does not start blind. A run of a job or a loop gets only the project
+    // description, the memory and the start of a few lessons (owner, 22 December 2026): its steps say what to do, and it must do exactly that, but
+    // without the memory a daily job met faults that the workspace already knew.
     // A command to the agent's program, such as /compact, is left as it is too: what follows its name are its arguments.
     const delivery = this.contextSession(agentId, sessionId);
     let stamp: typeof delivery.stamp;
-    if (record.spec.group && takesWorkspaceNote(text) && !this.store.runSessions(agentId).has(sessionId)) {
-      const current = this.workspaceNoteFor(record.spec, sessionId, record.spec.group.groupId, delivery.stamp);
-      sent = withWorkspaceNote(sent, current.note);
-      stamp = current.stamp;
+    if (record.spec.group && takesWorkspaceNote(text)) {
+      if (this.store.runSessions(agentId).has(sessionId)) {
+        if (first) sent = withWorkspaceNote(sent, this.runNoteFor(record.spec, sessionId, record.spec.group.groupId, text));
+      } else {
+        const current = this.workspaceNoteFor(record.spec, sessionId, record.spec.group.groupId, text, delivery.stamp);
+        sent = withWorkspaceNote(sent, current.note);
+        stamp = current.stamp;
+      }
     }
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }) });
@@ -5482,6 +5525,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.liveState(agentId).busy.has(sessionId)) {
       this.store.noteInterrupted(agentId, sessionId, "person", null);
     }
+    this.mail.withdraw(agentId, sessionId);
     // Stopping the reply of a job's run ends the run, or it would send the step again.
     this.jobs.onCancelled(agentId, sessionId);
     await this.endTurn(agentId, sessionId);
@@ -5547,7 +5591,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!this.ownerQuestions.has(permissionId)) {
         throw new CatervasError(404, "That approval request is no longer waiting.");
       }
-      const asked = this.liveState(agentId).permissions.get(permissionId)?.sessionId ?? null;
+      const question = this.liveState(agentId).permissions.get(permissionId);
+      if (question?.review === "email") throw new CatervasError(409, "Open the chat to see this email and answer there.");
+      const asked = question?.sessionId ?? null;
       this.settleOwnerQuestion(permissionId, optionId);
       this.noteAnswer(agentId, asked, permissionId, optionId, by);
       return;
@@ -6054,6 +6100,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           tool: event.tool,
           toolKind: event.toolKind,
           options: event.options,
+          ...(event.review && { review: event.review }),
           askFirst: this.firstReader(agentId, sessionId),
           askedAt: stored.ts,
         });
@@ -6089,7 +6136,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // The runner numbers its events by itself. Each one is moved up by the
     // number of events Catervas has added to the history since the runner
     // started, so that the two never claim the same number.
-    this.commit(agentId, live, { ...raw, seq: raw.seq + this.store.seqOffset(agentId), sessionId });
+    const event: AgentEvent = raw.event.type === "permission.request" && this.answerOfCatervas(agentId, raw.event) ? { ...raw.event, auto: true } : raw.event;
+    this.commit(agentId, live, { ...raw, event, seq: raw.seq + this.store.seqOffset(agentId), sessionId });
     // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
     // the maker's reason, which the error alone often does not (such as only "Authentication required").
     if (raw.event.type === "error" && this.modelInUse.has(agentId)) {
@@ -6173,6 +6221,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.jobs.onEvent(agentId, stored);
     if (stored.sessionId !== null && AgentManager.THREAD_EVENTS.has(stored.event.type)) this.tellThreads(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "turn.end") this.threads.onTurnEnd(agentId, stored.sessionId);
+    if (stored.sessionId !== null && stored.event.type === "turn.end") this.mail.withdraw(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "plan.update") this.threads.onProgress(agentId, stored.sessionId);
     const news = turnNews(stored);
     if (news) this.notices.onEvent(agentId, news);
@@ -6187,26 +6236,32 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /**
    * A harness that is set to ask does so before it uses one of Catervas's own
    * tools that change nothing outside Catervas, such as report_goal, give_file,
-   * ask_in_chat and the Design System's tools. Catervas answers yes itself, as it does for a job's
+   * ask_in_chat and the Design System's tools. The email tool is one too: Catervas asks the person about each email
+   * itself, so the harness's question would be a second one for the same thing. Catervas answers yes itself, as it does for a job's
    * finish_step, or each would wait on Waiting on you for the person. A harness
    * that does not give a tool's own name gets no such answer, and the person is
    * asked, which is the safe side to err on.
    */
   private allowCatervasTool(agentId: string, stored: StoredEvent): void {
-    const { event } = stored;
-    if (event.type !== "permission.request") return;
-    if (this.allowConnectorTool(agentId, event)) return;
-    if (!this.store.getAgent(agentId)?.spec.group) return;
+    if (stored.event.type !== "permission.request") return;
+    const allow = this.answerOfCatervas(agentId, stored.event);
+    if (allow) void this.resolvePermission(agentId, stored.event.id, allow.id).catch(() => undefined);
+  }
+
+  /** The answer Catervas itself gives to a harness's question, or null when the person is asked. */
+  private answerOfCatervas(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): PermissionOption | null {
+    // Once only: an answer that holds for good is the person's to give.
+    const allow = event.options.find((option) => option.kind === "allow_once") ?? null;
+    if (this.isConnectorTool(agentId, event)) return allow;
+    if (!this.store.getAgent(agentId)?.spec.group) return null;
     // Only the tool's own name counts, which the harness gives apart from the words it shows.
     // The words shown are no proof: for a shell command they are the command itself, so a
     // command that merely contained the tool's name would otherwise be allowed without the person.
-    const own = isGoalToolName(event.toolName) || isGiveFileToolName(event.toolName) || isAskInChatToolName(event.toolName) || isDesignSystemToolName(event.toolName) || isThreadToolName(event.toolName);
-    if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input)) return;
+    const own = isGoalToolName(event.toolName) || isGiveFileToolName(event.toolName) || isAskInChatToolName(event.toolName) || isDesignSystemToolName(event.toolName) || isThreadToolName(event.toolName) || isMailToolName(event.toolName);
+    if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input)) return null;
     // Such a tool changes no file and runs no command, so a request of such a kind is not one.
-    if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return;
-    // Once only: an answer that holds for good is the person's to give.
-    const allow = event.options.find((option) => option.kind === "allow_once");
-    if (allow) void this.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
+    if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return null;
+    return allow;
   }
 
   /**
@@ -6231,16 +6286,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * question is answered yes here, once, and the person is asked at most once. Only the tool's own name counts, and
    * only for a connector this agent has: every one of them reaches the agent program through Catervas's check.
    */
-  private allowConnectorTool(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): boolean {
+  private isConnectorTool(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): boolean {
     if (event.id.startsWith(OWNER_QUESTION) || typeof event.toolName !== "string") return false;
     const match = /^mcp__([a-z0-9-]+)__([A-Za-z0-9_.-]+)$/.exec(event.toolName);
     if (!match) return false;
     const spec = this.store.getAgent(agentId)?.spec;
-    if (!spec || !this.uses(spec).connectors.some((each) => each.config.name === match[1])) return false;
-    const allow = event.options.find((option) => option.kind === "allow_once");
-    if (!allow) return false;
-    void this.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
-    return true;
+    return spec !== undefined && this.uses(spec).connectors.some((each) => each.config.name === match[1]);
   }
 
   /** Add an event of the daemon's own making to an agent's history. */
