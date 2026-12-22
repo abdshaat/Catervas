@@ -12,7 +12,7 @@ import { agentsOn, workspaceOnScreen } from "./space";
 const names = { gmail: "Gmail", outlook: "Outlook" };
 export type Provider = keyof typeof names;
 const providers = Object.keys(names) as Provider[];
-type Status = { address?: string; send: boolean; waiting: boolean; error?: string; reviews?: MailReview[]; drafts?: DraftBatch };
+type Status = { address?: string; send: boolean; waiting: boolean; error?: string; reviews?: MailReview[]; drafts?: DraftBatch[]; mayDraft?: boolean };
 type Accounts = Record<Provider, Status>;
 export const mailPath = (agent: AgentView) => "/api/agents/" + agent.id + "/personal-mail";
 // A startup check can fail or describe a service that has since restarted.
