@@ -48,8 +48,9 @@ export class FakePhoneRelay {
       }
       if (url.pathname === "/phone") {
         const id = url.searchParams.get("id") ?? "";
-        const computer = this.accounts.verifyPhone(id, url.searchParams.get("proof") ?? "", { htm: "GET", htu: `${this.origin}/phone`, bh: sha(`id=${id}`) });
-        return accept((ws) => (computer === null ? ws.close(4403) : this.phone(computer, ws, id)));
+        const computer = url.searchParams.get("computer") ?? "";
+        const proven = this.accounts.verifyPhone(id, computer, url.searchParams.get("proof") ?? "", { htm: "GET", htu: `${this.origin}/phone`, bh: sha(`computer=${computer}&id=${id}`) });
+        return accept((ws) => (proven ? this.phone(computer, ws, id) : ws.close(4403)));
       }
       if (url.pathname === "/pair") {
         const computer = url.searchParams.get("computer") ?? "";
@@ -65,6 +66,7 @@ export class FakePhoneRelay {
     await new Promise<void>((resolve) => this.server.listen(this.port, "127.0.0.1", resolve));
     this.port = (this.server.address() as AddressInfo).port;
     this.origin = `http://127.0.0.1:${this.port}`;
+    this.accounts.relay = this.origin;
     return this;
   }
 

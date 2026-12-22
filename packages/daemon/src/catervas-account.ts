@@ -16,6 +16,28 @@ import type { Secrets } from "./vault.js";
 /** Where the account service is, unless a setting names another, such as a test's stand-in. */
 export const ACCOUNTS_URL = "https://accounts.catervas.com";
 
+/** A phone that may reach this computer, as the account service tells of it. */
+export interface AccountPhone {
+  id: string;
+  name: string;
+  platform: "ios" | "android" | "web";
+  /** Its public key for the encrypted channel. */
+  channel: string;
+  /** Whether it signed in to the account, or was paired with a code of this computer. */
+  way: "account" | "code";
+}
+
+function isAccountPhone(value: unknown): value is AccountPhone {
+  const phone = value as Partial<AccountPhone> | null;
+  return (
+    typeof phone?.id === "string" &&
+    typeof phone.name === "string" &&
+    ["ios", "android", "web"].includes(phone.platform ?? "") &&
+    /^[A-Za-z0-9_-]{43}$/.test(phone.channel ?? "") &&
+    (phone.way === "account" || phone.way === "code")
+  );
+}
+
 /** What the dashboard is told about this copy's account. */
 export interface AccountView {
   /** False where the account service is switched off: the dashboard then shows nothing about accounts. */
@@ -89,7 +111,7 @@ export class CatervasAccount {
   private pending: Pending | null = null;
   private problem: string | null = null;
   private readonly linkListeners: (() => void)[] = [];
-  private readonly phoneListeners: ((ids: string[], askedAt: number) => void)[] = [];
+  private readonly phoneListeners: ((phones: AccountPhone[], askedAt: number) => void)[] = [];
 
   constructor(
     private readonly vault: Secrets,
@@ -111,8 +133,8 @@ export class CatervasAccount {
     this.linkListeners.push(listener);
   }
 
-  /** Be told which phones the account service still knows for this computer, with the time it was asked. */
-  onPhones(listener: (ids: string[], askedAt: number) => void): void {
+  /** Be told which phones may reach this computer, as the account service says, with the time it was asked. */
+  onPhones(listener: (phones: AccountPhone[], askedAt: number) => void): void {
     this.phoneListeners.push(listener);
   }
 
@@ -243,12 +265,12 @@ export class CatervasAccount {
         return this.view();
       }
       if (!response) return this.view();
-      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean; phones?: string[] } | null;
+      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean; phones?: unknown[] } | null;
       if (response.ok && answer?.account?.email) {
         const link = this.link()!;
         this.vault.set(LINK_KEY, JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true }));
         this.problem = null;
-        if (Array.isArray(answer.phones)) for (const listener of this.phoneListeners) listener(answer.phones, askedAt);
+        if (Array.isArray(answer.phones)) for (const listener of this.phoneListeners) listener(answer.phones.filter(isAccountPhone), askedAt);
         return this.view();
       }
       // The key and the service no longer agree, or the person removed this computer: the person links again.
@@ -273,13 +295,21 @@ export class CatervasAccount {
    * Register a phone that was paired on this computer, so that the relay admits it. The account service is given the
    * phone's name and the public half of its key, and gives it an id.
    */
-  async addPhone(name: string, key: { kty: string; crv: string; x: string; y: string }): Promise<string> {
-    const response = await this.signed("POST", "/phones", JSON.stringify({ name, key })).catch(() => {
+  async addPhone(phone: { name: string; platform: string; channel: string; key: { kty: string; crv: string; x: string; y: string } }): Promise<string> {
+    const response = await this.signed("POST", "/phones", JSON.stringify(phone)).catch(() => {
       throw new CatervasError(502, "Your computer could not reach catervas.com to add this phone. Try again.");
     });
     const answer = (await response?.json().catch(() => null)) as { phone?: string; words?: string } | null;
     if (!response?.ok || typeof answer?.phone !== "string") throw new CatervasError(response?.status ?? 409, answer?.words ?? "catervas.com could not add this phone. Try again.");
     return answer.phone;
+  }
+
+  /**
+   * Name this computer's public key for the encrypted channel, so that the phones of the account find it, or null when
+   * no phone may reach it. Gives whether the account service took it.
+   */
+  async publishChannel(channel: string | null): Promise<boolean> {
+    return (await this.signed("POST", "/channel-key", JSON.stringify({ channel })).catch(() => null))?.ok === true;
   }
 
   /** Tell the account service that a phone was removed on this computer. This computer refuses the phone either way. */

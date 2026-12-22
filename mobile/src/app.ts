@@ -2,13 +2,14 @@ import "./polyfill";
 import * as Device from "expo-device";
 import { Platform } from "react-native";
 import type { Connect, PairAsk } from "@catervas/remote";
+import { accounts, openSignIn, returnTo } from "./browser";
 import { keychain } from "./keychain";
 import { Phone } from "./phone";
 
 const connect: Connect = (address) => new WebSocket(address) as never;
 
 /** The one phone of the app. */
-export const phone = new Phone(keychain, connect);
+export const phone = new Phone(keychain, connect, { accounts, returnTo, open: openSignIn, ask: (address, init) => fetch(address, init) });
 
 /** What the computer lists this phone as. */
 export function thisPhone(): { name: string; platform: PairAsk["platform"] } {

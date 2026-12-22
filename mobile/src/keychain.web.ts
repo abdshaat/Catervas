@@ -1,15 +1,14 @@
-import type { PairedComputer } from "@catervas/remote";
-import { readComputers, type Keychain } from "./computers";
+import { readAccount, readComputers, type Held, type Keychain } from "./computers";
 
 /** For the test in a browser only. The app is not offered as a web page: a browser has no keychain. */
-const KEY = "catervas.computers";
+const KEY = "catervas.held";
 
 export const keychain: Keychain = {
   async read() {
-    const texts = JSON.parse(sessionStorage.getItem(KEY) ?? "[]") as string[];
-    return readComputers(texts);
+    const held = JSON.parse(sessionStorage.getItem(KEY) ?? "{}") as { account?: string; computers?: string[] };
+    return { account: readAccount(held.account ?? null), computers: readComputers(held.computers ?? []) };
   },
-  async write(computers: PairedComputer[]) {
-    sessionStorage.setItem(KEY, JSON.stringify(computers.map((each) => JSON.stringify(each))));
+  async write({ account, computers }: Held) {
+    sessionStorage.setItem(KEY, JSON.stringify({ account: JSON.stringify(account), computers: computers.map((each) => JSON.stringify(each)) }));
   },
 };

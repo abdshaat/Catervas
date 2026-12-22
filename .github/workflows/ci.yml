@@ -66,11 +66,11 @@ jobs:
       - run: pnpm --filter @catervas/site build
       # Installs the finished package into an empty folder and runs an agent from it.
       - run: node scripts/check-package.mjs
-  # The phone app (mobile/), which is installed apart from the rest: its types, its tests, the bundles for iPhone and
-  # Android, and a walk through the web build against a real daemon in a browser of a phone's size.
+  # The phone app (mobile/), which is installed apart from the rest, in two parts that run at the same time. This one
+  # checks its types and its pure parts, and makes the bundles for iPhone and Android.
   phone-app:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -89,7 +89,27 @@ jobs:
         working-directory: mobile
       - run: pnpm test
         working-directory: mobile
-      - run: pnpm bundle
+      - run: pnpm bundle:phones
+        working-directory: mobile
+  # A walk through the app's web build against a real daemon, in a browser of a phone's size.
+  phone-walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm install --frozen-lockfile
+        working-directory: mobile
+      - run: pnpm bundle:web
         working-directory: mobile
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: mobile
@@ -105,7 +125,7 @@ jobs:
   # when every part above passed. It runs even when one of them failed or was skipped, because GitHub counts a
   # skipped required check as passed.
   test:
-    needs: [node-tests, other-checks, phone-app]
+    needs: [node-tests, other-checks, phone-app, phone-walk]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -114,6 +134,7 @@ jobs:
           NODE_TESTS: ${{ needs.node-tests.result }}
           OTHER_CHECKS: ${{ needs.other-checks.result }}
           PHONE_APP: ${{ needs.phone-app.result }}
+          PHONE_WALK: ${{ needs.phone-walk.result }}
         run: |
-          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. Phone app: $PHONE_APP."
-          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$PHONE_APP" = success ]
+          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK."
+          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]

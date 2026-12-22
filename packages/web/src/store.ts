@@ -2294,8 +2294,14 @@ class Store {
     if (view) this.set({ phones: view });
   }
 
-  async switchPhones(on: boolean): Promise<void> {
-    const view = await this.attempt(() => call<PhonesView>("PUT", "/api/phones", { on }), "switchPhones");
+  async choosePhones(choice: { on?: boolean; askFirst?: boolean }): Promise<void> {
+    const view = await this.attempt(() => call<PhonesView>("PUT", "/api/phones", choice), "choosePhones");
+    if (view) this.set({ phones: view });
+  }
+
+  /** The person says yes to a phone that waits. */
+  async allowPhone(id: string): Promise<void> {
+    const view = await this.attempt(() => call<PhonesView>("POST", `/api/phones/${id}/allow`), "allowPhone");
     if (view) this.set({ phones: view });
   }
 

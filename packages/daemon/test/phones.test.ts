@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { ComputerLink, Initiator, PROLOGUE, makeKeyPair, pairWith, readPairing, utf8, type Connect, type LinkState, type LiveMessage, type PairedComputer, type PhoneAgent } from "@catervas/remote";
+import { ComputerLink, Initiator, PROLOGUE, beginSignIn, computersOf, finishSignIn, leaveAccount, makeKeyPair, pairWith, readPairing, utf8, type Connect, type LinkState, type LiveMessage, type PairedComputer, type PhoneAccount, type PhoneAgent } from "@catervas/remote";
 import type { AgentView, PhonesView, SessionView } from "../src/index.js";
 import { MISSED_LIMIT } from "../src/phones/phone-session.js";
 import { FakeAccounts } from "./fake-accounts.js";
@@ -63,11 +63,11 @@ beforeAll(async () => {
   agent = await client.createAgent({ groupId: group.id });
   session = await client.newSession(agent.id);
   await signIn();
-  await client.call("PUT", "/api/phones", { on: true });
 });
 afterEach(async () => {
   for (const link of links.splice(0)) link.stop();
   for (const phone of (await phones()).phones) await client.call("DELETE", `/api/phones/${phone.id}`);
+  accounts.phones.clear();
   relay.frames.length = 0;
 });
 afterAll(async () => {
@@ -78,9 +78,10 @@ afterAll(async () => {
 });
 
 describe("pairing", () => {
-  it("makes no connection while there is no phone and no code", async () => {
-    expect(await phones()).toMatchObject({ offered: true, linked: true, on: true, online: null, phones: [], pairingUntil: null });
-    await until("no connection", () => relay.online(), (count) => count === 0);
+  it("needs no switch: a computer that is signed in is connected and names its key", async () => {
+    await until("connected", phones, (view) => view.online === true);
+    expect(await phones()).toMatchObject({ offered: true, linked: true, on: true, askFirst: false, email: "sam@example.com", phones: [], pairingUntil: null });
+    await until("the key is known", () => [...accounts.computers.values()].at(-1)!.channel, (key) => typeof key === "string" && key.length === 43);
   });
 
   it("adds the phone that scanned the code, on the computer and at the account service", async () => {
@@ -133,6 +134,110 @@ describe("pairing", () => {
     relay.forge(9_003, Buffer.from("not a handshake"), "phone");
     await sleep(150);
     expect(await phones()).toMatchObject({ phones: [], online: true });
+  });
+});
+
+const ask = (address: string, init: RequestInit) => fetch(address, init);
+
+/** Sign a phone in to the account as the app does, with the person's yes in the browser. */
+async function signInPhone(email = "sam@example.com"): Promise<PhoneAccount> {
+  accounts.phoneBrowser = email;
+  const begun = beginSignIn(accounts.origin, me);
+  return finishSignIn(begun, accounts.sayYesToPhone(begun.url), ask);
+}
+
+/** The first computer that a phone finds by itself. */
+const findComputer = async (account: PhoneAccount) => (await until("the computer is found", () => computersOf(account, ask), (list) => list.length > 0))[0]!;
+
+describe("a phone that signs in to the same account", () => {
+  it("finds this computer and talks to it, with nothing to do on the computer", async () => {
+    const account = await signInPhone();
+    expect(account).toMatchObject({ email: "sam@example.com" });
+    const { link, online } = open(await findComputer(account));
+    await online();
+    expect((await link.call<PhoneAgent[]>("GET", "/api/agents")).map((each) => each.id)).toContain(agent.id);
+    expect((await phones()).phones).toMatchObject([{ id: account.phone, name: "Sam's phone", way: "account", allowed: true, connected: true }]);
+  });
+
+  it("finds nothing with another account, and is refused when it tries all the same", async () => {
+    const mine = await findComputer(await signInPhone());
+    const eve = await signInPhone("eve@example.com");
+    expect(await computersOf(eve, ask)).toEqual([]);
+    const { states } = open({ ...mine, phone: eve.phone, channelSecret: eve.channelSecret, signingSecret: eve.signingSecret });
+    await until("refused", () => states.at(-1), (state) => state === "removed");
+  });
+
+  it("is refused by the computer when only the relay lets it in", async () => {
+    const mine = await findComputer(await signInPhone());
+    // The relay cheats: it admits a key that the account service never told this computer.
+    const stranger = beginSignIn(accounts.origin, me);
+    const { states } = open({ ...mine, channelSecret: stranger.channelSecret });
+    await until("refused", () => states.at(-1), (state) => state === "removed");
+  });
+
+  it("waits for the person's yes where they asked to be asked", async () => {
+    await client.call("PUT", "/api/phones", { askFirst: true });
+    try {
+      const account = await signInPhone();
+      const { states, online } = open(await findComputer(account));
+      await until("it waits", () => states.at(-1), (state) => state === "waiting");
+      expect((await phones()).phones).toMatchObject([{ id: account.phone, allowed: false, connected: false }]);
+      await client.call("POST", `/api/phones/${account.phone}/allow`);
+      await online();
+    } finally {
+      await client.call("PUT", "/api/phones", { askFirst: false });
+    }
+  });
+
+  it("leaves the whole account when it is removed on the computer, also when catervas.com was away then", async () => {
+    const account = await signInPhone();
+    const { online, states } = open(await findComputer(account));
+    await online();
+    const known = accounts.phones.get(account.phone)!;
+    await client.call("DELETE", `/api/phones/${account.phone}`);
+    await until("it is told", () => states.at(-1), (state) => state === "removed");
+    await expect(computersOf(account, ask)).rejects.toMatchObject({ status: 401 });
+    // catervas.com did not hear of it: the computer keeps to its no, and says it again.
+    accounts.phones.set(account.phone, known);
+    await client.call("POST", "/api/account/refresh");
+    expect((await phones()).phones).toEqual([]);
+    await until("said again", () => accounts.phones.has(account.phone), (there) => !there);
+  });
+
+  it("does not find a computer whose person switched phones off", async () => {
+    const account = await signInPhone();
+    await findComputer(account);
+    await client.call("PUT", "/api/phones", { on: false });
+    await until("it is gone", () => computersOf(account, ask), (list) => list.length === 0);
+    await until("no connection", () => relay.online(), (count) => count === 0);
+    await client.call("PUT", "/api/phones", { on: true });
+    await findComputer(account);
+  });
+
+  it("keeps the person's choice over a sign-out", async () => {
+    await client.call("PUT", "/api/phones", { on: false });
+    await client.call("POST", "/api/account/sign-out");
+    await signIn();
+    expect(await phones()).toMatchObject({ linked: true, on: false, online: null });
+    await client.call("PUT", "/api/phones", { on: true });
+    await until("connected", phones, (view) => view.online === true);
+  });
+
+  it("signs out by itself", async () => {
+    const account = await signInPhone();
+    await findComputer(account);
+    await leaveAccount(account, ask);
+    expect(accounts.phones.size).toBe(0);
+    await expect(computersOf(account, ask)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("cannot be signed in by anyone who only saw the code in the browser's address", async () => {
+    const begun = beginSignIn(accounts.origin, me);
+    const back = accounts.sayYesToPhone(begun.url);
+    const thief = { ...beginSignIn(accounts.origin, me), state: begun.state };
+    await expect(finishSignIn(thief, back, ask)).rejects.toMatchObject({ status: 403 });
+    await expect(finishSignIn(begun, back.replace("state=", "state=x"), ask)).rejects.toMatchObject({ status: 400 });
+    expect(accounts.phones.size).toBe(0);
   });
 });
 
@@ -306,10 +411,10 @@ describe("a paired phone", () => {
   it("loses the computer when the person signs out of their account", async () => {
     await pair();
     await client.call("POST", "/api/account/sign-out");
-    expect(await phones()).toMatchObject({ linked: false, on: false, phones: [] });
+    expect(await phones()).toMatchObject({ linked: false, online: null, phones: [] });
     await until("no connection", () => relay.online(), (count) => count === 0);
     await signIn("sam@example.com");
-    await client.call("PUT", "/api/phones", { on: true });
+    await until("connected again", phones, (view) => view.online === true);
     expect((await phones()).phones).toEqual([]);
   });
 });

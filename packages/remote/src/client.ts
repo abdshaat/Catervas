@@ -49,7 +49,7 @@ export class RemoteError extends Error {
 
 const HANDSHAKE_MS = 20_000;
 const NO_REPLY = "The computer did not answer. Check that it is on and online, then try again.";
-const USED = "This code is used or too old. Select Add a phone on the computer again, then scan the new code.";
+const USED = "This code is used or too old. Select Add a phone with a code on the computer again, then scan the new code.";
 
 const toSocket = (address: string) => address.replace(/^http/, "ws");
 const bytesOf = (data: unknown): Uint8Array | null =>
@@ -80,7 +80,7 @@ function firstAnswer(socket: Socket, message: () => Uint8Array): Promise<Uint8Ar
 /** Pair this phone with the computer whose QR code was scanned. */
 export async function pairWith(text: string, me: { name: string; platform: PairAsk["platform"] }, connect: Connect): Promise<PairedComputer> {
   const pairing = readPairing(text);
-  if (!pairing) throw new RemoteError(400, "This is not a code from Catervas. On the computer, open Settings, Phones, and select Add a phone.");
+  if (!pairing) throw new RemoteError(400, "This is not a code from Catervas. On the computer, open Settings, Accounts, Phones, and select Add a phone with a code.");
   const own = makeKeyPair();
   const signing = makeSigningKey();
   const ask: PairAsk = { name: me.name, platform: me.platform, key: signing.publicJwk };
@@ -120,6 +120,8 @@ export type LinkState =
   | "computer-away"
   /** Neither the relay nor the computer can be reached, such as with no network. */
   | "no-network"
+  /** The computer waits for the person to allow this phone, in Settings on the computer. */
+  | "waiting"
   /** The computer or the account no longer knows this phone. It does not try again. */
   | "removed";
 
@@ -226,7 +228,7 @@ export class ComputerLink {
     if (this.tries === 0) this.set("connecting");
     const now = this.options.now ?? Date.now;
     const { computer } = this;
-    const socket = this.options.connect(toSocket(provenAddress(computer.relay, "/phone", { id: computer.phone }, computer.phone, signingKeyOf(fromBase64url(computer.signingSecret)), now())));
+    const socket = this.options.connect(toSocket(provenAddress(computer.relay, "/phone", { computer: computer.id, id: computer.phone }, computer.phone, signingKeyOf(fromBase64url(computer.signingSecret)), now())));
     this.socket = socket;
     const handshake = new Initiator({ pattern: "IK", prologue: PROLOGUE }, keyPairOf(fromBase64url(computer.channelSecret)), fromBase64url(computer.key));
     let answer: Uint8Array;
@@ -323,7 +325,7 @@ export class ComputerLink {
       return;
     }
     // One quiet try at once after a loss, because a phone that changes its network loses the connection often.
-    this.set(code === CLOSED.offline ? "computer-away" : this.tries === 0 && this.state === "online" ? "connecting" : "no-network");
+    this.set(code === CLOSED.offline ? "computer-away" : code === CLOSED.waiting ? "waiting" : this.tries === 0 && this.state === "online" ? "connecting" : "no-network");
     const waits = this.options.waits ?? WAITS;
     const wait = waits[Math.min(this.tries, waits.length - 1)]!;
     this.tries += 1;

@@ -1,10 +1,12 @@
 import { Stack, useRouter } from "expo-router";
+import { useEffect } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { phone } from "../src/app";
 import { Approval, Questions } from "../src/Asked";
 import { LinkBar } from "../src/LinkBar";
 import { usePhone } from "../src/phone";
+import { useSignIn } from "../src/signIn";
 import { Button, Card, Heading, Row, Words } from "../src/ui";
 import { agentState, waitingOf } from "../src/words";
 
@@ -80,22 +82,49 @@ export default function Home() {
   );
 }
 
+/** Before there is a computer: sign in, or wait for a computer that signs in to the same account. */
 function Welcome() {
+  const { account } = usePhone(phone);
   const router = useRouter();
+  const { signIn, busy, problem } = useSignIn();
+  useEffect(() => {
+    if (!account) return;
+    const timer = setInterval(() => void phone.findComputers(), 5_000);
+    return () => clearInterval(timer);
+  }, [account]);
   return (
-    <View style={{ flex: 1, justifyContent: "center", padding: 28, gap: 16, maxWidth: 480, alignSelf: "center" }}>
-      <Words size={28} bold>
-        Your agents, from your phone
-      </Words>
-      <Words size={16} tone="ink2">
-        Catervas runs on your computer. This app talks to it. Your files and threads stay on the computer.
-      </Words>
-      <Button kind="primary" onPress={() => router.push("/add")}>
-        Add a computer
-      </Button>
-      <Words size={14} tone="ink3">
-        You need Catervas on your computer and a Catervas account there.
-      </Words>
+    <View style={{ flex: 1 }}>
+      <LinkBar />
+      <View style={{ flex: 1, justifyContent: "center", padding: 28, gap: 16, maxWidth: 480, alignSelf: "center" }}>
+        <Words size={28} bold>
+          {account ? "No computer yet" : "Your agents, from your phone"}
+        </Words>
+        {account ? (
+          <>
+            <Words size={16} tone="ink2">
+              {`You are signed in as ${account.email}. On your computer, open Catervas and sign in to the same account. The computer then shows here by itself.`}
+            </Words>
+            <Button onPress={() => router.push("/computers")}>Account and computers</Button>
+          </>
+        ) : (
+          <>
+            <Words size={16} tone="ink2">
+              Catervas runs on your computer. Sign in with the same account as there, and this phone finds it. Your files and threads stay on the computer.
+            </Words>
+            <Button kind="primary" busy={busy} onPress={signIn}>
+              Sign in
+            </Button>
+          </>
+        )}
+        {problem && (
+          <Words size={14} tone="problem">
+            {problem}
+          </Words>
+        )}
+        <Button kind="quiet" onPress={() => router.push("/add")}>
+          Use a code from the computer
+        </Button>
+      </View>
     </View>
   );
 }

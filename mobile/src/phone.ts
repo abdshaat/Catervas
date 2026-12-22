@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ChatAnswer, StoredEvent, ThreadRequest, ThreadState } from "@catervas/core";
-import { ComputerLink, RemoteError, makeSecret, pairWith, toBase64url, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAgent, type PhoneGroup } from "@catervas/remote";
-import { withComputer, type Keychain } from "./computers";
+import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneGroup } from "@catervas/remote";
+import { withAccountComputers, withComputer, type Keychain } from "./computers";
 import { mergeEvents } from "./words";
 
 /** A thread as the computer lists it (`WorkspaceThread` of the daemon). */
@@ -27,6 +27,8 @@ export interface Chat {
 export interface State {
   /** False until the keychain was read. */
   ready: boolean;
+  /** The Catervas account this phone is signed in to, or null. */
+  account: PhoneAccount | null;
   computers: PairedComputer[];
   /** The id of the computer on the screen. */
   current: string | null;
@@ -50,7 +52,7 @@ const chatKey = (agentId: string, sessionId: string) => `${agentId}/${sessionId}
  * computer is on the screen at a time, and only that one is connected.
  */
 export class Phone {
-  private state: State = { ready: false, computers: [], current: null, problem: null, ...EMPTY };
+  private state: State = { ready: false, account: null, computers: [], current: null, problem: null, ...EMPTY };
   private readonly listeners = new Set<() => void>();
   private link: ComputerLink | null = null;
   private awake = true;
@@ -66,6 +68,8 @@ export class Phone {
   constructor(
     private readonly keychain: Keychain,
     private readonly connect: Connect,
+    /** Where this phone signs in, how it opens the browser for it, and how it asks the account service. */
+    private readonly service: { accounts: string; returnTo: string; open: (url: string) => Promise<string | null>; ask: Ask },
   ) {}
 
   readonly get = (): State => this.state;
@@ -90,31 +94,90 @@ export class Phone {
   }
 
   private async unlock(): Promise<void> {
-    const computers = await this.keychain.read();
+    const { account, computers } = await this.keychain.read();
     this.locked = false;
-    this.set({ computers });
+    this.set({ account, computers });
     if (computers[0]) this.show(computers[0].id);
+    void this.findComputers();
   }
 
-  async pair(text: string, me: { name: string; platform: PairAsk["platform"] }): Promise<void> {
-    // The computers that are there must be known first, or this one would be written in their place.
-    if (this.locked) {
-      await this.unlock().catch(() => {
-        throw new RemoteError(500, "This phone's keychain could not be read. Close the app and open it again.");
-      });
+  /** The computers that are there must be known first, or a new one would be written in their place. */
+  private async unlocked(): Promise<void> {
+    if (!this.locked) return;
+    await this.unlock().catch(() => {
+      throw new RemoteError(500, "This phone's keychain could not be read. Close the app and open it again.");
+    });
+  }
+
+  private async keep(change: Partial<Pick<State, "account" | "computers">>): Promise<void> {
+    const { account, computers } = { ...this.state, ...change };
+    await this.keychain.write({ account, computers });
+    this.set(change);
+  }
+
+  /** Sign in to the person's account in the phone's browser. False when the person closed it. */
+  async signIn(me: { name: string; platform: PairAsk["platform"] }): Promise<boolean> {
+    await this.unlocked();
+    const begun = beginSignIn(this.service.accounts, me, this.service.returnTo);
+    const back = await this.service.open(begun.url);
+    if (back === null) return false;
+    const account = await finishSignIn(begun, back, this.service.ask);
+    const { account: before } = this.state;
+    if (before) void leaveAccount(before, this.service.ask);
+    await this.keep({ account, computers: this.state.computers.filter((each) => each.phone !== before?.phone) });
+    await this.findComputers();
+    return true;
+  }
+
+  /** Sign this phone out. Its keys are gone from the phone either way, and computers paired with a code stay. */
+  async signOut(): Promise<void> {
+    const { account } = this.state;
+    if (!account) return;
+    await this.dropAccount(account);
+    await leaveAccount(account, this.service.ask);
+  }
+
+  private async dropAccount(account: PhoneAccount): Promise<void> {
+    const computers = this.state.computers.filter((each) => each.phone !== account.phone);
+    await this.keep({ account: null, computers });
+    if (!computers.some((each) => each.id === this.state.current)) this.show(computers[0]?.id ?? null);
+  }
+
+  /**
+   * Ask the account which computers it has now. A computer that signed in a moment ago shows by itself, and one that
+   * left goes. Without an answer, the phone keeps what it knows.
+   */
+  async findComputers(): Promise<void> {
+    const { account } = this.state;
+    if (!account || this.finding) return;
+    this.finding = true;
+    try {
+      const computers = withAccountComputers(this.state.computers, account, await computersOf(account, this.service.ask));
+      if (this.state.account !== account) return;
+      if (JSON.stringify(computers) !== JSON.stringify(this.state.computers)) await this.keep({ computers });
+      if (!computers.some((each) => each.id === this.state.current)) this.show(computers[0]?.id ?? null);
+    } catch (error) {
+      if (error instanceof RemoteError && error.status === 401 && this.state.account === account) {
+        await this.dropAccount(account).catch(() => undefined);
+        this.set({ problem: "This phone was signed out of your Catervas account. Sign in again." });
+      }
+    } finally {
+      this.finding = false;
     }
+  }
+  private finding = false;
+
+  async pair(text: string, me: { name: string; platform: PairAsk["platform"] }): Promise<void> {
+    await this.unlocked();
     const computer = await pairWith(text, me, this.connect);
-    const computers = withComputer(this.state.computers, computer);
-    await this.keychain.write(computers);
-    this.set({ computers });
+    await this.keep({ computers: withComputer(this.state.computers, computer) });
     this.show(computer.id);
   }
 
   /** Forget a computer on this phone. The computer still lists the phone until the person removes it there. */
   async forget(id: string): Promise<void> {
     const computers = this.state.computers.filter((each) => each.id !== id);
-    await this.keychain.write(computers);
-    this.set({ computers });
+    await this.keep({ computers });
     if (this.state.current === id) this.show(computers[0]?.id ?? null);
   }
 
@@ -133,6 +196,8 @@ export class Phone {
         if (this.link !== link) return;
         this.set({ link: state });
         if (state === "online") void this.load();
+        // The account says whether the computer left, the phone was signed out, or neither.
+        else if (state === "removed") void this.findComputers();
       },
       onLive: (message) => {
         if (this.link === link) this.hear(message);
@@ -146,8 +211,10 @@ export class Phone {
   wakeful(awake: boolean): void {
     if (awake === this.awake) return;
     this.awake = awake;
-    if (awake) this.link?.start();
-    else this.link?.stop();
+    if (awake) {
+      this.link?.start();
+      void this.findComputers();
+    } else this.link?.stop();
   }
 
   retry(): void {

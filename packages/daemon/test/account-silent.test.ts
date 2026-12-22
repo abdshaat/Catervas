@@ -35,7 +35,7 @@ async function useCatervas() {
   await client.call("POST", "/api/account/refresh");
   await client.call("GET", "/api/host");
   await client.call("GET", "/api/own-apps");
-  // Phones need an account and are off until the person switches them on.
+  // Phones need an account.
   await client.call("GET", "/api/phones");
   await client.call("GET", `/api/agents/${agent.id}/personal-mail`);
   // The start of a mail connection with the person's own Microsoft app, as today.
@@ -63,15 +63,18 @@ describe("a copy of Catervas with no account", () => {
     const { url } = await client.call<{ url: string }>("POST", "/api/account/sign-in");
     expect(accounts.requests).toEqual([]);
     await fetch(accounts.confirm(url, "sam@example.com"));
+    // A computer that is signed in lets the phones of its account in, so it names its key and connects by itself.
+    await expect.poll(() => relay.online()).toBe(1);
     await client.call("POST", "/api/account/refresh");
-    expect(accounts.requests.map((each) => `${each.method} ${each.path}`)).toEqual(["POST /link/collect", "GET /me"]);
+    expect(accounts.requests.map((each) => `${each.method} ${each.path}`).sort()).toEqual(["GET /me", "POST /channel-key", "POST /link/collect"]);
 
     await client.call("POST", "/api/account/sign-out");
+    await expect.poll(() => relay.online()).toBe(0);
+    const arrivals = relay.arrivals.length;
     const afterSignOut = accounts.requests.length;
     expect(accounts.requests.at(-1)).toMatchObject({ method: "POST", path: "/unlink" });
     await useCatervas();
     expect(accounts.requests).toHaveLength(afterSignOut);
-    // A linked copy with phones switched off made no connection to the phone relay either.
-    expect(relay.arrivals).toEqual([]);
+    expect(relay.arrivals).toHaveLength(arrivals);
   });
 });

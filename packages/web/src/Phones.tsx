@@ -7,8 +7,9 @@ import { store, useCatervas } from "./store";
 import { Button, ConfirmButton, Switch } from "./ui";
 
 /**
- * Settings, Phones (owner, 21 December 2026): a person reaches the agents of this computer from their phone. It is off
- * until they switch it on. A phone is added with a code shown here, on the computer's own screen, and in no other way.
+ * Settings, Phones (owner, 21 and 22 December 2026): a person reaches the agents of this computer from their phone. A
+ * phone that signs in to the same account finds this computer by itself, so it is on for a computer that is signed in.
+ * A phone that is not signed in is added with a code shown here.
  */
 export function PhonesSection() {
   const { phones, account } = useCatervas();
@@ -45,12 +46,18 @@ export function PhonesSection() {
       title="Phones"
       icon={<Smartphone size={15} aria-hidden />}
       hint="Talk to your agents from your phone. They stay on this computer."
-      info="Your phone reaches this computer through catervas.com. The messages between them are encrypted, so catervas.com cannot read them, and it keeps none. A phone can read your threads, send messages, answer questions, approve actions, and start or stop an agent. It cannot reach your keys, your connections or your settings. This computer must be on, awake and online."
+      info="Your phone reaches this computer through catervas.com. The messages between them are encrypted, so catervas.com cannot read them, and it keeps none. A phone can read your threads, send messages, answer questions, approve actions, and start or stop an agent. Each phone that signs in to your Catervas account can do this, so keep your account safe. You get an email for each new phone. A phone cannot reach your keys, your connections or your settings. This computer must be on, awake and online."
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
         <span className="min-w-0 flex-1 basis-56 text-[13px] text-ink-2">{phonesLine(phones)}</span>
-        <Switch label="Let phones reach this computer" on={phones.on && phones.linked} disabled={!phones.linked} onChange={(on) => void store.switchPhones(on)} />
+        <Switch label="Let phones reach this computer" on={phones.on && phones.linked} disabled={!phones.linked} onChange={(on) => void store.choosePhones({ on })} />
       </div>
+      {phones.on && phones.linked && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
+          <span className="min-w-0 flex-1 basis-56 text-[13px] text-ink-2">Ask here before a new phone connects</span>
+          <Switch label="Ask here before a new phone connects" on={phones.askFirst} onChange={(askFirst) => void store.choosePhones({ askFirst })} />
+        </div>
+      )}
 
       {phones.phones.length > 0 && (
         <ul className="mt-1 divide-y divide-line" aria-label="Phones of this computer">
@@ -60,11 +67,16 @@ export function PhonesSection() {
                 <span className="block truncate text-[13px] font-medium">{phone.name}</span>
                 <span className="block text-[12px] text-ink-3">{phoneSeen(phone, now)}</span>
               </span>
+              {!phone.allowed && (
+                <Button dense variant="primary" aria-label={`Allow ${phone.name}`} onClick={() => void store.allowPhone(phone.id)}>
+                  Allow
+                </Button>
+              )}
               <ConfirmButton
                 dense
                 aria-label={`Remove ${phone.name}`}
                 confirmLabel="Remove"
-                question="This phone can no longer reach this computer."
+                question={phone.way === "account" ? "This signs the phone out of your account. It can no longer reach any of your computers." : "This phone can no longer reach this computer."}
                 onConfirm={() => void store.removePhone(phone.id)}
               >
                 Remove…
@@ -77,6 +89,7 @@ export function PhonesSection() {
       {phones.on && phones.linked && !code && phones.phones.length < phones.limit && here && (
         <Button
           dense
+          variant="quiet"
           className="mt-2"
           onClick={() =>
             void store.beginPhonePairing().then((begun) => {
@@ -85,7 +98,7 @@ export function PhonesSection() {
             })
           }
         >
-          Add a phone
+          Add a phone with a code
         </Button>
       )}
       {phones.on && phones.linked && phones.phones.length >= phones.limit && (
@@ -108,7 +121,7 @@ function PairingCode({ code, now, onCancel }: { code: { text: string; until: num
       <div className="min-w-0 flex-1 basis-56 text-[13px]">
         <ol className="list-decimal space-y-1.5 pl-4 text-ink-2">
           <li>Open the Catervas app on your phone.</li>
-          <li>Select Add a computer.</li>
+          <li>Select Use a code from the computer.</li>
           <li>Point the camera at this code.</li>
         </ol>
         <p className="mt-3 text-[12px] text-ink-3" role="timer">

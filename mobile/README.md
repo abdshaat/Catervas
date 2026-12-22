@@ -24,7 +24,7 @@ pnpm install && pnpm build   # at the top of the repository, for the shared pack
 cd mobile && pnpm install
 pnpm start                   # Expo's own server: scan its code with a development build
 pnpm typecheck && pnpm test
-pnpm bundle && pnpm walk     # the web build, then the whole way in a browser; pictures land in walk-shots/
+pnpm bundle:web && pnpm walk # the web build, then the whole way in a browser; pictures land in walk-shots/
 ```
 
 The repository keeps no PNG, so the app has no icon file here yet. The icon for the stores is made from the logo when the app is built for them.

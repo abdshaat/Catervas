@@ -34,7 +34,8 @@ export interface SessionHost {
   pairingSecret(): Uint8Array | null;
   /** Register a phone that proved it scanned the code. */
   pair(ask: PairAsk, phoneKey: string): Promise<PairAnswer>;
-  phoneByKey(key: string): PairedPhone | null;
+  /** The phone with this key, also one that signed in to the account a moment ago. */
+  findPhone(key: string): Promise<PairedPhone | null>;
   /** The phone is connected now. */
   arrived(phone: PairedPhone): void;
   /** Run one call as this computer's own person, after the route list allowed it. */
@@ -116,8 +117,18 @@ export class PhoneSession {
   private greetKnown(frame: Uint8Array): void {
     const handshake = new Responder({ pattern: "IK", prologue: PROLOGUE }, this.host.identity);
     const { phoneKey } = handshake.read(frame);
-    const phone = this.host.phoneByKey(toBase64url(phoneKey));
-    if (!phone) return this.finish(CLOSED.refused);
+    void this.host
+      .findPhone(toBase64url(phoneKey))
+      .then((phone) => {
+        if (this.ended) return;
+        if (!phone) this.finish(CLOSED.refused);
+        else if (!phone.allowed) this.finish(CLOSED.waiting);
+        else this.welcome(phone, handshake);
+      })
+      .catch(() => this.finish(CLOSED.broken));
+  }
+
+  private welcome(phone: PairedPhone, handshake: Responder): void {
     const { message, transport } = handshake.write(utf8(JSON.stringify(this.host.about())));
     this.phone = phone;
     this.channel = new SecureChannel(transport, this.out, TO_COMPUTER_LIMIT);

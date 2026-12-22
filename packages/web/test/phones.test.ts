@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { PhonesView } from "@catervas/daemon";
 import { phoneSeen, phonesLine, qrPath, timeLeft } from "../src/phones";
 
-const view: PhonesView = { offered: true, linked: true, on: true, online: true, phones: [], limit: 5, pairingUntil: null };
-const phone = { id: "phn_1", name: "Sam's phone", platform: "ios" as const, addedAt: 0, lastSeenAt: null, connected: false };
+const view: PhonesView = { offered: true, linked: true, on: true, askFirst: false, email: "sam@example.com", online: true, phones: [], limit: 5, pairingUntil: null };
+const phone = { id: "phn_1", name: "Sam's phone", platform: "ios" as const, addedAt: 0, lastSeenAt: null, connected: false, way: "account" as const, allowed: true };
 
 describe("the words of Phones in Settings", () => {
   it("says what to do next, or what does not work", () => {
     expect(phonesLine({ ...view, linked: false, on: false })).toContain("Sign in to your Catervas account first");
     expect(phonesLine({ ...view, on: false })).toBe("Off. No phone can reach this computer.");
-    expect(phonesLine(view)).toBe("On. Add your phone to begin.");
+    expect(phonesLine(view)).toBe("On. In the Catervas app on your phone, sign in as sam@example.com. This computer then shows there.");
     expect(phonesLine({ ...view, phones: [phone], online: false })).toContain("cannot reach catervas.com");
     expect(phonesLine({ ...view, phones: [phone] })).toContain("while it is awake and online");
   });
@@ -18,6 +18,7 @@ describe("the words of Phones in Settings", () => {
     const now = Date.UTC(2026, 11, 21, 12);
     expect(phoneSeen({ ...phone, connected: true }, now)).toBe("Connected now");
     expect(phoneSeen(phone, now)).toBe("Not used yet");
+    expect(phoneSeen({ ...phone, allowed: false }, now)).toBe("Waits for your yes");
     expect(phoneSeen({ ...phone, lastSeenAt: now - 20_000 }, now)).toBe("Used a moment ago");
     expect(phoneSeen({ ...phone, lastSeenAt: now - 5 * 60_000 }, now)).toBe("Used 5 min ago");
     expect(phoneSeen({ ...phone, lastSeenAt: now - 3 * 3_600_000 }, now)).toBe("Used 3 h ago");

@@ -23,7 +23,7 @@ export default function Add() {
     if (busy || tried.current === code) return;
     tried.current = code;
     if (!readPairing(code)) {
-      setProblem("This is not a code from Catervas. On the computer, open Settings, Accounts, Phones, and select Add a phone.");
+      setProblem("This is not a code from Catervas. On the computer, open Settings, Accounts, Phones, and select Add a phone with a code.");
       return;
     }
     setProblem(null);
@@ -41,7 +41,7 @@ export default function Add() {
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16 }}>
       <View style={{ gap: 6 }}>
         <Words tone="ink2">1. On your computer, open Settings, Accounts, Phones.</Words>
-        <Words tone="ink2">2. Select Add a phone.</Words>
+        <Words tone="ink2">2. Select Add a phone with a code.</Words>
         <Words tone="ink2">3. Point the camera at the code.</Words>
       </View>
       {busy ? (

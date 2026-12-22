@@ -507,7 +507,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return options.phones();
   };
   routes.get("/api/phones", async () => phones().view());
-  routes.put("/api/phones", async (request) => phones().switch(z.object({ on: z.boolean() }).parse(request.body).on));
+  routes.put("/api/phones", async (request) => phones().choose(z.object({ on: z.boolean().optional(), askFirst: z.boolean().optional() }).parse(request.body)));
   // The code on the screen holds a secret, so no browser keeps the answer.
   routes.post("/api/phones/pairing", async (_request, reply) => {
     reply.header("cache-control", "no-store");
@@ -515,6 +515,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   routes.delete("/api/phones/pairing", async () => phones().endPairing());
   routes.delete<{ Params: Params }>("/api/phones/:id", async (request) => phones().remove(request.params.id));
+  // The person's yes to a new phone, where they asked to be asked.
+  routes.post<{ Params: Params }>("/api/phones/:id/allow", async (request) => phones().allow(request.params.id));
 
   // Where the account service sends the browser back to after the person confirmed the link. The browser comes from
   // another site and carries no sign-in of the dashboard; the one-time state protects this address instead.

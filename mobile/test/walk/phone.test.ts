@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { PairedComputer } from "@catervas/remote";
+import type { Held } from "../../src/computers";
 import { FakeAccounts } from "../../../packages/daemon/test/fake-accounts";
 import { FakePhoneRelay } from "../../../packages/daemon/test/fake-phone-relay";
 import { boot, tempHome, type Client } from "../../../packages/daemon/test/helpers";
@@ -11,16 +11,23 @@ let relay: FakePhoneRelay;
 let client: Client;
 let agentId: string;
 let phone: Phone;
-let kept: PairedComputer[] = [];
+let kept: Held = { account: null, computers: [] };
 let broken = false;
 const keychain = {
   read: async () => {
     if (broken) throw new Error("locked");
     return kept;
   },
-  write: async (computers: PairedComputer[]) => void (kept = computers),
+  write: async (held: Held) => void (kept = held),
 };
-const make = () => new Phone(keychain, (address) => new WebSocket(address) as never);
+const make = () =>
+  new Phone(keychain, (address) => new WebSocket(address) as never, {
+    accounts: accounts.origin,
+    returnTo: "catervas://signed-in",
+    // The person signs in and says yes in the phone's browser.
+    open: async (url) => accounts.sayYesToPhone(url),
+    ask: (address, init) => fetch(address, init),
+  });
 const me = { name: "Test phone", platform: "android" as const };
 const words = (sessionId: string) => JSON.stringify(phone.get().chats[`${agentId}/${sessionId}`]?.events ?? []);
 
@@ -30,7 +37,6 @@ beforeAll(async () => {
   client = await boot(tempHome(), undefined, { accounts: accounts.origin, phoneRelay: relay.origin, phoneTimes: { waits: [100], pingMs: 2_000 } });
   const { url } = await client.call<{ url: string }>("POST", "/api/account/sign-in");
   await fetch(accounts.confirm(url, "sam@example.com"));
-  await client.call("PUT", "/api/phones", { on: true });
   const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Phone state" });
   agentId = (await client.createAgent({ groupId: group.id })).id;
 });
@@ -45,13 +51,42 @@ beforeEach(async () => {
   phone?.wakeful(false);
   phone = make();
   await phone.begin();
-  if (kept.length === 0) {
-    const { text } = await client.call<{ text: string }>("POST", "/api/phones/pairing");
-    await expect.poll(async () => (await client.call<{ online: boolean }>("GET", "/api/phones")).online).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await phone.pair(text, me);
+  if (!kept.account) {
+    await expect.poll(() => [...accounts.computers.values()][0]?.channel ?? null).not.toBeNull();
+    expect(await phone.signIn(me)).toBe(true);
   }
   await expect.poll(() => phone.get().loaded, { timeout: 10_000 }).toBe(true);
+});
+
+describe("the account of the app", () => {
+  it("shows a second computer that signs in later, and lets go of one that leaves", async () => {
+    const other = await boot(tempHome(), undefined, { accounts: accounts.origin, phoneRelay: relay.origin, phoneTimes: { waits: [100], pingMs: 2_000 } });
+    try {
+      const { url } = await other.call<{ url: string }>("POST", "/api/account/sign-in");
+      await fetch(accounts.confirm(url, "sam@example.com"));
+      await expect.poll(async () => (await phone.findComputers(), phone.get().computers.length)).toBe(2);
+      expect(kept.computers).toHaveLength(2);
+      await other.call("POST", "/api/account/sign-out");
+      await expect.poll(async () => (await phone.findComputers(), phone.get().computers.length)).toBe(1);
+    } finally {
+      await other.daemon.close();
+    }
+  });
+
+  it("signs out, and forgets the keys and the computers", async () => {
+    const id = phone.get().account!.phone;
+    await phone.signOut();
+    expect(kept).toEqual({ account: null, computers: [] });
+    expect(phone.get()).toMatchObject({ account: null, current: null, computers: [], groups: [], agents: [] });
+    expect(accounts.phones.has(id)).toBe(false);
+  });
+
+  it("says that it was signed out when the person removed it elsewhere", async () => {
+    accounts.phones.delete(phone.get().account!.phone);
+    await phone.findComputers();
+    expect(phone.get()).toMatchObject({ account: null, computers: [], problem: expect.stringContaining("signed out") });
+    expect(kept.account).toBeNull();
+  });
 });
 
 describe("the threads of the app", () => {

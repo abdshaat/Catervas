@@ -4,21 +4,33 @@ You can talk to your agents from your phone. The agents, your files and your thr
 
 ## What you need
 
-- A [Catervas account](/guide/catervas-account) on this computer. Your phone finds the computer through it.
+- A [Catervas account](/guide/catervas-account). Sign in to the same account on your computer and on your phone.
 - The Catervas app on your phone.
 - A computer that is on, awake and online. When it sleeps, the phone says that the computer is away.
 
-## Add a phone
+## Sign in on your phone
+
+1. On your computer, sign in to your Catervas account, if you did not do that yet.
+2. Open the Catervas app on your phone.
+3. Press **Sign in**. A page of catervas.com opens.
+4. Sign in to the same account, then press **Sign in on this phone**.
+
+Your computer then shows in the app by itself. Each computer that signs in to the account later shows too. An account can have five phones.
+
+Warning: Keep your Catervas account safe. A person who signs in to it on a phone can control your agents, and your agents can run commands on your computer.
+
+You get an email for each phone that signs in. To give your own yes first, open **Settings**, then **Accounts**, then **Phones**, and switch on **Ask here before a new phone connects**. To let no phone in, switch off **Let phones reach this computer**.
+
+## Use a code instead
+
+A phone can also reach one computer without a sign-in on the phone.
 
 1. On your computer, open **Settings**, then **Accounts**, then **Phones**.
-2. Switch on **Let phones reach this computer**.
-3. Press **Add a phone**. A code shows.
-4. In the app on your phone, select **Add a computer**.
-5. Point the camera at the code.
+2. Press **Add a phone with a code**. A code shows.
+3. In the app, press **Use a code from the computer**.
+4. Point the camera at the code.
 
-The code works once, for five minutes. One computer can have five phones.
-
-Warning: Do not share the code. A person who scans it can control your agents, and your agents can run commands on your computer.
+The code works once, for five minutes. Do not share it.
 
 ## What a phone can do
 
@@ -35,7 +47,7 @@ A phone cannot reach your keys, your connections, your settings, your exports or
 2. Press **Remove…** beside the phone.
 3. Confirm.
 
-The phone loses its connection at once. If you lost your phone and you are away from your computer, remove it on your account page at catervas.com. An open connection then ends within five minutes.
+The phone loses its connection at once. A phone that signed in to your account is signed out, so it reaches none of your computers. If you lost your phone and you are away from your computer, remove it on your account page at catervas.com. An open connection then ends within five minutes.
 
 ## What catervas.com sees
 
@@ -43,14 +55,13 @@ Your phone and your computer do not connect directly. Both connect to a relay at
 
 The relay knows which phone and which computer connect, when they connect, and how much they send. Your account keeps the name of each phone and the public half of its key.
 
-Only the code on your computer's screen adds a phone. A person who gets into your Catervas account cannot control your computer with it.
-
 An agent that runs on your computer without a container works as your own user. Such an agent can reach what you can reach, and that includes this setting. Look at the list of phones now and then, and remove a phone that you do not know. An agent in a container cannot reach it. See [Where agents run](/guide/where-agents-run).
 
-With **Phones** switched off, or with no phone added, your computer makes no connection to the relay.
+A computer that is signed in keeps a connection to the relay, so that your phone finds it. With **Phones** switched off, or without a Catervas account, your computer makes no such connection.
 
 ## If something is wrong
 
 - **"The computer is away."** The computer is off, asleep or offline. Wake it. The phone connects again by itself.
-- **"This phone was removed."** Somebody removed the phone on the computer or on the account page, or you signed out of your account on the computer. Add the phone again.
-- **"This code is used or too old."** Press **Add a phone** again and scan the new code.
+- **"This phone was removed."** Somebody removed the phone on the computer or on the account page, or you signed out of your account on the computer. Sign in on the phone again, or use a new code.
+- **"Allow this phone on the computer."** You asked to say yes first. On the computer, open **Phones** and press **Allow**.
+- **"This code is used or too old."** Press **Add a phone with a code** again and scan the new code.
