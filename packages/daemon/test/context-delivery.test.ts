@@ -127,9 +127,12 @@ describe("the lessons of the code map notes in the note on a first message", () 
       lesson("billing", "An invoice with no address is refused by the printer.", "2026-01-01", "catervas/ops"),
     ];
     const lines = lessonLines(many, "The printer refuses an invoice");
-    expect(lines[1]).toBe("- catervas/ops/billing: An invoice with no address is refused by the printer.");
+    expect(lines[1]).toBe("- ops/billing: An invoice with no address is refused by the printer.");
     expect(lines.join("\n").length).toBeLessThanOrEqual(LESSON_LIMITS.characters + 40);
     expect(lines.at(-1)).toMatch(/^- and \d+ more in the notes$/);
+    expect(lessonLines(many, "The printer refuses an invoice", LESSON_LIMITS.run).join("\n").length).toBeLessThanOrEqual(LESSON_LIMITS.run + 40);
+    // Two repositories of one name keep their owners.
+    expect(lessonLines([lesson("web", "One."), lesson("web", "Two.", "2026-12-19", "ada/shop")]).slice(1)).toEqual(["- catervas/shop/web: One.", "- ada/shop/web: Two."]);
     for (const line of lines.slice(1)) expect(line.length).toBeLessThan(LESSON_LIMITS.each + 40);
   });
 

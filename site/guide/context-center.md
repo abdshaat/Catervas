@@ -130,6 +130,12 @@ For each proposal, do one of these:
 
 In a conversation that you start with a plain message, an agent proposes a change only when you ask it to remember something. Questions, research and other short requests never change the context.
 
+### When a file is full
+
+The memory holds 6,000 characters, and a code map note holds 6,000. When a new lesson finds no room, Catervas keeps it as a waiting proposal and starts a clean-up of the file. Once there is room, Catervas adds the lesson by itself if **Accept lessons by themselves** is on. If it is off, you can approve the lesson then. If a clean-up fails, for example because your plan reached its limit, Catervas tries it again after six hours.
+
+Catervas refuses a new lesson that says nearly the same as one that is there, and tells the agent which one to change.
+
 ### Accept lessons by themselves
 
 When this setting is on, Catervas approves a proposal that has evidence, and you do not need to answer it. These proposals still wait for you:
@@ -146,12 +152,16 @@ The code map shows the agents where the code of each connected repository is. Ca
 
 To build the code map, press **Build the code map** under the repository's name. If the map exists, the button says **Build again**. The workspace needs a GitHub account and a chosen repository first. See [GitHub](/guide/github). If Catervas cannot build the map, the reason shows under the button.
 
+Each note names the main files of its area with the names in their code, and then the other files by their names. An agent finds a file there before it searches.
+
+When a repository moves to a new owner and you connect it under its new name, its code map and its lessons move with it.
+
 After a merge to the base branch, Catervas checks the code map. A note whose folder changed is marked **Old**. An agent proposes new items for an old note the next time its work touches that area. Each build makes every note current again.
 
 ## What agents see
 
 Press **What agents see** to learn what each agent of the workspace receives from the Context center.
 
-Every agent receives the project description, the memory, the code map index and the list of workflows in the note on the first message of each conversation. Under the code map, the note shows the start of each lesson that agents added to the code map notes, so that a lesson helps before an agent opens the note. A run of a job or a loop receives only the project description and the memory. The code map notes and the workflows are Markdown files in the folder `~/.catervas/context` of the agent's home folder, and the note gives the path of each one. Catervas writes nothing in the agent program's own folders, settings or skills: the agent reads these files only when it needs them.
+Every agent receives the project description, the memory, the code map index and the list of workflows in the note on the first message of each conversation. Under the code map, the note shows the start of each lesson that agents added to the code map notes, so that a lesson helps before an agent opens the note. A run of a job or a loop receives only the project description, the memory and the start of a few lessons that fit its step. The code map notes and the workflows are Markdown files in the folder `~/.catervas/context` of the agent's home folder, and the note gives the path of each one. Catervas writes nothing in the agent program's own folders, settings or skills: the agent reads these files only when it needs them.
 
 This part also shows the size of the project description and of the memory, in characters.

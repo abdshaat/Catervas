@@ -169,7 +169,7 @@ describe("the editor", () => {
     const added: Draft = { items: [...("items" in draft ? draft.items : []), { id: null, text: "Never push to main.", kind: "person-rule", date: "", source: "", evidence: "" }] };
     const sizes = draftSizes(memory, added, list);
     expect(sizes.characters).toBe(`${memory.text}\n- [ctx_12345678 · person-rule · 2026-12-15] Never push to main.`.length);
-    expect(sizes.limit).toBe(4000);
+    expect(sizes.limit).toBe(CONTEXT_LIMITS.files.memory);
     expect(sizes.total).toBe(list.sizes.alwaysLoaded.characters - memory.text.length + sizes.characters);
     expect(saveBody(memory, added)).toEqual({
       version: 3,

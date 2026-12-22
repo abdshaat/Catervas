@@ -49,7 +49,8 @@ export const CONTEXT_LIMITS = {
     "codemap-index": 4000,
     "codemap-note": 6000,
     workflow: 6000,
-    memory: 4000,
+    // 6,000 since 22 December 2026: at 4,000 the memory was full after a week, and the shared limit still holds.
+    memory: 6000,
   } satisfies Record<ContextKind, number>,
   /** The code map indexes of all the workspace's repositories together. */
   codemapIndexes: 4000,

@@ -2,7 +2,7 @@ import { PersonalMail, type MailScope } from "./personal-mail.js";
 import { operation, provider, type Provider } from "./mail-provider.js";
 import { codexLogin, codexPlan } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
-import { codemapForNote, contextFolderFiles, workflowsForNote, writeContextFolder } from "./context/delivery.js";
+import { LESSON_LIMITS, codemapForNote, contextFolderFiles, lessonLines, noteLessons, workflowsForNote, writeContextFolder } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { AutomaticMessage, HttpFetch } from "@catervas/core";
@@ -110,7 +110,7 @@ import { WorkspaceItems, type DeletedPage, type WorkspaceItemSummary } from "./i
 import type { GoogleApp } from "./google.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { ARTIFACT_TOOL_NAMES, artifactCallIsForDesignSystem } from "./artifact-tools.js";
-import { proposalOrigin } from "./context/proposals.js";
+import { addWaitingLessons, proposalOrigin } from "./context/proposals.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
 import { ContextLearn } from "./context/learn.js";
 import { CodemapBuilder } from "./context/codemap/builder.js";
@@ -696,7 +696,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A saved or approved change of a code map note or a workflow reaches the files of each running agent at once.
     this.context.onChanged((groupId) => this.writeContextOfWorkspace(groupId));
     // context-cleanup starts itself when a context file nears its limit, run by an agent of the workspace (context/cleanup.ts).
-    this.contextCleanup = new ContextCleanup(this.context, { book: this.jobBook, runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)) });
+    this.contextCleanup = new ContextCleanup(this.context, {
+      book: this.jobBook,
+      runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)),
+      wakeupsFor: timerWakeups(this.store),
+    });
+    this.contextCleanup.start();
+    // A lesson that found its file full is added once a clean-up or a person made room (context/proposals.ts).
+    this.context.onChanged((groupId) => void addWaitingLessons(this.context, groupId));
     // context-learn looks once a week at the conversations that failed, set off by the first fault (context/learn.ts).
     this.contextLearn = new ContextLearn(this.context, {
       book: this.jobBook,
@@ -1250,14 +1257,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * What a run of a job or a loop gets on its first message: the project description and the memory (runNote). The runs
+   * What a run of a job or a loop gets on its first message: the project description, the memory and the lessons of the
+   * code map notes that fit its step (runNote). The runs
    * of Catervas's own jobs, such as context-cleanup, get nothing: their steps hold what they need.
    */
-  private runNoteFor(agentId: string, sessionId: string, groupId: string): string {
+  private runNoteFor(spec: AgentSpec, sessionId: string, groupId: string, step: string): string {
+    const agentId = spec.id;
     if (this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(sessionId)?.runId) !== null) return "";
     return runNote({
       project: this.context.byName(groupId, "project", "project")?.text ?? "",
       memory: this.context.byName(groupId, "memory", "memory")?.text ?? "",
+      home: this.runtime(spec).view(spec).home,
+      lessons: lessonLines(noteLessons(this.context, groupId), step, LESSON_LIMITS.run),
     });
   }
 
@@ -5028,6 +5039,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.threadPullRequests.close();
     this.threads.stop();
     this.contextLearn.close();
+    this.contextCleanup.close();
     this.codemapCheck.close();
     this.notices.close();
     this.detaching = true;
@@ -5309,14 +5321,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     // The first message of a conversation in a workspace also says what is going on there now, and which pages hold
     // the workspace's knowledge, so that the agent does not start blind. A run of a job or a loop gets only the project
-    // description and the memory (owner, 22 December 2026): its steps say what to do, and it must do exactly that, but
+    // description, the memory and the start of a few lessons (owner, 22 December 2026): its steps say what to do, and it must do exactly that, but
     // without the memory a daily job met faults that the workspace already knew.
     // A command to the agent's program, such as /compact, is left as it is too: what follows its name are its arguments.
     const delivery = this.contextSession(agentId, sessionId);
     let stamp: typeof delivery.stamp;
     if (record.spec.group && takesWorkspaceNote(text)) {
       if (this.store.runSessions(agentId).has(sessionId)) {
-        if (first) sent = withWorkspaceNote(sent, this.runNoteFor(agentId, sessionId, record.spec.group.groupId));
+        if (first) sent = withWorkspaceNote(sent, this.runNoteFor(record.spec, sessionId, record.spec.group.groupId, text));
       } else {
         const current = this.workspaceNoteFor(record.spec, sessionId, record.spec.group.groupId, text, delivery.stamp);
         sent = withWorkspaceNote(sent, current.note);

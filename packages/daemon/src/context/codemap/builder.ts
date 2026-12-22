@@ -111,9 +111,35 @@ export class CodemapBuilder {
     });
   }
 
+  /**
+   * Follow a repository that moved to a new owner: a mapped repository that the workspace no longer connects gives its
+   * code map, with the lessons in its notes, to the one connected repository of the same name that has no code map. Two
+   * of either leave it as it is, because nothing then says which one it became. Without this, the lessons stay under a
+   * name that no build and no check ever touches again. Gives back each move.
+   */
+  followMoved(groupId: string): { from: string; to: string }[] {
+    const connected = this.host.connection(groupId)?.repositories ?? null;
+    if (connected === null) return [];
+    const nameOf = (repository: string) => repository.slice(repository.lastIndexOf("/") + 1).toLowerCase();
+    const mapped = [...new Set(this.host.context.list(groupId).files.filter((file) => (file.kind === "codemap-index" || file.kind === "codemap-note") && file.repository).map((file) => file.repository!))];
+    const known = (list: readonly string[], repository: string) => list.some((each) => each.toLowerCase() === repository.toLowerCase());
+    const moves: { from: string; to: string }[] = [];
+    const left = mapped.filter((repository) => !known(connected, repository));
+    for (const from of left) {
+      const to = connected.filter((repository) => nameOf(repository) === nameOf(from) && !known(mapped, repository));
+      if (to.length !== 1 || left.filter((repository) => nameOf(repository) === nameOf(from)).length !== 1) continue;
+      const folder = (repository: string) => codemapNotePath(repository, "x").slice(0, -"x.md".length);
+      this.host.context.moveCodemap(groupId, from, to[0]!, (index) => index.replaceAll(`~/${folder(from)}`, `~/${folder(to[0]!)}`));
+      moves.push({ from, to: to[0]! });
+    }
+    return moves;
+  }
+
   /** Build the code map of one connected repository at the tip of the base branch. */
   async build(groupId: string, repository: string): Promise<CodemapBuild> {
     const { accountId, repository: name, all } = this.connected(groupId, repository);
+    // A first build under a repository's new name takes over the map and the lessons of the old name.
+    this.followMoved(groupId);
     const key = `${groupId}\n${name.toLowerCase()}`;
     if (this.running.has(key)) throw new CatervasError(409, `The code map of ${name} is being built already. Wait for it to finish.`);
     this.running.add(key);
