@@ -2602,12 +2602,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Model center ChatGPT sign-ins under way, by the agent whose Model center gets the plan: the agent whose harness runs it. */
   private readonly modelSignIns = new Map<string, string>();
   /** Sign-ins that Catervas runs through an installed Claude Code or Codex, by the agent whose Model center gets the plan. */
-  private readonly planSignIns = new Map<string, { kind: "claude" | "chatgpt"; stop: AbortController; prompt: SignInPrompt | null; send: ((code: string) => void) | null }>();
+  private readonly planSignIns = new Map<string, { kind: "claude" | "chatgpt"; stop: AbortController; prompt: SignInPrompt | null; send: ((code: string) => void) | null; ended: Promise<void> }>();
 
   /** Run one sign-in for an agent's Model center, with its page shown there while it waits for the person. */
   private async planSignIn<T>(agentId: string, kind: "claude" | "chatgpt", run: (under: { signal: AbortSignal; show: (prompt: SignInPrompt) => void; takesCode: (send: (code: string) => void) => void }) => Promise<T>): Promise<T> {
     if (this.modelSignIns.has(agentId)) throw new CatervasError(409, "A sign-in is already under way for this agent.");
-    const under = { kind, stop: new AbortController(), prompt: null as SignInPrompt | null, send: null as ((code: string) => void) | null };
+    let end = () => {};
+    const under = { kind, stop: new AbortController(), prompt: null as SignInPrompt | null, send: null as ((code: string) => void) | null, ended: new Promise<void>((resolve) => (end = resolve)) };
     this.modelSignIns.set(agentId, agentId);
     this.planSignIns.set(agentId, under);
     this.emitModelCenter(agentId);
@@ -2624,6 +2625,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.planSignIns.delete(agentId);
       this.modelSignIns.delete(agentId);
       if (this.store.getAgent(agentId)) this.emitModelCenter(agentId);
+      end();
     }
   }
 
@@ -2635,15 +2637,20 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const target = this.modelCenterAgent(agentId);
     const adapter = getAdapter(target.spec.harness.id);
     if (!adapter || !this.modelKindsOf(adapter).has("claude")) throw new CatervasError(400, `${adapter?.displayName ?? "This agent's program"} cannot use a Claude plan.`);
-    const { detected } = await this.usable("claude-code", "local");
-    const token = await this.planSignIn(agentId, "claude", (under) => claudeLogin(this.catervasHome, detected.path, under));
+    // The look for the program is part of the sign-in, so that a person can stop it from the first moment.
+    const token = await this.planSignIn(agentId, "claude", async (under) => {
+      const { detected } = await this.usable("claude-code", "local");
+      return claudeLogin(this.catervasHome, detected.path, under);
+    });
     return this.addModelKey(agentId, { key: token, kind: "claude", ...(label?.trim() && { label: label.trim() }) });
   }
 
-  /** Stop a sign-in under way that the person no longer wants. */
-  stopModelSignIn(agentId: string): void {
+  /** Stop a sign-in under way that the person no longer wants. It is over when this ends, so a new one can begin. */
+  async stopModelSignIn(agentId: string): Promise<void> {
     this.modelCenterAgent(agentId);
-    this.planSignIns.get(agentId)?.stop.abort();
+    const under = this.planSignIns.get(agentId);
+    under?.stop.abort();
+    await under?.ended;
   }
 
   /** Hand on the code that the maker's page showed, for a browser that could not come back to this computer. */
@@ -2681,8 +2688,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         ? target
         : this.store.listAgents().find(({ spec }) => spec.group?.groupId === groupId && spec.runtime.type === "local" && spec.harness.id === "codex");
       if (!codex) throw new CatervasError(409, `${targetAdapter.displayName} runs the ChatGPT sign-in itself. Start ${target.spec.name}, or create a local Codex agent in this workspace, then try again.`);
-      const { detected } = await this.usable("codex", "local");
       const tokens = await this.planSignIn(agentId, "chatgpt", async (under) => {
+        const { detected } = await this.usable("codex", "local");
         if (page === "browser") {
           const file = await codexBrowserLogin(this.catervasHome, detected.path, under);
           const signedIn = file === null ? null : codexTokens(file);
@@ -5010,6 +5017,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Delete an agent and its whole folder, the files it was working on included. */
   destroy(id: string): Promise<void> {
     this.limitResumes.clearAgent(id);
+    this.planSignIns.get(id)?.stop.abort();
     return this.locked(id, async () => {
       const record = this.record(id);
       this.setState(id, "stopping");

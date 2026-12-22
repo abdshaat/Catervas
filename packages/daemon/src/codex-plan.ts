@@ -58,6 +58,7 @@ export async function codexLogin(
     if (!result) throw new Error();
     return result;
   } catch {
+    if (signal?.aborted) throw new CatervasError(409, "The sign-in was stopped.");
     throw new CatervasError(502, "Codex did not complete ChatGPT sign-in. Check that your account allows device codes, then try again.");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

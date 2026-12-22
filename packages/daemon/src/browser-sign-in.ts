@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { runInPty } from "@catervas/runtimes";
+import { detectToolchains, runInPty } from "@catervas/runtimes";
 import { CatervasError } from "./errors.js";
 
 /**
@@ -67,6 +68,8 @@ function profile(root: string, maker: keyof typeof HOSTS) {
   for (const name of ["xdg-open", "wslview", "sensible-browser"]) fs.symlinkSync("open", path.join(bin, name));
   const env: Record<string, string> = { HOME: dir, BROWSER: opener, TERM: "xterm-256color" };
   for (const name of PASSED) if (process.env[name] !== undefined) env[name] = process.env[name]!;
+  // A program that a tool such as Volta or asdf starts looks for that tool in the home folder, which is another here.
+  for (const toolchain of detectToolchains(os.homedir(), process.env)) Object.assign(env, toolchain.env);
   // Without the folders of Windows, so that no program there opens the page by itself.
   const dirs = (process.env.PATH ?? "").split(":").filter((each) => each !== "" && !/^\/mnt\/[a-z](\/|$)/i.test(each));
   env.PATH = [bin, ...dirs].join(":");
@@ -84,10 +87,12 @@ function profile(root: string, maker: keyof typeof HOSTS) {
   };
 }
 
+const stopped = () => new CatervasError(409, "The sign-in was stopped.");
 const TOKEN = /sk-ant-oat\d\d-[A-Za-z0-9_-]{40,}/g;
 
 /** Sign in to a Claude plan with the installed Claude Code. Answers with a token that is valid for a year. */
 export async function claudeLogin(root: string, binary: string, handle: SignInHandle): Promise<string> {
+  if (handle.signal.aborted) throw stopped();
   const own = profile(root, "claude");
   try {
     return await new Promise<string>((resolve, reject) => {
@@ -106,7 +111,7 @@ export async function claudeLogin(root: string, binary: string, handle: SignInHa
         else reject(result);
       };
       const failed = () => new CatervasError(502, "Claude did not complete the sign-in. Try again.");
-      const cancel = () => finish(new CatervasError(409, "The sign-in was stopped."));
+      const cancel = () => finish(stopped());
       const limit = setTimeout(() => finish(new CatervasError(504, "The sign-in took too long. Try again.")), LIMIT_MS);
       handle.signal.addEventListener("abort", cancel);
       if (handle.signal.aborted) return cancel();
@@ -148,6 +153,7 @@ export async function claudeLogin(root: string, binary: string, handle: SignInHa
  * holds its port. A code to type is then the other way (`codexLogin`).
  */
 export async function codexBrowserLogin(root: string, binary: string, handle: SignInHandle): Promise<string | null> {
+  if (handle.signal.aborted) throw stopped();
   const own = profile(root, "codex");
   try {
     let shown = false;
@@ -164,7 +170,7 @@ export async function codexBrowserLogin(root: string, binary: string, handle: Si
       }, LIMIT_MS);
       const cancel = () => {
         child.kill("SIGKILL");
-        reject(new CatervasError(409, "The sign-in was stopped."));
+        reject(stopped());
       };
       handle.signal.addEventListener("abort", cancel);
       const read = (chunk: Buffer) => {

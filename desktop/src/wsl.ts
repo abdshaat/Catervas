@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import { readable, wslProgram } from "./host.js";
 
 /** One Linux system of WSL. */
@@ -57,7 +58,9 @@ export function wsl(args: string[], limitMs = 30_000): Promise<{ code: number | 
   });
 }
 
-/** Every Linux system of WSL. None when WSL is not on this computer. */
-export async function linuxSystems(): Promise<LinuxSystem[]> {
-  return readSystems((await wsl(["--list", "--verbose"])).out);
+/** Every Linux system of WSL. None when WSL is not on this computer, and null when Windows gave no answer in time. */
+export async function linuxSystems(): Promise<LinuxSystem[] | null> {
+  if (!fs.existsSync(wslProgram())) return [];
+  const { code, out } = await wsl(["--list", "--verbose"], 60_000);
+  return code === null ? null : readSystems(out);
 }

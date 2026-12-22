@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import type { DaemonPaths } from "@catervas/core";
 import { Tunnel } from "@catervas/core/tunnel";
-import { compareVersions, createBackup, ownInstall, type DaemonInfo, type Install } from "@catervas/daemon";
+import { compareVersions, ownInstall, type DaemonInfo, type Install } from "@catervas/daemon";
 
 /** What the app hears first. */
 export type DesktopHello =
@@ -34,8 +34,11 @@ export type DesktopHello =
       /** How long the person's shell took to say its PATH, and the start after it, in milliseconds. */
       took?: { shell: number; start: number };
     }
+  /** Said every few seconds while something takes long, such as the backup before an update. */
+  | { type: "working"; what: "backup" }
   | { type: "problem"; text: string; log: string };
 
+const WINDOWS_DIR = /^\/mnt\/[a-z](\/|$)/i;
 const DEFAULT_PORT = 4777;
 const START_LIMIT_MS = 40_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -67,12 +70,14 @@ export function shellPath(shell: string | null = os.userInfo().shell, limitMs = 
 export function joinPath(own: string | null, given: string | undefined, bundled: string): string {
   const seen = new Set<string>();
   const dirs = `${own ?? ""}:${given ?? ""}:/usr/local/bin:/usr/bin:/bin`.split(":").filter((dir) => dir !== "" && !seen.has(dir) && seen.add(dir));
-  const windows = (dir: string) => /^\/mnt\/[a-z](\/|$)/i.test(dir);
+  const windows = (dir: string) => WINDOWS_DIR.test(dir);
   return [...dirs.filter((dir) => !windows(dir) && dir !== bundled), bundled, ...dirs.filter(windows)].join(":");
 }
 
-function onPath(program: string, dirs: string): boolean {
+/** Whether Linux itself has the program. One in a folder of Windows does not count. */
+export function onPath(program: string, dirs: string): boolean {
   return dirs.split(":").some((dir) => {
+    if (WINDOWS_DIR.test(dir)) return false;
     try {
       fs.accessSync(path.join(dir, program), fs.constants.X_OK);
       return true;
@@ -137,6 +142,24 @@ export function removeOldCopies(own: string, running: string[] = programsRunning
   return removed;
 }
 
+/**
+ * Whether the process that daemon.json names is still Catervas. After the power went off the file is still there, and
+ * its number can belong to another program by now. `boot` is when the computer started.
+ */
+export function stillCatervas(info: DaemonInfo, commandLine: string | null, boot: number): boolean {
+  if (info.startedAt < boot - 5_000) return false;
+  return commandLine === null || /catervas|\/(daemon|cli)\/dist\/main\.js/i.test(commandLine);
+}
+
+function commandLineOf(pid: number): string | null {
+  try {
+    if (fs.existsSync("/proc/self/cmdline")) return fs.readFileSync(`/proc/${pid}/cmdline`, "latin1").replaceAll("\0", " ");
+    return execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 });
+  } catch {
+    return null;
+  }
+}
+
 export interface DesktopOptions {
   paths: DaemonPaths;
   daemonEntry: string;
@@ -154,10 +177,16 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
   const own = ownInstall();
   const log = path.join(paths.logs, "daemon.log");
 
+  /** The process that was seen to be Catervas, so that it is looked at once. */
+  let checked = 0;
   const running = (): DaemonInfo | null => {
     try {
       const info = JSON.parse(fs.readFileSync(paths.info, "utf8")) as DaemonInfo;
       process.kill(info.pid, 0);
+      if (checked !== info.pid) {
+        if (!stillCatervas(info, commandLineOf(info.pid), Date.now() - os.uptime() * 1_000)) return null;
+        checked = info.pid;
+      }
       return info;
     } catch {
       return null;
@@ -230,6 +259,30 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     busy = false;
   }
 
+  /** Stop the agents that run, so that nothing goes on without Catervas after the person quit. */
+  async function stopAgents(): Promise<void> {
+    const info = running();
+    if (!info) return;
+    const { token } = JSON.parse(fs.readFileSync(paths.auth, "utf8")) as { token: string };
+    const call = (method: string, route: string) => fetch(`http://127.0.0.1:${info.port}${route}`, { method, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5_000) });
+    const agents = (await (await call("GET", "/api/agents")).json()) as { id: string; state: string }[];
+    await Promise.allSettled(agents.filter((agent) => agent.state === "running").map((agent) => call("POST", `/api/agents/${agent.id}/stop`)));
+  }
+
+  async function backup(): Promise<void> {
+    // The app waits only so long for an answer, and a copy of much work takes longer. It hears that the work goes on.
+    // The copy itself holds this process up, so it runs in one of its own.
+    tunnel.send({ type: "working", what: "backup" } satisfies DesktopHello);
+    const beat = setInterval(() => tunnel.send({ type: "working", what: "backup" } satisfies DesktopHello), 5_000);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        execFile(process.execPath, [process.argv[1]!, "backup"], { env: process.env }, (error, _out, said) => (error ? reject(new Error(said.trim().split("\n").pop() || error.message)) : resolve()));
+      });
+    } finally {
+      clearInterval(beat);
+    }
+  }
+
   async function open(replace: boolean): Promise<void> {
     let info = running();
     if (info && !(await healthy(info.port))) {
@@ -244,7 +297,7 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     const older = info !== null && own?.kind === "ready" && info.kind === "ready" && info.version !== undefined && compareVersions(own.version, info.version) > 0;
     if (info && (replace || older)) {
       ours = false;
-      if (fs.existsSync(paths.db)) await createBackup(paths.home);
+      if (fs.existsSync(paths.db)) await backup();
       if (!(await stop())) return tunnel.send({ type: "problem", text: "The Catervas that runs did not stop. Restart the computer, then open Catervas again.", log } satisfies DesktopHello);
       info = null;
     }
@@ -262,10 +315,11 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
 
   tunnel.on("message", (message) => {
     const type = (message as { type?: unknown } | null)?.type;
-    if (type === "replace") void open(true).catch(failed);
+    if (type === "ping") tunnel.send({ type: "pong" });
+    else if (type === "replace") void open(true).catch(failed);
     else if (type === "stop") {
       ours = false;
-      void stop().then((stopped) => tunnel.send({ type: "stopped", stopped }));
+      void stopAgents().catch(() => undefined).then(stop).then((stopped) => tunnel.send({ type: "stopped", stopped }));
     }
   });
   const failed = (error: Error) => tunnel.send({ type: "problem", text: `Catervas did not start. ${error.message}`, log } satisfies DesktopHello);

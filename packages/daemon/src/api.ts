@@ -1009,7 +1009,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return reply.code(204).send();
     });
     routes.post<{ Params: Params }>("/api/agents/:id/model-center/sign-in/stop", async (request, reply) => {
-      manager.stopModelSignIn(request.params.id);
+      await manager.stopModelSignIn(request.params.id);
       return reply.code(204).send();
     });
     routes.patch<{ Params: SourceParams }>("/api/agents/:id/model-center/sources/:source", async (request) => {

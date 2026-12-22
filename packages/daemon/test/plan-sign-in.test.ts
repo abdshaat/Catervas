@@ -103,7 +103,15 @@ describe("connecting a new agent to the person's plan", () => {
     await page(agentId);
     await client.call("POST", `/api/agents/${agentId}/model-center/sign-in/stop`);
     expect(await signIn).toBe("The sign-in was stopped.");
+    // The stop answers once the old sign-in is over, so the next one can begin at once, and be stopped at once too.
     expect((await center(agentId)).signingIn).toBeNull();
+    const next = client.call("POST", `/api/agents/${agentId}/model-center/claude`, {}).then(
+      () => "signed in",
+      (error: Error) => error.message,
+    );
+    await sleep(5);
+    await client.call("POST", `/api/agents/${agentId}/model-center/sign-in/stop`);
+    expect(await next).toBe("The sign-in was stopped.");
     await expect(client.call("POST", `/api/agents/${agentId}/model-center/sign-in/code`, { code: "abcd#efgh" })).rejects.toMatchObject({ status: 409 });
     await expect(client.call("POST", `/api/agents/${agentId}/model-center/sign-in/code`, { code: "ab\u0003cd" })).rejects.toMatchObject({ status: 400 });
   });

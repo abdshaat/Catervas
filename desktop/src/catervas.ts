@@ -50,7 +50,9 @@ export class Catervas {
 
   private async host(): Promise<Host> {
     if (this.options.platform !== "win32") return new ThisComputer();
-    const system = chooseSystem(await linuxSystems(), this.options.chosen());
+    const systems = await linuxSystems();
+    if (systems === null) throw new Obstacle("Linux for Windows did not answer", "Windows is possibly still busy with its start. Wait a moment, then try again.");
+    const system = chooseSystem(systems, this.options.chosen());
     if (system === null) {
       throw new Obstacle("One step first", "Catervas runs in Linux for Windows (WSL), a free part of Windows from Microsoft. Windows asks for your permission to install it.", "install-wsl");
     }
@@ -76,13 +78,13 @@ export class Catervas {
       });
     }
     onProgress({ at: "start", first: !seen.ready });
-    const connection = await Connection.open(host, archive);
-    if (this.closed) return connection.close();
+    const connection = await Connection.open(host, archive, () => onProgress({ at: "backup" }));
     this.connection = connection;
     connection.once("lost", () => {
       this.connection = null;
       if (!this.closed) void this.comeBack();
     });
+    if (this.closed) return;
     connection.on("ready", onReady);
     onReady(connection.ready);
   }
@@ -113,7 +115,7 @@ export class Catervas {
     const { wslProgram } = await import("./host.js");
     const shell = path.win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     return new Promise((resolve) => {
-      const child = spawn(shell, ["-NoProfile", "-NonInteractive", "-Command", `Start-Process -FilePath '${wslProgram()}' -ArgumentList '--install' -Verb RunAs -Wait`], { windowsHide: true, stdio: "ignore" });
+      const child = spawn(shell, ["-NoProfile", "-NonInteractive", "-Command", `Start-Process -FilePath '${wslProgram()}' -ArgumentList '--install' -Verb RunAs -Wait -PassThru | ForEach-Object { exit $_.ExitCode }`], { windowsHide: true, stdio: "ignore" });
       child.once("error", () => resolve(false));
       child.once("close", (code) => resolve(code === 0));
     });
@@ -124,9 +126,16 @@ export class Catervas {
     return (await wsl(["--set-version", this.system, "2"], 20 * 60_000)).code === 0;
   }
 
-  /** Close the connection when the app quits. A Catervas that belongs to the app stops with it. */
+  /** Make sure of the connection at once, after the computer slept. */
+  check(): void {
+    this.connection?.ping(8_000);
+  }
+
+  /** Close the connection when the app quits. A Catervas that belongs to the app stops with it, and so do its agents. */
   async quit(): Promise<void> {
     this.closed = true;
+    // One that is on its way up is waited for, or it would go on without the app.
+    await this.opening?.catch(() => undefined);
     const connection = this.connection;
     this.connection = null;
     if (!connection) return;

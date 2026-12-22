@@ -56,7 +56,7 @@ async function catervas(name, programs) {
   const { token } = JSON.parse(fs.readFileSync(path.join(scratch, "data", "auth.json"), "utf8"));
   return { address: `http://127.0.0.1:${port}/#token=${token}`, stop: () => daemon.kill("SIGTERM"), name };
 }
-async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "Claude" } = {}) {
+async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "Claude", reload = false } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: scheme });
   const name = (what) => path.join(shots, `start-${of.name}-${what}-${scheme}-${width}.png`);
   if (scheme === "dark") await page.addInitScript(() => localStorage.setItem("catervas-theme", "dark"));
@@ -92,6 +92,18 @@ async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "
     await again.waitFor({ timeout: 20_000 });
     await page.bringToFront();
     const back = new URL(await again.getAttribute("href")).searchParams.get("redirect_uri");
+    if (reload) {
+      // The page is loaded again in the middle. The sign-in goes on, and the message waits in the agent's chat.
+      await page.reload();
+      await page.getByText("Claude asks in your browser").waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: name("7-reloaded") });
+      await fetch(`${back}?code=yes`);
+      await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some((box) => box.value.startsWith("Build a one-page website")), null, { timeout: 15_000 });
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: name("8-after-reload") });
+      return void (await page.close());
+    }
     await fetch(`${back}?code=yes`);
     await page.getByRole("heading", { name: "What should your agent do first?" }).waitFor({ state: "detached", timeout: 15_000 });
     await page.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 15_000 });
@@ -102,7 +114,7 @@ async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "
 }
 for (const [name, programs, options] of [
   ["both", ["claude", "codex"], {}],
-  ["dark", ["claude", "codex"], { scheme: "dark" }],
+  ["dark", ["claude", "codex"], { scheme: "dark", reload: true }],
   ["narrow", ["claude", "codex"], { width: 420, height: 760 }],
   ["chatgpt", ["claude", "codex"], { plan: "ChatGPT" }],
   ["none", [], { plan: null }],

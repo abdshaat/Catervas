@@ -181,6 +181,8 @@ class TunnelStream extends Duplex {
     readonly id: number,
   ) {
     super({ allowHalfOpen: true, readableHighWaterMark: PIECE });
+    // A connection can break before the one who asked for it listens. Its end is told by "close" as well.
+    this.on("error", () => undefined);
   }
 
   arrived(bytes: Buffer | null): void {

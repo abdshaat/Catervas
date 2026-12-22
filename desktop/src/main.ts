@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell, Tray, type MenuItemConstructorOptions, type Session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, protocol, screen, session, shell, Tray, type MenuItemConstructorOptions, type Session } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { Catervas } from "./catervas.js";
@@ -16,7 +16,8 @@ declare const ARCHIVE: Omit<Archive, "file"> & { name: string };
 
 const WINDOWS = process.platform === "win32";
 const MAC = process.platform === "darwin";
-const HIDDEN = process.argv.includes("--hidden");
+/** Started with the computer, so the window waits until the person asks for it. */
+const hidden = () => process.argv.includes("--hidden") || (process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin);
 const began = Date.now();
 /** A line in the app's log. It never holds the secret of Catervas or anything of the person's work. */
 const note = (text: string) => {
@@ -165,7 +166,7 @@ async function main(): Promise<void> {
     openDashboard(next);
   }
 
-  function openDashboard(address: string, visible = !HIDDEN): void {
+  function openDashboard(address: string, visible = !hidden()): void {
     const window = new BrowserWindow({ ...place(), ...LOOK, backgroundColor: colour(), show: false, webPreferences: { ...SAFE, session: pages } });
     dashboard = window;
     window.webContents.setUserAgent(`${window.webContents.getUserAgent().replace(/ (catervas-desktop|Catervas|Electron)\/\S+/g, "")} CatervasDesktop/${app.getVersion()}`);
@@ -213,7 +214,9 @@ async function main(): Promise<void> {
   function keepInside(window: BrowserWindow): void {
     const contents = window.webContents;
     contents.setWindowOpenHandler(({ url }) => {
-      openOutside(url);
+      // A picture or a mockup of Catervas itself, which the person's browser is not signed in to see.
+      if (origin !== null && outsideLink(url)?.origin === origin) openInside(url);
+      else openOutside(url);
       return { action: "deny" };
     });
     const stay = (event: { preventDefault(): void }, url: string) => {
@@ -235,6 +238,13 @@ async function main(): Promise<void> {
     });
   }
 
+  /** Another page of Catervas, in a window of its own with the same locks. */
+  function openInside(address: string): void {
+    const window = new BrowserWindow({ ...LOOK, width: 1100, height: 800, backgroundColor: colour(), webPreferences: { ...SAFE, session: pages } });
+    keepInside(window);
+    void window.loadURL(address);
+  }
+
   function openOutside(address: string): void {
     const link = outsideLink(address);
     if (!link) return note("a link that is not a web address was not opened");
@@ -248,10 +258,9 @@ async function main(): Promise<void> {
     const window = dashboard ?? first;
     // The page of the dashboard is gone, but the connection is there.
     if (!window && origin && catervas.ready) return openDashboard(origin, true);
-    if (!window) {
-      showFirst();
-      return void catervas.open();
-    }
+    // A connection that could not come back is tried again when the person asks for the window.
+    if (!catervas.ready) void catervas.open();
+    if (!window) return void showFirst();
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
@@ -294,7 +303,7 @@ async function main(): Promise<void> {
   }
 
   async function chooseLinux(): Promise<void> {
-    const systems = (await linuxSystems()).filter((system) => system.version === 2 && !/^(docker|rancher|podman)-/i.test(system.name));
+    const systems = ((await linuxSystems()) ?? []).filter((system) => system.version === 2 && !/^(docker|rancher|podman)-/i.test(system.name));
     const { response } = await dialog.showMessageBox({
       type: "question",
       message: "Where should Catervas run?",
@@ -306,7 +315,7 @@ async function main(): Promise<void> {
     const next = systems[response];
     if (!next || next.name === catervas.system) return;
     change({ linux: next.name });
-    app.relaunch();
+    app.relaunch({ args: process.argv.slice(1).filter((each) => each !== "--hidden") });
     await quit();
   }
 
@@ -336,7 +345,7 @@ async function main(): Promise<void> {
       if (dashboard && !dashboard.isDestroyed()) change({ window: { ...dashboard.getNormalBounds(), maximized: dashboard.isMaximized() } });
       dashboard?.hide();
       first?.hide();
-      await Promise.race([catervas.quit(), new Promise((resolve) => setTimeout(resolve, 8_000))]);
+      await Promise.race([catervas.quit(), new Promise((resolve) => setTimeout(resolve, 20_000))]);
       ports.close();
       door?.close();
       tray?.destroy();
@@ -367,7 +376,8 @@ async function main(): Promise<void> {
   }
 
   note(`Catervas ${app.getVersion()} with ${ARCHIVE.version} for ${ARCHIVE.target}`);
-  if (!HIDDEN) showFirst();
+  powerMonitor.on("resume", () => catervas.check());
+  if (!hidden()) showFirst();
   await catervas.open();
 }
 

@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Tunnel } from "@catervas/core/tunnel";
-import { freePort, joinPath, removeOldCopies, shellPath, type DesktopHello } from "../src/desktop.js";
+import { freePort, joinPath, onPath, removeOldCopies, shellPath, stillCatervas, type DesktopHello } from "../src/desktop.js";
 
 const main = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 let home: string;
@@ -76,10 +76,22 @@ describe("catervas desktop", () => {
     expect(second.hello).toMatchObject({ type: "ready", port, started: false, token });
     expect(pid()).toBe(before);
 
-    // Asked to, it puts its own Catervas in the place of the one that runs, after a backup.
-    const answer = second.next();
+    const pong = second.next();
+    second.tunnel.send({ type: "ping" });
+    expect(await pong).toEqual({ type: "pong" });
+
+    // Asked to, it puts its own Catervas in the place of the one that runs, after a backup. It says that it is at work.
+    const answers: DesktopHello[] = [];
+    const answer = new Promise<DesktopHello>((resolve) =>
+      second.tunnel.on("message", (message) => {
+        answers.push(message as DesktopHello);
+        if ((message as DesktopHello).type !== "working") resolve(message as DesktopHello);
+      }),
+    );
     second.tunnel.send({ type: "replace" });
     expect(await answer).toMatchObject({ type: "ready", port, started: true, token });
+    expect(answers[0]).toEqual({ type: "working", what: "backup" });
+    second.tunnel.removeAllListeners("message");
     expect(pid()).not.toBe(before);
     expect(fs.readdirSync(path.join(home, "backups")).length).toBeGreaterThan(0);
 
@@ -110,6 +122,18 @@ describe("catervas desktop", () => {
   });
 });
 
+describe("the Catervas that daemon.json names", () => {
+  const info = { pid: 412, port: 4777, startedAt: 1_000_000 };
+  it("counts only when it started after the computer did and its process is still Catervas", () => {
+    expect(stillCatervas(info, "/x/node/bin/node /x/app/node_modules/@catervas/daemon/dist/main.js", 900_000)).toBe(true);
+    expect(stillCatervas(info, "node packages/cli/dist/main.js start --foreground", 900_000)).toBe(true);
+    // The power went off, and the number belongs to another program now.
+    expect(stillCatervas(info, "/lib/systemd/systemd --user", 900_000)).toBe(false);
+    expect(stillCatervas(info, "/x/daemon/dist/main.js", 2_000_000)).toBe(false);
+    expect(stillCatervas(info, null, 900_000)).toBe(true);
+  });
+});
+
 describe("the copies that updates leave behind", () => {
   it("go away, but for the one in use, one that an agent runs from, and what is not a copy", () => {
     const top = path.join(home, "catervas-app");
@@ -136,6 +160,12 @@ describe("the PATH that Catervas starts with", () => {
   it("is the one of the person's own shell, whatever the shell prints beside it", async () => {
     const file = shell(`echo "Welcome back, Ada"; PATH="/home/ada/.nvm/bin:$PATH"; export PATH; shift; sh -c "$1"; echo bye`);
     expect(await shellPath(file)).toMatch(/^\/home\/ada\/\.nvm\/bin:/);
+  });
+
+  it("does not take the npm of Windows for one of Linux", () => {
+    fs.writeFileSync(path.join(home, "npm"), "", { mode: 0o755 });
+    expect(onPath("npm", `/nowhere:${home}`)).toBe(true);
+    expect(onPath("npm", "/mnt/c/Program Files/nodejs:/nowhere")).toBe(false);
   });
 
   it("does not wait for a shell that never ends", async () => {

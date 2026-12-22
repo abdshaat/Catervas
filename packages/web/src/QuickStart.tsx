@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { KindMark } from "./ModelCenter";
 import { PlanSignIn } from "./PlanSignIn";
 import { QUICK_WORDS as WORDS, START_IDEAS, START_NAME, startPrograms, type StartProgram, type StartStep } from "./quickStart";
+import { chatDraftKey, keepChatDraft } from "./chatDrafts";
 import { store, useCatervas } from "./store";
 import { Button, LogoMark } from "./ui";
 
@@ -45,6 +46,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
   const box = useRef<HTMLTextAreaElement>(null);
   // Each press of the button is one try. A try that was stopped must not go on when its answer comes later.
   const attempt = useRef(0);
+  const installs = useRef(new Map<string, Promise<string | null>>());
 
   useEffect(() => {
     void store.signedInPrograms().then(setSignedIn);
@@ -56,13 +58,19 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
   const busy = step !== null;
 
   /** The workspace and its agent, made once. Another program after a stopped try gets a new agent. */
-  async function prepare(program: StartProgram): Promise<{ groupId: string; agentId: string } | string> {
+  async function prepare(program: StartProgram, stopped: () => boolean): Promise<{ groupId: string; agentId: string } | string | null> {
     if (program.prepare !== null) {
-      const failed = await store.installHarness(program.id);
+      // An installation goes on when the person stops the try, and the next try for the same program joins it.
+      const under = installs.current.get(program.id) ?? store.installHarness(program.id);
+      installs.current.set(program.id, under);
+      const failed = await under;
+      installs.current.delete(program.id);
+      if (stopped()) return null;
       if (failed) return failed;
     }
     if (made && made.program === program.id) return made;
     if (made) await store.closeGroup(made.groupId);
+    if (stopped()) return null;
     setMade(null);
     // The page stays open while the workspace is made.
     store.askFirstUse(true);
@@ -70,9 +78,13 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
     const groupId = store.snapshot().selectedGroupId!;
     const agentId = store.snapshot().groups.find((group) => group.id === groupId)?.members[0];
     if (!agentId) return "Catervas could not make the agent. Try again.";
-    await store.changeFirstUse({ use: "other", asked: true }, { keepAsking: true });
     const next = { groupId, agentId, program: program.id };
     setMade(next);
+    // Behind this page the agent's chat is open already, with the message in its box. A reload in the middle of the
+    // sign-in then shows both, and nothing that the person wrote is lost.
+    keepChatDraft(chatDraftKey(agentId, null), text);
+    void store.selectAgent(agentId, "chat");
+    await store.changeFirstUse({ use: "other", asked: true }, { keepAsking: true });
     return next;
   }
 
@@ -82,8 +94,8 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
     const stopped = () => mine !== attempt.current;
     setProblem(null);
     setStep("prepare");
-    const ready = await prepare(program);
-    if (stopped()) return;
+    const ready = await prepare(program, stopped);
+    if (stopped() || ready === null) return;
     if (typeof ready === "string") {
       setProblem(ready);
       setStep(null);
@@ -105,6 +117,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
   async function open(agentId: string) {
     const message = text.trim();
     keepDraft("");
+    keepChatDraft(chatDraftKey(agentId, null), "");
     if (message !== "") void store.promptFromHome(agentId, message);
     else {
       void store.selectAgent(agentId, "chat");
@@ -132,10 +145,13 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
     const mine = ++attempt.current;
     setProblem(null);
     setStep("prepare");
-    const ready = await prepare(program);
-    if (mine !== attempt.current) return;
+    const ready = await prepare(program, () => mine !== attempt.current);
+    if (mine !== attempt.current || ready === null) return;
     setStep(null);
     if (typeof ready === "string") return setProblem(ready);
+    // The message waits in the chat's box, under the panel that takes the key.
+    keepChatDraft(chatDraftKey(ready.agentId, null), text);
+    keepDraft("");
     void store.selectAgent(ready.agentId, "chat");
     store.askFirstUse(false);
   }
