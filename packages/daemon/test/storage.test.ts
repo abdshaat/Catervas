@@ -78,6 +78,8 @@ describe("what Catervas keeps on this computer", () => {
   it("adds up each part, and counts nothing two times", async () => {
     const agent = await client.createAgent({ start: false });
     const paths = agentPaths(agent.id, home);
+    // An agent has files of its own from the start, such as its skills.
+    const first = Object.fromEntries((await measured()).parts.map((each) => [each.part, each.bytes!]));
     put(path.join(paths.home, ".cache/pip/wheel"), 3_000_000);
     put(path.join(paths.home, "notes.md"), 1_000_000);
     put(path.join(paths.workspace, "movie.bin"), 5_000_000);
@@ -86,8 +88,8 @@ describe("what Catervas keeps on this computer", () => {
     const view = await measured();
     const bytes = Object.fromEntries(view.parts.map((each) => [each.part, each.bytes!]));
     const about = (part: string, expected: number) => {
-      expect(bytes[part], part).toBeGreaterThanOrEqual(expected);
-      expect(bytes[part], part).toBeLessThan(expected + 500_000);
+      expect(bytes[part]! - first[part]!, part).toBeGreaterThanOrEqual(expected);
+      expect(bytes[part]! - first[part]!, part).toBeLessThan(expected + 500_000);
     };
     about("downloads", 3_000_000);
     about("agents", 1_000_000);
