@@ -39,7 +39,7 @@ export function Button({ children, onPress, kind = "plain", disabled, busy, labe
         style,
       ]}
     >
-      {busy ? <ActivityIndicator color={ink} /> : <Text style={{ color: ink, fontSize: 15, fontWeight: "600" }}>{children}</Text>}
+      {busy ? <ActivityIndicator color={ink} /> : <Text style={{ color: ink, fontSize: 15, fontWeight: "600", textAlign: "center" }}>{children}</Text>}
     </Pressable>
   );
 }
@@ -89,7 +89,7 @@ export function Row({ title, detail, state, inCard, onPress }: { title: string; 
 
 export const styles = StyleSheet.create({
   heading: { fontSize: 13, fontWeight: "600", marginTop: 28, marginBottom: 8, paddingHorizontal: 20 },
-  button: { minHeight: 44, borderRadius: 10, paddingHorizontal: 16, alignItems: "center", justifyContent: "center" },
+  button: { minHeight: 44, maxWidth: "100%", borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8, alignItems: "center", justifyContent: "center" },
   card: { borderRadius: 14, borderWidth: 1, padding: 16, marginHorizontal: 16, marginBottom: 12, gap: 12 },
   state: { flexDirection: "row", alignItems: "center", gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
