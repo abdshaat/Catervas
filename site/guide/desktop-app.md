@@ -4,6 +4,10 @@ description: Install Catervas as an app on Windows or a Mac, connect your Claude
 
 # The desktop app
 
+::: info Not available yet
+The app has no signature yet, so the releases of Catervas do not hold it. Until then, [install Catervas from its repository](/guide/getting-started). This page describes the app for the time when it is available.
+:::
+
 The desktop app is the quickest way to start. It brings everything that Catervas needs, so you install no Node.js and type no command.
 
 ## What you need
