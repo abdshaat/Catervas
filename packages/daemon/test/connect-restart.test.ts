@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import WebSocket from "ws";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { StoredEvent } from "@catervas/core";
 import type { GroupView, LibraryConnector, SessionView } from "../src/index.js";
 import { carryOnWaitingMessage } from "../src/manager.js";
@@ -290,5 +290,29 @@ describe("connecting something to a running agent", () => {
     states.close();
     expect((await client.agent(stopped.id)).state).toBe("stopped");
     expect(turnsEnded(await client.events(stopped.id))).toBe(0);
+  });
+});
+
+describe("a connector chosen while the agent starts", () => {
+  it("does not start the agent a second time when this start has the choice already, so that no message is cut off", async () => {
+    const home = tempHome();
+    const client = await boot(home);
+    try {
+      const agent = await client.createAgent({ start: false });
+      const inside = client.daemon.manager as unknown as { restartToConnect(id: string, connectors: string[]): Promise<void>; store: { getAgent(id: string): { epoch: number } } };
+      const starting = client.call("POST", `/api/agents/${agent.id}/start`);
+      await vi.waitFor(async () => expect((await client.agent(agent.id)).state).toBe("starting"), { interval: 2 });
+      await inside.restartToConnect(agent.id, ["Gmail"]);
+      await starting;
+      const { epoch } = inside.store.getAgent(agent.id);
+      const session = await client.newSession(agent.id);
+      expect(await client.ask(agent.id, session.id, "echo hello")).toContain("hello");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(inside.store.getAgent(agent.id).epoch).toBe(epoch);
+    } finally {
+      await client.destroyAll();
+      await client.daemon.close();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 });
