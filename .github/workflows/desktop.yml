@@ -32,6 +32,13 @@ jobs:
       - run: pnpm test
         if: always()
         working-directory: desktop
+      - name: Pictures of each moment of the first start
+        if: always()
+        run: node e2e/pages.mjs
+        working-directory: desktop
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pages, path: desktop/e2e/shots/pages, if-no-files-found: warn }
 
   # The ready-made Catervas, on the oldest system it is for, so that it runs on every newer one too. The built files
   # are the same for every system, so the Mac takes them from here and adds only its own native parts.
@@ -75,6 +82,16 @@ jobs:
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - uses: actions/upload-artifact@v4
         with: { name: Catervas-Mac, path: "release/desktop/*.dmg", retention-days: 14, compression-level: 0 }
+      - run: bash desktop/e2e/mac.sh
+      - name: Walk through the app
+        working-directory: desktop
+        env: { WALK_CA: /opt/walk/ca.pem, CATERVAS_KEYCHAIN: "off" }
+        run: node e2e/walk.mjs ../release/desktop/mac-arm64/Catervas.app/Contents/MacOS/Catervas
+      - run: tail -n 40 /opt/walk/model.log
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: walk-mac, path: desktop/e2e/shots, if-no-files-found: warn }
 
   windows:
     needs: runtime
@@ -87,12 +104,6 @@ jobs:
         with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
       - uses: actions/download-artifact@v4
         with: { name: runtime-linux-x64, path: release }
-      # The Linux system is prepared while the app is built.
-      - name: Prepare Linux beside the build
-        shell: pwsh
-        run: |
-          $env:WSL_UTF8 = "1"
-          Start-Process pwsh -ArgumentList "-NoProfile","-File","desktop/e2e/linux.ps1" -RedirectStandardOutput linux.log -RedirectStandardError linux.err -WindowStyle Hidden
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
       - run: node scripts/build.mjs && pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version")
@@ -100,17 +111,18 @@ jobs:
         shell: bash
       - uses: actions/upload-artifact@v4
         with: { name: Catervas-Setup, path: "release/desktop/Catervas-Setup-*.exe", retention-days: 14, compression-level: 0 }
-      - name: Wait for Linux
+      - name: Prepare a Linux system
         shell: pwsh
-        run: |
-          for ($i = 0; $i -lt 200 -and -not (Test-Path linux.done); $i++) { Start-Sleep 2 }
-          Get-Content linux.log, linux.err
-          if (-not (Test-Path linux.done)) { exit 1 }
+        run: ./desktop/e2e/linux.ps1
       - name: Walk through the installed app
         working-directory: desktop
         shell: bash
         env: { WALK_CA: /opt/walk/ca.pem }
         run: node e2e/walk.mjs ../release/desktop/Catervas-Setup-*.exe
+      - name: What the stand-in model was asked
+        if: always()
+        shell: bash
+        run: MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u root --exec tail -n 40 /opt/walk/model.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: walk-windows, path: desktop/e2e/shots, if-no-files-found: warn }

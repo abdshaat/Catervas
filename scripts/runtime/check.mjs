@@ -66,7 +66,9 @@ try {
 }
 
 // Systems with nothing in them. `--version` of Node.js and opening a database show that the native parts load.
-if (process.platform === "linux" && spawnSync("docker", ["info"]).status === 0) {
+const docker = process.platform === "linux" ? spawnSync("docker", ["info"], { encoding: "utf8" }) : null;
+if (docker && docker.status !== 0) console.log(`Docker is not here, so the bare systems were not tried: ${docker.stderr || docker.error}`);
+if (docker?.status === 0) {
   for (const image of ["debian:12-slim", "ubuntu:22.04", "ubuntu:24.04", "fedora:41"]) {
     const script = `mkdir /c && tar -xzf /a.tgz -C /c && cd /c/app/node_modules/@catervas/daemon && /c/node/bin/node -e '
       const { createRequire } = require("module"); const need = createRequire("/c/app/node_modules/@catervas/daemon/dist/index.js");

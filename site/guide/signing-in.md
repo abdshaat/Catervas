@@ -12,7 +12,7 @@ The line under the tabs names the agent's program and the kinds of key that the 
 
 A Model center keeps any number of each kind:
 
-- For Claude Code: API keys from Anthropic, and Claude subscription tokens, which the command `claude setup-token` prints.
+- For Claude Code: API keys from Anthropic, and Claude plans.
 - For Codex: ChatGPT plans, one for each ChatGPT account.
 
 The **Model** section of an agent's settings says which key it uses. **Open the Model center** opens the workspace's **Settings** on that agent's tab.
@@ -27,15 +27,16 @@ To add a key:
 
 Catervas reads the start of the key to find its maker. If Catervas does not know the start, it refuses the key and sends it nowhere.
 
-Codex can use a ChatGPT plan without an API key. To add a plan to a Codex agent:
+To add a Claude or ChatGPT plan, you copy nothing:
 
 1. Open the workspace's **Settings**, and choose the agent's tab in the Model center.
-2. Press **Add** beside **ChatGPT plan**.
-3. Press **Open the ChatGPT sign-in page** and sign in to OpenAI.
-4. Enter the code that the Model center shows. Enter it only on the OpenAI page.
-5. When the plan appears under **ChatGPT plan**, start or restart the agent.
+2. Press **Add** beside **Claude subscription** or **ChatGPT plan**. Your browser opens.
+3. Approve on the page of Claude or ChatGPT.
+4. When the plan appears in the Model center, start or restart the agent.
 
-The plan then shows under ChatGPT plan, named after its account.
+If your browser cannot come back to Catervas, press **The page shows a code** for Claude, or **Use a code instead** for ChatGPT.
+
+A ChatGPT plan is named after its account.
 
 A ChatGPT sign-in must be renewed often, and OpenAI ends the old sign-in at each renewal. So Catervas keeps the plan's sign-in and renews it before it expires, and the agent gets only the current pass.
 
@@ -86,37 +87,18 @@ An agent starts on one kind, such as an API key or a ChatGPT plan, and it stays 
 
 A new agent has no model while its Model center is empty. Until then, its chat shows a box, such as **Connect Catervas-agent to a model**, in place of the message box. Everything that you give in this box goes in that agent's own Model center. The box offers what the agent's program can use.
 
-For Claude Code, the box has one field, which takes two kinds of key:
+Press **Sign in with Claude** or **Sign in with ChatGPT**. Your browser opens, and you approve there. Catervas then starts the agent by itself. The installed Claude Code or Codex runs this sign-in, and your own sign-in of that program stays as it is.
 
-- A Claude token starts with `sk-ant-oat`. With a Claude plan, the command `claude setup-token` prints one.
+For Claude Code, you can also paste a key in the field:
+
 - An Anthropic API key starts with `sk-ant-api`. Make one at platform.claude.com, under API keys.
+- A Claude token starts with `sk-ant-oat`. The command `claude setup-token` prints one.
 
 The field refuses a key that starts with neither of these, and says so. Press **Connect** after you paste the key. Catervas then starts the agent again.
-
-For Codex, the box has the button **Sign in with ChatGPT**, which adds your ChatGPT plan:
-
-1. Press **Sign in with ChatGPT**.
-2. Press **Open the sign-in page** when it shows, and sign in there.
-3. Enter the code from the box on the OpenAI page.
 
 The box closes when the agent's Model center has a model that the agent can use, and the message box takes its place. Until then, the message box on the workspace's Home does not send to the agent. Instead, it offers a button that opens the box.
 
 If you signed in to the agent program itself, for example in the agent's **Terminal**, press **I signed in another way**. The message box then shows. An agent that answered you before keeps its message box.
-
-## Making a Claude subscription token
-
-You do not need a terminal of your own for this task. Each agent has a **Terminal** tab, which is a window where you type instructions instead of clicking. This tab is enough here.
-
-1. Open an agent's **Terminal** tab.
-2. Type `claude setup-token` and press Enter. A sign-in page for your Claude account opens, or the tab shows a link to it.
-3. Sign in on that page.
-4. Do what the Terminal tab asks next.
-5. In the Terminal tab, copy the long code that it prints, which starts with `sk-ant-oat`.
-6. Open the workspace's **Settings**, and choose the agent's tab in the Model center.
-7. Paste the code in the box **Paste any key**.
-8. Press **Save**.
-
-Then that agent can use your Claude subscription. Paste the same code in the Model center of each other Claude Code agent that needs it.
 
 ## Agents on Cato or Hermes
 

@@ -4,6 +4,10 @@ description: Five steps from nothing to the first task done by your own agent. E
 
 # Quick start
 
+::: tip Windows or a Mac?
+[The desktop app](/guide/desktop-app) is quicker. It needs no terminal, and it brings everything that Catervas needs.
+:::
+
 This page takes you from nothing to the first task done by your agent, in four steps. The first time takes about 30 minutes. Each step links to a page with more detail.
 
 ## Before you start
@@ -33,45 +37,33 @@ Warning: Do not share the dashboard link. It holds a secret that lets your brows
 
 Read more in [Install Catervas](/guide/getting-started).
 
-## 2. Set up your first project
+## 2. Say what your agent must do first
 
-A workspace holds the work for one project, such as one product or one client. Its agent works only there.
+Catervas opens with one question: **What should your agent do first?**
 
-1. Under **What is the project called?**, type the name of one product or one client.
-2. Under **What kind of project is it?**, choose the closest kind, such as **Software product** or **Client work**.
-3. Beside **Its agent**, choose **Claude Code** or **Codex**. If neither is on your computer, press **Install** beside the program that you want, and confirm.
-4. Press **Make the workspace**.
-5. Under **Connect**, with GitHub's logo, sign the workspace in to GitHub. If the project has no code, skip this step.
-6. Press **Open the workspace**.
+1. Type a task, such as "Write a page that lists the tasks of this project". Or press one of the ideas under the box.
+2. Beside **Project**, type the name of one product or one client. If you leave it empty, the project is called **My project**.
+3. Choose **Claude** or **ChatGPT**. Catervas offers first the one that you use on this computer.
 
-**You see:** the new workspace's Home, with its agent under **Agents** in the sidebar. A checklist called **First steps** leads you through the next steps.
+If Claude Code or Codex is not on your computer, Catervas installs it in the next step.
 
-If the checklist shows the step **Add an agent to it**, press **Add an agent**. Then choose the agent program and where the agent runs.
+## 3. Connect your own AI plan
 
-Read more in [Your first agent](/guide/first-agent) and [Where agents run](/guide/where-agents-run).
+1. Press **Connect Claude** or **Connect ChatGPT**. Your browser opens.
+2. Approve on the page of Claude or ChatGPT, then come back.
 
-## 3. Give the workspace an AI model
+**You see:** three steps that tick themselves, and then the chat with your agent. Your task is in it, and the agent starts to answer.
 
-The agent needs your own AI key or plan. It goes in the agent's own Model center, in the workspace's Settings.
+To use an API key from Anthropic, press **Use an API key instead**. Read more in [Giving agents a model](/guide/signing-in).
 
-1. On the checklist, press **Add a model** at the step **Give the workspace an AI model**. The agent's chat opens.
-2. In the box that asks you to connect the agent to a model, do the step for its program:
-   - For Claude Code, paste a Claude subscription token or an Anthropic API key in the field. Then press **Connect**.
-   - For Codex, press **Sign in with ChatGPT**.
+## 4. Work with your agent
 
-**You see:** the box closes, and the message box takes its place. The step ticks itself on the checklist.
-
-Read more in [Giving agents a model](/guide/signing-in).
-
-## 4. Give the agent its first task
-
-1. Open the agent, or use the message box on the workspace's Home.
-2. Type a task, such as "Write a page that lists the tasks of this project". Then press Enter.
-3. If the agent asks for your yes, answer on **Waiting on you**.
-
-**You see:** the agent's reply, each tool that it uses, and each request for your yes, in one conversation.
+1. If the agent asks for your yes, answer in the chat or on **Waiting on you**.
+2. Open the workspace's **Home**. A checklist called **First steps** leads you through the next steps, such as GitHub.
 
 Read more in [Chat, approvals and previews](/guide/chat-and-approvals).
+
+To name the project, choose its kind and connect GitHub before the first task, press **Set up step by step** on the first page.
 
 ## What next
 

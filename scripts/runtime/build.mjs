@@ -80,6 +80,8 @@ while [ -L "$self" ]; do
   case $to in /*) self=$to ;; *) self=$(dirname "$self")/$to ;; esac
 done
 top=$(cd "$(dirname "$self")/.." && pwd -P)
+# Node.js keeps the code it prepared here, so that the next start is quicker.
+export NODE_COMPILE_CACHE="$top/cache" NODE_COMPILE_CACHE_PORTABLE=1
 exec "$top/node/bin/node" "$top/app/node_modules/@catervas/cli/dist/main.js" "$@"
 `,
   { mode: 0o755 },

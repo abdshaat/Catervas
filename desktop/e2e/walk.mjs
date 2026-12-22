@@ -33,6 +33,11 @@ const inside = (script, user) =>
     : spawnSync("sh", ["-c", script], { encoding: "utf8" })
   ).stdout.trim();
 
+// The stand-in for the model, beside the person's own programs. It must not be what keeps Linux awake, so it ends
+// before that is checked.
+const model = WINDOWS && process.env.WALK_CA ? spawn("wsl.exe", ["-d", system, "-u", "root", "--exec", "sh", "-c", "exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" }) : null;
+if (model) await sleep(3000);
+
 // ---- install ----------------------------------------------------------------
 let program = given;
 if (WINDOWS && given.toLowerCase().endsWith(".exe") && path.basename(given).includes("Setup")) {
@@ -152,7 +157,7 @@ try {
   mark("second start: the dashboard shows the same work");
   await sleep(600);
   await shoot(again, "08-second-start");
-  const listening = inside("ss -ltnH 2>/dev/null | awk '{print $4}'");
+  const listening = inside("if command -v ss >/dev/null; then ss -ltnH | awk '{print $4}'; else netstat -anp tcp | awk '/LISTEN/ {print $4}' | sed 's/\\.\\([0-9]*\\)$/:\\1/'; fi");
   check("Catervas listens only on this computer", !/(0\.0\.0\.0|\*|\[::\]):47\d\d/.test(listening) && /127\.0\.0\.1:47\d\d/.test(listening));
   check("one Catervas runs", inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
   check("no command line holds the secret", inside(`t=$(sed -n 's/.*"token":"\\([a-f0-9]*\\)".*/\\1/p' ~/.catervas/auth.json); ps -eo args | grep -v grep | grep -c "$t" || true`) === "0");
