@@ -107,8 +107,7 @@ async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "
     await fetch(`${back}?code=yes`);
     await page.getByRole("heading", { name: "What should your agent do first?" }).waitFor({ state: "detached", timeout: 15_000 });
     await page.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(700);
-    await page.screenshot({ path: name("6-chat") });
+    // No picture here: there is no real Claude Code behind this page. The walk of the installed app has one.
   }
   await page.close();
 }

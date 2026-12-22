@@ -36,7 +36,7 @@ If Claude Code or Codex is not on your computer, or is too old, Catervas install
 
 - For Claude, press **The page shows a code**. Open the page, copy the code that it shows, and paste it in Catervas.
 - For ChatGPT, press **Use a code instead**. Catervas shows a code, and you type it on the page.
-- To use an API key from Anthropic, press **Use an API key instead**.
+- To use an API key from Anthropic, choose **Claude** and press **Use an API key instead**.
 
 ## When you close the window
 

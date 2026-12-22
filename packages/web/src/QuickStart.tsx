@@ -291,7 +291,8 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
 
         {!busy && (
           <div className="mt-8 flex flex-wrap justify-center gap-1">
-            {program && (
+            {/* Only Claude Code takes a key. Codex runs on a ChatGPT plan. */}
+            {program?.plan === "claude" && (
               <Button variant="quiet" dense onClick={() => void withKey()}>
                 {WORDS.key}
               </Button>

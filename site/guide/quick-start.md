@@ -54,7 +54,7 @@ If Claude Code or Codex is not on your computer, Catervas installs it in the nex
 
 **You see:** three steps that tick themselves, and then the chat with your agent. Your task is in it, and the agent starts to answer.
 
-To use an API key from Anthropic, press **Use an API key instead**. Read more in [Giving agents a model](/guide/signing-in).
+To use an API key from Anthropic, choose **Claude** and press **Use an API key instead**. Read more in [Giving agents a model](/guide/signing-in).
 
 ## 4. Work with your agent
 
