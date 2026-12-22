@@ -8,7 +8,7 @@ import { CatervasError } from "./errors.js";
  * The connectors of a person's own Claude account, for agents on Claude Code (owner, 22 December 2026).
  *
  * Claude Code itself signs in, on Anthropic's page, and keeps the sign-in in the agent's own profile. Catervas runs
- * Claude Code's own commands (`claude auth`, `claude mcp list`) and reads only what they print: the account's email
+ * Claude Code's own commands and reads only what they print: the account's email
  * and plan, and the names of its connectors. It never sees the sign-in.
  *
  * One sign-in would give the agent every connector of the account. So each one is off until the person switches it on
@@ -31,7 +31,7 @@ const settingKey = (agentId: string) => `claude-connectors/${agentId}`;
 
 const SIGN_IN_MS = 10 * 60_000;
 const PAGE_MS = 15_000;
-const COMMAND_MS = 60_000;
+const COMMAND_MS = 30_000;
 /** A list this new is taken as what the account had before a visit to claude.ai, without another look. */
 const FRESH_MS = 5 * 60_000;
 /** How often, and how far apart, Claude Code is asked for the connectors when it answers with none. */
@@ -39,10 +39,10 @@ const READ_TRIES = 3;
 const READ_PAUSE_MS = 1_500;
 /**
  * A run of Claude Code that calls no model: "/cost" is one of its own commands. Its first line names each connector
- * with its true state. `claude mcp list` says "Connected" also of one, such as Gmail, that claude.ai has no
- * authorization for yet (seen with 2.1.354 on 22 December 2026).
+ * of the account with its true state. `claude mcp list` is not used: it asks every service and can take half a minute,
+ * and it says "Connected" also of one, such as Gmail, that claude.ai has no authorization for (2.1.354).
  */
-const STATE_ARGS = ["-p", "/cost", "--output-format", "stream-json", "--verbose", "--settings", '{"syncClaudeAiPlugins":false,"syncClaudeAiSkills":false}'];
+const LIST_ARGS = ["-p", "/cost", "--output-format", "stream-json", "--verbose", "--settings", '{"syncClaudeAiPlugins":false,"syncClaudeAiSkills":false}'];
 /** How long a visit to claude.ai from an agent's tab counts as choosing connectors for that agent. */
 const CHOOSING_MS = 15 * 60_000;
 /** The addresses a sign-in page of Claude Code may have, so that nothing else is shown to the person as one. */
@@ -70,30 +70,8 @@ export function readAuthStatus(printed: string): ClaudeAccount | null | undefine
   return { email: typeof status.email === "string" ? status.email : null, plan, endsAt: Number.isFinite(ends) ? ends : null };
 }
 
-/** The account's connectors in what `claude mcp list` printed, or null when it printed something else. */
-export function readConnectorList(printed: string): ClaudeConnector[] | null {
-  const text = stripVTControlCharacters(printed);
-  if (!/Checking MCP server|No MCP servers configured/i.test(text)) return null;
-  const found: ClaudeConnector[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^claude\.ai (.+?): (https?:\/\/\S+)\s.*?- (.+)$/.exec(line.trim());
-    if (!match) continue;
-    const [, name, url, state] = match;
-    let host: string;
-    try {
-      host = new URL(url!).host;
-    } catch {
-      continue;
-    }
-    if (found.some((each) => each.name === name)) continue;
-    found.push({ name: name!, host, state: /needs auth/i.test(state!) ? "sign-in" : /✔|✓|\bconnected\b/i.test(state!) && !/fail|not /i.test(state!) ? "ready" : "problem" });
-  }
-  return found;
-}
-
-/** The state of each connector in the first line that a run of Claude Code printed, by name. Empty when it names none. */
-export function readConnectorStates(printed: string): Map<string, ClaudeConnector["state"]> {
-  const states = new Map<string, ClaudeConnector["state"]>();
+/** The account's connectors in the first line that a run of Claude Code printed, or null when it has no such line. */
+export function readConnectors(printed: string): ClaudeConnector[] | null {
   for (const line of printed.split("\n")) {
     if (!line.startsWith("{")) continue;
     let message: { type?: unknown; subtype?: unknown; mcp_servers?: unknown };
@@ -103,13 +81,14 @@ export function readConnectorStates(printed: string): Map<string, ClaudeConnecto
       continue;
     }
     if (message.type !== "system" || message.subtype !== "init" || !Array.isArray(message.mcp_servers)) continue;
-    for (const { name, status } of message.mcp_servers as { name?: unknown; status?: unknown }[]) {
-      if (typeof name !== "string" || !name.startsWith("claude.ai ")) continue;
-      // "pending" is one that still connects: claude.ai has its authorization.
-      states.set(name.slice("claude.ai ".length), status === "needs-auth" ? "sign-in" : status === "connected" || status === "pending" ? "ready" : "problem");
-    }
+    return (message.mcp_servers as { name?: unknown; status?: unknown }[]).flatMap(({ name, status }) =>
+      typeof name === "string" && name.startsWith("claude.ai ")
+        ? // "pending" is one that still connects: claude.ai has its authorization.
+          [{ name: name.slice("claude.ai ".length), state: status === "needs-auth" ? "sign-in" : status === "connected" || status === "pending" ? "ready" : "problem" } as const]
+        : [],
+    );
   }
-  return states;
+  return null;
 }
 
 /** The name Claude Code gives a connector in its tools: "Microsoft 365" is "claude_ai_Microsoft_365". */
@@ -379,7 +358,7 @@ export class ClaudeConnectors {
     const known = before.account === null || before.account.email === account.email ? before : { ...EMPTY, place: this.host.removeSource(agentId) };
     this.host.addSource(agentId, account.email, known.place);
     this.write(agentId, { ...known, account });
-    const listed = await this.readConnectors(agentId, known.connectors);
+    const listed = await this.askForConnectors(agentId, known.connectors);
     if (listed === null) {
       live.problem = unread;
       return false;
@@ -407,35 +386,18 @@ export class ClaudeConnectors {
   }
 
   /**
-   * The account's connectors with their true state, or null when they cannot be read. Two answers are put together:
-   * the list, for the addresses, and a run, for the states. Now and then Claude Code gives one of them empty or a
-   * connector short, with no word of a fault (seen on 22 December 2026), so an empty answer is asked for again, and
-   * is not believed about an account that had connectors before.
+   * The account's connectors, or null when they cannot be read. Now and then Claude Code names none, with no word of
+   * a fault, when it could not reach claude.ai in time (seen on 22 December 2026). So an empty answer is asked for
+   * again, and is not believed about an account that had connectors before.
    */
-  private async readConnectors(agentId: string, before: ClaudeConnector[]): Promise<ClaudeConnector[] | null> {
-    let listed: ClaudeConnector[] | null = null;
-    let states = new Map<string, ClaudeConnector["state"]>();
-    for (let tries = 0; tries < READ_TRIES; tries++) {
+  private async askForConnectors(agentId: string, before: ClaudeConnector[]): Promise<ClaudeConnector[] | null> {
+    let found: ClaudeConnector[] | null = null;
+    for (let tries = 0; tries < READ_TRIES && !found?.length; tries++) {
       if (tries > 0) await new Promise((resolve) => setTimeout(resolve, READ_PAUSE_MS));
-      if (!listed?.length) {
-        const printed = await this.host.run(agentId, ["mcp", "list"], COMMAND_MS);
-        listed = printed.timedOut ? null : (readConnectorList(printed.output) ?? listed);
-      }
       // Without the variable, Claude Code answers before it knows the account's connectors.
-      if (states.size === 0) states = readConnectorStates((await this.host.run(agentId, STATE_ARGS, COMMAND_MS, { MCP_CONNECTION_NONBLOCKING: "0" })).output);
-      if (listed?.length && states.size > 0) break;
+      found = readConnectors((await this.host.run(agentId, LIST_ARGS, COMMAND_MS, { MCP_CONNECTION_NONBLOCKING: "0" })).output) ?? found;
     }
-    const known = (name: string) => before.find((each) => each.name === name);
-    if (listed === null || (listed.length === 0 && states.size === 0 && before.length > 0)) return null;
-    const connectors = listed.map((each) => {
-      // Without a true state, "Connected" is not enough: what was known before counts, or else a person has to look.
-      const state = states.get(each.name) ?? (each.state === "ready" ? (known(each.name)?.state ?? "problem") : each.state);
-      return { ...each, state };
-    });
-    for (const [name, state] of states) {
-      if (!connectors.some((each) => each.name === name)) connectors.push({ name, host: known(name)?.host ?? "", state });
-    }
-    return connectors;
+    return found?.length === 0 && before.length > 0 ? null : found;
   }
 
   allow(agentId: string, name: string, on: boolean): ClaudeConnectorsView {

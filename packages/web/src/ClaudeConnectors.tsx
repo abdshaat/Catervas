@@ -221,7 +221,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
                   <span className="block truncate text-[14px] leading-5 font-medium" title={row.name}>
                     {row.name}
                   </span>
-                  <span className={`block truncate text-[12px] leading-5 ${row.state === "problem" ? "text-fail-ink" : "text-ink-3"}`} title={row.host}>
+                  <span className={`block truncate text-[12px] leading-5 ${row.state === "problem" ? "text-fail-ink" : "text-ink-3"}`}>
                     {row.state === "sign-in" ? "Not connected at claude.ai yet" : row.state === "problem" ? "Claude could not reach this service" : row.on ? `On for ${agent.name}` : "Off"}
                   </span>
                 </span>

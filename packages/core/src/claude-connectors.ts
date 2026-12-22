@@ -15,8 +15,6 @@ export interface ClaudeAccount {
 export interface ClaudeConnector {
   /** As claude.ai names it, such as "Microsoft 365". */
   name: string;
-  /** The host of its address, such as "mcp.notion.com". */
-  host: string;
   /** "sign-in": listed in the account but not connected there yet. */
   state: "ready" | "sign-in" | "problem";
 }

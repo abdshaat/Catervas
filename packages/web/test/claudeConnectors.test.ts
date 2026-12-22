@@ -54,8 +54,8 @@ describe("before the sign-in", () => {
 
 describe("after the sign-in", () => {
   const connectors = [
-    { name: "Gmail", host: "gmail.example", state: "ready" as const, on: true },
-    { name: "Plane", host: "plane.example", state: "sign-in" as const, on: false },
+    { name: "Gmail", state: "ready" as const, on: true },
+    { name: "Plane", state: "sign-in" as const, on: false },
   ];
 
   it("names the account and gives each connected service a switch", () => {
