@@ -7,7 +7,7 @@ description: Install Catervas from its GitHub repository and open the dashboard.
 This page takes you from nothing to Catervas on your computer, with the dashboard open in your browser. Catervas is released, and you install it from its repository on GitHub.
 
 ::: tip Windows or a Mac?
-[The desktop app](/guide/desktop-app) needs none of the steps on this page.
+[A desktop app](/guide/desktop-app) that needs none of these steps will come later. It is not available yet.
 :::
 
 ## What you need
