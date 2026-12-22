@@ -80,6 +80,20 @@ describe("reading the blocks of a reply", () => {
     expect(code).toEqual({ kind: "code", language: "", text: "**not bold** # not a heading" });
   });
 
+  it("reads the language of a code block with other marks or words after it", () => {
+    expect(parseBlocks('```ts title="a.ts"\nconst a = 1;\n```\nAfter')).toMatchObject([{ kind: "code", language: "ts", text: "const a = 1;" }, { kind: "paragraph" }]);
+    expect(parseBlocks("```c#\nvar a = 1;\n```")).toMatchObject([{ kind: "code", language: "c#", text: "var a = 1;" }]);
+    // Three marks around words in a line are no block.
+    expect(parseBlocks("```npm test``` runs the tests")).toMatchObject([{ kind: "paragraph" }]);
+  });
+
+  it("shows a code block under a step of a list as code, without the indent of the list", () => {
+    const blocks = parseBlocks("1. Run this:\n   ```bash\n   npm test\n     --watch\n   ```\n2. Then stop.");
+    expect(blocks.map((each) => each.kind)).toEqual(["list", "code", "list"]);
+    expect(blocks[1]).toMatchObject({ language: "bash", text: "npm test\n  --watch" });
+    expect(blocks[2]).toMatchObject({ items: [{ number: 2 }] });
+  });
+
   it("shows a code block that is still being written", () => {
     expect(parseBlocks("```py\nprint(1)")).toEqual([{ kind: "code", language: "py", text: "print(1)" }]);
   });

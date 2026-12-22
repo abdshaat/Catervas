@@ -542,6 +542,9 @@ export class ContextCenter {
     // A lesson that waits for room and that this one takes over, in a file that has room for it.
     let takesOver: ContextProposal | null = null;
     if (action === "add" && ITEM_LIST_KINDS.includes(row.kind) && !input.different) {
+      // The same lesson from a second conversation while the first one waits. Two approvals put it in the file twice.
+      const same = this.data.proposals(groupId, "waiting").find((each) => each.fileId === row.id && each.action === "add" && each.text === proposal.text);
+      if (same) return same;
       const waits = this.waitingForRoom(groupId).find((each) => nearness(proposal.text, each.text) > 0);
       if (waits && waits.fileId !== row.id && !this.hasNoRoom(groupId, row, this.applied(row, proposal).text)) {
         takesOver = waits;
