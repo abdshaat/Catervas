@@ -156,9 +156,9 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
   const on = items.some((each) => each.on);
   return (
     <>
-      <header className="flex items-center gap-3.5">
+      <header className="flex flex-wrap items-center justify-end gap-x-3.5 gap-y-2">
         <KindMark kind="chatgpt" size={44} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-40">
           <h2 className="text-[17px] leading-6 font-semibold">ChatGPT</h2>
           <p className="truncate text-[13px] text-ink-3" title={accountWords(account.name)}>
             {accountWords(account.name)}
