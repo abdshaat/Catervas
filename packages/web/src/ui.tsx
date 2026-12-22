@@ -340,13 +340,21 @@ export function Button({
   );
 }
 
+/** How long after a press the next click on the same place still belongs to it, as the second half of a double click. */
+const PRESS_MS = 500;
+let lastPress = Number.NEGATIVE_INFINITY;
+
 /**
  * What a button does on a single press, for buttons in a list that moves up after an answer. The second click of a
- * double click would land on the next question, and answer that one too.
+ * double click would land on the next question, and answer that one too. A person who answers one question after the
+ * other on the same place is only held back for half a second.
  */
 export function onSinglePress(act: () => void): (event: { detail: number }) => void {
   return (event) => {
-    if (event.detail <= 1) act();
+    const now = performance.now();
+    if (event.detail > 1 && now - lastPress < PRESS_MS) return;
+    lastPress = now;
+    act();
   };
 }
 

@@ -34,10 +34,16 @@ it("forgets a message once it went to the agent", () => {
 });
 
 it("answers one question for a double click, although the next question moves under the pointer", () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
   const answered: string[] = [];
   onSinglePress(() => answered.push("first"))({ detail: 1 });
   onSinglePress(() => answered.push("second"))({ detail: 2 });
   // The keyboard gives no number of clicks.
   onSinglePress(() => answered.push("third"))({ detail: 0 });
   expect(answered).toEqual(["first", "third"]);
+  // Somebody who goes on to answer on the same place is not held back for long.
+  vi.advanceTimersByTime(600);
+  onSinglePress(() => answered.push("fourth"))({ detail: 3 });
+  expect(answered).toEqual(["first", "third", "fourth"]);
+  vi.useRealTimers();
 });
