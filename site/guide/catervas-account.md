@@ -39,6 +39,7 @@ If the tab does not open, your browser possibly blocked it. Allow new tabs for C
 
 - Your email address, and your name if the way that you signed in gives one. It keeps no photo.
 - The name of each computer that you link, and the public half of a key that identifies it.
+- The name of each [phone](/guide/phone) that you add, and the public half of its key.
 - A count of the email connections that use Catervas's app, and the times of their sign-ins.
 
 It keeps no email, no email sign-in, and no name of a workspace or an agent. The private half of the key stays on your computer. Catervas signs each request to catervas.com with it, so a copy of your sign-in is of no use on another computer.
@@ -60,7 +61,7 @@ A computer without an account sends nothing to the account service.
 2. Press **Sign out…** beside **Catervas account**.
 3. Confirm.
 
-Catervas tells catervas.com to forget this computer, and it deletes the key from this computer. Email connections that use Catervas's app stop. Connections that use an app of your own continue.
+Catervas tells catervas.com to forget this computer, and it deletes the key from this computer. Email connections that use Catervas's app stop, and [your phones](/guide/phone) can no longer reach this computer. Connections that use an app of your own continue.
 
 ## If something is wrong
 

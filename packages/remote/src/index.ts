@@ -10,3 +10,4 @@ export * from "./messages.js";
 export * from "./pairing.js";
 export * from "./proof.js";
 export * from "./client.js";
+export * from "./views.js";

@@ -88,6 +88,7 @@ function proofBy(privateJwk: JsonWebKey, iss: string, method: string, address: s
 export class CatervasAccount {
   private pending: Pending | null = null;
   private problem: string | null = null;
+  private readonly linkListeners: (() => void)[] = [];
 
   constructor(
     private readonly vault: Secrets,
@@ -102,6 +103,15 @@ export class CatervasAccount {
   private link(): Link | null {
     const kept = this.vault.get(LINK_KEY);
     return kept ? (JSON.parse(kept) as Link) : null;
+  }
+
+  /** Be told when this copy is linked, or its link ends. */
+  onLinkChange(listener: () => void): void {
+    this.linkListeners.push(listener);
+  }
+
+  private linkChanged(): void {
+    for (const listener of this.linkListeners) listener();
   }
 
   /** What is known now, from this computer alone. It never calls the account service. */
@@ -176,6 +186,7 @@ export class CatervasAccount {
     const link: Link = { computer: answer.computer, account: answer.account.id ?? "", email: answer.account.email, person: answer.account.name || null, name: pending.name, privateJwk: pending.privateJwk, tester: false };
     this.vault.set(LINK_KEY, JSON.stringify(link));
     this.problem = null;
+    this.linkChanged();
     return this.view();
   }
 
@@ -209,6 +220,7 @@ export class CatervasAccount {
   forget(): AccountView {
     this.vault.removePrefix("account/");
     this.problem = NO_LONGER_LINKED;
+    this.linkChanged();
     return this.view();
   }
 
@@ -249,12 +261,31 @@ export class CatervasAccount {
     await this.signed("POST", `/connections/${encodeURIComponent(id)}/end`, "{}").catch(() => null);
   }
 
+  /**
+   * Register a phone that was paired on this computer, so that the relay admits it. The account service is given the
+   * phone's name and the public half of its key, and gives it an id.
+   */
+  async addPhone(name: string, key: { kty: string; crv: string; x: string; y: string }): Promise<string> {
+    const response = await this.signed("POST", "/phones", JSON.stringify({ name, key })).catch(() => {
+      throw new CatervasError(502, "Your computer could not reach catervas.com to add this phone. Try again.");
+    });
+    const answer = (await response?.json().catch(() => null)) as { phone?: string; words?: string } | null;
+    if (!response?.ok || typeof answer?.phone !== "string") throw new CatervasError(response?.status ?? 409, answer?.words ?? "catervas.com could not add this phone. Try again.");
+    return answer.phone;
+  }
+
+  /** Tell the account service that a phone was removed on this computer. This computer refuses the phone either way. */
+  async removePhone(id: string): Promise<void> {
+    await this.signed("POST", `/phones/${encodeURIComponent(id)}/remove`, "{}").catch(() => null);
+  }
+
   /** Sign out on this computer: tell the account service when it can be reached, and forget the key either way. */
   async signOut(): Promise<AccountView> {
     await this.signed("POST", "/unlink", "{}").catch(() => null);
     this.vault.removePrefix("account/");
     this.pending = null;
     this.problem = null;
+    this.linkChanged();
     return this.view();
   }
 }

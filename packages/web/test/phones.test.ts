@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import type { PhonesView } from "@catervas/daemon";
+import { phoneSeen, phonesLine, qrPath, timeLeft } from "../src/phones";
+
+const view: PhonesView = { offered: true, linked: true, on: true, online: true, phones: [], limit: 5, pairingUntil: null };
+const phone = { id: "phn_1", name: "Sam's phone", platform: "ios" as const, addedAt: 0, lastSeenAt: null, connected: false };
+
+describe("the words of Phones in Settings", () => {
+  it("says what to do next, or what does not work", () => {
+    expect(phonesLine({ ...view, linked: false, on: false })).toContain("Sign in to your Catervas account first");
+    expect(phonesLine({ ...view, on: false })).toBe("Off. No phone can reach this computer.");
+    expect(phonesLine(view)).toBe("On. Add your phone to begin.");
+    expect(phonesLine({ ...view, phones: [phone], online: false })).toContain("cannot reach catervas.com");
+    expect(phonesLine({ ...view, phones: [phone] })).toContain("while it is awake and online");
+  });
+
+  it("says when a phone was last used", () => {
+    const now = Date.UTC(2026, 11, 21, 12);
+    expect(phoneSeen({ ...phone, connected: true }, now)).toBe("Connected now");
+    expect(phoneSeen(phone, now)).toBe("Not used yet");
+    expect(phoneSeen({ ...phone, lastSeenAt: now - 20_000 }, now)).toBe("Used a moment ago");
+    expect(phoneSeen({ ...phone, lastSeenAt: now - 5 * 60_000 }, now)).toBe("Used 5 min ago");
+    expect(phoneSeen({ ...phone, lastSeenAt: now - 3 * 3_600_000 }, now)).toBe("Used 3 h ago");
+    expect(phoneSeen({ ...phone, lastSeenAt: now - 4 * 86_400_000 }, now)).toBe("Last used on 17 December 2026");
+  });
+
+  it("counts down the time of a code and stops at zero", () => {
+    expect(timeLeft(249_000, 0)).toBe("4:09");
+    expect(timeLeft(0, 5_000)).toBe("0:00");
+  });
+});
+
+describe("the drawing of the code", () => {
+  it("has the three corner marks inside a quiet border of four", () => {
+    const { size, path } = qrPath(`catervas-pair:1:${"A".repeat(330)}`);
+    const dark = new Set([...path.matchAll(/M(\d+) (\d+)h1v1h-1z/g)].map((each) => `${each[1]},${each[2]}`));
+    const top = 4;
+    const far = size - 5;
+    for (const [x, y] of [[top, top], [far, top], [top, far]]) expect(dark.has(`${x},${y}`)).toBe(true);
+    expect([...dark].every((each) => each.split(",").every((at) => Number(at) >= 4 && Number(at) <= far))).toBe(true);
+    // The whole code is large enough on a screen: each square is more than two points of its 240.
+    expect(240 / size).toBeGreaterThan(2);
+  });
+});
