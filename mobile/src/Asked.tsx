@@ -3,7 +3,7 @@ import { Pressable, TextInput, View } from "react-native";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { phone } from "./app";
-import { Markdown } from "./Markdown";
+import { Markdown } from "./MarkdownText";
 import { useColours } from "./theme";
 import { Button, Words } from "./ui";
 import { answered, onlyOnComputer, orderedOptions } from "./words";

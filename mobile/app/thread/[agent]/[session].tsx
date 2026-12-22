@@ -6,7 +6,7 @@ import { buildTranscript, type ChatItem } from "../../../../packages/web/src/cha
 import { phone } from "../../../src/app";
 import { Approval, Questions } from "../../../src/Asked";
 import { LinkBar } from "../../../src/LinkBar";
-import { Markdown } from "../../../src/Markdown";
+import { Markdown } from "../../../src/MarkdownText";
 import { usePhone } from "../../../src/phone";
 import { useColours } from "../../../src/theme";
 import { Button, Card, Words } from "../../../src/ui";
