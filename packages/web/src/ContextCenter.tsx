@@ -1,7 +1,7 @@
 import { Chooser } from "./Chooser";
 import { request } from "./requestProgress";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, BookOpen, Check, ChevronDown, FileCode, FileText, GitBranch, History, Inbox, ListChecks, Lock, Plus, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, Check, ChevronDown, FileCode, FileText, GitBranch, History, Inbox, ListChecks, Lock, Pencil, Plus, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
 import {
   ALWAYS_LOADED_KINDS,
   DEFAULT_WORKFLOWS,
@@ -22,6 +22,9 @@ import {
 import type { GroupView } from "@catervas/daemon";
 import { ContextCenterSees } from "./ContextCenterSees";
 import { ago } from "./overview";
+import { Markdown } from "./Markdown";
+import { pageMarkdown } from "./markdown";
+import { useSlidingPill } from "./motion";
 import { store, useCatervas } from "./store";
 import { guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
 import { Button, EmptyNote, FIELD, ROW, rowTone, Switch } from "./ui";
@@ -33,6 +36,8 @@ import { Button, EmptyNote, FIELD, ROW, rowTone, Switch } from "./ui";
  * file and saves it as a new version, reads its earlier versions, and approves or refuses the changes that agents and
  * the context jobs propose. Both hosts serve the same routes (daemon context/context-routes.ts and
  * context/codemap/routes.ts), so this screen is the same on both.
+ *
+ * A file opens as formatted text (owner, 22 December 2026), and Edit shows its Markdown as it is written.
  *
  * The rules of a save are the server's: the screen counts the size as the person types, but a save over a limit is
  * still sent, and the server's refusal shows under the editor. The editor keeps its text after any refusal, and a
@@ -94,8 +99,18 @@ export type Draft = { text: string } | { items: DraftItem[] };
 
 export const CONTEXT_WORDS = {
   title: "Context",
-  about:
-    "What the agents of this workspace read: the project description, the memory, the workflows, the code map and the guides (the pages for agents). Change them here, and approve or refuse the changes that agents propose.",
+  about: "What the agents of this workspace read before they work. Read it, change it, and answer the changes that agents propose.",
+  read: "Read",
+  edit: "Edit",
+  readOrEdit: "Read or edit",
+  notSaved: "Not saved yet.",
+  allFiles: "All files",
+  openEditor: "Open in the page editor",
+  openingGuide: "Opening the guide…",
+  guideGone: "This guide is not in the Context center any more.",
+  emptyGuide: "This guide is empty.",
+  emptyFile: "This file is empty. Press Edit to write it.",
+  gone: "This part is not in the file any more, so there is nothing to change. Refuse the proposal.",
   guides: "Guides",
   guidesAbout: "Pages for agents, such as rules, code maps, runbooks, decision logs and plans. Move a page here from its ⋯ menu.",
   noGuides: "No guides yet.",
@@ -131,7 +146,7 @@ export const CONTEXT_WORDS = {
   history: "History",
   noHistory: "No versions yet.",
   version: "Version",
-  close: "Close",
+  emptyVersion: "This version is empty.",
   fromProposal: "from a proposal",
   noWaiting: "No proposal waits for you. Agents propose changes after their work, and the context jobs propose some too.",
   acceptLessons: "Accept lessons by themselves",
@@ -151,7 +166,7 @@ export const CONTEXT_WORDS = {
   openNew: "Open the new version",
   find: "Find a file by its name",
   noMatch: "No file has this name.",
-  showMore: (count: number, left: number) => `Show ${Math.min(count, left)} more (${number(left)} not shown)`,
+  showMore: (count: number, left: number) => (left <= count ? `Show ${number(left)} more` : `Show ${count} more (${number(left)} not shown)`),
   showFewer: "Show fewer",
   projectEmpty:
     "The project description is empty. Write here only what the code does not show: what the product does, who uses it, its repositories, its main rules, its base branch and the command that checks each repository. Every agent of this workspace reads it in each conversation.",
@@ -313,6 +328,27 @@ export function proposalBefore(proposal: Pick<ContextProposal, "action" | "item"
   return file.items?.find((item) => item.id === proposal.item)?.text ?? null;
 }
 
+/**
+ * A file's text as the reading view shows it: without a first heading that only repeats the title above it, as each
+ * workflow and most guides have.
+ */
+export function readingText(text: string, title: string): string {
+  const lines = text.split("\n");
+  for (const [at, line] of lines.entries()) {
+    if (/^\s*(```|~~~)/.test(line)) break;
+    const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)?.[1];
+    if (heading === undefined) continue;
+    if (heading.trim().toLowerCase() !== title.trim().toLowerCase()) break;
+    const before = lines.slice(0, at).join("\n").trimEnd();
+    const after = lines.slice(at + 1).join("\n").trimStart();
+    return before && after ? `${before}\n\n${after}` : before || after;
+  }
+  return text;
+}
+
+/** What the right column of each workspace showed last, so that a person who opens a guide's editor comes back to it. */
+const SHOWN_BY_WORKSPACE = new Map<string, ContextChoice>();
+
 class RouteError extends Error {
   constructor(
     message: string,
@@ -356,7 +392,7 @@ function Meter({ label, characters, limit, about, stacked = false }: { label: st
 /** The four numbers across the top: the shared total, the indexes, the waiting proposals and the repeated faults. */
 export function ContextSummary({ list }: { list: ContextListView }) {
   return (
-    <div className="panel grid gap-4 px-4 py-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="panel grid grid-cols-2 gap-4 px-4 py-3 lg:grid-cols-4">
       <Meter stacked label={CONTEXT_WORDS.loadsAlways} characters={list.sizes.alwaysLoaded.characters} limit={list.sizes.alwaysLoaded.limit} about={CONTEXT_WORDS.loadsAlwaysAbout} />
       <Meter stacked label={CONTEXT_WORDS.indexes} characters={list.sizes.codemapIndexes.characters} limit={list.sizes.codemapIndexes.limit} />
       <div className="flex flex-col gap-x-2 text-[12.5px]">
@@ -381,7 +417,7 @@ export function OldMark() {
 }
 
 /** What the left list can open. */
-export type ContextChoice = { kind: "proposals" } | { kind: "sees" } | { kind: "file"; id: string };
+export type ContextChoice = { kind: "proposals" } | { kind: "sees" } | { kind: "file"; id: string } | { kind: "guide"; id: string };
 
 /** The list of files on the left, with the code map of each connected repository and its build button. */
 export function ContextFileList({
@@ -393,11 +429,9 @@ export function ContextFileList({
   onChoose,
   onBuild,
   guides = [],
-  onOpenGuide,
 }: {
   /** The guides of the Context center, pages for agents (owner, 20 December 2026), in the order of their paths. */
   guides?: WorkspaceItemSummary[];
-  onOpenGuide?: (id: string) => void;
   list: ContextListView;
   repositories: CodemapRepositoryView[] | null;
   chosen: ContextChoice;
@@ -496,9 +530,17 @@ export function ContextFileList({
         <ul aria-label={CONTEXT_WORDS.guides}>
           {guidePage.rows.map((guide) => {
             const depth = Math.max(0, (guide.path ?? guide.name).split("/").length - 1);
+            const open = isChosen({ kind: "guide", id: guide.id });
             return (
               <li key={guide.id}>
-                <button type="button" className={`${ROW} ${rowTone(false)}`} style={{ paddingLeft: `${0.5 + depth * 0.85}rem` }} onClick={() => onOpenGuide?.(guide.id)}>
+                <button
+                  type="button"
+                  className={`${ROW} ${rowTone(open)}`}
+                  style={{ paddingLeft: `${0.5 + depth * 0.85}rem` }}
+                  title={guide.name}
+                  aria-current={open ? "page" : undefined}
+                  onClick={() => onChoose({ kind: "guide", id: guide.id })}
+                >
                   <span className="shrink-0 text-ink-3">{guide.emoji ? <span aria-hidden="true">{guide.emoji}</span> : <FileText size={14} aria-hidden="true" />}</span>
                   <span className="min-w-0 flex-1 truncate">{guide.name}</span>
                   {guide.appendOnly && <Lock size={12} aria-label={CONTEXT_WORDS.appendOnly} className="shrink-0 text-ink-3" />}
@@ -620,7 +662,130 @@ function ItemRow({
   );
 }
 
-/** The editor of one file: its text or its items, its size against its limit, Save, and the server's refusal. */
+/** One item of the memory or of a note, formatted, with where it came from under it. */
+function ReadItem({ item }: { item: Pick<DraftItem, "text" | "kind" | "date" | "source" | "evidence"> }) {
+  return (
+    <li className="py-3 first:pt-0 last:pb-0">
+      <Markdown small text={item.text} />
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-ink-3">
+        <span className="rounded-full border border-line px-2 py-px font-medium text-ink-2">{KIND_WORDS[item.kind]}</span>
+        {item.date && <span className="tabular-nums">{item.date}</span>}
+        {item.source && <span>From {item.source === "person" ? "the person" : item.source}</span>}
+      </div>
+      {item.evidence && (
+        <div className="mt-1.5 text-ink-2 [&>div]:text-[12.5px]">
+          <Markdown small text={`Evidence: ${item.evidence}`} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * What a file holds, formatted. The items of a code map note come before its Structure, because the lessons are what a
+ * person reads and the Structure is a long list that Catervas writes.
+ */
+function ReadingView({ title, text, structure, items }: { title: string; text: string; structure: string | null; items: Pick<DraftItem, "text" | "kind" | "date" | "source" | "evidence">[] | null }) {
+  if (items === null || (items.length === 0 && structure === null && text.trim() !== "")) return <Markdown small text={readingText(text, title)} />;
+  return (
+    <>
+      {structure !== null && <h3 className="mb-2 text-[13px] font-semibold text-ink">{CONTEXT_WORDS.notes}</h3>}
+      {items.length === 0 ? (
+        <p className="text-[13px] text-ink-3">{CONTEXT_WORDS.noItems}</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {items.map((item, at) => (
+            <ReadItem key={at} item={item} />
+          ))}
+        </ul>
+      )}
+      {structure !== null && (
+        <div className="mt-5 border-t border-line pt-4">
+          <h3 className="text-[13px] font-semibold text-ink">{CONTEXT_WORDS.structure}</h3>
+          <p className="mt-0.5 mb-2 text-[12.5px] text-ink-3">{CONTEXT_WORDS.structureAbout}</p>
+          <Markdown small text={structure} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Whether the file shows formatted, or as its Markdown is written. */
+export type FileMode = "read" | "edit";
+
+/** Read and Edit, side by side at the top of a file, as Write and Preview in Settings. */
+function ModeSwitch({ mode, onMode }: { mode: FileMode; onMode?: (mode: FileMode) => void }) {
+  const row = useRef<HTMLDivElement>(null);
+  const pill = useSlidingPill(row, mode);
+  return (
+    <div ref={row} role="group" aria-label={CONTEXT_WORDS.readOrEdit} className="relative inline-flex shrink-0 gap-0.5 rounded-lg border border-line p-0.5">
+      <span ref={pill} aria-hidden="true" className="slide-pill" />
+      {(["read", "edit"] as const).map((each) => (
+        <button
+          key={each}
+          type="button"
+          aria-pressed={mode === each}
+          data-chosen={mode === each ? "" : undefined}
+          onClick={() => onMode?.(each)}
+          className={`relative inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium transition-colors pointer-coarse:h-10 ${mode === each ? "text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"}`}
+        >
+          {each === "read" ? <BookOpen size={13} aria-hidden="true" /> : <Pencil size={13} aria-hidden="true" />}
+          {CONTEXT_WORDS[each]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A guide, formatted, in the Context center. Its page editor opens from here. */
+export function GuideView({ guide, text, error = null, onOpen }: { guide: WorkspaceItemSummary; text: string | null; error?: string | null; onOpen: () => void }) {
+  return (
+    <section aria-label={guide.name} className="panel px-4 py-4 md:px-6">
+      <header className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 className="text-[17px] font-semibold tracking-tight text-ink">
+            {guide.emoji && <span aria-hidden="true">{guide.emoji} </span>}
+            {guide.name}
+          </h2>
+          <p className="mt-0.5 text-[12.5px] text-ink-3">
+            {guide.version !== undefined && `${CONTEXT_WORDS.version} ${guide.version} · `}
+            {guide.updatedByPerson?.name ?? guide.updatedBy ?? "You"} · {ago(guide.updatedAt)}
+          </p>
+        </div>
+        <Button icon={<Pencil size={13} aria-hidden="true" />} onClick={onOpen}>
+          {CONTEXT_WORDS.openEditor}
+        </Button>
+      </header>
+      {guide.appendOnly && (
+        <p className="mt-2 flex items-center gap-1.5 text-[12.5px] text-ink-2">
+          <Lock size={12} aria-hidden="true" className="shrink-0 text-ink-3" />
+          {CONTEXT_WORDS.appendOnly}
+        </p>
+      )}
+      <div className="mt-4 max-w-[46rem] border-t border-line pt-4">
+        {error ? (
+          <p role="alert" className="rounded-md bg-fail-soft px-3 py-2 text-[13px] text-fail-ink">
+            {error}
+          </p>
+        ) : text === null ? (
+          <p role="status" className="text-[13px] text-ink-3">
+            {CONTEXT_WORDS.openingGuide}
+          </p>
+        ) : text.trim() === "" ? (
+          <p className="text-[13px] text-ink-3">{CONTEXT_WORDS.emptyGuide}</p>
+        ) : (
+          <Markdown small text={readingText(pageMarkdown(text), guide.name)} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * One file: formatted to read, or as it is written to edit, with its size against its limit, Save, and the server's
+ * refusal. With no `mode`, a file with text that is not saved opens in the editor and every other file opens to read, so
+ * that text the person typed and left is never out of sight.
+ */
 export function FileEditorView({
   file,
   draft,
@@ -629,6 +794,8 @@ export function FileEditorView({
   error = null,
   saved = false,
   changedElsewhere = false,
+  mode,
+  onMode,
   onDraft,
   onSave,
   onUndo,
@@ -641,6 +808,9 @@ export function FileEditorView({
   error?: string | null;
   saved?: boolean;
   changedElsewhere?: boolean;
+  /** What the person pressed, Read or Edit; left out until they press one. */
+  mode?: FileMode;
+  onMode?: (mode: FileMode) => void;
   onDraft: (draft: Draft) => void;
   onSave: () => void;
   onUndo: () => void;
@@ -650,26 +820,48 @@ export function FileEditorView({
   const changed = draftChanged(file, draft);
   const readOnly = file.kind === "codemap-index";
   const kinds = ITEM_KINDS_OF_FILE[file.kind] ?? [];
+  const box = useRef<HTMLTextAreaElement | null>(null);
+  const editing = !readOnly && (mode ?? (changed || error !== null || changedElsewhere ? "edit" : "read")) === "edit";
+  const text = "text" in draft ? draft.text : null;
+  useEffect(() => growToText(box.current), [text, editing]);
+  const empty = text !== null && text.trim() === "";
   return (
-    <section aria-label={fileTitle(file)} className="panel px-4 py-3">
-      <header className="flex flex-wrap items-center gap-2">
-        <h2 className="text-[15px] font-semibold text-ink">{fileTitle(file)}</h2>
-        {file.repository && <span className="text-[12.5px] text-ink-3">{file.repository}</span>}
-        {file.old && <OldMark />}
-        <span className="ml-auto text-[12px] text-ink-3">
-          {CONTEXT_WORDS.version} {file.version} · {file.updatedBy} · {ago(file.updatedAt)}
-        </span>
+    <section aria-label={fileTitle(file)} className="panel px-4 py-4 md:px-6">
+      <header className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1 basis-60">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[17px] font-semibold tracking-tight text-ink">{fileTitle(file)}</h2>
+            {file.old && <OldMark />}
+          </div>
+          <p className="mt-0.5 text-[12.5px] text-ink-3">
+            {file.repository && file.kind !== "codemap-index" && `${file.repository} · `}
+            {CONTEXT_WORDS.version} {file.version} · {file.updatedBy} · {ago(file.updatedAt)}
+            {!editing && (
+              <span className={`tabular-nums ${sizes.characters > sizes.limit ? "font-medium text-fail-ink" : ""}`}>
+                {" "}
+                · {number(sizes.characters)} of {number(sizes.limit)} characters
+              </span>
+            )}
+          </p>
+        </div>
+        {!readOnly && <ModeSwitch mode={editing ? "edit" : "read"} onMode={onMode} />}
       </header>
       {file.old && <p className="mt-2 text-[12.5px] text-ink-2">{CONTEXT_WORDS.oldAbout}</p>}
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <Meter label="This file" characters={sizes.characters} limit={sizes.limit} />
-        {sizes.total !== null && <Meter label={CONTEXT_WORDS.loadsAlways} characters={sizes.total} limit={sizes.totalLimit} about={CONTEXT_WORDS.loadsAlwaysAbout} />}
-      </div>
-      {readOnly && (
-        <>
-          <p className="mt-3 text-[12.5px] text-ink-2">{CONTEXT_WORDS.indexAbout}</p>
-          <pre className="mt-2 max-h-[28rem] overflow-auto rounded-md bg-sunken px-3 py-2 font-mono text-[12px] whitespace-pre-wrap text-ink">{file.text}</pre>
-        </>
+      {readOnly && <p className="mt-2 text-[12.5px] text-ink-2">{CONTEXT_WORDS.indexAbout}</p>}
+      {editing && (
+        <div className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+          <Meter label="This file" characters={sizes.characters} limit={sizes.limit} />
+          {sizes.total !== null && <Meter label={CONTEXT_WORDS.loadsAlways} characters={sizes.total} limit={sizes.totalLimit} about={CONTEXT_WORDS.loadsAlwaysAbout} />}
+        </div>
+      )}
+      {!editing && !(empty && file.kind === "project") && (
+        <div className="mt-4 max-w-[46rem] border-t border-line pt-4">
+          {empty ? (
+            <p className="text-[13px] text-ink-3">{CONTEXT_WORDS.emptyFile}</p>
+          ) : (
+            <ReadingView title={fileTitle(file)} text={"text" in draft ? draft.text : ""} structure={file.structure} items={"items" in draft ? draft.items : null} />
+          )}
+        </div>
       )}
       {file.kind === "project" && "text" in draft && draft.text.trim() === "" && (
         <div className="mt-3 rounded-md bg-sunken px-3 py-2.5 text-[13px] text-ink-2">
@@ -679,22 +871,20 @@ export function FileEditorView({
           </Button>
         </div>
       )}
-      {!readOnly && "text" in draft && (
+      {editing && "text" in draft && (
         <textarea
+          ref={box}
           aria-label={fileTitle(file)}
-          className={`${FIELD} mt-3 min-h-[18rem] w-full resize-y font-mono text-[12.5px] leading-relaxed`}
+          className={`${FIELD} mt-3 min-h-[18rem] w-full resize-none overflow-hidden font-mono text-[12.5px] leading-relaxed`}
           value={draft.text}
           onChange={(event) => onDraft({ text: event.target.value })}
         />
       )}
-      {!readOnly && "items" in draft && (
+      {editing && "items" in draft && (
         <>
           {file.kind === "codemap-note" && (
             <div className="mt-3">
-              <h3 className="text-[12.5px] font-medium text-ink-3">{CONTEXT_WORDS.structure}</h3>
-              <p className="text-[12px] text-ink-3">{CONTEXT_WORDS.structureAbout}</p>
-              <pre className="mt-1 max-h-[18rem] overflow-auto rounded-md bg-sunken px-3 py-2 font-mono text-[12px] whitespace-pre-wrap text-ink">{file.structure}</pre>
-              <h3 className="mt-3 text-[12.5px] font-medium text-ink-3">{CONTEXT_WORDS.notes}</h3>
+              <h3 className="text-[13px] font-semibold text-ink">{CONTEXT_WORDS.notes}</h3>
             </div>
           )}
           {draft.items.length === 0 && <p className="mt-3 text-[13px] text-ink-3">{CONTEXT_WORDS.noItems}</p>}
@@ -741,14 +931,16 @@ export function FileEditorView({
           {CONTEXT_WORDS.saved}
         </p>
       )}
-      {!readOnly && (
-        <div className="mt-3 flex items-center gap-2">
+      {!readOnly && (editing || changed) && (
+        // The bar stays at the bottom of the screen, so that Save is in reach in a long file.
+        <div className="sticky bottom-0 -mx-4 mt-3 -mb-4 flex items-center gap-2 rounded-b-[12px] border-t border-line bg-surface px-4 py-3 md:-mx-6 md:px-6">
           <Button variant="primary" disabled={!changed || saving} aria-busy={saving} onClick={onSave}>
             {saving ? CONTEXT_WORDS.saving : CONTEXT_WORDS.save}
           </Button>
           <Button variant="quiet" disabled={!changed || saving} onClick={onUndo}>
             {CONTEXT_WORDS.undo}
           </Button>
+          {changed && !saving && <span className="ml-auto text-[12.5px] text-ink-3">{CONTEXT_WORDS.notSaved}</span>}
         </div>
       )}
     </section>
@@ -757,40 +949,42 @@ export function FileEditorView({
 
 /** The versions of a file, newest first. A click shows that version's text. */
 export function VersionList({ versions, open, onOpen }: { versions: ContextVersion[] | null; open: number | null; onOpen: (version: number | null) => void }) {
+  const [rows, setRows] = useState(LIST_FIRST);
   const shown = versions?.find((each) => each.version === open) ?? null;
+  const page = listPage([...(versions ?? [])].sort((a, b) => b.version - a.version), rows);
   return (
-    <section aria-label={CONTEXT_WORDS.history} className="panel px-4 py-3">
+    <section aria-label={CONTEXT_WORDS.history} className="panel px-4 py-3 md:px-6">
       <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
         <History size={14} aria-hidden="true" className="text-ink-3" />
         {CONTEXT_WORDS.history}
       </h2>
       {versions !== null && versions.length === 0 && <p className="mt-2 text-[12.5px] text-ink-3">{CONTEXT_WORDS.noHistory}</p>}
       <ul className="mt-2">
-        {[...(versions ?? [])]
-          .sort((a, b) => b.version - a.version)
-          .map((each) => (
-            <li key={each.version}>
-              <button type="button" className={`${ROW} ${rowTone(open === each.version)}`} aria-expanded={open === each.version} onClick={() => onOpen(open === each.version ? null : each.version)}>
-                <span className="font-medium tabular-nums">
-                  {CONTEXT_WORDS.version} {each.version}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-ink-3">
-                  {each.savedBy} · {ago(each.savedAt)}
-                  {each.proposalId ? ` · ${CONTEXT_WORDS.fromProposal}` : ""}
-                </span>
-              </button>
-            </li>
-          ))}
+        {page.rows.map((each) => (
+          <li key={each.version} className="-mx-2">
+            <button type="button" className={`${ROW} ${rowTone(open === each.version)}`} aria-expanded={open === each.version} onClick={() => onOpen(open === each.version ? null : each.version)}>
+              <ChevronDown size={14} aria-hidden="true" className={`shrink-0 text-ink-3 transition-transform ${open === each.version ? "" : "-rotate-90"}`} />
+              <span className="font-medium tabular-nums">
+                {CONTEXT_WORDS.version} {each.version}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-ink-3">
+                {each.savedBy} · {ago(each.savedAt)}
+                {each.proposalId ? ` · ${CONTEXT_WORDS.fromProposal}` : ""}
+              </span>
+            </button>
+            {/* The text opens under its own row, so that a long history never puts it out of sight. */}
+            {shown?.version === each.version && (
+              <div aria-label={`${CONTEXT_WORDS.version} ${shown.version}`} role="region" className="mx-2 my-1.5 max-h-[28rem] overflow-auto rounded-md border border-line px-4 py-3">
+                {shown.text.trim() === "" ? <p className="text-[13px] text-ink-3">{CONTEXT_WORDS.emptyVersion}</p> : <ReadingView title="" text={shown.text} structure={shown.structure} items={shown.items} />}
+              </div>
+            )}
+          </li>
+        ))}
       </ul>
-      {shown && (
-        <div className="mt-2">
-          <pre aria-label={`${CONTEXT_WORDS.version} ${shown.version}`} className="max-h-[20rem] overflow-auto rounded-md bg-sunken px-3 py-2 font-mono text-[12px] whitespace-pre-wrap text-ink">
-            {shown.text || " "}
-          </pre>
-          <Button className="mt-1" dense variant="quiet" icon={<X size={13} aria-hidden="true" />} onClick={() => onOpen(null)}>
-            {CONTEXT_WORDS.close}
-          </Button>
-        </div>
+      {page.left > 0 && (
+        <Button className="mt-1" dense variant="quiet" icon={<ChevronDown size={14} aria-hidden="true" />} onClick={() => setRows(rows + LIST_MORE)}>
+          {CONTEXT_WORDS.showMore(LIST_MORE, page.left)}
+        </Button>
       )}
     </section>
   );
@@ -808,8 +1002,8 @@ export function ProposalCard({
 }: {
   proposal: ContextProposal;
   file: ContextFileSummary | undefined;
-  /** The text the change or removal touches now, from the file. */
-  before: string | null;
+  /** The text the change or removal touches now, from the file: null when it is gone, undefined while the file is not read. */
+  before: string | null | undefined;
   busy?: boolean;
   error?: string | null;
   onApprove: (text?: string) => void;
@@ -827,21 +1021,28 @@ export function ProposalCard({
       <dl className="mt-2 space-y-1.5 text-[13px]">
         <div>
           <dt className="text-[12px] font-medium text-ink-3">{CONTEXT_WORDS.reason}</dt>
-          <dd className="text-ink">{proposal.reason}</dd>
+          <dd className="text-ink">
+            <Markdown small text={proposal.reason} />
+          </dd>
         </div>
         <div>
           <dt className="text-[12px] font-medium text-ink-3">{CONTEXT_WORDS.evidence}</dt>
-          <dd className="break-words text-ink">{proposal.evidence || "None"}</dd>
+          <dd className="text-ink">
+            <Markdown small text={proposal.evidence || "None"} />
+          </dd>
         </div>
       </dl>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {proposal.action !== "add" && (
           <div>
-            <p className="text-[12px] font-medium text-ink-3">
-              {CONTEXT_WORDS.now}
-              {proposal.item ? ` · ${proposal.item}` : ""}
-            </p>
-            <pre className="mt-0.5 overflow-auto rounded-md bg-sunken px-3 py-2 font-mono text-[12px] whitespace-pre-wrap text-ink">{before ?? proposal.item ?? ""}</pre>
+            <p className="text-[12px] font-medium text-ink-3">{CONTEXT_WORDS.now}</p>
+            {before ? (
+              <div className="mt-0.5 rounded-md border border-line px-3 py-2 text-ink">
+                <Markdown small text={before} />
+              </div>
+            ) : (
+              <p className="mt-0.5 text-[12.5px] text-ink-2">{before === null ? CONTEXT_WORDS.gone : proposal.item}</p>
+            )}
           </div>
         )}
         <div className={proposal.action === "add" ? "sm:col-span-2" : ""}>
@@ -851,7 +1052,9 @@ export function ProposalCard({
           ) : editing !== null ? (
             <textarea aria-label="The proposed text" className={`${FIELD} mt-0.5 min-h-[5rem] w-full resize-y font-mono text-[12px]`} value={editing} onChange={(event) => setEditing(event.target.value)} />
           ) : (
-            <pre className="mt-0.5 overflow-auto rounded-md bg-sunken px-3 py-2 font-mono text-[12px] whitespace-pre-wrap text-ink">{proposal.text}</pre>
+            <div className="mt-0.5 rounded-md border border-line px-3 py-2 text-ink">
+              <Markdown small text={proposal.text} />
+            </div>
           )}
         </div>
       </div>
@@ -925,7 +1128,7 @@ export function ProposalsView({
             key={proposal.id}
             proposal={proposal}
             file={files.find((file) => file.id === proposal.fileId)}
-            before={proposalBefore(proposal, details[proposal.fileId] ?? null)}
+            before={details[proposal.fileId] ? proposalBefore(proposal, details[proposal.fileId]!) : undefined}
             busy={busy === proposal.id}
             error={errors[proposal.id] ?? null}
             onApprove={(text) => onApprove(proposal, text)}
@@ -952,6 +1155,11 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
   const [settings, setSettings] = useState<ContextSettingsView | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<ContextChoice>({ kind: "file", id: "" });
+  // On a phone the list and the open file take turns; on a wide screen both show, and this changes nothing.
+  const [opened, setOpened] = useState(false);
+  // What the person pressed for the open file, Read or Edit; none until they press one.
+  const [mode, setMode] = useState<FileMode | undefined>(undefined);
+  const [guide, setGuide] = useState<{ id: string; text: string | null; error: string | null } | null>(null);
   const [file, setFile] = useState<ContextFile | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -986,6 +1194,8 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
         call<{ versions: ContextVersion[] }>("GET", `${base}/files/${encodeURIComponent(fileId)}/versions`),
       ]);
       if (number !== opening.current) return;
+      // The same file read again, after an agent changed it, stays in the view the person chose.
+      if (editing.current.file?.id !== read.id) setMode(undefined);
       setFile(read);
       setDraft(draftToOpen(read, kept.current));
       setVersions(history.versions);
@@ -1026,7 +1236,15 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
       if (!next) return;
       if (first) {
         first = false;
-        const start = next.files.find((each) => each.kind === "project") ?? next.files[0];
+        const last = SHOWN_BY_WORKSPACE.get(group.id);
+        if (last && last.kind !== "file") {
+          setChosen(last);
+          setOpened(true);
+          return;
+        }
+        const back = last ? next.files.find((each) => each.id === last.id) : undefined;
+        if (back) setOpened(true);
+        const start = back ?? next.files.find((each) => each.kind === "project") ?? next.files[0];
         if (start) {
           setChosen({ kind: "file", id: start.id });
           await openFile(start.id).catch((error) => setSaveError(error instanceof Error ? error.message : String(error)));
@@ -1040,7 +1258,7 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
       if (document.visibilityState === "visible") void refresh();
     }, CONTEXT_EVERY_MS);
     return () => clearInterval(timer);
-  }, [base, refresh, refreshRepositories, openFile]);
+  }, [base, group.id, refresh, refreshRepositories, openFile]);
 
   // The open file changed on the server, by a proposal or another person: an unchanged editor opens the new version,
   // and a changed one keeps the person's text and says so.
@@ -1066,9 +1284,32 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
     if (top < 0 || top > window.innerHeight * 0.5) part.scrollIntoView({ block: "start", behavior: "smooth" });
   };
 
+  // The text of the open guide, read again when an agent or a person saves a new version of it.
+  const openGuide = chosen.kind === "guide" ? guides.find((each) => each.id === chosen.id) : undefined;
+  useEffect(() => {
+    if (!openGuide) return;
+    let current = true;
+    const id = openGuide.id;
+    setGuide((before) => (before?.id === id ? before : null));
+    call<{ content: unknown }>("GET", `/api/items/${encodeURIComponent(id)}`).then(
+      (item) => {
+        const markdown = (item.content as { markdown?: unknown } | null)?.markdown;
+        if (current) setGuide({ id, text: typeof markdown === "string" ? markdown : "", error: null });
+      },
+      (error) => {
+        if (current) setGuide({ id, text: null, error: error instanceof Error ? error.message : String(error) });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [openGuide?.id, openGuide?.version, openGuide?.updatedAt]);
+
   const choose = (choice: ContextChoice) => {
     keepDraft();
+    SHOWN_BY_WORKSPACE.set(group.id, choice);
     setChosen(choice);
+    setOpened(true);
     requestAnimationFrame(bringIntoView);
     if (choice.kind === "file") void openFile(choice.id).catch((error) => setSaveError(error instanceof Error ? error.message : String(error)));
   };
@@ -1090,6 +1331,7 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
     setSaved(next.saved);
     if (next.file) {
       setFile(next.file);
+      setMode(undefined);
       const history = await call<{ versions: ContextVersion[] }>("GET", `${base}/files/${encodeURIComponent(next.file.id)}/versions`).catch(() => null);
       if (history) setVersions(history.versions);
       void refresh();
@@ -1140,7 +1382,7 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
 
   return (
     <div className="space-y-4">
-      <header className="flex items-start justify-between gap-3">
+      <header className={`flex items-start justify-between gap-3 ${opened ? "max-md:hidden" : ""}`}>
         <div>
           <h1 className="text-[17px] font-semibold text-ink">{CONTEXT_WORDS.title}</h1>
           <p className="mt-0.5 max-w-prose text-[13px] text-ink-2">{CONTEXT_WORDS.about}</p>
@@ -1150,11 +1392,15 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
         </Button>
       </header>
       {failed && !list && <EmptyNote>{`${CONTEXT_WORDS.failed} ${failed}`}</EmptyNote>}
-      {list && <ContextSummary list={list} />}
       {list && (
-        <div className="grid gap-4 md:grid-cols-[15rem_minmax(0,1fr)]">
+        <div className={opened ? "max-md:hidden" : ""}>
+          <ContextSummary list={list} />
+        </div>
+      )}
+      {list && (
+        <div className="grid gap-4 md:grid-cols-[15rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-6">
           {/* The left column scrolls by itself, so that a long list never pushes the open file out of sight. */}
-          <div className="md:sticky md:top-2 md:max-h-[calc(100dvh-6rem)] md:self-start md:overflow-y-auto md:pr-1">
+          <div className={`${opened ? "max-md:hidden" : ""} md:sticky md:top-14 md:max-h-[calc(100dvh-6rem)] md:self-start md:overflow-y-auto md:pr-1`}>
             <ContextFileList
               list={list}
               repositories={repositories}
@@ -1164,13 +1410,23 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
               onChoose={choose}
               onBuild={(repository) => void build(repository)}
               guides={guides}
-              onOpenGuide={(id) => {
-                keepDraft();
-                store.showItem(group.id, id);
-              }}
             />
           </div>
-          <div ref={shownPart} className="min-w-0 scroll-mt-4 space-y-4">
+          <div ref={shownPart} className={`min-w-0 scroll-mt-16 space-y-4 ${opened ? "" : "max-md:hidden"}`}>
+            <Button className="md:hidden" dense variant="quiet" icon={<ArrowLeft size={14} aria-hidden="true" />} onClick={() => setOpened(false)}>
+              {CONTEXT_WORDS.allFiles}
+            </Button>
+            {chosen.kind === "guide" &&
+              (openGuide ? (
+                <GuideView
+                  guide={openGuide}
+                  text={guide?.id === openGuide.id ? guide.text : null}
+                  error={guide?.id === openGuide.id ? guide.error : null}
+                  onOpen={() => store.showItem(group.id, openGuide.id)}
+                />
+              ) : (
+                <EmptyNote>{CONTEXT_WORDS.guideGone}</EmptyNote>
+              ))}
             {chosen.kind === "proposals" && (
               <ProposalsView
                 proposals={proposals}
@@ -1205,6 +1461,8 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
                   error={saveError}
                   saved={saved}
                   changedElsewhere={changedElsewhere}
+                  mode={mode}
+                  onMode={setMode}
                   onDraft={(next) => {
                     setDraft(next);
                     setSaved(false);
@@ -1217,7 +1475,7 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
                   }}
                   onOpenNew={() => void openFile(file.id)}
                 />
-                <VersionList versions={versions} open={openVersion} onOpen={setOpenVersion} />
+                <VersionList key={file.id} versions={versions} open={openVersion} onOpen={setOpenVersion} />
               </>
             )}
             {chosen.kind === "file" && !file && saveError && <EmptyNote>{saveError}</EmptyNote>}
