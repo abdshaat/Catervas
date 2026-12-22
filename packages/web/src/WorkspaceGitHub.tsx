@@ -117,7 +117,7 @@ export function WorkspaceGitHubPanel({ group, github, autoStart = false }: { gro
       <GitHubHeading login={group.github?.login ?? null} />
       {group.github && !changing ? (
         <>
-          <Repositories key={group.github.id} group={group} accountId={group.github.id} />
+          <Repositories key={`${group.id}:${group.github.id}`} group={group} accountId={group.github.id} />
           <div className="border-t border-line pt-3">
             <Button variant="quiet" onClick={() => setChanging(true)}>
               Change the account
