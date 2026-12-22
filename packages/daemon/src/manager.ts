@@ -4884,6 +4884,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.setState(id, "stopping");
       this.live.get(id)?.client?.close();
       await this.runtime(record.spec).destroy(record.spec);
+      this.mail.forgetAgent(id);
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
       this.store.setHostSetting(reopenOnlyKey(id), "[]");

@@ -9,6 +9,7 @@ import type { CatervasAccount } from "./catervas-account.js";
 import { ANSWERED_BY, type SignInRelay } from "./sign-in-relay.js";
 
 export type MailScope = { agent: string; person: string; group: string; provider: Provider };
+const connectionsKey = (agent: string) => `agent/${agent}/mail-connections`;
 export const mailKey = (s: MailScope) => ["agent", s.agent, "personal-mail", s.group, s.person, s.provider, ""].join("/");
 type Registration = { clientId: string; secret?: string; tenant?: string };
 type Account = Partial<Registration> & {
@@ -138,6 +139,7 @@ export class PersonalMail {
     const by = this.byAccount;
     const relay = by?.relay();
     if (!by || !relay || !account.connection) throw this.refused(key, 403, ACCOUNT_AGAIN);
+    const linked = by.account.computer;
     let response: Response;
     try {
       response = await relay.renewMail(relayProvider(s.provider), account.refresh, account.connection, (body) => {
@@ -154,7 +156,7 @@ export class PersonalMail {
     switch (refusal.accountError) {
       case "unlinked":
       case "bad-proof":
-        by.account.forget();
+        by.account.forget(linked);
         throw this.refused(key, 403, ACCOUNT_AGAIN);
       case "no-connection":
         throw this.refused(key, 403, ACCOUNT_AGAIN);
@@ -198,10 +200,27 @@ export class PersonalMail {
     const key = mailKey(s);
     // A connection made with Catervas's mail app stops counting at the account service.
     const connection = this.account(s)?.connection;
-    if (connection) void this.byAccount?.account.endConnection(connection);
+    if (connection) this.endConnection(s.agent, connection);
     this.cancel(s);
     this.pending.get(key)?.resolve(false);
     this.vault.removePrefix(key);
+  }
+  /** The connections of an agent, kept beside its mailboxes, because the vault cannot list what it holds. */
+  private connections(agent: string): string[] {
+    return JSON.parse(this.vault.get(connectionsKey(agent)) ?? "[]") as string[];
+  }
+  private keepConnection(agent: string, id: string) {
+    this.vault.set(connectionsKey(agent), JSON.stringify([...this.connections(agent), id]));
+  }
+  private endConnection(agent: string, id: string) {
+    const left = this.connections(agent).filter((each) => each !== id);
+    if (left.length > 0) this.vault.set(connectionsKey(agent), JSON.stringify(left));
+    else this.vault.removePrefix(connectionsKey(agent));
+    void this.byAccount?.account.endConnection(id);
+  }
+  /** The agent is deleted: its connections stop counting at the account service. Its secrets go with the agent. */
+  forgetAgent(agent: string) {
+    for (const id of this.connections(agent)) this.endConnection(agent, id);
   }
   private async exchange(reg: Registration, params: Record<string, string>) {
     const response = await this.http(urls(reg).token, {
@@ -262,6 +281,9 @@ export class PersonalMail {
         return;
       }
       used = true;
+      // The relay already counts this connection. It gives its place back unless the sign-in is kept.
+      const connection = viaAccount ? callback.searchParams.get("connection") : null;
+      let kept = false;
       let message = "Sign-in stopped. Return to Catervas and check the account, permissions and app details.";
       try {
         const code = callback.searchParams.get("code");
@@ -274,7 +296,6 @@ export class PersonalMail {
               redirect_uri: redirect,
               code_verifier: verifier,
             });
-        const connection = viaAccount ? callback.searchParams.get("connection") : null;
         if (viaAccount && !connection) throw fail();
         const permissions = grant.scope
           .toLowerCase()
@@ -309,10 +330,13 @@ export class PersonalMail {
               : { ...reg, token: grant.token, expires: grant.expires, refresh, address, identity, send },
           ),
         );
+        kept = true;
+        if (connection) this.keepConnection(s.agent, connection);
         // A new sign-in by account is a new connection: the one it replaces stops counting.
-        if (viaAccount && old?.connection && old.connection !== connection) void this.byAccount?.account.endConnection(old.connection);
+        if (viaAccount && old?.connection && old.connection !== connection) this.endConnection(s.agent, old.connection);
         res.end("Connected. Return to Catervas. You can close this tab.");
       } catch {
+        if (connection && !kept) void this.byAccount?.account.endConnection(connection);
         if (this.sessions.get(key) === stop) this.problems.set(key, message);
         res.writeHead(400).end(message);
       } finally {

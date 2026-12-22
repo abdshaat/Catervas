@@ -151,6 +151,29 @@ describe("connecting Outlook by account", () => {
     expect(vault.get(mailKey(outlook))).toBeUndefined();
   });
 
+  it("gives the place of a connection back when the sign-in is not kept", async () => {
+    await linkAccount();
+    relay.token = { ...relay.token, scope: "offline_access User.Read" };
+    await connectByAccount();
+    await vi.waitFor(() => expect(accounts.ended).toEqual(["con_1"]));
+    // So does the choice of another mailbox than the connected one, and the connected one stays.
+    relay.token = { ...relay.token, scope: "offline_access User.Read Mail.Read" };
+    await connectByAccount();
+    graph.mockImplementation(async () => Response.json({ id: "graph-user-2", mail: "kim@outlook.example" }));
+    await connectByAccount();
+    await vi.waitFor(() => expect(accounts.ended).toEqual(["con_1", "con_3"]));
+    expect(mail.status(outlook, true).address).toBe("sam@outlook.example");
+  });
+
+  it("gives the places of an agent back when the agent is deleted, and only of that agent", async () => {
+    await linkAccount();
+    await connectByAccount();
+    await connectByAccount({ ...outlook, person: "another-person" });
+    await connectByAccount({ ...outlook, agent: "second-agent" });
+    mail.forgetAgent("agent");
+    await vi.waitFor(() => expect([...accounts.ended].sort()).toEqual(["con_1", "con_2"]));
+  });
+
   it("shows what the account service said when it refuses the start, and keeps nothing", async () => {
     await linkAccount();
     relay.refuse = { status: 429, reason: "over-limit", words: "Your Catervas account started an email sign-in 10 times in the last 24 hours, which is the limit." };

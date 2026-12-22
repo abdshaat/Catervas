@@ -56,7 +56,8 @@ interface Pending {
   name: string;
 }
 
-const LINK_KEY = "account/link";
+/** The link's own place in the vault. "account/" holds the GitHub accounts and saved keys, which a sign-out must not touch. */
+const LINK_KEY = "catervas-account/link";
 const TIMEOUT_MS = 15_000;
 const UNREACHABLE = "Catervas could not reach catervas.com. It will try again.";
 const NO_LONGER_LINKED = "This computer is no longer linked to your Catervas account. Sign in again.";
@@ -205,34 +206,41 @@ export class CatervasAccount {
     });
   }
 
-  /** The account service, or the relay, said that this computer is not linked any more: forget the link. */
-  forget(): AccountView {
-    this.vault.removePrefix("account/");
+  /**
+   * The account service, or the relay, said that this computer is not linked any more: forget the link. `computer` is
+   * the one the answer is about. An answer about an earlier link leaves a newer one alone.
+   */
+  forget(computer: string | null): AccountView {
+    if (this.computer !== computer) return this.view();
+    this.vault.removePrefix(LINK_KEY);
     this.problem = NO_LONGER_LINKED;
     return this.view();
   }
 
   /** Ask the account service what it knows of this computer. A copy with no account asks nothing. */
   async refresh(): Promise<AccountView> {
-    if (!this.link()) return this.view();
+    const asked = this.computer;
+    if (asked === null) return this.view();
     for (let attempt = 0; attempt < 2; attempt++) {
       let response: Response | null;
       try {
         response = await this.signed("GET", "/me");
       } catch {
-        this.problem = UNREACHABLE;
+        if (this.computer === asked) this.problem = UNREACHABLE;
         return this.view();
       }
       if (!response) return this.view();
       const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean } | null;
+      // The person signed out, or linked again, while the service answered: the answer is about a link that is gone.
+      const link = this.link();
+      if (!link || link.computer !== asked) return this.view();
       if (response.ok && answer?.account?.email) {
-        const link = this.link()!;
         this.vault.set(LINK_KEY, JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true }));
         this.problem = null;
         return this.view();
       }
       // The key and the service no longer agree, or the person removed this computer: the person links again.
-      if (response.status === 401 && (answer?.error === "unlinked" || answer?.error === "bad-proof")) return this.forget();
+      if (response.status === 401 && (answer?.error === "unlinked" || answer?.error === "bad-proof")) return this.forget(asked);
       // A late proof is tried once more with a fresh time, before the clock is named.
       if (response.status === 401 && answer?.error === "late") {
         this.problem = CLOCK;
@@ -252,7 +260,7 @@ export class CatervasAccount {
   /** Sign out on this computer: tell the account service when it can be reached, and forget the key either way. */
   async signOut(): Promise<AccountView> {
     await this.signed("POST", "/unlink", "{}").catch(() => null);
-    this.vault.removePrefix("account/");
+    this.vault.removePrefix(LINK_KEY);
     this.pending = null;
     this.problem = null;
     return this.view();
