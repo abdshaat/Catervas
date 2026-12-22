@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CatervasAccountSection } from "./CatervasAccount";
+import { PhonesSection } from "./Phones";
 import { OwnAppsList } from "./OwnAppSetup";
 import type { AgentView, BackupInfo, BackupState, Finding, GroupView, HarnessView } from "@catervas/daemon";
 import {
@@ -400,6 +401,7 @@ function Accounts({
   return (
     <>
       <CatervasAccountSection />
+      <PhonesSection />
       <Section
         title="GitHub accounts"
         icon={<GitHubMark size={15} />}

@@ -17,6 +17,19 @@ interface Computer {
   name: string;
   publicJwk: JsonWebKey;
   installation: string;
+  /** Its public key for the encrypted channel, once it lets phones in. */
+  channel?: string | null;
+}
+
+interface Phone {
+  id: string;
+  email: string;
+  /** The one computer it reaches, or null for a phone that signed in to the account. */
+  computer: string | null;
+  name: string;
+  platform: string;
+  channel: string;
+  publicJwk: JsonWebKey;
 }
 
 export interface SeenRequest {
@@ -32,8 +45,28 @@ export class FakeAccounts {
   readonly computers = new Map<string, Computer>();
   /** Accounts the owner invited to mail providers that are not open to everybody. */
   readonly testers = new Set<string>();
+  /** Accounts the owner opened phones for: only their computers are told of the phone relay. */
+  readonly phonesOpen = new Set<string>();
   /** Ended connections, as the daemon asked. */
   readonly ended: string[] = [];
+  /** The phones of every account, by id. */
+  readonly phones = new Map<string, Phone>();
+  /** Phones the person said yes to in the browser, by the code the app then collects. */
+  private readonly phoneCodes = new Map<string, Omit<Phone, "id" | "computer"> & { challenge: string }>();
+  /** Who is signed in to the account service in the phone's browser. */
+  phoneBrowser = "sam@example.com";
+  /** The phone relay's address, which a phone is told. */
+  relay: string | null = null;
+  /** A refusal for the next phones, or null to register them. */
+  refusePhones: { status: number; words: string } | null = null;
+  /** Answers with 503 to these addresses, as when the service is away for them. */
+  readonly away = new Set<string>();
+  /** Called before `GET /me` is answered, to try what happens while the question is open. */
+  beforeMe: (() => Promise<void>) | null = null;
+  /** Called after `GET /me` made its answer and before it sends it, to let a newer answer overtake it. */
+  afterMe: (() => Promise<void>) | null = null;
+  /** Phones that a service in the wrong hands names beside the true ones. */
+  readonly falsePhones: unknown[] = [];
   /** Seconds to add to this service's clock, to try a computer whose clock is wrong. */
   clockSkewSeconds = 0;
   private counter = 0;
@@ -87,6 +120,34 @@ export class FakeAccounts {
     return known ? this.proven(known.publicJwk, proof, { iss: computer, ...expected }) : "unlinked";
   }
 
+  /** Check a phone's proof as the real account service does, for the phone relay's stand-in. */
+  verifyPhone(phone: string, computer: string, proof: string, expected: { htm: string; htu: string; bh: string }): boolean {
+    const known = this.phones.get(phone);
+    return known !== undefined && this.reached(known).some((each) => each.id === computer) && this.proven(known.publicJwk, proof, { iss: phone, ...expected }) === "ok";
+  }
+
+  /** The computers that a phone may reach. */
+  private reached(phone: Phone): Computer[] {
+    return [...this.computers.values()].filter((each) => each.email === phone.email && !!each.channel && (phone.computer === null || phone.computer === each.id));
+  }
+
+  /** What the person does in the phone's browser: say yes. Gives the address the browser goes back to. */
+  sayYesToPhone(signInUrl: string): string {
+    const url = new URL(signInUrl);
+    if (url.origin !== this.origin || url.pathname !== "/phone/sign-in") throw new Error(`Not this service's sign-in address: ${signInUrl}`);
+    const ask = url.searchParams;
+    const code = randomBytes(24).toString("base64url");
+    this.phoneCodes.set(code, { email: this.phoneBrowser, name: ask.get("name")!, platform: ask.get("platform")!, channel: ask.get("channel")!, publicJwk: fromB64(ask.get("key")!) as JsonWebKey, challenge: ask.get("challenge")! });
+    return `${ask.get("return")}?${new URLSearchParams({ code, state: ask.get("state")! })}`;
+  }
+
+  /** The phones that may reach a computer, as `GET /me` tells it. */
+  phonesOf(computer: { id: string; email: string }): { id: string; name: string; platform: string; channel: string; way: "account" | "code" }[] {
+    return [...this.phones.values()]
+      .filter((phone) => phone.email === computer.email && (phone.computer === null || phone.computer === computer.id))
+      .map(({ id, name, platform, channel, computer: only }) => ({ id, name, platform, channel, way: only === null ? "account" : "code" }));
+  }
+
   private proven(publicJwk: JsonWebKey, proof: string, expected: { iss: string; htm: string; htu: string; bh: string }): "ok" | "late" | "bad" {
     const [head, payload, signature] = proof.split(".");
     if (!head || !payload || !signature) return "bad";
@@ -114,11 +175,49 @@ export class FakeAccounts {
     const computerId = (request.headers["x-catervas-computer"] as string | undefined) ?? null;
     const proof = (request.headers["x-catervas-proof"] as string | undefined) ?? "";
     this.requests.push({ method: request.method ?? "", path: url.pathname, computer: computerId });
+    // The app's web build, which only the tests use, asks from another origin. A phone's app has no such rule.
+    const open = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
     const json = (status: number, body: unknown) => {
-      response.writeHead(status, { "content-type": "application/json" });
+      response.writeHead(status, { "content-type": "application/json", ...open });
       response.end(JSON.stringify(body));
     };
     const htu = this.origin + url.pathname;
+    if ([...this.away].some((path) => url.pathname.startsWith(path))) return json(503, { error: "away" });
+    if (url.pathname === "/me" && this.beforeMe) {
+      const before = this.beforeMe;
+      this.beforeMe = null;
+      await before();
+    }
+    if (request.method === "OPTIONS") {
+      this.requests.pop();
+      response.writeHead(204, open);
+      return void response.end();
+    }
+
+    if (request.method === "GET" && url.pathname === "/phone/sign-in") {
+      response.writeHead(200, { "content-type": "text/html" });
+      return void response.end(`<!doctype html><title>Stand-in</title><h1>Sign in on this phone?</h1><a href="${this.sayYesToPhone(url.href).replaceAll("&", "&amp;")}">Sign in on this phone</a>`);
+    }
+    if (request.method === "POST" && url.pathname === "/phone/collect") {
+      const body = JSON.parse(text) as { code: string; verifier: string };
+      const waiting = this.phoneCodes.get(body.code);
+      this.phoneCodes.delete(body.code);
+      if (!waiting) return json(404, { error: "gone", words: "This sign-in is too old, or it was already used. Try again." });
+      if (sha(body.verifier) !== waiting.challenge || this.proven(waiting.publicJwk, proof, { iss: waiting.challenge, htm: "POST", htu, bh: sha(text) }) !== "ok") return json(403, { error: "wrong", words: "This sign-in belongs to another phone." });
+      const { challenge: _, ...phone } = waiting;
+      const id = `phn_${String(++this.counter).padStart(20, "0")}`;
+      this.phones.set(id, { id, computer: null, ...phone });
+      return json(200, { phone: id, account: { email: phone.email, name: this.names.get(phone.email) ?? "" } });
+    }
+    if (url.pathname === "/phone/computers" || url.pathname === "/phone/leave") {
+      const phone = this.phones.get((request.headers["x-catervas-phone"] as string | undefined) ?? "");
+      if (!phone || this.proven(phone.publicJwk, proof, { iss: phone.id, htm: request.method!, htu, bh: sha(text) }) !== "ok") return json(401, { error: "unlinked", words: "This phone is not signed in any more." });
+      if (url.pathname === "/phone/leave") {
+        this.phones.delete(phone.id);
+        return json(200, { left: true });
+      }
+      return json(200, { account: { email: phone.email, name: this.names.get(phone.email) ?? "" }, relay: this.relay, computers: this.reached(phone).map((each) => ({ id: each.id, name: each.name, channel: each.channel })) });
+    }
 
     if (request.method === "POST" && url.pathname === "/link/collect") {
       const body = JSON.parse(text) as { code: string; verifier: string };
@@ -135,14 +234,35 @@ export class FakeAccounts {
     }
 
     const ended = /^\/connections\/([A-Za-z0-9_-]+)\/end$/.exec(url.pathname);
-    if ((request.method === "GET" && url.pathname === "/me") || (request.method === "POST" && (url.pathname === "/unlink" || ended))) {
+    const phoneRemoved = /^\/phones\/([A-Za-z0-9_-]+)\/remove$/.exec(url.pathname);
+    if ((request.method === "GET" && url.pathname === "/me") || (request.method === "POST" && (["/unlink", "/phones", "/channel-key"].includes(url.pathname) || ended || phoneRemoved))) {
       const computer = computerId ? this.computers.get(computerId) : undefined;
       if (!computer) return json(401, { error: "unlinked", words: "This computer is not linked to a Catervas account. Sign in again under Settings in Catervas." });
       const bh = request.method === "GET" ? sha(new URLSearchParams([...url.searchParams].filter(([name]) => name !== "proof").sort(([a], [b]) => (a < b ? -1 : 1))).toString()) : sha(text);
       const proven = this.proven(computer.publicJwk, proof, { iss: computer.id, htm: request.method!, htu, bh });
       if (proven !== "ok") return json(401, { error: proven === "late" ? "late" : "bad-proof", words: "catervas.com could not confirm this request." });
       if (url.pathname === "/me") {
-        return json(200, { account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email) });
+        const answer = JSON.stringify({ account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email), phoneRelay: this.phonesOpen.has(computer.email) ? this.relay : null, phones: [...this.phonesOf(computer), ...this.falsePhones] });
+        const { afterMe } = this;
+        this.afterMe = null;
+        await afterMe?.();
+        return json(200, JSON.parse(answer));
+      }
+      if (url.pathname === "/phones") {
+        if (this.refusePhones) return json(this.refusePhones.status, { error: "refused", words: this.refusePhones.words });
+        const { name, platform, channel, key: publicJwk } = JSON.parse(text) as { name: string; platform: string; channel: string; key: JsonWebKey };
+        if (!/^[A-Za-z0-9_-]{43}$/.test(channel) || !["ios", "android", "web"].includes(platform)) return json(400, { error: "incomplete", words: "The real service refuses this phone." });
+        const id = `phn_${String(++this.counter).padStart(20, "0")}`;
+        this.phones.set(id, { id, email: computer.email, computer: computer.id, name, platform, channel, publicJwk });
+        return json(200, { phone: id });
+      }
+      if (url.pathname === "/channel-key") {
+        computer.channel = (JSON.parse(text) as { channel: string | null }).channel;
+        return json(200, { kept: true });
+      }
+      if (phoneRemoved) {
+        this.phones.delete(phoneRemoved[1]!);
+        return json(200, { removed: true });
       }
       if (url.pathname === "/unlink") {
         this.computers.delete(computer.id);

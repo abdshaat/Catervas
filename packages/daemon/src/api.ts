@@ -64,6 +64,7 @@ import { parseLoopSave, parseLoopSettings, parseLoopTemplateDetails } from "./lo
 import { parseJobSave } from "./job-book.js";
 import type { JobStatus } from "./job-runs.js";
 import type { GoalView } from "./notices.js";
+import type { Phones } from "./phones/phones.js";
 
 const SESSION_COOKIE = "catervas_session";
 const REPLAY_PAGE = 500;
@@ -105,6 +106,8 @@ export interface ApiOptions {
   signInRelay?: SignInRelay;
   /** The optional Catervas account of this copy. Left out, no account is offered. */
   account?: CatervasAccount;
+  /** The phones that reach this computer. Asked at each call, because they begin after the routes. */
+  phones?: () => Phones;
   /** Where the account service sends the browser back to, on this computer. */
   accountReturn?: () => string;
   /** The name this computer is known by on the person's account page. */
@@ -509,6 +512,23 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   routes.post("/api/account/refresh", async () => (await options.account?.refresh()) ?? NO_ACCOUNT);
   routes.post("/api/account/sign-out", async () => (await options.account?.signOut()) ?? NO_ACCOUNT);
+  // The phones that control this computer from elsewhere (phones/phones.ts).
+  const phones = (): Phones => {
+    if (!options.phones) throw new CatervasError(404, "Phones are not available in this copy of Catervas.");
+    return options.phones();
+  };
+  routes.get("/api/phones", async () => phones().view());
+  routes.put("/api/phones", async (request) => phones().choose(z.object({ on: z.boolean().optional(), askFirst: z.boolean().optional() }).parse(request.body)));
+  // The code on the screen holds a secret, so no browser keeps the answer.
+  routes.post("/api/phones/pairing", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    return phones().beginPairing();
+  });
+  routes.delete("/api/phones/pairing", async () => phones().endPairing());
+  routes.delete<{ Params: Params }>("/api/phones/:id", async (request) => phones().remove(request.params.id));
+  // The person's yes to a new phone, where they asked to be asked.
+  routes.post<{ Params: Params }>("/api/phones/:id/allow", async (request) => phones().allow(request.params.id));
+
   // Where the account service sends the browser back to after the person confirmed the link. The browser comes from
   // another site and carries no sign-in of the dashboard; the one-time state protects this address instead.
   routes.get<{ Querystring: { code?: string; state?: string } }>("/api/account/callback", async (request, reply) => {

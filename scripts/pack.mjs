@@ -20,6 +20,8 @@ const version = process.argv[2] ?? project.version ?? "0.0.0";
 /** The workspace packages that run on the user's machine, and what to take from each. */
 const PARTS = {
   core: ["dist"],
+  // The encrypted channel between the phone app and this computer.
+  remote: ["dist"],
   adapters: ["dist", "assets"],
   runner: ["dist"],
   runtimes: ["dist"],

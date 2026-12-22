@@ -170,6 +170,6 @@ describe("the section in Settings", () => {
 
   it("is the first section of Settings, Accounts", () => {
     const settings = readFileSync(new URL("../src/GlobalSettings.tsx", import.meta.url), "utf8");
-    expect(settings).toMatch(/<CatervasAccountSection \/>\s*<Section\s*title="GitHub accounts"/);
+    expect(settings).toMatch(/<CatervasAccountSection \/>\s*<PhonesSection \/>\s*<Section\s*title="GitHub accounts"/);
   });
 });

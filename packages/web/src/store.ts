@@ -10,6 +10,7 @@ import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
 import type {
+  PhonesView,
   WorkspaceRepositories,
   EcosystemAdded,
   EcosystemOffer,
@@ -115,6 +116,8 @@ export interface State {
   ownApps: OwnAppView[] | null;
   /** This copy's optional Catervas account, or null until Settings read it. */
   account: AccountView | null;
+  /** The phones that reach this computer, or null until Settings read them. */
+  phones: PhonesView | null;
   /** Whether who is here and their account were asked for, so that the first start does not change under the person. */
   accountRead: boolean;
   /** What Catervas last learned about a newer release of itself. Null until read, and where the host tells nothing. */
@@ -349,6 +352,7 @@ class Store {
     github: { available: false, accounts: [] },
     ownApps: null,
     account: null,
+    phones: null,
     accountRead: false,
     update: null,
     appSetup: null,
@@ -2317,6 +2321,42 @@ class Store {
   async signOutAccount(): Promise<void> {
     const view = await this.attempt(() => call<AccountView>("POST", "/api/account/sign-out"), "signOutAccount");
     if (view) this.set({ account: view });
+  }
+
+  /* ---------- Phones that reach this computer ---------- */
+
+  /** Read the phones from this computer alone. A daemon from before phones has no such address, and shows none. */
+  async loadPhones(): Promise<void> {
+    const view = await call<PhonesView>("GET", "/api/phones").catch(() => null);
+    if (view) this.set({ phones: view });
+  }
+
+  async choosePhones(choice: { on?: boolean; askFirst?: boolean }): Promise<void> {
+    const view = await this.attempt(() => call<PhonesView>("PUT", "/api/phones", choice), "choosePhones");
+    if (view) this.set({ phones: view });
+  }
+
+  /** The person says yes to a phone that waits. */
+  async allowPhone(id: string): Promise<void> {
+    const view = await this.attempt(() => call<PhonesView>("POST", `/api/phones/${id}/allow`), "allowPhone");
+    if (view) this.set({ phones: view });
+  }
+
+  /** Ask for a code to add a phone with. An earlier code stops working. */
+  async beginPhonePairing(): Promise<{ text: string; until: number } | null> {
+    const begun = await this.attempt(() => call<{ text: string; until: number }>("POST", "/api/phones/pairing"), "beginPhonePairing");
+    if (begun) await this.loadPhones();
+    return begun ?? null;
+  }
+
+  async endPhonePairing(): Promise<void> {
+    const view = await call<PhonesView>("DELETE", "/api/phones/pairing").catch(() => null);
+    if (view) this.set({ phones: view });
+  }
+
+  async removePhone(id: string): Promise<void> {
+    const view = await this.attempt(() => call<PhonesView>("DELETE", `/api/phones/${id}`), "removePhone");
+    if (view) this.set({ phones: view });
   }
 
   /* ---------- The person's own apps with each service ---------- */
