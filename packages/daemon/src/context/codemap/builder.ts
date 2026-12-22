@@ -126,7 +126,7 @@ export class CodemapBuilder {
 
   private async buildNow(groupId: string, accountId: string, repository: string, connectedCount: number): Promise<CodemapBuild> {
     const context = this.host.context;
-    const branch = baseBranchOf(context.byName(groupId, "project", "project")?.text ?? "");
+    const branch = baseBranchOf(context.byName(groupId, "project", "project")?.text ?? "", repository);
     const source = this.host.source(accountId);
     const commit = await source.commitOf(repository, branch);
     // buildCodemap gets the slim read: the file list, the manifests' text and the parsed names, checked by readFromWire.

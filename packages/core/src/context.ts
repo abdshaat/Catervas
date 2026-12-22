@@ -280,57 +280,62 @@ export interface ContextWorkflow {
 }
 
 const FIRST_STEPS = [
-  "1. Make a new worktree from the card's branch, or from the base branch for new work.",
-  "2. Read the card's handover and its acceptance checks, then the project description, the code map index and the notes of the areas that the work touches.",
+  "1. Record the request with `add_request`, with `code` true. Read the project description and the lessons in the first message of the conversation, then the code map note of each area that the work touches.",
+  "2. Make a new worktree with a new branch from the base branch. Never work in a copy that another conversation uses.",
 ];
 const LAST_STEPS = (from: number) => [
   `${from}. Commit with a message that describes the work.`,
-  `${from + 1}. Open a pull request against the base branch, with the evidence. Catervas runs verify and the judge first.`,
-  `${from + 2}. Update the handover with \`write_card_handover\`: what is finished, what is open and what failed.`,
-  `${from + 3}. Propose what the next conversation must know with \`propose_context_change\`: one item at a time, each with its evidence.`,
+  `${from + 1}. Open a pull request against the base branch. Say in it what you ran, what that showed and what you did not check.`,
+  `${from + 2}. Wait for the project's checks and correct what fails. After three failed tries for the same fault, stop and ask the person.`,
+  `${from + 3}. Propose what the next conversation must know with \`propose_context_change\`: one item at a time, each with its evidence. Start each item with the fault or the rule itself, because its first words are what later conversations see first.`,
+  `${from + 4}. Settle the request with \`settle_request\`, with the link of the pull request.`,
 ];
 
-/** The workflows a new workspace starts with. The person can change each one in the Context center. */
+/**
+ * The workflows a new workspace starts with, for work in threads. The person can change each one in the Context
+ * center. When one of these texts changes, add the hash of the text before to EARLIER_WORKFLOWS (context-center.ts),
+ * so that a workspace whose person never changed it gets the new one.
+ */
 export const DEFAULT_WORKFLOWS: Record<WorkflowName, ContextWorkflow> = {
   "fix-bug": {
     title: "Fix a bug",
-    description: "Use when a card asks you to fix a bug: reproduce it with a failing test first, then fix it.",
+    description: "Use when you fix a bug: reproduce it with a failing test first, then fix it.",
     text: [
       "# Fix a bug",
       "",
       ...FIRST_STEPS,
-      "3. Reproduce the bug, and write a test that fails before the fix. This test is the first acceptance check.",
-      "4. Run verify once before any change, and fix an old fault first.",
-      "5. Fix the bug, one acceptance check at a time, until the new test and every other test pass.",
-      "6. If the bug shows on a screen, open it in Chromium, try it as a person does and save screenshots as evidence.",
+      "3. Reproduce the bug, and write a test that fails because of it.",
+      "4. Find the cause, and say it in one sentence, before you change code.",
+      "5. Fix the cause. Run the new test and the tests of the areas you changed, in the way that the project description allows.",
+      "6. If the bug shows on a screen, open it in a browser, try it as a person does and save screenshots as evidence.",
       ...LAST_STEPS(7),
     ].join("\n"),
   },
   "new-feature": {
     title: "Build a feature",
-    description: "Use when a card asks you to build a feature or change how the product works.",
+    description: "Use when you build a feature or change how the product works.",
     text: [
       "# Build a feature",
       "",
       ...FIRST_STEPS,
-      "3. Run verify once before any change, and fix an old fault first.",
-      "4. Build the feature, one acceptance check at a time.",
-      "5. Write and run unit tests.",
-      "6. If the feature has a screen, open it in Chromium, try it as a person does and save screenshots as evidence.",
+      "3. Write down how the finished feature is checked, one line for each check, before you build.",
+      "4. Build the feature, one check at a time, each with a test.",
+      "5. Run the tests of the areas you changed, in the way that the project description allows.",
+      "6. If the feature has a screen, open it in a browser, try it as a person does and save screenshots as evidence.",
       ...LAST_STEPS(7),
     ].join("\n"),
   },
   "new-app": {
     title: "Build a new application",
-    description: "Use when a card asks you to build a new application from an approved spec.",
+    description: "Use when you build a new application from an approved spec.",
     text: [
       "# Build a new application",
       "",
       "1. Start only from an approved spec. If there is none, ask the person for one first.",
-      "2. Make an epic from the spec, with one card for each part, and acceptance checks on each card.",
-      "3. Make a new repository or a new worktree from the base branch, and write the project description and the verify command first.",
-      "4. Work through the cards one at a time, each with the workflow \"Build a feature\".",
-      "5. For each part with a screen, open it in Chromium, try it as a person does and save screenshots as evidence.",
+      "2. Write the plan as a guide with `create_guide`: each part, how it hands work to the next, and how each part is checked.",
+      "3. Make the repository, or a new worktree from the base branch. Propose a project description that names the repository, its base branch and the command that checks it.",
+      "4. Record one request for each part with `add_request`, and build the parts one at a time with the workflow \"Build a feature\".",
+      "5. For each part with a screen, open it in a browser, try it as a person does and save screenshots as evidence.",
       ...LAST_STEPS(6),
     ].join("\n"),
   },
@@ -379,18 +384,45 @@ function safeBranch(name: string | undefined): string | null {
   return branch;
 }
 
+/** "owner/name" between backticks or on its own, as a line of the project description names a repository. */
+const REPOSITORY = /(?:^|[\s`(])([A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*)(?=[`\s),.:;]|$)/;
+
 /**
- * The base branch that the project description names, or `DEFAULT_BASE_BRANCH`. The description is free text, so two
- * forms are read, the first that gives a safe name winning:
+ * The base branch of each repository that the project description names with its own, such as
+ * "- `catervas/shop`, base branch `development`: the shop." The repository comes first on the line.
+ */
+export function repositoryBranches(project: string): { repository: string; branch: string }[] {
+  const found: { repository: string; branch: string }[] = [];
+  for (const line of project.split("\n")) {
+    const at = line.search(/\bbase branch\b/i);
+    if (at < 0) continue;
+    const repository = REPOSITORY.exec(line.slice(0, at))?.[1];
+    const branch = safeBranch(/\bbase branch\b\s*(?:is\b|:)?\s*(`[^`\n]+`)/i.exec(line)?.[1] ?? /\bbase branch\b\s*(?:is\b|:)\s*([^\s`]+)/i.exec(line)?.[1]);
+    if (repository && branch && !found.some((each) => each.repository.toLowerCase() === repository.toLowerCase())) found.push({ repository, branch });
+  }
+  return found;
+}
+
+/**
+ * The base branch that the project description names, or null when it names none. The description is free text, so
+ * three forms are read, the first that gives a safe name winning:
  *
+ * - For one `repository`: a line that names it with its own base branch (repositoryBranches).
  * - A section whose heading says "base branch": the first name in backticks in it, or else the first word of its
  *   first line.
- * - A line such as "Base branch: `develop`" or "The base branch is develop.", anywhere in the description.
+ * - A line such as "Base branch: `develop`" or "The base branch is develop.", anywhere in the description. With a
+ *   `repository`, a line that names another repository does not count.
  */
-export function baseBranchOf(project: string): string {
+export function namedBaseBranch(project: string, repository?: string): string | null {
+  if (repository !== undefined) {
+    const named = repositoryBranches(project).find((each) => each.repository.toLowerCase() === repository.toLowerCase());
+    if (named) return named.branch;
+  }
   for (const section of projectSections(project)) {
     if (!/\bbase branch\b/i.test(section.heading)) continue;
     const body = section.text.split("\n").slice(1).join("\n");
+    // A section that gives each repository its own branch says nothing about one that it leaves out.
+    if (repository !== undefined && repositoryBranches(body).length > 0) continue;
     const quoted = safeBranch(/`([^`\n]+)`/.exec(body)?.[1]);
     if (quoted) return quoted;
     const firstLine = body.split("\n").find((line) => line.trim() !== "");
@@ -398,9 +430,15 @@ export function baseBranchOf(project: string): string {
     if (word) return word;
   }
   for (const line of project.split("\n")) {
+    if (repository !== undefined && repositoryBranches(line).length > 0) continue;
     const found = /\bbase branch\b[^\n`]*?(?:\bis\b|:)\s*(`[^`\n]+`|[^\s`]+)/i.exec(line);
     const branch = safeBranch(found?.[1]);
     if (branch) return branch;
   }
-  return DEFAULT_BASE_BRANCH;
+  return null;
+}
+
+/** The base branch that the project description names (for `repository`, when given), or `DEFAULT_BASE_BRANCH`. */
+export function baseBranchOf(project: string, repository?: string): string {
+  return namedBaseBranch(project, repository) ?? DEFAULT_BASE_BRANCH;
 }

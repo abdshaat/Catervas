@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   CONTEXT_ITEM_ID,
   CONTEXT_ITEM_KINDS,
@@ -113,6 +113,21 @@ export function newItemId(): string {
   return `ctx_${randomBytes(4).toString("hex")}`;
 }
 
+/**
+ * The SHA-256 of each default workflow text of an earlier Catervas. A workflow that still holds one of them was never
+ * changed by a person, so it moves to the text of today (ensureDefaults).
+ */
+const EARLIER_WORKFLOWS: ReadonlySet<string> = new Set([
+  // 14 December 2026: work on board cards, in the words of that day.
+  "88ddcc6c2dde8f1f3e0bb0a8a64b08912c7a43a291b4303c055334f3054ce70f",
+  "2027944476f3aeb7b8981c0ec620f866104b423a185809d9c7c24af734bf5608",
+  "afd2ccb95f8804a40e58c747c4c97c553d564fabd52b39d574ab9cd58206517d",
+  // 15 December 2026: work on board cards, which left on 19 December 2026.
+  "edac1061846da7d7701a4cdb60b7fb4160a22bc3673e7f2beb051e2827aca001",
+  "510b8db96c15bca70a290b71a64609cc00d20dbd3fd8b0870d215e1a69488187",
+  "692cda98331b9f5688feb9635e5661b08cb85fc48b7922cd381ec897599c1b70",
+]);
+
 const bad = (message: string) => new CatervasError(400, message);
 const tooBig = (message: string) => new CatervasError(413, message);
 
@@ -159,7 +174,8 @@ export class ContextCenter {
 
   /**
    * Make the files every workspace has, once: the project description and the memory, empty, and the three default
-   * workflows. Each starts at version 1, written by Catervas.
+   * workflows. Each starts at version 1, written by Catervas. A workflow that still holds a default text of an earlier
+   * Catervas gets the text of today as its next version; one that a person changed, or emptied, stays as it is.
    */
   ensureDefaults(groupId: string): void {
     const fixed: { kind: ContextKind; name: string; text: string; items: ContextItem[] | null }[] = [
@@ -169,7 +185,13 @@ export class ContextCenter {
     ];
     this.data.inTransaction(() => {
       for (const file of fixed) {
-        if (this.data.fileByName(groupId, file.kind, "", file.name)) continue;
+        const kept = this.data.fileByName(groupId, file.kind, "", file.name);
+        if (kept) {
+          if (kept.kind === "workflow" && kept.text !== file.text && EARLIER_WORKFLOWS.has(createHash("sha256").update(kept.text).digest("hex"))) {
+            this.data.saveFile(groupId, kept.id, kept.version, this.firstSave(file.text, null, null));
+          }
+          continue;
+        }
         this.data.createFile(groupId, { id: newId("ctxf"), kind: file.kind, name: file.name, repository: "" }, this.firstSave(file.text, null, file.items));
       }
     });
