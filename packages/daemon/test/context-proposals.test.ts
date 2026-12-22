@@ -291,6 +291,15 @@ describe("propose_context_change on the installed version", () => {
     await accept(false);
   });
 
+  it("lets the same lesson wait one time, also when two conversations propose it", async () => {
+    await accept(false);
+    const lesson = { ...trap, text: "The label printer prints twice after it sleeps, so wake it before a batch." };
+    const first = JSON.parse(await propose(await conversation("Fix the printer"), lesson));
+    const second = JSON.parse(await propose(await conversation("Fix the label printer"), lesson));
+    expect(first.state).toBe("waiting");
+    expect(second.proposal).toBe(first.proposal);
+  });
+
   it("leaves a lesson from before the setting was switched on to the person", async () => {
     await accept(false);
     const session = await conversation("Fix the labels");
