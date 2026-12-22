@@ -15,8 +15,8 @@ import {
  * Catervas's own check of every connector tool call, at the point where it passes an agent's call on to the
  * connector: a signed-in or keyed connector through the daemon's proxy, Catervas's own Google, Outlook and Slack
  * tools in the daemon itself, and a program on the computer through `assets/connector-gate.mjs`, which stands
- * between the agent program and the connector's program. The check sits outside the agent program, so Claude Code,
- * Codex and Hermes are treated alike and none can skip it.
+ * between the agent program and the connector's program. The check sits outside the agent program, so every
+ * program is treated alike and none can skip it.
  */
 
 /** The connector as one agent uses it, with what its two possible holders set for it. */

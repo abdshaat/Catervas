@@ -2,10 +2,11 @@ import type { AgentView } from "@catervas/daemon";
 
 /**
  * Which agents the message box on Home can write to, and which one it offers first (idea 13 on the page
- * "Product Ideas", 25 November 2026). An agent that only runs jobs has no chat of its own, so it is left out.
+ * "Product Ideas", 25 November 2026). An agent that only runs jobs has no chat of its own, and an agent
+ * whose program left Catervas cannot answer, so both are left out.
  */
-export function promptableAgents<T extends Pick<AgentView, "id" | "jobsOnly">>(agents: T[]): T[] {
-  return agents.filter((agent) => !agent.jobsOnly);
+export function promptableAgents<T extends Pick<AgentView, "id" | "jobsOnly" | "retired">>(agents: T[]): T[] {
+  return agents.filter((agent) => !agent.jobsOnly && agent.retired === undefined);
 }
 
 /**

@@ -1,5 +1,5 @@
 /**
- * The inventory of the system tools Cato is given (MVP epic, card kcard_06a2251968): for every tool the workspace,
+ * The inventory of the system tools an agent is given (MVP epic, card kcard_06a2251968): for every tool the workspace,
  * jobs connections expose, which part of Catervas owns it, what it is for, and whether it is kept,
  * combined into another or retired, with the replacement. It is read from the tools themselves, so a tool cannot be
  * added without an owner and a disposition, and a tool cannot be retired while a saved job, a skill or an agent's

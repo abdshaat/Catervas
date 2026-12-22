@@ -1,6 +1,7 @@
 import { AccountStart } from "./AccountStart";
 import { asksForAccount, onThisComputer, keepAccountLater, readAccountLater } from "./catervasAccount";
 import { Chooser } from "./Chooser";
+import { InstallPrograms } from "./InstallPrograms";
 import { WorkspaceProgram, programFor, useWorkspaceProgram } from "./WorkspaceProgram";
 import { Check, ChevronRight, ListChecks, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -201,7 +202,7 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
 
         {made === null && (
           <div className={`mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 ${first ? "sm:pl-8" : ""}`}>
-            {/* The agent of the new workspace, Cato, on its own line above the button (Cato build 3). */}
+            {/* The agent of the new workspace, on its own line above the button. */}
             {first && <WorkspaceProgram className="w-full pb-1" value={workspaceProgram} onChange={setWorkspaceProgram} />}
             <Button type="submit" variant="primary" disabled={busy} aria-disabled={!ready} aria-busy={busy} className={ready ? "" : "opacity-60"}>
               {first ? (busy ? "Making the workspace…" : "Make the workspace") : "Use this checklist"}
@@ -373,7 +374,7 @@ export function useFirstUseTicks(): void {
   }, [key]);
 }
 
-/** Which agent programs a new agent can run on here: Cato first, which Catervas installs itself, then the others. */
+/** Which agent programs a new agent can run on here. */
 function usable(harnesses: HarnessView[]): HarnessView[] {
   return workspacePrograms(harnesses);
 }
@@ -552,11 +553,7 @@ function StepButton({ action, label }: { action: StepAction; label: string }) {
     case "add-agent": {
       const where = suggestedWhere(containers && (programs.find((each) => each.id === program)?.container ?? false), store.lastWhere);
       if (programs.length === 0) {
-        return (
-          <p className="mt-2 text-[12px] text-ink-2">
-            No agent program was found on this computer yet. Install one, such as Claude Code, then come back here.
-          </p>
-        );
+        return <InstallPrograms className="mt-2" />;
       }
       return (
         <form
@@ -622,12 +619,8 @@ function tickGitHub(): void {
 function go(action: StepAction): void {
   switch (action.kind) {
     case "sign-in": {
-      // A Cato agent on this computer gets its model from its chat, where "Connect Cato to a model" waits (Cato build
-      // 3). Anywhere else the key goes straight in the agent's own Model center, on its tab.
-      const { agents } = store.snapshot();
-      const agent = agents.find((each) => each.id === action.agentId);
-      if (agent?.harness.id === "goose") void store.selectAgent(action.agentId);
-      else if (agent?.group) store.openModelCenter(agent.group.id, agent.id);
+      // The agent's chat holds the panel "Connect <agent> to a model" while the agent has none.
+      void store.selectAgent(action.agentId);
       return;
     }
     case "chat":

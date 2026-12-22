@@ -83,7 +83,7 @@ export class ActivityNotes {
 
 /**
  * The connector and tool of a tool call's name, as each harness writes it: Claude Code's "mcp__notion__create-pages",
- * "notion.create-pages", or Goose's title "catervas-workspace: move board card".
+ * "notion.create-pages", or a title such as "catervas-workspace: move board card".
  */
 export function toolOfName(name: string): { connector: string; tool: string } | null {
   const named = connectorTool(name);

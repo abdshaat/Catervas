@@ -1,10 +1,11 @@
+import { retiredProgram } from "@catervas/adapters";
 import { cleanupNeeds, itemLine, projectSections, type CleanupNeed, type ContextFile, type ContextProposal } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import { parseJobSave, type JobBook } from "../job-book.js";
 import type { ContextCenter } from "./context-center.js";
 
 /*
- * The job context-cleanup (spec "Context center: each project's context for Cato", "How the context improves
+ * The job context-cleanup (spec "Context center: each project's context", "How the context improves
  * itself", 5): when a file is within CONTEXT_LIMITS.cleanupWithin of its limit, or the text that loads on every call
  * is within that share of the shared limit, Catervas starts a run of this job, in which an agent of the workspace
  * proposes changes one item at a time. It joins items that say the same thing and removes items that no longer hold,
@@ -32,14 +33,13 @@ export const CLEANUP_GAP_MS = 24 * 60 * 60 * 1000;
 /** What the clean-up needs of the host. */
 export interface CleanupHost {
   book: Pick<JobBook, "create" | "save" | "runNow" | "list">;
-  /** The agent that runs the workspace's own jobs: its Cato that people talk to where there is one, or null. */
+  /** The agent that runs the workspace's own jobs: its first agent people talk to, or null. */
   runner(groupId: string): string | null;
 }
 
-/** The agent that runs the workspace's own jobs: its first Cato that people talk to, else its first agent people talk to. */
+/** The agent that runs the workspace's own jobs: its first agent people talk to whose program Catervas still runs. */
 export function workspaceRunner(members: readonly { id: string; jobsOnly?: boolean; harness?: { id: string } }[]): string | null {
-  const talking = members.filter((member) => !member.jobsOnly);
-  return (talking.find((member) => member.harness?.id === "goose") ?? talking[0])?.id ?? null;
+  return members.find((member) => !member.jobsOnly && (member.harness === undefined || retiredProgram(member.harness.id) === null))?.id ?? null;
 }
 
 /** Why a file is cleaned, in words for the step. */

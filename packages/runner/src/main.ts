@@ -13,7 +13,7 @@ import net from "node:net";
 import path from "node:path";
 // Only the protocol client is taken from the adapters, so that the one-file
 // build of the runner does not carry the rest of them.
-import { AcpConnection, HarnessRefusal, addedChoices, hiddenChoices } from "@catervas/adapters/acp";
+import { AcpConnection, HarnessRefusal } from "@catervas/adapters/acp";
 import type { HarnessConnection } from "@catervas/adapters";
 import {
   RUNNER_PROTOCOL_VERSION,
@@ -141,10 +141,6 @@ const connection: HarnessConnection = new AcpConnection(
   launch.systemPrompt,
   // Claude Code keeps its record of each conversation here. It is read to learn when what a conversation waits on has ended.
   launch.env.CLAUDE_CONFIG_DIR ? path.join(launch.env.CLAUDE_CONFIG_DIR, "projects") : null,
-  // Goose on a ChatGPT plan does not offer the models OpenAI refuses there.
-  hiddenChoices(launch.harnessId, launch.env),
-  // Goose on a ChatGPT plan offers the GPT-6 models, which its own list does not hold yet.
-  addedChoices(launch.harnessId, launch.env),
 );
 
 function writePidFile(): void {
@@ -262,11 +258,6 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
       // conversation stays busy until the steered work is over too.
       if (!busy.has(sessionId)) return { outcome: "idle" };
       return { outcome: await connection.steer(sessionId, text) };
-    }
-    case "session.contextReport": {
-      await requireReady();
-      // Goose answers from the conversation it keeps, with no call to the model, also while a turn is going.
-      return { report: await connection.contextReport(frame.params.sessionId) };
     }
     case "session.setOption": {
       await requireReady();

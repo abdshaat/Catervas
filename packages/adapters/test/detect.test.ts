@@ -84,21 +84,6 @@ describe("a harness described by a manifest", () => {
     expect(fs.existsSync(path.join(paths.home, ".sample"))).toBe(true);
   });
 
-  // Card kcard_6fee360a7c: Goose keeps its keys in the agent's own folder, and sends no usage data.
-  it("starts the built-in Goose with its keys in the agent's folder and its usage data off", async () => {
-    const goose = builtinAdapters.find((adapter) => adapter.id === "goose")!;
-    const paths = agentPaths("ag_goose", path.join(scratch, "catervas"));
-    const launch = await goose.materialize({
-      agent: { ...agent, id: "ag_goose", harness: { id: "goose" } },
-      paths,
-      catervasHome: path.join(scratch, "catervas"),
-      detected: { path: path.join(bin, "goose-acp"), version: "1.62.0" },
-    });
-    expect(launch.env).toMatchObject({ GOOSE_PATH_ROOT: path.join(paths.home, ".goose"), GOOSE_DISABLE_KEYRING: "1", GOOSE_TELEMETRY_OFF: "1" });
-    // The Context center's files, which Catervas writes before each conversation (card kcard_82613e87d2).
-    expect(JSON.parse(launch.env.CONTEXT_FILE_NAMES!)).toEqual([".goosehints", "AGENTS.md", "CATERVAS.md", "PROJECT.md", "MEMORY.md", "CODEMAP.md"]);
-  });
-
   it("passes a settings file's form on, and ignores a form on a plain text file", () => {
     const form = [{ key: "theme", label: "Theme", kind: "choice" as const, choices: [{ value: "dark", label: "Dark" }] }];
     const adapter = manifestAdapter({

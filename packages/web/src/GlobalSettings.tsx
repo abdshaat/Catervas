@@ -37,7 +37,7 @@ import { choiceOf } from "./firstUse";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { Button, ConfirmButton, FIELD, PageHeader, ROW, rowTone } from "./ui";
 import { hoursText, limitsOf } from "./loops";
-import { HarnessLogo } from "./Welcome";
+import { HarnessLogo } from "./InstallPrograms";
 
 const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden className="max-sm:hidden" /> },

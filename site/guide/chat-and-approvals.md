@@ -38,7 +38,7 @@ The open dashboard page keeps the waiting messages. If you close or reload the p
 
 ### Sending a message into the agent's work
 
-You can also correct or guide the agent while it works, without stopping it. The agent reads your message at its next pause, for example after a step finishes. Then it continues the same work with your words in mind. Cato, Claude Code and Codex can do this. For other agent programs, the message waits for the end of the reply, as above.
+You can also correct or guide the agent while it works, without stopping it. The agent reads your message at its next pause, for example after a step finishes. Then it continues the same work with your words in mind. Claude Code and Codex can do this. For other agent programs, the message waits for the end of the reply, as above.
 
 Claude Code reads the message at once. A command that still runs then continues in the background, and Claude Code goes on with the work when the command ends.
 
@@ -229,7 +229,7 @@ To make the panel wider or narrower, drag its left edge. You can also press Tab 
 
 ### Subagents
 
-Some agent programs can give part of a task to a helper agent, called a subagent. For example, Cato or Claude Code can send a subagent to search the code while it writes a plan. Each subagent gets a letter (A, B, C and so on), so that you can tell them apart. Catervas shows each subagent in these places:
+Some agent programs can give part of a task to a helper agent, called a subagent. For example, Claude Code can send a subagent to search the code while it writes a plan. Each subagent gets a letter (A, B, C and so on), so that you can tell them apart. Catervas shows each subagent in these places:
 
 - In the panel beside the chat, in the part **Subagents**. This part is where you follow the subagents' work. When a subagent starts, the panel opens by itself on a wide screen. In a narrower window, the **Progress** button above the chat shows how many subagents work.
 - In the chat, where the agent started it, as one line with the subagent's letter, its task and its state.
@@ -241,9 +241,9 @@ On a wide screen, the chat splits into two halves: the conversation on the left 
 
 A subagent in the background works on after the agent's reply ends. Its state stays **Working** until it ends.
 
-**Models and effort.** When Cato uses an Anthropic key, it can give each subagent one of that key's models, such as a smaller model for a simple search. With another service, each subagent uses Cato's own model. A subagent of Cato always uses the same effort as Cato. Claude Code can also choose a model for a subagent. The panel and the thread show the model of each subagent when the agent program tells it.
+**Models.** Claude Code can choose a model for a subagent, such as a smaller model for a simple search. The panel and the thread show the model of each subagent when the agent program tells it.
 
-Catervas shows the subagents of Cato and of Claude Code in this way.
+Catervas shows the subagents of Claude Code in this way.
 
 ## Threads
 
@@ -318,8 +318,6 @@ A new agent learns its modes when its first conversation opens. To choose a mode
 | --- | --- |
 | Claude Code | **Manual** asks before it makes changes. **Accept edits** changes files and does not ask, but still asks before it runs commands. **Plan** writes a plan and asks you to approve it before it changes anything. **Auto** lets Claude decide what needs a question. **Bypass permissions** never asks. |
 | Codex | **Read-only** asks before it changes a file or uses the internet. **Workspace access** changes files in the project folder and asks for anything outside it. **Auto review** asks only about actions that it thinks are unsafe. **Full access** never asks. |
-| Cato | **Approve** asks before every action. **Smart approve** asks only about actions that it thinks are risky. **Auto** never asks. An agent set to ask starts in **Approve**. |
-| Hermes | **Default** asks before it changes files. **Accept Edits** changes files in the project folder and does not ask. **Don't Ask** changes files and does not ask, except for files that it treats as sensitive. |
 
 The approvals setting above still applies in addition to the mode. A mode that never asks sends you nothing to answer. As a result, Catervas shows a warning under the message box when you choose such a mode.
 
@@ -375,7 +373,7 @@ Each time an agent starts, Catervas also tells it that it works inside Catervas.
 
 An agent in a workspace also learns that it can make [pages](/guide/artifacts) for you, in the same plain style. You can ask such an agent for a document, a report, notes or a list. By default, it then makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
 
-Claude Code gets this note together with its own built-in instructions, so the note does not show in the instructions file. Codex and Hermes find the note at the top of their instructions file, between two marker lines. Catervas writes that part again at every start, so a change inside it does not last. Write your own instructions below it.
+Claude Code gets this note together with its own built-in instructions, so the note does not show in the instructions file. Codex finds the note at the top of its instructions file, between two marker lines. Catervas writes that part again at every start, so a change inside it does not last. Write your own instructions below it.
 
 ### The soul every agent is given
 
@@ -393,11 +391,9 @@ Every agent has the soul, for every agent program. An agent that already runs ta
 
 Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from each agent's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
 
-A Cato agent lists, at **Model**, every model of every key and subscription in its own Model center, such as Claude, GPT and Gemini models. [Choose a model in the chat](./signing-in#choose-a-model-in-the-chat) explains it.
-
 The list shows Claude Code's recommended model one time, under its own name, and not also as "Default (recommended)".
 
-Each conversation keeps its own model and effort, for Cato, Claude Code and Codex. For example, one conversation can use Opus while a research conversation uses Sonnet. In an open conversation, a change of the model or the effort applies only to that conversation, from its next message. The other conversations do not change, and the agent does not start again. In a new chat, the model and the effort that you choose are what new conversations start on. A new conversation starts on the program's own default until you choose one. Two agents on the same program can also use two different models.
+Each conversation keeps its own model and effort. For example, one conversation can use Opus while a research conversation uses Sonnet. In an open conversation, a change of the model or the effort applies only to that conversation, from its next message. The other conversations do not change, and the agent does not start again. In a new chat, the model and the effort that you choose are what new conversations start on. A new conversation starts on the program's own default until you choose one. Two agents on the same program can also use two different models.
 
 If the reply in a conversation is still being written, Catervas refuses a change of its model or effort. Choose again when the reply is finished. The mode is different: it applies to the whole agent.
 
@@ -416,7 +412,7 @@ The **Customize** tab holds everything that you can change about the agent: **De
 
 **Instructions** shows the agent program's own instructions file, such as `CLAUDE.md` for Claude Code. The agent reads this file at the start of every conversation. Below it, **Add a file** makes another instructions file beside it. Type a name such as `RULES.md` and press **Add**. The new file shows as a card of its own, where you write it, save it, or delete it. If the name has no `.md` ending, Catervas adds it.
 
-Each file belongs to this agent only, so a change to it changes nothing for any other agent. Added files work with Claude Code, which reads every file in its rules folder as more instructions. Codex, Cato and Hermes read only their one instructions file, so the tab offers no added files for them.
+Each file belongs to this agent only, so a change to it changes nothing for any other agent. Added files work with Claude Code, which reads every file in its rules folder as more instructions. Codex reads only its one instructions file, so the tab offers no added files for it.
 
 Under **Safety**, in **Approvals**, you choose when the agent must ask you before it acts. The agent program's own settings file is under **Instructions**.
 

@@ -205,8 +205,9 @@ function MainNav({
   const jobs = group ? groupJobCount(state.jobStatuses, group.id) : 0;
   const changed = changedPages(items);
   const places = sidebarPlaces(offers, group !== undefined, group !== undefined && itemsOf(group) !== null);
-  const firstAgent = members.find((agent) => !agent.jobsOnly);
-  const chatAgent = (page === "agents" && members.find((agent) => agent.id === selectedAgentId && !agent.jobsOnly)) || firstAgent;
+  const canChat = (agent: AgentView) => !agent.jobsOnly && agent.retired === undefined;
+  const firstAgent = members.find(canChat);
+  const chatAgent = (page === "agents" && members.find((agent) => agent.id === selectedAgentId && canChat(agent))) || firstAgent;
   return (
     <>
       <div className="flex h-12 shrink-0 items-center gap-1 px-2 pt-1">

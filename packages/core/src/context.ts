@@ -1,8 +1,8 @@
 /**
- * The Context center (epic kcard_00f632befa, spec "Context center: each project's context for Cato"): each
- * workspace's own context for Cato, in four kinds of files that Catervas keeps, with every version. The project
+ * The Context center (epic kcard_00f632befa, spec "Context center: each project's context"): each
+ * workspace's own context for its agents, in four kinds of files that Catervas keeps, with every version. The project
  * description, the code map indexes and the memory load on every call to the model, so together they stay within
- * one shared limit; the code map notes and the workflows load only when Cato opens them.
+ * one shared limit; the code map notes and the workflows load only when an agent opens them.
  *
  * Both hosts keep the files the same way: the installed version in the daemon's database
  * (packages/daemon/src/context/), the cloud in each workspace's own storage. The rules that decide what a save may
@@ -61,7 +61,7 @@ export const CONTEXT_LIMITS = {
   cleanupWithin: 0.1,
   /** A proposal that removes more than this share of a file's characters always waits for the person. */
   removalWaitsAbove: 0.2,
-  /** Verify's failing lines given to Cato are cut at this many characters. */
+  /** Verify's failing lines given to the agent are cut at this many characters. */
   verifyFailure: 4000,
 };
 export type ContextLimits = typeof CONTEXT_LIMITS;
@@ -91,7 +91,7 @@ export interface ContextFile {
   name: string;
   /** The repository of a code map file, such as "ashaat-catervas/Catervas"; null for every other kind. */
   repository: string | null;
-  /** The text Cato reads. For the memory and a code map note it is made from `items` (and `structure`). */
+  /** The text the agent reads. For the memory and a code map note it is made from `items` (and `structure`). */
   text: string;
   /** The "Structure" part of a code map note, which the program writes; null for every other kind. */
   structure: string | null;
@@ -121,7 +121,7 @@ export interface ContextVersion {
   proposalId: string | null;
 }
 
-/** A change Cato or a job proposes to one item or one section, which waits for the person. */
+/** A change an agent or a job proposes to one item or one section, which waits for the person. */
 export interface ContextProposal {
   id: string;
   workspace: string;
@@ -154,7 +154,7 @@ export interface ContextSizes {
 
 // Text made from items.
 
-/** One item as a line of the text Cato reads, with its id so that a proposal can name it. */
+/** One item as a line of the text the agent reads, with its id so that a proposal can name it. */
 export function itemLine(item: ContextItem): string {
   const [first, ...rest] = item.text.trim().split("\n");
   return [`- [${item.id} · ${item.kind} · ${item.date}] ${first}`, ...rest.map((line) => `  ${line}`)].join("\n");
@@ -273,7 +273,7 @@ export function contextSizeRefusal(files: readonly SizedFile[], saving: SizedFil
 export interface ContextWorkflow {
   /** The workflow's name as the Context center shows it. */
   title: string;
-  /** One sentence on when Cato uses it, for the skill's description. */
+  /** One sentence on when an agent uses it. */
   description: string;
   /** The steps, in Markdown. */
   text: string;
@@ -403,30 +403,4 @@ export function baseBranchOf(project: string): string {
     if (branch) return branch;
   }
   return DEFAULT_BASE_BRANCH;
-}
-
-/** The name of a workflow's skill, which is also its folder under `~/.agents/skills`: `catervas-<workflow>`. */
-export function workflowSkillName(workflow: WorkflowName): string {
-  return `catervas-${workflow}`;
-}
-
-/**
- * The SKILL.md of a workflow, as Goose reads it from `~/.agents/skills/<name>/SKILL.md`. Goose 1.62.0 reads the part
- * between the first two "---" lines as YAML and skips a skill whose YAML it cannot read, so the description is
- * written in single quotes, as Goose's own skill writer does (a description such as "a bug: reproduce it" is not
- * valid YAML without them). The steps are the person's text, unchanged; one line before them names the base branch.
- */
-export function workflowSkill(workflow: WorkflowName, text: string, baseBranch: string): string {
-  const description = DEFAULT_WORKFLOWS[workflow].description.replace(/'/g, "''").replace(/\s*\n\s*/g, " ");
-  return [
-    "---",
-    `name: ${workflowSkillName(workflow)}`,
-    `description: '${description}'`,
-    "---",
-    "",
-    `The base branch of this project is \`${baseBranch}\`. In the steps below, "the base branch" means this branch.`,
-    "",
-    text.trim(),
-    "",
-  ].join("\n");
 }

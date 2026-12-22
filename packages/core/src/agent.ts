@@ -194,8 +194,8 @@ export interface SignInMethod {
   description: string | null;
   /**
    * Set when this way is the harness's own setup, which a person goes through
-   * in a terminal: what to add to the harness's command to run it. Hermes signs
-   * in this way and no other.
+   * in a terminal: what to add to the harness's command to run it. Some harnesses
+   * sign in this way and no other.
    */
   terminal?: string[];
   /**
@@ -370,12 +370,11 @@ export const GroupSpec = z.preprocess(fromOlderGroup, z.object({
   /** The levels of access the person set for the workspace's connectors, by connector name, for every agent in it. */
   access: AccessByConnector.default({}),
   /**
-   * The workspace's default Cato (MVP epic, card kcard_5edba8e6db). "no" is a workspace made before this existed, or
-   * one made without a first agent: Catervas never adds an agent to it. "pending" is a new workspace whose default
-   * Cato is owed, and Catervas makes it once, also after a restart. "made" means it was made, so that Catervas never
-   * makes a second one, even when the person later deletes the first.
+   * The workspace's first agent, which Catervas makes itself. "no" is a workspace made without one: Catervas never adds
+   * an agent to it. "pending" is a new workspace whose first agent is owed, and Catervas makes it once, also after a
+   * restart. "made" means it was made, so that Catervas never makes a second one, even when the person deletes the first.
    */
-  defaultCato: z.enum(["no", "pending", "made"]).default("no"),
+  firstAgent: z.enum(["no", "pending", "made"]).default("no"),
 }));
 export type GroupSpec = z.infer<typeof GroupSpec>;
 
@@ -397,7 +396,8 @@ export const CreateGroupInput = z.object({
   firstAgent: z.boolean().optional(),
   /**
    * The agent program of that first agent, by its id, such as "codex", as the person chose it when making the
-   * workspace. Left out, it is the program of the person's most recent agent, or Claude Code when they have none.
+   * workspace. Left out, it is the program of the person's most recent agent, or the first installed of Claude Code and Codex when
+   * they have none.
    */
   agentHarness: z.string().min(1).max(100).optional(),
   /**

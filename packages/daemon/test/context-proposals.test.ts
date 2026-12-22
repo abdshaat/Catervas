@@ -9,8 +9,8 @@ import { WORKSPACE_KNOWLEDGE_GUIDE } from "../src/briefing.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
- * propose_context_change on the installed version (card kcard_27bad8cf55, spec "Context center: each project's context
- * for Cato", "How the context improves itself"), called as a harness calls it: through the workspace connector of one
+ * propose_context_change on the installed version (card kcard_27bad8cf55, spec "Context center: each project's
+ * context", "How the context improves itself"), called as a harness calls it: through the workspace connector of one
  * conversation, with that conversation's header.
  */
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AGENT_EXPIRY, AGENT_REFRESH, agentChatGptFile, ChatGptRenewalError, CHATGPT_CLIENT_ID, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "../src/chatgpt-pass.js";
 
 // A ChatGPT plan shared by every agent of a workspace: Catervas keeps the only real sign-in and renews it, and each
-// agent gets a file that Goose never renews (owner, 12 December 2026).
+// agent gets a file that its program never renews (owner, 12 December 2026).
 
 const NOW = Date.parse("2026-12-12T12:00:00Z");
 const tokens: ChatGptTokens = { access_token: "access-1", refresh_token: "refresh-1", id_token: null, expires_at: "2026-12-12T13:00:00Z", account_id: "acct_1" };
@@ -25,7 +25,7 @@ describe("a shared ChatGPT plan", () => {
     expect(parseChatGptTokens("not a file")).toBeNull();
   });
 
-  it("is renewed with OpenAI as Goose renews it, and keeps the new renewal token", async () => {
+  it("is renewed with OpenAI, and keeps the new renewal token", async () => {
     const sent: { url: string; body: string }[] = [];
     const renewed = await renewChatGpt(
       tokens,

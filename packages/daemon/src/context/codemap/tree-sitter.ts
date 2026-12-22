@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import type { CodeParser, ParsedFile } from "./map.js";
 
 /*
- * The parser of the code map: tree-sitter, as Goose's `analyze` tool uses, from Microsoft's prebuilt WebAssembly files
+ * The parser of the code map: tree-sitter, from Microsoft's prebuilt WebAssembly files
  * (@vscode/tree-sitter-wasm, which needs no build on install). It reads each file's top-level names and the files or
  * packages it imports. It runs no model and no program of the repository. Only the installed version loads it, and
  * only when a code map is built, so that the daemon starts as fast as before.

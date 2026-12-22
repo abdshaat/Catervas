@@ -50,7 +50,7 @@ Ask “What needs to happen before release?” in either workspace. All agents i
 - **Private project context.** Save a decision or a guide in the workspace’s Context center. Another agent in the same workspace can use it without access to the original conversation.
 - **Threads and documents.** Track a change through review and merge in its thread. Keep editable release notes beside the work.
 - **Schedules and approvals.** Schedule a weekly issue review for one project. Answer an agent’s approval request in the dashboard, on Slack or on Discord.
-- **Agent choice.** Start with Cato, which Catervas installs, or use Claude Code, Codex or Hermes. Each agent has its own settings, and you can restart it independently.
+- **Agent choice.** Use Claude Code or Codex. Each agent has its own settings, and you can restart it independently.
 
 Catervas is free under the MIT License. Bring your own model key or plan and pay the model provider directly. Run agents as local programs or choose Docker for stronger isolation.
 
