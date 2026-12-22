@@ -342,6 +342,8 @@ it("asks the person one time, in the chat, when the agent program asks first too
     expect(at.mailCalls()).toBe(1);
     expect(await at.waiting()).toEqual([]);
     const events = await at.client.events(at.agent.id);
+    // The agent program asked too. Catervas answered that itself, and the history says so.
+    expect(events.filter((each) => each.event.type === "permission.request").map((each) => each.event)).toMatchObject([{ auto: true }, { review: "email" }]);
     expect(events.filter((each) => each.event.type === "permission.resolved" && each.event.id === asked!.id).map((each) => each.event)).toMatchObject([{ choice: "allow" }]);
   } finally {
     await at.end();

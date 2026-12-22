@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, Mail, X } from "lucide-react";
 import type { AgentView } from "@catervas/daemon";
 import type { ChatItem } from "./chat";
 import { loadMailAccounts, mailPath, type Provider } from "./PersonalMail";
@@ -65,11 +65,15 @@ export function MailCard({
 }) {
   const send = review.action === "send";
   return (
-    <div role="group" aria-label={`Question from ${agentName} about your email`} className="notice pop-in px-3.5 py-3">
-      <p className="text-[13px]">
-        <span className="font-medium">{agentName}</span> {wish(review, service)}
+    <div role="group" aria-label={`Question from ${agentName} about your email`} className="panel pop-in px-4 py-3.5">
+      <p className="flex items-start gap-2.5 text-[14px] text-ink">
+        <Mail size={16} aria-hidden className="mt-0.5 shrink-0 text-ink-3" />
+        <span className="min-w-0 flex-1">
+          <span className="font-medium">{agentName}</span> {wish(review, service)}
+        </span>
+        <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-wait" />
       </p>
-      <div className="mt-2 rounded-lg border border-line bg-surface px-3 py-2.5 text-[13px]">
+      <div className="mt-3 rounded-lg bg-sunken px-3 py-2.5 text-[13px]">
         <dl className="space-y-1">
           <Line name={send ? "From" : "Mailbox"}>{review.address}</Line>
           {review.action === "search" && <Line name="For">{review.query}</Line>}
@@ -92,13 +96,13 @@ export function MailCard({
           )}
         </dl>
         {send && (
-          <p className="mt-2.5 max-h-72 overflow-y-auto border-t border-line pt-2.5 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]" tabIndex={0} aria-label="The text of the email">
+          <p className="mt-2.5 max-h-72 overflow-y-auto border-t border-line-mid pt-2.5 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]" tabIndex={0} aria-label="The text of the email">
             {review.body}
           </p>
         )}
         {review.google && <p className="mt-2.5 border-t border-line pt-2.5 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{review.google}</p>}
       </div>
-      <div className="mt-2.5 flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="primary" disabled={busy} onClick={() => answer({ allow: true })}>
           {send && !review.google ? "Send" : "Allow"}
         </Button>
@@ -111,8 +115,8 @@ export function MailCard({
           {send ? "Don't send" : "Don't allow"}
         </Button>
       </div>
-      <p className="mt-2 text-[12px]">
-        {error ? <span role="alert">{error}</span> : send ? `To change it, choose Don't send and tell ${agentName} what to change.` : `What ${agentName} reads goes to its AI model.`}
+      <p className="mt-2.5 text-[12px] text-ink-3">
+        {error ? <span role="alert" className="text-fail-ink">{error}</span> : send ? `To change it, choose Don't send and tell ${agentName} what to change.` : `What ${agentName} reads goes to its AI model.`}
       </p>
     </div>
   );
@@ -154,7 +158,7 @@ export function MailApproval({ item, agent, sessionId }: { item: Extract<ChatIte
   }
   if (!found) {
     return (
-      <div className="notice px-3.5 py-3 text-[13px]" role="group" aria-label={`Question from ${agent.name} about your email`}>
+      <div className="panel px-4 py-3.5 text-[14px]" role="group" aria-label={`Question from ${agent.name} about your email`}>
         <p>
           <span className="font-medium">{agent.name}</span> wants to {item.tool}
         </p>

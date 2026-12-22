@@ -66,6 +66,13 @@ it("shows what Google asks in the same card, with one yes", () => {
   expect(words(html)).toContain("Allow this app to search?");
   expect([...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((each) => words(each[1]!))).toEqual(["Allow", "Don't allow"]);
 });
+it("says nothing in the chat about a question that Catervas answered itself", () => {
+  const events = [
+    { type: "permission.request", id: "perm_1", tool: "Use a Catervas tool", options: [{ id: "allow", label: "Allow", kind: "allow_once" }], auto: true },
+    { type: "permission.resolved", id: "perm_1", choice: "allow" },
+  ].map((event, index) => ({ seq: index + 1, sessionId: "s", ts: 1, event }));
+  expect(buildTranscript(events as never, "s").items).toEqual([]);
+});
 it("keeps the email question in its place in the chat", () => {
   const events = [{ type: "permission.request", id: "catervas-ask-r1", tool: "search your Outlook email", options: [], review: "email" }].map((event, index) => ({ seq: index + 1, sessionId: "s", ts: 1, event }));
   expect(buildTranscript(events as never, "s").items).toMatchObject([{ kind: "permission", review: "email" }]);

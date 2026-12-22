@@ -6029,7 +6029,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // The runner numbers its events by itself. Each one is moved up by the
     // number of events Catervas has added to the history since the runner
     // started, so that the two never claim the same number.
-    this.commit(agentId, live, { ...raw, seq: raw.seq + this.store.seqOffset(agentId), sessionId });
+    const event: AgentEvent = raw.event.type === "permission.request" && this.answerOfCatervas(agentId, raw.event) ? { ...raw.event, auto: true } : raw.event;
+    this.commit(agentId, live, { ...raw, event, seq: raw.seq + this.store.seqOffset(agentId), sessionId });
     // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
     // the maker's reason, which the error alone often does not (such as only "Authentication required").
     if (raw.event.type === "error" && this.modelInUse.has(agentId)) {
@@ -6135,20 +6136,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * asked, which is the safe side to err on.
    */
   private allowCatervasTool(agentId: string, stored: StoredEvent): void {
-    const { event } = stored;
-    if (event.type !== "permission.request") return;
-    if (this.allowConnectorTool(agentId, event)) return;
-    if (!this.store.getAgent(agentId)?.spec.group) return;
+    if (stored.event.type !== "permission.request") return;
+    const allow = this.answerOfCatervas(agentId, stored.event);
+    if (allow) void this.resolvePermission(agentId, stored.event.id, allow.id).catch(() => undefined);
+  }
+
+  /** The answer Catervas itself gives to a harness's question, or null when the person is asked. */
+  private answerOfCatervas(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): PermissionOption | null {
+    // Once only: an answer that holds for good is the person's to give.
+    const allow = event.options.find((option) => option.kind === "allow_once") ?? null;
+    if (this.isConnectorTool(agentId, event)) return allow;
+    if (!this.store.getAgent(agentId)?.spec.group) return null;
     // Only the tool's own name counts, which the harness gives apart from the words it shows.
     // The words shown are no proof: for a shell command they are the command itself, so a
     // command that merely contained the tool's name would otherwise be allowed without the person.
     const own = isGoalToolName(event.toolName) || isGiveFileToolName(event.toolName) || isAskInChatToolName(event.toolName) || isDesignSystemToolName(event.toolName) || isThreadToolName(event.toolName) || isMailToolName(event.toolName);
-    if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input)) return;
+    if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input)) return null;
     // Such a tool changes no file and runs no command, so a request of such a kind is not one.
-    if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return;
-    // Once only: an answer that holds for good is the person's to give.
-    const allow = event.options.find((option) => option.kind === "allow_once");
-    if (allow) void this.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
+    if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return null;
+    return allow;
   }
 
   /**
@@ -6173,16 +6179,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * question is answered yes here, once, and the person is asked at most once. Only the tool's own name counts, and
    * only for a connector this agent has: every one of them reaches the agent program through Catervas's check.
    */
-  private allowConnectorTool(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): boolean {
+  private isConnectorTool(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): boolean {
     if (event.id.startsWith(OWNER_QUESTION) || typeof event.toolName !== "string") return false;
     const match = /^mcp__([a-z0-9-]+)__([A-Za-z0-9_.-]+)$/.exec(event.toolName);
     if (!match) return false;
     const spec = this.store.getAgent(agentId)?.spec;
-    if (!spec || !this.uses(spec).connectors.some((each) => each.config.name === match[1])) return false;
-    const allow = event.options.find((option) => option.kind === "allow_once");
-    if (!allow) return false;
-    void this.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
-    return true;
+    return spec !== undefined && this.uses(spec).connectors.some((each) => each.config.name === match[1]);
   }
 
   /** Add an event of the daemon's own making to an agent's history. */

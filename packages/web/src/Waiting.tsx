@@ -264,7 +264,7 @@ export function WaitingOnYou({
                       >
                         {agent.name}
                       </button>{" "}
-                      wants to <span className="font-mono text-[12px]">{permission.tool}</span>
+                      wants to <span className={permission.review ? "" : "font-mono text-[12px]"}>{permission.tool}</span>
                     </p>
                     {permission.askFirst && sharedHere(agent) && (
                       <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">

@@ -244,6 +244,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       }
       case "permission.request": {
+        // Catervas answered this one itself, at once. The person never saw it, so nothing says that they allowed it.
+        if (event.auto) break;
         const permission: Extract<ChatItem, { kind: "permission" }> = {
           kind: "permission",
           key: seq,

@@ -212,7 +212,7 @@ export function WaitingCard({ members, groupId = null, limit = 3 }: { members: A
                     "has a job step that asks you"
                   ) : (
                     <>
-                      wants to <span className="font-mono text-[12px]">{permission.tool}</span>
+                      wants to <span className={permission.review ? "" : "font-mono text-[12px]"}>{permission.tool}</span>
                     </>
                   )}
                 </p>

@@ -142,6 +142,11 @@ export const AgentEvent = z.discriminatedUnion("type", [
      */
     review: z.literal("email").optional(),
     /**
+     * Set when Catervas answers the harness's question itself, as for its own tools and for a connector's tool that it
+     * checks itself. The person never saw this question, so the chat does not say that they answered it.
+     */
+    auto: z.boolean().optional(),
+    /**
      * The call that started the subagent that asks, when a subagent asked in the main conversation. Not
      * `parent`, which would take the question out of the main chat. Only conversations from before 21 December 2026
      * hold it.
