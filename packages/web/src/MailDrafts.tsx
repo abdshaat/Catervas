@@ -24,13 +24,26 @@ export type MailDraft = {
   asks?: string;
   about?: string;
 };
-export type DraftBatch = { id: string; thread: string; drafts: MailDraft[]; discarded: number };
+export type DraftBatch = {
+  id: string;
+  thread: string;
+  drafts: MailDraft[];
+  discarded: number;
+  /** Several emails that go into the Drafts folder of the mailbox, once the person allowed that. */
+  mailbox?: boolean;
+};
 export type DraftActs = {
   send: (ids: string[]) => void;
   discard: (ids: string[]) => void;
   edit: (id: string, email: { to: string[]; subject: string; body: string }) => Promise<boolean>;
   /** Opens the provider's page that allows sending. */
   allowSending: () => void;
+  /** Opens the provider's page that allows drafts. */
+  allowDrafts: () => void;
+  /** Puts the emails into the Drafts folder again, after a fault. */
+  save: () => void;
+  /** Shows the emails here, for a person who does not allow drafts. */
+  keepInChat: () => void;
 };
 
 const NAMES = { gmail: "Gmail", outlook: "Outlook" };
@@ -38,7 +51,11 @@ const emails = (n: number) => (n === 1 ? "1 email" : `${n} emails`);
 
 /** What came of the drafts, once none of them waits: "3/4" is three sent of four written. */
 export function draftsDone(choice: string | null, service: string): string {
-  const [sent = 0, total = 0] = (choice ?? "").split("/").map(Number);
+  const mailbox = choice?.startsWith("mailbox ") ?? false;
+  const [sent = 0, total = 0] = (choice ?? "").replace("mailbox ", "").split("/").map(Number);
+  // The emails went to another place, which says so itself.
+  if (total === 0) return "";
+  if (mailbox && sent > 0) return `${sent === 1 ? "1 draft is" : `${sent} drafts are`} in your ${service}. You can read and send ${sent === 1 ? "it" : "them"} there.`;
   if (sent === 0) return total === 1 ? "You discarded the draft. Nothing was sent." : `You discarded ${total} drafts. Nothing was sent.`;
   return `You sent ${emails(sent)} from ${service}.${total > sent ? ` You discarded ${total - sent}.` : ""}`;
 }
@@ -203,21 +220,66 @@ export function DraftsCard({ agentName, service, batch, address, canSend, busy, 
   );
 }
 
+/** Several emails on their way to the Drafts folder: the one permission that is missing, or what went wrong. */
+export function MailboxCard({ service, batch, mayDraft, address, busy, error, acts }: { service: Provider; batch: DraftBatch; mayDraft: boolean; address: string | undefined; busy: boolean; error: string; acts: DraftActs }) {
+  const company = service === "gmail" ? "Google" : "Microsoft";
+  const left = batch.drafts.filter((draft) => draft.state !== "sent");
+  const failed = left.find((draft) => draft.state === "failed");
+  const saving = left.some((draft) => draft.state === "sending");
+  return (
+    <div role="group" aria-label={`Emails for your ${NAMES[service]} drafts`} className="panel pop-in px-4 py-3.5">
+      <p className="flex items-start gap-2.5 text-[14px] text-ink">
+        <Mail size={16} aria-hidden className="mt-0.5 shrink-0 text-ink-3" />
+        <span className="min-w-0 flex-1 font-medium">{saving ? `Catervas puts ${emails(left.length)} into your ${NAMES[service]} drafts…` : failed ? `${emails(left.length)} ${left.length === 1 ? "is" : "are"} not in your ${NAMES[service]} drafts` : `${emails(left.length)} ${left.length === 1 ? "is" : "are"} ready for your ${NAMES[service]} drafts`}</span>
+        <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-wait" />
+      </p>
+      {!saving && (
+        <>
+          <p className="mt-1.5 pl-[26px] text-[13px] text-ink-2">
+            {!address
+              ? `Connect ${NAMES[service]} under Catervas Skills & Connectors first. The emails stay here.`
+              : failed
+                ? failed.problem
+                : `${company} asks you one time. Its page says that Catervas can read and change your email. Catervas only adds drafts.`}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2 pl-[26px]">
+            {address && (
+              <Button variant="primary" disabled={busy} onClick={mayDraft ? acts.save : acts.allowDrafts}>
+                {mayDraft ? "Try again" : "Allow drafts…"}
+              </Button>
+            )}
+            <Button disabled={busy} onClick={acts.keepInChat}>
+              Show them here instead
+            </Button>
+          </div>
+        </>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 pl-[26px] text-[12px] text-fail-ink">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The drafts of a chat: the card while some wait, and one quiet line after that. */
 export function MailDrafts({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "permission" }>; agent: AgentView; sessionId: string | null }) {
   const waits = item.choice === undefined;
-  const [found, setFound] = useState<{ service: Provider; batch: DraftBatch; address: string | undefined; canSend: boolean } | null>(null);
+  const [found, setFound] = useState<{ service: Provider; batch: DraftBatch; address: string | undefined; canSend: boolean; mayDraft: boolean } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [allowing, setAllowing] = useState(false);
   const load = useCallback(async () => {
     if (!sessionId) return;
     const accounts = await loadMailAccounts(agent, sessionId);
-    const service = (["gmail", "outlook"] as const).find((each) => accounts[each].drafts && item.id.endsWith(accounts[each].drafts.id));
+    const service = (["gmail", "outlook"] as const).find((each) => accounts[each].drafts?.some((batch) => item.id.endsWith(batch.id)));
     if (!service) return;
-    const { drafts, address, send } = accounts[service];
-    setFound({ service, batch: drafts!, address, canSend: Boolean(address) && send });
-    if (send) setAllowing(false);
+    const { drafts, address, send, mayDraft, waiting, error: refused } = accounts[service];
+    setFound({ service, batch: drafts!.find((batch) => item.id.endsWith(batch.id))!, address, canSend: Boolean(address) && send, mayDraft: mayDraft === true });
+    // The provider's page is open for as long as Catervas waits for the person to come back from it.
+    if (!waiting) setAllowing(false);
+    if (!waiting && refused) setError(refused);
   }, [agent.id, sessionId, item.id]);
   // The agent can add drafts while the card shows, and each email that goes out changes its row.
   const moves = agent.activity !== "idle" || allowing || (found?.batch.drafts.some((draft) => draft.state === "sending") ?? false);
@@ -232,13 +294,16 @@ export function MailDrafts({ item, agent, sessionId }: { item: Extract<ChatItem,
       clearInterval(timer);
     };
   }, [load, waits, moves]);
-  if (!waits)
+  if (!waits) {
+    const done = draftsDone(item.choice ?? null, item.tool.endsWith("Gmail") ? "Gmail" : "Outlook");
+    if (done === "") return null;
     return (
       <p className="flex items-center gap-1.5 text-[13px] text-ink-2">
-        {item.choice?.startsWith("0/") ? <X size={14} aria-hidden /> : <Check size={14} aria-hidden />}
-        <span className="min-w-0">{draftsDone(item.choice ?? null, item.tool.endsWith("Gmail") ? "Gmail" : "Outlook")}</span>
+        {done.startsWith("You discarded") ? <X size={14} aria-hidden /> : <Check size={14} aria-hidden />}
+        <span className="min-w-0">{done}</span>
       </p>
     );
+  }
   if (!found) return error ? <p role="alert" className="text-[13px] text-ink-2">{error}</p> : null;
   const { service } = found;
   async function act(body: Record<string, unknown>): Promise<{ url?: string } | null> {
@@ -255,23 +320,21 @@ export function MailDrafts({ item, agent, sessionId }: { item: Extract<ChatItem,
       setBusy(false);
     }
   }
-  return (
-    <DraftsCard
-      agentName={agent.name}
-      {...found}
-      busy={busy}
-      error={error}
-      acts={{
-        send: (ids) => void act({ action: "send-drafts", ids }),
-        discard: (ids) => void act({ action: "discard-drafts", ids }),
-        edit: async (id, email) => (await act({ action: "edit-draft", id, ...email })) !== null,
-        allowSending: () =>
-          void act({ action: "enable" }).then((answer) => {
-            if (!answer?.url) return;
-            setAllowing(true);
-            window.open(answer.url, "_blank", "noopener,noreferrer");
-          }),
-      }}
-    />
-  );
+  const open = (action: "enable" | "allow-drafts") =>
+    void act({ action }).then((answer) => {
+      if (!answer?.url) return;
+      setAllowing(true);
+      window.open(answer.url, "_blank", "noopener,noreferrer");
+    });
+  const acts: DraftActs = {
+    send: (ids) => void act({ action: "send-drafts", ids }),
+    discard: (ids) => void act({ action: "discard-drafts", ids }),
+    edit: async (id, email) => (await act({ action: "edit-draft", id, ...email })) !== null,
+    allowSending: () => open("enable"),
+    allowDrafts: () => open("allow-drafts"),
+    save: () => void act({ action: "save-drafts" }),
+    keepInChat: () => void act({ action: "keep-in-chat" }),
+  };
+  if (found.batch.mailbox) return <MailboxCard service={service} batch={found.batch} mayDraft={found.mayDraft} address={found.address} busy={busy} error={error} acts={acts} />;
+  return <DraftsCard agentName={agent.name} service={service} batch={found.batch} address={found.address} canSend={found.canSend} busy={busy} error={error} acts={acts} />;
 }

@@ -182,16 +182,26 @@ Before the agent searches or reads, a card in the chat asks you one time. The ca
 
 If you do not answer within 45 seconds, the agent ends its reply and the card stays. After you allow it, the agent goes on by itself.
 
-The agent never sends an email by itself. Each email that it writes goes into the drafts of the chat, and the agent tells you that it is in draft. One card at the end of the chat holds all of them:
+The agent never sends an email by itself. What you see depends on how many emails you ask for.
 
-1. Press an email to read it.
+**One email.** A card at the end of the chat shows the email:
+
+1. Check the recipients, the subject and the text.
 2. To change it, select **Edit**, or tell the agent what to change.
-3. To send it, select **Send**. To send all emails, select **Send all**.
-4. To delete a draft, select **Discard** two times.
+3. Select **Send**. If you do not want the email, select **Discard** two times.
 
 If the mailbox does not allow sending yet, the card shows **Allow sending**. Select it one time, and allow it on the page of Google or Microsoft. For Outlook with an app of your own, add **Mail.Send** to the delegated permissions if your organisation requires it.
 
-The drafts stay in Catervas, not in the Drafts folder of your mailbox. They stay when you stop the agent, restart Catervas or connect the mailbox again. A chat holds at most 50 drafts.
+**Several emails.** The agent puts them into the **Drafts** folder of your own mailbox and tells you how many are there. You see no card for each email. Open Outlook or Gmail, then read and send them there.
+
+The first time, a card asks you to allow drafts:
+
+1. Select **Allow drafts…**.
+2. On the page of Google or Microsoft, allow the access. Catervas then puts the emails into your drafts by itself.
+
+Note: Microsoft and Google have no permission for drafts only. Microsoft's page says that Catervas can read and change your email. Google's page says that it can manage drafts and send emails. Catervas uses this permission only to add drafts. If you do not want to give it, select **Show them here instead**. You can then read and send the emails in the chat. For Outlook with an app of your own, add **Mail.ReadWrite** to the delegated permissions if your organisation requires it.
+
+Emails that wait in the chat stay when you stop the agent, restart Catervas or connect the mailbox again.
 
 If you are in another place in Catervas, a question or a draft counts under **Waiting on you**. Select **Review in the chat** to see it. Discord and Slack only say that something waits, and show nothing of the email.
 
