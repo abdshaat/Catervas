@@ -141,7 +141,7 @@ it("goes from the code on the computer to a conversation on the phone, and ends 
   await seen("Stopped.").waitFor();
 
   // The agent asks a question, which waits on the first screen too.
-  const ask = JSON.stringify({ questions: [{ question: "Which colour does the shop want?", choices: ["Blue", "Red"] }] });
+  const ask = JSON.stringify({ questions: [{ question: "Which colour does the shop want?", kind: "choice", choices: ["Blue", "Red"] }] });
   await box.fill(`workspace-tool ask_in_chat ${ask}`);
   await phone.getByRole("button", { name: "Send", exact: true }).click();
   await seen("Asks you").waitFor();

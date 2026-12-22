@@ -87,7 +87,7 @@ export default function Thread() {
         <TextInput
           ref={box}
           accessibilityLabel="Message"
-          placeholder={`Ask ${agent?.name ?? "the agent"} to do something…`}
+          placeholder="Write a message…"
           placeholderTextColor={colours.ink3}
           multiline
           rows={1}
