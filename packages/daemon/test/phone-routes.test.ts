@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ROUTE_ACCESS } from "../src/access.js";
 import { PHONE_ROUTES, phoneRoute } from "../src/phones/phone-routes.js";
+import { boot, tempHome } from "./helpers.js";
 import { TOOL_TEXT_LIMIT, phoneEvent, phoneLive } from "../src/phones/phone-views.js";
 
 /* A phone controls agents from far away, so what it may ask is a short list, and everything else is refused. */
@@ -66,6 +67,21 @@ describe("what a phone may ask", () => {
     ["GET", "/api/agents/ag_1/sessions/ses_2/history?before=1&x=2"],
   ])("refuses %s %j", (method, path) => {
     expect(phoneRoute(method, path)).toBeNull();
+  });
+});
+
+describe("a copy of Catervas that names no relay", () => {
+  it("offers no phones and refuses to switch them on", async () => {
+    const before = process.env.CATERVAS_PHONE_RELAY;
+    delete process.env.CATERVAS_PHONE_RELAY;
+    const client = await boot(tempHome(), undefined, { accounts: "http://127.0.0.1:9" });
+    try {
+      expect(await client.call("GET", "/api/phones")).toMatchObject({ offered: false, on: false, online: null });
+      await expect(client.call("PUT", "/api/phones", { on: true })).rejects.toMatchObject({ status: 404 });
+    } finally {
+      if (before !== undefined) process.env.CATERVAS_PHONE_RELAY = before;
+      await client.daemon.close();
+    }
   });
 });
 

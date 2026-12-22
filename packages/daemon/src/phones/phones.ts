@@ -19,7 +19,11 @@ import { RelayLink, type LinkTimes } from "./relay-link.js";
  * It is off until the person switches it on, and with it off, or with no phone and no code on the screen, this copy of
  * Catervas makes no connection to the relay.
  */
-export const PHONE_RELAY_URL = "https://remote.catervas.com";
+
+/*
+ * The relay is at https://remote.catervas.com once it is live. Until the relay and the app are out, no address is built
+ * in, so that nobody is offered a switch that cannot work. To try phones, start Catervas with CATERVAS_PHONE_RELAY.
+ */
 
 /** How long a QR code works, and the most phones of one computer (the account service holds to the same number). */
 export const PAIRING_MS = 5 * 60_000;

@@ -23,7 +23,7 @@ import { ConnectorSignIn, appReturnAddress } from "./oauth.js";
 import { OwnApps, type AppProvider, type OwnApp } from "./own-apps.js";
 import { SLACK_READ_SCOPES } from "./slack-messages.js";
 import { ACCOUNTS_URL, CatervasAccount } from "./catervas-account.js";
-import { PHONE_RELAY_URL, Phones } from "./phones/phones.js";
+import { Phones } from "./phones/phones.js";
 import type { LinkTimes } from "./phones/relay-link.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "./sign-in-relay.js";
 import { CallLimits, type CallLimitsOptions } from "./call-limits.js";
@@ -165,7 +165,7 @@ export interface DaemonOptions {
   accounts?: string | null;
   /**
    * The address of the phone relay, such as a test's stand-in, or null for none. Left out, the setting
-   * CATERVAS_PHONE_RELAY, or else catervas.com's. A copy with phones switched off never calls it.
+   * CATERVAS_PHONE_RELAY, or else none: Settings then shows nothing about phones.
    */
   phoneRelay?: string | null;
   /** How long the connection to the phone relay waits and how often it checks itself. Tests make it short. */
@@ -434,7 +434,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     home,
     vaultKey: vault.key,
   });
-  const phoneRelay = options.phoneRelay === undefined ? (setting("PHONE_RELAY") ?? PHONE_RELAY_URL) : options.phoneRelay;
+  const phoneRelay = options.phoneRelay === undefined ? (setting("PHONE_RELAY") ?? null) : options.phoneRelay;
   phones = new Phones({
     vault,
     account,
