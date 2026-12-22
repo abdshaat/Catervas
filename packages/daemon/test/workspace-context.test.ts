@@ -110,5 +110,7 @@ describe("the note of a run", () => {
     expect(note).toContain("# Shop");
     expect(note).toContain("- Never push to main.");
     expect(note).not.toContain("guides");
+    const taught = runNote({ project: "", memory: "", home: "/home/ada", lessons: ["Lessons in the notes:", "- web: Prices are in cents."] });
+    expect(taught).toContain("- Lessons in the notes: The notes are in /home/ada/.catervas/context/codemap/.\n  - web: Prices are in cents.");
   });
 });

@@ -285,12 +285,13 @@ export function workspaceNote(sources: OverviewSources, reader: OverviewReader):
 }
 
 /**
- * What a run of a job or a loop gets on its first message: the project description and the memory, and nothing else
- * (owner, 22 December 2026). Its steps say what to do, so the threads, the guides and the workflows stay out of it.
- * Empty when the Context center holds neither.
+ * What a run of a job or a loop gets on its first message: the project description, the memory and the start of the
+ * lessons that sit in the code map notes, those that fit its step first (owner, 22 December 2026). Its steps say what to do, so the threads, the guides and the workflows stay out of it.
+ * Empty when the Context center holds none of them.
  */
-export function runNote(context: Pick<ProjectContext, "project" | "memory">): string {
+export function runNote(context: Pick<ProjectContext, "project" | "memory" | "home"> & { lessons?: string[] }): string {
   const lines = projectContextLines({ project: context.project, memory: context.memory });
+  if (context.lessons && context.lessons.length > 0) lines.push(`- ${context.lessons[0]} The notes are in ${context.home ?? "~"}/.catervas/context/codemap/.`, ...context.lessons.slice(1).map((line) => `  ${line}`));
   if (lines.length === 0) return "";
   return [
     "Catervas added this note to the run; the person does not see it. It holds what every agent of this project must know. Do what the step says and nothing more: this note adds no work to it.",

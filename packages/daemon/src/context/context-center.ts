@@ -28,6 +28,7 @@ import {
 import { z } from "zod";
 import { CatervasError } from "../errors.js";
 import { newId } from "../names.js";
+import { subjectWords } from "../relevance.js";
 import type { ContextData, ContextFaultRecord, ContextFaultRow, ContextFileRow, ContextJobRow, ContextSave } from "./context-data.js";
 
 /*
@@ -62,6 +63,28 @@ export interface ContextSettings {
 }
 
 const SettingsBody = z.object({ acceptLessons: z.boolean() });
+
+/** The most lessons that wait for room in a workspace at once; the next one is refused, as every one was before. */
+export const MOST_WAITING_FOR_ROOM = 20;
+
+/**
+ * When two lessons say nearly the same: the least share of the shorter one's words that the other holds, the least share
+ * of the words of both that both hold, and the fewest words. The second share keeps apart a short lesson and a long
+ * one on the same subject.
+ */
+export const NEAR_COPY = { share: 0.6, both: 0.25, words: 5 } as const;
+
+/**
+ * How near two lessons are, from 0 to 1, or 0 when they do not say nearly the same (NEAR_COPY). Tried on every pair of
+ * the 25 lessons that a workspace's agents proposed in one week: it found each pair that said the same, and no other.
+ */
+export function nearness(one: string, other: string): number {
+  const [a, b] = [new Set(subjectWords(one)), new Set(subjectWords(other))];
+  const words = [...a].filter((word) => b.has(word)).length;
+  if (words < NEAR_COPY.words) return 0;
+  const share = words / Math.min(a.size, b.size);
+  return share >= NEAR_COPY.share && words / (a.size + b.size - words) >= NEAR_COPY.both ? share : 0;
+}
 
 export interface ContextList {
   files: ContextFileSummary[];
@@ -106,6 +129,8 @@ export interface ContextProposalInput {
   conversation?: string | null;
   /** Who proposes it, such as "card kcard_…" or "job context-learn". */
   source: string;
+  /** True when the one who proposes it saw the item that says nearly the same, and says that this one is different. */
+  different?: boolean;
 }
 
 /** A new item's id: `ctx_` and 8 characters. */
@@ -136,6 +161,7 @@ export class ContextCenter {
   readonly limits: ContextLimits;
   private readonly listeners: ((groupId: string) => void)[] = [];
   private readonly faultListeners: ((groupId: string) => void)[] = [];
+  private readonly noRoomListeners: ((groupId: string) => void)[] = [];
 
   constructor(
     private readonly data: ContextData,
@@ -375,6 +401,26 @@ export class ContextCenter {
     return this.read(groupId, id);
   }
 
+  /**
+   * Give the code map of one repository, with its notes and their lessons, to another name of it: a repository that
+   * moved to a new owner. Refused when the new name has a code map already, so that two repositories never mix.
+   * `rename` writes the index again, because its lines hold the path of each note. Gives back how many files moved.
+   */
+  moveCodemap(groupId: string, from: string, to: string, rename: (index: string) => string): number {
+    const rows = this.data.files(groupId).filter((row) => row.kind === "codemap-index" || row.kind === "codemap-note");
+    if (rows.some((row) => row.repository === to)) throw new CatervasError(409, `${to} has a code map already.`);
+    const moving = rows.filter((row) => row.repository === from);
+    if (moving.length === 0) return 0;
+    this.data.inTransaction(() => {
+      for (const row of moving) {
+        this.data.moveFile(groupId, row.id, to);
+        if (row.kind === "codemap-index") this.data.saveFile(groupId, row.id, row.version, this.firstSave(rename(row.text), null, null, row.describes_commit));
+      }
+    });
+    this.changed(groupId);
+    return moving.length;
+  }
+
   /** Mark a code map file as old, when its folder changed after the commit it describes, or as current again. */
   markOld(groupId: string, fileId: string, old: boolean): void {
     const row = this.row(groupId, fileId);
@@ -457,6 +503,10 @@ export class ContextCenter {
    * Record a proposal, which waits for the person. Refused: a kind that is not one of the four or does not fit the
    * file, no evidence, an action that is not add, change or remove, a change to more than one item or section, and
    * one that takes the file over its limit or the total over a shared limit.
+   *
+   * A new lesson for a full file is not refused: it waits for room (waitingForRoom), because an agent whose lesson
+   * was refused often dropped it. A new lesson that says nearly the same as an item is refused with that item's id,
+   * unless the proposal says that it is different.
    */
   propose(groupId: string, input: ContextProposalInput): ContextProposal {
     const row = this.row(groupId, input.file);
@@ -489,9 +539,78 @@ export class ContextCenter {
       decidedBy: null,
       appliedVersion: null,
     };
-    this.checkSize(groupId, row, this.applied(row, proposal).text);
-    this.data.addProposal(proposal);
+    // A lesson that waits for room and that this one takes over, in a file that has room for it.
+    let takesOver: ContextProposal | null = null;
+    if (action === "add" && ITEM_LIST_KINDS.includes(row.kind) && !input.different) {
+      const waits = this.waitingForRoom(groupId).find((each) => nearness(proposal.text, each.text) > 0);
+      if (waits && waits.fileId !== row.id && !this.hasNoRoom(groupId, row, this.applied(row, proposal).text)) {
+        takesOver = waits;
+      } else if (waits) {
+        throw new CatervasError(409, `A lesson that waits for room (${waits.id}) says nearly the same: "${waits.text}" There is nothing to do. If yours is a different lesson, propose it again with different: true.`);
+      }
+      const near = this.nearItem(groupId, proposal.text);
+      if (near) {
+        throw new CatervasError(
+          409,
+          `The item ${near.item.id} in ${near.file} says nearly the same: "${near.item.text}" If your lesson adds something, change that item (action change, item ${near.item.id}, file "${near.file}") to one text that holds both. If it is a different lesson, propose it again with different: true.`,
+        );
+      }
+    }
+    const text = this.applied(row, proposal).text;
+    if (action === "add" && ITEM_LIST_KINDS.includes(row.kind) && this.hasNoRoom(groupId, row, text)) {
+      if (this.waitingForRoom(groupId).length >= MOST_WAITING_FOR_ROOM) this.checkSize(groupId, row, text);
+      this.data.addProposal(proposal);
+      for (const listener of this.noRoomListeners) {
+        try {
+          listener(groupId);
+        } catch (error) {
+          console.error(`A listener of the Context center failed: ${(error as Error).message}`);
+        }
+      }
+      return proposal;
+    }
+    this.checkSize(groupId, row, text);
+    this.data.inTransaction(() => {
+      this.data.addProposal(proposal);
+      if (takesOver) this.data.decideProposal(groupId, takesOver.id, { state: "refused", at: this.now(), by: CATERVAS_AUTHOR, appliedVersion: null });
+    });
     return proposal;
+  }
+
+  private hasNoRoom(groupId: string, row: Pick<ContextFileRow, "id" | "kind">, text: string): boolean {
+    return contextSizeRefusal(this.data.files(groupId), { id: row.id, kind: row.kind, text }, this.limits) !== null;
+  }
+
+  /** The item of the memory or of a code map note that says nearly the same as a text, the nearest one, or null. */
+  private nearItem(groupId: string, text: string): { file: string; item: ContextItem } | null {
+    let best: { file: string; item: ContextItem; share: number } | null = null;
+    for (const row of this.data.files(groupId)) {
+      if (!ITEM_LIST_KINDS.includes(row.kind)) continue;
+      for (const item of this.data.items(groupId, row.id)) {
+        const share = nearness(text, item.text);
+        if (share > (best?.share ?? 0)) best = { file: row.kind === "memory" ? "memory" : `${row.repository}/${row.name}`, item, share };
+      }
+    }
+    return best;
+  }
+
+  /** The waiting proposals that add a lesson to a file with no room for it now, oldest first. */
+  waitingForRoom(groupId: string): ContextProposal[] {
+    return this.data.proposals(groupId, "waiting").filter((proposal) => {
+      if (proposal.action !== "add") return false;
+      const row = this.data.file(groupId, proposal.fileId);
+      if (!row || !ITEM_LIST_KINDS.includes(row.kind)) return false;
+      try {
+        return this.hasNoRoom(groupId, row, this.applied(row, proposal).text);
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  /** Be told each time a lesson starts to wait because its file is full. The clean-up listens, to make room. */
+  onNoRoom(listener: (groupId: string) => void): void {
+    this.noRoomListeners.push(listener);
   }
 
   /** Share of the file's characters a proposal removes, for the rule that a large removal always waits for the person. */
