@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { z } from "zod";
 import type { Secrets } from "./vault.js";
 import { CatervasError } from "./errors.js";
-import { MailDrafts, type Delivery, type DraftHost, type MailDraft } from "./mail-drafts.js";
+import { MailDrafts, type Delivery, type DraftBatch, type DraftPlace, type MailDraft } from "./mail-drafts.js";
 import { mailRequest, type MailAction, type Operation, type Provider } from "./mail-provider.js";
 import type { CallLimits } from "./call-limits.js";
 import type { CatervasAccount } from "./catervas-account.js";
@@ -26,13 +26,15 @@ type Account = Partial<Registration> & {
   address: string;
   identity: string;
   send: boolean;
+  /** The person allowed Catervas to put emails into the Drafts folder. */
+  drafts?: boolean;
   token: string;
   refresh: string;
   expires: number;
 };
 /** What the person knows an email by. It comes from the email itself, so it is shown as plain words only. */
 type About = { subject: string; from?: string };
-type Asked = Exclude<MailAction, { action: "send" }>;
+type Asked = Extract<MailAction, { action: "search" | "read" }>;
 type Review = Asked & { idOfReview: string; address: string; google?: string; about?: About };
 /**
  * How long the agent waits for an answer about a search or a read. Agent programs give up on a tool after 60 seconds.
@@ -41,7 +43,10 @@ type Review = Asked & { idOfReview: string; address: string; google?: string; ab
 const ANSWER_MS = 45_000;
 const STILL_WAITS = "The person did not answer yet. The question stays in the chat. End your reply now, and say in one sentence what you wait for. Do not call this tool again before Catervas writes that the person answered.";
 /** What the manager does for the mail: it shows drafts in the chat, and it tells the agent about a late answer. */
-export interface MailHost extends DraftHost {
+export interface MailHost {
+  /** `mailbox` is true for emails that wait for the permission to use the Drafts folder. */
+  opened(place: DraftPlace, thread: string, id: string, mailbox?: boolean): void;
+  closed(place: DraftPlace, thread: string, id: string, sent: number, total: number, mailbox?: boolean): void;
   answeredLate(s: MailScope, thread: string, allowed: string): void;
 }
 /** The emails of a search result, by their id, so that a later question can name one. */
@@ -128,11 +133,15 @@ async function grantOf(response: Response) {
   };
 }
 
-function scopes(service: Provider, send: boolean) {
+function scopes(service: Provider, send: boolean, drafts: boolean) {
   return service === "gmail"
-    ? "https://www.googleapis.com/auth/gmail.readonly" + (send ? " https://www.googleapis.com/auth/gmail.send" : "")
-    : "offline_access User.Read Mail.Read" + (send ? " Mail.Send" : "");
+    ? "https://www.googleapis.com/auth/gmail.readonly" + (send ? " https://www.googleapis.com/auth/gmail.send" : "") + (drafts ? " https://www.googleapis.com/auth/gmail.compose" : "")
+    : "offline_access User.Read Mail.Read" + (send ? " Mail.Send" : "") + (drafts ? " Mail.ReadWrite" : "");
 }
+/** At most this many emails go into the Drafts folder in one reply, so that an agent that repeats itself stops. */
+const DRAFTS_IN_A_REPLY = 50;
+const mailName = (service: Provider) => (service === "gmail" ? "Gmail" : "Outlook");
+type Email = Omit<Extract<Operation, { action: "draft" }>, "action">;
 
 export class PersonalMail {
   constructor(
@@ -145,10 +154,23 @@ export class PersonalMail {
       opened: (...given) => this.host?.opened(...given),
       closed: (...given) => this.host?.closed(...given),
     });
+    this.toMailbox = new MailDrafts(
+      vault,
+      {
+        opened: (place, thread, id) => this.host?.opened(place, thread, id, true),
+        closed: (place, thread, id, sent, total) => this.host?.closed(place, thread, id, sent, total, true),
+      },
+      "mailbox",
+    );
   }
   /** Set by the manager, which shows the drafts in the chat and writes to the agent. */
   host?: MailHost;
+  /** The single emails that wait on a card in the chat. */
   readonly drafts: MailDrafts;
+  /** Several emails that wait for the person's permission to put them into the Drafts folder. */
+  readonly toMailbox: MailDrafts;
+  /** What the agent wrote in the reply that goes on, as "<mailbox> <thread>": the emails on a card, and the count. */
+  private written = new Map<string, { onCard: string[]; saved: number }>();
 
   /**
    * Whether the account way is open to this person for this provider. Only the copy's owner may use it, because the
@@ -236,6 +258,7 @@ export class PersonalMail {
     return {
       address: a?.address,
       send: !!a?.send,
+      mayDraft: a?.drafts === true,
       way: a ? (a.way ?? "own") : undefined,
       waiting: this.sessions.has(key),
       error: this.problems.get(key) ?? (this.outlived(a) ? CONNECT_AGAIN : undefined),
@@ -282,6 +305,7 @@ export class PersonalMail {
    */
   withdraw(agent: string, thread: string, replyEnded = false) {
     for (const entry of [...this.pending.values()]) if (entry.thread === thread && entry.key.startsWith(`agent/${agent}/`) && !(replyEnded && entry.late)) entry.resolve(null);
+    for (const place of this.written.keys()) if (place.startsWith(`agent/${agent}/`) && place.endsWith(` ${thread}`)) this.written.delete(place);
   }
   private async exchange(reg: Registration, params: Record<string, string>) {
     const response = await this.http(urls(reg).token, {
@@ -306,12 +330,15 @@ export class PersonalMail {
    * for the copy's owner with a linked Catervas account; anything else uses the person's own app, as before. A
    * connected mailbox keeps its way when it asks for more, such as sending.
    */
-  async begin(s: MailScope, input: unknown, send: boolean, valid: () => boolean, owner = false) {
+  async begin(s: MailScope, input: unknown, send: boolean, valid: () => boolean, owner = false, drafts = false) {
     const key = mailKey(s),
       old = this.account(s);
-    if (!valid() || (send && !old)) throw fail();
-    // Connected again after the account changed: the person keeps what they allowed before.
-    if (old?.send && this.outlived(old)) send = true;
+    if (!valid() || ((send || drafts) && !old)) throw fail();
+    // One more permission comes on top of those that the person gave before.
+    if (old) {
+      send ||= old.send;
+      drafts ||= old.drafts === true;
+    }
     const viaAccount = old ? old.way === "account" : (input as { way?: unknown } | null)?.way === "account";
     let reg: Registration | null = null;
     if (viaAccount) {
@@ -365,8 +392,9 @@ export class PersonalMail {
           .split(" ")
           .map((v) => v.split("/").pop());
         if (
-          !permissions.includes(google ? "gmail.readonly" : "mail.read") ||
-          (send && !permissions.includes(google ? "gmail.send" : "mail.send"))
+          !(permissions.includes(google ? "gmail.readonly" : "mail.read") || permissions.includes("mail.readwrite")) ||
+          (send && !permissions.includes(google ? "gmail.send" : "mail.send")) ||
+          (drafts && !permissions.includes(google ? "gmail.compose" : "mail.readwrite"))
         )
           throw fail();
         const response = await this.http(profileUrl(s.provider), {
@@ -389,8 +417,8 @@ export class PersonalMail {
           key,
           JSON.stringify(
             viaAccount
-              ? { way: "account", connection, computer: this.byAccount!.account.computer, token: grant.token, expires: grant.expires, refresh, address, identity, send }
-              : { ...reg, token: grant.token, expires: grant.expires, refresh, address, identity, send },
+              ? { way: "account", connection, computer: this.byAccount!.account.computer, token: grant.token, expires: grant.expires, refresh, address, identity, send, drafts }
+              : { ...reg, token: grant.token, expires: grant.expires, refresh, address, identity, send, drafts },
           ),
         );
         kept = true;
@@ -398,6 +426,7 @@ export class PersonalMail {
         if (connection) this.keepConnection(s.agent, connection);
         // A new sign-in by account is a new connection: the one it replaces stops counting.
         if (viaAccount && old?.connection && old.connection !== connection) this.endConnection(s.agent, old.connection);
+        if (drafts) void this.saveWaiting(s, valid);
         res.end("Connected. Return to Catervas. You can close this tab.");
       } catch {
         if (connection && !kept) void this.byAccount?.account.endConnection(connection);
@@ -431,7 +460,7 @@ export class PersonalMail {
         const relay = this.byAccount!.relay()!;
         const account = this.byAccount!.account;
         const start = new URL(
-          relay.startUrl(relayProvider(s.provider), scopes(s.provider, send).split(" "), redirect, createHash("sha256").update(verifier).digest("base64url"), state, {
+          relay.startUrl(relayProvider(s.provider), scopes(s.provider, send, drafts).split(" "), redirect, createHash("sha256").update(verifier).digest("base64url"), state, {
             computer: account.computer ?? "",
           }),
         );
@@ -444,7 +473,7 @@ export class PersonalMail {
       const params = new URLSearchParams({
         client_id: reg!.clientId,
         response_type: "code",
-        scope: scopes(s.provider, send),
+        scope: scopes(s.provider, send, drafts),
         redirect_uri: redirect,
         state,
         code_challenge_method: "S256",
@@ -474,11 +503,77 @@ export class PersonalMail {
     entry.resolve(allow);
   }
 
-  /** Put an email of the agent into the drafts of this chat. The person sends it from there. */
-  private draft(s: MailScope, thread: string, op: Extract<Operation, { action: "send" }>): string {
-    const about = op.replyTo === undefined ? undefined : this.found.get(mailKey(s))?.get(op.replyTo)?.subject;
-    const { id, waiting } = this.drafts.add(s, thread, op, about);
-    return `This email is in draft as ${id}, and it is not sent. ${waiting === 1 ? "One draft waits" : `${waiting} drafts wait`} in this chat, where the person reads and sends them. When all your emails are in draft, tell the person so in one sentence and end your reply. Do not repeat their texts, and do not ask for permission in words.`;
+  private about(s: MailScope, replyTo: string | undefined): string | undefined {
+    return replyTo === undefined ? undefined : this.found.get(mailKey(s))?.get(replyTo)?.subject;
+  }
+  /**
+   * One email for the person: a card in the chat, where they read and send it. A second email in the same reply means
+   * that the agent writes several, so all of them go into the Drafts folder, without cards.
+   */
+  private async write(s: MailScope, thread: string, account: Account, { action: _, ...email }: Extract<Operation, { action: "send" }>, valid: () => boolean): Promise<string> {
+    const now = this.inReply(s, thread);
+    const { draft: replaces, ...plain } = email;
+    if (replaces === undefined && (now.onCard.length > 0 || now.saved > 0)) {
+      const moved = this.drafts.take(s, thread, now.onCard);
+      now.onCard = [];
+      let answer = "";
+      for (const each of [...moved.map(({ id: _id, state: _state, problem: _problem, asks: _asks, about: _about, ...first }) => first), plain]) answer = await this.file(s, thread, account, each, valid);
+      return `You write several emails, so Catervas took the first one off its card and handles them all as drafts. ${answer} Use draft and not send for the others.`;
+    }
+    const { id } = this.drafts.add(s, thread, email, this.about(s, email.replyTo));
+    if (replaces === undefined) now.onCard.push(id);
+    return `The person sees this email on a card in the chat, with the number ${id}. It is not sent: the person reads and sends it there. Say so in one short sentence and end your reply. Do not repeat its text, and do not ask for permission in words. For two or more emails, use draft and not send.`;
+  }
+  private inReply(s: MailScope, thread: string) {
+    const place = `${mailKey(s)} ${thread}`;
+    const now = this.written.get(place) ?? { onCard: [], saved: 0 };
+    this.written.set(place, now);
+    return now;
+  }
+
+  /** Put one of several emails into the Drafts folder, or keep it until the person allows that. */
+  private async file(s: MailScope, thread: string, account: Account, email: Email, valid: () => boolean): Promise<string> {
+    const now = this.inReply(s, thread);
+    if (now.saved >= DRAFTS_IN_A_REPLY) throw new CatervasError(409, `You wrote ${DRAFTS_IN_A_REPLY} drafts in this reply, which is the limit. Tell the person, and go on after their next message.`);
+    now.saved++;
+    const name = mailName(s.provider);
+    if (!account.drafts || this.outlived(account)) {
+      const { waiting } = this.toMailbox.add(s, thread, email, this.about(s, email.replyTo));
+      return `This email waits, ${waiting} in all. ${name} must allow drafts one time, and a card in the chat asks the person for it. After that, Catervas puts all of them into the Drafts folder by itself. When you wrote all emails, say this in one or two sentences and end your reply.`;
+    }
+    const saved = await this.save(s, email, valid);
+    if (!saved.sent) throw new CatervasError(502, saved.problem);
+    return `Saved in the Drafts folder of ${name}. Nothing is sent. When all emails are saved, tell the person in one sentence how many drafts are in their ${name}, where they can read and send them. Do not list them and do not repeat their texts.`;
+  }
+  private async save(s: MailScope, email: Email, valid: () => boolean): Promise<Delivery> {
+    const account = this.account(s);
+    if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Skills & Connectors." };
+    if (this.outlived(account)) return { sent: false, problem: CONNECT_AGAIN };
+    const current = () => valid() && this.account(s)?.identity === account.identity;
+    try {
+      await this.renew(s, account, current);
+      await mailRequest(s.provider, account.token, { action: "draft", ...email }, this.http, async () => false, current, this.inTurn(s, account));
+      return { sent: true };
+    } catch (error) {
+      return { sent: false, problem: (error as Error).message };
+    }
+  }
+  /** The person allowed drafts, or tries again: the emails that wait go into the Drafts folder. */
+  async saveWaiting(s: MailScope, valid: () => boolean, thread?: string): Promise<void> {
+    for (const batch of this.toMailbox.all(s)) {
+      if (thread !== undefined && batch.thread !== thread) continue;
+      await this.toMailbox.send(s, batch.thread, batch.drafts.map((each) => each.id), ({ id: _id, state: _state, problem: _problem, asks: _asks, about: _about, ...email }) => this.save(s, email, valid));
+    }
+  }
+  /** The person wants to read and send the emails in the chat, and not in the mailbox. */
+  keepInChat(s: MailScope, thread: string): void {
+    for (const { id: _id, state: _state, problem: _problem, asks: _asks, about, ...email } of this.toMailbox.take(s, thread)) this.drafts.add(s, thread, email, about);
+  }
+  /** What waits in this chat: single emails, and emails that go into the Drafts folder. */
+  batches(s: MailScope, thread: string): Array<DraftBatch & { mailbox?: true }> {
+    const chat = this.drafts.of(s, thread);
+    const mailbox = this.toMailbox.of(s, thread);
+    return [...(chat ? [chat] : []), ...(mailbox ? [{ ...mailbox, mailbox: true as const }] : [])];
   }
   /** Send one draft, after the person chose Send on its card. */
   async deliver(s: MailScope, draft: MailDraft, valid: () => boolean): Promise<Delivery> {
@@ -511,6 +606,20 @@ export class PersonalMail {
   /** Renew the sign-in when it is near its end. */
   private async renew(s: MailScope, account: Account, current: () => boolean) {
     if (account.expires >= Date.now() + 60000) return;
+    // An agent can write many emails at the same moment. One renewal is enough for all of them.
+    const key = mailKey(s);
+    const going = this.renewing.get(key);
+    if (going) {
+      await going;
+      Object.assign(account, this.account(s));
+      return;
+    }
+    const mine = this.renewNow(s, account, current).finally(() => this.renewing.delete(key));
+    this.renewing.set(key, mine);
+    await mine;
+  }
+  private readonly renewing = new Map<string, Promise<void>>();
+  private async renewNow(s: MailScope, account: Account, current: () => boolean) {
     const grant =
       account.way === "account"
         ? await this.renewByAccount(s, account)
@@ -530,12 +639,16 @@ export class PersonalMail {
     const key = mailKey(s),
       account = this.account(s);
     if (!valid() || !account) throw fail();
-    if (op.action === "drafts") return (this.drafts.of(s, thread)?.drafts ?? []).map(({ id, to, subject, state, problem }) => ({ draft: id, to, subject, state: state === "waiting" ? "in draft" : state, problem }));
-    if (op.action === "send") return this.draft(s, thread, op);
+    if (op.action === "drafts") return this.batches(s, thread).flatMap((batch) => batch.drafts).map(({ id, to, subject, state, problem }) => ({ draft: id, to, subject, state: state === "waiting" ? "in draft" : state, problem }));
+    if (op.action === "send") return this.write(s, thread, account, op, valid);
+    if (op.action === "draft") {
+      const { action: _, ...email } = op;
+      return this.file(s, thread, account, email, valid);
+    }
     if (this.outlived(account)) throw new CatervasError(403, `${CONNECT_AGAIN} Ask the person to do this in Skills & Connectors, under Personal email.`);
     const place = `${key} ${thread}`;
     const same = `${place} ${JSON.stringify(op)}`;
-    const current = () => valid() && this.account(s)?.token === account.token;
+    const current = () => valid() && this.account(s)?.identity === account.identity;
     /** The person's answer, or "later" when the agent must not wait any longer. */
     const ask = (google?: string) => {
       if (!current()) throw new CatervasError(409, "Check the account first.");

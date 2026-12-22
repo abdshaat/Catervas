@@ -332,7 +332,7 @@ describe("drafts of a mailbox by account", () => {
     await linkAccount("kim@example.com");
     // The agent writes on. The email waits in draft, and a send says what to do first.
     const written = mail.use(outlook, "thread", { action: "send", to: ["kim@example.com"], subject: "Hello", body: "Hi" }, () => true);
-    expect(await written).toContain("in draft");
+    expect(await written).toContain("on a card in the chat");
     const send = () => mail.drafts.send(outlook, "thread", mail.drafts.of(outlook, "thread")!.drafts.map((each) => each.id), (draft) => mail.deliver(outlook, draft, () => true));
     graph.mockClear();
     await send();
@@ -342,6 +342,24 @@ describe("drafts of a mailbox by account", () => {
     await connectByAccount();
     await send();
     expect(mail.drafts.of(outlook, "thread")).toBeUndefined();
+  });
+});
+
+describe("the Drafts folder of a mailbox by account", () => {
+  it("asks the relay for the one permission more, and then puts the emails there", async () => {
+    await linkAccount();
+    await connectByAccount();
+    for (const n of [1, 2]) await mail.use(outlook, "thread", { action: "draft", to: [`p${n}@example.com`], subject: `S${n}`, body: "B" }, () => true);
+    expect(mail.batches(outlook, "thread")).toMatchObject([{ mailbox: true, drafts: [{}, {}] }]);
+    relay.token = { ...relay.token, scope: "offline_access User.Read Mail.Read Mail.ReadWrite" };
+    const { url } = await mail.begin(outlook, {}, false, () => true, true, true);
+    expect(new URL(url).searchParams.get("scope")).toBe("offline_access User.Read Mail.Read Mail.ReadWrite");
+    expect(await browse(url)).toContain("Connected");
+    await vi.waitFor(() => expect(mail.batches(outlook, "thread")).toEqual([]));
+    expect(graph.mock.calls.filter(([to, init]) => String(to).endsWith("/me/messages") && init?.method === "POST")).toHaveLength(2);
+    expect(mail.status(outlook, true)).toMatchObject({ mayDraft: true, send: false, way: "account" });
+    // The connection from before the permission gave its place back.
+    await vi.waitFor(() => expect(accounts.ended).toEqual(["con_1"]));
   });
 });
 
