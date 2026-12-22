@@ -293,6 +293,9 @@ export function isAskInChatToolName(name: string | undefined): boolean {
 
 /** How the id of an approval request begins when Catervas itself asks it, and not the harness. */
 const OWNER_QUESTION = "catervas-ask-";
+/** The drafts of a chat, which wait for the person also while the agent is stopped and after a restart. */
+const MAIL_DRAFTS = "catervas-drafts-";
+const draftsKey = (agentId: string) => `mail-drafts/${agentId}`;
 /** How the id of a card of questions an agent asked inside its chat with ask_in_chat begins. */
 const CHAT_QUESTION = "chatq-";
 
@@ -586,6 +589,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.library = options.library;
     this.vault = options.vault;
     this.mail = new PersonalMail(this.vault);
+    this.mail.host = {
+      opened: ({ agent, provider }, thread, id) => {
+        this.noteDrafts(agent, (open) => [...open, id]);
+        this.append(agent, thread, { type: "permission.request", id: `${MAIL_DRAFTS}${id}`, tool: `send email from ${provider === "gmail" ? "Gmail" : "Outlook"}`, toolKind: "fetch", options: [], review: "drafts" });
+      },
+      closed: ({ agent }, thread, id, sent, total) => {
+        this.noteDrafts(agent, (open) => open.filter((each) => each !== id));
+        this.append(agent, thread, { type: "permission.resolved", id: `${MAIL_DRAFTS}${id}`, choice: `${sent}/${total}` });
+      },
+      answeredLate: ({ agent, person }, thread, allowed) => void this.tellLateAnswer(agent, thread, person, allowed),
+    };
     this.limits = options.limits ?? noLimits;
     this.costs = options.usage ?? new LoggedUsage(daemonPaths(options.catervasHome).logs);
     this.signIn = options.signIn;
@@ -662,7 +676,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         connecting: (agentId) => this.connectionRestarts.has(agentId),
         busy: (agentId) => (this.store.getAgent(agentId)?.state === "running" ? [...this.liveState(agentId).busy] : []),
         waiting: (agentId) => (this.store.getAgent(agentId)?.state === "running" ? waitingSessions(this.liveState(agentId), Date.now()) : []),
-        asking: (agentId) => this.store.getAgent(agentId)?.state === "running" && this.liveState(agentId).permissions.size > 0,
+        asking: (agentId) => this.store.getAgent(agentId)?.state === "running" && [...this.liveState(agentId).permissions.values()].some((permission) => permission.review !== "drafts"),
         hasQuestion: (agentId, id) => this.liveState(agentId).permissions.has(id),
         newSession: (agentId, choices) => this.newSession(agentId, choices),
         prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text),
@@ -3995,14 +4009,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Show that a question about an email waits: in its place in the chat, in the counts and on Waiting on you. It says
    * nothing of the email itself. The card in the chat reads the details and answers through the email route.
    */
-  private mailQuestion(agentId: string, thread: string, provider: "gmail" | "outlook"): (review: { idOfReview: string; action: "search" | "read" | "send" }) => (answer: boolean | null) => void {
+  private mailQuestion(agentId: string, thread: string, provider: "gmail" | "outlook"): (review: { idOfReview: string; action: "search" | "read" }) => (answer: boolean | null) => void {
     return ({ idOfReview, action }) => {
       const id = `${OWNER_QUESTION}${idOfReview}`;
       const mail = provider === "gmail" ? "Gmail" : "Outlook";
-      const tool = action === "search" ? `search your ${mail} email` : action === "read" ? `read an email in ${mail}` : `send an email from ${mail}`;
+      const tool = action === "search" ? `search your ${mail} email` : `read an email in ${mail}`;
       // Closed from outside, such as when the agent stops: the review ends with it.
       this.ownerQuestions.set(id, { agentId, sessionId: thread, resolve: () => this.mail.withdraw(agentId, thread) });
-      this.append(agentId, thread, { type: "permission.request", id, tool, toolKind: action === "send" ? "fetch" : "read", options: [], review: "email" });
+      this.append(agentId, thread, { type: "permission.request", id, tool, toolKind: "read", options: [], review: "email" });
       return (answer) => this.settleOwnerQuestion(id, answer === null ? null : answer ? "allow" : "reject");
     };
   }
@@ -5500,6 +5514,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     by?: { personId: string },
   ): Promise<void> {
     this.record(agentId);
+    if (this.liveState(agentId).permissions.get(permissionId)?.review) throw new CatervasError(409, "Open the chat to see this email and answer there.");
     // A question from a job's Ask a person step is answered by the run.
     if (permissionId.startsWith(JOB_QUESTION)) {
       this.jobs.answer(agentId, permissionId, optionId, note);
@@ -5510,9 +5525,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!this.ownerQuestions.has(permissionId)) {
         throw new CatervasError(404, "That approval request is no longer waiting.");
       }
-      const question = this.liveState(agentId).permissions.get(permissionId);
-      if (question?.review === "email") throw new CatervasError(409, "Open the chat to see this email and answer there.");
-      const asked = question?.sessionId ?? null;
+      const asked = this.liveState(agentId).permissions.get(permissionId)?.sessionId ?? null;
       this.settleOwnerQuestion(permissionId, optionId);
       this.noteAnswer(agentId, asked, permissionId, optionId, by);
       return;
@@ -5697,10 +5710,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /** The questions a job's run is waiting on the person to answer, for an agent that is not running. */
+  /** What waits on the person while the agent is not running: the questions of a job's run, and the drafts of its chats. */
   private jobQuestions(agentId: string): PendingPermission[] {
-    if (!this.jobs.asks(agentId)) return [];
-    return [...this.liveState(agentId).permissions.values()].filter((permission) => permission.id.startsWith(JOB_QUESTION));
+    const job = this.jobs.asks(agentId);
+    if (!job && !this.store.hostSetting(draftsKey(agentId))) return [];
+    return [...this.liveState(agentId).permissions.values()].filter((permission) => (job && permission.id.startsWith(JOB_QUESTION)) || permission.review === "drafts");
+  }
+
+  /** Keep which chats of an agent hold drafts, so that a stopped agent's history is read only when it has some. */
+  private noteDrafts(agentId: string, change: (open: string[]) => string[]): void {
+    const open = change(JSON.parse(this.store.hostSetting(draftsKey(agentId)) || "[]") as string[]);
+    this.store.setHostSetting(draftsKey(agentId), open.length > 0 ? JSON.stringify(open) : "");
+  }
+
+  /** The person allowed a search or a read after the agent stopped its wait: the agent goes on from there. */
+  private async tellLateAnswer(agentId: string, sessionId: string, personId: string, allowed: string): Promise<void> {
+    const text = `From Catervas:\nThe person allowed you to ${allowed}. Make the same call to personal_mail again, and go on.`;
+    try {
+      if (this.busyIn(agentId, sessionId)) {
+        const key = `${agentId} ${sessionId}`;
+        this.waitingAnswers.set(key, [...(this.waitingAnswers.get(key) ?? []), { text, by: { personId } }]);
+        return;
+      }
+      if (this.store.getAgent(agentId)?.state !== "running") await this.start(agentId);
+      await this.prompt(agentId, sessionId, text, { personId });
+    } catch (error) {
+      this.append(agentId, sessionId, { type: "error", message: `Your answer could not be sent: ${(error as Error).message}` });
+    }
   }
 
   /** The questions each agent asked inside its chats that still wait, worked out again after each change to them. */
@@ -5712,7 +5748,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!record) return { asking: false, busy: false, waitsOnStarted: false, helpersWorking: false, lastEnd: null, agentFailed: false };
     const live = record.state === "running" ? this.liveState(agentId) : null;
     const asking =
-      (live !== null && [...live.permissions.values()].some((permission) => permission.sessionId === sessionId)) ||
+      (live !== null && [...live.permissions.values()].some((permission) => permission.sessionId === sessionId && permission.review !== "drafts")) ||
       this.chatQuestions(agentId).some((question) => question.sessionId === sessionId);
     const now = Date.now();
     const waiting = live !== null && waitingSessions(live, now).includes(sessionId) ? (live.waiting.get(sessionId) ?? []) : [];
@@ -6140,7 +6176,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.jobs.onEvent(agentId, stored);
     if (stored.sessionId !== null && AgentManager.THREAD_EVENTS.has(stored.event.type)) this.tellThreads(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "turn.end") this.threads.onTurnEnd(agentId, stored.sessionId);
-    if (stored.sessionId !== null && stored.event.type === "turn.end") this.mail.withdraw(agentId, stored.sessionId);
+    if (stored.sessionId !== null && stored.event.type === "turn.end") this.mail.withdraw(agentId, stored.sessionId, true);
     if (stored.sessionId !== null && stored.event.type === "plan.update") this.threads.onProgress(agentId, stored.sessionId);
     const news = turnNews(stored);
     if (news) this.notices.onEvent(agentId, news);
@@ -6273,6 +6309,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // A job's question to the person outlives the agent: the run is still
       // waiting for the answer, and starts the agent again when it comes.
       if (permission.id.startsWith(JOB_QUESTION)) continue;
+      // The drafts of a chat outlive the agent too: the person sends them without it.
+      if (permission.review === "drafts") continue;
       this.append(agentId, permission.sessionId, {
         type: "permission.resolved",
         id: permission.id,

@@ -4,6 +4,7 @@ import { ArrowUpRight, CheckCircle, ChevronRight, Mail, MailOpen } from "lucide-
 import type { AgentView } from "@catervas/daemon";
 import { Modal, Shelf } from "./Directory";
 import type { MailReview } from "./MailApproval";
+import type { DraftBatch } from "./MailDrafts";
 import { Button, FIELD } from "./ui";
 import { call, HttpError, store, useCatervas } from "./store";
 import { agentsOn, workspaceOnScreen } from "./space";
@@ -11,7 +12,7 @@ import { agentsOn, workspaceOnScreen } from "./space";
 const names = { gmail: "Gmail", outlook: "Outlook" };
 export type Provider = keyof typeof names;
 const providers = Object.keys(names) as Provider[];
-type Status = { address?: string; send: boolean; waiting: boolean; error?: string; review?: MailReview };
+type Status = { address?: string; send: boolean; waiting: boolean; error?: string; reviews?: MailReview[]; drafts?: DraftBatch };
 type Accounts = Record<Provider, Status>;
 export const mailPath = (agent: AgentView) => "/api/agents/" + agent.id + "/personal-mail";
 // A startup check can fail or describe a service that has since restarted.

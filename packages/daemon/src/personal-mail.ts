@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import { z } from "zod";
 import type { Secrets } from "./vault.js";
 import { CatervasError } from "./errors.js";
-import { mailRequest, type Operation, type Provider } from "./mail-provider.js";
+import { MailDrafts, type Delivery, type DraftHost, type MailDraft } from "./mail-drafts.js";
+import { mailRequest, type MailAction, type Operation, type Provider } from "./mail-provider.js";
 
 export type MailScope = { agent: string; person: string; group: string; provider: Provider };
 export const mailKey = (s: MailScope) => ["agent", s.agent, "personal-mail", s.group, s.person, s.provider, ""].join("/");
@@ -18,9 +19,18 @@ type Account = Registration & {
 };
 /** What the person knows an email by. It comes from the email itself, so it is shown as plain words only. */
 type About = { subject: string; from?: string };
-type Review = Operation & { idOfReview: string; address: string; google?: string; about?: About };
-/** How long a question about an email waits for the person. */
-const REVIEW_MS = 10 * 60_000;
+type Asked = Exclude<MailAction, { action: "send" }>;
+type Review = Asked & { idOfReview: string; address: string; google?: string; about?: About };
+/**
+ * How long the agent waits for an answer about a search or a read. Agent programs give up on a tool after 60 seconds.
+ * After this time the question stays in the chat, the agent ends its reply, and the answer goes to it as a message.
+ */
+const ANSWER_MS = 45_000;
+const STILL_WAITS = "The person did not answer yet. The question stays in the chat. End your reply now, and say in one sentence what you wait for. Do not call this tool again before Catervas writes that the person answered.";
+/** What the manager does for the mail: it shows drafts in the chat, and it tells the agent about a late answer. */
+export interface MailHost extends DraftHost {
+  answeredLate(s: MailScope, thread: string, allowed: string): void;
+}
 /** The emails of a search result, by their id, so that a later question can name one. */
 function emailsIn(value: unknown): Array<[string, About]> {
   if (!value || typeof value !== "object") return [];
@@ -31,6 +41,10 @@ function emailsIn(value: unknown): Array<[string, About]> {
     const who = from?.emailAddress?.name || from?.emailAddress?.address || sender;
     return [[id, { subject: subject.slice(0, 200), ...(typeof who === "string" && who && { from: who.slice(0, 100) }) }] as [string, About]];
   });
+}
+/** The search or read that a question is about, as the agent gave it. */
+function operationOf(review: Review): Asked {
+  return review.action === "search" ? { action: "search", query: review.query } : { action: "read", id: review.id };
 }
 const opaque = () => randomBytes(32).toString("base64url");
 const fail = () => new CatervasError(403, "Check your account and reconnect in Skills & Connectors.");
@@ -71,10 +85,20 @@ export class PersonalMail {
   constructor(
     private vault: Secrets,
     private http: typeof fetch = fetch,
-  ) {}
+  ) {
+    this.drafts = new MailDrafts(vault, {
+      opened: (...given) => this.host?.opened(...given),
+      closed: (...given) => this.host?.closed(...given),
+    });
+  }
+  /** Set by the manager, which shows the drafts in the chat and writes to the agent. */
+  host?: MailHost;
+  readonly drafts: MailDrafts;
   private sessions = new Map<string, () => void>();
   private problems = new Map<string, string>();
-  private pending = new Map<string, { thread: string; review: Review; resolve: (answer: boolean | null) => void }>();
+  private pending = new Map<string, { key: string; thread: string; review: Review; late: boolean; resolve: (answer: boolean | null) => void }>();
+  /** Searches and reads that the person allowed after the agent stopped its wait, each for one more call. */
+  private granted = new Set<string>();
   /** The chats in which the person allowed every search and read, as "<mailbox> <thread>". Forgotten at a restart. */
   private readable = new Set<string>();
   /** The emails that a search found last, for each mailbox. */
@@ -96,14 +120,17 @@ export class PersonalMail {
   disconnect(s: MailScope) {
     const key = mailKey(s);
     this.cancel(s);
-    this.pending.get(key)?.resolve(null);
+    for (const entry of [...this.pending.values()]) if (entry.key === key) entry.resolve(null);
     for (const each of this.readable) if (each.startsWith(key + " ")) this.readable.delete(each);
     this.found.delete(key);
     this.vault.removePrefix(key);
   }
-  /** The reply that asked ended, or the question was taken away: nothing it asked about happens. */
-  withdraw(agent: string, thread: string) {
-    for (const [key, entry] of this.pending) if (entry.thread === thread && key.startsWith(`agent/${agent}/`)) entry.resolve(null);
+  /**
+   * The reply that asked ended, or the question was taken away: nothing it asked about happens. With `replyEnded`, a
+   * question that the agent no longer waits for stays, because its answer goes to the agent as a message.
+   */
+  withdraw(agent: string, thread: string, replyEnded = false) {
+    for (const entry of [...this.pending.values()]) if (entry.thread === thread && entry.key.startsWith(`agent/${agent}/`) && !(replyEnded && entry.late)) entry.resolve(null);
   }
   private async exchange(reg: Registration, params: Record<string, string>) {
     const response = await this.http(urls(reg).token, {
@@ -236,63 +263,112 @@ export class PersonalMail {
       throw fail();
     }
   }
-  review(s: MailScope, thread: string) {
-    const entry = this.pending.get(mailKey(s));
-    return entry?.thread === thread ? entry.review : undefined;
+  /** The questions that wait in this chat, oldest first. */
+  reviews(s: MailScope, thread: string): Review[] {
+    return [...this.pending.values()].filter((entry) => entry.key === mailKey(s) && entry.thread === thread).map((entry) => entry.review);
   }
-  /** `always` allows every search and read in this chat. It means nothing for a send, which asks each time. */
+  /** `always` allows every search and read in this chat, those that wait now included. */
   answer(s: MailScope, thread: string, id: string, allow: boolean, always = false) {
-    if (this.review(s, thread)?.idOfReview !== id) throw new CatervasError(409, "This review expired.");
-    const { review, resolve } = this.pending.get(mailKey(s))!;
-    if (allow && always && review.action !== "send") this.readable.add(`${mailKey(s)} ${thread}`);
-    resolve(allow);
+    const key = mailKey(s);
+    const entry = this.pending.get(id);
+    if (!entry || entry.key !== key || entry.thread !== thread) throw new CatervasError(409, "This review expired.");
+    if (allow && always && !entry.review.google) {
+      this.readable.add(`${key} ${thread}`);
+      for (const other of [...this.pending.values()]) if (other !== entry && other.key === key && other.thread === thread && !other.review.google) other.resolve(true);
+    }
+    entry.resolve(allow);
   }
+
+  /** Put an email of the agent into the drafts of this chat. The person sends it from there. */
+  private draft(s: MailScope, thread: string, op: Extract<Operation, { action: "send" }>): string {
+    const about = op.replyTo === undefined ? undefined : this.found.get(mailKey(s))?.get(op.replyTo)?.subject;
+    const { id, waiting } = this.drafts.add(s, thread, op, about);
+    return `This email is in draft as ${id}, and it is not sent. ${waiting === 1 ? "One draft waits" : `${waiting} drafts wait`} in this chat, where the person reads and sends them. When all your emails are in draft, tell the person so in one sentence and end your reply. Do not repeat their texts, and do not ask for permission in words.`;
+  }
+  /** Send one draft, after the person chose Send on its card. */
+  async deliver(s: MailScope, draft: MailDraft, valid: () => boolean): Promise<Delivery> {
+    const account = this.account(s);
+    if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Skills & Connectors, then send the email." };
+    if (!account.send) return { sent: false, problem: "This mailbox does not allow sending yet." };
+    const { id: _, state: _state, problem: _problem, asks, about: _about, ...email } = draft;
+    const current = () => valid() && this.account(s)?.identity === account.identity;
+    // The person saw what Google asks on the card, and chose Send again.
+    let question: string | undefined;
+    const google = async (words: string) => {
+      question = words;
+      return words === asks;
+    };
+    try {
+      await this.renew(s, account, current);
+      await mailRequest(s.provider, account.token, { action: "send", ...email }, this.http, google, current);
+      return { sent: true };
+    } catch (error) {
+      if (question !== undefined && question !== asks) return { sent: false, problem: "Google asks one more question before it sends this email.", asks: question };
+      return { sent: false, problem: (error as Error).message };
+    }
+  }
+  /** Renew the sign-in when it is near its end. */
+  private async renew(s: MailScope, account: Account, current: () => boolean) {
+    if (account.expires >= Date.now() + 60000) return;
+    const grant = await this.exchange(account, { grant_type: "refresh_token", refresh_token: account.refresh }).catch(() => {
+      throw fail();
+    });
+    if (!current()) throw fail();
+    Object.assign(account, { token: grant.token, expires: grant.expires, refresh: grant.refresh ?? account.refresh });
+    this.vault.set(mailKey(s), JSON.stringify(account));
+  }
+
   /**
-   * `shown` tells that a question waits and gives back what to call with its answer: true, false, or null when nobody
-   * answered it.
+   * One call of the agent's email tool. `shown` tells that a question waits and gives back what to call with its
+   * answer: true, false, or null when nobody answered it.
    */
   async use(s: MailScope, thread: string, op: Operation, valid: () => boolean, shown?: (review: Review) => (answer: boolean | null) => void) {
     const key = mailKey(s),
       account = this.account(s);
     if (!valid() || !account) throw fail();
-    if (op.action === "send" && !account.send)
-      throw new CatervasError(403, "Open Skills & Connectors, choose the email account, then select Enable sending. Keep the draft in chat.");
+    if (op.action === "drafts") return (this.drafts.of(s, thread)?.drafts ?? []).map(({ id, to, subject, state, problem }) => ({ draft: id, to, subject, state: state === "waiting" ? "in draft" : state, problem }));
+    if (op.action === "send") return this.draft(s, thread, op);
+    const place = `${key} ${thread}`;
+    const same = `${place} ${JSON.stringify(op)}`;
     const current = () => valid() && this.account(s)?.token === account.token;
+    /** The person's answer, or "later" when the agent must not wait any longer. */
     const ask = (google?: string) => {
-      if (!current() || this.pending.has(key))
-        throw new CatervasError(409, "Check the account or finish the current review first.");
-      return new Promise<boolean>((done) => {
+      if (!current()) throw new CatervasError(409, "Check the account first.");
+      return new Promise<boolean | "later">((done) => {
         const resolve = (answer: boolean | null) => {
-          if (this.pending.get(key)?.review !== review) return;
+          if (!this.pending.delete(review.idOfReview)) return;
           clearTimeout(timer);
-          this.pending.delete(key);
           answered?.(answer);
-          done(answer === true);
+          if (!entry.late) return done(answer === true);
+          // The agent ended its reply. It makes the same call again, one time, without another question.
+          if (answer !== true) return;
+          this.granted.add(same);
+          this.host?.answeredLate(s, thread, op.action === "search" ? `search the email for ${JSON.stringify(op.query)}` : "read the email that you asked for");
         };
-        const timer = setTimeout(() => resolve(null), REVIEW_MS);
+        const timer = setTimeout(() => {
+          // What Google asks belongs to a call that ends now, so an answer after that is of no use.
+          if (google !== undefined) return resolve(null);
+          entry.late = true;
+          done("later");
+        }, ANSWER_MS);
         timer.unref();
-        const id = op.action === "read" ? op.id : op.action === "send" ? op.replyTo : undefined;
-        const about = id === undefined ? undefined : this.found.get(key)?.get(id);
+        const about = op.action === "read" ? this.found.get(key)?.get(op.id) : undefined;
         const review: Review = { ...op, address: account.address, idOfReview: randomUUID(), google, ...(about && { about }) };
-        this.pending.set(key, { thread, review, resolve });
+        const entry = { key, thread, review, late: false, resolve };
+        this.pending.set(review.idOfReview, entry);
         const answered = shown?.(review);
-      }).then((answer) => answer && current());
-    };
-    const allowed = op.action !== "send" && this.readable.has(`${key} ${thread}`);
-    if (!allowed && !(await ask())) throw new CatervasError(403, "The person did not allow this, or did not answer. Nothing happened. Do not try again by yourself.");
-    if (account.expires < Date.now() + 60000) {
-      const grant = await this.exchange(account, { grant_type: "refresh_token", refresh_token: account.refresh }).catch(() => {
-        throw fail();
       });
-      if (!current()) throw fail();
-      Object.assign(account, { token: grant.token, expires: grant.expires, refresh: grant.refresh ?? account.refresh });
-      this.vault.set(key, JSON.stringify(account));
+    };
+    if (!this.readable.has(place) && !this.granted.delete(same)) {
+      const asked = [...this.pending.values()].some((entry) => entry.key === key && entry.thread === thread && same === `${place} ${JSON.stringify(operationOf(entry.review))}`);
+      const answer = asked ? "later" : await ask();
+      if (answer === "later") return STILL_WAITS;
+      if (!answer || !current()) throw new CatervasError(403, "The person did not allow this. Nothing happened. Do not try again by yourself.");
     }
+    await this.renew(s, account, current);
     if (!current()) throw fail();
-    if (op.action === "send") this.vault.set(key + "attempt", JSON.stringify({ time: Date.now(), result: "unknown" }));
-    const result = await mailRequest(s.provider, account.token, op, this.http, ask, current);
+    const result = await mailRequest(s.provider, account.token, op, this.http, async (words) => (await ask(words)) === true && current(), current);
     if (!current()) throw fail();
-    if (op.action === "send") this.vault.set(key + "attempt", JSON.stringify({ time: Date.now(), result: "accepted" }));
     if (op.action === "search") this.found.set(key, new Map(emailsIn(result)));
     return result;
   }

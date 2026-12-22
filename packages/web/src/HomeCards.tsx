@@ -221,7 +221,7 @@ export function WaitingCard({ members, groupId = null, limit = 3 }: { members: A
                     <Button dense onClick={() => store.showPage("waiting")}>
                       Answer
                     </Button>
-                  ) : permission.review === "email" ? (
+                  ) : permission.review ? (
                     <Button dense onClick={() => openQuestion(agent.id, permission.sessionId, (id, session) => store.selectSession(id, session), (id) => void store.selectAgent(id))}>
                       Review in the chat
                     </Button>

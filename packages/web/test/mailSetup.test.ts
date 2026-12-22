@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { MailCard, type MailReview } from "../src/MailApproval";
+import { DraftsCard, draftsDone, type MailDraft } from "../src/MailDrafts";
 import { mailAgents, loadMailAccounts } from "../src/PersonalMail";
 import { buildTranscript } from "../src/chat";
 import { hostOffers } from "../src/hostOffers";
@@ -53,13 +54,54 @@ it("names an email to read by its subject and sender, never by its number", () =
   const unknown = words(card({ action: "read", id: "AAMkAGI2=" }));
   expect(known + unknown).not.toContain("AAMkAGI2=");
 });
-it("shows the whole email before it is sent, and leaves out empty copies", () => {
-  const html = card({ action: "send", to: ["kim@example.org"], subject: "Hello", body: "First line\nSecond line", bcc: ["boss@example.org"] });
-  const text = words(html);
-  for (const part of ["Sam wants to send this email", "me@example.org", "kim@example.org", "Hello", "First line", "Second line", "Bcc", "boss@example.org"]) expect(text).toContain(part);
-  expect(text).not.toMatch(/\bCc\b/);
-  expect(text).not.toContain("None");
-  expect([...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((each) => words(each[1]!))).toEqual(["Send", "Don't send"]);
+const draftsCard = (drafts: Array<Partial<MailDraft>>, more: { canSend?: boolean; address?: string } = {}) =>
+  renderToStaticMarkup(
+    createElement(DraftsCard, {
+      agentName: "Sam",
+      service: "outlook",
+      batch: { id: "b", thread: "t", discarded: 0, drafts: drafts.map((each, n) => ({ id: `d${n}`, to: [`kim${n}@example.org`], subject: `Subject ${n}`, body: `Text ${n}`, state: "waiting", ...each }) as MailDraft) },
+      address: "me@example.org",
+      canSend: true,
+      busy: false,
+      error: "",
+      acts: { send: () => undefined, discard: () => undefined, edit: async () => true, allowSending: () => undefined },
+      ...more,
+    }),
+  );
+const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((each) => words(each[1]!));
+it("shows one draft in full, with everything that goes out and no empty copies", () => {
+  const html = draftsCard([{ bcc: ["boss@example.org"], body: "First line\nSecond line" }]);
+  for (const part of ["1 email is in draft", "me@example.org", "kim0@example.org", "Subject 0", "First line", "Second line", "Bcc", "boss@example.org"]) expect(words(html)).toContain(part);
+  expect(words(html)).not.toMatch(/\bCc\b/);
+  expect(buttons(html)).toEqual(["Send", "Edit", "Discard"]);
+  expect(html).not.toContain("dialog");
+});
+it("lists many drafts in one card, with one button that sends them all", () => {
+  const html = draftsCard([{}, {}, { state: "sent" }, { state: "failed", problem: "No." }, {}]);
+  expect(words(html)).toContain("4 emails are in draft");
+  // An email that was not sent needs a look first, so "all" leaves it out.
+  expect(buttons(html).at(-1)).toBe("Send all 3");
+  expect(words(html)).toContain("Sent");
+  expect(words(html)).toContain("Not sent");
+  expect(words(html)).not.toContain("Text 1");
+});
+it("offers the permission to send in the card itself", () => {
+  const html = draftsCard([{}, {}], { canSend: false });
+  expect(buttons(html).at(-1)).toBe("Allow sending…");
+  expect(buttons(html).join(" ")).not.toContain("Send all");
+});
+it("says in one line what came of the drafts", () => {
+  expect(draftsDone("1/1", "Outlook")).toBe("You sent 1 email from Outlook.");
+  expect(draftsDone("3/4", "Outlook")).toBe("You sent 3 emails from Outlook. You discarded 1.");
+  expect(draftsDone("0/2", "Gmail")).toBe("You discarded 2 drafts. Nothing was sent.");
+});
+it("keeps drafts that wait at the end of the chat", () => {
+  const events = [
+    { type: "permission.request", id: "catervas-drafts-b", tool: "send email from Outlook", options: [], review: "drafts" },
+    { type: "message.delta", role: "assistant", text: "They are in draft." },
+    { type: "turn.end", reason: "done" },
+  ].map((event, index) => ({ seq: index + 1, sessionId: "s", ts: 1, event }));
+  expect(buildTranscript(events as never, "s").items.map((item) => item.kind)).toEqual(["assistant", "permission"]);
 });
 it("shows what Google asks in the same card, with one yes", () => {
   const html = card({ query: "invoice", google: "Allow this app to search?" });
