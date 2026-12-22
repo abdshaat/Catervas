@@ -408,6 +408,14 @@ const HARNESS_SIGN_IN_TIMEOUT_MS = 15 * 60_000;
  * in an agent's block is not taken by something unrelated at the wrong moment.
  */
 const PORT_BASE = 21_000;
+
+/** What the runner answers to a message for a conversation that works on another one (packages/runner/src/main.ts). */
+const STILL_WORKING = "This session is still working on its last message.";
+/** "Locked": the message was not taken, and can go when the reply that is written now has ended. The dashboard knows it. */
+const STILL_WORKING_STATUS = 423;
+
+/** Where Catervas keeps that an agent still has to start again for a change of its account's connectors. */
+const accountRestartKey = (agentId: string) => `account-restart/${agentId}`;
 const PORT_BLOCK = 20;
 /** A harness file larger than this is not shown for editing. */
 const HARNESS_FILE_LIMIT = 256 * 1024;
@@ -2251,9 +2259,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A restart that already waits takes the new plan too.
     if (why === "new-plan" && this.accountRestarts.has(agentId)) return;
     clearTimeout(this.accountRestarts.get(agentId));
+    // Written down until the restart: Catervas can stop before it, and the agent would go on with what is switched off.
+    this.store.setHostSetting(accountRestartKey(agentId), what);
     const timer = setTimeout(() => {
       this.accountRestarts.delete(agentId);
       if (this.detaching) return;
+      this.store.setHostSetting(accountRestartKey(agentId), "");
       // An agent that was started after the sign-in thinks with the plan already, and possibly writes its first reply.
       const plan = this.claudeSource(agentId);
       if (why === "new-plan" && plan && this.modelInUse.get(agentId)?.sourceId === plan.id) return;
@@ -5006,7 +5017,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.carryOn(id);
         this.jobs.onStarted(id);
         this.notices.onStarted(id);
+        // A connector changed while it started. After this start, because the restart waits for the same lock.
+        const changed = this.restartWhenIdle.get(id);
+        if (changed) void this.restartToConnect(id, changed).catch(() => undefined);
       } catch (error) {
+        this.restartWhenIdle.delete(id);
         this.live.get(id)?.client?.close();
         await runtime.stop(spec).catch(() => undefined);
         this.collectLeftovers(this.record(id));
@@ -5144,6 +5159,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       return running.done;
     }
     const record = this.store.getAgent(id);
+    if (record?.state === "starting") {
+      // This start possibly read its connectors before the change, so the agent starts again once it runs.
+      this.restartWhenIdle.set(id, [...new Set([...(this.restartWhenIdle.get(id) ?? []), ...connectors])]);
+      return Promise.resolve();
+    }
     if (!record || record.state !== "running") {
       this.restartWhenIdle.delete(id);
       return Promise.resolve();
@@ -5207,6 +5227,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
       this.claudeConnectors.forget(id);
+      this.store.setHostSetting(accountRestartKey(id), "");
       this.chatgptConnectors.forget(id);
       this.store.setHostSetting(reopenOnlyKey(id), "[]");
       this.live.delete(id);
@@ -5296,6 +5317,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           if (this.offersChatGptConnectors(spec) && this.modelInUse.get(spec.id)?.kind === "chatgpt" && !fs.existsSync(this.codexStart(spec.id))) {
             this.restartForAccount(spec.id, "the connectors and skills of the person's ChatGPT account");
           }
+          const owed = this.store.hostSetting(accountRestartKey(spec.id));
+          if (owed) this.restartForAccount(spec.id, owed);
           continue;
         } catch {
           await runtime.stop(spec).catch(() => undefined);
@@ -5647,11 +5670,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }) });
-    await this.client(agentId).request("session.prompt", {
-      sessionId: session.harnessSessionId,
-      ...(automatic && { automatic }),
-      text: sent,
-    });
+    await this.client(agentId)
+      .request("session.prompt", {
+        sessionId: session.harnessSessionId,
+        ...(automatic && { automatic }),
+        text: sent,
+      })
+      .catch((error: Error) => {
+        // Two windows can send at the same moment. The later message waits in its window for the end of this reply.
+        if (error.message === STILL_WORKING) throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
+        throw error;
+      });
     if (stamp !== undefined) delivery.stamp = stamp;
     if (text.trimStart().startsWith("/compact")) {
       delivery.guides.clear();

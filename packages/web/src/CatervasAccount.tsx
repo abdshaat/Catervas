@@ -4,7 +4,7 @@ import { accountWords, onThisComputer } from "./catervasAccountLogic";
 import { PersonMark } from "./PersonMark";
 import { Section } from "./Settings";
 import { store, useCatervas } from "./store";
-import { Button, ConfirmButton } from "./ui";
+import { Button, onSinglePress, ConfirmButton } from "./ui";
 
 /**
  * Settings, Catervas account (owner, 21 December 2026). The account is optional: this section offers it and says
@@ -53,7 +53,7 @@ export function CatervasAccountSection() {
           </a>
         )}
         {words.action === null ? null : words.action === "sign-in" ? (
-          <Button dense onClick={() => void store.signInAccount()}>
+          <Button dense onClick={onSinglePress(() => void store.signInAccount())}>
             Sign in
           </Button>
         ) : (

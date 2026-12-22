@@ -35,7 +35,7 @@ import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";
 import { connectorTitle } from "./connectorNames";
 import { clock, HOLD_MS, insertSpoken, isShortcut, SHORTCUT } from "./voice";
-import { Button, Cato, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
+import { Button, Cato, onSinglePress, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
 import { PersonMark } from "./PersonMark";
 import { answeredWords, firstReaderWords, isShared } from "./people";
 import { ConnectModel, useNeedsModel } from "./ConnectModel";
@@ -879,7 +879,7 @@ function Permission({
             variant={variant}
             className="max-w-full min-w-0"
             title={option.label}
-            onClick={() => void store.answer(agent.id, item.id, option.id)}
+            onClick={onSinglePress(() => void store.answer(agent.id, item.id, option.id))}
           >
             <span className="truncate">{option.label}</span>
           </Button>
@@ -1186,6 +1186,7 @@ function Composer({
           messages={waiting}
           local={store.isLocal(sessionId)}
           asleep={!awake}
+          failed={agent.state === "error"}
           canSteer={later && agent.canSteer === true}
           onSteer={(id) => store.steerWaiting(agent.id, sessionId, id)}
           onRemove={(id) => store.unwait(agent.id, sessionId, id)}
@@ -1380,6 +1381,7 @@ function Composer({
 function WaitingList({
   local,
   asleep,
+  failed,
   agentName,
   messages,
   canSteer,
@@ -1391,6 +1393,8 @@ function WaitingList({
   local: boolean;
   /** Whether the agent is not running yet, so that the messages wait for it to wake up. */
   asleep: boolean;
+  /** Whether its last start failed, so that nothing brings it up by itself. */
+  failed: boolean;
   messages: { id: number; text: string; attachments?: unknown[] }[];
   /** Whether a message can go into the agent's work now, where its program reads one at its next pause. */
   canSteer: boolean;
@@ -1401,7 +1405,7 @@ function WaitingList({
   return (
     <section aria-label="Messages waiting to be sent" className="mb-2 space-y-1">
       <p className="px-1.5 text-[12px] text-ink-3">
-        {local ? "Waiting for the new thread" : asleep ? `Waiting for ${agentName} to wake up` : `Waiting for ${agentName} to finish`}
+        {local ? "Waiting for the new thread" : failed ? `${agentName} did not start. This waits until it does` : asleep ? `Waiting for ${agentName} to wake up` : `Waiting for ${agentName} to finish`}
       </p>
       <ul className="space-y-1">
         {messages.map((message) => (

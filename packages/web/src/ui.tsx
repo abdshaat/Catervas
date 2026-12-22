@@ -341,6 +341,16 @@ export function Button({
 }
 
 /**
+ * What a button does on a single press, for buttons in a list that moves up after an answer. The second click of a
+ * double click would land on the next question, and answer that one too.
+ */
+export function onSinglePress(act: () => void): (event: { detail: number }) => void {
+  return (event) => {
+    if (event.detail <= 1) act();
+  };
+}
+
+/**
  * A harness's own name, such as "Claude Code", for an agent that only carries
  * the harness's id. The id is shown only while the list of harnesses is loading.
  */

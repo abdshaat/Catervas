@@ -11,7 +11,7 @@ import { isJobQuestion } from "./jobAnswers";
 import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
 import { store, useCatervas } from "./store";
 import { approvalsNewestFirst } from "./threadsLogic";
-import { Button, buttonClass, orderedAnswers, Seal } from "./ui";
+import { Button, buttonClass, onSinglePress, orderedAnswers, Seal } from "./ui";
 
 /**
  * The cards a workspace's Home can show, in the order they are laid out. Since the owner's design of 2026-11-25
@@ -233,7 +233,7 @@ export function WaitingCard({ members, groupId = null, limit = 3 }: { members: A
                         variant={variant}
                         className="max-w-full min-w-0"
                         title={option.label}
-                        onClick={() => void store.answer(agent.id, permission.id, option.id)}
+                        onClick={onSinglePress(() => void store.answer(agent.id, permission.id, option.id))}
                       >
                         <span className="truncate">{option.label}</span>
                       </Button>

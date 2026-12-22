@@ -343,8 +343,9 @@ export class ClaudeConnectors {
   private async readAgain(agentId: string): Promise<boolean> {
     const live = this.of(agentId);
     const unread = "Catervas could not read the connectors of this Claude account. Try again in a moment.";
-    const before = this.read(agentId);
     const account = readAuthStatus((await this.host.run(agentId, ["auth", "status"], COMMAND_MS)).output);
+    // Read after the wait: a switch that the person pressed in the meantime counts, and nothing may turn it back.
+    const before = this.read(agentId);
     if (account === undefined) {
       live.problem = unread;
       return false;

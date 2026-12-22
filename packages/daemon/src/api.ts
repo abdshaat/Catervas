@@ -518,9 +518,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       await options.account.finish(code, state);
     } catch (error) {
       reply.code(error instanceof CatervasError && error.status >= 400 && error.status < 500 ? 400 : 502);
-      return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.", false);
+      return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.", false, "Open Catervas");
     }
-    return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.");
+    return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.", true, "Open Catervas");
   });
 
   // The apps the person registered with Microsoft, Google, Slack and GitHub, for this copy of Catervas only.
@@ -1754,7 +1754,8 @@ const safe = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.char
  * The page a browser shows at the end of a sign-in, in the look of the account pages at accounts.catervas.com. It
  * loads nothing. `good` draws Cato happy with the line joined; otherwise the line is broken and the words say what to do.
  */
-function signInResultPage(reply: RouteReply, rawTitle: string, rawDetail: string, good = true) {
+/** `back` names a link to the dashboard, for a page that can stand in the dashboard's own tab when the browser opened no new one. */
+function signInResultPage(reply: RouteReply, rawTitle: string, rawDetail: string, good = true, back?: string) {
   const title = safe(rawTitle);
   const detail = safe(rawDetail);
   const tuft = "M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78Z";
@@ -1774,6 +1775,6 @@ function signInResultPage(reply: RouteReply, rawTitle: string, rawDetail: string
         `.cato{width:104px;height:118px}@media(prefers-reduced-motion:no-preference){.good .cato{animation:hop .7s cubic-bezier(.2,0,0,1) .1s both}@keyframes hop{0%{transform:translateY(10px)}45%{transform:translateY(-12px)}100%{transform:none}}}</style>` +
         `<div class="brand"><svg aria-hidden="true" viewBox="0 0 100 100" height="24" width="24"><path fill="currentColor" d="${tuft}"/><rect x="55" y="55" width="44" height="44" rx="9" fill="#FFC23D" stroke="#9A6600" stroke-width="3"/></svg>Catervas</div>` +
         `<main${good ? ` class="good"` : ""}><svg class="cato" viewBox="-42 -68 84 110" aria-hidden="true"><path transform="translate(-40 -66) scale(.36)" fill="light-dark(#007F8A,#1A8C96)" d="${tuft}"/><rect x="-40" y="-40" width="80" height="80" rx="22" fill="#FFC23D"/>${face}</svg>` +
-        `<h1>${title}</h1><p>${detail}</p></main></html>`,
+        `<h1>${title}</h1><p>${detail}</p>${back ? `<p style="margin-top:1rem"><a href="/" style="color:var(--ink)">${safe(back)}</a></p>` : ""}</main></html>`,
     );
 }

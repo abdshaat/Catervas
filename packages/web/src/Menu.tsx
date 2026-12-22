@@ -344,9 +344,11 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
       <MenuItem icon={<Settings2 size={14} />} onSelect={act(() => store.openSettings(agent.id, "general"))}>
         Settings
       </MenuItem>
-      <MenuItem icon={<Copy size={14} />} onSelect={act(() => void store.duplicate(agent.id))}>
-        Duplicate
-      </MenuItem>
+      {agent.retired === undefined && (
+        <MenuItem icon={<Copy size={14} />} onSelect={act(() => void store.duplicate(agent.id))}>
+          Duplicate
+        </MenuItem>
+      )}
       {/* The Microsoft Store asks for a way to report what an AI model wrote. */}
       {inStoreApp() && (
         <MenuItem icon={<Flag size={14} />} onSelect={act(() => void window.open("https://catervas.com/report", "_blank"))}>

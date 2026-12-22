@@ -1,5 +1,5 @@
 import { claudeOutcome, SIGN_IN_STOPPED } from "./quickStartLogic";
-import { localThread, recoverLocal, rememberLocal } from "./localThreads";
+import { localThread, recoverLocal, recoverWaiting, rememberLocal, rememberWaiting } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
@@ -261,6 +261,11 @@ export function fileNameOf(disposition: string | null, fallback: string): string
   return plain?.[1] || fallback;
 }
 
+/** The answer to a message for a conversation that works on another one, possibly from a second window. */
+const STILL_WORKING = 423;
+/** How long such a message waits before the next try. */
+const TAKEN_WAIT_MS = 1_000;
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -333,6 +338,11 @@ function keepSpace(space: string | null): void {
 
 /** Everything the dashboard knows, and the actions that change it. */
 class Store {
+  constructor() {
+    // Before the first chat box reads its draft.
+    recoverWaiting();
+  }
+
   private state: State = {
     phase: "loading",
     connection: "live",
@@ -470,6 +480,7 @@ class Store {
     this.visible = undefined;
     const before = this.state;
     this.state = { ...before, ...patch };
+    if (patch.waiting) rememberWaiting(this.state.waiting);
     if (patch.sessions || patch.waiting) {
       for (const [agent, rows] of Object.entries(this.state.sessions)) {
         if (rows === before.sessions[agent] && !patch.waiting) continue;
@@ -764,7 +775,8 @@ class Store {
     if (offered["/api/goals"]) void this.loadGoals();
     // Who is here, and who else is in each workspace. Neither is needed to show the dashboard.
     // An account that is not linked is read from this computer alone: nothing is asked of catervas.com.
-    void Promise.all([this.loadPeople(got.groups.map((group) => group.id)), this.loadAccount()]).finally(() => this.set({ accountRead: true }));
+    // The answer of the account service comes later, because nothing may wait for catervas.com here.
+    void Promise.all([this.loadPeople(got.groups.map((group) => group.id)), this.readAccount().then((linked) => void (linked && this.refreshAccount()))]).finally(() => this.set({ accountRead: true }));
     // With agents the first page is Home; with none it is the first-run screen.
     // "Try again" on a dashboard that was already open leaves the person where they were.
     // Where agents are not offered, the first page is the first workspace.
@@ -816,7 +828,7 @@ class Store {
       // A new connection knows nothing of what this dashboard shows, so it is told again.
       this.sendViewing();
       // Whatever changed while the page was cut off was never sent to it, so it is read again.
-      if (wasCutOff) void this.catchUp();
+      if (wasCutOff) void this.catchUp().then(() => this.wakeAgain());
     };
     socket.onmessage = (message) => this.receive(JSON.parse(message.data as string));
     socket.onclose = () => {
@@ -1501,6 +1513,8 @@ class Store {
     text: string,
     sessionId: string | null,
     attachments: Attached[] = [],
+    /** Whether the message is one of the waiting ones, which can wait longer. */
+    waits = false,
   ): Promise<string | null> {
     if (sessionId && this.isLocal(sessionId)) {
       if (this.deleting.has(sessionId) || !this.state.sessions[agentId]?.some(row => row.id === sessionId)) return null;
@@ -1553,6 +1567,8 @@ class Store {
         }
       } else if (isSignedOut(error)) {
         this.set({ phase: "signed-out" });
+      } else if (waits && error instanceof HttpError && error.status === STILL_WORKING) {
+        this.taken.add(chatDraftKey(agentId, target));
       } else {
         this.raise((error as Error).message, "send");
       }
@@ -1560,6 +1576,12 @@ class Store {
     void this.loadSessions(agentId);
     return sent;
   }
+
+  /**
+   * Conversations whose last message was not taken because the agent works on one from another window. That reply can
+   * end before the refusal arrives, and then no news of its end comes any more to send the message on.
+   */
+  private taken = new Set<string>();
 
   /** When a waiting message was last sent to a conversation, until the agent has finished with it. */
   private sentAt = new Map<string, number>();
@@ -1603,6 +1625,20 @@ class Store {
     return await wake;
   }
 
+  /** Agents whose wake was cut off because Catervas did not answer. */
+  private wakesLost = new Set<string>();
+
+  /** Wake the agents again whose wake was cut off, where a message still waits for them. */
+  private wakeAgain(): void {
+    const lost = [...this.wakesLost];
+    this.wakesLost.clear();
+    for (const agentId of lost) {
+      if (this.wakes.has(agentId) || !Object.keys(this.state.waiting).some((key) => key.startsWith(`${agentId} `))) continue;
+      this.waking.add(agentId);
+      this.wakes.set(agentId, this.wake(agentId));
+    }
+  }
+
   /** The wake of each agent now in progress, so that several messages share one. */
   private wakes = new Map<string, Promise<boolean>>();
 
@@ -1615,6 +1651,8 @@ class Store {
       this.wakes.delete(agentId);
       this.waking.delete(agentId);
     }
+    // Catervas itself went away, so the agent never heard of the message. Once Catervas is back, it wakes the agent.
+    if (!woke && (this.state.problem === NOT_ANSWERING || this.state.connection !== "live")) this.wakesLost.add(agentId);
     if (woke) this.sendAllWaiting(agentId);
     return woke;
   }
@@ -1699,7 +1737,7 @@ class Store {
     this.sending.add(key);
     this.sentAt.set(key, lastSeq(events));
     this.setWaiting(key, (this.state.waiting[key] ?? []).filter((each) => each.id !== first.id));
-    void this.deliver(agentId, first.text, sessionId, first.attachments ?? []).then((reached) => {
+    void this.deliver(agentId, first.text, sessionId, first.attachments ?? [], true).then((reached) => {
       this.sending.delete(key);
       if (reached !== null && reached !== sessionId) {
         // The conversation could not be picked up again, so the message started a
@@ -1721,6 +1759,7 @@ class Store {
       this.sentAt.delete(key);
       if (!this.state.sessions[agentId]?.some(row => row.id === sessionId) && !this.deleting.has(sessionId)) return;
       this.setWaiting(key, [first, ...(this.state.waiting[key] ?? [])]);
+      if (this.taken.delete(key)) setTimeout(() => this.sendWaiting(agentId, sessionId), TAKEN_WAIT_MS);
     });
   }
 
@@ -2259,10 +2298,18 @@ class Store {
    * removed this computer on their account page. A copy with no account asks only this computer.
    */
   async loadAccount(): Promise<void> {
+    if (await this.readAccount()) await this.refreshAccount();
+  }
+
+  /** Read the account from this computer alone. Says whether it is linked. */
+  private async readAccount(): Promise<boolean> {
     const view = await call<AccountView>("GET", "/api/account").catch(() => null);
-    if (!view) return;
-    this.set({ account: view });
-    if (!view.linked) return;
+    if (view) this.set({ account: view });
+    return view?.linked === true;
+  }
+
+  /** Ask the account service, which can take long when catervas.com does not answer. */
+  private async refreshAccount(): Promise<void> {
     const fresh = await call<AccountView>("POST", "/api/account/refresh").catch(() => null);
     if (fresh) this.set({ account: fresh });
   }
@@ -2288,13 +2335,13 @@ class Store {
   private accountWatch: ReturnType<typeof setInterval> | null = null;
 
   /**
-   * While the person confirms the link in the other tab, look at this computer every 2 seconds, for at most ten
-   * minutes, and stop as soon as it is linked. A browser does not always say when the person comes back to this tab,
+   * While the person confirms the link in the other tab, look at this computer every 2 seconds, for at most half
+   * an hour, because making an account can take a while, and stop as soon as it is linked. A browser does not always say when the person comes back to this tab,
    * for example when the sign-in opened in a window of its own. Each look asks only this computer.
    */
   private watchAccountLink(): void {
     if (this.accountWatch) clearInterval(this.accountWatch);
-    const until = Date.now() + 10 * 60_000;
+    const until = Date.now() + 30 * 60_000;
     this.accountWatch = setInterval(() => {
       if (Date.now() >= until) return this.stopAccountWatch();
       void call<AccountView>("GET", "/api/account")

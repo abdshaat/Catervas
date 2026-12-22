@@ -6,7 +6,7 @@ import { Chat } from "./Chat";
 import { modelChoices } from "./JobExtras";
 import { BackToJobs, EFFORT_HELP, KindLabel, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { DAY_CHOICES, dayChoice, draftOf, jobLine, numbers, previewOf, routeSummary, SHORT_DAYS } from "./jobEdit";
-import { finishedCalls, jobMadeIn, newJobMessage, settingsFix, writerFor, type JobChatSettings } from "./newJobChatLogic";
+import { finishedCalls, jobMadeIn, newJobMessage, settingsFix, firstRunner, writerFor, type JobChatSettings } from "./newJobChatLogic";
 import { store, useCatervas } from "./store";
 import { Button } from "./ui";
 
@@ -20,8 +20,9 @@ import { Button } from "./ui";
 export function NewJobChat({ owner, agents }: { owner: JobsOwner; agents: AgentView[] }) {
   const { harnesses } = useCatervas();
   const members = agents.filter((agent) => owner.members.includes(agent.id));
+  const first = firstRunner(members);
   const [settings, setSettings] = useState<JobChatSettings | null>(() =>
-    members[0] ? { runner: members[0].id, model: null, effort: "low", days: [1, 2, 3, 4, 5], time: "09:00" } : null,
+    first ? { runner: first.id, model: null, effort: "low", days: [1, 2, 3, 4, 5], time: "09:00" } : null,
   );
   const [started, setStarted] = useState<{ agentId: string; sessionId: string; settings: JobChatSettings } | null>(null);
 
@@ -33,7 +34,7 @@ export function NewJobChat({ owner, agents }: { owner: JobsOwner; agents: AgentV
       </div>
     );
   }
-  const runner = members.find((agent) => agent.id === settings.runner) ?? members[0]!;
+  const runner = members.find((agent) => agent.id === settings.runner) ?? first!;
   const program = harnesses.find((harness) => harness.id === runner.harness.id);
   const writer = writerFor(members, runner.id);
 
@@ -146,7 +147,7 @@ function JobPrompt({
           value={text}
           maxLength={20000}
           disabled={sending}
-          placeholder="For example: read the cards added to the board since yesterday, and write a short summary page of them."
+          placeholder="For example: read the pull requests merged since yesterday, and write a short summary page of them."
           className="bare block max-h-60 min-h-18 w-full resize-none bg-transparent text-[16px] leading-6 outline-none placeholder:text-ink-3 [field-sizing:content]"
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {

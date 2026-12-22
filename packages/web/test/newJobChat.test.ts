@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StoredEvent } from "@catervas/core";
-import { finishedCalls, jobMadeIn, newJobMessage, readNewJobMessage, settingsFix, writerFor, type JobChatSettings } from "../src/newJobChatLogic";
+import { finishedCalls, firstRunner, jobMadeIn, newJobMessage, readNewJobMessage, settingsFix, writerFor, type JobChatSettings } from "../src/newJobChatLogic";
 import { buildTranscript } from "../src/chatLogic";
 
 const settings: JobChatSettings = { runner: "ag_1", model: null, effort: "medium", days: [1, 2, 3, 4, 5], time: "08:30" };
@@ -12,6 +12,14 @@ function stored(sessionId: string, event: StoredEvent["event"]): StoredEvent {
 }
 
 describe("who writes a new job", () => {
+  it("runs a new job with an agent whose program Catervas still runs", () => {
+    const gone = { id: "a", retired: { program: "Cato", why: "Catervas no longer runs Cato." } };
+    expect(firstRunner([gone, { id: "b" }])?.id).toBe("b");
+    // With no other agent the form still opens, and says what is wrong.
+    expect(firstRunner([gone])?.id).toBe("a");
+    expect(firstRunner([])).toBeNull();
+  });
+
   it("is the runner when it can chat", () => {
     expect(writerFor([{ id: "a" }, { id: "b" }], "b")?.id).toBe("b");
   });

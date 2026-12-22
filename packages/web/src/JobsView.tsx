@@ -18,6 +18,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentView, GroupView, JobAccessNeed, JobDetail, JobRunEntry, JobSummary } from "@catervas/daemon";
 import { accessNeedWords } from "./connectorAccessLogic";
+import { firstRunner } from "./newJobChatLogic";
 import {
   addStep,
   changeStep,
@@ -160,7 +161,7 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
   const members = agents.filter((agent) => owner.members.includes(agent.id));
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [gone, setGone] = useState<string | null>(null);
-  const [base, setBase] = useState<Draft | null>(jobId === null ? emptyDraft(members[0]?.id ?? null) : null);
+  const [base, setBase] = useState<Draft | null>(jobId === null ? emptyDraft(firstRunner(members)?.id ?? null) : null);
   const [draft, setDraft] = useState<Draft | null>(base);
   const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
