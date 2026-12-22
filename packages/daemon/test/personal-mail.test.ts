@@ -697,6 +697,7 @@ it("goes on when the emails of a second chat leave while the first ones are save
     return Response.json({ id: "x" }, { status: 201 });
   });
   const saving = at.box.saveWaiting(at.outlook, () => true);
+  await vi.waitFor(() => expect(at.http).toHaveBeenCalledOnce());
   at.box.keepInChat(at.outlook, "other");
   answer();
   await expect(saving).resolves.toBeUndefined();
