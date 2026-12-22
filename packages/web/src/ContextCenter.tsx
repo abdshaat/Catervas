@@ -1287,6 +1287,10 @@ export function ContextCenter({ group }: { group: Pick<GroupView, "id"> }) {
     if (draftChanged(now.file, now.draft)) kept.current[now.file.id] = { version: now.file.version, draft: now.draft };
     else delete kept.current[now.file.id];
   };
+  // Leaving for another place of Catervas keeps the text too, as opening another file does.
+  const keepOnLeave = useRef(keepDraft);
+  keepOnLeave.current = keepDraft;
+  useEffect(() => () => keepOnLeave.current(), []);
 
   const bringIntoView = () => {
     const part = shownPart.current;
