@@ -118,7 +118,7 @@ export function newItemId(): string {
  * changed by a person, so it moves to the text of today (ensureDefaults).
  */
 const EARLIER_WORKFLOWS: ReadonlySet<string> = new Set([
-  // 14 December 2026: work on board cards, with Goose's names.
+  // 14 December 2026: work on board cards, in the words of that day.
   "88ddcc6c2dde8f1f3e0bb0a8a64b08912c7a43a291b4303c055334f3054ce70f",
   "2027944476f3aeb7b8981c0ec620f866104b423a185809d9c7c24af734bf5608",
   "afd2ccb95f8804a40e58c747c4c97c553d564fabd52b39d574ab9cd58206517d",

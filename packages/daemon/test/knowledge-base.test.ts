@@ -171,8 +171,8 @@ describe("add_knowledge", () => {
     expect(map).toContain("- The signed contracts are in the shared drive under Legal/2026.");
     expect(map).not.toContain("*Agents add a line here");
     const overview = (await tools.call("read_workspace_overview")) as string;
-    expect(overview).not.toMatch(/Where things are \(page_\w+\), nothing written yet/);
-    expect(overview).toMatch(/Knowledge base\/Where things are \(page_\w+\), \d+ characters/);
+    expect(overview).not.toMatch(/Where things are \(page_\w+, nothing written yet/);
+    expect(overview).toMatch(/ - Where things are \(page_\w+, [\d.]+k\)/);
     expect(overview).toContain("Knowledge base/How we write to clients");
     // A page of that name already exists.
     expect((await tools.call("add_knowledge", { lesson: "x y z", new_page: { name: "How we write to clients", use_when: "w" }, source: "person" })).error).toContain("already exists");

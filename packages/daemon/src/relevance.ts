@@ -15,12 +15,13 @@ const COMMON = new Set(
     "guide guides page pages agent agents work working task tasks new now then there here just only about into out up get give let one two see").split(" "),
 );
 
-/** A word without its common English ending, so that "releases" and "releasing" are one word. */
+/** A word without its common English ending, so that "release", "releases" and "releasing" are one word. */
 function stem(word: string): string {
   for (const ending of ["ations", "ation", "ings", "ing", "ies", "ers", "ed", "es", "er", "s"]) {
     if (word.endsWith(ending) && word.length - ending.length >= 4) return word.slice(0, -ending.length);
   }
-  return word;
+  // "release" is one word with "releases", which lost its "es".
+  return word.endsWith("e") && word.length >= 5 ? word.slice(0, -1) : word;
 }
 
 /** The words of a text that can say what it is about, in order, each without its ending. */

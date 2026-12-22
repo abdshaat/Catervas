@@ -389,7 +389,7 @@ const REPOSITORY = /(?:^|[\s`(])([A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*)(?=[`\s)
 
 /**
  * The base branch of each repository that the project description names with its own, such as
- * "- `acme/shop`, base branch `development`: the shop." The repository comes first on the line.
+ * "- `catervas/shop`, base branch `development`: the shop." The repository comes first on the line.
  */
 export function repositoryBranches(project: string): { repository: string; branch: string }[] {
   const found: { repository: string; branch: string }[] = [];

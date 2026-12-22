@@ -5,12 +5,13 @@ import { bestFits, fitScores, subjectWords } from "../src/relevance.js";
 
 describe("the words of a request", () => {
   it("are taken without their endings and without words that say nothing", () => {
-    expect(subjectWords("Please make the releases work, and test the release")).toEqual(["releas", "test", "release"].map((word) => subjectWords(word)[0]));
+    expect(new Set(subjectWords("release releases released releasing")).size).toBe(1);
+    expect(subjectWords("Please make the invoices work, and test the invoice")).toEqual([...subjectWords("invoice"), "test", ...subjectWords("invoice")]);
     expect(subjectWords("the and of to")).toEqual([]);
   });
 
   it("read any language and no marks", () => {
-    expect(subjectWords("Prüfe die Rechnung: `gh pr edit`")).toEqual(expect.arrayContaining(["prüfe", "rechnung", "edit"]));
+    expect(subjectWords("Prüfe die Rechnung: `gh pr edit`")).toEqual(expect.arrayContaining(["rechnung", "edit"]));
   });
 });
 

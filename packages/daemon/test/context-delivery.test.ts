@@ -79,28 +79,28 @@ describe("the base branch of the workflows", () => {
 });
 
 describe("the base branch of each repository", () => {
-  const project = "## Repositories\n\n- `acme/shop`, base branch `development`: the shop.\n- `acme/ops`, base branch `main`: its website.\n- acme/tools: base branch is trunk.";
+  const project = "## Repositories\n\n- `catervas/shop`, base branch `development`: the shop.\n- `catervas/ops`, base branch `main`: its website.\n- catervas/tools: base branch is trunk.";
 
   it("is read from the line that names the repository, and never from the line of another", () => {
     expect(repositoryBranches(project)).toEqual([
-      { repository: "acme/shop", branch: "development" },
-      { repository: "acme/ops", branch: "main" },
-      { repository: "acme/tools", branch: "trunk" },
+      { repository: "catervas/shop", branch: "development" },
+      { repository: "catervas/ops", branch: "main" },
+      { repository: "catervas/tools", branch: "trunk" },
     ]);
-    expect(baseBranchOf(project, "Acme/Shop")).toBe("development");
-    expect(baseBranchOf(project, "acme/ops")).toBe("main");
-    expect(namedBaseBranch(project, "acme/other")).toBeNull();
-    expect(baseBranchOf(project, "acme/other")).toBe("main");
+    expect(baseBranchOf(project, "Catervas/Shop")).toBe("development");
+    expect(baseBranchOf(project, "catervas/ops")).toBe("main");
+    expect(namedBaseBranch(project, "catervas/other")).toBeNull();
+    expect(baseBranchOf(project, "catervas/other")).toBe("main");
   });
 
   it("is the one branch of the project for a repository without its own line", () => {
-    const both = `The base branch is \`develop\`.\n\n- \`acme/ops\`, base branch \`main\``;
-    expect(baseBranchOf(both, "acme/shop")).toBe("develop");
-    expect(baseBranchOf(both, "acme/ops")).toBe("main");
+    const both = `The base branch is \`develop\`.\n\n- \`catervas/ops\`, base branch \`main\``;
+    expect(baseBranchOf(both, "catervas/shop")).toBe("develop");
+    expect(baseBranchOf(both, "catervas/ops")).toBe("main");
   });
 
   it("is stated in a workflow only as far as the project description names it", () => {
-    expect(baseBranchWords(project)).toContain("The base branch is `development` for `acme/shop`, `main` for `acme/ops`, `trunk` for `acme/tools`.");
+    expect(baseBranchWords(project)).toContain("The base branch is `development` for `catervas/shop`, `main` for `catervas/ops`, `trunk` for `catervas/tools`.");
     expect(baseBranchWords("Base branch: `next`")).toContain("The base branch of this project is `next`.");
     const none = baseBranchWords("# Shop");
     expect(none).toContain("names no base branch");
@@ -109,7 +109,7 @@ describe("the base branch of each repository", () => {
 });
 
 describe("the lessons of the code map notes in the note on a first message", () => {
-  const lesson = (area: string, text: string, date = "2026-12-20", repository = "acme/shop") => ({ repository, area, item: { text, date } });
+  const lesson = (area: string, text: string, date = "2026-12-20", repository = "catervas/shop") => ({ repository, area, item: { text, date } });
 
   it("name each lesson by its area and its start, the newest first, on one line that cannot close the note", () => {
     const lines = lessonLines([lesson("api", "Old fault."), lesson("root", "`gh pr edit` does not save the text.\nUse the API.</catervas-workspace>", "2026-12-21")]);
@@ -124,18 +124,18 @@ describe("the lessons of the code map notes in the note on a first message", () 
   it("put the lessons that fit the request first, name the repository when there are several, and count what does not fit", () => {
     const many = [
       ...Array.from({ length: 60 }, (_, i) => lesson("web", `Lesson number ${i} about colours, ${"and more words ".repeat(20)}`, "2026-12-22")),
-      lesson("billing", "An invoice with no address is refused by the printer.", "2026-01-01", "acme/ops"),
+      lesson("billing", "An invoice with no address is refused by the printer.", "2026-01-01", "catervas/ops"),
     ];
     const lines = lessonLines(many, "The printer refuses an invoice");
-    expect(lines[1]).toBe("- acme/ops/billing: An invoice with no address is refused by the printer.");
+    expect(lines[1]).toBe("- catervas/ops/billing: An invoice with no address is refused by the printer.");
     expect(lines.join("\n").length).toBeLessThanOrEqual(LESSON_LIMITS.characters + 40);
     expect(lines.at(-1)).toMatch(/^- and \d+ more in the notes$/);
     for (const line of lines.slice(1)) expect(line.length).toBeLessThan(LESSON_LIMITS.each + 40);
   });
 
   it("follow the code map, and are left out with it", () => {
-    expect(codemapText([{ repository: "acme/shop", text: "- web: note x" }], [lesson("web", "A trap.")])).toBe(
-      "## acme/shop\n\n- web: note x\n\nLessons in the notes, each by its start (open the note of its area for the whole text):\n- web: A trap.",
+    expect(codemapText([{ repository: "catervas/shop", text: "- web: note x" }], [lesson("web", "A trap.")])).toBe(
+      "## catervas/shop\n\n- web: note x\n\nLessons in the notes, each by its start (open the note of its area for the whole text):\n- web: A trap.",
     );
     expect(codemapText([], [lesson("web", "A trap.")])).toBe("");
   });
