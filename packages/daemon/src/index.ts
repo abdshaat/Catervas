@@ -26,7 +26,7 @@ import { ACCOUNTS_URL, CatervasAccount } from "./catervas-account.js";
 import { Phones } from "./phones/phones.js";
 import type { LinkTimes } from "./phones/relay-link.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "./sign-in-relay.js";
-import { CallLimits, type CallLimitsOptions } from "./call-limits.js";
+import { CallLimits, NO_LIMITS, type CallLimitsOptions } from "./call-limits.js";
 import { MICROSOFT_ENDPOINTS, MicrosoftApp, type MicrosoftClient, type MicrosoftEndpoints } from "./microsoft.js";
 import { GOOGLE_ENDPOINTS, GoogleApp, type GoogleClient, type GoogleEndpoints } from "./google.js";
 import { SLACK_ENDPOINTS, SlackApp, type SlackClient, type SlackEndpoints } from "./slack-app.js";
@@ -368,7 +368,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       : new CallLimits(options.callLimits ?? {});
   const manager = new AgentManager({
     callLimits,
-    mailByAccount: { relay: () => signInRelay, account },
+    mailByAccount: { relay: () => signInRelay, account, limits: callLimits ?? NO_LIMITS },
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
