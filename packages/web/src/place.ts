@@ -4,7 +4,7 @@ import { artifactsOf, itemsOf } from "./workspaceItems";
 import type { ArtifactKindChoice } from "./placeLists";
 import { offersLibrary } from "./hostOffers";
 import { agentTabsFor, type AgentTab } from "./agentTabs";
-import type { GlobalSection } from "./globalSettings";
+import type { GlobalSection } from "./globalSettingsLogic";
 import { keptPlace, type Place as RailPlace } from "./space";
 
 /**

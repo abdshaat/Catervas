@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandOf } from "../src/chat.js";
+import { bandOf } from "../src/chatLogic.js";
 
 describe("the headings in an agent's list of conversations", () => {
   const now = new Date(2026, 10, 11, 9, 30);

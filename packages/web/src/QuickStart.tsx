@@ -2,7 +2,7 @@ import { ArrowRight, Check, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { KindMark } from "./ModelCenter";
 import { PlanSignIn } from "./PlanSignIn";
-import { QUICK_WORDS as WORDS, START_IDEAS, START_NAME, startPrograms, type StartProgram, type StartStep } from "./quickStart";
+import { QUICK_WORDS as WORDS, START_IDEAS, START_NAME, startPrograms, type StartProgram, type StartStep } from "./quickStartLogic";
 import { chatDraftKey, keepChatDraft } from "./chatDrafts";
 import { store, useCatervas } from "./store";
 import { Button, LogoMark } from "./ui";

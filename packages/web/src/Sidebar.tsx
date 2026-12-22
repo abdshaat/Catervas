@@ -44,11 +44,11 @@ import { Button, LogoMark, Seal, statusOf } from "./ui";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import { changedPages } from "./pageVersions";
 import { groupJobCount } from "./overview";
-import { conversationPulls, shownPullState, threadOf } from "./threads";
+import { conversationPulls, shownPullState, threadOf } from "./threadsLogic";
 import { PullRequestSymbol } from "./PullRequestSymbol";
 import { UNTITLED } from "./conversationMenu";
 import { chooseHistory } from "./conversationSidebarChoice";
-import type { GlobalSection } from "./globalSettings";
+import type { GlobalSection } from "./globalSettingsLogic";
 
 /**
  * The one sidebar of the dashboard (redesign of 16 December 2026, design system "Catervas dashboard"). It took the

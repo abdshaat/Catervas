@@ -4,7 +4,7 @@ import { Check, ChevronDown, CircleAlert, ExternalLink, Info, Plus, RefreshCw } 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ServiceLogo } from "./Catalog";
 import { ClaudeSignInButton, ClaudeSignInWaiting, Spinner } from "./ClaudeSignIn";
-import { CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, inOrder, listWords, planWords, popularLeft, restEndWords } from "./claudeConnectors";
+import { CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, inOrder, listWords, planWords, popularLeft, restEndWords } from "./claudeConnectorsLogic";
 import { claudeLogo } from "./claudeLogo";
 import { POPULAR_CONNECTORS, type PopularConnector } from "./claudePopular";
 import { store, useCatervas } from "./store";

@@ -6,7 +6,7 @@ import type { ClaudeConnectorsView } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
 import { agentTabsFor, AGENT_TAB_LABELS } from "../src/agentTabs";
 import { ClaudeConnectors } from "../src/ClaudeConnectors";
-import { CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, planWords, popularLeft } from "../src/claudeConnectors";
+import { CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, planWords, popularLeft } from "../src/claudeConnectorsLogic";
 import { claudeLogo, connectorId } from "../src/claudeLogo";
 import { POPULAR_CONNECTORS } from "../src/claudePopular";
 import { ConnectModel } from "../src/ConnectModel";

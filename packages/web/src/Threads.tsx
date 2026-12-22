@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { ThreadRequest } from "@catervas/core";
 import type { WorkspaceThread } from "@catervas/daemon";
 import { store } from "./store";
-import { pullRequestWords, requestMark, requestOutcome, threadTitle } from "./threads";
+import { pullRequestWords, requestMark, requestOutcome, threadTitle } from "./threadsLogic";
 import { Button } from "./ui";
 
 /**

@@ -10,7 +10,7 @@ import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, newChatWith } from 
 import { ago } from "./overview";
 import { itemLabel } from "./workspaceItems";
 import { PageMark } from "./PageMark";
-import { artifactsDashboard, type DashboardPage } from "./pagesDashboard";
+import { artifactsDashboard, type DashboardPage } from "./pagesDashboardLogic";
 import { isPinned, pinItem, unpin, usePins } from "./pins";
 import { deletedRoots } from "./pageVersions";
 import { pageExcerpt, setArtifactKind, useArtifactKind, type ArtifactKindChoice } from "./placeLists";

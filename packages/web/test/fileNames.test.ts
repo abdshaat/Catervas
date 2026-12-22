@@ -15,7 +15,7 @@ function codeFiles(dir: string): string[] {
 }
 
 /**
- * A Mac takes "Directory" and "directory" for one name. With a Directory.tsx beside a directory.ts, an import of
+ * A Mac takes "Directory" and "directory" for one name. With a Directory.tsx beside a directoryLogic.ts, an import of
  * "./Directory" finds the wrong file there, and nobody can build Catervas from its repository on a Mac. The rules
  * beside a component are in a file of another name, such as directoryLogic.ts beside Directory.tsx.
  */

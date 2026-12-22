@@ -1,4 +1,4 @@
-import { claudeOutcome, SIGN_IN_STOPPED } from "./quickStart";
+import { claudeOutcome, SIGN_IN_STOPPED } from "./quickStartLogic";
 import { localThread, recoverLocal, rememberLocal } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
@@ -58,10 +58,10 @@ import type {
   VoiceStatus,
   UpdateNews,
 } from "@catervas/daemon";
-import type { GlobalSection } from "./globalSettings";
+import type { GlobalSection } from "./globalSettingsLogic";
 import { historyKey, mergeEvents, type HistoryPart, type HistoryState } from "./history";
 import type { Attached, UploadAnswer } from "./attach";
-import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waiting";
+import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
 import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ModelSourceKind } from "@catervas/core";

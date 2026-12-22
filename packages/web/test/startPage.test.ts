@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { FirstUseView, GroupView } from "@catervas/daemon";
-import { checklistChosen, checklistWorkspace, stepsFor, type Seen } from "../src/firstUse.js";
+import { checklistChosen, checklistWorkspace, stepsFor, type Seen } from "../src/firstUseLogic.js";
 import { CHECKLIST_WORDS, START_WORDS } from "../src/FirstUse";
 import { gitHubWay, withoutGitHub } from "../src/GitHubConnect";
-import { CHOICES } from "../src/firstUse.js";
+import { CHOICES } from "../src/firstUseLogic.js";
 
 // The owner's faults of 6 December 2026 in Catervas Cloud: the welcome page offered agents in two places and a GitHub
 // step with no button, the checklist lived on that page instead of the workspace's Home, and a hidden checklist could

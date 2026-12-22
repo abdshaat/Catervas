@@ -1,5 +1,5 @@
 import { Fragment, memo, type ReactNode } from "react";
-import { listNumbers, parseBlocks, type Block, type Inline } from "./markdown";
+import { listNumbers, parseBlocks, type Block, type Inline } from "./markdownLogic";
 import { store } from "./store";
 
 function inline(nodes: Inline[]): ReactNode {

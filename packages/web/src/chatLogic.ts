@@ -1,5 +1,5 @@
 import { catervasOpening, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, personOpening, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
-import { readNewJobMessage } from "./newJobChat";
+import { readNewJobMessage } from "./newJobChatLogic";
 
 /** One thing shown in a conversation. Built from the stream of events for one session. */
 export type ChatItem =

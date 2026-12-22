@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import { WHOLE_PAGE_LIMIT } from "../src/page-search.js";
-import { buildTranscript } from "../../web/src/chat.js";
+import { buildTranscript } from "../../web/src/chatLogic.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*

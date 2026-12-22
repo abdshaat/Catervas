@@ -3,7 +3,7 @@ import { Bot, Box, Check, ChevronDown, Circle, Download, FileText, Globe, Loader
 import { attachmentKind, attachmentSize, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
 import type { AgentView, WorkspaceThread } from "@catervas/daemon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import type { ChatItem } from "./chat";
+import type { ChatItem } from "./chatLogic";
 import { mergedOverview, replyCheckpoints, type CheckpointStep, type Step } from "./chatSteps";
 import { Checkpoints, type Checkpoint } from "./Checkpoints";
 import { LOGOS } from "./logos";
@@ -13,7 +13,7 @@ import { store } from "./store";
 import { SubagentRows } from "./SubagentThread";
 import type { Subagent } from "./subagents";
 import { DetailPill, RequestRow } from "./Threads";
-import { REASON_WORDS } from "./threads";
+import { REASON_WORDS } from "./threadsLogic";
 import { Button } from "./ui";
 import { clampPanelWidth, KEY_STEP, PANEL_DEFAULT, PANEL_MIN, rememberedPanelWidth, roomForPanel, savePanelWidth } from "./chatPanelWidth";
 

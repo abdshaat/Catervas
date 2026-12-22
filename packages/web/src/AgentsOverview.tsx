@@ -1,7 +1,7 @@
 import { Layers } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AgentView, EcosystemOffer } from "@catervas/daemon";
-import { ecosystemLabels, toolsLine } from "./agentsOverview";
+import { ecosystemLabels, toolsLine } from "./agentsOverviewLogic";
 import { store } from "./store";
 import { Button, EmptyNote, PageHeader, Seal, StatusPill, statusOf, useHarnessName } from "./ui";
 

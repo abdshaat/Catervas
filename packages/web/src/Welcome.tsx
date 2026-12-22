@@ -5,7 +5,7 @@ import type { HarnessView } from "@catervas/daemon";
 import { workspaceAgentName } from "@catervas/core";
 import { HarnessLogo, MissingHarness } from "./InstallPrograms";
 import { store, useCatervas } from "./store";
-import { choiceOf } from "./firstUse";
+import { choiceOf } from "./firstUseLogic";
 import { FirstUseInvite } from "./FirstUse";
 import { Button, Cato, FIELD, LogoLockup, ThemeChoiceControl } from "./ui";
 import type { Where } from "./where";

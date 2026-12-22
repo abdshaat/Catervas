@@ -5,7 +5,7 @@ import type { AgentView, GroupView } from "@catervas/daemon";
 import { ECOSYSTEMS } from "../../daemon/src/ecosystems";
 import { skillCatalogEntries } from "../../daemon/src/catalog";
 import { ItemDialog, WorkflowDialog } from "../src/Directory";
-import { directoryItems } from "../src/directory";
+import { directoryItems } from "../src/directoryLogic";
 import { Library } from "../src/Library";
 import { store } from "../src/store";
 import { LOOSE_SPACE } from "../src/space";

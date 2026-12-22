@@ -1,5 +1,5 @@
 import type { SessionView } from "@catervas/daemon";
-import { BANDS, bandOf } from "./chat";
+import { BANDS, bandOf } from "./chatLogic";
 
 /** What the list of an agent's conversations needs to know of each one. */
 export type ListedSession = Pick<SessionView, "id" | "title" | "createdAt" | "status"> & Partial<Pick<SessionView, "lastActiveAt">>;

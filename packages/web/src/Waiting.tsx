@@ -8,7 +8,7 @@ import { JobQuestion } from "./JobQuestion";
 import { waitingCount } from "./Rail";
 import { ChatQuestions } from "./ChatQuestions";
 import { ThreadCard } from "./Threads";
-import { approvalsNewestFirst, drawnInThreads, questionsLeftOver, unsettledGroups, waitingOnYouCount, type ReasonGroup } from "./threads";
+import { approvalsNewestFirst, drawnInThreads, questionsLeftOver, unsettledGroups, waitingOnYouCount, type ReasonGroup } from "./threadsLogic";
 const store = dashboard;
 import { Button, EmptyNote, orderedAnswers, PageHeader, Seal } from "./ui";
 
