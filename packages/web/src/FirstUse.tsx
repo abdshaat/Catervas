@@ -1,5 +1,5 @@
 import { AccountStart } from "./AccountStart";
-import { asksForAccount, keepAccountLater, readAccountLater } from "./catervasAccount";
+import { asksForAccount, onThisComputer, keepAccountLater, readAccountLater } from "./catervasAccount";
 import { Chooser } from "./Chooser";
 import { WorkspaceProgram, programFor, useWorkspaceProgram } from "./WorkspaceProgram";
 import { Check, ChevronRight, ListChecks, X } from "lucide-react";
@@ -57,7 +57,7 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
   // so that they see that the sign-in worked.
   const [accountStep, setAccountStep] = useState<"undecided" | "shown" | "done">("undecided");
   const [later] = useState(readAccountLater);
-  const asks = first && asksForAccount(me, account, later);
+  const asks = first && asksForAccount(me, account, later, onThisComputer());
   useEffect(() => {
     if (asks && accountStep === "undecided") setAccountStep("shown");
   }, [asks, accountStep]);

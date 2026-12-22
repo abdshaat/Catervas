@@ -25,6 +25,10 @@ There is one path for a new account and for a known one:
 
 If you do not want an account, press **Continue without an account** on the first screen. Catervas does not ask again in that browser, and you can sign in later.
 
+Sign in on the computer that runs Catervas. If you open the dashboard from another device, it does not offer the sign-in, because the sign-in must return to that computer.
+
+If the browser is signed in to a different Catervas account, press **Use a different account** on the page of catervas.com.
+
 Use the same way each time. Catervas does not join two ways to sign in by itself, even when both have the same email address.
 
 After the link, the row at the foot of the sidebar shows your name or your email address. Press the row to open **Your account** or **Account settings**. In Settings, **Catervas account** shows your email address and the name of this computer.

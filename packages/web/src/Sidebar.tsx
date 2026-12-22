@@ -51,7 +51,7 @@ import { conversationPulls, shownPullState, threadOf } from "./threads";
 import { PullRequestSymbol } from "./PullRequestSymbol";
 import { UNTITLED } from "./conversationMenu";
 import { chooseHistory } from "./conversationSidebarChoice";
-import { accountPerson } from "./catervasAccount";
+import { accountPerson, onThisComputer } from "./catervasAccount";
 import type { GlobalSection } from "./globalSettings";
 
 /**
@@ -627,7 +627,7 @@ function PersonRow() {
     setAt(null);
     if (refocus) opener.current?.focus();
   };
-  const person = accountPerson(me, account);
+  const person = accountPerson(me, account, onThisComputer());
   const opensTheMenuUp = { person: 206, account: 284, "sign-in": 286 }[person.state];
   return (
     <>

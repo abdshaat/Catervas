@@ -31,20 +31,29 @@ export interface AccountWords {
   line: string;
   detail: string;
   problem: string | null;
-  action: "sign-in" | "sign-out";
+  /** Null where the person can do neither, such as on a phone while no account is linked. */
+  action: "sign-in" | "sign-out" | null;
   /** The account page to link to, for a linked computer only. */
   page: string | null;
 }
 
-export function accountWords(view: AccountView | null): AccountWords {
+/**
+ * Whether this browser runs on the computer that runs Catervas. A sign-in ends at an address of that computer itself
+ * (127.0.0.1), so it can only be started there. A phone that opens the dashboard is a different device.
+ */
+export function onThisComputer(hostname: string = globalThis.location?.hostname ?? "127.0.0.1"): boolean {
+  return ["127.0.0.1", "localhost", "[::1]", "::1"].includes(hostname);
+}
+
+export function accountWords(view: AccountView | null, here = true): AccountWords {
   if (!view || !view.offered) return { shown: false, line: "", detail: "", problem: null, action: "sign-in", page: null };
   if (!view.linked) {
     return {
       shown: true,
       line: "Not signed in",
-      detail: "With an account, you connect Outlook with one press. Without one, Catervas works as before.",
+      detail: here ? "An account puts your computers in one place. Without one, Catervas works as before." : "To sign in, open Catervas on the computer that runs it.",
       problem: view.problem,
-      action: "sign-in",
+      action: here ? "sign-in" : null,
       page: null,
     };
   }
@@ -69,18 +78,18 @@ export interface AccountPerson {
  * Who the foot of the sidebar shows (owner, 21 December 2026: "Owner" gives way to the person's account). The account
  * belongs to whoever owns this computer's Catervas, so anyone else who uses it sees their own name.
  */
-export function accountPerson(me: Me | null, account: AccountView | null): AccountPerson {
+export function accountPerson(me: Me | null, account: AccountView | null, here = true): AccountPerson {
   if (me && !me.ownsThisCatervas) return { state: "person", name: me.name, detail: me.email === me.name ? null : me.email };
   if (me && account?.linked) {
     return account.name ? { state: "account", name: account.name, detail: account.email } : { state: "account", name: account.email ?? "Signed in", detail: "Catervas account" };
   }
-  if (me && account?.offered) return { state: "sign-in", name: "Sign in", detail: "Optional" };
+  if (me && account?.offered && here) return { state: "sign-in", name: "Sign in", detail: "Optional" };
   return { state: "person", name: "You", detail: null };
 }
 
 /** Whether the first start asks for an account, before the first project. The person may always continue without one. */
-export function asksForAccount(me: Me | null, account: AccountView | null, later: boolean): boolean {
-  return me?.ownsThisCatervas === true && account !== null && account.offered && !account.linked && !later;
+export function asksForAccount(me: Me | null, account: AccountView | null, later: boolean, here = true): boolean {
+  return here && me?.ownsThisCatervas === true && account !== null && account.offered && !account.linked && !later;
 }
 
 const LATER_KEY = "catervas-account-later";

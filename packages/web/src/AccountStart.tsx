@@ -126,7 +126,7 @@ function AccountPicture({ linked, name, email, computer }: { linked: boolean; na
         </div>
         {PROJECTS.map((project) => (
           <div key={project.name} className="flex items-center gap-3.5 border-line px-4 py-3 not-last:border-b">
-            <Cato program="goose" workspaceColour={project.colour} size={38} alive />
+            <Cato program="brand" workspaceColour={project.colour} size={38} alive />
             <span className="flex-1 text-[15px] font-medium text-ink">{project.name}</span>
             <span className="inline-flex items-center gap-1.5 text-[13px] text-ink-2">
               <i className="size-[7px] rounded-full bg-run" />

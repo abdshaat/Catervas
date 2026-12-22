@@ -14,7 +14,7 @@ describe("the words of Catervas account in Settings", () => {
     expect(accountWords(none)).toEqual({
       shown: true,
       line: "Not signed in",
-      detail: "With an account, you connect Outlook with one press. Without one, Catervas works as before.",
+      detail: "An account puts your computers in one place. Without one, Catervas works as before.",
       problem: null,
       action: "sign-in",
       page: null,

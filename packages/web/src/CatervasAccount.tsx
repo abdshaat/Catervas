@@ -1,6 +1,6 @@
 import { CircleUserRound } from "lucide-react";
 import { useEffect } from "react";
-import { accountWords } from "./catervasAccount";
+import { accountWords, onThisComputer } from "./catervasAccount";
 import { PersonMark } from "./PersonMark";
 import { Section } from "./Settings";
 import { store, useCatervas } from "./store";
@@ -12,7 +12,7 @@ import { Button, ConfirmButton } from "./ui";
  */
 export function CatervasAccountSection() {
   const { account } = useCatervas();
-  const words = accountWords(account);
+  const words = accountWords(account, onThisComputer());
 
   useEffect(() => {
     void store.loadAccount();
@@ -52,7 +52,7 @@ export function CatervasAccountSection() {
             Account page
           </a>
         )}
-        {words.action === "sign-in" ? (
+        {words.action === null ? null : words.action === "sign-in" ? (
           <Button dense onClick={() => void store.signInAccount()}>
             Sign in
           </Button>

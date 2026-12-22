@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountPerson, asksForAccount, type AccountView } from "../src/catervasAccount";
+import { accountPerson, accountWords, asksForAccount, onThisComputer, type AccountView } from "../src/catervasAccount";
 import type { Me } from "../src/people";
 
 const me: Me = { personId: "owner", email: null, name: "Owner", ownsThisCatervas: true, workspaces: [] };
@@ -50,5 +50,24 @@ describe("the question at the first start", () => {
     expect(asksForAccount(me, null, false)).toBe(false);
     expect(asksForAccount({ ...me, ownsThisCatervas: false }, none, false)).toBe(false);
     expect(asksForAccount(null, none, false)).toBe(false);
+  });
+});
+
+describe("Catervas opened from a phone or another computer", () => {
+  // The sign-in comes back to 127.0.0.1, which is the device with the browser. On a phone it would reach nothing.
+  it("knows the computer that runs it by the address of the page", () => {
+    for (const host of ["127.0.0.1", "localhost", "[::1]", "::1"]) expect(onThisComputer(host), host).toBe(true);
+    for (const host of ["192.168.1.20", "desk.tailnet.ts.net", "127.0.0.1.evil.example", ""]) expect(onThisComputer(host), host).toBe(false);
+  });
+
+  it("does not offer a sign-in that cannot finish there", () => {
+    expect(asksForAccount(me, none, false, false)).toBe(false);
+    expect(accountPerson(me, none, false)).toEqual({ state: "person", name: "You", detail: null });
+    expect(accountWords(none, false)).toMatchObject({ action: null, detail: "To sign in, open Catervas on the computer that runs it." });
+  });
+
+  it("still shows the account of a linked computer, and lets the person sign out", () => {
+    expect(accountPerson(me, linked, false)).toMatchObject({ state: "account", name: "Sam Rivera" });
+    expect(accountWords(linked, false).action).toBe("sign-out");
   });
 });
