@@ -45,6 +45,19 @@ describe("the connection to Catervas", () => {
     expect(silent.child.kill).toHaveBeenCalled();
   });
 
+  it("says whether Catervas stopped, so that nothing is deleted while it runs", async () => {
+    for (const stopped of [true, false]) {
+      const { host, far } = computer();
+      const opening = Connection.open(host, archive);
+      far.send(ready);
+      await soon();
+      const stopping = (await opening).stop();
+      far.send({ type: "stopped", stopped });
+      await soon();
+      expect(await stopping).toBe(stopped);
+    }
+  });
+
   it("says why an update failed, and stays open", async () => {
     const { host, far, child } = computer();
     const opening = Connection.open(host, archive);

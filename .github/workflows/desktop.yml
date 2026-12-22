@@ -129,10 +129,16 @@ jobs:
         if: matrix.app == 'store'
         working-directory: desktop
         shell: bash
-        run: pnpm exec electron-builder --win appx --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version")
+        run: node scripts/store.mjs
+        # From the page "Product identity" of Partner Center. Without them, the package is good for a test only.
+        env:
+          STORE_IDENTITY: ${{ vars.STORE_IDENTITY }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
       - uses: actions/upload-artifact@v4
         if: matrix.app == 'store'
-        with: { name: Catervas-Store, path: "release/desktop/Catervas-Store-*.appx", retention-days: 14, compression-level: 0 }
+        # Its name keeps it out of the files of a release (release.yml), where nobody can open it without a signature.
+        with: { name: Store-package, path: "release/desktop/Catervas-Store-*.appx", retention-days: 14, compression-level: 0 }
       - uses: actions/upload-artifact@v4
         if: matrix.app == 'installer' && matrix.forwarding == 'true'
         with: { name: Catervas-Setup, path: "release/desktop/Catervas-Setup-*.exe", retention-days: 14, compression-level: 0 }
@@ -153,3 +159,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "walk-windows-${{ matrix.app }}-${{ matrix.forwarding }}", path: desktop/e2e/shots, if-no-files-found: warn }
+
+  # Microsoft's own check of a package, which its Store runs too before a person sees the app.
+  store-check:
+    needs: windows
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Store-package, path: package }
+      - shell: pwsh
+        run: ./desktop/e2e/certify.ps1 (Get-ChildItem package/*.appx).FullName
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: store-check, path: store-check.*, if-no-files-found: warn }

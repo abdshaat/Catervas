@@ -1,6 +1,7 @@
 import { CircleArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "./GlobalSettings";
+import { inStoreApp } from "./desktopApp";
 import { Markdown } from "./Markdown";
 import { useCatervas } from "./store";
 import { Button, buttonClass } from "./ui";
@@ -16,7 +17,7 @@ export function UpdateNotice() {
   const [later, setLater] = useState(laterVersion);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const release = releaseToShow(update, later);
+  const release = releaseToShow(update, later, inStoreApp());
   useEffect(() => {
     if (open && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [open]);

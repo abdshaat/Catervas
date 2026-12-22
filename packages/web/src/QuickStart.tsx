@@ -276,7 +276,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
             program && (
               <div className="mt-5 flex flex-col items-center gap-2.5 text-center">
                 <Button type="submit" variant="primary" icon={<ArrowRight size={16} aria-hidden />} className="!h-11 min-w-56 flex-row-reverse justify-center !px-5 !text-[15px]">
-                  {WORDS.button(program.name)}
+                  {WORDS.button(program)}
                 </Button>
                 <p className="text-[12px] text-balance text-ink-3">{WORDS.after(program)}</p>
               </div>

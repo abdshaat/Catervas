@@ -5,6 +5,7 @@ import {
   Info,
   Cable,
   MessageSquare,
+  Flag,
   MoreHorizontal,
   Play,
   RotateCw,
@@ -21,6 +22,7 @@ import { AGENT_TAB_LABELS, agentTabsFor, wantAgentTab, type AgentTab } from "./a
 import { menuMove, rememberOpener } from "./menuKeys";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
+import { inStoreApp } from "./desktopApp";
 import { store } from "./store";
 import { ConnectorsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 
@@ -344,6 +346,12 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
       <MenuItem icon={<Copy size={14} />} onSelect={act(() => void store.duplicate(agent.id))}>
         Duplicate
       </MenuItem>
+      {/* The Microsoft Store asks for a way to report what an AI model wrote. */}
+      {inStoreApp() && (
+        <MenuItem icon={<Flag size={14} />} onSelect={act(() => void window.open("https://catervas.com/report", "_blank"))}>
+          Report an answer
+        </MenuItem>
+      )}
       <MenuSeparator />
       {/* Opens Manage with the delete question already showing: one choice, not three clicks on two screens. */}
       <MenuItem danger icon={<Trash2 size={14} />} onSelect={act(() => store.openSettings(agent.id, "manage", { confirmDelete: true }))}>

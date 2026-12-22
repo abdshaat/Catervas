@@ -115,8 +115,32 @@ async function pageAt(browser, matches, limit = 90_000) {
 const dashboardUrl = (url) => /^http:\/\/127\.0\.0\.1:\d+\//.test(url);
 const shoot = (page, name) => page.screenshot({ path: path.join(shots, `${name}.png`) }).catch((error) => console.log(`no picture ${name}: ${error.message}`));
 
+const logs = () => {
+  console.log("---- app.log");
+  const file = packaged
+    ? path.join(process.env.LOCALAPPDATA, "Packages", packaged.split("!")[0], "LocalCache", "Roaming", "catervas-desktop", "logs", "app.log")
+    : WINDOWS ? path.join(process.env.APPDATA, "catervas-desktop", "logs", "app.log") : path.join(os.homedir(), process.platform === "darwin" ? "Library/Logs/catervas-desktop/app.log" : ".config/catervas-desktop/logs/app.log");
+  for (const each of [file, file.replaceAll("catervas-desktop", "Catervas")]) if (fs.existsSync(each)) console.log(fs.readFileSync(each, "utf8"));
+  console.log("---- Claude Code's log");
+  console.log(inside("grep -iE 'error|fail|certificate|connect|401|403|retry' /tmp/walk-claude.log | grep -v 'Failed to stat' | cut -c1-200 | tail -n 12; echo; tail -n 6 /tmp/walk-claude.log | cut -c1-240"));
+  console.log("---- daemon.log");
+  console.log(inside("tail -n 60 ~/.catervas/logs/daemon.log"));
+};
+
 let app = openApp();
-let browser = await browserOf();
+let browser = await browserOf().catch((error) => {
+  if (packaged) {
+    const said = (command) => spawnSync("powershell.exe", ["-NoProfile", "-Command", command], { encoding: "utf8" }).stdout.trim();
+    const place = path.join(process.env.LOCALAPPDATA, "Packages", packaged.split("!")[0]);
+    console.log(`the app is ${app.exitCode === null ? "there" : "gone"}, number ${app.pid}`);
+    console.log(said("Get-CimInstance Win32_Process -Filter \"Name='Catervas.exe'\" | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"));
+    console.log(said("Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Catervas' } | Select-Object -First 4 | ForEach-Object { $_.Message }"));
+    console.log(said("Get-WinEvent -LogName 'Microsoft-Windows-AppModel-Runtime/Admin' -MaxEvents 12 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }"));
+    console.log(said(`Get-ChildItem -Recurse '${place}' -ErrorAction SilentlyContinue | Select-Object -First 60 | ForEach-Object { $_.FullName.Substring(${place.length}) }`));
+    logs();
+  }
+  throw error;
+});
 try {
   const setup = await pageAt(browser, (url) => url.startsWith("catervas-app:"), 15_000);
   await setup.waitForSelector("h1");
@@ -129,17 +153,6 @@ try {
   console.log(`the first page was gone already: ${error.message.split("\n")[0]}`);
 }
 
-const logs = () => {
-  console.log("---- app.log");
-  const file = packaged
-    ? path.join(process.env.LOCALAPPDATA, "Packages", packaged.split("!")[0], "LocalCache", "Roaming", "catervas-desktop", "logs", "app.log")
-    : WINDOWS ? path.join(process.env.APPDATA, "catervas-desktop", "logs", "app.log") : path.join(os.homedir(), process.platform === "darwin" ? "Library/Logs/catervas-desktop/app.log" : ".config/catervas-desktop/logs/app.log");
-  for (const each of [file, file.replaceAll("catervas-desktop", "Catervas")]) if (fs.existsSync(each)) console.log(fs.readFileSync(each, "utf8"));
-  console.log("---- Claude Code's log");
-  console.log(inside("grep -iE 'error|fail|certificate|connect|401|403|retry' /tmp/walk-claude.log | grep -v 'Failed to stat' | cut -c1-200 | tail -n 12; echo; tail -n 6 /tmp/walk-claude.log | cut -c1-240"));
-  console.log("---- daemon.log");
-  console.log(inside("tail -n 60 ~/.catervas/logs/daemon.log"));
-};
 
 try {
   const page = await pageAt(browser, dashboardUrl);
@@ -236,6 +249,13 @@ try {
     await sleep(1_500);
     check("the page says no more that it lost Catervas", (await again.getByText("Lost the connection").count()) === 0);
     await shoot(again, "10-back-again");
+  }
+
+  if (packaged) {
+    // What the package adds to Windows: a start with Windows that is off until the person switches it on.
+    const said = spawnSync("powershell.exe", ["-NoProfile", "-Command", `$name = '${packaged.split("!")[0]}'; $root = "HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\$name\\CatervasStart"; if (Test-Path $root) { (Get-ItemProperty $root).State } else { 'not there' }`], { encoding: "utf8" }).stdout.trim();
+    check(`the start with Windows is off at first (${said})`, said !== "2" && said !== "4");
+    check("the dashboard knows that the app came from the Store", (await again.evaluate(() => navigator.userAgent)).includes("CatervasStore"));
   }
 
   // ---- the window closes, and the app goes on ---------------------------------------------
