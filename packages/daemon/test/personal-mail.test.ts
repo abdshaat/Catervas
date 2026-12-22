@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { PersonalMail, mailKey, type MailScope } from "../src/personal-mail.js";
-import { mailRequest } from "../src/mail-provider.js";
+import { mailRequest, operation } from "../src/mail-provider.js";
 const scope: MailScope = { agent: "agent", group: "group", person: "owner", provider: "gmail" };
 function setup() {
   const data = new Map<string, string>();
@@ -443,6 +443,45 @@ it("puts several emails into the Drafts folder of the mailbox, with no card and 
   // Only the address that makes a draft is used, never one that sends.
   expect(new Set(at.http.mock.calls.map(([url]) => String(url)))).toEqual(new Set(["https://graph.microsoft.com/v1.0/me/messages"]));
   expect(new Set(at.http.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).toRecipients[0].emailAddress.address)).size).toBe(12);
+});
+
+it("saves an email with no address in the Drafts folder, and tells the agent how many have none", async () => {
+  const at = mailbox();
+  at.allowDrafts();
+  at.http.mockImplementation(async () => Response.json({ id: "x", isDraft: true }, { status: 201 }));
+  expect(await at.draft(1)).not.toContain("no address");
+  expect(await at.draft(2, { to: [] })).toContain("1 of them has no address");
+  expect(await at.draft(3, { to: [] })).toContain("2 of them have no address");
+  expect(at.http.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).toRecipients.length)).toEqual([1, 0, 0]);
+  expect(at.opened).toEqual([]);
+  // The next reply counts again from the start.
+  at.box.withdraw("agent", "t", true);
+  expect(await at.draft(4)).not.toContain("no address");
+});
+
+it("takes an email that leaves the address out, and still refuses an address that is none", () => {
+  const email = { subject: "S", body: "B" };
+  expect(operation.parse({ action: "draft", ...email })).toMatchObject({ to: [] });
+  expect(operation.parse({ action: "send", ...email })).toMatchObject({ to: [] });
+  expect(operation.safeParse({ action: "draft", to: ["Kim"], ...email }).success).toBe(false);
+});
+
+it("leaves the address out for Google when there is none", async () => {
+  const { data, http, box } = setup();
+  data.set(mailKey(scope), JSON.stringify({ ...credentials, address: "me@example.org", identity: "x", token: "token", refresh: "r", expires: Date.now() + 3600000, send: true, drafts: true }));
+  http.mockImplementation(async () => Response.json({ result: { structuredContent: { id: "d" } } }));
+  await box.use(scope, "t", { action: "draft", to: [], subject: "S", body: "B" }, () => true);
+  expect(JSON.parse(String(http.mock.calls[0]![1]!.body)).params.arguments).toEqual({ subject: "S", body: "B" });
+});
+
+it("never sends an email with no address, and refuses a reply without one", async () => {
+  const at = mailbox();
+  await at.write(1, { to: [] });
+  await at.send();
+  expect(at.http).not.toHaveBeenCalled();
+  expect(at.drafts()).toMatchObject([{ state: "failed", problem: "Add an address first." }]);
+  await expect(at.draft(2, { to: [], replyTo: "m1" })).rejects.toThrow("address of the sender");
+  await expect(at.write(3, { to: [], replyTo: "m1" })).rejects.toThrow("address of the sender");
 });
 
 it("treats a second send in one reply as several emails, and takes the first one off its card", async () => {
