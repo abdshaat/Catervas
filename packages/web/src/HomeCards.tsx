@@ -1,3 +1,4 @@
+import { openQuestion } from "./needsYou";
 import { Check, ExternalLink, Pin as PinIcon, PinOff, Plus, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentView, GroupView } from "@catervas/daemon";
@@ -219,6 +220,10 @@ export function WaitingCard({ members, groupId = null, limit = 3 }: { members: A
                   {isJobQuestion(permission.id) ? (
                     <Button dense onClick={() => store.showPage("waiting")}>
                       Answer
+                    </Button>
+                  ) : permission.review === "email" ? (
+                    <Button dense onClick={() => openQuestion(agent.id, permission.sessionId, (id, session) => store.selectSession(id, session), (id) => void store.selectAgent(id))}>
+                      Review in the chat
                     </Button>
                   ) : (
                     orderedAnswers(permission.options).map(({ option, variant }) => (

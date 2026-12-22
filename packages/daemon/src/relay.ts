@@ -57,6 +57,8 @@ const EDIT_INTERVAL_MS = 1500;
 const TOOL_LINE_DELAY_MS = 700;
 /** An approval that is answered by itself within this time is never shown. */
 const APPROVAL_DELAY_MS = 400;
+/** Follows a question that has no answers here, such as one about the person's email. */
+export const OPEN_CATERVAS = "\nOpen Catervas to answer.";
 
 const STATE_WORDS: Record<AgentView["state"], string> = {
   provisioning: "being set up",
@@ -290,7 +292,7 @@ export class Relay {
     tool = shorten(tool, "… (shortened; the full text is in the dashboard)", 1200);
     this.enqueue(async () => {
       const messageId = await this.send({
-        content: `${this.style.strong(`${shorten(this.name, "…", 200)} asks to use:`)} ${tool}`,
+        content: `${this.style.strong(`${shorten(this.name, "…", 200)} asks to use:`)} ${tool}${options.length === 0 ? OPEN_CATERVAS : ""}`,
         buttons: options.slice(0, 5).map((option, index) => ({
           id: buttonId(this.agentId, permissionId, index),
           label: option.label.slice(0, 75),

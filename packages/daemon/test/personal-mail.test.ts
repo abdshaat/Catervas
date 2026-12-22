@@ -354,7 +354,7 @@ it("takes the question away when the person stops the reply, and asks the provid
     const { id: thread } = await at.client.newSession(at.agent.id);
     await at.client.prompt(at.agent.id, thread, "workspace-tool personal_mail " + JSON.stringify({ provider: "gmail", action: "search", query: "x" }));
     await vi.waitFor(async () => expect(await at.waiting()).toHaveLength(1), { timeout: 8000 });
-    await at.client.call("POST", `/api/agents/${at.agent.id}/stop`);
+    await at.client.call("POST", `/api/agents/${at.agent.id}/sessions/${thread}/cancel`);
     await vi.waitFor(async () => expect(await at.review(thread)).toBeUndefined(), { timeout: 8000 });
     expect(await at.waiting()).toEqual([]);
     expect(at.mailCalls()).toBe(0);
