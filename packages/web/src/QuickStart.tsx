@@ -141,8 +141,8 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
   }
 
   return (
-    <main className="fade-in flex h-full flex-col items-center overflow-y-auto px-4 py-[8vh] md:px-6">
-      <div className="stagger w-full max-w-[640px]">
+    <main className="fade-in flex h-full flex-col items-center overflow-y-auto px-4 py-8 md:px-6">
+      <div className="stagger my-auto w-full max-w-[640px] pb-[4vh]">
         <div className="flex flex-col items-center text-center">
           <LogoMark size={34} className="text-ink" arrive />
           <h1 className="mt-5 font-display text-[28px] leading-tight font-semibold tracking-[-0.03em] text-balance">{WORDS.title}</h1>
@@ -196,8 +196,9 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
             </div>
           </div>
 
-          {!busy && text === "" && (
-            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+          {!busy && (
+            // They keep their place when the person writes, so that nothing under them moves.
+            <div className={`mt-3 flex flex-wrap justify-center gap-1.5 ${text === "" ? "" : "invisible"}`}>
               {START_IDEAS.map((idea) => (
                 <button
                   key={idea.label}
@@ -258,7 +259,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
                 <Button type="submit" variant="primary" icon={<ArrowRight size={16} aria-hidden />} className="!h-11 min-w-56 flex-row-reverse justify-center !px-5 !text-[15px]">
                   {WORDS.button(program.name)}
                 </Button>
-                <p className="max-w-[30rem] text-[12px] text-pretty text-ink-3">{WORDS.after(program)}</p>
+                <p className="text-[12px] text-balance text-ink-3">{WORDS.after(program)}</p>
               </div>
             )
           )}

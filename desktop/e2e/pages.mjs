@@ -29,7 +29,7 @@ const moments = {
 for (const scheme of ["light", "dark"]) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 840 }, colorScheme: scheme });
   for (const [name, moment] of Object.entries(moments)) {
-    await page.setContent(html);
+    await page.setContent(scheme === "dark" ? html.replace("<html", "<html data-dark") : html);
     await page.evaluate(() => (window.catervas = { onShow: (listener) => (window.show = listener), press: () => undefined }));
     await page.addScriptTag({ content: script });
     await page.evaluate((shown) => window.show(shown), words.shown(moment));
@@ -59,6 +59,7 @@ async function catervas(name, programs) {
 async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "Claude" } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: scheme });
   const name = (what) => path.join(shots, `start-${of.name}-${what}-${scheme}-${width}.png`);
+  if (scheme === "dark") await page.addInitScript(() => localStorage.setItem("catervas-theme", "dark"));
   await page.goto(of.address);
   await page.getByRole("heading", { name: "What should your agent do first?" }).waitFor();
   await page.waitForTimeout(900);
@@ -75,7 +76,7 @@ async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "
   await page.screenshot({ path: name("3-approve") });
   if (plan === "Claude") {
     await page.getByRole("button", { name: "The page shows a code" }).click({ timeout: 8_000 }).catch(() => undefined);
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(800);
     await page.screenshot({ path: name("4-code") });
   }
   await page.getByRole("button", { name: "Cancel" }).click();

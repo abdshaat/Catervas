@@ -252,7 +252,8 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
 function lastLine(file: string): string {
   try {
     const lines = fs.readFileSync(file, "utf8").slice(-8_000).split("\n").map((line) => line.trim());
-    return (lines.filter((line) => /error|cannot|EADDR|not /i.test(line)).pop() ?? "").slice(0, 300);
+    const last = lines.filter((line) => /error|cannot|EADDR|not /i.test(line)).pop() ?? "";
+    return last.includes("EADDRINUSE") ? "Another program uses its port (EADDRINUSE)." : last.slice(0, 300);
   } catch {
     return "";
   }

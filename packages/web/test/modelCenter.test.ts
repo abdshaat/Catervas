@@ -44,7 +44,7 @@ describe("Model center ChatGPT sign-in", () => {
   it("keeps the Cato browser flow without a device code", () => {
     const html = render({ page: "https://auth.openai.com/authorize" });
     expect(html).toContain('href="https://auth.openai.com/authorize"');
-    expect(html).toContain("ChatGPT asks in your browser if Catervas can use your plan");
+    expect(html).toContain("ChatGPT asks in your browser if your agent can use your plan");
     expect(html).not.toContain("<code");
   });
 

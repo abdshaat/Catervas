@@ -1,6 +1,6 @@
 /* The colours and sizes of the dashboard (packages/web/src/styles.css), so that the first page feels like the next. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --canvas: #ffffff;
   --ink: #14161a;
   --ink-2: #3a3e45;
@@ -8,15 +8,15 @@
   --line: rgb(20 22 26 / 0.12);
   --hover: rgb(20 22 26 / 0.045);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas: #121316;
-    --ink: #f7f4ee;
-    --ink-2: #c4c1ba;
-    --ink-3: #9a9ea6;
-    --line: rgb(247 244 238 / 0.14);
-    --hover: rgb(247 244 238 / 0.06);
-  }
+/* Set by the app when the dashboard was dark the last time, so that one follows the other without a flash. */
+:root[data-dark] {
+  color-scheme: dark;
+  --canvas: #121316;
+  --ink: #f7f4ee;
+  --ink-2: #c4c1ba;
+  --ink-3: #9a9ea6;
+  --line: rgb(247 244 238 / 0.14);
+  --hover: rgb(247 244 238 / 0.06);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }

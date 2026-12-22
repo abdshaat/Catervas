@@ -66,14 +66,14 @@ export const QUICK_WORDS = {
   button: (name: string) => `Connect ${name}`,
   /** Under the button, before it is pressed. */
   after: (program: StartProgram) =>
-    `Your browser opens, and you approve with your own ${program.name} plan. Catervas includes no AI model.`,
+    `Your browser opens, and you approve there. Your agent thinks with your own ${program.name} plan.`,
   steps: {
     prepare: (program: StartProgram | null) => (program?.prepare === "install" ? "Install the program" : program?.prepare === "update" ? "Update the program" : "Prepare your agent"),
     approve: "Approve in your browser",
     start: "Start your agent",
   },
   /** Shown under the steps while the browser has the page open. */
-  waiting: (name: string) => `${name} asks in your browser if Catervas can use your plan. Press Authorize there, then come back.`,
+  waiting: (name: string) => `${name} asks in your browser if your agent can use your plan. Approve there, then come back.`,
   again: "Open the page again",
   noReturn: "The page shows a code",
   paste: "Paste the code here",

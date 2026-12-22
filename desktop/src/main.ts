@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, screen, session, shell, Tray, type MenuItemConstructorOptions, type Session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell, Tray, type MenuItemConstructorOptions, type Session } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { Catervas } from "./catervas.js";
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
   // ---- the first page ----------------------------------------------------
 
   const setupSession = session.fromPartition("setup");
-  serveSetup(setupSession);
+  serveSetup(setupSession, () => settings.dark);
   lock(setupSession, () => null);
 
   function showFirst(): BrowserWindow {
@@ -84,6 +84,7 @@ async function main(): Promise<void> {
     const window = new BrowserWindow({
       ...place(),
       ...LOOK,
+      backgroundColor: colour(),
       show: false,
       webPreferences: { ...SAFE, session: setupSession, preload: here("preload.cjs") },
     });
@@ -163,7 +164,7 @@ async function main(): Promise<void> {
   }
 
   function openDashboard(address: string): void {
-    const window = new BrowserWindow({ ...place(), ...LOOK, show: false, webPreferences: { ...SAFE, session: pages } });
+    const window = new BrowserWindow({ ...place(), ...LOOK, backgroundColor: colour(), show: false, webPreferences: { ...SAFE, session: pages } });
     dashboard = window;
     window.webContents.setUserAgent(`${window.webContents.getUserAgent().replace(/ (catervas-desktop|Catervas|Electron)\/\S+/g, "")} CatervasDesktop/${app.getVersion()}`);
     if (settings.window?.maximized) window.maximize();
@@ -174,6 +175,12 @@ async function main(): Promise<void> {
       if (!HIDDEN || first?.isVisible()) window.show();
       first?.destroy();
     };
+    // The dashboard names its background as the colour of its window. White is its light look.
+    window.webContents.on("did-change-theme-color", (_event, colour) => {
+      if (colour === null) return;
+      const dark = colour.toUpperCase() !== "#FFFFFF";
+      if (dark !== settings.dark) change({ dark });
+    });
     window.once("ready-to-show", reveal);
     window.webContents.on("did-fail-load", (_event, code, text, _address, main) => {
       if (!main || code === -3) return;
@@ -344,6 +351,8 @@ async function main(): Promise<void> {
   app.on("activate", show);
   Menu.setApplicationMenu(menu(() => void leave()));
 
+  const colour = () => (settings.dark ? "#121316" : "#ffffff");
+
   function place(): { width: number; height: number; x?: number; y?: number } {
     const saved = settings.window;
     const area = screen.getPrimaryDisplay().workArea;
@@ -364,19 +373,17 @@ const LOOK = {
   minHeight: 480,
   title: "Catervas",
   autoHideMenuBar: true,
-  get backgroundColor() {
-    return nativeTheme.shouldUseDarkColors ? "#121316" : "#ffffff";
-  },
 };
 
 /** The files of the first page, and nothing else. */
-function serveSetup(of: Session): void {
+function serveSetup(of: Session, dark: () => boolean): void {
   const files = new Set(["index.html", "setup.css", "setup.js"]);
   of.protocol.handle("catervas-app", async (request) => {
     const file = new URL(request.url).pathname.slice(1);
     if (!files.has(file)) return new Response(null, { status: 404 });
     const type = file.endsWith(".html") ? "text/html" : file.endsWith(".css") ? "text/css" : "text/javascript";
-    return new Response(fs.readFileSync(here(path.join("setup", file))), {
+    const text = fs.readFileSync(here(path.join("setup", file)), "utf8");
+    return new Response(dark() ? text.replace('<html lang="en">', '<html lang="en" data-dark>') : text, {
       headers: { "content-type": `${type}; charset=utf-8`, "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'" },
     });
   });
