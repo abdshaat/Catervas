@@ -10,7 +10,7 @@ import {
   sortFindings,
   usedByWords,
   whenWords,
-} from "../src/globalSettings.js";
+} from "../src/globalSettingsLogic.js";
 
 const octo = { id: "gh1", login: "octo", name: "Octo", email: "octo@example.com" };
 

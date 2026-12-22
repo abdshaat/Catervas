@@ -145,6 +145,17 @@ export async function registerConnectorProxy(
       },
     );
 
+    // Claude Code asks here, through assets/claude-connector-gate.mjs, before each call to a connector of the person's
+    // own Claude account, which reaches it without passing through Catervas.
+    scope.post<{ Params: { agentId: string } }>("/agent/:agentId/claude-connector-gate", async (request, reply) => {
+      const { agentId } = request.params;
+      manager.checkAgentSecret(agentId, request.headers.authorization?.replace(/^Bearer\s+/i, ""));
+      const [message] = rpcMessages(request.body instanceof Buffer ? request.body : undefined) ?? [];
+      const tool = (message as { tool?: unknown } | undefined)?.tool;
+      if (typeof tool !== "string") return reply.code(400).send({ error: "Catervas expected the name of a tool." });
+      return manager.claudeConnectors.check(agentId, tool);
+    });
+
     // A connector that runs as a program on the computer is reached through assets/connector-gate.mjs, which asks
     // here before each tool call and tells Catervas the tools the connector lists.
     scope.post<{ Params: { agentId: string; connector: string } }>(

@@ -1,5 +1,5 @@
 import { connectorTool, conversationOverview, readAttachmentNote, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
-import type { ChatItem } from "./chat";
+import type { ChatItem } from "./chatLogic";
 import { subagentsOf } from "./subagents";
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;

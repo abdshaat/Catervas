@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceItemSummary } from "@catervas/daemon";
-import { pagesDashboard } from "../src/pagesDashboard";
+import { pagesDashboard } from "../src/pagesDashboardLogic";
 import { pageExcerpt, RECENT_DAYS } from "../src/placeLists";
 
 const DAY = 24 * 60 * 60 * 1000;

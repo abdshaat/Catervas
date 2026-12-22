@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PULL_REQUEST_TONE, PullRequestSymbol } from "../src/PullRequestSymbol";
-import { conversationPulls, shownPullState } from "../src/threads";
+import { conversationPulls, shownPullState } from "../src/threadsLogic";
 
 // The pull request symbol beside a thread shows its state as GitHub does (owner, 20 December 2026): GitHub's own
 // Octicons shapes, grey for a draft, green for open, purple for merged, and red for closed without a merge.

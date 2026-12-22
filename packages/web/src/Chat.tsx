@@ -14,7 +14,7 @@ import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
 import { subagentsOf, type Subagent } from "./subagents";
-import { threadOf as findThread } from "./threads";
+import { threadOf as findThread } from "./threadsLogic";
 import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
@@ -23,13 +23,13 @@ import {
   buildTranscript,
   refusedMessage,
   type ChatItem,
-} from "./chat";
+} from "./chatLogic";
 import { Chooser } from "./Chooser";
 import { Markdown } from "./Markdown";
 import { commandQuery, commandText, isComplete, matchCommands } from "./slashCommands";
 import { useVoiceInput, type VoiceInput } from "./speech";
 import { historyKey } from "./history";
-import { takeSuggestion } from "./firstUse";
+import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";

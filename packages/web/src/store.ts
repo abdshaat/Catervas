@@ -1,3 +1,4 @@
+import { claudeOutcome, SIGN_IN_STOPPED } from "./quickStartLogic";
 import { localThread, recoverLocal, rememberLocal } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
@@ -46,6 +47,7 @@ import type {
   Finding,
   GitHubAccount,
   GroupView,
+  ListedRepository,
   HarnessFileView,
   HarnessView,
   LibraryConnector,
@@ -57,21 +59,22 @@ import type {
   VoiceStatus,
   UpdateNews,
 } from "@catervas/daemon";
-import type { GlobalSection } from "./globalSettings";
+import type { GlobalSection } from "./globalSettingsLogic";
 import { historyKey, mergeEvents, type HistoryPart, type HistoryState } from "./history";
 import type { Attached, UploadAnswer } from "./attach";
-import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waiting";
+import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
-import type { ModelAtLimit, ModelCenterView, ModelSourceKind } from "@catervas/core";
+import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
 import { firstPage, hostOffers, startReads } from "./hostOffers";
-import type { AccountView } from "./catervasAccount";
+import type { AccountView } from "./catervasAccountLogic";
 import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
+import { inDesktopApp } from "./desktopApp";
 import { checkedSignInPage } from "./signInPage";
 
 export interface Toolchain {
@@ -128,6 +131,8 @@ export interface State {
   firstUse: FirstUseView | null;
   /** True while the first-use question is shown again because the person asked for it. */
   askingFirstUse: boolean;
+  /** True while the start page waits for a sign-in, over the chat of the agent that it made. */
+  agentUnderStart: boolean;
   /** Groups of agents that use one set of connections. */
   groups: GroupView[];
   /** The person using this dashboard, or null until known. */
@@ -136,6 +141,8 @@ export interface State {
   people: Record<string, Members>;
   /** Each agent's own Model center, by agent, once read. */
   modelCenters: Record<string, ModelCenterView>;
+  /** The Claude account of each agent and its connectors, by agent, once read. */
+  claudeConnectors: Record<string, ClaudeConnectorsView>;
   /** The agent whose Model center each workspace's Settings show, by workspace. */
   modelCenterAgents: Record<string, string>;
   /** Who else has each open page open, by the item's id, as the live stream last said. */
@@ -355,6 +362,7 @@ class Store {
     openAgentJob: null,
     spendingChanges: {},
     modelCenters: {},
+    claudeConnectors: {},
     modelCenterAgents: {},
     activityChanges: {},
     threads: {},
@@ -365,6 +373,7 @@ class Store {
     voice: null,
     firstUse: null,
     askingFirstUse: false,
+    agentUnderStart: false,
     me: null,
     people: {},
     viewers: {},
@@ -520,7 +529,7 @@ class Store {
     const back = placeToOpen(place, { agents: this.state.agents, groups: this.state.groups, offers: this.state.offers });
     if (!back || !place) return false;
     // Any place but the first-use question takes the question away, and closes an agent's settings.
-    const leaving = { askingFirstUse: back.askingFirstUse === true, settingsPanel: null };
+    const leaving = { askingFirstUse: back.askingFirstUse === true, agentUnderStart: false, settingsPanel: null };
     if (place.page === "agents") {
       // The composer reads the draft on its first render. Restore queued words
       // before selecting a temporary URL, even if the session list is slow.
@@ -779,8 +788,16 @@ class Store {
 
   /** Whether a try to connect again is waiting for its turn. */
   private reconnecting = false;
+  private nextTry: ReturnType<typeof setTimeout> | undefined;
+
+  /** Try again now, without the rest of the wait: the computer is back online, or the desktop app started Catervas again. */
+  private connectNow = (): void => {
+    if (this.reconnecting) this.connect();
+  };
 
   private connect(): void {
+    clearTimeout(this.nextTry);
+    window.addEventListener("online", this.connectNow);
     this.reconnecting = false;
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
     const socket = new WebSocket(`${protocol}://${window.location.host}/api/stream`);
@@ -813,7 +830,7 @@ class Store {
       const wait = retryDelay(this.retry);
       this.retry += 1;
       this.reconnecting = true;
-      setTimeout(() => this.connect(), wait);
+      this.nextTry = setTimeout(() => this.connect(), wait);
     };
   }
 
@@ -938,6 +955,9 @@ class Store {
     } else if (message.type === "modelCenter") {
       const agentId = message.agentId as string;
       if (this.state.modelCenters[agentId]) void this.loadModelCenter(agentId);
+    } else if (message.type === "claudeConnectors") {
+      const agentId = message.agentId as string;
+      if (this.state.claudeConnectors[agentId]) void this.loadClaudeConnectors(agentId);
     } else if (message.type === "spending") {
       const groupId = message.groupId as string;
       this.set({ spendingChanges: { ...this.state.spendingChanges, [groupId]: (this.state.spendingChanges[groupId] ?? 0) + 1 } });
@@ -2047,8 +2067,8 @@ class Store {
   }
 
   /** Show the first-use question again, or stop showing it without an answer. */
-  askFirstUse(asking: boolean): void {
-    this.set({ askingFirstUse: asking });
+  askFirstUse(asking: boolean, overAgent = false): void {
+    this.set({ askingFirstUse: asking, agentUnderStart: asking && overAgent });
   }
 
   /** Save the owner's choice of speech service. True when it was accepted. */
@@ -2435,6 +2455,93 @@ class Store {
     this.set({ modelCenters: { ...this.state.modelCenters, [agentId]: view } });
   }
 
+  /* ---------- The connectors of the person's own Claude account (the tab Claude Connectors) ---------- */
+
+  async loadClaudeConnectors(agentId: string): Promise<ClaudeConnectorsView | null> {
+    const view = await call<ClaudeConnectorsView>("GET", `/api/agents/${agentId}/claude-connectors`).catch(() => null);
+    if (view) this.keepClaudeConnectors(agentId, view);
+    return view;
+  }
+
+  private keepClaudeConnectors(agentId: string, view: ClaudeConnectorsView): void {
+    this.set({ claudeConnectors: { ...this.state.claudeConnectors, [agentId]: view } });
+  }
+
+  private async changeClaude(agentId: string, method: string, what: string, body?: unknown): Promise<ClaudeConnectorsView | undefined> {
+    const view = await this.attempt(() => call<ClaudeConnectorsView>(method, `/api/agents/${agentId}/claude-connectors/${what}`, body), `claude:${what}`);
+    if (view) this.keepClaudeConnectors(agentId, view);
+    return view;
+  }
+
+  /** Sign an agent in to Claude: Claude Code gives Anthropic's page, which opens in the tab that the press made. */
+  async signInClaude(agentId: string): Promise<void> {
+    // The window of the desktop app has no tabs. It hands each page to the person's own browser.
+    const app = inDesktopApp();
+    const tab = app ? null : window.open("about:blank", "_blank");
+    // Every screen that offers the sign-in shows its state from here on.
+    if (!this.state.claudeConnectors[agentId]) void this.loadClaudeConnectors(agentId);
+    const view = await this.changeClaude(agentId, "POST", "sign-in", {});
+    const page = view?.signingIn?.page;
+    // Without a page yet, or with tabs blocked, the tab Claude Connectors shows a link to it.
+    if (page && tab) tab.location.href = checkedSignInPage(page);
+    else if (page && app) window.open(checkedSignInPage(page), "_blank");
+    else tab?.close();
+  }
+
+  /**
+   * The same sign-in for the start page, which opens the page itself and waits until the person is done. Gives null
+   * when the agent has the account, else the reason.
+   */
+  async waitForClaude(agentId: string): Promise<string | null> {
+    let view: ClaudeConnectorsView;
+    try {
+      view = await call<ClaudeConnectorsView>("GET", `/api/agents/${agentId}/claude-connectors`);
+      if (view.account === null) view = await call<ClaudeConnectorsView>("POST", `/api/agents/${agentId}/claude-connectors/sign-in`, {});
+    } catch (error) {
+      if (isSignedOut(error)) this.set({ phase: "signed-out" });
+      return (error as Error).message;
+    }
+    this.keepClaudeConnectors(agentId, view);
+    if (claudeOutcome(view) !== undefined) return claudeOutcome(view)!;
+    return new Promise((resolve) => {
+      // Each change arrives through the live connection. Reading it again covers a connection that is down for a moment.
+      const reading = setInterval(() => void this.loadClaudeConnectors(agentId), 1500);
+      const stop = this.subscribe(() => {
+        const now = this.state.claudeConnectors[agentId];
+        const outcome = now && claudeOutcome(now);
+        if (outcome === undefined) return;
+        clearInterval(reading);
+        stop();
+        resolve(outcome);
+      });
+    });
+  }
+
+  async sendClaudeCode(agentId: string, code: string): Promise<boolean> {
+    return (await this.changeClaude(agentId, "POST", "code", { code })) !== undefined;
+  }
+
+  async cancelClaudeSignIn(agentId: string): Promise<void> {
+    await this.changeClaude(agentId, "DELETE", "sign-in");
+  }
+
+  async signOutClaude(agentId: string): Promise<void> {
+    await this.changeClaude(agentId, "DELETE", "account");
+  }
+
+  async refreshClaude(agentId: string): Promise<void> {
+    await this.changeClaude(agentId, "POST", "refresh", {});
+  }
+
+  /** The person goes to claude.ai to choose connectors for this agent. */
+  async chooseClaude(agentId: string): Promise<void> {
+    await this.changeClaude(agentId, "POST", "choose", {});
+  }
+
+  async allowClaude(agentId: string, names: string[], on: boolean): Promise<void> {
+    for (const name of names) await this.changeClaude(agentId, "PUT", "allowed", { name, on });
+  }
+
   /** Open the Model center in the workspace's Settings on this agent's tab. */
   openModelCenter(groupId: string, agentId: string): void {
     this.set({ modelCenterAgents: { ...this.state.modelCenterAgents, [groupId]: agentId } });
@@ -2464,11 +2571,39 @@ class Store {
     }
   }
 
-  addChatGptPlan(agentId: string): Promise<boolean> {
-    // The sign-in page shows in the Model center while the request waits, through the live connection.
-    setTimeout(() => void this.loadModelCenter(agentId), 1500);
-    setTimeout(() => void this.loadModelCenter(agentId), 4000);
-    return this.changeModelCenter(agentId, () => call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/chatgpt`, {}), "addChatGptPlan");
+  /** Add a ChatGPT plan from the Model center. The page to open shows there while the person signs in. */
+  async addChatGptPlan(agentId: string, way: "browser" | "code" = "browser"): Promise<void> {
+    const refused = await this.signInChatGpt(agentId, way);
+    // The person stopped it themselves, so there is nothing to tell.
+    if (refused && refused !== SIGN_IN_STOPPED) this.raise(refused, "addChatGptPlan");
+  }
+
+  /**
+   * Sign in to the person's ChatGPT plan for an agent, and wait until they finish in the browser. The page to open
+   * arrives in the agent's Model center meanwhile. Gives null when the plan is there, else the reason.
+   */
+  async signInChatGpt(agentId: string, way: "browser" | "code" = "browser"): Promise<string | null> {
+    // The page comes through the live connection. Reading it again covers a connection that is down for a moment.
+    const reading = setInterval(() => void this.loadModelCenter(agentId), 1500);
+    try {
+      this.keepModelCenter(agentId, await call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/chatgpt`, { way }));
+      return null;
+    } catch (error) {
+      if (isSignedOut(error)) this.set({ phase: "signed-out" });
+      return (error as Error).message;
+    } finally {
+      clearInterval(reading);
+    }
+  }
+
+  /** Stop a sign-in that the person no longer wants. */
+  async stopPlanSignIn(agentId: string): Promise<void> {
+    await call("POST", `/api/agents/${agentId}/model-center/sign-in/stop`).catch(() => undefined);
+  }
+
+  /** Which agent programs the person is signed in to on this computer. Nothing when it cannot be read. */
+  signedInPrograms(): Promise<Record<string, boolean>> {
+    return call<Record<string, boolean>>("GET", "/api/harnesses/signed-in").catch(() => ({}));
   }
 
   renameModelSource(agentId: string, sourceId: string, label: string): Promise<boolean> {
@@ -3082,6 +3217,8 @@ class Store {
     program?: string,
     space: ReadyMadeSpaceId | null = null,
     colour?: WorkspaceColour,
+    /** False to leave the workspace's agent stopped, for the start page, which connects it to a model first. */
+    startAgent = true,
   ): Promise<boolean> {
     // Making the agent takes a few seconds, and a second press meanwhile would be refused because the workspace's
     // name is already taken, so it is let go.
@@ -3089,12 +3226,13 @@ class Store {
     const starter = this.state.offers.workspaceStarter;
     const firstAgent = withAgent && starter;
     this.makingGroup = true;
-    if (firstAgent) this.set({ working: "Making the workspace and its agent…" });
+    if (firstAgent && startAgent) this.set({ working: "Making the workspace and its agent…" });
     const group = await this.attempt(() =>
       call<GroupView>("POST", "/api/groups", {
         name,
         ...(starter && { welcomePage: true, firstAgent }),
         ...(firstAgent && program !== undefined && { agentHarness: program }),
+        ...(firstAgent && !startAgent && { startAgent: false }),
         // A ready-made space: its columns and pages, and on a person's computer its agent's ecosystem and job.
         ...(space !== null && { space }),
         // The colour the person chose on the New workspace card; left out, Catervas hands out the next one.
@@ -3470,8 +3608,13 @@ class Store {
     return this.inPlace(() => call<{ installUrl: string | null }>("GET", `/api/github/accounts/${accountId}/installation`));
   }
 
-  repositories(accountId: string): Promise<{ fullName: string; private: boolean }[] | undefined> {
+  repositories(accountId: string): Promise<ListedRepository[] | undefined> {
     return this.attempt(() => call("GET", `/api/github/accounts/${accountId}/repositories`));
+  }
+
+  /** The same list, for the GitHub panel, which shows a failure in its own place. */
+  repositoriesToChoose(accountId: string): Promise<{ answer: ListedRepository[] } | { error: string }> {
+    return this.inPlace(() => call("GET", `/api/github/accounts/${accountId}/repositories`));
   }
 
   /**
@@ -3541,6 +3684,7 @@ const MOVES: (keyof State)[] = [
   "selectedItem",
   "globalSection",
   "askingFirstUse",
+  "agentUnderStart",
   // The person's answer to the first-use question takes the question away. The answer can come back over the live
   // connection before the dashboard's own call returns, so it moves the person whichever way it arrives.
   "firstUse",

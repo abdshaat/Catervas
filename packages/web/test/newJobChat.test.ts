@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StoredEvent } from "@catervas/core";
-import { finishedCalls, jobMadeIn, newJobMessage, readNewJobMessage, settingsFix, writerFor, type JobChatSettings } from "../src/newJobChat";
-import { buildTranscript } from "../src/chat";
+import { finishedCalls, jobMadeIn, newJobMessage, readNewJobMessage, settingsFix, writerFor, type JobChatSettings } from "../src/newJobChatLogic";
+import { buildTranscript } from "../src/chatLogic";
 
 const settings: JobChatSettings = { runner: "ag_1", model: null, effort: "medium", days: [1, 2, 3, 4, 5], time: "08:30" };
 

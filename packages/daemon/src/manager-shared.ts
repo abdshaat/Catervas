@@ -135,6 +135,8 @@ export interface AgentView {
    * Secret values are never included.
    */
   connectors: ConnectorView[];
+  /** Set where the agent can use the connectors of the person's own Claude account: its tab Claude Connectors. */
+  claudeConnectors?: true;
   /** The agent's own skills. */
   skills: string[];
   /** Skills it has from its group, leaving out any it has a copy of itself. */
@@ -226,6 +228,8 @@ export interface HarnessView {
   effort: { value: string; label: string }[] | null;
   /** True when agents on it can be given added instruction files, such as RULES.md, which it reads at every start. */
   extraFiles?: boolean;
+  /** The command that brings the copy found here up to date, when it is too old for Catervas. */
+  update?: string;
 }
 
 export interface SessionView {
@@ -329,6 +333,8 @@ export interface WorkspaceRepositories {
   account: GitHubAccount | null;
   /** False while the person has not chosen, and the agents may use every repository the account reaches. */
   chosen: boolean;
+  /** The repositories saved as the choice, or null while the agents may use every one. */
+  connected: string[] | null;
   /** Each repository chosen, with what GitHub said about it just now. */
   repositories: RepositoryConnection[];
   /** Where on github.com Catervas's app is given more repositories, when the account signed in through it. */

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Mail, X } from "lucide-react";
 import type { AgentView } from "@catervas/daemon";
-import type { ChatItem } from "./chat";
+import type { ChatItem } from "./chatLogic";
 import { loadMailAccounts, mailPath, type Provider } from "./PersonalMail";
 import { Button } from "./ui";
 import { call } from "./store";

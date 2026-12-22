@@ -10,7 +10,7 @@ import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
 import { Button, Cato, FIELD } from "./ui";
 import { HarnessLogo, InstallPrograms } from "./InstallPrograms";
 import { ImportQuestion, WhereQuestion, type Where } from "./Welcome";
-import { workspacePrograms } from "./workspaceProgram";
+import { workspacePrograms } from "./workspaceProgramLogic";
 import { NameForm as RenameForm } from "./ItemMenu";
 import { itemsOf, MAKE_PLACEHOLDER, type Makeable } from "./workspaceItems";
 

@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentView, GroupView, JobAccessNeed, JobDetail, JobRunEntry, JobSummary } from "@catervas/daemon";
-import { accessNeedWords } from "./connectorAccess";
+import { accessNeedWords } from "./connectorAccessLogic";
 import {
   addStep,
   changeStep,

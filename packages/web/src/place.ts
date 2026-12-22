@@ -4,7 +4,7 @@ import { artifactsOf, itemsOf } from "./workspaceItems";
 import type { ArtifactKindChoice } from "./placeLists";
 import { offersLibrary } from "./hostOffers";
 import { agentTabsFor, type AgentTab } from "./agentTabs";
-import type { GlobalSection } from "./globalSettings";
+import type { GlobalSection } from "./globalSettingsLogic";
 import { keptPlace, type Place as RailPlace } from "./space";
 
 /**
@@ -49,6 +49,8 @@ export interface Whereabouts {
   /** What decides whether the first-use question covers the page, as `App.tsx` decides it. */
   firstUse?: { asked: boolean } | null;
   askingFirstUse?: boolean;
+  /** The start page waits for a sign-in, over the chat of the agent that it made. */
+  agentUnderStart?: boolean;
   agents?: unknown[];
   groups?: unknown[];
 }
@@ -67,7 +69,8 @@ export function questionShown(state: Pick<Whereabouts, "firstUse" | "askingFirst
 
 /** The place the state shows, or null where there is nothing worth coming back to. */
 export function shownPlace(state: Whereabouts): Place | null {
-  if (questionShown(state)) return { page: "start" };
+  // A reload during the first sign-in opens the agent's chat, which goes on with it.
+  if (questionShown(state) && !state.agentUnderStart) return { page: "start" };
   if (state.page === "agents") {
     if (!state.selectedAgentId) {
       // With no agent at all, the Agents place is the Welcome page, which Home shows too.
@@ -125,7 +128,7 @@ function offered(page: string, offers: HostOffers): boolean {
  */
 export function placeToOpen(
   place: Place | null,
-  known: { agents: (Pick<AgentView, "id"> & Partial<Pick<AgentView, "group">>)[]; groups: GroupView[]; offers: HostOffers },
+  known: { agents: (Pick<AgentView, "id"> & Partial<Pick<AgentView, "group" | "claudeConnectors">>)[]; groups: GroupView[]; offers: HostOffers },
 ): (Partial<Whereabouts> & { askingFirstUse?: boolean; artifactKind?: ArtifactKindChoice }) | null {
   if (!place) return null;
   // A whiteboard, kept for this tab before whiteboards left Catervas in December 2026, can no longer be shown.
@@ -135,7 +138,7 @@ export function placeToOpen(
       const agent = known.agents.find((each) => each.id === place.agentId);
       if (!agent) return null;
       // A tab the agent does not have, such as Jobs for an agent in a workspace, opens the chat instead.
-      const tab = place.tab && agentTabsFor({ group: agent.group ?? null }, known.offers).includes(place.tab) ? place.tab : undefined;
+      const tab = place.tab && agentTabsFor({ group: agent.group ?? null, claudeConnectors: agent.claudeConnectors }, known.offers).includes(place.tab) ? place.tab : undefined;
       return { page: "agents", selectedAgentId: place.agentId, ...(tab && { agentTab: tab }) };
     }
     case "agent-list":

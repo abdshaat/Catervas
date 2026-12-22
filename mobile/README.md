@@ -15,7 +15,7 @@ One app for iPhone and Android, made with Expo. It controls the agents of a Cate
 | `src/words.ts`, `src/markdown.ts`, `src/computers.ts` | the pure parts, with tests in `test/unit` |
 | `src/keychain.ts` | the computers and keys of this phone, in the phone's keychain |
 | `../packages/remote` | the encrypted channel, shared with the computer |
-| `../packages/web/src/chat.ts` | how events become a thread, shared with the dashboard |
+| `../packages/web/src/chatLogic.ts` | how events become a thread, shared with the dashboard |
 
 The app is installed apart from the rest of the repository (`mobile/pnpm-workspace.yaml`), so that Catervas on a computer never carries the phone's libraries.
 

@@ -34,7 +34,7 @@ import { Store } from "./store.js";
 import { Vault } from "./vault.js";
 import { systemKeyStore, type KeyStore } from "./keychain.js";
 import { Voice } from "./voice.js";
-import { UpdateCheck, ownInstall, type UpdateCheckOptions } from "./update-check.js";
+import { ownInstall, UpdateCheck, type Install, type UpdateCheckOptions } from "./update-check.js";
 import { FirstUse } from "./first-use.js";
 
 export { AgentManager, CatervasError } from "./manager.js";
@@ -114,7 +114,7 @@ export {
   type UpdateNews,
 } from "./update-check.js";
 export type { LibraryConnector, SkillInfo } from "./library.js";
-export type { GitHubAccount, SignInAttempt } from "./github.js";
+export type { GitHubAccount, ListedRepository, SignInAttempt } from "./github.js";
 export type { AgentUsage } from "@catervas/runtimes";
 export type {
   DiscordServer,
@@ -233,6 +233,9 @@ export interface DaemonInfo {
   pid: number;
   port: number;
   startedAt: number;
+  /** The version that runs and how it was installed. Left out by a Catervas from before the desktop app. */
+  version?: string;
+  kind?: Install["kind"];
 }
 
 export interface Daemon {
@@ -501,8 +504,11 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   manager.notices.boot();
   updates.start();
   phones.start();
+  // The desktop app opens on the start page, so the helper of the first agent is fetched while the person reads it.
+  if (setting("DESKTOP") === "1") void manager.fetchHelpers();
 
-  const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now() };
+  const install = ownInstall();
+  const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }) };
   fs.writeFileSync(paths.info, JSON.stringify(info));
 
   let closed = false;

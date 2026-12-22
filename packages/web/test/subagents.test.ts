@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent, StoredEvent } from "@catervas/core";
-import { buildTranscript } from "../src/chat.js";
+import { buildTranscript } from "../src/chatLogic.js";
 import { replyCheckpoints } from "../src/chatSteps.js";
 import { modelWords, subagentLetter, subagentThread, subagentsOf, took } from "../src/subagents.js";
 

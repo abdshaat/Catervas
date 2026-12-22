@@ -6,7 +6,7 @@ import type { AgentView, GroupView } from "@catervas/daemon";
 import { MailCard, type MailReview } from "../src/MailApproval";
 import { DraftsCard, MailboxCard, draftsDone, type MailDraft } from "../src/MailDrafts";
 import { mailAgents, loadMailAccounts } from "../src/PersonalMail";
-import { buildTranscript } from "../src/chat";
+import { buildTranscript } from "../src/chatLogic";
 import { hostOffers } from "../src/hostOffers";
 import { store } from "../src/store";
 
@@ -84,6 +84,15 @@ it("lists many drafts in one card, with one button that sends them all", () => {
   expect(words(html)).toContain("Sent");
   expect(words(html)).toContain("Not sent");
   expect(words(html)).not.toContain("Text 1");
+});
+it("asks for the address of an email that has none, and does not offer to send it", () => {
+  const one = draftsCard([{ to: [] }]);
+  expect(words(one)).toContain("No address yet");
+  expect(buttons(one)).toEqual(["Add the address", "Discard"]);
+  // "All" holds only the emails that can go out.
+  const many = draftsCard([{}, { to: [] }, {}]);
+  expect(words(many)).toContain("No address yet");
+  expect(buttons(many).at(-1)).toBe("Send all 2");
 });
 it("offers the permission to send in the card itself", () => {
   const html = draftsCard([{}, {}], { canSend: false });

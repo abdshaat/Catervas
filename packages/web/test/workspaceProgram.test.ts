@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HarnessView } from "@catervas/daemon";
 import { NO_PROGRAM_WORDS } from "../src/InstallPrograms";
 import { store } from "../src/store";
-import { defaultWorkspaceProgram, workspacePrograms } from "../src/workspaceProgram";
+import { defaultWorkspaceProgram, workspacePrograms } from "../src/workspaceProgramLogic";
 import { WorkspaceProgram, programFor } from "../src/WorkspaceProgram";
 
 const harness = (id: string, installed = true, supported = true) =>

@@ -3,7 +3,7 @@ const { getDefaultConfig } = require("expo/metro-config");
 
 /*
  * The app shares code with Catervas on the computer: the encrypted channel (@catervas/remote), the shapes of events
- * (@catervas/core) and the reading of a thread (packages/web/src/chat.ts). They are taken from the built packages of
+ * (@catervas/core) and the reading of a thread (packages/web/src/chatLogic.ts). They are taken from the built packages of
  * this repository, so run `pnpm build` at its top first.
  */
 const root = path.resolve(__dirname, "..");

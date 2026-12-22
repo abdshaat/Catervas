@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronRight, Mail, X } from "lucide-react";
 import type { AgentView } from "@catervas/daemon";
-import type { ChatItem } from "./chat";
+import type { ChatItem } from "./chatLogic";
 import { Line } from "./MailApproval";
 import { loadMailAccounts, mailPath, type Provider } from "./PersonalMail";
 import { Button, FIELD } from "./ui";
@@ -65,12 +65,14 @@ function Draft({ draft, open, busy, canSend, toggle, acts }: { draft: MailDraft;
   const [confirm, setConfirm] = useState(false);
   const free = draft.state === "waiting" || draft.state === "failed";
   const recipients = draft.to.join(", ");
+  const noAddress = draft.to.length === 0;
+  const change = () => setEdit({ to: recipients, subject: draft.subject, body: draft.body });
   const head = (
     <>
       {toggle && <ChevronRight size={14} aria-hidden className={`mt-0.5 shrink-0 text-ink-3 transition-transform ${open ? "rotate-90" : ""}`} />}
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium text-ink">{draft.subject}</span>
-        <span className="block truncate text-ink-3">{recipients}</span>
+        <span className="block truncate text-ink-3">{noAddress ? "No address yet" : recipients}</span>
       </span>
       {draft.state !== "waiting" && (
         <span className={`flex shrink-0 items-center gap-1 text-[12px] ${draft.state === "failed" ? "text-fail-ink" : "text-ink-2"}`}>
@@ -104,7 +106,7 @@ function Draft({ draft, open, busy, canSend, toggle, acts }: { draft: MailDraft;
             >
               <label className="block text-ink-3">
                 To
-                <input className={`${FIELD} mt-1 w-full`} value={edit.to} onChange={(event) => setEdit({ ...edit, to: event.target.value })} />
+                <input className={`${FIELD} mt-1 w-full`} required autoFocus={noAddress} placeholder="name@example.com" value={edit.to} onChange={(event) => setEdit({ ...edit, to: event.target.value })} />
               </label>
               <label className="block text-ink-3">
                 Subject
@@ -127,7 +129,7 @@ function Draft({ draft, open, busy, canSend, toggle, acts }: { draft: MailDraft;
             <>
               <div className="rounded-lg bg-sunken px-3 py-2.5">
                 <dl className="space-y-1">
-                  <Line name="To">{recipients}</Line>
+                  <Line name="To">{noAddress ? <span className="text-ink-3">No address yet</span> : recipients}</Line>
                   {draft.cc && draft.cc.length > 0 && <Line name="Cc">{draft.cc.join(", ")}</Line>}
                   {draft.bcc && draft.bcc.length > 0 && <Line name="Bcc">{draft.bcc.join(", ")}</Line>}
                   {draft.about && <Line name="Reply to">{draft.about}</Line>}
@@ -147,13 +149,13 @@ function Draft({ draft, open, busy, canSend, toggle, acts }: { draft: MailDraft;
               )}
               {free && (
                 <div className="mt-2.5 flex flex-wrap gap-2">
-                  {canSend && (
+                  {canSend && !noAddress && (
                     <Button variant={toggle ? "plain" : "primary"} disabled={busy} onClick={() => acts.send([draft.id])}>
                       {draft.asks ? "Yes, send" : draft.state === "failed" ? "Send again" : "Send"}
                     </Button>
                   )}
-                  <Button disabled={busy} onClick={() => setEdit({ to: recipients, subject: draft.subject, body: draft.body })}>
-                    Edit
+                  <Button variant={noAddress && !toggle ? "primary" : "plain"} disabled={busy} onClick={change}>
+                    {noAddress ? "Add the address" : "Edit"}
                   </Button>
                   <Button variant={confirm ? "danger" : "quiet"} disabled={busy} onBlur={() => setConfirm(false)} onClick={() => (confirm ? acts.discard([draft.id]) : setConfirm(true))}>
                     {confirm ? "Discard this draft?" : "Discard"}
@@ -171,7 +173,7 @@ function Draft({ draft, open, busy, canSend, toggle, acts }: { draft: MailDraft;
 export function DraftsCard({ agentName, service, batch, address, canSend, busy, error, acts }: { agentName: string; service: Provider; batch: DraftBatch; address: string | undefined; canSend: boolean; busy: boolean; error: string; acts: DraftActs }) {
   const [opened, setOpened] = useState<string | null>(null);
   const waiting = batch.drafts.filter((draft) => draft.state !== "sent");
-  const free = waiting.filter((draft) => draft.state === "waiting");
+  const free = waiting.filter((draft) => draft.state === "waiting" && draft.to.length > 0);
   const one = batch.drafts.length === 1;
   return (
     <div role="group" aria-label={`Emails that ${agentName} wrote`} className="panel pop-in overflow-hidden py-0">
@@ -195,7 +197,7 @@ export function DraftsCard({ agentName, service, batch, address, canSend, busy, 
               <Button variant="primary" disabled={busy || !address} onClick={acts.allowSending}>
                 Allow sending…
               </Button>
-              <span className="min-w-0 flex-1 text-[12px] text-ink-3">{address ? `${service === "gmail" ? "Google" : "Microsoft"} asks you one time. The drafts stay here.` : `Connect ${NAMES[service]} under Skills & Connectors first. The drafts stay here.`}</span>
+              <span className="min-w-0 flex-1 text-[12px] text-ink-3">{address ? `${service === "gmail" ? "Google" : "Microsoft"} asks you one time. The drafts stay here.` : `Connect ${NAMES[service]} under Catervas Skills & Connectors first. The drafts stay here.`}</span>
             </>
           ) : (
             !one && (
@@ -237,7 +239,7 @@ export function MailboxCard({ service, batch, mayDraft, address, busy, error, ac
         <>
           <p className="mt-1.5 pl-[26px] text-[13px] text-ink-2">
             {!address
-              ? `Connect ${NAMES[service]} under Skills & Connectors first. The emails stay here.`
+              ? `Connect ${NAMES[service]} under Catervas Skills & Connectors first. The emails stay here.`
               : failed
                 ? failed.problem
                 : `${company} asks you one time. Its page says that Catervas can read and change your email. Catervas only adds drafts.`}

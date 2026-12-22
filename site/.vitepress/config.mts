@@ -18,6 +18,7 @@ const SIDEBAR = [
     items: [
       { text: "What is Catervas?", link: "/guide/what-is-catervas", icon: "info" },
       { text: "Quick start", link: "/guide/quick-start", icon: "rocket" },
+      { text: "The desktop app", link: "/guide/desktop-app", icon: "monitor" },
       { text: "Install Catervas", link: "/guide/getting-started", icon: "download" },
       { text: "Concepts", link: "/guide/concepts", icon: "bulb" },
       { text: "Your first agent", link: "/guide/first-agent", icon: "bot" },

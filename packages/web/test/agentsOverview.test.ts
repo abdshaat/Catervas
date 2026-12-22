@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { connectorCount, ecosystemLabels, skillCount, toolsLine } from "../src/agentsOverview";
+import { connectorCount, ecosystemLabels, skillCount, toolsLine } from "../src/agentsOverviewLogic";
 
 // The Agents place lists every agent with the ecosystems it was given (card "Agents page: show every agent with
 // its ecosystem"). Before, it opened the first agent's chat and showed no ecosystem anywhere.

@@ -14,7 +14,7 @@ import {
   pick,
   searchDirectory,
   usage,
-} from "../src/directory.js";
+} from "../src/directoryLogic.js";
 
 const items = directoryItems({ catalog: CATALOG, skillCatalog: skillCatalogEntries() });
 const keys = new Set(items.map((item) => item.key));

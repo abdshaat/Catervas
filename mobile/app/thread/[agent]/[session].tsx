@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from "expo-router";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ActivityIndicator, FlatList, Pressable, View } from "react-native";
-import { buildTranscript, type ChatItem } from "../../../../packages/web/src/chat";
+import { buildTranscript, type ChatItem } from "../../../../packages/web/src/chatLogic";
 import { AgentCato } from "../../../src/AgentCato";
 import { phone } from "../../../src/app";
 import { Approval, AskCard, Questions } from "../../../src/Asked";

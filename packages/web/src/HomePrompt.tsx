@@ -15,9 +15,9 @@ import {
   promptableAgents,
   rememberAgent,
   rememberedAgent,
-} from "./homePrompt";
+} from "./homePromptLogic";
 import { useNeedsModel } from "./ConnectModel";
-import { CONNECT_WORDS } from "./connectModel";
+import { CONNECT_WORDS } from "./connectModelLogic";
 import { store, useCatervas } from "./store";
 import { Button, LogoMark } from "./ui";
 import { ScheduleSymbol } from "./placeSymbols";

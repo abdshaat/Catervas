@@ -1,7 +1,7 @@
 import { Layers } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AgentView, EcosystemOffer } from "@catervas/daemon";
-import { ecosystemLabels, toolsLine } from "./agentsOverview";
+import { ecosystemLabels, toolsLine } from "./agentsOverviewLogic";
 import { store } from "./store";
 import { Button, EmptyNote, PageHeader, Seal, StatusPill, statusOf, useHarnessName } from "./ui";
 
@@ -31,7 +31,7 @@ export function AgentsOverview({ agents, onOpen, onBack }: { agents: AgentView[]
       />
       <div className="px-4 pb-6 md:px-6">
         {agents.length === 0 ? (
-          <EmptyNote>Make an agent with New agent, then give it a ready-made set from Skills & Connectors.</EmptyNote>
+          <EmptyNote>Make an agent with New agent, then give it a ready-made set from Catervas Skills & Connectors.</EmptyNote>
         ) : (
           <ul className="divide-y divide-line overflow-hidden rounded-[8px] border border-line bg-surface">
             {agents.map((agent) => {
@@ -68,7 +68,7 @@ export function AgentsOverview({ agents, onOpen, onBack }: { agents: AgentView[]
                         variant="quiet"
                         dense
                         icon={<Layers size={12} aria-hidden />}
-                        title={`${agent.name} has no ready-made set yet. Add one from Skills & Connectors.`}
+                        title={`${agent.name} has no ready-made set yet. Add one from Catervas Skills & Connectors.`}
                         onClick={toLibrary}
                       >
                         Add a set

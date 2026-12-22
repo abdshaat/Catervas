@@ -1,6 +1,6 @@
 import type { Place } from "./place";
 import type { AgentTab } from "./agentTabs";
-import type { GlobalSection } from "./globalSettings";
+import type { GlobalSection } from "./globalSettingsLogic";
 
 /**
  * Each place in the dashboard has an address of its own (decided 25 November 2026). Until then every screen was at
@@ -32,7 +32,7 @@ import type { GlobalSection } from "./globalSettings";
  */
 
 const ALONE = new Set(["waiting", "library", "discord", "voice"]);
-const AGENT_TABS = new Set<string>(["chat", "connectors", "skills", "loops", "terminal", "customize", "jobs"]);
+const AGENT_TABS = new Set<string>(["chat", "connectors", "claude-connectors", "skills", "loops", "terminal", "customize", "jobs"]);
 const SECTIONS = new Set<string>(["appearance", "accounts", "loops", "backups", "check"]);
 
 const part = (value: string) => encodeURIComponent(value);
