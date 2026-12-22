@@ -244,11 +244,14 @@ describe("a paired phone", () => {
   });
 
   it("is told of a gap instead of every event it missed in a long absence", async () => {
-    const own = await client.newSession(agent.id);
-    await client.ask(agent.id, own.id, `stream ${MISSED_LIMIT + 20} 0`);
+    // An agent of its own, because the helpers of the other tests read an agent's first 1,000 events only.
+    const busy = await client.createAgent({ groupId: agent.group!.id });
+    const own = await client.newSession(busy.id);
+    await client.prompt(busy.id, own.id, `stream ${MISSED_LIMIT + 20} 0`);
+    await until("the long reply ended", () => client.events(busy.id, MISSED_LIMIT), (events) => events.some((each) => each.event.type === "turn.end"), 20_000);
     const { link, live, online } = open(await pair());
     await online();
-    link.follow(agent.id, 1);
+    link.follow(busy.id, 1);
     await until("the agent is followed", () => live.some((each) => each.type === "subscribed"));
     expect(live.filter((each) => each.type === "event")).toEqual([]);
     expect(live.map((each) => each.type)).toContain("gap");
