@@ -109,7 +109,13 @@ When the harness speaks ACP itself, use the `binary` kind and give the arguments
 When a helper package speaks ACP on the harness's behalf, use the `bridge` kind and name the package on npm and the exact version to use. Catervas fetches the helper once and keeps it in its own folder.
 
 ```
-"launch": { "kind": "bridge", "package": "@agentclientprotocol/claude-agent-acp", "version": "0.102.0" }
+"launch": { "kind": "bridge", "package": "@agentclientprotocol/claude-agent-acp", "version": "0.116.0" }
+```
+
+A helper can need a newer copy of the harness than the one on the computer. Name the oldest version that works, and the command that updates the harness, in `needs`. Catervas then refuses to start an agent on an older copy, and tells the person which command to run. A harness that does not print its version is started without this check.
+
+```
+"needs": { "version": "2.1.328", "update": "claude update" }
 ```
 
 ## Messages during the work

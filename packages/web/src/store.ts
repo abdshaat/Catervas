@@ -898,19 +898,14 @@ class Store {
           : [...this.state.agents, agent],
       });
       if (agent.state === "running") {
-        const sendAll = () => {
-          for (const key of Object.keys(this.state.waiting)) {
-            const [owner, sessionId] = key.split(" ");
-            if (owner === agent.id && sessionId) this.sendWaiting(agent.id, sessionId);
-          }
-        };
+        const sendAll = () => this.sendAllWaiting(agent.id);
         // An agent that has just started again has new conversation states: one
         // from before may now be carried on, or may not. The list is read again
         // first, so that a waiting message goes where it can be carried on, and
         // does not start a new conversation because the list was out of date.
         const restarted = before !== undefined && before.state !== "running";
         if (restarted && Object.keys(this.state.waiting).some((key) => key.startsWith(`${agent.id} `))) {
-          void this.loadSessions(agent.id).then(sendAll);
+          void this.readFreshSessions(agent.id).then(sendAll);
         } else sendAll();
       }
     } else if (message.type === "groups") {
@@ -1084,16 +1079,17 @@ class Store {
     return read;
   }
 
-  private async loadSessions(agentId: string, quiet = false): Promise<void> {
+  /** Read an agent's thread list again. True when this reading was kept, false when it failed or a newer one overtook it. */
+  private async loadSessions(agentId: string, quiet = false): Promise<boolean> {
     const read = this.nextRead(agentId);
     const get = () => call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
     const list = quiet ? await get().catch(() => undefined) : await this.attempt(get);
-    if (!list || this.sessionReads.get(agentId) !== read) return;
+    if (!list || this.sessionReads.get(agentId) !== read) return false;
     const local = this.state.sessions[agentId]?.filter(row => this.isLocal(row.id)) ?? recoverLocal(agentId);
     const sessions = [...local, ...list.filter(row => !this.deleting.has(row.id))];
     if (quiet) {
       this.set({ sessions: { ...this.state.sessions, [agentId]: sessions } });
-      return;
+      return true;
     }
     const current = this.state.selectedSession[agentId];
     const keep = sessions.some((session) => session.id === current);
@@ -1104,6 +1100,7 @@ class Store {
         [agentId]: keep ? current! : (sessions[0]?.id ?? null),
       },
     });
+    return true;
   }
 
   /** Show one of the open agent's tabs. */
@@ -1539,6 +1536,71 @@ class Store {
     for (const key of [...this.sentAt.keys()]) if (key.startsWith(`${agentId} `)) this.sentAt.delete(key);
   }
 
+  /** Agents that wake up for a message written to them, until their thread list is read again after the start. */
+  private waking = new Set<string>();
+
+  /**
+   * A message written to a stopped agent (owner, 21 December 2026): the person does not press Start first. The message
+   * waits in its thread, the agent starts, and the thread list is read again before it goes, because only a running
+   * agent says which threads it can carry on: sent earlier, it would open a new thread. With no thread open, a new
+   * one opens, as from Home. Gives false when the agent did not start; the message then stays in the waiting list,
+   * where the person can take it back, and goes when the agent next starts.
+   */
+  async wakeAndSend(agentId: string, sessionId: string | null, text: string, attachments: Attached[] = []): Promise<boolean> {
+    if (sessionId === null) {
+      const opened = this.newSession(agentId);
+      this.wait(agentId, this.state.selectedSession[agentId]!, text, attachments);
+      return (await opened) !== undefined;
+    }
+    if (this.isLocal(sessionId)) {
+      // A new thread opens only once the agent runs, and then sends what waits in it.
+      this.wait(agentId, sessionId, text, attachments);
+      return (await this.openLocal(agentId, sessionId)) !== undefined;
+    }
+    // One wake for each agent: a message written while it wakes only joins the waiting list and the same wake.
+    this.waking.add(agentId);
+    this.wait(agentId, sessionId, text, attachments);
+    let wake = this.wakes.get(agentId);
+    if (!wake) {
+      wake = this.wake(agentId);
+      this.wakes.set(agentId, wake);
+    }
+    return await wake;
+  }
+
+  /** The wake of each agent now in progress, so that several messages share one. */
+  private wakes = new Map<string, Promise<boolean>>();
+
+  private async wake(agentId: string): Promise<boolean> {
+    let woke = false;
+    try {
+      woke = await this.ensureStarted(agentId);
+      if (woke) await this.readFreshSessions(agentId);
+    } finally {
+      this.wakes.delete(agentId);
+      this.waking.delete(agentId);
+    }
+    if (woke) this.sendAllWaiting(agentId);
+    return woke;
+  }
+
+  /**
+   * Read an agent's thread list until a reading is kept. Another reading can overtake one, such as one the live
+   * connection asks for when the agent runs, and a waiting message must not go before a list from after the start is
+   * kept. A few tries are enough; after them the message goes all the same, and at worst opens a new thread.
+   */
+  private async readFreshSessions(agentId: string): Promise<void> {
+    for (let tries = 0; tries < 5; tries += 1) if (await this.loadSessions(agentId)) return;
+  }
+
+  /** Send what waits in each of an agent's threads, where it is free. */
+  private sendAllWaiting(agentId: string): void {
+    for (const key of Object.keys(this.state.waiting)) {
+      const [owner, sessionId] = key.split(" ");
+      if (owner === agentId && sessionId) this.sendWaiting(agentId, sessionId);
+    }
+  }
+
   /** Keep a message until the agent is free in this conversation, then send it. */
   wait(agentId: string, sessionId: string, text: string, attachments: Attached[] = []): void {
     const key = `${agentId} ${sessionId}`;
@@ -1596,6 +1658,7 @@ class Store {
     const first = this.state.waiting[key]?.[0];
     if (!first || this.sending.has(key) || this.state.submitting[key]) return;
     if (this.state.agents.find((agent) => agent.id === agentId)?.state !== "running") return;
+    if (this.waking.has(agentId)) return;
     const events = this.state.events[agentId] ?? [];
     if (!freeFor(events, sessionId, this.sentAt.get(key) ?? null)) return;
     this.sending.add(key);

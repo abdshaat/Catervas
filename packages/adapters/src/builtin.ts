@@ -26,7 +26,12 @@ const MANIFESTS: HarnessManifestInput[] = [
     launch: {
       kind: "bridge",
       package: "@agentclientprotocol/claude-agent-acp",
-      version: "0.102.0",
+      // Since 0.108.1 a finished reply no longer ends with the error "Claude ended the turn without returning results
+      // for tool calls" when Claude Code's advisor gave no answer (their issue 1604). From 0.117.0 on, a message sent
+      // into the work waits for a command that still runs, where the guide says that Claude Code reads it at once.
+      version: "0.116.0",
+      // It hands Claude Code the connectors and settings over standard input, which Claude Code reads since 2.1.328.
+      needs: { version: "2.1.328", update: "claude update" },
     },
     env: {
       CLAUDE_CONFIG_DIR: "{{profile}}/.claude",
@@ -127,7 +132,7 @@ const MANIFESTS: HarnessManifestInput[] = [
     keyHelp:
       "To use your Claude subscription: open this agent’s Terminal tab, type claude setup-token and press Enter, sign in on the page it opens, then copy the long code it prints and paste it here. To pay as you go instead, paste an API key from the Anthropic Console.",
     // Claude Code can decide by itself what is safe to do. In its "default" mode it asks.
-    // Its modes, as claude-agent-acp 0.102.0 reports them: Manual ("default"),
+    // Its modes, as claude-agent-acp 0.116.0 reports them: Manual ("default"),
     // Accept edits, Plan, Auto (Claude decides what to ask) and Bypass permissions,
     // which never asks.
     askMode: { option: "mode", value: "default", neverAsks: ["bypassPermissions"] },
