@@ -177,3 +177,54 @@ describe("the chat of a stopped agent", () => {
     expect(composer).toMatch(/if \(!canWrite\(agent\)\) \{\s*void store\.wakeAndSend\(agent\.id, sessionId, message, files\);/);
   });
 });
+
+it("sends a message on when a second window was first, and shows no fault", async () => {
+  vi.useFakeTimers();
+  try {
+    await store.wakeAndSend("a", "old", "hello");
+    const answer = globalThis.fetch;
+    let refusals = 1;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/prompt") && refusals-- > 0) {
+        calls.push("refused");
+        return Response.json({ error: "Alex still works on the last message of this thread." }, { status: 423 });
+      }
+      return answer(url, init);
+    });
+    event("old", "turn.start");
+    event("old", "turn.end");
+    calls = [];
+    store.wait("a", "old", "from the second window");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(calls).toContain("refused");
+    expect(prompts()).toHaveLength(1);
+    expect(store.snapshot().waiting["a old"]).toBeUndefined();
+    expect(store.snapshot().problem).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("wakes the agent again when Catervas went away during the wake", async () => {
+  startAnswer = () => {
+    throw new TypeError("fetch failed");
+  };
+  expect(await store.wakeAndSend("a", "old", "hello")).toBe(false);
+  expect(store.snapshot().waiting["a old"]).toHaveLength(1);
+  startAnswer = () => {
+    running = true;
+    return Response.json(runningAgent);
+  };
+  (store as unknown as { wakeAgain(): void }).wakeAgain();
+  await vi.waitFor(() => expect(prompts()).toHaveLength(1));
+  expect(store.snapshot().waiting["a old"]).toBeUndefined();
+});
+
+it("does not wake an agent again by itself when its own start failed", async () => {
+  startAnswer = () => Response.json({ error: "The program is not installed." }, { status: 500 });
+  await store.wakeAndSend("a", "old", "hello");
+  calls = [];
+  (store as unknown as { wakeAgain(): void }).wakeAgain();
+  await Promise.resolve();
+  expect(calls).toEqual([]);
+});

@@ -102,13 +102,13 @@ describe("signing in and out", () => {
     }
   });
 
-  it("stops watching after ten minutes when the person never confirmed", async () => {
+  it("stops watching after half an hour when the person never confirmed", async () => {
     vi.useFakeTimers();
     try {
       vi.stubGlobal("window", { open: () => ({ location: { href: "" }, close: vi.fn() }), location: { href: "" } });
       const asked = daemon({ "POST /api/account/sign-in": { url: "https://accounts.catervas.example/link?state=x" }, "GET /api/account": none });
       await store.signInAccount();
-      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
       const looks = asked.length;
       await vi.advanceTimersByTimeAsync(60_000);
       expect(asked).toHaveLength(looks);
@@ -170,6 +170,6 @@ describe("the section in Settings", () => {
 
   it("is the first section of Settings, Accounts", () => {
     const settings = readFileSync(new URL("../src/GlobalSettings.tsx", import.meta.url), "utf8");
-    expect(settings).toMatch(/<CatervasAccountSection \/>\s*<Section\s*title="GitHub accounts"/);
+    expect(settings).toMatch(/<CatervasAccountSection \/>\s*<PhonesSection \/>\s*<Section\s*title="GitHub accounts"/);
   });
 });

@@ -10,7 +10,7 @@ import { ChatQuestions } from "./ChatQuestions";
 import { ThreadCard } from "./Threads";
 import { approvalsNewestFirst, drawnInThreads, questionsLeftOver, unsettledGroups, waitingOnYouCount, type ReasonGroup } from "./threadsLogic";
 const store = dashboard;
-import { Button, EmptyNote, orderedAnswers, PageHeader, Seal } from "./ui";
+import { Button, EmptyNote, onSinglePress, orderedAnswers, PageHeader, Seal } from "./ui";
 
 /**
  * Open the conversation that holds a question, and bring the question into
@@ -288,7 +288,7 @@ export function WaitingOnYou({
                           variant={variant}
                           className="max-w-full min-w-0"
                           title={option.label}
-                          onClick={() => void store.answer(agent.id, permission.id, option.id)}
+                          onClick={onSinglePress(() => void store.answer(agent.id, permission.id, option.id))}
                         >
                           <span className="truncate">{option.label}</span>
                         </Button>

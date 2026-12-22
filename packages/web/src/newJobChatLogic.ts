@@ -20,6 +20,11 @@ export interface JobChatSettings {
   time: string;
 }
 
+/** Who runs a new job until the person chooses: the first agent whose program Catervas still runs, or else the first one. */
+export function firstRunner<T extends { retired?: unknown }>(members: T[]): T | null {
+  return members.find((agent) => agent.retired === undefined) ?? members[0] ?? null;
+}
+
 /**
  * The agent the message goes to: the runner itself where it can chat, or else the first agent of the workspace that
  * can. An agent that only runs jobs has no chat of its own, and one whose program left Catervas cannot answer. Null when no agent of the workspace can chat.

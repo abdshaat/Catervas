@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AgentView, PendingPermission } from "@catervas/daemon";
 import { jobQuestionParts, questionAbout } from "./jobAnswers";
 import { store } from "./store";
-import { Button, orderedAnswers } from "./ui";
+import { Button, onSinglePress, orderedAnswers } from "./ui";
 
 /**
  * A job's question to the person, with its answers. Ask for changes opens a
@@ -58,7 +58,7 @@ export function JobQuestion({ agent, question }: { agent: Pick<AgentView, "id" |
             <Button
               key={option.id}
               variant={variant}
-              onClick={() => (option.id === "changes" ? setChanging(true) : void store.answer(agent.id, question.id, option.id))}
+              onClick={onSinglePress(() => (option.id === "changes" ? setChanging(true) : void store.answer(agent.id, question.id, option.id)))}
             >
               {option.label}
             </Button>

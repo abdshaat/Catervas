@@ -4,7 +4,7 @@ import { accountWords, onThisComputer } from "./catervasAccountLogic";
 import { PersonMark } from "./PersonMark";
 import { Section } from "./Settings";
 import { store, useCatervas } from "./store";
-import { Button, ConfirmButton } from "./ui";
+import { Button, onSinglePress, ConfirmButton } from "./ui";
 
 /**
  * Settings, Catervas account (owner, 21 December 2026). The account is optional: this section offers it and says
@@ -34,7 +34,7 @@ export function CatervasAccountSection() {
       title="Catervas account"
       icon={<CircleUserRound size={15} aria-hidden />}
       hint={account?.linked ? "This computer uses your Catervas account." : "Optional. An account puts your computers in one place."}
-      info="A Catervas account is optional. Your agents, files and chats stay on this computer either way. With an account, you connect Outlook, and later Gmail, with one press, with Catervas's own app and limits for each account. Without an account, you use an app of your own, by numbered steps. Catervas keeps your email address and the name of this computer at catervas.com, and no email."
+      info="A Catervas account is optional. Your agents, files and chats stay on this computer either way. Each phone that signs in to your account can control the agents on this computer, unless you switch phones off. With an account, you connect Outlook, and later Gmail, with one press, with Catervas's own app and limits for each account. Without an account, you use an app of your own, by numbered steps. Catervas keeps your email address and the name of this computer at catervas.com, and no email."
     >
       {words.problem && (
         <p role="alert" className="mb-2 max-w-prose text-[13px] text-ink-2">
@@ -53,7 +53,7 @@ export function CatervasAccountSection() {
           </a>
         )}
         {words.action === null ? null : words.action === "sign-in" ? (
-          <Button dense onClick={() => void store.signInAccount()}>
+          <Button dense onClick={onSinglePress(() => void store.signInAccount())}>
             Sign in
           </Button>
         ) : (
@@ -61,7 +61,7 @@ export function CatervasAccountSection() {
             dense
             aria-label="Sign out of your Catervas account"
             confirmLabel="Sign out"
-            question="Sign out on this computer? Email connections that use Catervas's app stop."
+            question="Sign out on this computer? Email connections that use Catervas's app stop, and your phones can no longer reach this computer."
             onConfirm={() => void store.signOutAccount()}
           >
             Sign out…

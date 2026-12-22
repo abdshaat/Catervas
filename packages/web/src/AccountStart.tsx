@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { WorkspaceColour } from "@catervas/core";
 import { PersonMark } from "./PersonMark";
 import { store, useCatervas } from "./store";
-import { Button, Cato, Logo } from "./ui";
+import { Button, onSinglePress, Cato, Logo } from "./ui";
 
 /**
  * The first screen of a new Catervas (owner, 21 December 2026): sign in or make an account, or continue without one.
@@ -53,7 +53,7 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
           <div className="mt-7 flex flex-col gap-2.5 [&_button]:min-h-11 [&_button]:w-full [&_button]:justify-center [&_button]:text-[15px]">
             {step === "ask" && (
               <>
-                <Button variant="primary" onClick={() => void signIn()}>
+                <Button variant="primary" onClick={onSinglePress(() => void signIn())}>
                   Sign in or create an account
                 </Button>
                 <Button onClick={() => onDone(false)}>Continue without an account</Button>
@@ -61,7 +61,7 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
             )}
             {step === "waiting" && (
               <>
-                <Button onClick={() => void signIn()}>Open the sign-in page again</Button>
+                <Button onClick={onSinglePress(() => void signIn())}>Open the sign-in page again</Button>
                 <Button variant="quiet" onClick={() => onDone(false)}>
                   Continue without an account
                 </Button>

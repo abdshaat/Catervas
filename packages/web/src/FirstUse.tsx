@@ -435,8 +435,8 @@ export function Checklist({ groupId }: { groupId: string }) {
         <div className="px-4 py-4">
           <p className="text-[14px] font-semibold">Your first piece of work is done.</p>
           <p className="mt-1 max-w-prose text-[13px] text-ink-2">
-            Next, ask the agent to put work on the Board, or make a workspace for another project from the switcher at the
-            top left.
+            Next, give the agent more work in a new thread, or make a workspace for another project from the switcher at
+            the top left.
           </p>
           <Button className="mt-3" onClick={() => void store.changeFirstUse({ hidden: true })}>
             Close the checklist

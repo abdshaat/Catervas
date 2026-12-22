@@ -1,4 +1,5 @@
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, type JsonWebKey } from "node:crypto";
+import { isRelayAddress } from "@catervas/remote";
 import { CatervasError } from "./errors.js";
 import type { Secrets } from "./vault.js";
 
@@ -15,6 +16,29 @@ import type { Secrets } from "./vault.js";
 
 /** Where the account service is, unless a setting names another, such as a test's stand-in. */
 export const ACCOUNTS_URL = "https://accounts.catervas.com";
+
+/** A phone that may reach this computer, as the account service tells of it. */
+export interface AccountPhone {
+  id: string;
+  name: string;
+  platform: "ios" | "android" | "web";
+  /** Its public key for the encrypted channel. */
+  channel: string;
+  /** Whether it signed in to the account, or was paired with a code of this computer. */
+  way: "account" | "code";
+}
+
+function isAccountPhone(value: unknown): value is AccountPhone {
+  const phone = value as Partial<AccountPhone> | null;
+  return (
+    typeof phone?.id === "string" &&
+    /^phn_[A-Za-z0-9_-]{1,76}$/.test(phone.id) &&
+    typeof phone.name === "string" &&
+    ["ios", "android", "web"].includes(phone.platform ?? "") &&
+    /^[A-Za-z0-9_-]{43}$/.test(phone.channel ?? "") &&
+    (phone.way === "account" || phone.way === "code")
+  );
+}
 
 /** What the dashboard is told about this copy's account. */
 export interface AccountView {
@@ -45,6 +69,8 @@ interface Link {
   name: string;
   privateJwk: JsonWebKey;
   tester: boolean;
+  /** The phone relay's address, where phones are open for this account. */
+  phoneRelay?: string | null;
 }
 
 /** A link under way, kept only in memory until the person confirmed it in the browser. */
@@ -89,6 +115,9 @@ function proofBy(privateJwk: JsonWebKey, iss: string, method: string, address: s
 export class CatervasAccount {
   private pending: Pending | null = null;
   private problem: string | null = null;
+  private readonly linkListeners: (() => void)[] = [];
+  private readonly relayListeners: (() => void)[] = [];
+  private readonly phoneListeners: ((phones: AccountPhone[], askedAt: number) => void)[] = [];
 
   constructor(
     private readonly vault: Secrets,
@@ -103,6 +132,33 @@ export class CatervasAccount {
   private link(): Link | null {
     const kept = this.vault.get(LINK_KEY);
     return kept ? (JSON.parse(kept) as Link) : null;
+  }
+
+  /** Be told when this copy is linked, or its link ends. */
+  onLinkChange(listener: () => void): void {
+    this.linkListeners.push(listener);
+  }
+
+  /** Be told which phones may reach this computer, as the account service says, with the time it was asked. */
+  onPhones(listener: (phones: AccountPhone[], askedAt: number) => void): void {
+    this.phoneListeners.push(listener);
+  }
+
+  /** Be told when the account service opens or closes phones for this account. */
+  onPhoneRelay(listener: () => void): void {
+    this.relayListeners.push(listener);
+  }
+
+  /**
+   * The phone relay's address, or null where phones are not open for this account, as the account service last said.
+   * It is kept with the link, so that phones also reach this computer after a restart without catervas.com.
+   */
+  get phoneRelay(): string | null {
+    return this.link()?.phoneRelay ?? null;
+  }
+
+  private linkChanged(): void {
+    for (const listener of this.linkListeners) listener();
   }
 
   /** What is known now, from this computer alone. It never calls the account service. */
@@ -177,6 +233,7 @@ export class CatervasAccount {
     const link: Link = { computer: answer.computer, account: answer.account.id ?? "", email: answer.account.email, person: answer.account.name || null, name: pending.name, privateJwk: pending.privateJwk, tester: false };
     this.vault.set(LINK_KEY, JSON.stringify(link));
     this.problem = null;
+    this.linkChanged();
     return this.view();
   }
 
@@ -214,6 +271,7 @@ export class CatervasAccount {
     if (this.computer !== computer) return this.view();
     this.vault.removePrefix(LINK_KEY);
     this.problem = NO_LONGER_LINKED;
+    this.linkChanged();
     return this.view();
   }
 
@@ -222,6 +280,7 @@ export class CatervasAccount {
     const asked = this.computer;
     if (asked === null) return this.view();
     for (let attempt = 0; attempt < 2; attempt++) {
+      const askedAt = this.now();
       let response: Response | null;
       try {
         response = await this.signed("GET", "/me");
@@ -230,13 +289,18 @@ export class CatervasAccount {
         return this.view();
       }
       if (!response) return this.view();
-      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean } | null;
+      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean; phoneRelay?: unknown; phones?: unknown[] } | null;
       // The person signed out, or linked again, while the service answered: the answer is about a link that is gone.
       const link = this.link();
       if (!link || link.computer !== asked) return this.view();
       if (response.ok && answer?.account?.email) {
-        this.vault.set(LINK_KEY, JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true }));
+        const phoneRelay = typeof answer.phoneRelay === "string" && isRelayAddress(answer.phoneRelay) ? answer.phoneRelay : null;
+        const next = JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true, phoneRelay });
+        // The whole vault is written anew for each change, so an answer with no news writes nothing.
+        if (next !== JSON.stringify(link)) this.vault.set(LINK_KEY, next);
         this.problem = null;
+        if (phoneRelay !== (link.phoneRelay ?? null)) for (const listener of this.relayListeners) listener();
+        if (Array.isArray(answer.phones)) for (const listener of this.phoneListeners) listener(answer.phones.filter(isAccountPhone), askedAt);
         return this.view();
       }
       // The key and the service no longer agree, or the person removed this computer: the person links again.
@@ -257,12 +321,43 @@ export class CatervasAccount {
     await this.signed("POST", `/connections/${encodeURIComponent(id)}/end`, "{}").catch(() => null);
   }
 
+  /**
+   * Register a phone that was paired on this computer, so that the relay admits it. The account service is given the
+   * phone's name and the public half of its key, and gives it an id.
+   */
+  async addPhone(phone: { name: string; platform: string; channel: string; key: { kty: string; crv: string; x: string; y: string } }): Promise<string> {
+    const response = await this.signed("POST", "/phones", JSON.stringify(phone)).catch(() => {
+      throw new CatervasError(502, "Your computer could not reach catervas.com to add this phone. Try again.");
+    });
+    const answer = (await response?.json().catch(() => null)) as { phone?: string; words?: string } | null;
+    if (!response?.ok || typeof answer?.phone !== "string") throw new CatervasError(response?.status ?? 409, answer?.words ?? "catervas.com could not add this phone. Try again.");
+    return answer.phone;
+  }
+
+  /**
+   * Name this computer's public key for the encrypted channel, so that the phones of the account find it, or null when
+   * no phone may reach it. Gives whether the account service took it.
+   */
+  async publishChannel(channel: string | null): Promise<boolean> {
+    return (await this.signed("POST", "/channel-key", JSON.stringify({ channel })).catch(() => null))?.ok === true;
+  }
+
+  /**
+   * Tell the account service that a phone was removed on this computer. Gives whether the phone is gone there: it said
+   * yes, or it knows no such phone. This computer refuses the phone either way.
+   */
+  async removePhone(id: string): Promise<boolean> {
+    const response = await this.signed("POST", `/phones/${encodeURIComponent(id)}/remove`, "{}").catch(() => null);
+    return response !== null && (response.ok || response.status === 404);
+  }
+
   /** Sign out on this computer: tell the account service when it can be reached, and forget the key either way. */
   async signOut(): Promise<AccountView> {
     await this.signed("POST", "/unlink", "{}").catch(() => null);
     this.vault.removePrefix(LINK_KEY);
     this.pending = null;
     this.problem = null;
+    this.linkChanged();
     return this.view();
   }
 }

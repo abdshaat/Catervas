@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadManifests, registerAdapter } from "@catervas/adapters";
-import { catervasHome, daemonPaths, setting } from "@catervas/core";
+import { catervasHome, daemonPaths, DEFAULT_OWNER, setting } from "@catervas/core";
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
 import { Backups } from "./backup.js";
@@ -26,6 +26,8 @@ import { ConnectorSignIn, appReturnAddress } from "./oauth.js";
 import { OwnApps, type AppProvider, type OwnApp } from "./own-apps.js";
 import { SLACK_READ_SCOPES } from "./slack-messages.js";
 import { ACCOUNTS_URL, CatervasAccount } from "./catervas-account.js";
+import { Phones } from "./phones/phones.js";
+import type { LinkTimes } from "./phones/relay-link.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "./sign-in-relay.js";
 import { CallLimits, NO_LIMITS, type CallLimitsOptions } from "./call-limits.js";
 import { MICROSOFT_ENDPOINTS, MicrosoftApp, type MicrosoftClient, type MicrosoftEndpoints } from "./microsoft.js";
@@ -51,6 +53,7 @@ export type {
   WorkspaceSpending,
   WorkspaceThread,
 } from "./manager.js";
+export type { PhoneView, PhonesView } from "./phones/phones.js";
 export type { WorkspaceNotice } from "./store-workspace.js";
 export type { RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 export {
@@ -164,6 +167,14 @@ export interface DaemonOptions {
    * CATERVAS_ACCOUNTS, or else catervas.com's. A copy with no linked account never calls it.
    */
   accounts?: string | null;
+  /**
+   * The address of the phone relay, such as a test's stand-in, or null for none. Left out, the setting
+   * CATERVAS_PHONE_RELAY ("off" for none), or else the address that the account service tells an account that phones
+   * are open for. Without one, Settings shows nothing about phones.
+   */
+  phoneRelay?: string | null;
+  /** How long the connection to the phone relay waits and how often it checks itself. Tests make it short. */
+  phoneTimes?: LinkTimes & { freshMs?: number };
   /**
    * Catervas's limits on calls to the services it reaches with Catervas's own apps, or null for none. A test gives
    * its own; the setting CATERVAS_CALL_LIMITS=off switches them off.
@@ -419,6 +430,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     setting("WEB_DIR") ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
   // Whether a newer release of Catervas exists, asked of GitHub at most once a day and only told to the person.
   const updates = new UpdateCheck({ home, ...options.updates });
+  let phones: Phones;
   const backups = new Backups(home, vault.key);
   const storage = new Storage(home, {
     oldConversations: (before) => manager.oldConversations(before),
@@ -449,9 +461,26 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     ownApps,
     ...(signInRelay && { signInRelay }),
     account,
+    phones: () => phones,
     accountReturn: () => `${baseUrl()}/api/account/callback`,
     computerName: () => os.hostname(),
     home,
+  });
+  const phoneRelay = options.phoneRelay === undefined ? setting("PHONE_RELAY") : options.phoneRelay;
+  phones = new Phones({
+    vault,
+    account,
+    relay: phoneRelay === "off" ? null : phoneRelay?.replace(/\/$/, ""),
+    computerName: () => os.hostname(),
+    version: () => ownInstall()?.version ?? "",
+    answer,
+    // The number of events of an agent is for the people who may read it, as its events are.
+    newestEvent: (agentId) => {
+      const place = store.agents.getAgent(agentId) ? manager.rights.placeOfAgent(agentId) : null;
+      return place !== null && manager.rights.may(DEFAULT_OWNER, "converse", place) ? manager.lastEventNumber(agentId) : null;
+    },
+    own: () => ({ url: baseUrl(), token }),
+    ...(options.phoneTimes && { times: options.phoneTimes, againMs: options.phoneTimes.pingMs, freshMs: options.phoneTimes.freshMs }),
   });
   await app.listen({ port, host: "127.0.0.1" });
   port = (app.server.address() as AddressInfo).port;
@@ -506,6 +535,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   // Notices that were waiting when Catervas went down are handed over now.
   manager.notices.boot();
   updates.start();
+  phones.start();
   // The desktop app opens on the start page, so the helper of the first agent is fetched while the person reads it.
   if (setting("DESKTOP") === "1") void manager.fetchHelpers();
 
@@ -528,6 +558,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       clearInterval(limitTimer);
       await activeLimitCheck;
       updates.stop();
+      phones.close();
       await backups.close();
       await storage.close();
       // Closing stops new connections at once, then waits for open requests to end.
