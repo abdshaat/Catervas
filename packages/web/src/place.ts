@@ -49,6 +49,8 @@ export interface Whereabouts {
   /** What decides whether the first-use question covers the page, as `App.tsx` decides it. */
   firstUse?: { asked: boolean } | null;
   askingFirstUse?: boolean;
+  /** The start page waits for a sign-in, over the chat of the agent that it made. */
+  agentUnderStart?: boolean;
   agents?: unknown[];
   groups?: unknown[];
 }
@@ -67,7 +69,8 @@ export function questionShown(state: Pick<Whereabouts, "firstUse" | "askingFirst
 
 /** The place the state shows, or null where there is nothing worth coming back to. */
 export function shownPlace(state: Whereabouts): Place | null {
-  if (questionShown(state)) return { page: "start" };
+  // A reload during the first sign-in opens the agent's chat, which goes on with it.
+  if (questionShown(state) && !state.agentUnderStart) return { page: "start" };
   if (state.page === "agents") {
     if (!state.selectedAgentId) {
       // With no agent at all, the Agents place is the Welcome page, which Home shows too.

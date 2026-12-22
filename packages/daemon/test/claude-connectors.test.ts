@@ -263,7 +263,7 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     await client.call("POST", `/api/agents/${agent.id}/stop`);
     // An account without connectors is asked for them three times, which takes some seconds.
     connectors();
-    const again = vi.spyOn(client.daemon.manager as unknown as { restartToConnect: () => Promise<void> }, "restartToConnect");
+    const again = vi.spyOn(client.daemon.manager as unknown as { restartToConnect: (id: string) => Promise<void> }, "restartToConnect");
     try {
       await post(agent.id, "sign-in");
       fs.writeFileSync(path.join(account, "approved"), "yes");
@@ -273,7 +273,8 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
       expect((await view(agent.id)).checking).toBe(true);
       await vi.waitFor(async () => expect((await view(agent.id)).checking).toBe(false), { timeout: 20_000, interval: 100 });
       await new Promise((resolve) => setTimeout(resolve, 2_000));
-      expect(again).not.toHaveBeenCalled();
+      // Agents of the tests before this one can still start again.
+      expect(again.mock.calls.filter(([id]) => id === agent.id)).toEqual([]);
       expect((await client.agent(agent.id)).state).toBe("running");
     } finally {
       fs.rmSync(path.join(account, "approved"), { force: true });

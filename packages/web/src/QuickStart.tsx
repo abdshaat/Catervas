@@ -85,6 +85,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
     // Behind this page the agent's chat is open already, with the message in its box. A reload in the middle of the
     // sign-in then shows both, and nothing that the person wrote is lost.
     keepChatDraft(chatDraftKey(agentId, null), text);
+    store.askFirstUse(true, true);
     void store.selectAgent(agentId, "chat");
     await store.changeFirstUse({ use: "other", asked: true }, { keepAsking: true });
     return next;

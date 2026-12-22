@@ -122,6 +122,8 @@ export interface State {
   firstUse: FirstUseView | null;
   /** True while the first-use question is shown again because the person asked for it. */
   askingFirstUse: boolean;
+  /** True while the start page waits for a sign-in, over the chat of the agent that it made. */
+  agentUnderStart: boolean;
   /** Groups of agents that use one set of connections. */
   groups: GroupView[];
   /** The person using this dashboard, or null until known. */
@@ -359,6 +361,7 @@ class Store {
     voice: null,
     firstUse: null,
     askingFirstUse: false,
+    agentUnderStart: false,
     me: null,
     people: {},
     viewers: {},
@@ -514,7 +517,7 @@ class Store {
     const back = placeToOpen(place, { agents: this.state.agents, groups: this.state.groups, offers: this.state.offers });
     if (!back || !place) return false;
     // Any place but the first-use question takes the question away, and closes an agent's settings.
-    const leaving = { askingFirstUse: back.askingFirstUse === true, settingsPanel: null };
+    const leaving = { askingFirstUse: back.askingFirstUse === true, agentUnderStart: false, settingsPanel: null };
     if (place.page === "agents") {
       // The composer reads the draft on its first render. Restore queued words
       // before selecting a temporary URL, even if the session list is slow.
@@ -2051,8 +2054,8 @@ class Store {
   }
 
   /** Show the first-use question again, or stop showing it without an answer. */
-  askFirstUse(asking: boolean): void {
-    this.set({ askingFirstUse: asking });
+  askFirstUse(asking: boolean, overAgent = false): void {
+    this.set({ askingFirstUse: asking, agentUnderStart: asking && overAgent });
   }
 
   /** Save the owner's choice of speech service. True when it was accepted. */
@@ -3560,6 +3563,7 @@ const MOVES: (keyof State)[] = [
   "selectedItem",
   "globalSection",
   "askingFirstUse",
+  "agentUnderStart",
   // The person's answer to the first-use question takes the question away. The answer can come back over the live
   // connection before the dashboard's own call returns, so it moves the person whichever way it arrives.
   "firstUse",
