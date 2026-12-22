@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { ChatMail, mailAgents, loadMailAccounts } from "../src/PersonalMail";
+import { MailCard, type MailReview } from "../src/MailApproval";
+import { mailAgents, loadMailAccounts } from "../src/PersonalMail";
+import { buildTranscript } from "../src/chat";
 import { hostOffers } from "../src/hostOffers";
 import { store } from "../src/store";
 
@@ -28,8 +30,45 @@ it("only offers chat agents from the active workspace for personal email", () =>
   expect(ids("empty")).toEqual([]);
   expect(ids("loose")).toEqual([]);
 });
-it("keeps mail review separate from the message box buttons", () => {
-  expect(renderToStaticMarkup(createElement(ChatMail, { agent: agents[1]!, thread: "t", busy: false }))).toBe("");
+const card = (review: Partial<MailReview>) =>
+  renderToStaticMarkup(
+    createElement(MailCard, { agentName: "Sam", service: "outlook", review: { idOfReview: "r1", address: "me@example.org", action: "search", ...review } as MailReview, busy: false, error: "", answer: () => undefined }),
+  );
+const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+
+it("asks about a search in one card of the chat, not in a window", () => {
+  const html = card({ query: "invoice" });
+  expect(html).not.toContain("dialog");
+  expect(html).not.toContain("autofocus");
+  expect(words(html)).toContain("Sam wants to search your Outlook email");
+  expect(words(html)).toContain("invoice");
+  expect(words(html)).toContain("me@example.org");
+  expect([...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((each) => words(each[1]!))).toEqual(["Allow", "Allow reading in this chat", "Don't allow"]);
+});
+it("names an email to read by its subject and sender, never by its number", () => {
+  const known = words(card({ action: "read", id: "AAMkAGI2=", about: { subject: "Invoice 42", from: "Kim" } }));
+  expect(known).toContain("Sam wants to read an email in Outlook");
+  expect(known).toContain("Invoice 42");
+  expect(known).toContain("Kim");
+  const unknown = words(card({ action: "read", id: "AAMkAGI2=" }));
+  expect(known + unknown).not.toContain("AAMkAGI2=");
+});
+it("shows the whole email before it is sent, and leaves out empty copies", () => {
+  const html = card({ action: "send", to: ["kim@example.org"], subject: "Hello", body: "First line\nSecond line", bcc: ["boss@example.org"] });
+  const text = words(html);
+  for (const part of ["Sam wants to send this email", "me@example.org", "kim@example.org", "Hello", "First line", "Second line", "Bcc", "boss@example.org"]) expect(text).toContain(part);
+  expect(text).not.toMatch(/\bCc\b/);
+  expect(text).not.toContain("None");
+  expect([...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((each) => words(each[1]!))).toEqual(["Send", "Don't send"]);
+});
+it("shows what Google asks in the same card, with one yes", () => {
+  const html = card({ query: "invoice", google: "Allow this app to search?" });
+  expect(words(html)).toContain("Allow this app to search?");
+  expect([...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((each) => words(each[1]!))).toEqual(["Allow", "Don't allow"]);
+});
+it("keeps the email question in its place in the chat", () => {
+  const events = [{ type: "permission.request", id: "catervas-ask-r1", tool: "search your Outlook email", options: [], review: "email" }].map((event, index) => ({ seq: index + 1, sessionId: "s", ts: 1, event }));
+  expect(buildTranscript(events as never, "s").items).toMatchObject([{ kind: "permission", review: "email" }]);
 });
 it("does not assume that an older service supports personal email", () => {
   expect(hostOffers({ agents: true }).personalMail).toBe(false);
