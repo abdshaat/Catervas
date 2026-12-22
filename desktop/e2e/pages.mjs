@@ -85,6 +85,19 @@ async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "
   await page.getByRole("button", { name: `Connect ${plan}` }).waitFor();
   await page.waitForTimeout(300);
   await page.screenshot({ path: name("5-cancelled") });
+  if (plan === "Claude" && width > 1000) {
+    // The person approves this time. The page makes room for the chat at once, with the message in it.
+    await page.getByRole("button", { name: `Connect ${plan}` }).click();
+    const again = page.getByRole("link", { name: /Open the (page again|sign-in page)/ });
+    await again.waitFor({ timeout: 20_000 });
+    await page.bringToFront();
+    const back = new URL(await again.getAttribute("href")).searchParams.get("redirect_uri");
+    await fetch(`${back}?code=yes`);
+    await page.getByRole("heading", { name: "What should your agent do first?" }).waitFor({ state: "detached", timeout: 15_000 });
+    await page.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: name("6-chat") });
+  }
   await page.close();
 }
 for (const [name, programs, options] of [

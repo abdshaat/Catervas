@@ -131,8 +131,8 @@ try {
   check("the browser comes back to Catervas by itself", approved);
   const said = Date.now();
   mark("approved");
-  const box = page.getByText("Build a one-page website for my bakery").first();
-  await box.waitFor({ timeout: 60_000 });
+  await page.getByRole("heading", { name: "What should your agent do first?" }).waitFor({ state: "detached", timeout: 60_000 });
+  await page.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 20_000 });
   mark("the chat is open with the message in it");
   await shoot(page, "06-chat");
   if (process.env.WALK_ANSWER !== "no") {
