@@ -257,9 +257,10 @@ describe("the check after a merge", () => {
     github.setCode("catervas/Shop", "main", commit(tip), code);
     expect(await check()).toEqual([expect.objectContaining({ repository: "catervas/Shop", to: commit(tip), old: [expect.objectContaining({ area: "tools" })] })]);
 
-    // It moves back, and a repository of another name takes nothing.
+    // It moves back, here with a build by the person, and a repository of another name takes nothing.
     await choose(["me/Shop"]);
-    await check();
+    await client.call("POST", `/api/workspaces/${space.id}/context/codemap/build`, { repository: "me/Shop" });
+    expect((await text(core.id)).items!.map((item) => item.text)).toEqual(["Prices are in cents."]);
     expect(new Set((await mapped()).map((file) => file.repository))).toEqual(new Set(["me/Shop"]));
     await choose(["catervas/other"]);
     await check();

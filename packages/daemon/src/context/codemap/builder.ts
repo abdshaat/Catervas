@@ -138,6 +138,8 @@ export class CodemapBuilder {
   /** Build the code map of one connected repository at the tip of the base branch. */
   async build(groupId: string, repository: string): Promise<CodemapBuild> {
     const { accountId, repository: name, all } = this.connected(groupId, repository);
+    // A first build under a repository's new name takes over the map and the lessons of the old name.
+    this.followMoved(groupId);
     const key = `${groupId}\n${name.toLowerCase()}`;
     if (this.running.has(key)) throw new CatervasError(409, `The code map of ${name} is being built already. Wait for it to finish.`);
     this.running.add(key);
