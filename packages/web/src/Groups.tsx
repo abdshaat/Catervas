@@ -328,7 +328,7 @@ function Workspace({
           </span>
         </div>
       </header>
-      <div ref={tabPanel} id="ws-view" role="region" aria-labelledby={`ws-tab-${tab}`} className={`space-y-4 px-4 pt-4 pb-10 md:px-6 ${SETTINGS_TABS.includes(tab) ? "mx-auto w-full max-w-[52rem] md:pt-6" : ""}`}>
+      <div ref={tabPanel} id="ws-view" role="region" aria-labelledby={`ws-tab-${tab}`} className={`space-y-4 px-4 pt-4 pb-10 md:px-6 ${SETTINGS_TABS.includes(tab) ? `mx-auto w-full md:pt-6 ${tab === "context" ? "max-w-[72rem]" : "max-w-[52rem]"}` : ""}`}>
         {waiting.length > 0 && (
           <div role="status" className="notice pop-in flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-[13px]">
             <span className="min-w-0 flex-1">
@@ -508,7 +508,7 @@ function Workspace({
         {tab === "goal" && offers.agents && <GoalPanel group={group} />}
         {tab === "artifacts" && items !== null && <PagesDashboard key={group.id} group={group} items={artifacts} />}
         {tab === "design-system" && offers.designSystem && <DesignSystemApp group={group} />}
-        {tab === "context" && <ContextCenter group={group} />}
+        {tab === "context" && <ContextCenter key={group.id} group={group} />}
         {tab === "members" && (
           <MembersView group={group} people={groupPeople} />
         )}

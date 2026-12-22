@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, baseBranchOf, type WorkflowName } from "@catervas/core";
+import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, itemsText, namedBaseBranch, repositoryBranches, type ContextItem, type WorkflowName } from "@catervas/core";
+import { fitScores } from "../relevance.js";
 import type { ContextCenter } from "./context-center.js";
 
 /*
@@ -57,37 +58,117 @@ export function workflowFilePath(workflow: WorkflowName): string {
 }
 
 /**
+ * What a workflow says about the base branch, from the project description: the branch of each repository it names, or
+ * the one branch it names, or, when it names none, where to find it. Catervas never states a branch it does not know:
+ * an agent that believes it opens its pull request against the wrong one.
+ */
+export function baseBranchWords(project: string): string {
+  const own = repositoryBranches(project);
+  if (own.length > 0) {
+    const each = own.map(({ repository, branch }) => `\`${branch}\` for \`${repository}\``).join(", ");
+    return `The base branch is ${each}. In the steps below, "the base branch" means the one of the repository you change.`;
+  }
+  const branch = namedBaseBranch(project);
+  if (branch !== null) return `The base branch of this project is \`${branch}\`. In the steps below, "the base branch" means this branch.`;
+  return 'The project description names no base branch. Use the one that the repository\'s own rules name, such as its CONTRIBUTING.md or AGENTS.md, or else its default branch. In the steps below, "the base branch" means that branch.';
+}
+
+/**
  * A workflow as plain Markdown: its title, when to use it, the base branch and the
  * person's steps, unchanged. It has no skill header, because the program reads it as a file the note names.
  */
-export function workflowFileText(workflow: WorkflowName, text: string, baseBranch: string): string {
+export function workflowFileText(workflow: WorkflowName, text: string, project: string): string {
   const { title, description } = DEFAULT_WORKFLOWS[workflow];
-  return [
-    `# ${title}`,
-    "",
-    description.replace(/\s*\n\s*/g, " "),
-    "",
-    `The base branch of this project is \`${baseBranch}\`. In the steps below, "the base branch" means this branch.`,
-    "",
-    text.trim(),
-    "",
-  ].join("\n");
+  return [`# ${title}`, "", description.replace(/\s*\n\s*/g, " "), "", baseBranchWords(project), "", text.trim(), ""].join("\n");
 }
 
-/** The code map as the note gives it: the index of each repository under its name, or "" when no index has text. */
-export function codemapText(indexes: { repository: string | null; text: string }[]): string {
-  return indexes
+/** The most characters of the lessons under the code maps, of those in the note of a run, and of one lesson there. */
+export const LESSON_LIMITS = { characters: 2000, run: 900, each: 120 } as const;
+
+/** A lesson that sits in a code map note: its area, and the item. */
+export interface NoteLesson {
+  repository: string;
+  area: string;
+  item: Pick<ContextItem, "text" | "date">;
+}
+
+/** A lesson's start on one line, cut at a word. */
+function lessonStart(text: string): string {
+  const line = text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/</g, "‹").replace(/>/g, "›").replace(/\s+/g, " ").trim();
+  if (line.length <= LESSON_LIMITS.each) return line;
+  const cut = line.slice(0, LESSON_LIMITS.each - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), LESSON_LIMITS.each - 30)).trimEnd()}…`;
+}
+
+/**
+ * The lessons that sit in the code map notes, one line for each, those that fit the request first and then the
+ * newest. A lesson in a note helps only an agent that opens the note, and nothing else says that it is there: on 21
+ * December 2026 four conversations repeated a fault whose lesson was in a note that none of them opened.
+ */
+export function lessonLines(lessons: readonly NoteLesson[], request = "", limit: number = LESSON_LIMITS.characters): string[] {
+  if (lessons.length === 0) return [];
+  const scores = fitScores(request, lessons.map((lesson) => `${lesson.area} ${lesson.item.text}`));
+  const ordered = lessons.map((lesson, at) => ({ lesson, at, score: scores[at]! })).sort((a, b) => b.score - a.score || b.lesson.item.date.localeCompare(a.lesson.item.date) || a.at - b.at);
+  const repositories = [...new Set(lessons.map((lesson) => lesson.repository))];
+  const short = (repository: string) => repository.slice(repository.lastIndexOf("/") + 1);
+  // One repository needs no name, and the name without its owner is enough when no other has the same.
+  const named = (repository: string) =>
+    repositories.length === 1 ? "" : `${repositories.some((other) => other !== repository && short(other) === short(repository)) ? repository : short(repository)}/`;
+  const lines = ["Lessons in the notes, each by its start (open the note of its area for the whole text):"];
+  let used = lines[0]!.length;
+  let left = 0;
+  for (const { lesson } of ordered) {
+    const line = `- ${named(lesson.repository)}${lesson.area}: ${lessonStart(lesson.item.text)}`;
+    if (used + line.length + 1 > limit) left += 1;
+    else {
+      lines.push(line);
+      used += line.length + 1;
+    }
+  }
+  if (left > 0) lines.push(`- and ${left} more in the notes`);
+  return lines;
+}
+
+/** The code map as the note gives it: the index of each repository under its name, then the lessons of its notes, or "" when no index has text. */
+export function codemapText(indexes: { repository: string | null; text: string }[], lessons: readonly NoteLesson[] = [], request = ""): string {
+  const maps = indexes
     .filter((index) => index.text.trim() !== "")
     .sort((a, b) => (a.repository ?? "").localeCompare(b.repository ?? ""))
-    .map((index) => `## ${index.repository ?? "Code map"}\n\n${index.text.trim()}`)
-    .join("\n\n");
+    .map((index) => `## ${index.repository ?? "Code map"}\n\n${index.text.trim()}`);
+  if (maps.length === 0) return "";
+  return [...maps, lessonLines(lessons, request).join("\n")].filter(Boolean).join("\n\n");
 }
 
-/** The code map notes as files, from the newest version of each; a note with no text is left out. */
+/** The files of one kind in a workspace's Context center, each as its newest version holds it. */
+const filesOf = (context: ContextCenter, groupId: string, kind: string) =>
+  context
+    .list(groupId)
+    .files.filter((file) => file.kind === kind)
+    .map((file) => context.read(groupId, file.id));
+
+/** Every lesson that sits in a code map note of a workspace. */
+export function noteLessons(context: ContextCenter, groupId: string): NoteLesson[] {
+  return filesOf(context, groupId, "codemap-note").flatMap((note) => (note.items ?? []).map((item) => ({ repository: note.repository ?? "", area: note.name, item })));
+}
+
+/** The code map of a workspace as the note gives it, with the lessons of its notes. */
+export function codemapForNote(context: ContextCenter, groupId: string, request = ""): string {
+  return codemapText(filesOf(context, groupId, "codemap-index"), noteLessons(context, groupId), request);
+}
+
+/**
+ * The code map notes as files, from the newest version of each; a note with no text is left out. A note marked old that
+ * the index of its repository does not name is of an area that is gone: it is delivered only for its lessons.
+ */
 function noteFiles(context: ContextCenter, groupId: string, files: ReturnType<ContextCenter["list"]>["files"]): ContextHomeFile[] {
+  const indexes = new Map(files.filter((file) => file.kind === "codemap-index").map((file) => [file.repository, context.read(groupId, file.id).text]));
+  const gone = (note: { repository: string | null; name: string; old: boolean }) =>
+    note.old && indexes.has(note.repository) && !indexes.get(note.repository)!.includes(`/${codemapNotePath(note.repository ?? "", note.name)}`);
   return files
     .filter((file) => file.kind === "codemap-note")
     .map((summary) => context.read(groupId, summary.id))
+    .filter((note) => note.text.trim() !== "")
+    .map((note) => (gone(note) ? { ...note, text: itemsText(note.items ?? []) } : note))
     .filter((note) => note.text.trim() !== "")
     .map((note) => ({ path: codemapNotePath(note.repository ?? "", note.name), content: `${note.text.trimEnd()}\n` }));
 }
@@ -99,11 +180,11 @@ function noteFiles(context: ContextCenter, groupId: string, files: ReturnType<Co
 export function contextFolderFiles(context: ContextCenter, groupId: string): ContextHome {
   const write = noteFiles(context, groupId, context.list(groupId).files);
   const remove: string[] = [];
-  const baseBranch = baseBranchOf(context.byName(groupId, "project", "project")?.text ?? "");
+  const project = context.byName(groupId, "project", "project")?.text ?? "";
   for (const workflow of WORKFLOW_NAMES) {
     const text = context.byName(groupId, "workflow", workflow)?.text ?? "";
     if (text.trim() === "") remove.push(workflowFilePath(workflow));
-    else write.push({ path: workflowFilePath(workflow), content: workflowFileText(workflow, text, baseBranch) });
+    else write.push({ path: workflowFilePath(workflow), content: workflowFileText(workflow, text, project) });
   }
   return { write, remove, owned: CONTEXT_FOLDER.root };
 }

@@ -136,6 +136,18 @@ export const AgentEvent = z.discriminatedUnion("type", [
     input: z.unknown().optional(),
     options: z.array(PermissionOption),
     /**
+     * Set for a question about the person's email ("email"), and for the emails that the agent wrote and that wait
+     * for the person to send them ("drafts", answered with "<sent>/<all>"). Its card in the chat reads the details from the email route, which
+     * only that person can reach, so the question itself holds none of them: it also goes to Waiting on you, Discord
+     * and Slack. It has no answers of its own (`options` is empty).
+     */
+    review: z.enum(["email", "drafts"]).optional(),
+    /**
+     * Set when Catervas answers the harness's question itself, as for its own tools and for a connector's tool that it
+     * checks itself. The person never saw this question, so the chat does not say that they answered it.
+     */
+    auto: z.boolean().optional(),
+    /**
      * The call that started the subagent that asks, when a subagent asked in the main conversation. Not
      * `parent`, which would take the question out of the main chat. Only conversations from before 21 December 2026
      * hold it.
