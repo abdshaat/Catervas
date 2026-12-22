@@ -111,7 +111,7 @@ export class ManagerViews {
     );
     const writing = running && live !== undefined && live.busy.size > 0;
     const waits = running && live !== undefined && waitingSessions(live, Date.now()).length > 0;
-    const activity: AgentActivity = permissions.length > 0 ? "awaiting-approval" : writing || waits ? "busy" : "idle";
+    const activity: AgentActivity = permissions.some((permission) => permission.review !== "drafts") ? "awaiting-approval" : writing || waits ? "busy" : "idle";
     const { spec } = record;
     const used = this.host.uses(spec);
     const modelPicks = this.host.modelPicks(spec);
@@ -190,7 +190,7 @@ export class ManagerViews {
     const writing = running && live?.busy.has(session.id) === true;
     const waits = running && current && live !== undefined && waitsOnResult(live, session.id, Date.now());
     const working = writing || waits;
-    const asked = writing && [...live!.permissions.values()].some((permission) => permission.sessionId === session.id);
+    const asked = writing && [...live!.permissions.values()].some((permission) => permission.sessionId === session.id && permission.review !== "drafts");
     const pullRequest = session.remote?.pullRequest ?? null;
     // Only a thread's model and effort are its own; the program's hidden options stay hidden here too.
     const hidden = getAdapter(record.spec.harness.id)?.hideOptions ?? [];

@@ -50,10 +50,9 @@ it("blocks mail until approval and cancels a pending review on disconnect", asyn
     mailKey(scope),
     JSON.stringify({ address: "me@example.org", token: "token", expires: Date.now() + 360000, send: true }),
   );
-  const task = box.use(scope, "t", { action: "send", to: ["you@example.org"], body: "Hi", subject: "Hello" }, () => true);
-  const review = box.review(scope, "t")!;
-  expect(review.body).toBe("Hi");
-  expect(box.review(scope, "other")).toBeUndefined();
+  const task = box.use(scope, "t", { action: "search", query: "hello" }, () => true);
+  expect(box.reviews(scope, "t")).toMatchObject([{ action: "search", query: "hello" }]);
+  expect(box.reviews(scope, "other")[0]).toBeUndefined();
   box.disconnect(scope);
   await expect(task).rejects.toThrow();
   expect(http).not.toHaveBeenCalled();
@@ -130,7 +129,7 @@ it("supports private setup and cancellation through the authenticated dashboard"
   }
 });
 
-it("a real dashboard and stand-in agent require one review in the exact thread, even with full access", async () => {
+it("keeps an email of the agent in draft until the person sends it, even with full access", async () => {
   const home = tempHome();
   const real = globalThis.fetch;
   const api = vi.fn(async (url: string, init: RequestInit) => {
@@ -163,24 +162,17 @@ it("a real dashboard and stand-in agent require one review in the exact thread, 
     }
     const { id: thread } = await client.newSession(agent.id);
     const input = { provider: "gmail", action: "send", to: ["sam@example.org"], subject: "Review", body: "Sample text" };
-    const reply = client.ask(agent.id, thread, "workspace-tool personal_mail " + JSON.stringify(input));
-    let id = "";
-    await vi.waitFor(
-      async () => {
-        const dashboard = await client.call<{ gmail: { review?: { idOfReview: string; body: string } } }>(
-          "GET",
-          path + "?thread=" + thread,
-        );
-        expect(dashboard.gmail.review?.body).toBe(input.body);
-        id = dashboard.gmail.review!.idOfReview;
-      },
-      { timeout: 5000 },
-    );
-    expect(await client.call("GET", path + "?thread=another")).not.toHaveProperty("gmail.review");
-    const approval = { provider: "gmail", action: "answer", thread, id, allow: true };
-    await client.call("POST", path, approval);
-    await expect(client.call("POST", path, approval)).rejects.toThrow("expired");
-    expect(await reply).toContain("accepted");
+    // The agent does not wait: its reply ends while the email is in draft.
+    expect(await client.ask(agent.id, thread, "workspace-tool personal_mail " + JSON.stringify(input))).toContain("in draft");
+    expect(api.mock.calls.filter(([url]) => url.includes("gmailmcp"))).toHaveLength(0);
+    type Shown = { gmail: { drafts?: { drafts: Array<{ id: string; body: string; state: string }> } } };
+    const drafts = async (of = thread) => (await client.call<Shown>("GET", path + "?thread=" + of)).gmail.drafts?.drafts;
+    expect(await drafts()).toMatchObject([{ body: input.body, state: "waiting" }]);
+    expect(await drafts("another")).toBeUndefined();
+    const press = { provider: "gmail", action: "send-drafts", thread, ids: [(await drafts())![0]!.id] };
+    // Two presses at the same moment send one email.
+    await Promise.allSettled([client.call("POST", path, press), client.call("POST", path, press)]);
+    await vi.waitFor(async () => expect(await drafts()).toBeUndefined(), { timeout: 5000 });
     const sent = api.mock.calls.filter(([url]) => url.includes("gmailmcp"));
     expect(sent).toHaveLength(1);
     expect(JSON.parse(String(sent[0]![1].body)).params.arguments).toEqual({
@@ -263,15 +255,298 @@ it("renews before a read and refuses a send on a read-only account", async () =>
     mailKey(scope),
     JSON.stringify({ ...credentials, address: "me@example.org", token: "older", refresh: "renew", expires: 0, send: false }),
   );
-  await expect(
-    box.use(scope, "t", { action: "send", to: ["kim@example.org"], subject: "Hello", body: "Hello" }, () => true),
-  ).rejects.toThrow("Enable sending");
+  // A draft needs no permission to send. The send itself does.
+  await box.use(scope, "t", { action: "send", to: ["kim@example.org"], subject: "Hello", body: "Hello" }, () => true);
+  await box.drafts.send(scope, "t", box.drafts.of(scope, "t")!.drafts.map((each) => each.id), (draft) => box.deliver(scope, draft, () => true));
+  expect(box.drafts.of(scope, "t")!.drafts).toMatchObject([{ state: "failed", problem: "This mailbox does not allow sending yet." }]);
+  expect(http).not.toHaveBeenCalled();
   http
     .mockResolvedValueOnce(Response.json({ access_token: "new", expires_in: 3600 }))
     .mockResolvedValueOnce(Response.json({ result: { structuredContent: { threads: [] } } }));
   const search = box.use(scope, "t", { action: "search", query: "kim" }, () => true);
   expect(http).not.toHaveBeenCalled();
-  box.answer(scope, "t", box.review(scope, "t")!.idOfReview, true);
+  box.answer(scope, "t", box.reviews(scope, "t")[0]!.idOfReview, true);
   await search;
   expect(http.mock.calls[1]?.[1]?.headers).toMatchObject({ Authorization: "Bearer new" });
+});
+
+/** A real daemon and a stand-in agent with a connected Gmail that can send, as after the person's sign-in. */
+async function connected(approvals: "ask" | "auto-all" = "ask") {
+  const home = tempHome();
+  const real = globalThis.fetch;
+  const api = vi.fn(async (url: string, _init: RequestInit) => {
+    if (url === "https://oauth2.googleapis.com/token")
+      return Response.json({
+        access_token: "sample",
+        refresh_token: "renew",
+        expires_in: 3600,
+        scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send",
+      });
+    if (url === "https://gmail.googleapis.com/gmail/v1/users/me/profile") return Response.json({ emailAddress: "alex@example.org" });
+    if (url === "https://gmailmcp.googleapis.com/mcp/v1") return Response.json({ result: { structuredContent: { threads: [] } } });
+    throw Error("Unexpected provider");
+  });
+  vi.stubGlobal("fetch", api);
+  const client = await boot(home);
+  vi.unstubAllGlobals();
+  const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Example" });
+  const agent = await client.createAgent({ name: "Sam", groupId: group.id, approvals });
+  const path = "/api/agents/" + agent.id + "/personal-mail";
+  for (const action of ["connect", "enable"]) {
+    const { url } = await client.call<{ url: string }>("POST", path, { provider: "gmail", action, ...credentials });
+    const params = new URL(url).searchParams;
+    const back = new URL(params.get("redirect_uri")!);
+    back.searchParams.set("state", params.get("state")!);
+    back.searchParams.set("code", "sample");
+    expect((await real(back)).status).toBe(200);
+  }
+  return {
+    client,
+    agent,
+    path,
+    mailCalls: () => api.mock.calls.filter(([url]) => url.includes("gmailmcp")).length,
+    waiting: async () => (await client.call<{ pendingPermissions: Array<{ id: string; tool: string; review?: string; options: unknown[]; sessionId: string }> }>("GET", "/api/agents/" + agent.id)).pendingPermissions,
+    review: async (thread: string) => (await client.call<{ gmail: { reviews: Array<{ idOfReview: string }> } }>("GET", path + "?thread=" + thread)).gmail.reviews[0],
+    end: async () => {
+      await client.destroyAll();
+      await client.daemon.close();
+      rmSync(home, { recursive: true, force: true });
+    },
+  };
+}
+const search = (words: string) => "catervas ask-first artifact personal_mail " + JSON.stringify({ provider: "gmail", action: "search", query: words });
+
+it("asks the person one time, in the chat, when the agent program asks first too", async () => {
+  const at = await connected();
+  try {
+    const { id: thread } = await at.client.newSession(at.agent.id);
+    const reply = at.client.ask(at.agent.id, thread, search("a private subject"));
+    await vi.waitFor(async () => expect((await at.waiting()).some((each) => each.review === "email")).toBe(true), { timeout: 8000 });
+    const [asked, ...others] = await at.waiting();
+    expect(others).toEqual([]);
+    expect(asked).toMatchObject({ sessionId: thread, tool: "search your Gmail email", options: [] });
+    // The question itself holds nothing of the email: it also goes to Waiting on you, Discord and Slack.
+    expect(JSON.stringify(asked)).not.toContain("private subject");
+    expect(JSON.stringify(asked)).not.toContain("alex@example.org");
+    // Only the card with the email's own details can say yes.
+    await expect(at.client.call("POST", `/api/agents/${at.agent.id}/permissions/${asked!.id}`, { optionId: "allow" })).rejects.toThrow("Open the chat");
+    expect(at.mailCalls()).toBe(0);
+    await at.client.call("POST", at.path, { provider: "gmail", action: "answer", thread, id: (await at.review(thread))!.idOfReview, allow: true });
+    await reply;
+    expect(at.mailCalls()).toBe(1);
+    expect(await at.waiting()).toEqual([]);
+    const events = await at.client.events(at.agent.id);
+    // The agent program asked too. Catervas answered that itself, and the history says so.
+    expect(events.filter((each) => each.event.type === "permission.request").map((each) => each.event)).toMatchObject([{ auto: true }, { review: "email" }]);
+    expect(events.filter((each) => each.event.type === "permission.resolved" && each.event.id === asked!.id).map((each) => each.event)).toMatchObject([{ choice: "allow" }]);
+  } finally {
+    await at.end();
+  }
+});
+
+it("takes the question away when the person stops the reply, and asks the provider nothing", async () => {
+  const at = await connected();
+  try {
+    const { id: thread } = await at.client.newSession(at.agent.id);
+    await at.client.prompt(at.agent.id, thread, "workspace-tool personal_mail " + JSON.stringify({ provider: "gmail", action: "search", query: "x" }));
+    await vi.waitFor(async () => expect(await at.waiting()).toHaveLength(1), { timeout: 8000 });
+    await at.client.call("POST", `/api/agents/${at.agent.id}/sessions/${thread}/cancel`);
+    await vi.waitFor(async () => expect(await at.review(thread)).toBeUndefined(), { timeout: 8000 });
+    expect(await at.waiting()).toEqual([]);
+    expect(at.mailCalls()).toBe(0);
+  } finally {
+    await at.end();
+  }
+});
+
+it("reads without another question in a chat where the person allowed it, and still sends nothing by itself", async () => {
+  const { data, http, box } = setup();
+  data.set(mailKey(scope), JSON.stringify({ address: "me@example.org", token: "token", expires: Date.now() + 360000, send: true }));
+  http.mockImplementation(async () => Response.json({ result: { structuredContent: { threads: [] } } }));
+  const valid = () => true;
+  const first = box.use(scope, "t", { action: "search", query: "one" }, valid);
+  box.answer(scope, "t", box.reviews(scope, "t")[0]!.idOfReview, true, true);
+  await first;
+  await box.use(scope, "t", { action: "search", query: "two" }, valid);
+  await box.use(scope, "t", { action: "read", id: "abc" }, valid);
+  expect(http).toHaveBeenCalledTimes(3);
+  // Another chat asks, and so does a send in this one.
+  const other = box.use(scope, "u", { action: "search", query: "three" }, valid);
+  expect(box.reviews(scope, "u")[0]).toBeTruthy();
+  box.answer(scope, "u", box.reviews(scope, "u")[0]!.idOfReview, false);
+  await expect(other).rejects.toThrow();
+  await box.use(scope, "t", { action: "send", to: ["you@example.org"], subject: "Hello", body: "Hi" }, valid);
+  expect(http).toHaveBeenCalledTimes(3);
+  expect(box.drafts.of(scope, "t")!.drafts).toHaveLength(1);
+  box.disconnect(scope);
+  // Disconnect ends the permission too.
+  data.set(mailKey(scope), JSON.stringify({ address: "me@example.org", token: "token", expires: Date.now() + 360000, send: true }));
+  const after = box.use(scope, "t", { action: "search", query: "four" }, valid);
+  expect(box.reviews(scope, "t")[0]).toBeTruthy();
+  box.disconnect(scope);
+  await expect(after).rejects.toThrow();
+});
+
+it("names the email that the agent wants to read, from the search before it", async () => {
+  const { data, http, box } = setup();
+  const outlook: MailScope = { ...scope, provider: "outlook" };
+  data.set(mailKey(outlook), JSON.stringify({ address: "me@example.org", token: "token", expires: Date.now() + 360000, send: false }));
+  http.mockResolvedValueOnce(Response.json({ value: [{ id: "m1", subject: "Invoice 42", from: { emailAddress: { name: "Kim", address: "kim@example.org" } } }] }));
+  const found = box.use(outlook, "t", { action: "search", query: "invoice" }, () => true);
+  box.answer(outlook, "t", box.reviews(outlook, "t")[0]!.idOfReview, true);
+  await found;
+  const known = box.use(outlook, "t", { action: "read", id: "m1" }, () => true);
+  expect(box.reviews(outlook, "t")[0]).toMatchObject({ about: { subject: "Invoice 42", from: "Kim" } });
+  box.answer(outlook, "t", box.reviews(outlook, "t")[0]!.idOfReview, false);
+  await expect(known).rejects.toThrow();
+  const unknown = box.use(outlook, "t", { action: "read", id: "m2" }, () => true);
+  expect(box.reviews(outlook, "t")[0]!.about).toBeUndefined();
+  box.disconnect(outlook);
+  await expect(unknown).rejects.toThrow();
+});
+
+/** A mailbox that can send, with a provider that answers as told. */
+function mailbox() {
+  const at = setup();
+  const outlook: MailScope = { ...scope, provider: "outlook" };
+  at.data.set(mailKey(outlook), JSON.stringify({ address: "me@example.org", identity: "x", token: "token", refresh: "r", expires: Date.now() + 3600000, send: true }));
+  const valid = () => true;
+  const write = (n: number, more: object = {}) => at.box.use(outlook, "t", { action: "send", to: [`person${n}@example.org`], subject: `Hello ${n}`, body: `Text ${n}`, ...more }, valid);
+  const opened: string[] = [], closed: string[] = [], late: string[] = [];
+  at.box.host = {
+    opened: (_place, thread) => void opened.push(thread),
+    closed: (_place, thread, _id, sent, total) => void closed.push(`${thread} ${sent}/${total}`),
+    answeredLate: (_place, thread, allowed) => void late.push(`${thread}: ${allowed}`),
+  };
+  const drafts = () => at.box.drafts.of(outlook, "t")?.drafts ?? [];
+  const send = (ids = drafts().map((each) => each.id)) => at.box.drafts.send(outlook, "t", ids, (draft) => at.box.deliver(outlook, draft, valid));
+  return { ...at, outlook, valid, write, opened, closed, late, drafts, send };
+}
+
+it("takes many emails at the same moment, and shows one card for all of them", async () => {
+  const at = mailbox();
+  const answers = await Promise.all(Array.from({ length: 12 }, (_, n) => at.write(n)));
+  expect(answers.at(-1)).toContain("12 drafts wait");
+  expect(at.opened).toEqual(["t"]);
+  expect(at.http).not.toHaveBeenCalled();
+  at.http.mockImplementation(async () => new Response(null, { status: 202 }));
+  await at.send();
+  expect(at.http).toHaveBeenCalledTimes(12);
+  const recipients = at.http.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).message.toRecipients[0].emailAddress.address);
+  expect(new Set(recipients).size).toBe(12);
+  expect(at.closed).toEqual(["t 12/12"]);
+  expect(at.drafts()).toEqual([]);
+});
+
+it("sends the others when one email fails, and keeps the failed one with the reason", async () => {
+  const at = mailbox();
+  for (const n of [1, 2, 3]) await at.write(n);
+  at.http.mockImplementation(async (_url, init) => new Response(null, { status: String(init!.body).includes("person2") ? 403 : 202 }));
+  await at.send();
+  expect(at.drafts().map((each) => each.state)).toEqual(["sent", "failed", "sent"]);
+  expect(at.drafts()[1]!.problem).toContain("refused access");
+  expect(at.closed).toEqual([]);
+  at.box.drafts.discard(at.outlook, "t", [at.drafts()[1]!.id]);
+  expect(at.closed).toEqual(["t 2/3"]);
+});
+
+it("lets the person change a draft, and the agent replace it, before it goes out", async () => {
+  const at = mailbox();
+  await at.write(1);
+  const [{ id }] = at.drafts() as [{ id: string }];
+  at.box.drafts.edit(at.outlook, "t", id, { to: ["new@example.org"], subject: "Changed", body: "By the person" });
+  expect(at.drafts()).toMatchObject([{ id, to: ["new@example.org"], subject: "Changed", body: "By the person" }]);
+  await at.write(2, { draft: id });
+  expect(at.drafts()).toMatchObject([{ id, to: ["person2@example.org"], subject: "Hello 2" }]);
+  expect(await at.box.use(at.outlook, "t", { action: "drafts" }, at.valid)).toMatchObject([{ draft: id, subject: "Hello 2", state: "in draft" }]);
+  at.box.drafts.discard(at.outlook, "t", [id]);
+  await expect(at.write(3, { draft: id })).rejects.toThrow("not here any more");
+  expect(at.closed).toEqual(["t 0/1"]);
+});
+
+it("keeps the drafts through a restart and a new connection, and never sends one twice that was cut off", async () => {
+  const at = mailbox();
+  await at.write(1);
+  await at.write(2);
+  at.http.mockImplementation(() => new Promise(() => undefined));
+  void at.send([at.drafts()[0]!.id]);
+  await vi.waitFor(() => expect(at.http).toHaveBeenCalledOnce());
+  // Catervas starts again while the first email goes out.
+  const again = new PersonalMail({ get: (k) => at.data.get(k), has: (k) => at.data.has(k), set: (k, v) => void at.data.set(k, v), removePrefix: (p) => { for (const k of [...at.data.keys()]) if (k.startsWith(p)) at.data.delete(k); } }, at.http);
+  expect(again.drafts.of(at.outlook, "t")!.drafts).toMatchObject([{ state: "failed", problem: expect.stringContaining("Check Sent") }, { state: "waiting" }]);
+  again.disconnect(at.outlook);
+  expect(again.drafts.of(at.outlook, "t")!.drafts).toHaveLength(2);
+});
+
+it("shows what Google asks before a send, and sends after the person's second yes", async () => {
+  const { data, http, box } = setup();
+  data.set(mailKey(scope), JSON.stringify({ address: "me@example.org", identity: "x", token: "token", expires: Date.now() + 3600000, send: true }));
+  const question = { result: { resultType: "input_required", requestState: "s", inputRequests: { approval_choice: { method: "elicitation/create", params: { mode: "form", message: "Send outside your company?", requestedSchema: { properties: { approval_choice: { enum: ["ALLOW_ONCE"] } } } } } } } };
+  http.mockResolvedValueOnce(Response.json(question)).mockResolvedValueOnce(Response.json(question)).mockResolvedValueOnce(Response.json({ result: { structuredContent: { id: "sent" } } }));
+  await box.use(scope, "t", { action: "send", to: ["you@example.org"], subject: "Hello", body: "Hi" }, () => true);
+  const send = () => box.drafts.send(scope, "t", box.drafts.of(scope, "t")!.drafts.map((each) => each.id), (draft) => box.deliver(scope, draft, () => true));
+  await send();
+  expect(box.drafts.of(scope, "t")!.drafts).toMatchObject([{ state: "failed", asks: "Send outside your company?" }]);
+  await send();
+  expect(box.drafts.of(scope, "t")).toBeUndefined();
+  expect(http).toHaveBeenCalledTimes(3);
+});
+
+it("does not hold the agent longer than it can wait, and goes on after a late answer", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const at = mailbox();
+    at.http.mockImplementation(async () => Response.json({ value: [] }));
+    const search = () => at.box.use(at.outlook, "t", { action: "search", query: "kim" }, at.valid);
+    const first = search();
+    await vi.advanceTimersByTimeAsync(46_000);
+    expect(await first).toContain("did not answer yet");
+    // The reply of the agent ended. The question stays, and the same call does not ask again.
+    at.box.withdraw("agent", "t", true);
+    expect(at.box.reviews(at.outlook, "t")).toHaveLength(1);
+    expect(await search()).toContain("did not answer yet");
+    expect(at.box.reviews(at.outlook, "t")).toHaveLength(1);
+    expect(at.http).not.toHaveBeenCalled();
+    at.box.answer(at.outlook, "t", at.box.reviews(at.outlook, "t")[0]!.idOfReview, true);
+    expect(at.late).toEqual(['t: search the email for "kim"']);
+    // The yes holds for one call.
+    await search();
+    expect(at.http).toHaveBeenCalledOnce();
+    void search().catch(() => undefined);
+    expect(at.box.reviews(at.outlook, "t")).toHaveLength(1);
+    at.box.withdraw("agent", "t");
+    expect(at.box.reviews(at.outlook, "t")).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("asks about several reads at once, and one yes for the chat answers them all", async () => {
+  const at = mailbox();
+  at.http.mockImplementation(async () => Response.json({ id: "m", subject: "S" }));
+  const reads = ["a", "b", "c"].map((id) => at.box.use(at.outlook, "t", { action: "read", id }, at.valid));
+  expect(at.box.reviews(at.outlook, "t")).toHaveLength(3);
+  at.box.answer(at.outlook, "t", at.box.reviews(at.outlook, "t")[1]!.idOfReview, true, true);
+  await Promise.all(reads);
+  expect(at.http).toHaveBeenCalledTimes(3);
+});
+
+it("counts the drafts for the person after the reply ended, and also while the agent is stopped", async () => {
+  const at = await connected();
+  try {
+    const { id: thread } = await at.client.newSession(at.agent.id);
+    const input = { provider: "gmail", action: "send", to: ["kim@example.org"], subject: "A private subject", body: "Hi" };
+    await at.client.ask(at.agent.id, thread, "workspace-tool personal_mail " + JSON.stringify(input));
+    const [asked] = await at.waiting();
+    expect(asked).toMatchObject({ sessionId: thread, tool: "send email from Gmail", review: "drafts", options: [] });
+    expect(JSON.stringify(asked)).not.toContain("private subject");
+    await at.client.call("POST", `/api/agents/${at.agent.id}/stop`);
+    await vi.waitFor(async () => expect(await at.waiting()).toMatchObject([{ review: "drafts" }]), { timeout: 8000 });
+    const { gmail } = await at.client.call<{ gmail: { drafts: { drafts: Array<{ id: string }> } } }>("GET", at.path + "?thread=" + thread);
+    await at.client.call("POST", at.path, { provider: "gmail", action: "send-drafts", thread, ids: gmail.drafts.drafts.map((each) => each.id) });
+    await vi.waitFor(async () => expect(await at.waiting()).toEqual([]), { timeout: 8000 });
+    expect(at.mailCalls()).toBe(1);
+  } finally {
+    await at.end();
+  }
 });

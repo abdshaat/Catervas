@@ -172,15 +172,28 @@ If **New registration** is missing, check [Microsoft’s registration requiremen
 
 #### Read, draft and send
 
-Select **Return to chat**. Try “Find the latest email from Kim and draft a reply. Do not send it.” Keep the thread open. Catervas asks before each search and read. The draft stays in chat.
+Select **Return to chat**. Try “Find the latest email from Kim and write a reply.” The reply is in draft until you send it.
 
-1. To send, open **Catervas Skills & Connectors → Personal email** and choose the account.
-2. Select **Enable sending**. For Outlook, add **Mail.Send** to the delegated permissions if your organisation requires it.
-3. Grant access to the same account and return to chat.
-4. Ask the agent to send the draft.
-5. Review the sender, all recipients, the subject and the message.
-6. To change the draft, select **Cancel** and tell the agent what to change.
-7. To approve the message, select **Send**. If Google requests another check, review it before you select **Allow once**.
+Before the agent searches or reads, a card in the chat asks you one time. The card shows the mailbox and what the agent looks for. You can go on writing while it waits.
+
+- **Allow** lets the agent do this one search or read.
+- **Allow reading in this chat** lets the agent search and read in this chat without another question. It ends when you disconnect the account or restart Catervas. Another chat asks again.
+- **Don't allow** stops the action.
+
+If you do not answer within 45 seconds, the agent ends its reply and the card stays. After you allow it, the agent goes on by itself.
+
+The agent never sends an email by itself. Each email that it writes goes into the drafts of the chat, and the agent tells you that it is in draft. One card at the end of the chat holds all of them:
+
+1. Press an email to read it.
+2. To change it, select **Edit**, or tell the agent what to change.
+3. To send it, select **Send**. To send all emails, select **Send all**.
+4. To delete a draft, select **Discard** two times.
+
+If the mailbox does not allow sending yet, the card shows **Allow sending**. Select it one time, and allow it on the page of Google or Microsoft. For Outlook with an app of your own, add **Mail.Send** to the delegated permissions if your organisation requires it.
+
+The drafts stay in Catervas, not in the Drafts folder of your mailbox. They stay when you stop the agent, restart Catervas or connect the mailbox again. A chat holds at most 50 drafts.
+
+If you are in another place in Catervas, a question or a draft counts under **Waiting on you**. Select **Review in the chat** to see it. Discord and Slack only say that something waits, and show nothing of the email.
 
 If a provider blocks an action, check the permissions. If the send result is uncertain, check **Sent** before another attempt.
 

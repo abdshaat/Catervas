@@ -1251,6 +1251,55 @@ export function overviewSources(
   };
 }
 
+/** The most characters of a guide's changed lines that a refusal shows in place of asking for the whole guide again. */
+export const GUIDE_CHANGES_SHOWN = 4_000;
+
+/** The lines of a page that are new or changed, and those that are gone, or null when they are too long to show. */
+export function guideChanges(before: string, after: string, limit: number = GUIDE_CHANGES_SHOWN): string | null {
+  const lines = (text: string) => text.split("\n").map((line) => line.trimEnd()).filter((line) => line.trim() !== "");
+  const [had, has] = [new Set(lines(before)), new Set(lines(after))];
+  const added = lines(after).filter((line) => !had.has(line));
+  const gone = lines(before).filter((line) => !has.has(line));
+  const text = [
+    ...(added.length > 0 ? ["New or changed lines:", ...added] : []),
+    ...(gone.length > 0 ? ["Lines that no longer hold:", ...gone] : []),
+  ].join("\n");
+  return text === "" ? "Only the order or the spaces changed." : text.length > limit ? null : text;
+}
+
+/** The guides whose version of now this conversation has read, each with that version. */
+function guidesReadNow(items: WorkspaceItems, groupId: string, reads: ReadonlyMap<string, number>): Map<string, number> {
+  return new Map([...reads].filter(([id, version]) => items.pageVersionOf(groupId, id)?.version === version));
+}
+
+/**
+ * Why a change waits for a required guide, or null when the conversation has read each one as it is now. A guide the
+ * conversation never read must be read in full. For one it read before a change, the answer holds the changed lines,
+ * and counts as the read: agents once read 27,000 characters again for each line that changed.
+ */
+export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, reads: Map<string, number>, name: string): string | null {
+  const changed: { id: string; version: number; text: string }[] = [];
+  for (const page of items.knowledgePages(groupId)) {
+    if (!requiredGuide(page) || page.empty) continue;
+    const version = items.pageVersionOf(groupId, page.id)?.version;
+    const read = reads.get(page.id);
+    if (read !== undefined && read === version) continue;
+    let changes: string | null = null;
+    if (read !== undefined && version !== undefined) {
+      try {
+        changes = guideChanges(items.readVersion(page.id, read, groupId).content.markdown, items.readVersion(page.id, version, groupId).content.markdown);
+      } catch {
+        // An earlier version that cannot be read: the whole guide is asked for.
+      }
+    }
+    if (changes === null) return `Read the required guide ${page.id} in full with read_artifact (whole: true), then retry ${name}.`;
+    changed.push({ id: page.id, version: version!, text: `The required guide "${page.name}" (${page.id}) changed since you read it.\n${changes}` });
+  }
+  // Only now, because an answer that asks for another guide in full shows none of these changes.
+  for (const { id, version } of changed) reads.set(id, version);
+  return changed.length === 0 ? null : `${changed.map((each) => each.text).join("\n\n")}\n\nNothing was done yet. Follow the rules as they are now, then retry ${name}.`;
+}
+
 /** The tools a host offers its agents, from what it offers. */
 export function workspaceTools(offers: WorkspaceOffers): readonly McpTool[] {
   return [...BASE_TOOLS, ...(offers.threads ? [...THREAD_TOOLS, ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL] : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.context ? CONTEXT_TOOLS : [])];
@@ -1289,13 +1338,10 @@ export async function registerWorkspaceMcp(
       // A section, an outline or an older version is not a receipt for the current guide.
       if (caller.guideReads && !caller.inRun && (changesItem(name, args) ||
           /^(delete_|create_|update_|write_|comment_|save_|move_|rename_|propose_|report_|hand_to_agent|settle_request)/.test(name))) {
-        for (const page of items.knowledgePages(caller.groupId)) {
-          if (!requiredGuide(page) || page.empty) continue;
-          if (caller.guideReads.get(page.id) !== items.pageVersionOf(caller.groupId, page.id)?.version || !caller.guideReads.has(page.id)) {
-            throw new CatervasError(409, `Read the required guide ${page.id} in full with read_artifact (whole: true), then retry ${name}.`);
-          }
-        }
+        const refused = requiredGuidesUnread(items, caller.groupId, caller.guideReads, name);
+        if (refused !== null) throw new CatervasError(409, refused);
       }
+      const readBefore = caller.guideReads && !caller.inRun && changesItem(name, args) ? guidesReadNow(items, caller.groupId, caller.guideReads) : null;
       const before = pageBefore(items, caller, name, args);
       const result =
         name === ASK_PERSON_TOOL.name && caller.askPerson
@@ -1325,6 +1371,10 @@ export async function registerWorkspaceMcp(
             !read.section && !read.currentVersion && items.isGuide(read.id)) {
           caller.guideReads.set(read.id, read.version);
         }
+      }
+      // An agent that changed a guide it had read knows its text, so it need not read its own change.
+      for (const [id, version] of readBefore ?? []) {
+        if (items.pageVersionOf(caller.groupId, id)?.version === version + 1) caller.guideReads!.set(id, version + 1);
       }
       showChange(items, caller, name, args, result, before);
       // Whatever arrived for the agent while it was working comes with the answer, so that it need not wait for the reply to end.

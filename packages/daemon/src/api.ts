@@ -1,4 +1,4 @@
-import { provider as mailProvider } from "./mail-provider.js";
+import { DraftEdit, provider as mailProvider } from "./mail-provider.js";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -1544,7 +1544,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const status = (provider: "gmail" | "outlook") => {
       const s = manager.mailScope(request.params.id, personOf(request).id, provider);
       const { thread } = z.object({ thread: z.string().optional() }).parse(request.query);
-      return { ...manager.mail.status(s), review: thread ? manager.mail.review(s, thread) : undefined };
+      return { ...manager.mail.status(s), reviews: thread ? manager.mail.reviews(s, thread) : [], drafts: thread ? manager.mail.drafts.of(s, thread) : undefined };
     };
     return { gmail: status("gmail"), outlook: status("outlook") };
   });
@@ -1552,15 +1552,23 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     reply.header("cache-control", "no-store");
     const body = z.object({
       provider: mailProvider,
-      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer"]),
+      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer", "send-drafts", "discard-drafts", "edit-draft"]),
     }).parse(request.body);
     const s = manager.mailScope(request.params.id, personOf(request).id, body.provider);
     if (body.action === "connect" || body.action === "enable") {
       return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s));
     }
     if (body.action === "answer") {
-      const { thread, id, allow } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean() }).parse(request.body);
-      manager.mail.answer(s, thread, id, allow);
+      const { thread, id, allow, always } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean(), always: z.boolean().optional() }).parse(request.body);
+      manager.mail.answer(s, thread, id, allow, always);
+    } else if (body.action === "send-drafts" || body.action === "discard-drafts") {
+      const { thread, ids } = z.object({ thread: z.string(), ids: z.array(z.string()).min(1).max(100) }).parse(request.body);
+      if (body.action === "discard-drafts") manager.mail.drafts.discard(s, thread, ids);
+      // The emails go out one after the other. The card reads how far that is.
+      else void manager.mail.drafts.send(s, thread, ids, (draft) => manager.mail.deliver(s, draft, () => manager.mailAccess(s)));
+    } else if (body.action === "edit-draft") {
+      const { thread, id } = z.object({ thread: z.string(), id: z.string() }).parse(request.body);
+      manager.mail.drafts.edit(s, thread, id, DraftEdit.parse(request.body));
     } else if (body.action === "cancel") manager.mail.cancel(s);
     else manager.mail.disconnect(s);
     return manager.mail.status(s);

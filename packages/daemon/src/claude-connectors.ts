@@ -202,7 +202,9 @@ export class ClaudeConnectors {
         deniedMcpServers: off.map((each) => ({ serverName: `claude.ai ${each.name}` })),
         hooks: { PreToolUse: [{ matcher: `^${TOOL_PREFIX}${ACCOUNT_PREFIX}`, hooks: [{ type: "command", command: this.host.gateCommand }] }] },
       },
-      env: {},
+      // A conversation that opens before claude.ai answered has none of the connectors in its first replies, so it waits
+      // for them, up to Claude Code's own five seconds.
+      env: { MCP_CONNECTION_NONBLOCKING: "0" },
     };
   }
 

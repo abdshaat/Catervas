@@ -150,6 +150,7 @@ describe("an agent's Claude connectors", () => {
     // A second message must not move the agent back to the key that is ready in its Model center.
     expect(await env(agent, "ANTHROPIC_API_KEY")).toBe("(unset)");
     expect(await env(agent, "ENABLE_CLAUDEAI_MCP_SERVERS")).toBe("(unset)");
+    expect(await env(agent, "MCP_CONNECTION_NONBLOCKING")).toBe("0");
     const settings = JSON.parse(await say(agent, "session-meta")).claudeCode.options.settings;
     expect(settings.disableClaudeAiConnectors).toBeUndefined();
     expect(settings.deniedMcpServers).toEqual([{ serverName: "claude.ai Notion" }, { serverName: "claude.ai Plane" }]);

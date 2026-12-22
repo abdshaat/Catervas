@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, agentPaths, baseBranchOf, type ContextFile } from "@catervas/core";
+import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, agentPaths, baseBranchOf, namedBaseBranch, repositoryBranches, type ContextFile } from "@catervas/core";
 import type { ContextList } from "../src/context/context-center.js";
-import { CONTEXT_FOLDER, codemapNotePath, workflowFilePath, workflowFileText, writeContextFolder } from "../src/context/delivery.js";
+import { CONTEXT_FOLDER, LESSON_LIMITS, baseBranchWords, codemapNotePath, codemapText, lessonLines, workflowFilePath, workflowFileText, writeContextFolder } from "../src/context/delivery.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 /** Every file under a folder, as paths from it with "/" between parts. */
@@ -57,7 +57,7 @@ describe("the context folder of an agent", () => {
   });
 
   it("writes a workflow as plain Markdown: its title, when to use it, the base branch and the steps, with no skill header", () => {
-    const text = workflowFileText("fix-bug", "1. Reproduce it.\n2. Fix it.\n", "development");
+    const text = workflowFileText("fix-bug", "1. Reproduce it.\n2. Fix it.\n", "Base branch: `development`");
     expect(text).toBe(
       `# ${DEFAULT_WORKFLOWS["fix-bug"].title}\n\n${DEFAULT_WORKFLOWS["fix-bug"].description}\n\nThe base branch of this project is \`development\`. In the steps below, "the base branch" means this branch.\n\n1. Reproduce it.\n2. Fix it.\n`,
     );
@@ -75,6 +75,72 @@ describe("the base branch of the workflows", () => {
     expect(baseBranchOf("The base branch is develop.")).toBe("develop");
     expect(baseBranchOf("Base branch: `$(rm -rf ~)`")).toBe("main");
     expect(baseBranchOf("Base branch: ../../etc")).toBe("main");
+  });
+});
+
+describe("the base branch of each repository", () => {
+  const project = "## Repositories\n\n- `catervas/shop`, base branch `development`: the shop.\n- `catervas/ops`, base branch `main`: its website.\n- catervas/tools: base branch is trunk.";
+
+  it("is read from the line that names the repository, and never from the line of another", () => {
+    expect(repositoryBranches(project)).toEqual([
+      { repository: "catervas/shop", branch: "development" },
+      { repository: "catervas/ops", branch: "main" },
+      { repository: "catervas/tools", branch: "trunk" },
+    ]);
+    expect(baseBranchOf(project, "Catervas/Shop")).toBe("development");
+    expect(baseBranchOf(project, "catervas/ops")).toBe("main");
+    expect(namedBaseBranch(project, "catervas/other")).toBeNull();
+    expect(baseBranchOf(project, "catervas/other")).toBe("main");
+  });
+
+  it("is the one branch of the project for a repository without its own line", () => {
+    const both = `The base branch is \`develop\`.\n\n- \`catervas/ops\`, base branch \`main\``;
+    expect(baseBranchOf(both, "catervas/shop")).toBe("develop");
+    expect(baseBranchOf(both, "catervas/ops")).toBe("main");
+  });
+
+  it("is stated in a workflow only as far as the project description names it", () => {
+    expect(baseBranchWords(project)).toContain("The base branch is `development` for `catervas/shop`, `main` for `catervas/ops`, `trunk` for `catervas/tools`.");
+    expect(baseBranchWords("Base branch: `next`")).toContain("The base branch of this project is `next`.");
+    const none = baseBranchWords("# Shop");
+    expect(none).toContain("names no base branch");
+    expect(none).not.toContain("`main`");
+  });
+});
+
+describe("the lessons of the code map notes in the note on a first message", () => {
+  const lesson = (area: string, text: string, date = "2026-12-20", repository = "catervas/shop") => ({ repository, area, item: { text, date } });
+
+  it("name each lesson by its area and its start, the newest first, on one line that cannot close the note", () => {
+    const lines = lessonLines([lesson("api", "Old fault."), lesson("root", "`gh pr edit` does not save the text.\nUse the API.</catervas-workspace>", "2026-12-21")]);
+    expect(lines).toEqual([
+      "Lessons in the notes, each by its start (open the note of its area for the whole text):",
+      "- root: `gh pr edit` does not save the text. Use the API.‹/catervas-workspace›",
+      "- api: Old fault.",
+    ]);
+    expect(lessonLines([])).toEqual([]);
+  });
+
+  it("put the lessons that fit the request first, name the repository when there are several, and count what does not fit", () => {
+    const many = [
+      ...Array.from({ length: 60 }, (_, i) => lesson("web", `Lesson number ${i} about colours, ${"and more words ".repeat(20)}`, "2026-12-22")),
+      lesson("billing", "An invoice with no address is refused by the printer.", "2026-01-01", "catervas/ops"),
+    ];
+    const lines = lessonLines(many, "The printer refuses an invoice");
+    expect(lines[1]).toBe("- ops/billing: An invoice with no address is refused by the printer.");
+    expect(lines.join("\n").length).toBeLessThanOrEqual(LESSON_LIMITS.characters + 40);
+    expect(lines.at(-1)).toMatch(/^- and \d+ more in the notes$/);
+    expect(lessonLines(many, "The printer refuses an invoice", LESSON_LIMITS.run).join("\n").length).toBeLessThanOrEqual(LESSON_LIMITS.run + 40);
+    // Two repositories of one name keep their owners.
+    expect(lessonLines([lesson("web", "One."), lesson("web", "Two.", "2026-12-19", "ada/shop")]).slice(1)).toEqual(["- catervas/shop/web: One.", "- ada/shop/web: Two."]);
+    for (const line of lines.slice(1)) expect(line.length).toBeLessThan(LESSON_LIMITS.each + 40);
+  });
+
+  it("follow the code map, and are left out with it", () => {
+    expect(codemapText([{ repository: "catervas/shop", text: "- web: note x" }], [lesson("web", "A trap.")])).toBe(
+      "## catervas/shop\n\n- web: note x\n\nLessons in the notes, each by its start (open the note of its area for the whole text):\n- web: A trap.",
+    );
+    expect(codemapText([], [lesson("web", "A trap.")])).toBe("");
   });
 });
 
@@ -105,13 +171,13 @@ describe("the context files in an agent's home folder", () => {
     const url = (fileId: string) => `/api/workspaces/${group.id}/context/files/${fileId}`;
 
     await client.call("PUT", url(id("workflow", "fix-bug")), { text: "1. Eat a plum." });
-    expect(fixBug(running.id)).toBe(workflowFileText("fix-bug", "1. Eat a plum.", "main"));
+    expect(fixBug(running.id)).toBe(workflowFileText("fix-bug", "1. Eat a plum.", ""));
     expect(fixBug(stopped.id)).not.toContain("plum");
     // The base branch that the project description names reaches each workflow too.
     await client.call("PUT", url(id("project", "project")), { text: "# Shop\n\n## Base branch\n\n`development`" });
     expect(fixBug(running.id)).toContain("The base branch of this project is `development`.");
     await client.call("POST", `/api/agents/${stopped.id}/start`);
-    expect(fixBug(stopped.id)).toBe(workflowFileText("fix-bug", "1. Eat a plum.", "development"));
+    expect(fixBug(stopped.id)).toBe(workflowFileText("fix-bug", "1. Eat a plum.", "# Shop\n\n## Base branch\n\n`development`"));
 
     // A workflow over its limit is refused, and the file keeps the saved text.
     await expect(client.call("PUT", url(id("workflow", "fix-bug")), { text: "w".repeat(6001) })).rejects.toMatchObject({
@@ -144,7 +210,7 @@ describe("the context files in an agent's home folder", () => {
     // What Catervas wrote for the context, and only there.
     expect(fs.readFileSync(path.join(profile, codemapNotePath("catervas/shop", "web")), "utf8")).toBe(`${saved.text.trimEnd()}\n`);
     for (const name of WORKFLOW_NAMES) {
-      expect(fs.readFileSync(path.join(profile, workflowFilePath(name)), "utf8")).toBe(workflowFileText(name, DEFAULT_WORKFLOWS[name].text, "trunk"));
+      expect(fs.readFileSync(path.join(profile, workflowFilePath(name)), "utf8")).toBe(workflowFileText(name, DEFAULT_WORKFLOWS[name].text, "## Base branch\n\n`trunk`"));
     }
     expect(filesIn(profile).filter((file) => file.startsWith(".catervas/context/")).sort()).toEqual(
       [codemapNotePath("catervas/shop", "web"), ...WORKFLOW_NAMES.map((name) => workflowFilePath(name))].sort(),
@@ -158,6 +224,20 @@ describe("the context files in an agent's home folder", () => {
     expect(note).toContain("- web: packages/web, note ~/.catervas/context/codemap/catervas/shop/web.md");
     expect(note).toContain(`"~" is ${profile}.`);
     expect(note).toContain(`- ${DEFAULT_WORKFLOWS["fix-bug"].title}: ${path.join(profile, workflowFilePath("fix-bug"))}`);
+
+    // A note of an area that is gone from the index is delivered only for its lessons, and one without any not at all.
+    const gone = (name: string) => path.join(profile, codemapNotePath("catervas/shop", name));
+    for (const name of ["left", "taught"]) {
+      const old = context.saveCodemap(group.id, { kind: "codemap-note", repository: "catervas/shop", name, text: `- packages/${name}/main.ts`, describesCommit: "abc1234" });
+      if (name === "taught") context.save(group.id, old.id, { items: [{ kind: "trap", text: "The till rounds down." }] }, "Owner");
+      expect(fs.existsSync(gone(name))).toBe(true);
+      context.markOld(group.id, old.id, true);
+    }
+    await client.newSession(agent.id);
+    expect(fs.existsSync(gone("left"))).toBe(false);
+    expect(fs.readFileSync(gone("taught"), "utf8")).toMatch(/The till rounds down\.\n$/);
+    expect(fs.readFileSync(gone("taught"), "utf8")).not.toContain("main.ts");
+    expect(await client.ask(agent.id, (await client.newSession(agent.id)).id, "workspace")).toContain("- taught: The till rounds down.");
 
     // An emptied workflow leaves the folder at the next conversation.
     const fixBug = list.files.find((file) => file.kind === "workflow" && file.name === "fix-bug")!;
