@@ -29,8 +29,10 @@ import {
   type ModelSource,
   type ModelSourceKind,
 } from "@catervas/core";
+import type { ModelSignIn } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { AutomaticSwitches } from "./AutomaticMessages";
+import { PlanSignIn } from "./PlanSignIn";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal, Switch } from "./ui";
 
@@ -587,7 +589,7 @@ function SourcesPart({
         </span>
       </div>
       <PasteBox agentId={agentId} view={view} inputRef={pasteRef} preset={preset} onPreset={onPreset} />
-      {view.signingIn && <ChatGptSignIn {...view.signingIn} />}
+      {view.signingIn && <PlanUnderWay agentId={agentId} signingIn={view.signingIn} />}
       <div className="grid gap-3 sm:grid-cols-2">
         {KINDS.filter((kind) => view.agent.kinds.includes(kind)).map((kind) => (
           <KindCard
@@ -597,7 +599,7 @@ function SourcesPart({
             view={view}
             now={now}
             onAdd={() => {
-              if (kind === "chatgpt") void store.addChatGptPlan(agentId);
+              if (kind === "chatgpt" || kind === "claude") void store.addPlan(agentId, kind);
               else onPreset(kind);
             }}
           />
@@ -701,30 +703,25 @@ function PasteBox({
   );
 }
 
-/** A sign-in page can come back to this computer from the browser. Codex supplies a device code instead. */
-function ChatGptSignIn({ page, code }: NonNullable<ModelCenterView["signingIn"]>) {
+/** A sign-in to a plan while it waits for the person. */
+function PlanUnderWay({ agentId, signingIn }: { agentId: string; signingIn: ModelSignIn }) {
+  const kind = signingIn.kind ?? "chatgpt";
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]" aria-live="polite">
-      <KindMark kind="chatgpt" size={24} />
-      {page ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <a href={page} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-            Open the ChatGPT sign-in page
-          </a>
-          {code ? (
-            <p className="w-full">
-              Enter this code only on the OpenAI page: <code className="select-all font-mono font-semibold">{code}</code>
-            </p>
-          ) : (
-            <Tip label="ChatGPT sign-in" steps={["Sign in on the OpenAI page.", "The page comes back to this computer, and the plan appears below."]} />
-          )}
-        </div>
-      ) : (
-        <span className="flex items-center gap-2 text-ink-2">
-          <LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
-          Getting the sign-in page…
-        </span>
-      )}
+    <div className="flex items-start gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5 text-[13px]">
+      <KindMark kind={kind} size={24} />
+      <div className="min-w-0 flex-1">
+        <PlanSignIn
+          agentId={agentId}
+          name={kind === "claude" ? "Claude" : "ChatGPT"}
+          signingIn={signingIn}
+          {...(signingIn.kind === "chatgpt" && { onUseCode: () => void store.stopPlanSignIn(agentId).then(() => store.addPlan(agentId, "chatgpt", "code")) })}
+        />
+        {signingIn.kind && (
+          <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void store.stopPlanSignIn(agentId)}>
+            Cancel
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -733,7 +730,7 @@ function ChatGptSignIn({ page, code }: NonNullable<ModelCenterView["signingIn"]>
 function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; agentId: string; view: ModelCenterView; now: number; onAdd: () => void }) {
   const info = MODEL_SOURCE_INFO[kind];
   const sources = view.sources.filter((source) => source.kind === kind);
-  const busy = kind === "chatgpt" && view.signingIn !== null;
+  const busy = view.signingIn !== null && kind === (view.signingIn.kind ?? "chatgpt");
   return (
     <div className={`flex flex-col gap-2 rounded-xl border p-3 ${sources.length === 0 ? "border-dashed border-line-mid bg-sunken" : "border-line bg-canvas"}`}>
       <div className="flex items-center gap-2.5">
@@ -770,10 +767,10 @@ function kindSteps(kind: ModelSourceKind): string[] {
     case "openrouter":
       return ["Make a key at openrouter.ai/keys.", "Paste it here. It starts with sk-or-."];
     case "claude":
-      return ["Run claude setup-token in a terminal, and sign in.", "Paste the token it prints. It starts with sk-ant-oat."];
+      return ["Click Add. Your browser opens, and you approve on Claude's page.", "Or paste a token that starts with sk-ant-oat. The command claude setup-token prints one."];
     case "chatgpt":
       return [
-        "Click Add, then sign in on the OpenAI page. You do not need an API key.",
+        "Click Add. Your browser opens, and you approve on the OpenAI page. You do not need an API key.",
         "If a code appears, enter it only on the OpenAI page.",
         "Each sign-in belongs to this agent only. For another agent, sign in again on its tab.",
       ];

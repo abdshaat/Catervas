@@ -400,6 +400,8 @@ export const CreateGroupInput = z.object({
    * they have none.
    */
   agentHarness: z.string().min(1).max(100).optional(),
+  /** False to make the first agent without starting it, for a start page that connects it to a model first. */
+  startAgent: z.boolean().optional(),
   /**
    * Start the workspace set up for one kind of work: its board columns, starter pages, and for its first agent an
    * ecosystem and a job saved switched off (card kcard_f85a081cd1). Left out, the workspace starts empty.

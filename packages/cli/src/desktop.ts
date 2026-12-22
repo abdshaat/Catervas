@@ -1,0 +1,208 @@
+/**
+ * `catervas desktop`: the end of the desktop app that runs beside Catervas, on Windows inside Linux.
+ *
+ * The app starts it and speaks to it over its standard input and output (`@catervas/core/tunnel`). It finds the
+ * Catervas that runs, or starts one, says how to reach it, and carries the window's connections to it. While it
+ * runs, Windows keeps Linux awake, and with it Catervas and its agents. It ends when the app does; Catervas goes on.
+ *
+ * The secret of Catervas is said only here, in a message through the pipe between the two programs. It is never in a
+ * command line, an address or a log.
+ */
+import { execFile, spawn } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import type { DaemonPaths } from "@catervas/core";
+import { Tunnel } from "@catervas/core/tunnel";
+import { compareVersions, createBackup, ownInstall, type DaemonInfo, type Install } from "@catervas/daemon";
+
+/** What the app hears first. */
+export type DesktopHello =
+  | {
+      type: "ready";
+      port: number;
+      /** The secret that lets the window in. */
+      token: string;
+      /** The version that runs, or null for one from before the desktop app. */
+      version: string | null;
+      kind: Install["kind"] | null;
+      /** The version the app carries, when it is newer than the one that runs. */
+      newer: string | null;
+      /** True when this command started Catervas, false when it already ran. */
+      started: boolean;
+    }
+  | { type: "problem"; text: string; log: string };
+
+const DEFAULT_PORT = 4777;
+const START_LIMIT_MS = 40_000;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * PATH as the person's own terminal has it. The app starts programs without a terminal, so tools that a shell adds
+ * when it opens, such as a Node.js from nvm with Claude Code in it, are missing from the PATH it gives. The shell is
+ * asked once. What it prints of its own, such as a greeting, is passed over.
+ */
+export function shellPath(shell: string | null = os.userInfo().shell, limitMs = 4_000): Promise<string | null> {
+  if (!shell || !path.isAbsolute(shell)) return Promise.resolve(null);
+  const mark = "catervas-path-";
+  // fish keeps PATH as a list, so the text is taken from `env`, which every shell passes it to in the usual form.
+  const ask = `printf '\\n%s' ${mark}; env | sed -n 's/^PATH=//p' | head -n 1; printf '%s\\n' ${mark}end`;
+  return new Promise((resolve) => {
+    const child = execFile(shell, ["-ilc", ask], { timeout: limitMs, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 }, (_error, stdout) => {
+      const from = stdout.lastIndexOf(`\n${mark}`);
+      const line = from < 0 ? "" : (stdout.slice(from + 1 + mark.length).split("\n")[0] ?? "");
+      resolve(line.includes("/") ? line : null);
+    });
+    child.stdin?.end();
+  });
+}
+
+/**
+ * The PATH Catervas starts with: the person's own folders first, then the Node.js that travels with Catervas, so
+ * that a computer without Node.js still has `npm`, and the folders of Windows last.
+ */
+export function joinPath(own: string | null, given: string | undefined, bundled: string): string {
+  const seen = new Set<string>();
+  const dirs = `${own ?? ""}:${given ?? ""}:/usr/local/bin:/usr/bin:/bin`.split(":").filter((dir) => dir !== "" && !seen.has(dir) && seen.add(dir));
+  const windows = (dir: string) => /^\/mnt\/[a-z](\/|$)/i.test(dir);
+  return [...dirs.filter((dir) => !windows(dir) && dir !== bundled), bundled, ...dirs.filter(windows)].join(":");
+}
+
+function onPath(program: string, dirs: string): boolean {
+  return dirs.split(":").some((dir) => {
+    try {
+      fs.accessSync(path.join(dir, program), fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** The first port from `from` on that nothing listens on, so that another program on 4777 does not stop Catervas. */
+export async function freePort(from: number, tries = 20): Promise<number> {
+  for (let port = from; port < from + tries; port++) {
+    const free = await new Promise<boolean>((resolve) => {
+      const server = net.createServer();
+      server.once("error", () => resolve(false));
+      server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
+    });
+    if (free) return port;
+  }
+  return from;
+}
+
+export interface DesktopOptions {
+  paths: DaemonPaths;
+  daemonEntry: string;
+}
+
+export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<void> {
+  // Standard output carries the connection, so anything a part of Catervas prints goes to standard error.
+  console.log = console.error;
+  const tunnel = new Tunnel((bytes) => void process.stdout.write(bytes), { reach: true });
+  process.stdin.on("data", (bytes: Buffer) => tunnel.take(bytes));
+  process.stdin.once("end", () => tunnel.close());
+  process.stdout.on("error", () => tunnel.close());
+  tunnel.once("close", () => process.exit(0));
+
+  const own = ownInstall();
+  const log = path.join(paths.logs, "daemon.log");
+
+  const running = (): DaemonInfo | null => {
+    try {
+      const info = JSON.parse(fs.readFileSync(paths.info, "utf8")) as DaemonInfo;
+      process.kill(info.pid, 0);
+      return info;
+    } catch {
+      return null;
+    }
+  };
+  const healthy = async (port: number) => {
+    try {
+      return (await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(3_000) })).ok;
+    } catch {
+      return false;
+    }
+  };
+
+  async function stop(): Promise<boolean> {
+    const info = running();
+    if (!info) return true;
+    process.kill(info.pid, "SIGTERM");
+    for (let waited = 0; waited < 12_000 && running(); waited += 50) await sleep(50);
+    return running() === null;
+  }
+
+  async function start(): Promise<DaemonInfo | null> {
+    fs.mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
+    const bundled = path.dirname(process.execPath);
+    const dirs = joinPath(await shellPath(), process.env.PATH, bundled);
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: dirs, CATERVAS_DESKTOP: "1" };
+    // Without an npm of the person's own, what Catervas installs for them goes in their own folder, because the
+    // folder of the npm that travels with Catervas is replaced with each update.
+    if (!onPath("npm", dirs.split(":").filter((dir) => dir !== bundled).join(":"))) env.npm_config_prefix = path.join(os.homedir(), ".local");
+    env.CATERVAS_PORT ??= String(await freePort(DEFAULT_PORT));
+    const output = fs.openSync(log, "a", 0o600);
+    // The home folder, because the folder this command started in may be one of Windows, or gone after an update.
+    const child = spawn(process.execPath, [daemonEntry], { detached: true, cwd: os.homedir(), env, stdio: ["ignore", output, output] });
+    fs.closeSync(output);
+    let ended = false;
+    child.once("exit", () => (ended = true));
+    child.unref();
+    for (const until = Date.now() + START_LIMIT_MS; Date.now() < until && !ended; await sleep(20)) {
+      const info = running();
+      if (info && (await healthy(info.port))) return info;
+    }
+    return null;
+  }
+
+  function hello(info: DaemonInfo, started: boolean): DesktopHello {
+    const { token } = JSON.parse(fs.readFileSync(paths.auth, "utf8")) as { token: string };
+    const version = info.version ?? null;
+    const newer = own && !started && (version === null || compareVersions(own.version, version) > 0) ? own.version : null;
+    return { type: "ready", port: info.port, token, version, kind: info.kind ?? null, newer, started };
+  }
+
+  async function open(replace: boolean): Promise<void> {
+    let info = running();
+    if (info && !(await healthy(info.port))) {
+      // It may have been told to stop a moment ago, or still be on its way up.
+      for (let waited = 0; waited < 5_000 && (info = running()) && !(await healthy(info.port)); waited += 250) await sleep(250);
+      if (info && !(await healthy(info.port))) {
+        return tunnel.send({ type: "problem", text: `Catervas runs as process ${info.pid}, but it does not answer. Restart the computer, then open Catervas again.`, log } satisfies DesktopHello);
+      }
+    }
+    // A ready-made Catervas belongs to the app, so an older one makes way for the one the app carries now. Any other
+    // Catervas was started by the person, and is replaced only when they ask. Its agents keep running either way.
+    const older = info !== null && own?.kind === "ready" && info.kind === "ready" && info.version !== undefined && compareVersions(own.version, info.version) > 0;
+    if (info && (replace || older)) {
+      if (fs.existsSync(paths.db)) await createBackup(paths.home);
+      if (!(await stop())) return tunnel.send({ type: "problem", text: "The Catervas that runs did not stop. Restart the computer, then open Catervas again.", log } satisfies DesktopHello);
+      info = null;
+    }
+    if (info) return tunnel.send(hello(info, false));
+    const started = await start();
+    if (started) return tunnel.send(hello(started, true));
+    tunnel.send({ type: "problem", text: `Catervas did not start. ${lastLine(log)}`.trim(), log } satisfies DesktopHello);
+  }
+
+  tunnel.on("message", (message) => {
+    const type = (message as { type?: unknown } | null)?.type;
+    if (type === "replace") void open(true).catch(failed);
+    else if (type === "stop") void stop().then((stopped) => tunnel.send({ type: "stopped", stopped }));
+  });
+  const failed = (error: Error) => tunnel.send({ type: "problem", text: `Catervas did not start. ${error.message}`, log } satisfies DesktopHello);
+  await open(false).catch(failed);
+}
+
+/** The last line of a log that says something, for the app to show when Catervas did not start. */
+function lastLine(file: string): string {
+  try {
+    const lines = fs.readFileSync(file, "utf8").slice(-8_000).split("\n").map((line) => line.trim());
+    return (lines.filter((line) => /error|cannot|EADDR|not /i.test(line)).pop() ?? "").slice(0, 300);
+  } catch {
+    return "";
+  }
+}

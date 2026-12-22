@@ -1,3 +1,4 @@
+import { SIGN_IN_STOPPED } from "./quickStart";
 import { localThread, recoverLocal, rememberLocal } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
@@ -2349,11 +2350,47 @@ class Store {
     }
   }
 
-  addChatGptPlan(agentId: string): Promise<boolean> {
-    // The sign-in page shows in the Model center while the request waits, through the live connection.
-    setTimeout(() => void this.loadModelCenter(agentId), 1500);
-    setTimeout(() => void this.loadModelCenter(agentId), 4000);
-    return this.changeModelCenter(agentId, () => call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/chatgpt`, {}), "addChatGptPlan");
+  /** Add a plan from the Model center. The page to open shows there while the person signs in. */
+  async addPlan(agentId: string, plan: "claude" | "chatgpt", way: "browser" | "code" = "browser"): Promise<void> {
+    const refused = await this.signInPlan(agentId, plan, way);
+    // The person stopped it themselves, so there is nothing to tell.
+    if (refused && refused !== SIGN_IN_STOPPED) this.raise(refused, "addPlan");
+  }
+
+  /**
+   * Sign in to the person's Claude or ChatGPT plan for an agent, and wait until they finish in the browser. The page
+   * to open arrives in the agent's Model center meanwhile. Gives null when the plan is there, else the reason.
+   */
+  async signInPlan(agentId: string, plan: "claude" | "chatgpt", way: "browser" | "code" = "browser"): Promise<string | null> {
+    // The page comes through the live connection. Reading it again covers a connection that is down for a moment.
+    const reading = setInterval(() => void this.loadModelCenter(agentId), 1500);
+    try {
+      this.keepModelCenter(agentId, await call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/${plan}`, plan === "chatgpt" ? { way } : {}));
+      return null;
+    } catch (error) {
+      if (isSignedOut(error)) this.set({ phase: "signed-out" });
+      return (error as Error).message;
+    } finally {
+      clearInterval(reading);
+    }
+  }
+
+  /** Stop a sign-in that the person no longer wants. */
+  async stopPlanSignIn(agentId: string): Promise<void> {
+    await call("POST", `/api/agents/${agentId}/model-center/sign-in/stop`).catch(() => undefined);
+  }
+
+  /** Hand on the code that the sign-in page showed. Gives the reason when it was not taken. */
+  async sendSignInCode(agentId: string, code: string): Promise<string | null> {
+    return call("POST", `/api/agents/${agentId}/model-center/sign-in/code`, { code }).then(
+      () => null,
+      (error: Error) => error.message,
+    );
+  }
+
+  /** Which agent programs the person is signed in to on this computer. Nothing when it cannot be read. */
+  signedInPrograms(): Promise<Record<string, boolean>> {
+    return call<Record<string, boolean>>("GET", "/api/harnesses/signed-in").catch(() => ({}));
   }
 
   renameModelSource(agentId: string, sourceId: string, label: string): Promise<boolean> {
@@ -2967,6 +3004,8 @@ class Store {
     program?: string,
     space: ReadyMadeSpaceId | null = null,
     colour?: WorkspaceColour,
+    /** False to leave the workspace's agent stopped, for the start page, which connects it to a model first. */
+    startAgent = true,
   ): Promise<boolean> {
     // Making the agent takes a few seconds, and a second press meanwhile would be refused because the workspace's
     // name is already taken, so it is let go.
@@ -2974,12 +3013,13 @@ class Store {
     const starter = this.state.offers.workspaceStarter;
     const firstAgent = withAgent && starter;
     this.makingGroup = true;
-    if (firstAgent) this.set({ working: "Making the workspace and its agent…" });
+    if (firstAgent && startAgent) this.set({ working: "Making the workspace and its agent…" });
     const group = await this.attempt(() =>
       call<GroupView>("POST", "/api/groups", {
         name,
         ...(starter && { welcomePage: true, firstAgent }),
         ...(firstAgent && program !== undefined && { agentHarness: program }),
+        ...(firstAgent && !startAgent && { startAgent: false }),
         // A ready-made space: its columns and pages, and on a person's computer its agent's ecosystem and job.
         ...(space !== null && { space }),
         // The colour the person chose on the New workspace card; left out, Catervas hands out the next one.

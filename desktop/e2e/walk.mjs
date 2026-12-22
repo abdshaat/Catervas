@@ -1,0 +1,175 @@
+// A walk through the installed app, as a person makes it on the first day: install, open, write the first message,
+// approve, and read the answer. It takes a picture and a time at each step.
+//
+//   node e2e/walk.mjs <installer or app program>
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { chromium } from "playwright-core";
+
+const WINDOWS = process.platform === "win32";
+const given = path.resolve(process.argv[2]);
+const shots = path.resolve("e2e/shots");
+fs.mkdirSync(shots, { recursive: true });
+const system = process.env.WALK_LINUX ?? "Ubuntu-24.04";
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const times = [];
+let began = Date.now();
+const mark = (what) => {
+  times.push([what, (Date.now() - began) / 1000]);
+  console.log(`${((Date.now() - began) / 1000).toFixed(1).padStart(6)} s  ${what}`);
+};
+const failures = [];
+const check = (what, fine) => {
+  console.log(`${fine ? "  ok" : "FAIL"}    ${what}`);
+  if (!fine) failures.push(what);
+};
+/** A command inside Linux, or on this computer where Catervas runs without Linux beside it. */
+const inside = (script, user) =>
+  (WINDOWS
+    ? spawnSync("wsl.exe", ["-d", system, ...(user ? ["-u", user] : []), "--exec", "sh", "-c", script], { encoding: "utf8", env: { ...process.env, WSL_UTF8: "1" } })
+    : spawnSync("sh", ["-c", script], { encoding: "utf8" })
+  ).stdout.trim();
+
+// ---- install ----------------------------------------------------------------
+let program = given;
+if (WINDOWS && given.toLowerCase().endsWith(".exe") && path.basename(given).includes("Setup")) {
+  const done = spawnSync(given, ["/S"], { stdio: "inherit" });
+  if (done.status !== 0) throw new Error(`The installer ended with ${done.status}.`);
+  program = path.join(process.env.LOCALAPPDATA, "Programs", "catervas-desktop", "Catervas.exe");
+  if (!fs.existsSync(program)) {
+    console.log(fs.readdirSync(path.join(process.env.LOCALAPPDATA, "Programs")));
+    program = path.join(process.env.LOCALAPPDATA, "Programs", "Catervas", "Catervas.exe");
+  }
+  mark("installed");
+}
+
+// ---- open ---------------------------------------------------------------------
+const debug = 9333;
+function openApp(...more) {
+  const env = { ...process.env, ...(process.env.WALK_CA && { NODE_EXTRA_CA_CERTS: process.env.WALK_CA, WSLENV: "NODE_EXTRA_CA_CERTS" }) };
+  const child = spawn(program, [`--remote-debugging-port=${debug}`, ...more], { env, stdio: ["ignore", "inherit", "inherit"] });
+  return child;
+}
+async function browserOf() {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await chromium.connectOverCDP(`http://127.0.0.1:${debug}`);
+    } catch (error) {
+      if (tries > 150) throw error;
+      await sleep(100);
+    }
+  }
+}
+async function pageAt(browser, matches, limit = 90_000) {
+  for (const until = Date.now() + limit; Date.now() < until; await sleep(50)) {
+    for (const context of browser.contexts()) for (const page of context.pages()) if (matches(page.url())) return page;
+  }
+  throw new Error(`No such page. There are: ${browser.contexts().flatMap((context) => context.pages().map((page) => page.url())).join(", ")}`);
+}
+const dashboardUrl = (url) => /^http:\/\/127\.0\.0\.1:\d+\//.test(url);
+const shoot = (page, name) => page.screenshot({ path: path.join(shots, `${name}.png`) }).catch((error) => console.log(`no picture ${name}: ${error.message}`));
+
+let app = openApp();
+let browser = await browserOf();
+try {
+  const setup = await pageAt(browser, (url) => url.startsWith("catervas-app:"), 15_000);
+  await setup.waitForSelector("h1");
+  mark("the first page shows");
+  await shoot(setup, "01-first-page");
+  await sleep(1200);
+  await shoot(setup, "02-getting-ready");
+  check("the first page can reach nothing of Node.js", await setup.evaluate(() => typeof require === "undefined" && typeof process === "undefined"));
+} catch (error) {
+  console.log(`the first page was gone already: ${error.message.split("\n")[0]}`);
+}
+
+const logs = () => {
+  console.log("---- app.log");
+  const file = WINDOWS ? path.join(process.env.APPDATA, "catervas-desktop", "logs", "app.log") : path.join(os.homedir(), process.platform === "darwin" ? "Library/Logs/catervas-desktop/app.log" : ".config/catervas-desktop/logs/app.log");
+  for (const each of [file, file.replaceAll("catervas-desktop", "Catervas")]) if (fs.existsSync(each)) console.log(fs.readFileSync(each, "utf8"));
+  console.log("---- daemon.log");
+  console.log(inside("tail -n 60 ~/.catervas/logs/daemon.log"));
+};
+
+try {
+  const page = await pageAt(browser, dashboardUrl);
+  const problems = [];
+  page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+  await page.getByRole("heading", { name: "What should your agent do first?" }).waitFor({ timeout: 60_000 });
+  mark("the person can write");
+  await sleep(700);
+  await shoot(page, "03-start-page");
+  check("the dashboard has no way to the app or to Node.js", await page.evaluate(() => typeof window.catervas === "undefined" && typeof require === "undefined"));
+  check("the address holds no secret", !page.url().includes("token"));
+  check("the window cannot reach the internet", await page.evaluate(() => fetch("https://example.com/", { mode: "no-cors" }).then(() => false, () => true)));
+  check("the sign-in cookie is out of the page's reach", await page.evaluate(() => !document.cookie.includes("catervas_session")));
+
+  await page.getByLabel("The first message to your agent").fill("Build a one-page website for my bakery");
+  await shoot(page, "04-first-message");
+  const pressed = Date.now();
+  await page.getByRole("button", { name: "Connect Claude" }).click();
+  const link = page.getByRole("link", { name: /Open the (page again|sign-in page)/ });
+  await link.waitFor({ timeout: 60_000 });
+  mark("the sign-in page opens in the browser");
+  await sleep(300);
+  await shoot(page, "05-approve");
+  const back = new URL(await link.getAttribute("href")).searchParams.get("redirect_uri");
+  // The person approves: their browser on Windows goes to the address inside Linux.
+  let approved = false;
+  for (let tries = 0; tries < 20 && !approved; tries++) {
+    approved = await fetch(`${back}?code=yes`).then((answer) => answer.ok, () => false);
+    if (!approved) await sleep(250);
+  }
+  check("the browser comes back to Catervas by itself", approved);
+  const said = Date.now();
+  mark("approved");
+  const box = page.getByText("Build a one-page website for my bakery").first();
+  await box.waitFor({ timeout: 60_000 });
+  mark("the chat is open with the message in it");
+  await shoot(page, "06-chat");
+  if (process.env.WALK_ANSWER !== "no") {
+    await page.getByText("This answer came through the whole of Catervas").first().waitFor({ timeout: 120_000 });
+    mark("the agent answered");
+    console.log(`        from the press on Connect to the sign-in page: ${((said - pressed) / 1000).toFixed(1)} s; from the approval to the answer: ${((Date.now() - said) / 1000).toFixed(1)} s`);
+    await sleep(800);
+    await shoot(page, "07-answer");
+  }
+  console.log(`the page's own errors: ${JSON.stringify([...new Set(problems)].slice(0, 6))}`);
+
+  // ---- a second start -----------------------------------------------------------
+  if (WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"]);
+  else app.kill("SIGKILL");
+  await browser.close().catch(() => undefined);
+  await sleep(1500);
+  began = Date.now();
+  app = openApp();
+  browser = await browserOf();
+  const again = await pageAt(browser, dashboardUrl);
+  await again.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 60_000 });
+  mark("second start: the dashboard shows the same work");
+  await sleep(600);
+  await shoot(again, "08-second-start");
+  const listening = inside("ss -ltnH 2>/dev/null | awk '{print $4}'");
+  check("Catervas listens only on this computer", !/(0\.0\.0\.0|\*|\[::\]):47\d\d/.test(listening) && /127\.0\.0\.1:47\d\d/.test(listening));
+  check("one Catervas runs", inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
+  check("no command line holds the secret", inside(`t=$(sed -n 's/.*"token":"\\([a-f0-9]*\\)".*/\\1/p' ~/.catervas/auth.json); ps -eo args | grep -v grep | grep -c "$t" || true`) === "0");
+} catch (error) {
+  failures.push(error.message.split("\n")[0]);
+  console.log(error);
+  for (const context of browser.contexts()) for (const [index, page] of context.pages().entries()) await shoot(page, `99-stopped-${index}`);
+} finally {
+  logs();
+  await browser.close().catch(() => undefined);
+  if (WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"]);
+  else app.kill("SIGKILL");
+}
+fs.writeFileSync(path.join(shots, "times.json"), JSON.stringify(times, null, 2));
+if (failures.length > 0) {
+  console.log(`\n${failures.length} failed:\n- ${failures.join("\n- ")}`);
+  process.exit(1);
+}
+console.log("\nEverything passed.");
+process.exit(0);

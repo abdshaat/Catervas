@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { agentPaths, PR_SIGNATURE, type AgentSpec } from "@catervas/core";
 import { builtinAdapters, detectBinary, manifestAdapter } from "../src/index.js";
+import { harnessDirs } from "../src/detect.js";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-detect-"));
 const bin = path.join(scratch, "bin");
@@ -34,6 +35,12 @@ describe("finding an installed harness", () => {
     const found = await detectBinary(["offpath"], ["--version"], host);
     expect(found?.path).toBe(path.join(home, ".local", "bin", "offpath"));
     expect(found?.version).toBe("0.9.1-beta.2");
+  });
+
+  it("does not look in the folders of Windows, whose programs cannot run agents inside Linux", () => {
+    const dirs = harnessDirs({ env: { PATH: "/usr/bin:/mnt/c/Users/Ada/AppData/Roaming/npm:/mnt/data/bin" }, home });
+    expect(dirs.slice(0, 2)).toEqual(["/usr/bin", "/mnt/data/bin"]);
+    expect(dirs.join(":")).not.toContain("/mnt/c");
   });
 
   it("reports nothing for a harness that is not installed", async () => {

@@ -1,0 +1,166 @@
+import type { Duplex } from "node:stream";
+import { Connection, type Ready } from "./connection.js";
+import { LinuxInWindows, ThisComputer, type Host } from "./host.js";
+import { look, obstacle, Obstacle, unpack, type Archive } from "./runtime.js";
+import type { Progress } from "./setup/words.js";
+import { chooseSystem, linuxSystems, wsl } from "./wsl.js";
+
+export interface CatervasOptions {
+  archive: Archive;
+  /** "win32" where Catervas runs inside Linux. */
+  platform: NodeJS.Platform;
+  /** The Linux system the person chose before. */
+  chosen: () => string | null;
+  onProgress: (progress: Progress) => void;
+  /** Told when a Catervas answers, also when the connection was lost and is back. */
+  onReady: (ready: Ready) => void;
+}
+
+/** Finds, copies and starts Catervas, and keeps the connection to it open until the app quits. */
+export class Catervas {
+  private connection: Connection | null = null;
+  private opening: Promise<void> | null = null;
+  private closed = false;
+  /** The Linux system in use, or null on a Mac. */
+  system: string | null = null;
+
+  constructor(private readonly options: CatervasOptions) {}
+
+  get ready(): Ready | null {
+    return this.connection?.ready ?? null;
+  }
+
+  /** Connect to a port on Catervas's side. A connection that is coming back is waited for. */
+  async reach(port: number): Promise<Duplex> {
+    if (this.connection === null && this.opening) await this.opening;
+    if (this.connection === null) throw new Error("There is no connection to Catervas.");
+    return this.connection.reach(port);
+  }
+
+  /** Open Catervas. What stands in the way is told as progress, and this then ends without a connection. */
+  open(): Promise<void> {
+    this.opening ??= this.connect()
+      .catch((error: Error) => {
+        const problem = error instanceof Obstacle ? error : new Obstacle("Catervas did not start", error.message);
+        this.options.onProgress({ at: "problem", title: problem.title, text: problem.message, help: problem.help });
+      })
+      .finally(() => (this.opening = null));
+    return this.opening;
+  }
+
+  private async host(): Promise<Host> {
+    if (this.options.platform !== "win32") return new ThisComputer();
+    const system = chooseSystem(await linuxSystems(), this.options.chosen());
+    if (system === null) {
+      throw new Obstacle("One step first", "Catervas runs in Linux for Windows (WSL), a free part of Windows from Microsoft. Windows asks for your permission to install it.", "install-wsl");
+    }
+    this.system = system.name;
+    if (system.version !== 2) throw new Obstacle(`${system.name} uses an old version of WSL`, "Catervas needs WSL 2. The change keeps your files and can take a few minutes.", "upgrade-wsl");
+    return new LinuxInWindows(system.name);
+  }
+
+  private async connect(): Promise<void> {
+    const { archive, onProgress, onReady } = this.options;
+    const host = await this.host();
+    onProgress({ at: "linux", host: host.name });
+    const seen = await look(host, archive);
+    const stop = obstacle(seen, archive, host.name);
+    if (stop) throw stop;
+    if (!seen.ready) {
+      onProgress({ at: "copy", host: host.name, part: 0 });
+      let last = 0;
+      await unpack(host, archive, (part) => {
+        if (part - last < 0.02 && part < 1) return;
+        last = part;
+        onProgress({ at: "copy", host: host.name, part });
+      });
+    }
+    onProgress({ at: "start", first: !seen.ready });
+    const connection = await Connection.open(host, archive);
+    if (this.closed) return connection.close();
+    this.connection = connection;
+    connection.once("lost", () => {
+      this.connection = null;
+      if (!this.closed) void this.comeBack();
+    });
+    onReady(connection.ready);
+  }
+
+  /** Linux was stopped, or the computer slept too long. The window stays, and the connection is opened again. */
+  private async comeBack(): Promise<void> {
+    for (const wait of [250, 1_000, 3_000, 6_000]) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (this.closed || this.connection) return;
+      if (wait === 6_000) return this.open();
+      this.opening ??= this.connect().finally(() => (this.opening = null));
+      const back = await this.opening.then(
+        () => true,
+        () => false,
+      );
+      if (back) return;
+    }
+  }
+
+  async replace(): Promise<void> {
+    if (!this.connection) return;
+    const ready = await this.connection.replace();
+    this.connection.ready = ready;
+    this.options.onReady(ready);
+  }
+
+  /** Ask Windows to install WSL. Windows shows its own question for permission, and its own window with the progress. */
+  static async installWsl(): Promise<boolean> {
+    const { spawn } = await import("node:child_process");
+    const path = await import("node:path");
+    const { wslProgram } = await import("./host.js");
+    const shell = path.win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    return new Promise((resolve) => {
+      const child = spawn(shell, ["-NoProfile", "-NonInteractive", "-Command", `Start-Process -FilePath '${wslProgram()}' -ArgumentList '--install' -Verb RunAs -Wait`], { windowsHide: true, stdio: "ignore" });
+      child.once("error", () => resolve(false));
+      child.once("close", (code) => resolve(code === 0));
+    });
+  }
+
+  async upgradeWsl(): Promise<boolean> {
+    if (this.system === null) return false;
+    return (await wsl(["--set-version", this.system, "2"], 20 * 60_000)).code === 0;
+  }
+
+  /** Close the connection when the app quits. A Catervas that belongs to the app stops with it. */
+  async quit(): Promise<void> {
+    this.closed = true;
+    const connection = this.connection;
+    this.connection = null;
+    if (!connection) return;
+    if (connection.ready.kind === "ready") await connection.stop();
+    connection.close();
+  }
+
+  /** How many agents are at work now, for the question before the app quits. */
+  async busyAgents(): Promise<string[]> {
+    const ready = this.ready;
+    if (!ready) return [];
+    const { request } = await import("node:http");
+    const stream = await this.reach(ready.port).catch(() => null);
+    if (!stream) return [];
+    return new Promise((resolve) => {
+      const asked = request(
+        { host: "127.0.0.1", port: ready.port, path: "/api/agents", headers: { host: `127.0.0.1:${ready.port}`, authorization: `Bearer ${ready.token}`, connection: "close" }, createConnection: () => stream as never, timeout: 3_000 },
+        (answer) => {
+          let text = "";
+          answer.on("data", (part) => (text += part));
+          answer.on("end", () => {
+            try {
+              resolve((JSON.parse(text) as { name: string; activity: string }[]).filter((agent) => agent.activity === "working").map((agent) => agent.name));
+            } catch {
+              resolve([]);
+            }
+          });
+        },
+      );
+      asked.on("timeout", () => asked.destroy());
+      asked.on("error", () => resolve([]));
+      asked.end();
+    });
+  }
+}

@@ -39,8 +39,11 @@ export interface Install {
   /** The folder that holds Catervas: the copy of the repository, or the installed package. */
   root: string;
   version: string;
-  /** "clone" is a copy of the repository started with scripts/start.sh; "package" was installed with npm. */
-  kind: "clone" | "package";
+  /**
+   * "clone" is a copy of the repository started with scripts/start.sh; "package" was installed with npm; "ready" is
+   * the ready-made Catervas (scripts/runtime/build.mjs) that the desktop app carries.
+   */
+  kind: "clone" | "package" | "ready";
 }
 
 /** What a person is told about updates. */
@@ -126,10 +129,10 @@ export function ownInstall(from: string = fileURLToPath(import.meta.url)): Insta
   let folder = path.dirname(from);
   for (;;) {
     try {
-      const manifest = JSON.parse(fs.readFileSync(path.join(folder, "package.json"), "utf8")) as { name?: string; version?: string };
+      const manifest = JSON.parse(fs.readFileSync(path.join(folder, "package.json"), "utf8")) as { name?: string; version?: string; ready?: boolean };
       if (manifest.name === "catervas" && typeof manifest.version === "string") {
         const clone = fs.existsSync(path.join(folder, ".git")) && fs.existsSync(path.join(folder, "scripts", "build.sh"));
-        return { root: folder, version: manifest.version, kind: clone ? "clone" : "package" };
+        return { root: folder, version: manifest.version, kind: clone ? "clone" : manifest.ready === true ? "ready" : "package" };
       }
     } catch {
       // No package.json here, or not one that can be read. Look one folder up.

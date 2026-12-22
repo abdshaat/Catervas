@@ -22,6 +22,7 @@ const MANIFESTS: HarnessManifestInput[] = [
     id: "claude-code",
     displayName: "Claude Code",
     binaries: ["claude"],
+    signedInArgs: ["auth", "status"],
     install: { command: "npm install -g @anthropic-ai/claude-code", docs: "https://docs.anthropic.com/en/docs/claude-code/setup" },
     launch: {
       kind: "bridge",
@@ -163,6 +164,7 @@ const MANIFESTS: HarnessManifestInput[] = [
     id: "codex",
     displayName: "Codex",
     binaries: ["codex"],
+    signedInArgs: ["login", "status"],
     install: { command: "npm install -g @openai/codex", docs: "https://github.com/openai/codex" },
     launch: { kind: "bridge", package: "@agentclientprotocol/codex-acp", version: "2.6.0" },
     env: {

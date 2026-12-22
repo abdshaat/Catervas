@@ -224,6 +224,8 @@ export interface HarnessView {
   effort: { value: string; label: string }[] | null;
   /** True when agents on it can be given added instruction files, such as RULES.md, which it reads at every start. */
   extraFiles?: boolean;
+  /** The command that brings the copy found here up to date, when it is too old for Catervas. */
+  update?: string;
 }
 
 export interface SessionView {

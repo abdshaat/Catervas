@@ -1,9 +1,9 @@
-# Builds the desktop app and tries it on real computers of GitHub: on Windows inside a real WSL 2 system.
-# It is apart from CI, so the required check "test" does not wait for it.
+# Builds the desktop app and walks through it on GitHub's own computers: on Windows with a real Linux system inside
+# (WSL 2), and on a Mac. It is apart from CI, so the required check "test" does not wait for it.
 name: Desktop app
 on:
   pull_request:
-    paths: ["desktop/**", "scripts/runtime/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "scripts/runtime/**", "packages/**", "pnpm-lock.yaml", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,54 +11,85 @@ concurrency:
   group: desktop-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  look:
-    runs-on: windows-2025
-    timeout-minutes: 25
-    defaults:
-      run:
-        shell: pwsh
+  # The parts that need no other computer: the app's own tests, and those of what it stands on in the repository.
+  parts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - name: Prepare a Linux system
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: "**/pnpm-lock.yaml" }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm vitest run packages/core/test/tunnel.test.ts packages/cli/test packages/adapters/test/detect.test.ts packages/daemon/test/browser-sign-in.test.ts packages/daemon/test/plan-sign-in.test.ts packages/daemon/test/codex-plan.test.ts packages/web/test/quickStart.test.ts packages/web/test/connectModel.test.ts packages/web/test/modelCenter.test.ts
+      - run: pnpm install --frozen-lockfile
+        if: always()
+        working-directory: desktop
+      - run: pnpm typecheck
+        if: always()
+        working-directory: desktop
+      - run: pnpm test
+        if: always()
+        working-directory: desktop
+
+  # The ready-made Catervas, on the oldest system it is for, so that it runs on every newer one too.
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: linux-x64 }
+          - { os: macos-15, target: darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24.24.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node scripts/runtime/build.mjs
+      - run: node scripts/runtime/check.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: "runtime-${{ matrix.target }}", path: "release/catervas-runtime-*", retention-days: 3, compression-level: 0 }
+
+  windows:
+    needs: runtime
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
+      - uses: actions/download-artifact@v4
+        with: { name: runtime-linux-x64, path: release }
+      # The Linux system is prepared while the app is built.
+      - name: Prepare Linux beside the build
+        shell: pwsh
         run: |
           $env:WSL_UTF8 = "1"
-          wsl --version
-          $t = [Diagnostics.Stopwatch]::StartNew()
-          wsl --install Ubuntu-24.04 --no-launch --web-download
-          "installed after $($t.Elapsed.TotalSeconds) s, exit $LASTEXITCODE"
-          wsl -d Ubuntu-24.04 -u root --exec sh -c "id; uname -a; useradd -m -s /bin/bash ada; printf '[user]\ndefault=ada\n[boot]\nsystemd=true\n' > /etc/wsl.conf; cat /etc/os-release | head -3; which tar gzip curl git node; ldd --version | head -1"
-          wsl --terminate Ubuntu-24.04
-          wsl -l -v
-      - name: Reach a program that listens only inside Linux
+          Start-Process pwsh -ArgumentList "-NoProfile","-File","desktop/e2e/linux.ps1" -RedirectStandardOutput linux.log -RedirectStandardError linux.err -WindowStyle Hidden
+      - run: pnpm install --frozen-lockfile
+        working-directory: desktop
+      - run: node scripts/build.mjs && pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version")
+        working-directory: desktop
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with: { name: Catervas-Setup, path: "release/desktop/Catervas-Setup-*.exe", retention-days: 14, compression-level: 0 }
+      - name: Wait for Linux
+        shell: pwsh
         run: |
-          $env:WSL_UTF8 = "1"
-          $t = [Diagnostics.Stopwatch]::StartNew()
-          wsl -d Ubuntu-24.04 --exec sh -c "id -un; echo `$HOME"
-          "cold start: $($t.Elapsed.TotalSeconds) s"
-          $t.Restart(); wsl -d Ubuntu-24.04 --exec true; "warm start: $($t.Elapsed.TotalSeconds) s"
-          $p = Start-Process wsl -ArgumentList "-d","Ubuntu-24.04","--exec","python3","-m","http.server","21080","--bind","127.0.0.1" -PassThru -WindowStyle Hidden
-          for ($i = 0; $i -lt 40; $i++) { try { $r = Invoke-WebRequest http://127.0.0.1:21080/ -TimeoutSec 2; "reached after $i tries: $($r.StatusCode)"; break } catch { Start-Sleep -Milliseconds 250 } }
-          try { (Invoke-WebRequest http://localhost:21080/ -TimeoutSec 3).StatusCode } catch { "localhost: $_" }
-          Get-NetTCPConnection -LocalPort 21080 -ErrorAction SilentlyContinue | Format-Table LocalAddress,State,OwningProcess
-          Stop-Process $p.Id
-      - name: When does Linux stop by itself
-        run: |
-          $env:WSL_UTF8 = "1"
-          wsl -d Ubuntu-24.04 --exec sh -c "setsid nohup sleep 900 >/dev/null 2>&1 &"
-          $t = [Diagnostics.Stopwatch]::StartNew()
-          while ($t.Elapsed.TotalSeconds -lt 100) { $l = (wsl -l --running) -join " "; if ($l -notmatch "Ubuntu") { "stopped after $($t.Elapsed.TotalSeconds) s with a background program"; break }; Start-Sleep 3 }
-          wsl -l --running
-          $p = Start-Process wsl -ArgumentList "-d","Ubuntu-24.04","--exec","sleep","900" -PassThru -WindowStyle Hidden
-          Start-Sleep 60; "with an open connection:"; wsl -l --running
-          Stop-Process $p.Id
-      - name: A blank window
-        run: |
-          mkdir spike; cd spike
-          npm init -y | Out-Null; npm i electron@45.8.2 --allow-scripts=electron 2>&1 | Select-Object -Last 3
-          'const {app,BrowserWindow}=require("electron");app.whenReady().then(async()=>{const w=new BrowserWindow({width:900,height:600});await w.loadURL("data:text/html,<h1>Hello</h1>");await new Promise(r=>setTimeout(r,800));require("fs").writeFileSync("w.png",(await w.webContents.capturePage()).toPNG());app.quit()})' | Set-Content main.js
-          npm pkg set main=main.js
-          npx electron . ; for ($i=0;$i -lt 30 -and -not (Test-Path w.png);$i++){Start-Sleep 1}; Get-Item w.png
+          for ($i = 0; $i -lt 200 -and -not (Test-Path linux.done); $i++) { Start-Sleep 2 }
+          Get-Content linux.log, linux.err
+          if (-not (Test-Path linux.done)) { exit 1 }
+      - name: Walk through the installed app
+        working-directory: desktop
+        shell: bash
+        env: { WALK_CA: /opt/walk/ca.pem }
+        run: node e2e/walk.mjs ../release/desktop/Catervas-Setup-*.exe
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: look, path: spike/w.png, if-no-files-found: warn }
+        with: { name: walk-windows, path: desktop/e2e/shots, if-no-files-found: warn }

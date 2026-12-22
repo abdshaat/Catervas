@@ -1,6 +1,7 @@
 import { PersonalMail, type MailScope } from "./personal-mail.js";
 import { operation, provider, type Provider } from "./mail-provider.js";
-import { codexLogin, codexPlan } from "./codex-plan.js";
+import { claudeLogin, codexBrowserLogin, type SignInPrompt } from "./browser-sign-in.js";
+import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
 import { codemapText, contextFolderFiles, workflowsForNote, writeContextFolder } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
@@ -847,27 +848,56 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           install: adapter.install ?? null,
           effort: adapter.effort && adapter.effort.length > 0 ? adapter.effort : null,
           extraFiles: adapter.extraFilesDir !== undefined,
+          ...(found !== null && adapter.update?.(found) && { update: adapter.update(found)! }),
         };
       }),
     );
+  }
+
+  /** Which harnesses found here the person is signed in to, by their id. It says nothing about whose account it is. */
+  async signedInHarnesses(): Promise<Record<string, boolean>> {
+    const known = listAdapters().filter((adapter) => !adapter.hidden && adapter.unsupported === undefined && adapter.signedIn);
+    const answers = await Promise.all(
+      known.map(async (adapter) => {
+        const found = await this.detect(adapter);
+        return [adapter.id, found !== null && (await adapter.signedIn!(found, this.host))] as const;
+      }),
+    );
+    return Object.fromEntries(answers);
+  }
+
+  /**
+   * Fetch the helper programs of the harnesses found here before an agent needs them, so that the first agent does
+   * not wait. The desktop app asks for this when Catervas starts. A helper that cannot be fetched is fetched again
+   * when an agent starts, which then says why.
+   */
+  async fetchHelpers(): Promise<void> {
+    for (const adapter of listAdapters()) {
+      if (adapter.hidden || adapter.unsupported !== undefined || !adapter.helper) continue;
+      if ((await this.detect(adapter)) === null) continue;
+      await this.ensureHelper(this.catervasHome, adapter.helper).catch((error: Error) => console.error(error.message));
+    }
   }
 
   private installing = new Set<string>();
 
   /**
    * Install a harness that is not found on this machine, by running the fixed
-   * command in its description, then look for it again. Only the harness's
+   * command in its description, then look for it again. One that is found but too
+   * old for Catervas is brought up to date with its own command. Only the harness's
    * id comes from the dashboard; the command never does.
    */
   async installHarness(harnessId: string): Promise<HarnessView> {
     const adapter = getAdapter(harnessId);
     if (!adapter || adapter.hidden) throw new CatervasError(404, "Catervas does not know that agent program.");
     if (!adapter.install) throw new CatervasError(400, `Catervas does not know how to install ${adapter.displayName}. Its makers' instructions explain how.`);
-    if ((await this.detect(adapter, true)) !== null) throw new CatervasError(409, `${adapter.displayName} is already installed on this machine.`);
+    const old = await this.detect(adapter, true);
+    const update = old === null ? null : (adapter.update?.(old) ?? null);
+    if (old !== null && update === null) throw new CatervasError(409, `${adapter.displayName} is already installed on this machine.`);
     if (this.installing.has(harnessId)) throw new CatervasError(409, `${adapter.displayName} is already being installed.`);
     this.installing.add(harnessId);
     try {
-      const result = await runInstall(adapter.install.command);
+      const result = await runInstall(update ?? adapter.install.command);
       const view = (await this.harnesses(true)).find((each) => each.id === harnessId)!;
       if (!result.ok || !view.installed) {
         const tail = result.output.split("\n").slice(-6).join("\n").trim();
@@ -878,6 +908,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             : `${adapter.displayName} could not be installed.${tail ? ` The installer said: ${tail}` : ""}`,
         );
       }
+      if (view.update) throw new CatervasError(502, `${adapter.displayName} is still too old for Catervas. Run "${view.update}" in a terminal, then try again.`);
       return view;
     } finally {
       this.installing.delete(harnessId);
@@ -1574,7 +1605,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     let agent: AgentView | null = null;
     if (input.firstAgent) {
       try {
-        agent = await this.createWorkspaceAgent(group.id, group.name, ownerId, input.agentHarness, space);
+        agent = await this.createWorkspaceAgent(group.id, group.name, ownerId, input.agentHarness, space, input.startAgent !== false);
         if (this.workspaces.groupSpec(group.id).firstAgent === "pending") this.markFirstAgent(group.id, "made");
       } catch (error) {
         console.error(`Could not make the first agent of the workspace "${group.name}": ${(error as Error).message}`);
@@ -1657,6 +1688,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     ownerId: string,
     harnessId?: string,
     space: ReadyMadeSpace | null = null,
+    start = true,
   ): Promise<AgentView> {
     const plan = await this.workspaceAgentPlan(harnessId, ownerId);
     const name = workspaceAgentName(workspaceName, new Set(this.store.listAgents().map((record) => record.spec.name)));
@@ -1666,7 +1698,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       runtime: { type: plan.runtime, packages: [] },
       groupId,
       // A ready-made space's ecosystem is given while the agent is stopped, so that it starts once, with it.
-      start: space === null,
+      start: start && space === null,
     };
     const made = await this.create(input, { ownerId });
     if (space === null) return made;
@@ -1677,7 +1709,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The agent works without it, and the person can give it from the Ecosystems tab.
       console.error(`Could not give ${made.name} the ecosystem "${space.ecosystem}": ${(error as Error).message}`);
     }
-    await this.start(made.id);
+    if (start) await this.start(made.id);
     return this.get(made.id);
   }
 
@@ -2534,8 +2566,58 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Model center ChatGPT sign-ins under way, by the agent whose Model center gets the plan: the agent whose harness runs it. */
   private readonly modelSignIns = new Map<string, string>();
-  /** The device code that Codex gave for a sign-in under way, by the agent whose Model center gets the plan. */
-  private readonly devicePrompts = new Map<string, { page: string; code: string }>();
+  /** Sign-ins that Catervas runs through an installed Claude Code or Codex, by the agent whose Model center gets the plan. */
+  private readonly planSignIns = new Map<string, { kind: "claude" | "chatgpt"; stop: AbortController; prompt: SignInPrompt | null; send: ((code: string) => void) | null }>();
+
+  /** Run one sign-in for an agent's Model center, with its page shown there while it waits for the person. */
+  private async planSignIn<T>(agentId: string, kind: "claude" | "chatgpt", run: (under: { signal: AbortSignal; show: (prompt: SignInPrompt) => void; takesCode: (send: (code: string) => void) => void }) => Promise<T>): Promise<T> {
+    if (this.modelSignIns.has(agentId)) throw new CatervasError(409, "A sign-in is already under way for this agent.");
+    const under = { kind, stop: new AbortController(), prompt: null as SignInPrompt | null, send: null as ((code: string) => void) | null };
+    this.modelSignIns.set(agentId, agentId);
+    this.planSignIns.set(agentId, under);
+    this.emitModelCenter(agentId);
+    try {
+      return await run({
+        signal: under.stop.signal,
+        show: (prompt) => {
+          under.prompt = prompt;
+          this.emitModelCenter(agentId);
+        },
+        takesCode: (send) => (under.send = send),
+      });
+    } finally {
+      this.planSignIns.delete(agentId);
+      this.modelSignIns.delete(agentId);
+      if (this.store.getAgent(agentId)) this.emitModelCenter(agentId);
+    }
+  }
+
+  /**
+   * Add the person's Claude plan to an agent's Model center, by a sign-in that the installed Claude Code runs in an
+   * empty profile. The person approves in the browser and copies nothing.
+   */
+  async addModelClaudePlan(agentId: string, label?: string): Promise<ModelCenterView> {
+    const target = this.modelCenterAgent(agentId);
+    const adapter = getAdapter(target.spec.harness.id);
+    if (!adapter || !this.modelKindsOf(adapter).has("claude")) throw new CatervasError(400, `${adapter?.displayName ?? "This agent's program"} cannot use a Claude plan.`);
+    const { detected } = await this.usable("claude-code", "local");
+    const token = await this.planSignIn(agentId, "claude", (under) => claudeLogin(this.catervasHome, detected.path, under));
+    return this.addModelKey(agentId, { key: token, kind: "claude", ...(label?.trim() && { label: label.trim() }) });
+  }
+
+  /** Stop a sign-in under way that the person no longer wants. */
+  stopModelSignIn(agentId: string): void {
+    this.modelCenterAgent(agentId);
+    this.planSignIns.get(agentId)?.stop.abort();
+  }
+
+  /** Hand on the code that the maker's page showed, for a browser that could not come back to this computer. */
+  sendModelSignInCode(agentId: string, code: string): void {
+    this.modelCenterAgent(agentId);
+    const send = this.planSignIns.get(agentId)?.send;
+    if (!send) throw new CatervasError(409, "No sign-in is waiting for a code. Start it again.");
+    send(code);
+  }
 
   /**
    * Add a ChatGPT plan to an agent's Model center. For Codex, the installed Codex program signs in with a device
@@ -2545,7 +2627,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * program writes is saved in the agent's Model center and leaves the helper's folder. A sign-in of the helper's own
    * is put back afterwards.
    */
-  async addModelChatGptPlan(agentId: string, label?: string): Promise<ModelCenterView> {
+  async addModelChatGptPlan(agentId: string, label?: string, page: "browser" | "code" = "code"): Promise<ModelCenterView> {
     const target = this.modelCenterAgent(agentId);
     const targetAdapter = getAdapter(target.spec.harness.id);
     if (!targetAdapter?.modelKinds?.chatgpt) {
@@ -2564,22 +2646,20 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         ? target
         : this.store.listAgents().find(({ spec }) => spec.group?.groupId === groupId && spec.runtime.type === "local" && spec.harness.id === "codex");
       if (!codex) throw new CatervasError(409, `${targetAdapter.displayName} runs the ChatGPT sign-in itself. Start ${target.spec.name}, or create a local Codex agent in this workspace, then try again.`);
-      this.modelSignIns.set(agentId, codex.spec.id);
-      try {
-        this.emitModelCenter(agentId);
-        const { detected } = await this.usable("codex", "local");
-        const tokens = await codexLogin(this.catervasHome, detected.path, (prompt) => {
-          this.devicePrompts.set(agentId, prompt);
-          this.emitModelCenter(agentId);
-        });
-        this.modelCenterAgent(agentId);
-        const text = JSON.stringify(tokens);
-        this.modelCenter.addChatGptPlan(agentId, text, label?.trim() || chatGptAccountName(text) || undefined);
-      } finally {
-        this.devicePrompts.delete(agentId);
-        this.modelSignIns.delete(agentId);
-        this.emitModelCenter(agentId);
-      }
+      const { detected } = await this.usable("codex", "local");
+      const tokens = await this.planSignIn(agentId, "chatgpt", async (under) => {
+        if (page === "browser") {
+          const file = await codexBrowserLogin(this.catervasHome, detected.path, under);
+          const signedIn = file === null ? null : codexTokens(file);
+          if (signedIn) return signedIn;
+          if (file !== null) throw new CatervasError(502, "ChatGPT gave a sign-in that Codex cannot use. Try again.");
+        }
+        return codexLogin(this.catervasHome, detected.path, under.show, under.signal);
+      });
+      this.modelCenterAgent(agentId);
+      const text = JSON.stringify(tokens);
+      this.modelCenter.addChatGptPlan(agentId, text, label?.trim() || chatGptAccountName(text) || undefined);
+      this.emitModelCenter(agentId);
       return this.modelCenterView(agentId);
     }
     const adapter = getAdapter(helper.spec.harness.id)!;
@@ -2683,7 +2763,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const anywhere = new Set(listAdapters().filter((each) => !each.hidden && each.unsupported === undefined).flatMap((each) => [...this.modelKindsOf(each)]));
     const otherKinds = MODEL_SOURCE_KINDS.filter((each) => anywhere.has(each) && !kinds.has(each));
     const helper = this.modelSignIns.get(agentId);
-    const signingIn = helper === undefined ? null : this.devicePrompts.get(agentId) ?? { page: this.ownSignInsUnderWay.get(helper)?.page ?? null };
+    const plan = this.planSignIns.get(agentId);
+    const signingIn = plan ? { kind: plan.kind, page: null, ...plan.prompt } : helper === undefined ? null : { page: this.ownSignInsUnderWay.get(helper)?.page ?? null };
     return {
       ...saved,
       agent: { id: agentId, name: record.spec.name, program, kinds: MODEL_SOURCE_KINDS.filter((each) => kinds.has(each)), otherKinds, ...(retiredProgram(record.spec.harness.id) !== null && { retired: true as const }), answered: this.store.hasFinishedReply(agentId), sourceId, why },

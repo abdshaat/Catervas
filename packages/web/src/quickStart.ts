@@ -1,0 +1,93 @@
+import type { HarnessView } from "@catervas/daemon";
+import type { ModelSignIn } from "@catervas/core";
+
+/**
+ * The rules and the words of the start page (QuickStart.tsx): the first thing a person sees in a new Catervas. The
+ * person writes what the agent must do first, presses one button and approves in the browser. Everything else, such
+ * as the workspace, its agent and the program's helper, is made while they approve (owner, 22 December 2026).
+ */
+
+/** One agent program as the start page offers it. */
+export interface StartProgram {
+  id: string;
+  /** The name people know: the plan they pay for, with the program behind it. */
+  name: string;
+  maker: string;
+  /** What the page says about it, in a few words. */
+  state: string;
+  /** What must happen on the computer before an agent can run on it. */
+  prepare: "install" | "update" | null;
+  /** The plan the person signs in to. */
+  plan: "claude" | "chatgpt";
+}
+
+const PLANS: Record<string, { name: string; maker: string; plan: StartProgram["plan"] }> = {
+  "claude-code": { name: "Claude", maker: "Anthropic", plan: "claude" },
+  codex: { name: "ChatGPT", maker: "OpenAI", plan: "chatgpt" },
+};
+
+/** The programs to choose from, the one the person is signed in to on this computer first. */
+export function startPrograms(harnesses: HarnessView[], signedIn: Record<string, boolean>): StartProgram[] {
+  const rank = (harness: HarnessView) => (signedIn[harness.id] ? 0 : harness.installed ? 1 : 2);
+  return harnesses
+    .filter((harness) => harness.supported && PLANS[harness.id] !== undefined && (harness.installed || harness.install !== null))
+    .map((harness, at) => ({ harness, at }))
+    .sort((a, b) => rank(a.harness) - rank(b.harness) || a.at - b.at)
+    .map(({ harness }) => {
+      const prepare = !harness.installed ? "install" : harness.update ? "update" : null;
+      const program = harness.name;
+      const state =
+        prepare === "install"
+          ? `${program} is installed for you`
+          : prepare === "update"
+            ? `${program} is updated for you`
+            : signedIn[harness.id]
+              ? `You use ${program} on this computer`
+              : `${program} is on this computer`;
+      return { id: harness.id, ...PLANS[harness.id]!, state, prepare };
+    });
+}
+
+/** First tasks to press, for a person who does not know yet what to ask. Each fills the message box. */
+export const START_IDEAS = [
+  { label: "Build a small website", text: "Build a one-page website for a small bakery, and show it to me." },
+  { label: "Plan a project", text: "Help me plan a project. Ask me three short questions first, then write the plan as a page." },
+  { label: "Explain some code", text: "Clone a public GitHub repository that I name, and explain in plain words how it works. Ask me for its address first." },
+] as const;
+
+export const START_NAME = "My project";
+
+/** The words of the page while the sign-in goes on, one line for each step. */
+export type StartStep = "prepare" | "approve" | "start";
+
+export const QUICK_WORDS = {
+  title: "What should your agent do first?",
+  placeholder: "For example: build a one-page website for my bakery",
+  button: (name: string) => `Connect ${name}`,
+  /** Under the button, before it is pressed. */
+  after: (program: StartProgram) =>
+    `Your browser opens, and you approve with your own ${program.name} plan. Catervas includes no AI model.`,
+  steps: {
+    prepare: (program: StartProgram | null) => (program?.prepare === "install" ? "Install the program" : program?.prepare === "update" ? "Update the program" : "Prepare your agent"),
+    approve: "Approve in your browser",
+    start: "Start your agent",
+  },
+  /** Shown under the steps while the browser has the page open. */
+  waiting: (name: string) => `${name} asks in your browser if Catervas can use your plan. Press Authorize there, then come back.`,
+  again: "Open the page again",
+  noReturn: "The page shows a code",
+  paste: "Paste the code here",
+  typeCode: "Type this code on the page:",
+  useCode: "Use a code instead",
+  key: "Use an API key instead",
+  stop: "Cancel",
+};
+
+/** Whether the page to open changed, so that each page opens once and by itself. */
+export function pageToOpen(signingIn: ModelSignIn | null | undefined, opened: string | null): string | null {
+  const page = signingIn?.page ?? null;
+  return page !== null && page !== opened ? page : null;
+}
+
+/** What Catervas answers for a sign-in that the person stopped (browser-sign-in.ts). There is nothing to tell them. */
+export const SIGN_IN_STOPPED = "The sign-in was stopped.";

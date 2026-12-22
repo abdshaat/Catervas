@@ -171,6 +171,12 @@ export interface HarnessAdapter {
   install?: { command: string; docs: string };
   /** Look for a copy of the harness already installed on this machine. */
   detect(host: HostInfo): Promise<DetectedHarness | null>;
+  /** Whether the person is signed in to this harness on this computer. Only yes or no is learned, never who. */
+  signedIn?(detected: DetectedHarness, host: HostInfo): Promise<boolean>;
+  /** The helper program that connects Catervas to this harness, for a host that fetches it before it is needed. */
+  helper?: { package: string; version: string };
+  /** The fixed command that brings a copy that is too old for Catervas up to date, or null when it is new enough. */
+  update?(detected: DetectedHarness): string | null;
   /**
    * Write the harness's own config for this agent into its profile and say how
    * to launch it.

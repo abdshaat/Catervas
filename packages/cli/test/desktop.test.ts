@@ -1,0 +1,123 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Tunnel } from "@catervas/core/tunnel";
+import { freePort, joinPath, shellPath, type DesktopHello } from "../src/desktop.js";
+
+const main = fileURLToPath(new URL("../dist/main.js", import.meta.url));
+let home: string;
+const open: ChildProcess[] = [];
+
+beforeEach(() => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-desktop-"));
+});
+afterEach(async () => {
+  for (const child of open.splice(0)) child.kill();
+  try {
+    const { pid } = JSON.parse(fs.readFileSync(path.join(home, "daemon.json"), "utf8")) as { pid: number };
+    process.kill(pid, "SIGTERM");
+    for (let tries = 0; tries < 100; tries++) {
+      process.kill(pid, 0);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  } catch {
+    // It never ran, or it stopped.
+  }
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+/** Start `catervas desktop` as the app does, and wait for what it says first. */
+async function connect(port: number) {
+  const child = spawn(process.execPath, [main, "desktop"], {
+    env: { ...process.env, CATERVAS_HOME: home, CATERVAS_PORT: String(port) },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  open.push(child);
+  const tunnel = new Tunnel((bytes) => void child.stdin!.write(bytes));
+  child.stdout!.on("data", (bytes: Buffer) => tunnel.take(bytes));
+  let printed = "";
+  child.stderr!.on("data", (bytes: Buffer) => (printed += bytes));
+  const next = () => new Promise<DesktopHello>((resolve) => tunnel.once("message", (message) => resolve(message as DesktopHello)));
+  return { child, tunnel, next, hello: await next(), printed: () => printed };
+}
+
+/** One request to the dashboard through the connection, as the app's window makes it. */
+async function ask(tunnel: Tunnel, port: number, route: string, headers = "") {
+  const stream = await tunnel.open(port);
+  stream.write(`GET ${route} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n${headers}\r\n`);
+  let answer = "";
+  for await (const part of stream) answer += part;
+  return answer;
+}
+
+describe("catervas desktop", () => {
+  it("starts Catervas, lets the window in, and leaves Catervas running when the app closes", async () => {
+    const port = await freePort(28_100);
+    const first = await connect(port);
+    expect(first.hello).toMatchObject({ type: "ready", port, started: true, newer: null });
+    if (first.hello.type !== "ready") return;
+    const { token } = first.hello;
+    expect(await ask(first.tunnel, port, "/api/agents")).toContain("401");
+    expect(await ask(first.tunnel, port, "/api/agents", `Authorization: Bearer ${token}\r\n`)).toContain("200 OK");
+
+    const ended = new Promise((resolve) => first.child.once("exit", resolve));
+    first.child.stdin!.end();
+    expect(await ended).toBe(0);
+    expect((await fetch(`http://127.0.0.1:${port}/api/health`)).ok).toBe(true);
+
+    // The next start of the app finds the Catervas that runs, and starts no second one.
+    const pid = () => (JSON.parse(fs.readFileSync(path.join(home, "daemon.json"), "utf8")) as { pid: number }).pid;
+    const before = pid();
+    const second = await connect(port);
+    expect(second.hello).toMatchObject({ type: "ready", port, started: false, token });
+    expect(pid()).toBe(before);
+
+    // Asked to, it puts its own Catervas in the place of the one that runs, after a backup.
+    const answer = second.next();
+    second.tunnel.send({ type: "replace" });
+    expect(await answer).toMatchObject({ type: "ready", port, started: true, token });
+    expect(pid()).not.toBe(before);
+    expect(fs.readdirSync(path.join(home, "backups")).length).toBeGreaterThan(0);
+
+    // The secret stays out of everything that is printed or kept in a log.
+    expect(first.printed() + second.printed() + fs.readFileSync(path.join(home, "logs", "daemon.log"), "utf8")).not.toContain(token);
+  });
+
+  it("says why when Catervas cannot start", async () => {
+    const taken = net.createServer();
+    await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve));
+    const { port } = taken.address() as net.AddressInfo;
+    const { hello } = await connect(port);
+    taken.close();
+    expect(hello).toMatchObject({ type: "problem" });
+    expect(hello.type === "problem" && hello.text).toMatch(/EADDRINUSE/);
+  });
+});
+
+describe("the PATH that Catervas starts with", () => {
+  const shell = (body: string) => {
+    const file = path.join(home, "shell");
+    fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return file;
+  };
+
+  it("is the one of the person's own shell, whatever the shell prints beside it", async () => {
+    const file = shell(`echo "Welcome back, Ada"; PATH="/home/ada/.nvm/bin:$PATH"; export PATH; shift; sh -c "$1"; echo bye`);
+    expect(await shellPath(file)).toMatch(/^\/home\/ada\/\.nvm\/bin:/);
+  });
+
+  it("does not wait for a shell that never ends", async () => {
+    expect(await shellPath(shell("sleep 30"), 300)).toBeNull();
+    expect(await shellPath(null)).toBeNull();
+  });
+
+  it("has the person's folders first, then the Node.js of Catervas, then the folders of Windows", () => {
+    expect(joinPath("/home/ada/bin:/mnt/c/Windows:/usr/bin", "/usr/bin:/mnt/c/Tools", "/app/node/bin")).toBe(
+      "/home/ada/bin:/usr/bin:/usr/local/bin:/bin:/app/node/bin:/mnt/c/Windows:/mnt/c/Tools",
+    );
+  });
+});

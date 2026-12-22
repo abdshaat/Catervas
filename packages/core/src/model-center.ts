@@ -94,8 +94,19 @@ export interface ModelCenterView {
    * by a sign-in of its program's own that Catervas does not see.
    */
   agent: { id: string; name: string; program: string; kinds: ModelSourceKind[]; otherKinds?: ModelSourceKind[]; retired?: true; answered?: boolean; sourceId: string | null; why: string | null };
-  /** An active ChatGPT sign-in, with the page to open once it is known. Only Codex supplies a device code. */
-  signingIn: { page: string | null; code?: string } | null;
+  /** An active sign-in to a plan, with the page to open once it is known. */
+  signingIn: ModelSignIn | null;
+}
+
+export interface ModelSignIn {
+  /** The plan being signed in to. Left out where a program with a sign-in of its own runs it. */
+  kind?: "claude" | "chatgpt";
+  /** The maker's page, or null until it is known. */
+  page: string | null;
+  /** A code to type on that page. */
+  code?: string;
+  /** A page that shows a code to paste in Catervas, for a browser that cannot come back to this computer. */
+  pastePage?: string;
 }
 
 /** How long a source counts as at its limit after a refusal, when the maker does not say. */
