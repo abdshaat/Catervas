@@ -1,4 +1,5 @@
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, type JsonWebKey } from "node:crypto";
+import { isRelayAddress } from "@catervas/remote";
 import { CatervasError } from "./errors.js";
 import type { Secrets } from "./vault.js";
 
@@ -67,6 +68,8 @@ interface Link {
   name: string;
   privateJwk: JsonWebKey;
   tester: boolean;
+  /** The phone relay's address, where phones are open for this account. */
+  phoneRelay?: string | null;
 }
 
 /** A link under way, kept only in memory until the person confirmed it in the browser. */
@@ -112,6 +115,7 @@ export class CatervasAccount {
   private pending: Pending | null = null;
   private problem: string | null = null;
   private readonly linkListeners: (() => void)[] = [];
+  private readonly relayListeners: (() => void)[] = [];
   private readonly phoneListeners: ((phones: AccountPhone[], askedAt: number) => void)[] = [];
 
   constructor(
@@ -137,6 +141,19 @@ export class CatervasAccount {
   /** Be told which phones may reach this computer, as the account service says, with the time it was asked. */
   onPhones(listener: (phones: AccountPhone[], askedAt: number) => void): void {
     this.phoneListeners.push(listener);
+  }
+
+  /** Be told when the account service opens or closes phones for this account. */
+  onPhoneRelay(listener: () => void): void {
+    this.relayListeners.push(listener);
+  }
+
+  /**
+   * The phone relay's address, or null where phones are not open for this account, as the account service last said.
+   * It is kept with the link, so that phones also reach this computer after a restart without catervas.com.
+   */
+  get phoneRelay(): string | null {
+    return this.link()?.phoneRelay ?? null;
   }
 
   private linkChanged(): void {
@@ -271,13 +288,15 @@ export class CatervasAccount {
         return this.view();
       }
       if (!response) return this.view();
-      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean; phones?: unknown[] } | null;
+      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean; phoneRelay?: unknown; phones?: unknown[] } | null;
       // The person signed out, or linked again, while the service answered: the answer is about a link that is gone.
       const link = this.link();
       if (!link || link.computer !== asked) return this.view();
       if (response.ok && answer?.account?.email) {
-        this.vault.set(LINK_KEY, JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true }));
+        const phoneRelay = typeof answer.phoneRelay === "string" && isRelayAddress(answer.phoneRelay) ? answer.phoneRelay : null;
+        this.vault.set(LINK_KEY, JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true, phoneRelay }));
         this.problem = null;
+        if (phoneRelay !== (link.phoneRelay ?? null)) for (const listener of this.relayListeners) listener();
         if (Array.isArray(answer.phones)) for (const listener of this.phoneListeners) listener(answer.phones.filter(isAccountPhone), askedAt);
         return this.view();
       }

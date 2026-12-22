@@ -2,6 +2,8 @@
 
 You can talk to your agents from your phone. The agents, your files and your threads stay on your computer. The phone app is not in the app stores yet.
 
+Phones are open to a few accounts only for now. **Settings** shows **Phones** only on a computer that is signed in to such an account.
+
 ## What you need
 
 - A [Catervas account](/guide/catervas-account). Sign in to the same account on your computer and on your phone.
