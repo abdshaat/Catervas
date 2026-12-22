@@ -70,7 +70,7 @@ import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
 import { firstPage, hostOffers, startReads } from "./hostOffers";
-import type { AccountView } from "./catervasAccount";
+import type { AccountView } from "./catervasAccountLogic";
 import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";

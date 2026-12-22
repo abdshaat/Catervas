@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountPerson, accountWords, asksForAccount, onThisComputer, type AccountView } from "../src/catervasAccount";
+import { accountPerson, accountWords, asksForAccount, onThisComputer, type AccountView } from "../src/catervasAccountLogic";
 import type { Me } from "../src/people";
 
 const me: Me = { personId: "owner", email: null, name: "Owner", ownsThisCatervas: true, workspaces: [] };

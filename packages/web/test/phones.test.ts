@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PhonesView } from "@catervas/daemon";
-import { phoneSeen, phonesLine, qrPath, timeLeft } from "../src/phones";
+import { phoneSeen, phonesLine, qrPath, timeLeft } from "../src/phonesLogic";
 
 const view: PhonesView = { offered: true, linked: true, on: true, askFirst: false, email: "sam@example.com", online: true, phones: [], limit: 5, pairingUntil: null, removalWaits: false };
 const phone = { id: "phn_1", name: "Sam's phone", platform: "ios" as const, addedAt: 0, lastSeenAt: null, connected: false, way: "account" as const, allowed: true };

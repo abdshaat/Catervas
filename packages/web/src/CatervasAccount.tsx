@@ -1,6 +1,6 @@
 import { CircleUserRound } from "lucide-react";
 import { useEffect } from "react";
-import { accountWords, onThisComputer } from "./catervasAccount";
+import { accountWords, onThisComputer } from "./catervasAccountLogic";
 import { PersonMark } from "./PersonMark";
 import { Section } from "./Settings";
 import { store, useCatervas } from "./store";

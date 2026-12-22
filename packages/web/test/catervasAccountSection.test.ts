@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CatervasAccountSection } from "../src/CatervasAccount";
-import type { AccountView } from "../src/catervasAccount";
+import type { AccountView } from "../src/catervasAccountLogic";
 import { store } from "../src/store";
 
 const none: AccountView = { offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: "https://accounts.catervas.example", problem: null };

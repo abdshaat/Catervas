@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountWords, type AccountView } from "../src/catervasAccount";
+import { accountWords, type AccountView } from "../src/catervasAccountLogic";
 
 const none: AccountView = { offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: "https://accounts.catervas.com", problem: null };
 const linked: AccountView = { ...none, linked: true, email: "sam@example.com", name: null, computer: "Sam's laptop" };

@@ -51,7 +51,7 @@ import { conversationPulls, shownPullState, threadOf } from "./threadsLogic";
 import { PullRequestSymbol } from "./PullRequestSymbol";
 import { UNTITLED } from "./conversationMenu";
 import { chooseHistory } from "./conversationSidebarChoice";
-import { accountPerson, onThisComputer } from "./catervasAccount";
+import { accountPerson, onThisComputer } from "./catervasAccountLogic";
 import type { GlobalSection } from "./globalSettingsLogic";
 
 /**

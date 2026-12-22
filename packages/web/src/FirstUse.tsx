@@ -1,5 +1,5 @@
 import { AccountStart } from "./AccountStart";
-import { asksForAccount, onThisComputer, keepAccountLater, readAccountLater } from "./catervasAccount";
+import { asksForAccount, onThisComputer, keepAccountLater, readAccountLater } from "./catervasAccountLogic";
 import { Chooser } from "./Chooser";
 import { InstallPrograms } from "./InstallPrograms";
 import { WorkspaceProgram, programFor, useWorkspaceProgram } from "./WorkspaceProgram";

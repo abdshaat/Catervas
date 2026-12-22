@@ -1,7 +1,7 @@
 import { Smartphone } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { onThisComputer } from "./catervasAccount";
-import { phoneSeen, phonesLine, qrPath, timeLeft } from "./phones";
+import { onThisComputer } from "./catervasAccountLogic";
+import { phoneSeen, phonesLine, qrPath, timeLeft } from "./phonesLogic";
 import { Section } from "./Settings";
 import { store, useCatervas } from "./store";
 import { Button, ConfirmButton, Switch } from "./ui";
