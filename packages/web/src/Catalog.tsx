@@ -11,9 +11,9 @@ const CARDS_ON_A_PAGE = 12;
  * The mark of a service, in the interface's own ink colour on a small tile. A
  * service Catervas has no mark for is shown with the first letter of its name.
  */
-export function ServiceLogo({ name, size = 36 }: { name: string; size?: number }) {
-  const outline = LOGOS[name];
-  const coloured = COLOURED_LOGOS[name];
+export function ServiceLogo({ name, size = 36, src }: { name: string; size?: number; /** The logo's address, where it is known already. */ src?: string | null }) {
+  const outline = src === undefined ? LOGOS[name] : undefined;
+  const coloured = src === undefined ? COLOURED_LOGOS[name] : src;
   return (
     <span
       aria-hidden

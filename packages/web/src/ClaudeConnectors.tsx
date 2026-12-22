@@ -1,15 +1,19 @@
 import type { ClaudeConnectorsView } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
-import { Check, CircleAlert, ExternalLink, Info, RefreshCw } from "lucide-react";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { Check, ChevronDown, CircleAlert, ExternalLink, Info, Plus, RefreshCw } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ServiceLogo } from "./Catalog";
 import { ClaudeSignInButton, ClaudeSignInWaiting, Spinner } from "./ClaudeSignIn";
-import { CLAUDE_CONNECTORS_PAGE, claudeLogo, endsSoonWords, inOrder, listWords, planWords, restEndWords } from "./claudeConnectors";
+import { CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, inOrder, listWords, planWords, popularLeft, restEndWords } from "./claudeConnectors";
+import { claudeLogo } from "./claudeLogo";
+import { POPULAR_CONNECTORS, type PopularConnector } from "./claudePopular";
 import { store, useCatervas } from "./store";
 import { Button, ConfirmButton, Switch } from "./ui";
 
 /** How old a list may be before the tab reads it again when it opens. */
 const FRESH_MS = 60_000;
+/** How many popular connectors show before "Show all". */
+const FIRST_ROWS = 12;
 
 /**
  * The tab Claude Connectors of an agent on Claude Code (owner, 22 December 2026): the connectors of the person's own
@@ -40,15 +44,15 @@ export function ClaudeConnectors({ agent }: { agent: AgentView }) {
     };
   }, [agent.id]);
 
-  const choose = () => {
+  const choose = (page: string) => {
     away.current = true;
-    window.open(CLAUDE_CONNECTORS_PAGE, "_blank", "noopener");
+    window.open(page, "_blank", "noopener");
     void store.chooseClaude(agent.id);
   };
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-3xl space-y-6 px-4 pt-6 pb-12 md:px-6">
+      <div className="@container mx-auto max-w-3xl space-y-6 px-4 pt-6 pb-12 md:px-6">
         {!view ? (
           <p role="status" className="flex items-center gap-2 text-[13px] text-ink-3">
             <Spinner /> Reading the Claude account…
@@ -99,6 +103,14 @@ function SignedOut({ agent, view }: { agent: AgentView; view: ClaudeConnectorsVi
           <p className="text-[13px] text-pretty text-ink-2">The services that you connect at claude.ai, without a second setup in Catervas.</p>
         </div>
       </header>
+      <ul aria-label="Some of the connectors" className="flex flex-wrap gap-2 border-b border-line px-5 py-4">
+        {POPULAR_CONNECTORS.slice(0, FIRST_ROWS).map((each) => (
+          <li key={each.id} title={each.name}>
+            <span className="sr-only">{each.name}</span>
+            <ServiceLogo name={each.name} src={claudeLogo(each.logo)} size={36} />
+          </li>
+        ))}
+      </ul>
       <ol className="grid gap-x-6 gap-y-4 px-5 py-5 @2xl:grid-cols-3">
         {steps.map(([title, text], at) => (
           <li key={title} className="flex gap-3">
@@ -129,10 +141,11 @@ function SignedOut({ agent, view }: { agent: AgentView; view: ClaudeConnectorsVi
   );
 }
 
-function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: ClaudeConnectorsView; account: NonNullable<ClaudeConnectorsView["account"]>; onChoose: () => void }) {
+function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: ClaudeConnectorsView; account: NonNullable<ClaudeConnectorsView["account"]>; onChoose: (page: string) => void }) {
   const ends = endsSoonWords(account.endsAt, Date.now());
   const rows = inOrder(view.connectors);
   const on = rows.filter((each) => each.on).length;
+  const popular = popularLeft(view.connectors);
   const headingId = useId();
   return (
     <>
@@ -202,8 +215,8 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
           >
             <RefreshCw size={15} aria-hidden className={view.checking ? "animate-spin motion-reduce:animate-none" : ""} />
           </Button>
-          <Button variant="primary" onClick={onChoose}>
-            Choose at claude.ai <ExternalLink size={13} aria-hidden />
+          <Button variant="primary" icon={<Plus size={15} aria-hidden />} onClick={() => onChoose(CLAUDE_DIRECTORY_PAGE)}>
+            Add from Claude <ExternalLink size={13} aria-hidden />
           </Button>
         </div>
 
@@ -216,7 +229,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
           <ul className="panel divide-y divide-line">
             {rows.map((row) => (
               <li key={row.name} className="flex items-center gap-3.5 px-4 py-3">
-                <ServiceLogo name={claudeLogo(row.name)} size={34} />
+                <ServiceLogo name={row.name} src={claudeLogo(row.name)} size={36} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] leading-5 font-medium" title={row.name}>
                     {row.name}
@@ -226,7 +239,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
                   </span>
                 </span>
                 {row.state === "sign-in" && (
-                  <Button dense onClick={onChoose} aria-label={`Connect ${row.name} at claude.ai`}>
+                  <Button dense onClick={() => onChoose(connectPage(row.name))} aria-label={`Connect ${row.name} at claude.ai`}>
                     Connect
                   </Button>
                 )}
@@ -238,6 +251,8 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
           </ul>
         )}
       </section>
+
+      <Popular agent={agent} connectors={popular} onChoose={onChoose} />
 
       <div className="space-y-1.5 text-[12px] text-pretty text-ink-3">
         {on > 0 && view.limitedUntil !== null && (
@@ -253,6 +268,63 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
         </Note>
       </div>
     </>
+  );
+}
+
+/** The connectors that people use most with Claude and this account does not have, and the way to all the others. */
+function Popular({ agent, connectors, onChoose }: { agent: AgentView; connectors: readonly PopularConnector[]; onChoose: (page: string) => void }) {
+  const [all, setAll] = useState(false);
+  const headingId = useId();
+  const shown = all ? connectors : connectors.slice(0, FIRST_ROWS);
+  return (
+    <section aria-labelledby={headingId} className="space-y-3">
+      <div>
+        <h2 id={headingId} className="text-[15px] font-semibold">
+          Popular with Claude
+        </h2>
+        <p className="text-[12px] text-pretty text-ink-3">Press one to connect it at claude.ai. When you come back, it is on for {agent.name}.</p>
+      </div>
+      {shown.length > 0 && (
+        <ul className="grid gap-2 @lg:grid-cols-2">
+          {shown.map((each) => (
+            <li key={each.id}>
+              <button
+                type="button"
+                onClick={() => onChoose(connectPage(each.name))}
+                aria-label={`Connect ${each.name} at claude.ai`}
+                className="press group flex w-full items-center gap-3 rounded-lg border border-line bg-canvas px-3 py-2.5 text-left hover:border-line-strong hover:bg-hover"
+              >
+                <ServiceLogo name={each.name} src={claudeLogo(each.logo)} size={36} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] leading-5 font-medium">{each.name}</span>
+                  <span className="block truncate text-[12px] leading-5 text-ink-3" title={each.about}>
+                    {each.about}
+                  </span>
+                </span>
+                <Plus size={16} aria-hidden className="shrink-0 text-ink-3 group-hover:text-ink" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!all && connectors.length > FIRST_ROWS && (
+        <Button variant="quiet" icon={<ChevronDown size={14} aria-hidden />} onClick={() => setAll(true)}>
+          Show all {connectors.length}
+        </Button>
+      )}
+      <button
+        type="button"
+        onClick={() => onChoose(CLAUDE_DIRECTORY_PAGE)}
+        className="press flex w-full items-center gap-3 rounded-lg border border-dashed border-line-strong px-4 py-3.5 text-left hover:border-ink hover:bg-hover"
+      >
+        <ClaudeMark size={36} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] leading-5 font-medium">Add more connectors from Claude</span>
+          <span className="block text-[12px] leading-5 text-pretty text-ink-3">Open the whole directory at claude.ai, and connect any service there.</span>
+        </span>
+        <ExternalLink size={16} aria-hidden className="shrink-0 text-ink-2" />
+      </button>
+    </section>
   );
 }
 
