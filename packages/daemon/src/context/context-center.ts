@@ -539,12 +539,12 @@ export class ContextCenter {
       decidedBy: null,
       appliedVersion: null,
     };
+    // A lesson that waits for room and that this one takes over, in a file that has room for it.
+    let takesOver: ContextProposal | null = null;
     if (action === "add" && ITEM_LIST_KINDS.includes(row.kind) && !input.different) {
       const waits = this.waitingForRoom(groupId).find((each) => nearness(proposal.text, each.text) > 0);
-      const roomElsewhere = waits && waits.fileId !== row.id && !this.hasNoRoom(groupId, row, this.applied(row, proposal).text);
-      if (waits && roomElsewhere) {
-        // The agent found a file with room for it, such as the note of its area: the lesson no longer waits.
-        this.data.decideProposal(groupId, waits.id, { state: "refused", at: this.now(), by: CATERVAS_AUTHOR, appliedVersion: null });
+      if (waits && waits.fileId !== row.id && !this.hasNoRoom(groupId, row, this.applied(row, proposal).text)) {
+        takesOver = waits;
       } else if (waits) {
         throw new CatervasError(409, `A lesson that waits for room (${waits.id}) says nearly the same: "${waits.text}" There is nothing to do. If yours is a different lesson, propose it again with different: true.`);
       }
@@ -570,7 +570,10 @@ export class ContextCenter {
       return proposal;
     }
     this.checkSize(groupId, row, text);
-    this.data.addProposal(proposal);
+    this.data.inTransaction(() => {
+      this.data.addProposal(proposal);
+      if (takesOver) this.data.decideProposal(groupId, takesOver.id, { state: "refused", at: this.now(), by: CATERVAS_AUTHOR, appliedVersion: null });
+    });
     return proposal;
   }
 
