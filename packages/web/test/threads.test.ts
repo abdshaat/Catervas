@@ -25,7 +25,7 @@ import {
   unsettledCount,
   unsettledGroups,
   waitingOnYouCount,
-} from "../src/threads";
+} from "../src/threadsLogic";
 
 // Threads (owner, 19 December 2026): every conversation is a thread, and Catervas works out whether it is settled.
 const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");

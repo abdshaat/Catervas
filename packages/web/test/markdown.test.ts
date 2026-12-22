@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listNumbers, pageMarkdown, parseBlocks, parseInline } from "../src/markdown.js";
+import { listNumbers, pageMarkdown, parseBlocks, parseInline } from "../src/markdownLogic.js";
 
 describe("reading the formatting inside a line", () => {
   it("recognises code, bold, italic and links", () => {

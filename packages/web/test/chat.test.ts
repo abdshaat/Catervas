@@ -7,7 +7,7 @@ import {
   needsSignIn,
   refusedMessage,
   seal,
-} from "../src/chat.js";
+} from "../src/chatLogic.js";
 
 function history(session: string, events: AgentEvent[]): StoredEvent[] {
   return events.map((event, index) => ({ seq: index + 1, sessionId: session, ts: 0, event }));

@@ -13,7 +13,7 @@ import type {
 } from "@catervas/daemon";
 import { ServiceLogo } from "./Catalog";
 import { Directory, EcosystemsSection, ListRow, Modal, Shelf } from "./Directory";
-import { ofKind } from "./directory";
+import { ofKind } from "./directoryLogic";
 import { FloatingMenu, MenuItem, anchorBelow } from "./Menu";
 import { store } from "./store";
 import { Button, ConfirmButton, FIELD, PageHeader } from "./ui";

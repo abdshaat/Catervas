@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent, StoredEvent } from "@catervas/core";
-import { followConversation, freeFor, lastSeq } from "../src/waiting.js";
+import { followConversation, freeFor, lastSeq } from "../src/waitingLogic.js";
 
 function history(entries: [string, AgentEvent][]): StoredEvent[] {
   return entries.map(([sessionId, event], index) => ({ seq: index + 1, sessionId, ts: 0, event }));

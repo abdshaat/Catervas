@@ -1,5 +1,5 @@
 import type { StoredEvent } from "@catervas/core";
-import { buildTranscript, type Transcript } from "./chat";
+import { buildTranscript, type Transcript } from "./chatLogic";
 
 /**
  * A subagent that the main agent of a conversation started (owner, 15 December 2026, card kcard_e92066c12f): Claude

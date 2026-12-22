@@ -10,7 +10,7 @@ import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
 import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
 import { store, useCatervas } from "./store";
-import { approvalsNewestFirst } from "./threads";
+import { approvalsNewestFirst } from "./threadsLogic";
 import { Button, buttonClass, orderedAnswers, Seal } from "./ui";
 
 /**

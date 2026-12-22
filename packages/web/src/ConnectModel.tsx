@@ -2,7 +2,7 @@ import { KeyRound, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { ClaudeSignInButton, ClaudeSignInState } from "./ClaudeSignIn";
-import { CONNECT_WORDS as WORDS, connectableKinds, needsModel, pastedKeyKind } from "./connectModel";
+import { CONNECT_WORDS as WORDS, connectableKinds, needsModel, pastedKeyKind } from "./connectModelLogic";
 import { PlanSignIn } from "./PlanSignIn";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal } from "./ui";

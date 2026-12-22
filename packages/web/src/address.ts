@@ -1,6 +1,6 @@
 import type { Place } from "./place";
 import type { AgentTab } from "./agentTabs";
-import type { GlobalSection } from "./globalSettings";
+import type { GlobalSection } from "./globalSettingsLogic";
 
 /**
  * Each place in the dashboard has an address of its own (decided 25 November 2026). Until then every screen was at

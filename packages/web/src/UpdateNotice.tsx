@@ -4,7 +4,7 @@ import { CopyButton } from "./GlobalSettings";
 import { Markdown } from "./Markdown";
 import { useCatervas } from "./store";
 import { Button, buttonClass } from "./ui";
-import { laterVersion, releaseToShow, sayLater } from "./updateNotice";
+import { laterVersion, releaseToShow, sayLater } from "./updateNoticeLogic";
 
 /**
  * A line across the top of the page when a newer release of Catervas exists, on a person's own computer. It

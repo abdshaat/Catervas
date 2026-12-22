@@ -2,7 +2,7 @@ import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { CopyButton } from "./GlobalSettings";
 import { inDesktopApp } from "./desktopApp";
-import { QUICK_WORDS as WORDS, pageToOpen, type WaitingSignIn } from "./quickStart";
+import { QUICK_WORDS as WORDS, pageToOpen, type WaitingSignIn } from "./quickStartLogic";
 import { store } from "./store";
 import { Button, buttonClass, FIELD } from "./ui";
 

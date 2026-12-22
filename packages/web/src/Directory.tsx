@@ -54,7 +54,7 @@ import {
   type DirectoryItem,
   type HolderState,
   type KindFilter,
-} from "./directory";
+} from "./directoryLogic";
 
 const CATEGORY_ICONS: Record<(typeof DIRECTORY_CATEGORIES)[number]["icon"], LucideIcon> = {
   webhook: Webhook,

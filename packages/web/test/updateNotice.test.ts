@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UpdateNews } from "@catervas/daemon";
-import { releaseToShow } from "../src/updateNotice.js";
+import { releaseToShow } from "../src/updateNoticeLogic.js";
 
 const news = (latest: string | null): UpdateNews => ({
   current: "0.1.2",

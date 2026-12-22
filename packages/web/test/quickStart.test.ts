@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessView } from "@catervas/daemon";
-import { SIGN_IN_STOPPED, START_IDEAS, claudeOutcome, pageToOpen, startPrograms } from "../src/quickStart";
+import { SIGN_IN_STOPPED, START_IDEAS, claudeOutcome, pageToOpen, startPrograms } from "../src/quickStartLogic";
 
 const harness = (id: string, change: Partial<HarnessView> = {}) =>
   ({ id, name: id === "codex" ? "Codex" : "Claude Code", installed: true, supported: true, install: { command: "x", docs: "https://example.com" }, context: [], ...change }) as unknown as HarnessView;

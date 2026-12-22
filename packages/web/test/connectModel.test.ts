@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelSourceKind } from "@catervas/core";
-import { CONNECT_WORDS, connectableKinds, needsModel, pastedKeyKind } from "../src/connectModel";
+import { CONNECT_WORDS, connectableKinds, needsModel, pastedKeyKind } from "../src/connectModelLogic";
 
 const agent = (change: Record<string, unknown> = {}) => ({ id: "agt_1", harness: { id: "claude-code" }, jobsOnly: false, group: { id: "grp_1", name: "Catervas" }, ...change }) as never;
 // The agent's own Model center (owner, 20 December 2026).
