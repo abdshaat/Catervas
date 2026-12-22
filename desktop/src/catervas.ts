@@ -16,6 +16,11 @@ export interface CatervasOptions {
   onReady: (ready: Ready) => void;
 }
 
+/** The names of the agents that quitting would stop in their work. One that waits for an answer is in the middle of it too. */
+export function agentsAtWork(agents: { name: string; activity: string }[]): string[] {
+  return agents.filter((agent) => agent.activity !== "idle").map((agent) => agent.name);
+}
+
 /** Finds, copies and starts Catervas, and keeps the connection to it open until the app quits. */
 export class Catervas {
   private connection: Connection | null = null;
@@ -176,7 +181,7 @@ export class Catervas {
           answer.on("data", (part) => (text += part));
           answer.on("end", () => {
             try {
-              resolve((JSON.parse(text) as { name: string; activity: string }[]).filter((agent) => agent.activity === "working").map((agent) => agent.name));
+              resolve(agentsAtWork(JSON.parse(text)));
             } catch {
               resolve([]);
             }

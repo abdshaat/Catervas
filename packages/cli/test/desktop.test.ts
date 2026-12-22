@@ -111,6 +111,30 @@ describe("catervas desktop", () => {
     expect(first.printed() + second.printed() + fs.readFileSync(path.join(home, "logs", "daemon.log"), "utf8")).not.toContain(token);
   }, 60_000);
 
+  it("leaves nothing behind when the person quits during an update", async () => {
+    const port = await freePort(28_150);
+    const app = await connect(port);
+    expect(app.hello).toMatchObject({ type: "ready", started: true });
+    const at = new Promise((resolve) => app.tunnel.once("message", resolve));
+    app.tunnel.send({ type: "replace" });
+    // A second press asks for the same update.
+    app.tunnel.send({ type: "replace" });
+    expect(await at).toMatchObject({ type: "working" });
+    const said: DesktopHello["type"][] = [];
+    const stopped = new Promise((resolve) =>
+      app.tunnel.on("message", (message) => {
+        said.push((message as DesktopHello).type);
+        if ((message as DesktopHello).type === "stopped") resolve(message);
+      }),
+    );
+    app.tunnel.send({ type: "stop" });
+    expect(await stopped).toEqual({ type: "stopped", stopped: true });
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(said).not.toContain("problem");
+    await expect(fetch(`http://127.0.0.1:${port}/api/health`)).rejects.toThrow();
+    expect(fs.existsSync(path.join(home, "daemon.json"))).toBe(false);
+  }, 60_000);
+
   it("says why when Catervas cannot start", async () => {
     const taken = net.createServer();
     await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve));
@@ -131,6 +155,15 @@ describe("the Catervas that daemon.json names", () => {
     expect(stillCatervas(info, "/lib/systemd/systemd --user", 900_000)).toBe(false);
     expect(stillCatervas(info, "/x/daemon/dist/main.js", 2_000_000)).toBe(false);
     expect(stillCatervas(info, null, 900_000)).toBe(true);
+  });
+
+  it("counts after the computer slept, when the time since the start is wrong", () => {
+    const slept = { ...info, boot: "boot-a" };
+    expect(stillCatervas(slept, "/x/daemon/dist/main.js", 2_000_000, "boot-a")).toBe(true);
+    // Another start of the computer, whatever the times say.
+    expect(stillCatervas(slept, "/x/daemon/dist/main.js", 900_000, "boot-b")).toBe(false);
+    // One that an earlier version started wrote no name down.
+    expect(stillCatervas(info, "/x/daemon/dist/main.js", 2_000_000, "boot-b")).toBe(false);
   });
 });
 

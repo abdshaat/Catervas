@@ -226,6 +226,20 @@ export interface DaemonInfo {
   /** The version that runs and how it was installed. Left out by a Catervas from before the desktop app. */
   version?: string;
   kind?: Install["kind"];
+  /** The start of the computer that Catervas runs in, by Linux's own name for it. Left out on a Mac. */
+  boot?: string;
+}
+
+/**
+ * Linux's own name for this start of the computer, or null where there is none. A time cannot tell two starts apart:
+ * in WSL the clock goes on while the computer sleeps, and the time since the start does not.
+ */
+export function bootId(): string | null {
+  try {
+    return fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 export interface Daemon {
@@ -484,7 +498,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   if (setting("DESKTOP") === "1") void manager.fetchHelpers();
 
   const install = ownInstall();
-  const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }) };
+  const boot = bootId();
+  const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }), ...(boot && { boot }) };
   fs.writeFileSync(paths.info, JSON.stringify(info));
 
   let closed = false;

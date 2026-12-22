@@ -37,6 +37,15 @@ it("deletes the work too when the person asked for that", async () => {
   expect(there()).toEqual([false, false]);
 });
 
+it("deletes folders that nobody can write to, such as the downloads of Go", async () => {
+  const locked = path.join(home, ".catervas/agents/a/workspace/go/pkg/mod/example@v1");
+  fs.mkdirSync(locked, { recursive: true });
+  fs.writeFileSync(path.join(locked, "main.go"), "package main\n");
+  fs.chmodSync(locked, 0o555);
+  await app("ready", true).catervas.remove(true);
+  expect(there()).toEqual([false, false]);
+});
+
 it("deletes nothing while Catervas still runs, or when the person started it themselves", async () => {
   await expect(app("ready", false).catervas.remove(true)).rejects.toThrow("Nothing was deleted");
   const own = app("clone", true);
