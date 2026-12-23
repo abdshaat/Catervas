@@ -190,8 +190,9 @@ jobs:
           NODE_TESTS: ${{ needs.node-tests.result }}
           OTHER_CHECKS: ${{ needs.other-checks.result }}
           MAC: ${{ needs.from-source-on-mac.result }}
+          UBUNTU: ${{ needs.from-source-on-ubuntu.result }}
           PHONE_APP: ${{ needs.phone-app.result }}
           PHONE_WALK: ${{ needs.phone-walk.result }}
         run: |
-          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. From source on a Mac: $MAC. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK."
-          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$MAC" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]
+          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. From source on a Mac: $MAC. From source on a clean Ubuntu: $UBUNTU. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK."
+          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$MAC" = success ] && [ "$UBUNTU" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]
