@@ -1,4 +1,4 @@
-// Draws the app's icons from the brand's SVG files, because the repository keeps no PNG pictures.
+// Draws the app's icons from the brand's SVG files, so that a change of the logo reaches every size.
 import fs from "node:fs";
 import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
