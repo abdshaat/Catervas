@@ -92,11 +92,29 @@ const known = ["com.apple.security.cs.allow-jit", "com.apple.security.device.aud
 if (!final) known.push("com.apple.security.cs.disable-library-validation");
 for (const key of asked) if (!known.includes(key)) problems.push(`The app asks for ${key}, which it does not need`);
 
-// Apple's own words about the app. Without a Developer ID it always objects to the signature and to nothing else.
+// ---- Apple's own words -----------------------------------------------------------------------
+// Apple's program for this also objects to an app only because nobody known signed it. So an empty app with the same
+// kind of signature is asked about first, and what it is told says nothing about ours. On 23 December 2026 that was
+// "Internal Xprotect Error", which sounds like a harmful file: the empty app holds only the `echo` of macOS.
+const objections = (text) =>
+  text
+    .split(/^-{20,}$/m)
+    .flatMap((part) => part.trim().split(/\n\s*\n/))
+    .filter((part) => /Severity: Fatal/.test(part))
+    .map((part) => part.trim().replace(/\s+/g, " "));
+const empty = path.join(scratch, "Empty.app");
+fs.mkdirSync(path.join(empty, "Contents", "MacOS"), { recursive: true });
+fs.copyFileSync("/bin/echo", path.join(empty, "Contents", "MacOS", "Empty"));
+fs.writeFileSync(
+  path.join(empty, "Contents", "Info.plist"),
+  '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Empty</string><key>CFBundleIdentifier</key><string>com.catervas.empty</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>',
+);
+run("codesign", "--force", "--sign", "-", "--options", "runtime", empty);
+const usual = final ? [] : objections(run("syspolicy_check", "notary-submission", empty).text);
 const apple = run("syspolicy_check", "notary-submission", app);
-console.log(`\n---- Apple's syspolicy_check\n${apple.text.trim()}`);
+console.log(`\n---- Apple's syspolicy_check\n${apple.text.trim()}\n\nAn empty app without a Developer ID is told: ${usual.join(" / ") || "nothing"}`);
 if (final && apple.status !== 0) problems.push("Apple's syspolicy_check refuses the app");
-if (/xprotect/i.test(apple.text)) problems.push("XProtect, the protection of macOS against harmful programs, objects to a file in the app");
+for (const each of objections(apple.text)) if (!usual.includes(each)) problems.push(`Apple's syspolicy_check: ${each}`);
 
 fs.rmSync(scratch, { recursive: true, force: true });
 if (problems.length > 0) {
