@@ -35,7 +35,7 @@ import { MonthSpending } from "./MonthSpending";
 import { ActivityView } from "./Activity";
 import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
 import { Checklist } from "./FirstUse";
-import { CustomiseCards, homeCardsFor, PinnedCard, useHiddenCards, WaitingCard } from "./HomeCards";
+import { CustomiseCards, homeCardsFor, PinnedCard, useHiddenCards, useWorkspacePins, WaitingCard } from "./HomeCards";
 import { MembersView } from "./Members";
 import { WorkspaceExport } from "./WorkspaceExport";
 import { DesignSystemApp } from "./DesignSystem";
@@ -237,6 +237,7 @@ function Workspace({
   const recent = recentConversations(members, sessions, 6);
   const recentEntries = recentActivity(artifacts, recentConversations(members, sessions, 20), 5);
   const [hiddenCards, setHiddenCards] = useHiddenCards();
+  useWorkspacePins(group);
   const offeredCards = homeCardsFor(offers, items !== null);
   const tabs: { id: WorkspaceTab; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },

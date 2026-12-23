@@ -174,10 +174,12 @@ const ChangeItemBody = z
     /** For a page, with parentId: the page beside it to put it just before, or null for after the last of them. */
     before: z.string().max(100).nullable().optional(),
     emoji: z.string().max(40).nullable().optional(),
+    /** True to pin it for the workspace, false to take its pin away. */
+    pinned: z.boolean().optional(),
   })
   .refine(
-    (body) => body.name !== undefined || body.parentId !== undefined || body.emoji !== undefined,
-    "Give a new name, a page to sit inside or an emoji.",
+    (body) => body.name !== undefined || body.parentId !== undefined || body.emoji !== undefined || body.pinned !== undefined,
+    "Give a new name, a page to sit inside, an emoji or a pin.",
   )
   .refine((body) => body.before === undefined || body.parentId !== undefined, "Give the page it sits inside with the page to put it before.");
 const NewSheetBody = NewItemBody.pick({ name: true, parentId: true }).strict();
@@ -1012,6 +1014,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (body.emoji !== undefined) throw new CatervasError(400, "A sheet has no emoji.");
       if (body.parentId !== undefined) manager.items.move(request.params.id, body.parentId, undefined, body.before);
       if (body.name !== undefined) manager.items.renameSheet(request.params.id, body.name);
+      if (body.pinned !== undefined) manager.items.setPinned(request.params.id, body.pinned);
       return manager.items.artifactSummary(request.params.id);
     }
     if (kind === "design_system") {
@@ -1020,10 +1023,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (body.name !== undefined) {
         manager.designSystem.renameSystem(manager.items.workspaceOf(request.params.id)!, request.params.id, body.name);
       }
+      if (body.pinned !== undefined) manager.items.setPinned(request.params.id, body.pinned);
       return manager.items.artifactSummary(request.params.id);
     }
     if (body.parentId !== undefined) manager.items.movePage(request.params.id, body.parentId, undefined, body.before);
     if (body.emoji !== undefined) manager.items.setEmoji(request.params.id, body.emoji);
+    if (body.pinned !== undefined) manager.items.setPinned(request.params.id, body.pinned);
     return body.name !== undefined ? manager.items.rename(request.params.id, body.name) : manager.items.get(request.params.id);
   });
   // Deleting a page or a design system puts it, with what is inside it, in the Deleted list, and says how many went

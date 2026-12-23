@@ -22,7 +22,7 @@ The Artifacts place calls a page a **document**. A chip shows only artifacts of 
 
 Each card has a small picture of what the artifact holds. A page shows its first lines. A design system shows its first five colours, and "Aa" in its first font. Under the picture, a card shows the artifact's name and its kind. For a page, it also shows who changed it last. Last, it shows when the artifact changed.
 
-To pin an artifact, point at its card or its row and press its pin mark. The artifact then shows under **Pinned** and on the workspace's Home. A blue dot marks a page that someone else changed since you last opened it.
+To pin an artifact, point at its card or its row and press its pin mark. You can also ask an agent to pin it. The artifact then shows under **Pinned** and on the workspace's Home, for everyone in the workspace. A blue dot marks a page that someone else changed since you last opened it.
 
 Each card and each row also has a **⋯** menu. Use it to open, rename, pin, move, export or delete the artifact, or to make a new page inside it.
 

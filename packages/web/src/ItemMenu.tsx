@@ -1,6 +1,5 @@
 import { ArrowUpRight, Brain, FileDown, FilePlus, FileType, FolderInput, LayoutGrid, Lock, LockOpen, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
-import { isPinned, pinItem, readPins, unpin } from "./pins";
-import { showCardOnHome } from "./HomeCards";
+import { itemIsPinned } from "./pins";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
 import { PageMark } from "./PageMark";
@@ -151,20 +150,15 @@ export function ItemMenu({
               <MenuItem icon={<Pencil size={14} />} onSelect={() => setMode("rename")}>
                 Rename
               </MenuItem>
-              {/* Pinned pages show on the workspace's Home (2026-11-22), kept in this browser. */}
+              {/* A pinned artifact shows on the workspace's Home, for everyone in it. */}
               <MenuItem
-                icon={isPinned(readPins(groupId), item.id) ? <PinOff size={14} /> : <Pin size={14} />}
+                icon={itemIsPinned(groupId, item) ? <PinOff size={14} /> : <Pin size={14} />}
                 onSelect={() => {
                   close(false);
-                  if (isPinned(readPins(groupId), item.id)) unpin(groupId, { kind: "item", id: item.id });
-                  else {
-                    pinItem(groupId, item.id);
-                    // Pinned is off Home at first, so pinning puts it back where the pin can be seen.
-                    showCardOnHome("pinned");
-                  }
+                  void store.setPinned(groupId, item.id, !itemIsPinned(groupId, item));
                 }}
               >
-                {isPinned(readPins(groupId), item.id) ? "Unpin from Home" : "Pin to Home"}
+                {itemIsPinned(groupId, item) ? "Unpin from Home" : "Pin to Home"}
               </MenuItem>
               <MenuItem icon={<FilePlus size={14} />} onSelect={() => {
                 close(false);

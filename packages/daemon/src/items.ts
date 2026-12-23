@@ -62,6 +62,8 @@ export interface WorkspaceItemSummary {
   position?: number;
   /** The current version of a page or sheet. */
   version?: number;
+  /** When it was pinned, by a person or an agent. Left out when it is not pinned. */
+  pinned?: number;
   /**
    * For a page, on the dashboard: what someone else changed in it since the owner last opened it. Left out when
    * nothing did (stage 4).
@@ -103,6 +105,7 @@ interface PageFacts {
   path: string;
   position: number;
   version: number;
+  pinned: number | null;
   changed?: PageChange;
 }
 
@@ -140,6 +143,7 @@ function summary(record: ItemRecord, page?: PageFacts): WorkspaceItemSummary {
     path: page?.path ?? record.name,
     position: page?.position ?? 0,
     version: page?.version ?? 1,
+    ...(page && page.pinned !== null && { pinned: page.pinned }),
     ...(page?.changed && { changed: page.changed }),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -163,7 +167,7 @@ function pageFacts(store: Store, record: ItemRecord): PageFacts {
   }
   const position = pagePositions(store, record.groupId).get(record.id) ?? 0;
   const info = store.pages.info(record.id);
-  return { emoji: info?.emoji ?? null, parentId, path: names.join("/"), position, version: info?.version ?? 1 };
+  return { emoji: info?.emoji ?? null, parentId, path: names.join("/"), position, version: info?.version ?? 1, pinned: store.pages.pinnedAt(record.id) };
 }
 
 /**
@@ -445,6 +449,7 @@ export class WorkspaceItems extends EventEmitter<{
           parentId: facts?.parentId ?? null,
           path: facts?.path ?? record.name,
           position: facts?.position ?? 0,
+          ...(facts && facts.pinned !== null && { pinned: facts.pinned }),
           createdAt: record.createdAt,
           updatedAt: Math.max(record.updatedAt, changed.get(record.id) ?? 0),
           updatedBy: record.kind === "sheet" ? record.updatedBy : null,
@@ -496,6 +501,7 @@ export class WorkspaceItems extends EventEmitter<{
       return path;
     };
     const positions = pagePositions(this.store, groupId, records, places);
+    const pins = this.store.pages.pinsIn(groupId);
     return {
       ids: [...names.keys()],
       facts: (id: string): PageFacts | undefined =>
@@ -506,6 +512,7 @@ export class WorkspaceItems extends EventEmitter<{
               path: pathOf(id),
               position: positions.get(id) ?? 0,
               version: places.get(id)?.version ?? 1,
+              pinned: pins.get(id) ?? null,
             }
           : undefined,
     };
@@ -765,6 +772,16 @@ export class WorkspaceItems extends EventEmitter<{
     });
     this.emit("list", record.groupId);
     return this.get(id);
+  }
+
+  /**
+   * Pin an artifact to the top of the Artifacts place and to Home, for everyone in the workspace, or take its pin
+   * away. A pin is no change to the artifact: it makes no version, and its last change stays where it was.
+   */
+  setPinned(id: string, pinned: boolean, groupId?: string): void {
+    const record = this.artifactRecord(id, groupId);
+    this.store.pages.setPinned(record.id, record.groupId, pinned);
+    this.emit("list", record.groupId);
   }
 
   /** The artifacts inside an artifact, pages and design systems, and those inside them, to any depth. */

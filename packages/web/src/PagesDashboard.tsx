@@ -11,7 +11,7 @@ import { ago } from "./overview";
 import { itemLabel } from "./workspaceItems";
 import { PageMark } from "./PageMark";
 import { artifactsDashboard, type DashboardPage } from "./pagesDashboardLogic";
-import { isPinned, pinItem, unpin, usePins } from "./pins";
+import { isPinned, usePins } from "./pins";
 import { deletedRoots } from "./pageVersions";
 import { pageExcerpt, setArtifactKind, useArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { DesignSystemSymbol, PagesSymbol } from "./placeSymbols";
@@ -171,7 +171,7 @@ export function NewArtifactButton({ group }: { group: GroupView }) {
 /** The Artifacts place of a workspace. */
 export function PagesDashboard({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
   const { agents, me, offers } = useCatervas();
-  const pins = usePins(group.id);
+  const pins = usePins(group);
   const chosen = useArtifactKind();
   // A host without design systems shows its pages and sheets, and no chip of kinds it does not have.
   const kind: ArtifactKindChoice = !offers.designSystem && chosen === "design_system" ? "all" : chosen;
@@ -323,8 +323,7 @@ export function PinToggle({ groupId, page, pinned }: { groupId: string; page: Wo
       title={pinned ? "Unpin" : "Pin to the top and to Home"}
       onClick={(event) => {
         event.stopPropagation();
-        if (pinned) unpin(groupId, { kind: "item", id: page.id });
-        else pinItem(groupId, page.id);
+        void store.setPinned(groupId, page.id, !pinned);
       }}
     >
       {pinned ? <PinOff size={14} aria-hidden /> : <PinIcon size={14} aria-hidden />}
