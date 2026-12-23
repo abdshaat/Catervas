@@ -49,6 +49,7 @@ import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
 import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type Identity, type Person } from "./sockets.js";
 import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
+import { signInPage, SIGN_IN_PAGE_RULES } from "./sign-in-page.js";
 import { CatervasError, type AgentManager, type AgentView, type GroupView } from "./manager.js";
 import { AccessChange, MAX_ATTACHMENTS, refusalSentence } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
@@ -457,6 +458,17 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   routes.get("/api/catalog", async () => catalogOffered(options.googleReady?.() ?? false, options.microsoftReady?.() ?? false, options.slackReady?.() ?? false));
   routes.get("/api/skill-catalog", async () => skillCatalogEntries());
+  // A skill's files for its card, one of them opened: `file` names it, and without it the instructions are.
+  routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/skills/:name", async (request) =>
+    library.readSkill(request.params.name!, request.query.file),
+  );
+  routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/skill-catalog/:name", async (request) =>
+    library.readCatalogSkill(request.params.name!, request.query.file),
+  );
+  routes.post("/api/skills/from-agent", async (request, reply) => {
+    const body = z.object({ agentId: z.string(), name: z.string(), replace: z.boolean().default(false) }).parse(request.body);
+    return reply.code(201).send(manager.shelveSkill(body.agentId, body.name, body.replace));
+  });
   routes.get("/api/ecosystems", async () => ECOSYSTEMS);
   routes.post("/api/skills/from-catalog", async (request, reply) =>
     reply
@@ -468,6 +480,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get("/api/doctor", async () => runChecks(manager, github, options.discord, options.webDir !== null, options.updates?.news()));
   // What Catervas last learned about a newer release. It never asks GitHub here: the daily check does.
   routes.get("/api/update", async () => options.updates?.news() ?? NO_UPDATE_NEWS);
+  // The Update button. The update is a program of its own that stops this Catervas, so this answers at once.
+  routes.post("/api/update", async (_request, reply) => {
+    if (!options.updates) throw new CatervasError(404, "This copy of Catervas does not update itself.");
+    if (options.backups.state().phase === "running") throw new CatervasError(409, "Catervas makes a backup now. Update Catervas when it is finished.");
+    if (options.storage.cleaning()) throw new CatervasError(409, "Catervas deletes old data now. Update Catervas when it is finished.");
+    return reply.code(202).send(options.updates.begin(options.port()));
+  });
   routes.get("/api/backups", async () => listBackups(options.home));
   // A backup can take minutes, so this answers at once. The dashboard then asks how far it is.
   routes.post("/api/backups", async (_request, reply) => {
@@ -547,6 +566,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The person's yes to a new phone, where they asked to be asked.
   routes.post<{ Params: Params }>("/api/phones/:id/allow", async (request) => phones().allow(request.params.id));
 
+  // The browser is not signed in to a Catervas that the desktop app started, so a link there would lead nowhere.
+  const openCatervas = process.env.CATERVAS_DESKTOP === "1" ? undefined : "Open Catervas";
   // Where the account service sends the browser back to after the person confirmed the link. The browser comes from
   // another site and carries no sign-in of the dashboard; the one-time state protects this address instead.
   routes.get<{ Querystring: { code?: string; state?: string } }>("/api/account/callback", async (request, reply) => {
@@ -556,9 +577,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       await options.account.finish(code, state);
     } catch (error) {
       reply.code(error instanceof CatervasError && error.status >= 400 && error.status < 500 ? 400 : 502);
-      return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.", false, "Open Catervas");
+      return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.", false, openCatervas);
     }
-    return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.", true, "Open Catervas");
+    return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.", true, openCatervas);
   });
 
   // The apps the person registered with Microsoft, Google, Slack and GitHub, for this copy of Catervas only.
@@ -676,6 +697,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
   routes.post("/api/agents/import", async (request, reply) =>
     reply.code(201).send(await manager.importAgent(AgentExport.parse(request.body), personOf(request).id)),
+  );
+  routes.get<{ Params: Params }>("/api/agents/:id/skills", async (request) => manager.homeSkills(request.params.id));
+  routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/agents/:id/skills/:name", async (request) =>
+    manager.readAgentSkill(request.params.id, request.params.name!, request.query.file),
   );
   routes.post<{ Params: Params }>("/api/agents/:id/skills", async (request, reply) => {
     const body = AttachSkillBody.parse(request.body);
@@ -913,6 +938,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   }));
   routes.delete<{ Params: Params }>("/api/groups/:id/connectors/:name/sign-in", async (request) =>
     manager.groupSignOut(request.params.id, request.params.name!),
+  );
+  routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/groups/:id/skills/:name", async (request) =>
+    manager.readGroupSkill(request.params.id, request.params.name!, request.query.file),
   );
   routes.post<{ Params: Params }>("/api/groups/:id/skills", async (request, reply) => {
     const body = AttachSkillBody.parse(request.body);
@@ -1792,34 +1820,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 }
 
 // Anything shown in the page below is made safe first, so that no name or message can be read by the browser as markup.
-const safe = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-
-/** The small page a browser sees when it comes back from a sign-in on another site. */
-/**
- * The page a browser shows at the end of a sign-in, in the look of the account pages at accounts.catervas.com. It
- * loads nothing. `good` draws Cato happy with the line joined; otherwise the line is broken and the words say what to do.
- */
-/** `back` names a link to the dashboard, for a page that can stand in the dashboard's own tab when the browser opened no new one. */
-function signInResultPage(reply: RouteReply, rawTitle: string, rawDetail: string, good = true, back?: string) {
-  const title = safe(rawTitle);
-  const detail = safe(rawDetail);
-  const tuft = "M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78Z";
-  const face = good
-    ? `<path d="M-15 2Q-9.5-7-4 2M4 2Q9.5-7 15 2" fill="none" stroke="#14161A" stroke-width="4" stroke-linecap="round"/>`
-    : `<g fill="#14161A"><rect x="-14" y="0" width="9" height="4.5" rx="2.2"/><rect x="5" y="0" width="9" height="4.5" rx="2.2"/></g>`;
-  return reply
-    .type("text/html")
-    .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'")
-    .send(
-      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>` +
-        // The colours of the design system "Catervas website"; this page is shown outside the dashboard, so it carries its own small style.
-        `<style>:root{color-scheme:light dark;--ink:light-dark(#14161A,#F7F4EE);--page:light-dark(#fff,#0E0F12)}` +
-        `body{margin:0;min-height:100dvh;display:flex;flex-direction:column;background:radial-gradient(50% 45% at 12% 0,light-dark(#007F8A24,#1A8C9630),transparent 75%),radial-gradient(45% 45% at 92% 6%,light-dark(#7951CA20,#8E6DD22c),transparent 75%),radial-gradient(60% 40% at 50% 104%,#FFC23D2b,transparent 75%),var(--page);color:light-dark(#575B63,#A7ABB3);font:17px/1.5 Geist,ui-sans-serif,system-ui,sans-serif}` +
-        `.brand{display:flex;align-items:center;gap:.6rem;padding:2rem 2.5rem;font-weight:650;letter-spacing:-.02em;color:var(--ink)}` +
-        `main{margin:auto;padding:0 1.5rem 14vh;max-width:28rem;text-align:center}h1{margin:1.75rem 0 .6rem;font:600 clamp(1.9rem,5vw,2.4rem)/1.1 "Schibsted Grotesk",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.025em;color:var(--ink);text-wrap:balance}p{margin:0;text-wrap:balance}` +
-        `.cato{width:104px;height:118px}@media(prefers-reduced-motion:no-preference){.good .cato{animation:hop .7s cubic-bezier(.2,0,0,1) .1s both}@keyframes hop{0%{transform:translateY(10px)}45%{transform:translateY(-12px)}100%{transform:none}}}</style>` +
-        `<div class="brand"><svg aria-hidden="true" viewBox="0 0 100 100" height="24" width="24"><path fill="currentColor" d="${tuft}"/><rect x="55" y="55" width="44" height="44" rx="9" fill="#FFC23D" stroke="#9A6600" stroke-width="3"/></svg>Catervas</div>` +
-        `<main${good ? ` class="good"` : ""}><svg class="cato" viewBox="-42 -68 84 110" aria-hidden="true"><path transform="translate(-40 -66) scale(.36)" fill="light-dark(#007F8A,#1A8C96)" d="${tuft}"/><rect x="-40" y="-40" width="80" height="80" rx="22" fill="#FFC23D"/>${face}</svg>` +
-        `<h1>${title}</h1><p>${detail}</p>${back ? `<p style="margin-top:1rem"><a href="/" style="color:var(--ink)">${safe(back)}</a></p>` : ""}</main></html>`,
-    );
+/** The page that a browser shows at the end of a sign-in (sign-in-page.ts). */
+function signInResultPage(reply: RouteReply, title: string, detail: string, good = true, back?: string) {
+  return reply.type("text/html").header("content-security-policy", SIGN_IN_PAGE_RULES).send(signInPage(title, detail, good, back));
 }

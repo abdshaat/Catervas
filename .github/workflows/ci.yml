@@ -5,12 +5,43 @@ on:
   pull_request:
   # Lets an agent or the owner start a run by hand with `gh workflow run CI --ref <branch>`.
   workflow_dispatch:
+  # A release runs the same checks on the very commit that it publishes (release.yml), with the desktop app always.
+  workflow_call:
+    inputs:
+      desktop: { type: boolean, default: false }
 # A new push to a pull request stops the run still going for its older commit, which nobody reads any more. Runs on
 # development and main always finish so each merge has a test result.
 concurrency:
   group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # Whether this change can reach the desktop app. Only then the app is built and walked through, which takes the longest.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.look.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v4
+        # The merge of the pull request and the commit before it, which is all that the comparison needs.
+        with: { fetch-depth: 2 }
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+          ASKED: ${{ inputs.desktop }}
+        run: |
+          desktop=false
+          if [ "$ASKED" = true ] || [ "$EVENT" = workflow_dispatch ]; then desktop=true
+          elif [ "$EVENT" = pull_request ]; then
+            # When the comparison fails, the app is tested.
+            changed=$(git diff --name-only HEAD^1 HEAD) || changed="desktop/"
+            if echo "$changed" | grep -qE '^(desktop/|scripts/runtime/|scripts/old-data/|packages/|pnpm-lock\.yaml$|package\.json$|\.github/workflows/(ci|desktop)\.yml$)'; then desktop=true; fi
+          fi
+          echo "The desktop app is tested: $desktop"
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    uses: ./.github/workflows/desktop.yml
   # The repository holds no PNG pictures. A screenshot for a pull request is linked from the
   # pull request instead.
   no-png:
@@ -66,6 +97,23 @@ jobs:
       - run: pnpm --filter @catervas/site build
       # Installs the finished package into an empty folder and runs an agent from it.
       - run: node scripts/check-package.mjs
+  # Updates as a person does them: from the newest release to this code, to a good next one, and to a broken one, after
+  # which Catervas must go back by itself with all of the person's work.
+  updates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The check clones this copy, which git refuses for one without its history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - run: node scripts/check-update.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
   # The phone app (mobile/), which is installed apart from the rest, in two parts that run at the same time. This one
   # checks its types and its pure parts, and makes the bundles for iPhone and Android.
   phone-app:
@@ -181,7 +229,7 @@ jobs:
   # when every part above passed. It runs even when one of them failed or was skipped, because GitHub counts a
   # skipped required check as passed.
   test:
-    needs: [node-tests, other-checks, from-source-on-mac, from-source-on-ubuntu, phone-app, phone-walk]
+    needs: [node-tests, other-checks, updates, from-source-on-mac, from-source-on-ubuntu, phone-app, phone-walk, changes, desktop]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -189,10 +237,15 @@ jobs:
         env:
           NODE_TESTS: ${{ needs.node-tests.result }}
           OTHER_CHECKS: ${{ needs.other-checks.result }}
+          UPDATES: ${{ needs.updates.result }}
           MAC: ${{ needs.from-source-on-mac.result }}
           UBUNTU: ${{ needs.from-source-on-ubuntu.result }}
           PHONE_APP: ${{ needs.phone-app.result }}
           PHONE_WALK: ${{ needs.phone-walk.result }}
+          DESKTOP_WANTED: ${{ needs.changes.outputs.desktop }}
+          DESKTOP: ${{ needs.desktop.result }}
         run: |
-          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. From source on a Mac: $MAC. From source on a clean Ubuntu: $UBUNTU. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK."
-          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$MAC" = success ] && [ "$UBUNTU" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]
+          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. Updates: $UPDATES. From source on a Mac: $MAC. From source on a clean Ubuntu: $UBUNTU. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK. Desktop app: $DESKTOP."
+          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$UPDATES" = success ] && [ "$MAC" = success ] && [ "$UBUNTU" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]
+          # Skipped is good only where the change cannot reach the desktop app, which the first job said in so many words.
+          [ "$DESKTOP" = success ] || { [ "$DESKTOP" = skipped ] && [ "$DESKTOP_WANTED" = false ]; }

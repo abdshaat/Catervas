@@ -1,9 +1,9 @@
 import type { Duplex } from "node:stream";
 import { Connection, type Ready } from "./connection.js";
 import { LinuxInWindows, ThisComputer, type Host } from "./host.js";
-import { look, obstacle, Obstacle, remove, unpack, type Archive } from "./runtime.js";
+import { look, obstacle, Obstacle, remove, tidy, unpack, type Archive } from "./runtime.js";
 import type { Progress } from "./setup/words.js";
-import { chooseSystem, linuxSystems, wsl } from "./wsl.js";
+import { chooseSystem, hasWsl, installLinux, installWsl, linuxSystems, wsl } from "./wsl.js";
 
 export interface CatervasOptions {
   archive: Archive;
@@ -59,6 +59,7 @@ export class Catervas {
     if (systems === null) throw new Obstacle("Linux for Windows did not answer", "Windows is possibly still busy with its start. Wait a moment, then try again.");
     const system = chooseSystem(systems, this.options.chosen());
     if (system === null) {
+      if (await hasWsl()) throw new Obstacle("One step first", "Catervas runs in Ubuntu, a free Linux system. The app installs it for you, inside Windows. It needs about 2 GB.", "install-linux");
       throw new Obstacle("One step first", "Catervas runs in Linux for Windows (WSL), a free part of Windows from Microsoft. Windows asks for your permission to install it.", "install-wsl");
     }
     this.system = system.name;
@@ -83,7 +84,7 @@ export class Catervas {
       });
     }
     onProgress({ at: "start", first: !seen.ready });
-    const connection = await Connection.open(host, archive, () => onProgress({ at: "backup" }));
+    const connection = await Connection.open(host, archive, (what) => onProgress({ at: what }));
     this.connection = connection;
     connection.once("lost", () => {
       this.connection = null;
@@ -113,22 +114,28 @@ export class Catervas {
     await this.connection?.replace();
   }
 
-  /** Ask Windows to install WSL. Windows shows its own question for permission, and its own window with the progress. */
-  static async installWsl(): Promise<boolean> {
-    const { spawn } = await import("node:child_process");
-    const path = await import("node:path");
-    const { wslProgram } = await import("./host.js");
-    const shell = path.win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    return new Promise((resolve) => {
-      const child = spawn(shell, ["-NoProfile", "-NonInteractive", "-Command", `Start-Process -FilePath '${wslProgram()}' -ArgumentList '--install' -Verb RunAs -Wait -PassThru | ForEach-Object { exit $_.ExitCode }`], { windowsHide: true, stdio: "ignore" });
-      child.once("error", () => resolve(false));
-      child.once("close", (code) => resolve(code === 0));
-    });
+  /** Install the part of Windows that runs Linux. Windows asks for permission, and must start again after it. */
+  async installWsl(): Promise<void> {
+    const { onProgress } = this.options;
+    onProgress({ at: "permission" });
+    if (await installWsl()) onProgress({ at: "problem", title: "Restart Windows one time", text: "Windows finishes the installation when it starts again. Then open Catervas, and it goes on from here.", help: "restart" });
+    else onProgress({ at: "problem", title: "Linux for Windows is not installed", text: "Windows did not install it. Try again, and choose Yes when Windows asks for permission.", help: "install-wsl" });
   }
 
-  async upgradeWsl(): Promise<boolean> {
-    if (this.system === null) return false;
-    return (await wsl(["--set-version", this.system, "2"], 20 * 60_000)).code === 0;
+  /** Install Ubuntu, and open Catervas in it. */
+  async installLinux(): Promise<void> {
+    const { onProgress } = this.options;
+    const { userInfo } = await import("node:os");
+    const answer = await installLinux(userInfo().username, (part) => onProgress({ at: "ubuntu", part }));
+    if (answer.done) return this.open();
+    onProgress({ at: "problem", title: "Ubuntu is not installed", text: tidy(answer.said) || "Windows did not install it. Make sure that the computer is on the internet, then try again.", help: "install-linux" });
+  }
+
+  async upgradeWsl(): Promise<void> {
+    if (this.system === null) return;
+    this.options.onProgress({ at: "linux", host: `${this.system} on WSL 2` });
+    await wsl(["--set-version", this.system, "2"], 20 * 60_000);
+    await this.open();
   }
 
   /** Make sure of the connection at once, after the computer slept. */
@@ -154,7 +161,8 @@ export class Catervas {
    */
   async remove(work: boolean): Promise<void> {
     const connection = this.connection;
-    if (!connection || connection.ready.kind !== "ready") throw new Error("The Catervas that runs does not belong to the app.");
+    if (!connection) throw new Error("Catervas did not answer.");
+    if (connection.ready.kind !== "ready") throw new Error("The Catervas that runs does not belong to the app.");
     const host = await this.host();
     this.closed = true;
     if (!(await connection.stop())) {

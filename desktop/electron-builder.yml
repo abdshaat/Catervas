@@ -35,6 +35,8 @@ nsis:
   createDesktopShortcut: true
   artifactName: Catervas-Setup-${version}.${ext}
   differentialPackage: false
+  # The window of the installer, and a quicker way to put the files in place.
+  include: installer/installer.nsh
 # The package for the Microsoft Store: "electron-builder --win appx". Microsoft signs it, so it leaves here without a
 # signature. The three names come from the page "Product identity" of the Store's own site, and stand-ins are here until
 # the app has them (.github/workflows/desktop.yml).
@@ -55,6 +57,8 @@ mac:
   icon: build/icon.png
   category: public.app-category.developer-tools
   hardenedRuntime: true
+  entitlements: mac/entitlements.plist
+  entitlementsInherit: mac/entitlements.plist
   extendInfo:
     NSMicrophoneUsageDescription: Catervas uses the microphone only when you dictate a message.
 dmg:

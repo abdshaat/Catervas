@@ -14,6 +14,8 @@ export interface Ready {
   kind: "clone" | "package" | "ready" | null;
   newer: string | null;
   started: boolean;
+  /** The Catervas that the app carries did not work here, so the one from before it was started. */
+  returned: boolean;
   /** How long the start took, for the app's log. */
   took: string;
 }
@@ -29,11 +31,14 @@ export function readHello(message: unknown): Ready | Obstacle | null {
   if (said.type !== "ready") return null;
   if (!Number.isInteger(said.port) || said.port! < 1 || said.port! > 65_535 || typeof said.token !== "string" || !/^[a-f0-9]{32,}$/.test(said.token)) return null;
   const text = (value: unknown) => (typeof value === "string" ? value.slice(0, 40) : null);
-  return { port: said.port!, token: said.token, version: text(said.version), kind: text(said.kind) as Ready["kind"], newer: text(said.newer), started: said.started === true, took: JSON.stringify(said.took ?? {}).slice(0, 80) };
+  return { port: said.port!, token: said.token, version: text(said.version), kind: text(said.kind) as Ready["kind"], newer: text(said.newer), started: said.started === true, returned: said.returned === true, took: JSON.stringify(said.took ?? {}).slice(0, 80) };
 }
 
 /** Whether Catervas says that it is still at work, such as on the backup before an update. */
 export const isWorking = (message: unknown): boolean => (message as { type?: unknown } | null)?.type === "working";
+
+/** Whether it waits for an update that the person started, and not for a backup. */
+const isUpdate = (message: unknown): boolean => (message as { what?: unknown } | null)?.what === "update";
 
 /** How often the app asks whether the other end is still there, and how long it may take to answer. */
 const PING_MS = 30_000;
@@ -83,7 +88,7 @@ export class Connection extends EventEmitter<{ lost: []; ready: [Ready] }> {
    * Start `catervas desktop` there and wait until it says how to reach Catervas. `onWorking` is told when it needs
    * longer for a reason, which also gives it more time.
    */
-  static open(host: Host, archive: Archive, onWorking: () => void = () => undefined): Promise<Connection> {
+  static open(host: Host, archive: Archive, onWorking: (what: "backup" | "update") => void = () => undefined): Promise<Connection> {
     const child = host.start(desktopScript(archive));
     const tunnel = new Tunnel((bytes) => void child.stdin!.write(bytes));
     let error = "";
@@ -110,7 +115,7 @@ export class Connection extends EventEmitter<{ lost: []; ready: [Ready] }> {
         if (isWorking(message)) {
           clearTimeout(timer);
           timer = setTimeout(late, LIMIT_MS);
-          return onWorking();
+          return onWorking(isUpdate(message) ? "update" : "backup");
         }
         const said = readHello(message);
         if (said === null) return;

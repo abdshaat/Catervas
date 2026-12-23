@@ -101,6 +101,8 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
           "  person its link. The person asked for the design system to be kept this way.",
         ]
       : []),
+    "- A skill you made that other agents can use too: add_skill, which puts it with all its files in",
+    "  Catervas Skills & Connectors, where the person can give it to other agents.",
     "- A question, a decision or something only the person can do: ask_the_person, one question per call,",
     "  on Waiting on you. Never leave a question for the person inside a page, a report or a plan. A quick",
     "  question while they are talking with you in a chat: ask_in_chat. End your reply after asking; the",

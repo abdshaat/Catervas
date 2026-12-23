@@ -14,29 +14,73 @@ const shots = path.join(here, "shots", "pages");
 fs.mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
 
-// ---- the first page of the app -------------------------------------------------
+// ---- the app's own pages: the first page, the title bar and the questions ----------
+// They are served with the rules that the app gives them (src/pages.ts), so that a letter or a style that those rules
+// refuse is missing here too.
 const setup = path.join(here, "..", "src", "setup");
-const script = (await build({ entryPoints: [path.join(setup, "page.ts")], bundle: true, write: false, format: "iife" })).outputFiles[0].text;
-const words = await import(`data:text/javascript,${encodeURIComponent((await build({ entryPoints: [path.join(setup, "words.ts")], bundle: true, write: false, format: "esm" })).outputFiles[0].text)}`);
-const html = fs.readFileSync(path.join(setup, "index.html"), "utf8").replace('<link rel="stylesheet" href="setup.css" />', `<style>${fs.readFileSync(path.join(setup, "setup.css"), "utf8")}</style>`).replace('<script src="setup.js"></script>', "");
-const moments = {
-  linux: { at: "linux", host: "Ubuntu-24.04" },
-  copy: { at: "copy", host: "Ubuntu-24.04", part: 0.6 },
-  start: { at: "start", first: true },
-  "no-wsl": { at: "problem", title: "One step first", text: "Catervas runs in Linux for Windows (WSL), a free part of Windows from Microsoft. Windows asks for your permission to install it.", help: "install-wsl" },
-  problem: { at: "problem", title: "Catervas did not start", text: "Error: listen EADDRINUSE: address already in use 127.0.0.1:4777", help: "again" },
+const bundle = async (file, format = "iife") => (await build({ entryPoints: [path.join(setup, file)], bundle: true, write: false, format })).outputFiles[0].text;
+const words = await import(`data:text/javascript,${encodeURIComponent(await bundle("words.ts", "esm"))}`);
+const rules = /const RULES = "([^"]+)"/.exec(fs.readFileSync(path.join(here, "..", "src", "pages.ts"), "utf8"))[1];
+const letters = (name) => fs.readFileSync(path.join(here, "..", "node_modules", "@fontsource-variable", name, "files", `${name}-latin-wght-normal.woff2`));
+const files = {
+  "index.html": ["text/html", fs.readFileSync(path.join(setup, "index.html"))],
+  "ask.html": ["text/html", fs.readFileSync(path.join(setup, "ask.html"))],
+  "setup.css": ["text/css", fs.readFileSync(path.join(setup, "setup.css"))],
+  "setup.js": ["text/javascript", await bundle("page.ts")],
+  "ask.js": ["text/javascript", await bundle("ask.ts")],
+  "geist.woff2": ["font/woff2", letters("geist")],
+  "schibsted.woff2": ["font/woff2", letters("schibsted-grotesk")],
 };
-for (const scheme of ["light", "dark"]) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 840 }, colorScheme: scheme });
-  for (const [name, moment] of Object.entries(moments)) {
-    await page.setContent(scheme === "dark" ? html.replace("<html", "<html data-dark") : html);
-    await page.evaluate(() => (window.catervas = { onShow: (listener) => (window.show = listener), press: () => undefined }));
-    await page.addScriptTag({ content: script });
-    await page.evaluate((shown) => window.show(shown), words.shown(moment));
-    await page.waitForTimeout(700);
-    await page.screenshot({ path: path.join(shots, `setup-${name}-${scheme}.png`) });
+const problem = (help, title, text) => ({ at: "problem", title, text, help });
+const moments = {
+  linux: [{ at: "linux", host: "Ubuntu-24.04" }],
+  copy: [{ at: "copy", host: "Ubuntu-24.04", part: 0.6 }],
+  start: [{ at: "start", first: true }],
+  usual: [{ at: "linux", host: "Ubuntu-24.04" }, true],
+  "no-wsl": [problem("install-wsl", "One step first", "Catervas runs in Linux for Windows (WSL), a free part of Windows from Microsoft. Windows asks for your permission to install it.")],
+  permission: [{ at: "permission" }],
+  restart: [problem("restart", "Restart Windows one time", "Windows finishes the installation when it starts again. Then open Catervas, and it goes on from here.")],
+  ubuntu: [{ at: "ubuntu", part: 0.42 }],
+  problem: [problem("again", "Catervas did not start", "Error: listen EADDRINUSE: address already in use 127.0.0.1:4777")],
+};
+const questions = {
+  quit: { title: "Rowan is still at work", text: "Its work stops when you quit. To let it go on, close the window instead.", buttons: [{ label: "Keep Catervas open", kind: "main" }, { label: "Quit" }], cancel: 0 },
+  remove: { title: "Remove Catervas?", text: "Your agents stop, and the program is deleted. Your workspaces stay in the folder .catervas, so you can come back to them.", tick: "Also delete my workspaces, conversations and sign-ins", buttons: [{ label: "Remove", kind: "danger" }, { label: "Cancel" }], cancel: 1 },
+  linux: { title: "Where should Catervas run?", text: "Each Linux system has its own workspaces and agents. The app starts again after a change.", choices: [{ label: "Ubuntu-24.04", note: "Runs here now" }, { label: "Debian" }], buttons: [{ label: "Cancel" }], cancel: 2 },
+};
+async function own(file, scheme, size, name, show) {
+  const page = await browser.newPage({ viewport: size, colorScheme: scheme });
+  const refused = [];
+  page.on("console", (message) => message.type() === "error" && refused.push(message.text()));
+  await page.route("http://setup.local/**", (route) => {
+    const [type, body] = files[new URL(route.request().url()).pathname.slice(1)] ?? [];
+    return type ? route.fulfill({ contentType: type, body, headers: { "content-security-policy": rules } }) : route.fulfill({ status: 404 });
+  });
+  await page.addInitScript(() => {
+    window.catervas = { mac: false, press: () => undefined, answer: () => undefined, height: () => undefined };
+    for (const each of ["onShow", "onFrame", "onAsk"]) window.catervas[each] = (listener) => (window[each] = listener);
+  });
+  await page.goto(`http://setup.local/${file}`);
+  await show(page);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: path.join(shots, `${name}-${scheme}.png`) });
+  if (refused.length > 0) {
+    console.log(`${name}: ${refused.join("; ")}`);
+    process.exitCode = 1;
   }
   await page.close();
+}
+for (const scheme of ["light", "dark"]) {
+  const dark = scheme === "dark";
+  await Promise.all([
+    ...Object.entries(moments).map(([name, [moment, used]]) =>
+      own("index.html", scheme, { width: 1280, height: 840 }, `setup-${name}`, (page) =>
+        page.evaluate(([shown, dark]) => (window.onFrame({ open: false, dark, back: false, forward: false }), window.onShow(shown)), [words.shown(moment, used), dark]),
+      ),
+    ),
+    ...Object.entries(questions).map(([name, question]) => own("ask.html", scheme, { width: 440, height: 300 }, `ask-${name}`, (page) => page.evaluate((question) => window.onAsk(question), { ...question, dark }))),
+    own("index.html", scheme, { width: 420, height: 520 }, "setup-narrow", (page) => page.evaluate(([shown, dark]) => (window.onFrame({ open: false, dark, back: false, forward: false }), window.onShow(shown)), [words.shown(moments["no-wsl"][0]), dark])),
+  ]);
 }
 
 // ---- the start page of the dashboard ----------------------------------------------

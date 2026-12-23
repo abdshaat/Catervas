@@ -3,10 +3,10 @@ import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { sessionValueFor } from "../../packages/daemon/src/sockets.js";
 import { readHello } from "../src/connection.js";
-import { localPorts, outsideLink, Ports } from "../src/links.js";
+import { isSignIn, localPorts, outsideLink, Ports } from "../src/links.js";
 import { Obstacle } from "../src/runtime.js";
 import { permits, sessionValue } from "../src/session.js";
-import { shown } from "../src/setup/words.js";
+import { shown, type Bar } from "../src/setup/words.js";
 import { openDoor, type Door } from "../src/socks.js";
 
 const close: (() => void)[] = [];
@@ -74,8 +74,15 @@ describe("links that leave the window", () => {
   it("name the ports that the browser comes back to", () => {
     expect(localPorts(new URL("http://localhost:21080/shop"))).toEqual([21080]);
     expect(localPorts(new URL(`https://claude.com/cai/oauth/authorize?redirect_uri=${encodeURIComponent("http://localhost:36635/callback")}`))).toEqual([36635]);
+    // Gmail and Outlook come back through catervas.com to a port that is made for that one sign-in.
+    expect(localPorts(new URL(`https://auth.catervas.com/start?return=${encodeURIComponent("http://127.0.0.1:40123/api/oauth/callback")}`))).toEqual([40123]);
     expect(localPorts(new URL("https://example.com/?redirect_uri=https://example.com/back"))).toEqual([]);
     expect(localPorts(new URL("http://localhost:80/"))).toEqual([]);
+  });
+
+  it("bring the app back to the front only after a sign-in", () => {
+    for (const page of ["https://claude.com/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1", "https://github.com/login/device", "https://github.com/apps/catervas/installations/new", "https://accounts.catervas.com/link?return=http%3A%2F%2F127.0.0.1%3A4777%2F"]) expect(isSignIn(new URL(page))).toBe(true);
+    for (const page of ["https://github.com/catervas/website/pull/1", "https://example.com/apps/x/installations/new", "http://localhost:21080/"]) expect(isSignIn(new URL(page))).toBe(false);
   });
 
   it("reach a port inside Linux also where Windows does not", async () => {
@@ -94,7 +101,7 @@ describe("links that leave the window", () => {
 describe("what Catervas says first", () => {
   const ready = { type: "ready", port: 4777, token: "a".repeat(64), version: "0.1.11", kind: "ready", newer: null, started: true };
   it("is checked before anything rests on it", () => {
-    expect(readHello(ready)).toEqual({ port: 4777, token: "a".repeat(64), version: "0.1.11", kind: "ready", newer: null, started: true, took: "{}" });
+    expect(readHello(ready)).toEqual({ port: 4777, token: "a".repeat(64), version: "0.1.11", kind: "ready", newer: null, started: true, returned: false, took: "{}" });
     for (const bad of [null, "ready", {}, { ...ready, port: 0 }, { ...ready, port: "4777" }, { ...ready, token: "short" }, { ...ready, token: "Z".repeat(64) }]) expect(readHello(bad)).toBeNull();
     const problem = readHello({ type: "problem", text: "Catervas did not start.\n EADDRINUSE" });
     expect(problem).toBeInstanceOf(Obstacle);
@@ -118,7 +125,34 @@ it("lets only the dashboard use the microphone and copy text, and refuses the re
 });
 
 it("says each moment of the start in few words, with a button only when something stands in the way", () => {
-  expect(shown({ at: "copy", host: "Ubuntu", part: 0.4 })).toMatchObject({ bar: 0.4, buttons: [] });
-  expect(shown({ at: "start", first: false })).toMatchObject({ title: "Starting Catervas", bar: null });
-  expect(shown({ at: "problem", title: "T", text: "Why", help: "install-wsl" }).buttons.map((button) => button.id)).toEqual(["install-wsl", "quit"]);
+  expect(shown({ at: "copy", host: "Ubuntu", part: 0.4 })).toMatchObject({ title: "Getting Catervas ready", text: "Copying Catervas to Ubuntu…", buttons: [], stuck: false });
+  expect(shown({ at: "backup" })).toMatchObject({ title: "Updating Catervas", bar: null });
+  expect(shown({ at: "update" })).toMatchObject({ title: "Updating Catervas", bar: null });
+  const problem = shown({ at: "problem", title: "T", text: "Why", help: "install-wsl" });
+  expect(problem.buttons.map((button) => button.id)).toEqual(["install-wsl", "quit"]);
+  expect(problem).toMatchObject({ bar: "none", stuck: false });
+  expect(shown({ at: "problem", title: "T", text: "Why", help: "again" }).stuck).toBe(true);
+  expect(shown({ at: "problem", title: "T", text: "Why", help: "restart" }).buttons.map((button) => button.label)).toEqual(["Restart now", "Later"]);
+});
+
+it("draws the first start as one line that never goes back", () => {
+  const moments = [
+    shown({ at: "linux", host: "Ubuntu" }),
+    ...[0, 0.25, 0.5, 1].map((part) => shown({ at: "copy", host: "Ubuntu", part })),
+    shown({ at: "start", first: true }),
+  ].map((each) => each.bar as Bar);
+  moments.forEach((bar, index) => {
+    expect(bar.at).toBeLessThan(1);
+    expect(bar.to).toBeGreaterThanOrEqual(bar.at);
+    if (index > 0) expect(bar.at).toBeGreaterThanOrEqual(moments[index - 1]!.at);
+  });
+});
+
+it("shows no words at a usual start, and all of them at the first one", () => {
+  expect(shown({ at: "linux", host: "Ubuntu" }, true)).toMatchObject({ quiet: true, title: "Opening Catervas" });
+  expect(shown({ at: "start", first: false }, true).quiet).toBe(true);
+  expect(shown({ at: "linux", host: "Ubuntu" }).quiet).toBe(false);
+  // A new version of the app copies Catervas again, which takes some seconds.
+  expect(shown({ at: "copy", host: "Ubuntu", part: 0 }, true).quiet).toBe(false);
+  expect(shown({ at: "start", first: true }, true).quiet).toBe(false);
 });

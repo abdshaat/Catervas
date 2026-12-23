@@ -1,9 +1,11 @@
 import { Chooser } from "./Chooser";
+import { BookOpen } from "lucide-react";
 import { useState } from "react";
 import type { AgentView, JobDetail } from "@catervas/daemon";
 import type { Draft } from "./jobEdit";
+import { SkillCard } from "./SkillCard";
 import { store, useCatervas } from "./store";
-import { Button, FIELD } from "./ui";
+import { Button, FIELD, SymbolTile } from "./ui";
 
 /** The models a job can choose from: those its agent's program offers, as the job or the agent last heard them. */
 export function modelChoices(detail: JobDetail | null, runner: AgentView | undefined): { value: string; label: string }[] {
@@ -43,6 +45,8 @@ export function JobExtrasSettings({
   onDetail: (detail: JobDetail) => void;
 }) {
   const { connectors: library, skills: librarySkills } = useCatervas();
+  /** The skill of the job whose card is open. */
+  const [opened, setOpened] = useState<string | null>(null);
   const models = modelChoices(detail, runner);
   const shelf = detail?.shelf ?? {
     connectors: library.map(({ config }) => ({ name: config.name, signIn: config.kind === "http" && config.signIn })),
@@ -108,7 +112,10 @@ export function JobExtrasSettings({
           {draft.skills.map((name) => (
             <li key={`s-${name}`} className="flex items-center justify-between gap-2 rounded-md border border-line px-3 py-2">
               <span>
-                <span className="font-medium">{name}</span> <span className="text-ink-3">· skill</span>
+                <button type="button" aria-haspopup="dialog" onClick={() => setOpened(name)} className="font-medium hover:underline">
+                  {name}
+                </button>{" "}
+                <span className="text-ink-3">· skill</span>
               </span>
               <Button onClick={() => update({ ...draft, skills: draft.skills.filter((each) => each !== name) })} aria-label={`Take ${name} away from this job`}>
                 Remove
@@ -116,6 +123,17 @@ export function JobExtrasSettings({
             </li>
           ))}
         </ul>
+        {opened !== null && (
+          <SkillCard
+            key={opened}
+            name={opened}
+            from="shelf"
+            mark={<SymbolTile icon={BookOpen} />}
+            meta={["Skill", "Only for this job"]}
+            description={librarySkills.find((skill) => skill.name === opened)?.description ?? ""}
+            onClose={() => setOpened(null)}
+          />
+        )}
         {(left.connectors.length > 0 || left.skills.length > 0) && (
           <label className="block space-y-1">
             <span className="sr-only">Add a connector or skill to this job</span>

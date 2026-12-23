@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readLink, retryDelay, startWith, type Settled } from "../src/connection.js";
+import { NOT_ANSWERING, readLink, retryDelay, startWith, whyNotReceived, type Settled } from "../src/connection.js";
 
 describe("waiting before trying to connect again", () => {
   it("tries quickly at first and never waits more than 5 seconds", () => {
@@ -71,5 +71,22 @@ describe("starting the dashboard", () => {
   it("does not start without a part that has nothing to stand in for it", () => {
     const failure = new Error("gone");
     expect(startWith({ ...all, catalog: { ok: false, error: failure } }, { voice: null })).toEqual({ failed: failure });
+  });
+});
+
+describe("a request that got no answer", () => {
+  it("tells the person what to do, and asks them nothing", () => {
+    expect(NOT_ANSWERING).not.toContain("?");
+    expect(NOT_ANSWERING).toContain("scripts/start.sh");
+  });
+
+  it("does not say that Catervas is away when it answers, as when an upload is cut off", async () => {
+    const words = await whyNotReceived("file", async () => ({ ok: true }));
+    expect(words).toBe("Catervas did not receive the whole file. Try again. If it fails again, run scripts/stop.sh and then scripts/start.sh in the Catervas folder.");
+  });
+
+  it("says that the dashboard cannot reach Catervas when it does not answer either", async () => {
+    expect(await whyNotReceived("file", () => Promise.reject(new TypeError("Failed to fetch")))).toBe(NOT_ANSWERING);
+    expect(await whyNotReceived("file", async () => ({ ok: false }))).toBe(NOT_ANSWERING);
   });
 });

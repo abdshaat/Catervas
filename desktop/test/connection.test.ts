@@ -79,6 +79,19 @@ describe("the connection to Catervas", () => {
     connection.close();
   });
 
+  it("says when an update did not work and the earlier Catervas goes on", async () => {
+    const { host, far } = computer();
+    const opening = Connection.open(host, archive);
+    far.send({ ...ready, version: "0.9.0", newer: "1.0.0", returned: true });
+    await soon();
+    expect((await opening).ready).toMatchObject({ version: "0.9.0", newer: "1.0.0", returned: true });
+    const usual = computer();
+    const second = Connection.open(usual.host, archive);
+    usual.far.send(ready);
+    await soon();
+    expect((await second).ready.returned).toBe(false);
+  });
+
   it("counts as lost when nothing answers any more, as after the computer slept", async () => {
     const { host, far, heard } = computer();
     const opening = Connection.open(host, archive);

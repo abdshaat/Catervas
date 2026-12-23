@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Tunnel } from "@catervas/core/tunnel";
-import { freePort, joinPath, onPath, removeOldCopies, shellPath, stillCatervas, type DesktopHello } from "../src/desktop.js";
+import { earlierCopy, freePort, joinPath, onPath, removeOldCopies, shellPath, stillCatervas, type DesktopHello } from "../src/desktop.js";
 
 const main = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 let home: string;
@@ -135,6 +135,31 @@ describe("catervas desktop", () => {
     expect(fs.existsSync(path.join(home, "daemon.json"))).toBe(false);
   }, 60_000);
 
+  it("starts no second Catervas while an update has the first one stopped", async () => {
+    const port = await freePort(28_250);
+    const run = { version: "9.9.9", from: "0.1.2", pid: process.pid, startedAt: Date.now(), phase: "installing" };
+    fs.writeFileSync(path.join(home, "update-run.json"), JSON.stringify(run));
+    const app = await connect(port);
+    expect(app.hello).toEqual({ type: "working", what: "update" });
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect(fs.existsSync(path.join(home, "daemon.json"))).toBe(false);
+    const next = new Promise<DesktopHello>((resolve) => app.tunnel.on("message", (message) => (message as DesktopHello).type !== "working" && resolve(message as DesktopHello)));
+    fs.writeFileSync(path.join(home, "update-run.json"), JSON.stringify({ ...run, phase: "done" }));
+    expect(await next).toMatchObject({ type: "ready", port, started: true });
+  }, 60_000);
+
+  it("keeps the secret out of the log of an update that the dashboard started", async () => {
+    const port = await freePort(28_300);
+    const env = { ...process.env, CATERVAS_HOME: home, CATERVAS_PORT: String(port) };
+    const start = () => execFileSync(process.execPath, [main, "start", "--no-open"], { env, encoding: "utf8" });
+    fs.writeFileSync(path.join(home, "update-run.json"), JSON.stringify({ version: "9.9.9", from: "0.1.2", pid: process.pid, startedAt: Date.now(), phase: "starting" }));
+    const during = start();
+    expect(during).toContain("Catervas is running.");
+    expect(during).not.toContain("token");
+    fs.rmSync(path.join(home, "update-run.json"));
+    expect(start()).toContain("#token=");
+  }, 60_000);
+
   it("says why when Catervas cannot start", async () => {
     const taken = net.createServer();
     await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve));
@@ -180,6 +205,31 @@ describe("the copies that updates leave behind", () => {
     // A Catervas in any other place never removes anything beside itself.
     fs.mkdirSync(path.join(home, "elsewhere", names.old), { recursive: true });
     expect(removeOldCopies(path.join(home, "elsewhere", names.own), [])).toEqual([]);
+  });
+});
+
+describe("the earlier copy that Catervas goes back to", () => {
+  it("is the one of the version that worked last, and else the newest one that is whole", () => {
+    const top = path.join(home, "catervas-app");
+    const make = (name: string, whole = true, age = 0) => {
+      const folder = path.join(top, name);
+      fs.mkdirSync(path.join(folder, "bin"), { recursive: true });
+      fs.writeFileSync(path.join(folder, "bin", "catervas"), "", { mode: 0o755 });
+      if (whole) fs.writeFileSync(path.join(folder, ".whole"), "");
+      fs.utimesSync(folder, new Date(Date.now() - age), new Date(Date.now() - age));
+      return fs.realpathSync(folder);
+    };
+    const own = make("0.3.0-aaaaaaaaaaaa");
+    expect(earlierCopy(own, null)).toBeNull();
+    const second = make("0.2.0-bbbbbbbbbbbb", true, 1_000);
+    const first = make("0.1.0-cccccccccccc", true, 9_000);
+    make("0.2.5-dddddddddddd", false);
+    make("0.4.0-eeeeeeeeeeee");
+    expect(earlierCopy(own, null)).toBe(second);
+    expect(earlierCopy(own, "0.1.0")).toBe(first);
+    expect(earlierCopy(own, "0.0.9")).toBe(second);
+    // A Catervas in any other place has no copies beside it.
+    expect(earlierCopy(path.join(home, "elsewhere", "0.3.0-aaaaaaaaaaaa"), null)).toBeNull();
   });
 });
 

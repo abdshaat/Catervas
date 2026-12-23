@@ -179,6 +179,8 @@ const MANIFESTS: HarnessManifestInput[] = [
     },
     directories: ["{{profile}}/.codex"],
     skillsDir: "{{profile}}/.agents/skills",
+    // Codex's own skill for making skills writes them here.
+    moreSkillsDirs: ["{{profile}}/.codex/skills"],
     files: [
       {
         path: "{{profile}}/.codex/AGENTS.md",

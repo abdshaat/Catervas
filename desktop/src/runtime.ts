@@ -18,7 +18,7 @@ export class Obstacle extends Error {
     readonly title: string,
     text: string,
     /** What the app can do about it when the person presses its button. */
-    readonly help: "again" | "install-wsl" | "upgrade-wsl" = "again",
+    readonly help: "again" | "install-wsl" | "install-linux" | "upgrade-wsl" | "restart" = "again",
   ) {
     super(text);
   }

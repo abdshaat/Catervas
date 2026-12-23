@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { JoiningNotice } from "./JoiningNotice";
 import { UpdateNotice } from "./UpdateNotice";
+import { updateRuns } from "./updateNoticeLogic";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { pending, watchRequests } from "./requestProgress";
 import { useFadeOnChange, useSlidingPill } from "./motion";
@@ -47,7 +48,7 @@ import { Connectors, Settings } from "./Settings";
 import { AgentJobsView } from "./JobsView";
 import { LoopsView } from "./LoopsView";
 import { SkillsPage } from "./Skills";
-import { START_WORDS } from "./startWords";
+import { startWords } from "./startWords";
 import { store, useCatervas, type SettingsSection } from "./store";
 import { Terminal } from "./Terminal";
 import { setThemeChoice, useThemeChoice } from "./theme";
@@ -172,8 +173,8 @@ export function App() {
         title={state.phase === "offline" ? "Catervas is not answering" : "Open Catervas from its own link"}
         body={
           state.phase === "offline"
-            ? START_WORDS.offline
-            : START_WORDS.signedOut
+            ? startWords.offline
+            : startWords.signedOut
         }
       />
     );
@@ -492,12 +493,14 @@ function Notice({ title, body }: { title: string; body: string }) {
  * "Working", and a message typed meanwhile quietly joined the waiting list.
  */
 function ConnectionLine({ state }: { state: ReturnType<typeof useCatervas> }) {
+  // An update stops Catervas for a moment. Its own line says so.
+  if (state.connection === "lost" && (state.updatePressedAt !== null || updateRuns(state.update))) return null;
   if (state.connection === "lost") {
     return (
       <div role="status" aria-live="polite" className="notice mx-4 mt-4 flex shrink-0 items-center gap-2.5 px-3 py-2 text-[13px] md:mx-6">
         <LoaderCircle size={15} aria-hidden className="pulse shrink-0" />
         <span className="min-w-0 flex-1">
-          {START_WORDS.lost}
+          {startWords.lost}
         </span>
       </div>
     );

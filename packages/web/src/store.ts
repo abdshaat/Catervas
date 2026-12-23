@@ -54,10 +54,12 @@ import type {
   ListedRepository,
   HarnessFileView,
   HarnessView,
+  HomeSkill,
   LibraryConnector,
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
+  SkillContents,
   SkillInfo,
   SlackStatus,
   VoiceStatus,
@@ -70,7 +72,8 @@ import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./wai
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
 import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
-import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
+import { NOT_ANSWERING, readLink, retryDelay, startWith, whyNotReceived } from "./connection";
+import { typesNow, updateRuns } from "./updateNoticeLogic";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
 import { firstPage, hostOffers, startReads } from "./hostOffers";
@@ -78,7 +81,7 @@ import type { AccountView } from "./catervasAccountLogic";
 import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
-import { inDesktopApp } from "./desktopApp";
+import { comeBackToApp, inDesktopApp, newSignInTab, showSignInPage } from "./desktopApp";
 import { checkedSignInPage } from "./signInPage";
 import { forgetPin, readPins } from "./pins";
 
@@ -126,6 +129,10 @@ export interface State {
   accountRead: boolean;
   /** What Catervas last learned about a newer release of itself. Null until read, and where the host tells nothing. */
   update: UpdateNews | null;
+  /** The version that ran when this page was opened, to see when another one runs. */
+  updateFirst: string | null;
+  /** When the person pressed Update in this page, until the update ended. */
+  updatePressedAt: number | null;
   /** The service whose numbered steps for registering an app are shown, or null. */
   appSetup: { provider: AppProvider; signsIn: boolean } | null;
   /** The owner's Discord bot, as a second way to reach agents. */
@@ -305,6 +312,9 @@ function isSignedOut(error: unknown): boolean {
   return error instanceof HttpError && error.signedOut;
 }
 
+/** Where a skill's files are read from: the shelf, the ready-made ones, or an agent or a workspace that has it. */
+export type SkillSource = "shelf" | "catalog" | { id: string };
+
 /** Where an agent's or a group's own routes begin. A group's id starts with "grp_". */
 function base(id: string): string {
   return id.startsWith("grp_") ? `/api/groups/${id}` : `/api/agents/${id}`;
@@ -381,6 +391,8 @@ class Store {
     phones: null,
     accountRead: false,
     update: null,
+    updateFirst: null,
+    updatePressedAt: null,
     appSetup: null,
     groups: [],
     selectedGroupId: null,
@@ -894,6 +906,8 @@ class Store {
       quietly<LibraryConnector[]>("/api/connectors", (connectors) => this.set({ connectors })),
       quietly<SkillInfo[]>("/api/skills", (skills) => this.set({ skills })),
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
+      // The connection is lost when Catervas is updated, so another version possibly runs now.
+      this.state.offers.updates ? this.loadUpdate() : Promise.resolve(),
     ]);
     // The threads of every workspace read so far: a change missed while the connection was down is not lost.
     for (const groupId of Object.keys(this.state.threads)) void this.loadThreads(groupId, true);
@@ -941,6 +955,9 @@ class Store {
       const agent = message.agent as AgentView;
       const before = this.state.agents.find((other) => other.id === agent.id);
       const exists = before !== undefined;
+      // A sign-in to one of its services ended well in the browser.
+      const signedIn = (one: AgentView, name: string) => one.connectors?.find((each) => each.name === name)?.signedIn;
+      if (before?.connectors?.some((one) => one.signedIn === false && signedIn(agent, one.name) === true)) comeBackToApp();
       // A change waiting for the next start is over once the agent is no longer running.
       if (agent.state !== "running") this.clearRestart(agent.id);
       // An agent back from a restart, such as one Catervas made by itself to bring in
@@ -2170,7 +2187,7 @@ class Store {
       if (!response.ok) return { error: data.error ?? "The recording could not be turned into text." };
       return { text: data.text ?? "" };
     } catch {
-      return { error: NOT_ANSWERING };
+      return { error: await whyNotReceived("recording") };
     }
   }
 
@@ -2359,14 +2376,13 @@ class Store {
    * there. The tab is opened at once, while the press still counts as the person's.
    */
   async signInAccount(): Promise<boolean> {
-    const tab = window.open("about:blank", "_blank");
+    const tab = newSignInTab();
     const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in"), "signInAccount");
     if (!started) {
       tab?.close();
       return false;
     }
-    if (tab) tab.location.href = started.url;
-    else window.location.href = started.url;
+    showSignInPage(tab, started.url);
     this.watchAccountLink();
     return true;
   }
@@ -2389,6 +2405,7 @@ class Store {
           this.set({ account: view });
           if (!view.linked) return;
           this.stopAccountWatch();
+          comeBackToApp();
           await this.loadAccount();
         })
         .catch(() => undefined);
@@ -2458,7 +2475,45 @@ class Store {
    */
   async loadUpdate(): Promise<void> {
     const update = await call<UpdateNews>("GET", "/api/update").catch(() => null);
-    if (update) this.set({ update });
+    if (update) this.takeUpdate(update);
+  }
+
+  private takeUpdate(update: UpdateNews): void {
+    const runs = updateRuns(update);
+    const updateFirst = this.state.updateFirst ?? update.current;
+    const pressed = this.state.updatePressedAt !== null;
+    this.set({ update, updateFirst, ...(!runs && { updatePressedAt: null }) });
+    if (runs) return this.followUpdate();
+    // Catervas answers again, so the live connection does not wait for its next try.
+    this.connectNow();
+    // The page of the old version goes, but never while the person types. The line then offers the reload instead.
+    if (pressed && update.current !== updateFirst && !typesNow()) window.location.reload();
+  }
+
+  private updateTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Ask how far the update is until it ended. While it has Catervas stopped nothing answers, which is no reason to stop. */
+  private followUpdate(): void {
+    if (this.updateTimer) return;
+    this.updateTimer = setTimeout(async () => {
+      const update = await call<UpdateNews>("GET", "/api/update").catch(() => null);
+      this.updateTimer = null;
+      if (update) this.takeUpdate(update);
+      else {
+        // Drawn again, so that the line can say when it takes longer than usual.
+        this.set({ update: this.state.update && { ...this.state.update } });
+        this.followUpdate();
+      }
+    }, 2_000);
+  }
+
+  /** The Update button: Catervas installs the newest release, and comes back by itself. */
+  async installUpdate(): Promise<void> {
+    if (this.state.updatePressedAt !== null) return;
+    this.set({ updatePressedAt: Date.now() });
+    const update = await this.attempt(() => call<UpdateNews>("POST", "/api/update"), "update");
+    if (update) this.takeUpdate(update);
+    else this.set({ updatePressedAt: null });
   }
 
   /** Read the apps again, waiting at most two seconds, so that a press still counts as the person's when the sign-in tab opens. */
@@ -2523,7 +2578,7 @@ class Store {
       const done = await this.setUpApp(provider);
       return done ? done.tab : undefined;
     }
-    return opened === undefined ? window.open("about:blank", "_blank") : opened;
+    return opened === undefined ? newSignInTab() : opened;
   }
 
 
@@ -2564,6 +2619,8 @@ class Store {
   }
 
   private keepClaudeConnectors(agentId: string, view: ClaudeConnectorsView): void {
+    // The person approved in the browser a moment ago.
+    if (this.state.claudeConnectors[agentId]?.account === null && view.account !== null) comeBackToApp();
     this.set({ claudeConnectors: { ...this.state.claudeConnectors, [agentId]: view } });
   }
 
@@ -2575,16 +2632,13 @@ class Store {
 
   /** Sign an agent in to Claude: Claude Code gives Anthropic's page, which opens in the tab that the press made. */
   async signInClaude(agentId: string): Promise<void> {
-    // The window of the desktop app has no tabs. It hands each page to the person's own browser.
-    const app = inDesktopApp();
-    const tab = app ? null : window.open("about:blank", "_blank");
+    const tab = newSignInTab();
     // Every screen that offers the sign-in shows its state from here on.
     if (!this.state.claudeConnectors[agentId]) void this.loadClaudeConnectors(agentId);
     const view = await this.changeClaude(agentId, "POST", "sign-in", {});
     const page = view?.signingIn?.page;
     // Without a page yet, or with tabs blocked, the tab Claude Connectors shows a link to it.
-    if (page && tab) tab.location.href = checkedSignInPage(page);
-    else if (page && app) window.open(checkedSignInPage(page), "_blank");
+    if (page && (tab || inDesktopApp())) showSignInPage(tab, checkedSignInPage(page));
     else tab?.close();
   }
 
@@ -2716,6 +2770,7 @@ class Store {
     const reading = setInterval(() => void this.loadModelCenter(agentId), 1500);
     try {
       this.keepModelCenter(agentId, await call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/chatgpt`, { way }));
+      comeBackToApp();
       return null;
     } catch (error) {
       if (isSignedOut(error)) this.set({ phase: "signed-out" });
@@ -3342,8 +3397,8 @@ class Store {
       method: "POST",
       headers: { "content-type": "application/octet-stream" },
       body: file,
-    }).catch(() => {
-      throw new HttpError(0, NOT_ANSWERING);
+    }).catch(async () => {
+      throw new HttpError(0, await whyNotReceived("file"));
     });
     const data = await response.json().catch(() => undefined);
     if (!response.ok) throw new HttpError(response.status, data?.error ?? "The file could not be attached.");
@@ -3356,8 +3411,8 @@ class Store {
       method: "POST",
       headers: { "content-type": file.type.startsWith("image/") ? file.type : "image/png" },
       body: file,
-    }).catch(() => {
-      throw new HttpError(0, NOT_ANSWERING);
+    }).catch(async () => {
+      throw new HttpError(0, await whyNotReceived("picture"));
     });
     const data = await response.json().catch(() => undefined);
     if (!response.ok) throw new HttpError(response.status, data?.error ?? "The picture could not be added.");
@@ -3580,6 +3635,30 @@ class Store {
     return added !== undefined;
   }
 
+  /** Read the shelf again, because an agent can put a skill on it while the dashboard is open. */
+  async refreshShelf(): Promise<void> {
+    if (!this.state.offers.shelf) return;
+    await this.reloadLibrary().catch(() => undefined);
+  }
+
+  /** The skills in an agent's own home folder, or nothing where they cannot be read. */
+  async homeSkills(agentId: string): Promise<HomeSkill[]> {
+    return call<HomeSkill[]>("GET", `${base(agentId)}/skills`).catch(() => []);
+  }
+
+  /** A skill's files, with one of them opened: its instructions, or the one named. Fails with the reason in words. */
+  readSkill(from: SkillSource, name: string, file?: string): Promise<SkillContents> {
+    const root = from === "shelf" ? "/api/skills" : from === "catalog" ? "/api/skill-catalog" : `${base(from.id)}/skills`;
+    return call<SkillContents>("GET", `${root}/${encodeURIComponent(name)}${file === undefined ? "" : `?file=${encodeURIComponent(file)}`}`);
+  }
+
+  /** Put a skill an agent made on the shelf. `replace` puts its newer one in place of its older one. */
+  async shelveSkill(agentId: string, name: string, replace: boolean): Promise<boolean> {
+    const added = await this.attempt(() => call("POST", "/api/skills/from-agent", { agentId, name, replace }));
+    await this.refreshShelf();
+    return added !== undefined;
+  }
+
   async removeSkill(name: string): Promise<void> {
     await this.attempt(() => call("DELETE", `/api/skills/${name}`));
     await this.reloadLibrary();
@@ -3716,8 +3795,7 @@ class Store {
     if (tab === undefined) return;
     const started = await this.attempt(async () => ({ url: checkedSignInPage((await call<{ url: string }>("POST", `${base(agentId)}/connectors/${name}/sign-in`)).url) }), "signIn");
     if (!started) tab?.close();
-    else if (tab) tab.location.href = started.url;
-    else window.location.href = started.url;
+    else showSignInPage(tab, started.url);
   }
 
   async signOut(agentId: string, name: string): Promise<void> {

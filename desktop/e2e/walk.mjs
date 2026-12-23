@@ -39,8 +39,8 @@ const model =
   process.env.WALK_MODEL !== "yes"
     ? null
     : WINDOWS
-      ? spawn("wsl.exe", ["-d", system, "-u", "root", "--exec", "sh", "-c", "exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" })
-      : spawn("sh", ["-c", "exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" });
+      ? spawn("wsl.exe", ["-d", system, "-u", "root", "--exec", "sh", "-c", "python3 /opt/walk/service.py & exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" })
+      : spawn("sh", ["-c", "python3 /opt/walk/service.py & exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" });
 if (model) await sleep(3000);
 
 // ---- install ----------------------------------------------------------------
@@ -95,7 +95,11 @@ function openPackaged(...words) {
 const debug = 9333;
 function openApp(...more) {
   if (packaged) return openPackaged(`--remote-debugging-port=${debug}`, ...more);
-  return spawn(program, [`--remote-debugging-port=${debug}`, ...more], { stdio: ["ignore", "inherit", "inherit"] });
+  // The app keeps the key of its cookies in the keychain of the Mac. Without Apple's signature, each build counts as the
+  // app of another maker, and macOS then asks for the person's password before a newer one may read that key. Nobody
+  // answers here, and the app waited (seen on 23 December 2026). A signed app is tried with the real keychain.
+  const mock = process.platform === "darwin" && process.env.APPLE_FINAL !== "yes" ? ["--use-mock-keychain"] : [];
+  return spawn(program, [`--remote-debugging-port=${debug}`, ...mock, ...more], { stdio: ["ignore", "inherit", "inherit"] });
 }
 async function browserOf() {
   for (let tries = 0; ; tries++) {
@@ -116,12 +120,17 @@ async function pageAt(browser, matches, limit = 90_000) {
 const dashboardUrl = (url) => /^http:\/\/127\.0\.0\.1:\d+\//.test(url);
 const shoot = (page, name) => page.screenshot({ path: path.join(shots, `${name}.png`) }).catch((error) => console.log(`no picture ${name}: ${error.message}`));
 
-const logs = () => {
-  console.log("---- app.log");
+const appLog = () => {
   const file = packaged
     ? path.join(process.env.LOCALAPPDATA, "Packages", packaged.split("!")[0], "LocalCache", "Roaming", "Catervas", "logs", "app.log")
     : WINDOWS ? path.join(process.env.APPDATA, "catervas-desktop", "logs", "app.log") : path.join(os.homedir(), process.platform === "darwin" ? "Library/Logs/catervas-desktop/app.log" : ".config/catervas-desktop/logs/app.log");
-  for (const each of [file, file.replaceAll("catervas-desktop", "Catervas")]) if (fs.existsSync(each)) console.log(fs.readFileSync(each, "utf8"));
+  return [...new Set([file, file.replaceAll("catervas-desktop", "Catervas")])].filter((each) => fs.existsSync(each)).map((each) => fs.readFileSync(each, "utf8")).join("\n");
+};
+/** What the app handed to the person's browser, and each time that it came back to the front after a sign-in. */
+const handed = () => appLog().split("\n").flatMap((line) => /opened in the browser: (\S+)/.exec(line)?.[1] ?? (line.endsWith("the sign-in is done") ? "back" : []));
+const logs = () => {
+  console.log("---- app.log");
+  console.log(appLog());
   console.log("---- Claude Code's log");
   console.log(inside("grep -iE 'error|fail|certificate|connect|401|403|retry' /tmp/walk-claude.log | grep -v 'Failed to stat' | cut -c1-200 | tail -n 12; echo; tail -n 6 /tmp/walk-claude.log | cut -c1-240"));
   console.log("---- daemon.log");
@@ -163,6 +172,8 @@ try {
   mark("the person can write");
   await sleep(700);
   await shoot(page, "03-start-page");
+  // The title bar is not a part of the dashboard's page, so on a Mac the whole screen is taken too.
+  if (process.platform === "darwin") spawnSync("screencapture", ["-x", path.join(shots, "03-screen.png")], { timeout: 20_000 });
   check("the dashboard has no way to the app or to Node.js", await page.evaluate(() => typeof window.catervas === "undefined" && typeof require === "undefined"));
   check("the address holds no secret", !page.url().includes("token"));
   check("the window cannot reach the internet", await page.evaluate(() => fetch("https://example.com/", { mode: "no-cors" }).then(() => false, () => true)));
@@ -190,6 +201,9 @@ try {
   await page.getByRole("heading", { name: "What should your agent do first?" }).waitFor({ state: "detached", timeout: 60_000 });
   await page.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 20_000 });
   mark("the chat is open with the message in it");
+  await sleep(500);
+  const pages = handed();
+  check(`one page opened in the browser, and then the app came back (${pages})`, pages.length === 2 && pages[1] === "back");
   await shoot(page, "06-chat");
   if (process.env.WALK_ANSWER !== "no") {
     await page.getByText("This answer came through the whole of Catervas").first().waitFor({ timeout: 120_000 });
@@ -207,6 +221,34 @@ try {
     await sleep(800);
     await shoot(page, "07-answer");
   }
+
+  // ---- a sign-in to a service ----------------------------------------------------
+  // Its page would open in the person's browser. The walk takes the address that the dashboard hands over, and comes
+  // back from there as the browser does.
+  const call = (method, address, body) => page.evaluate(async ([method, address, body]) => (await fetch(address, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json(), [method, address, body]);
+  const [{ id: agentId }] = await page.evaluate(async () => (await fetch("/api/agents")).json());
+  const connector = await call("POST", "/api/connectors", { kind: "http", name: "linear", url: "http://127.0.0.1:28977/mcp", signIn: true });
+  await call("POST", `/api/agents/${agentId}/connectors`, { connectorId: connector.id, secrets: {} });
+  await page.goto(`${new URL(page.url()).origin}/agents/${agentId}/connectors`);
+  await page.evaluate(() => {
+    window.handed = [];
+    const open = window.open.bind(window);
+    window.open = (...words) => (window.handed.push(words[0]), open(...words));
+  });
+  const before = handed().length;
+  await page.getByRole("button", { name: "Connect", exact: true }).first().click();
+  await page.waitForFunction(() => window.handed.length > 0, null, { timeout: 20_000 });
+  const asked = new URL(await page.evaluate(() => window.handed[0]));
+  const answer = new URL(asked.searchParams.get("redirect_uri"));
+  answer.searchParams.set("code", `walk-code-${asked.searchParams.get("code_challenge")}`);
+  answer.searchParams.set("state", asked.searchParams.get("state"));
+  check("the browser reaches Catervas after the sign-in to a service", await fetch(answer).then(async (said) => (await said.text()).includes("Connected"), () => false));
+  await page.getByRole("button", { name: "Sign out" }).first().waitFor({ timeout: 15_000 });
+  await sleep(500);
+  check(`its page opened one time, and then the app came back (${handed().slice(before)})`, handed().slice(before).join() === "service.example,back");
+  await shoot(page, "07b-service");
+  await page.goBack().catch(() => undefined);
+
   console.log(`the page's own errors: ${JSON.stringify([...new Set(problems)].slice(0, 6))}`);
 
   // ---- a second start -----------------------------------------------------------
@@ -231,7 +273,7 @@ try {
   if (WINDOWS) {
     const wsl = (...args) => spawnSync("wsl.exe", args, { encoding: "utf8", env: { ...process.env, WSL_UTF8: "1" } }).stdout;
     // Nothing but the app holds Linux now. Without a connection, Windows stops it after 15 seconds.
-    if (model) inside("pkill -f /opt/walk/model.py", "root");
+    if (model) inside("pkill -f /opt/walk/model.py; pkill -f /opt/walk/service.py", "root");
     model?.kill();
     await sleep(40_000);
     check("the app keeps Linux awake", wsl("--list", "--running").includes(system));
@@ -264,7 +306,7 @@ try {
   // On Windows as the person does it, with the cross of the window. A Mac asks for a permission before a program may
   // press one, so there the page closes itself.
   if (WINDOWS) spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${app.pid}).CloseMainWindow()`]);
-  else await again.evaluate(() => window.close());
+  else await (await pageAt(browser, (url) => url.startsWith("catervas-app:"))).evaluate(() => window.close());
   await sleep(1_200);
   check("the app goes on when its window closes", app.exitCode === null && inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
   console.log(`        the page is ${await hidden()}`);
@@ -276,6 +318,37 @@ try {
   await window.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 15_000 });
   check("the window shows again", (await window.evaluate(() => document.visibilityState)) === "visible");
   await shoot(window, "11-opened-again");
+
+  // ---- the next version of the app ---------------------------------------------------------
+  if (process.env.WALK_NEXT) {
+    const versionInside = () => inside(`sed -n 's/.*"version":"\\([^"]*\\)".*/\\1/p' ~/.catervas/daemon.json`);
+    const before = versionInside();
+    began = Date.now();
+    if (WINDOWS) {
+      // The person runs the newer installer while the app is open. It closes the app by itself.
+      const done = spawnSync(path.resolve(process.env.WALK_NEXT), ["/S"], { stdio: "inherit" });
+      check("the newer installer ends well over the older app", done.status === 0);
+    } else {
+      app.kill("SIGKILL");
+      program = path.resolve(process.env.WALK_NEXT);
+    }
+    await browser.close().catch(() => undefined);
+    await sleep(2_000);
+    check("the older app is closed", app.exitCode !== null || app.signalCode !== null);
+    app = openApp();
+    browser = await browserOf();
+    const newer = await pageAt(browser, dashboardUrl, 180_000);
+    await newer.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 60_000 });
+    mark("the newer app shows the same work");
+    check(`the newer Catervas runs (${before}, then ${versionInside()})`, versionInside() === "99.0.0" && before !== "99.0.0");
+    check("the agent's answer is still there", process.env.WALK_ANSWER === "no" || (await newer.evaluate(async () => {
+      const [agent] = await (await fetch("/api/agents")).json();
+      return (await fetch(`/api/agents/${agent.id}/events?after=0&limit=500`)).text();
+    })).includes("This answer came through"));
+    check("one Catervas runs after the update", inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
+    check("the data from before the update is kept", inside("ls ~/.catervas/catervas.db.before-update 2>/dev/null") !== "");
+    await shoot(newer, "12-newer-app");
+  }
 } catch (error) {
   failures.push(error.message.split("\n")[0]);
   console.log(error);
