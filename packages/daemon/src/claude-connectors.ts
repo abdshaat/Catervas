@@ -106,14 +106,27 @@ export function readConnectors(printed: string): Connection[] | null {
   return null;
 }
 
+/** What claude.ai adds to the name of a further account of one service, such as "Gmail 1f2e3d4c" (seen on 22 December 2026). */
+const FURTHER_ACCOUNT = / (?:[0-9a-f]{8}|\(\d+\))$/;
+
+/** The service that a connection is an account of. Accounts of one service have one address, and the name of the first one. */
+export function serviceOf(connection: { name: string; url: string }, all: readonly { name: string; url: string }[]): string {
+  const [first] = all
+    .filter((each) => each.url === connection.url && connection.name.startsWith(`${each.name} `))
+    .map((each) => each.name)
+    .sort((a, b) => a.length - b.length);
+  return first ?? connection.name.replace(FURTHER_ACCOUNT, "");
+}
+
 /**
  * The connections that are on, as Claude Code takes them: each under a name of Catervas's own and by its fixed id. Two of
  * one service in one agent are told apart by a number.
  */
 function serversOf(connections: Connection[]): Record<string, unknown> {
   const servers: Record<string, unknown> = {};
-  for (const { name, id, url } of connections) {
-    const base = `claude-${name.toLowerCase().replace(/ \(\d+\)$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "connector"}`;
+  for (const connection of connections) {
+    const { id, url } = connection;
+    const base = `claude-${serviceOf(connection, connections).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "connector"}`;
     let key = base;
     for (let n = 2; key in servers; n++) key = `${base}-${n}`;
     servers[key] = { type: ACCOUNT_TYPE, url, id };
@@ -150,6 +163,7 @@ interface Live {
   reading: number;
   problem: string | null;
   justAdded: ClaudeConnectorsView["justAdded"];
+  nothingNew: boolean;
   /** The ids of the connections that were ready when the person left for claude.ai from this tab. */
   choosing: { ready: Set<string>; until: number } | null;
   /** Reads run one after the other, so that a later answer never loses to an earlier one. */
@@ -178,7 +192,7 @@ export class ClaudeConnectors {
 
   private of(agentId: string): Live {
     let live = this.live.get(agentId);
-    if (!live) this.live.set(agentId, (live = { signingIn: null, reading: 0, problem: null, justAdded: [], choosing: null, queue: Promise.resolve() }));
+    if (!live) this.live.set(agentId, (live = { signingIn: null, reading: 0, problem: null, justAdded: [], nothingNew: false, choosing: null, queue: Promise.resolve() }));
     return live;
   }
 
@@ -189,12 +203,13 @@ export class ClaudeConnectors {
     const taken = this.taken(agentId);
     return {
       account: saved.account,
-      connectors: saved.connectors.map(({ id, name, state }) => ({ id, name, state, on: on.has(id), usedBy: taken.get(id) ?? null })),
+      connectors: saved.connectors.map(({ id, name, url, state }) => ({ id, name, service: serviceOf({ name, url }, saved.connectors), state, on: on.has(id), usedBy: taken.get(id) ?? null })),
       checkedAt: saved.checkedAt,
       checking: live.reading > 0,
       signingIn: live.signingIn ? { page: live.signingIn.page, codePage: live.signingIn.codePage } : null,
       problem: live.problem,
       justAdded: live.justAdded,
+      nothingNew: live.nothingNew,
       ...this.host.source(agentId),
     };
   }
@@ -334,6 +349,7 @@ export class ClaudeConnectors {
     const live = this.of(agentId);
     live.choosing = null;
     live.justAdded = [];
+    live.nothingNew = false;
     const begin = () => {
       const ready = this.read(agentId).connectors.filter((each) => each.state === "ready").map((each) => each.id);
       live.choosing = { ready: new Set(ready), until: this.now() + CHOOSING_MS };
@@ -406,8 +422,9 @@ export class ClaudeConnectors {
     const added = choosing && this.now() < choosing.until ? connectors.filter((each) => free(each) && !choosing.ready.has(each.id)) : [];
     if (choosing && added.length > 0) {
       for (const each of added) choosing.ready.add(each.id);
-      live.justAdded = [...live.justAdded, ...added.map(({ id, name }) => ({ id, name }))];
+      live.justAdded = [...live.justAdded, ...added.map((each) => ({ id: each.id, name: serviceOf(each, connectors) }))];
     }
+    live.nothingNew = choosing !== null && this.now() < choosing.until && live.justAdded.length === 0;
     // What was on by its name, where the name means one connection and no other workspace has it.
     const { allowed: names = [], ...now } = this.read(agentId);
     const named = connectors.filter((each) => free(each) && names.includes(each.name));
@@ -467,6 +484,7 @@ export class ClaudeConnectors {
       const had = this.read(agentId);
       live.problem = null;
       live.justAdded = [];
+      live.nothingNew = false;
       live.choosing = null;
       this.host.removeSource(agentId);
       this.write(agentId, EMPTY);
