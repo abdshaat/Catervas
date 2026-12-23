@@ -4627,7 +4627,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The connectors and skills on the shelf, which a job can be given. */
   jobShelf(): { connectors: { name: string; title: string; secrets: string[]; signIn: boolean }[]; skills: { name: string; description: string }[] } {
     return {
-      connectors: this.library.listConnectors().map(({ config }) => ({
+      connectors: this.library.savedConnectors().map(({ config }) => ({
         name: config.name,
         title: config.name,
         secrets: config.secrets,
@@ -4639,14 +4639,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Of a shelf connector's keys, those a job does not hold yet. */
   jobMissingKeys(jobId: string, name: string): string[] {
-    const found = this.library.listConnectors().find(({ config }) => config.name === name);
+    const found = this.library.savedConnectors().find(({ config }) => config.name === name);
     if (!found) return [];
     return found.config.secrets.filter((key) => !this.vault.get(secretKey(jobId, name, key)));
   }
 
   /** Keep the keys a job's connector needs. They are the job's own, used in its runs alone. */
   setJobKeys(jobId: string, name: string, values: Record<string, string>): void {
-    const found = this.library.listConnectors().find(({ config }) => config.name === name);
+    const found = this.library.savedConnectors().find(({ config }) => config.name === name);
     if (!found) throw new CatervasError(404, `There is no connector called "${name}" on the shelf.`);
     for (const [key, value] of Object.entries(values)) {
       if (!found.config.secrets.includes(key)) {
@@ -4659,7 +4659,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** A job's own connectors, from the shelf, as one of its run's conversations is given them. */
   private jobServers(spec: AgentSpec, wanted: { jobId: string; names: string[] }): McpServerSpec[] {
-    const shelf = this.library.listConnectors();
+    const shelf = this.library.savedConnectors();
     return wanted.names.flatMap((name) => {
       const found = shelf.find(({ config }) => config.name === name);
       // One taken off the shelf since, or signed in through the browser, which a job cannot hold, is left out.

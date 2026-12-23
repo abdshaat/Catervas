@@ -35,13 +35,14 @@ import type { ConnectorConfig } from "@catervas/core";
  *   its own section in Catervas. Slack publishes none either; since 2026-11-25
  *   Slack is Catervas's own connector instead, signed in with Catervas's own app
  *   with Slack (slack-app.ts) and answered by Catervas itself (slack-messages.ts).
- * - Zendesk and the hosted servers of MongoDB and ElevenLabs accept only a
+ * - Zendesk, Shopify's official server and MongoDB's hosted server accept only a
  *   newer way for a program to identify itself: a published description of the
  *   program. Catervas signs in that way since 2026-11-25 (see oauth.ts), but none
- *   of them is listed yet: Shopify's official server accepts only programs it has
- *   approved, Zendesk's works only through each company's own Zendesk address, and
- *   the others have not been signed in to for real. MongoDB and ElevenLabs are
- *   offered as programs on this machine.
+ *   of the three is listed yet: Shopify's accepts only programs it has approved,
+ *   Zendesk's works only through each company's own Zendesk address, and MongoDB's
+ *   has not been signed in to for real, so MongoDB is offered as a program on this
+ *   machine. ElevenLabs' hosted server signs in the same way and is listed since
+ *   2026-12-22, because ElevenLabs retired its program in August 2026.
  * - Figma publishes one, but is known to accept only programs it has approved.
  * - Hugging Face and Convex answer without any sign-in.
  * - Salesforce and Datadog mark their addresses as trial versions in the
@@ -409,6 +410,7 @@ export const CATALOG: CatalogEntry[] = [
   entry("AI and machine learning", "huggingface", "Hugging Face", "https://huggingface.co/mcp?login", "Find AI models, datasets, demos and papers."),
   entry("AI and machine learning", "replicate", "Replicate", "https://mcp.replicate.com", "Find and run AI models."),
   entry("AI and machine learning", "braintrust", "Braintrust", "https://api.braintrust.dev/mcp", "Test AI features and read their logs and experiments."),
+  entry("AI and machine learning", "elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1/mcp", "Make speech, music, sound effects, pictures and video, and manage voices and voice agents."),
 
   // A fixed version, with Playwright's own Chromium: started with no options, Playwright MCP looks for Google Chrome,
   // which many computers lack, and each new release of @latest needs a newer browser build than the one installed.
@@ -423,10 +425,6 @@ export const CATALOG: CatalogEntry[] = [
   // Pinned to Python 3.13: uv otherwise picks the newest Python, and on a computer with none of its own, such as a
   // cloud agent's, that was 3.15, for which onnxruntime (needed by MarkItDown) has no build, so the install failed.
   program("Browser and local tools", "markitdown", "MarkItDown", "uvx --python 3.13 markitdown-mcp", "Turn PDF, Word, Excel, PowerPoint and other files into plain text.", "MIT", "https://github.com/microsoft/markitdown"),
-  program("Browser and local tools", "elevenlabs", "ElevenLabs", "uvx elevenlabs-mcp", "Turn text into speech and work with voices and recordings.", "MIT", "https://github.com/elevenlabs/elevenlabs-mcp", {
-    name: "ELEVENLABS_API_KEY",
-    note: "Needs an ElevenLabs API key.",
-  }),
 ];
 
 /** A ready-made skill that ships with Catervas, copied from an openly licensed collection. */
@@ -463,21 +461,37 @@ export function skillCatalogEntries(): SkillCatalogEntry[] {
   return skillCatalog;
 }
 
-/** Commands the catalog once gave a connector, by its name, which saved connectors still hold and must not keep. */
+/** Commands the catalog once gave a connector, by its name, which saved connectors can still hold. */
 const OUTDATED_COMMANDS: Record<string, string[]> = {
   playwright: ["npx -y @playwright/mcp@latest"],
+  elevenlabs: ["uvx elevenlabs-mcp"],
 };
+
+/** What the catalog offers now in place of a command it once gave, or undefined for any other connector. */
+function replacementOf(connector: ConnectorConfig): ConnectorConfig | undefined {
+  if (connector.kind !== "stdio") return undefined;
+  if (!OUTDATED_COMMANDS[connector.name]?.includes([connector.command, ...connector.args].join(" "))) return undefined;
+  return CATALOG.find((entry) => entry.name === connector.name)?.connector;
+}
 
 /**
  * The connector as it must start today. A connector keeps the command it was added with, so one added from the
  * catalog before the catalog changed its command gets the catalog's current command and settings here. A command the
- * person wrote themselves is never touched.
+ * person wrote themselves is never touched. Neither is a program whose service the catalog now reaches on the
+ * internet: the agent holds a key for the program and no sign-in for the service, so it keeps what works.
  */
 export function currentConnector(connector: ConnectorConfig): ConnectorConfig {
-  if (connector.kind !== "stdio") return connector;
-  const outdated = OUTDATED_COMMANDS[connector.name];
-  if (!outdated?.includes([connector.command, ...connector.args].join(" "))) return connector;
-  const now = CATALOG.find((entry) => entry.name === connector.name)?.connector;
-  if (now?.kind !== "stdio") return connector;
+  const now = replacementOf(connector);
+  if (connector.kind !== "stdio" || now?.kind !== "stdio") return connector;
   return { ...connector, command: now.command, args: now.args, env: { ...connector.env, ...now.env } };
+}
+
+/**
+ * A connector of the shelf as it is given to an agent or a workspace from now on. A program that the catalog replaced
+ * with a service on the internet, as ElevenLabs' was, is given as that service. Without this, a computer that added
+ * the program before could not add the service: the shelf holds one connector of each name.
+ */
+export function shelfConnector(connector: ConnectorConfig): ConnectorConfig {
+  const now = replacementOf(connector);
+  return now?.kind === "http" ? now : connector;
 }
