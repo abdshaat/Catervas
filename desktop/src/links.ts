@@ -43,6 +43,13 @@ export function localPorts(url: URL): number[] {
   return [...ports];
 }
 
+/** Whether a page is a step of a sign-in, so that its end brings the app back to the front. No other link does that. */
+export function isSignIn(url: URL): boolean {
+  if (["redirect_uri", "redirect_url", "return"].some((name) => url.searchParams.has(name))) return true;
+  // GitHub and OpenAI have a page where the person types a code, and GitHub one for the access to repositories.
+  return /\/device$/.test(url.pathname) || (url.hostname === "github.com" && /^\/apps\/[^/]+\/installations\//.test(url.pathname));
+}
+
 /**
  * Makes ports inside Linux reachable for the browser on Windows. Windows does this by itself on most computers. Where
  * it does not, the app listens at the same port, on this computer only, and carries each connection over its own.

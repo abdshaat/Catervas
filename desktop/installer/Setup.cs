@@ -6,7 +6,7 @@
 //
 // It writes "shown" into the folder of the installer when its window is there, and the work begins then. A file "done"
 // says that the app is in its place. This program then opens the app, waits for its window, and writes "closed" before
-// it ends, so that the installer can clean up.
+// it ends, so that the installer can clean up. "opened" says that it opened the app. Without that file, the installer does.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -67,6 +67,7 @@ static class Setup {
     };
     if (given[5] == "update") {
       old = Size(folder);
+      KeepLinuxAwake();
       Find<UIElement>("TitleInstall").Visibility = Visibility.Collapsed;
       Find<UIElement>("TitleUpdate").Visibility = Visibility.Visible;
     }
@@ -109,6 +110,12 @@ static class Setup {
   /// <summary>Eight times each second: how far is it?</summary>
   static void Look() {
     if (leaving || Find<StackPanel>("Failed").Visibility == Visibility.Visible) return;
+    if (File.Exists(Path.Combine(plugins, "cancel"))) {
+      // It came too late, and the installer went on without it.
+      leaving = true;
+      window.Close();
+      return;
+    }
     if (opened != DateTime.MinValue) {
       Draw(shown + (0.995 - shown) * 0.06);
       if (AppShows() || (DateTime.UtcNow - opened).TotalSeconds > 20) Leave();
@@ -119,6 +126,7 @@ static class Setup {
       Draw(0.95);
       opened = DateTime.UtcNow;
       Open();
+      Mark("opened");
       return;
     }
     if (installer == null || installer.HasExited) {
@@ -136,6 +144,26 @@ static class Setup {
     Say("Copying the app to your computer…");
     // Windows makes room for a large file at once, and then nothing changes for some seconds. The line creeps on then.
     Draw(Math.Max(0.08 + 0.86 * Math.Min(1, now / total), shown + (0.94 - shown) * 0.012));
+  }
+
+  /// <summary>
+  /// Catervas and its agents run in Linux while the app is replaced. Windows stops Linux 15 seconds after the last
+  /// connection to it, and the old app held that connection. So this program holds one until the new app has its own.
+  /// </summary>
+  static void KeepLinuxAwake() {
+    try {
+      using (var systems = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Lxss")) {
+        if (systems == null || systems.GetValue("DefaultDistribution") == null) return;
+      }
+      // The Linux system that the person chose in the app, or else the main one.
+      var settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Catervas", "settings.json");
+      var chosen = File.Exists(settings) ? System.Text.RegularExpressions.Regex.Match(File.ReadAllText(settings), "\"linux\": \"([A-Za-z0-9._-]+)\"") : null;
+      var wsl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), Environment.Is64BitProcess ? "System32" : "Sysnative", "wsl.exe");
+      var which = chosen != null && chosen.Success ? "--distribution " + chosen.Groups[1].Value + " " : "";
+      Process.Start(new ProcessStartInfo(wsl, which + "--exec /bin/sleep 180") { UseShellExecute = false, CreateNoWindow = true });
+    } catch (Exception) {
+      // The app then starts Catervas again, with the same workspaces.
+    }
   }
 
   static void Open() {

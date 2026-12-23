@@ -4,7 +4,7 @@ import path from "node:path";
 import { Asker } from "./ask.js";
 import { Catervas } from "./catervas.js";
 import type { Ready } from "./connection.js";
-import { localPorts, outsideLink, Ports } from "./links.js";
+import { isSignIn, localPorts, outsideLink, Ports } from "./links.js";
 import { canvas, here, SAFE, servePages } from "./pages.js";
 import type { Archive } from "./runtime.js";
 import { permits, SESSION_COOKIE, sessionValue } from "./session.js";
@@ -367,7 +367,7 @@ async function main(): Promise<void> {
     if (!link) return note("a link that is not a web address was not opened");
     // Only the place is noted. The rest of the address can hold a code of the sign-in.
     note(`opened in the browser: ${link.host || link.protocol}`);
-    awaited = Date.now() + 30 * 60_000;
+    if (isSignIn(link)) awaited = Date.now() + 30 * 60_000;
     if (WINDOWS) for (const port of localPorts(link)) void ports.open(port).then((how) => note(`port ${port} for a link: ${how}`));
     void shell.openExternal(link.href);
   }

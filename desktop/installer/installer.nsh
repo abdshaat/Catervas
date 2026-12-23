@@ -6,7 +6,7 @@
 !endif
 
 # The usual check starts PowerShell four times. This one asks Windows directly. The app may be stopped at any moment:
-# Catervas itself and its agents run in Linux and go on, and the new app finds them there.
+# Catervas itself and its agents run in Linux, which the window of the installer keeps awake until the new app is there.
 !macro customCheckAppRunning
   ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $R0
   ${If} $R0 == 0
@@ -48,17 +48,22 @@
     ClearErrors
     Exec '"$PLUGINSDIR\setup-window.exe" "$PLUGINSDIR" "$INSTDIR" ${ESTIMATED_SIZE} $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" $1'
     ${IfNot} ${Errors}
-      StrCpy $catervasWindow "yes"
-      SetSilent silent
       # The copy of the files keeps the disk so busy that the window came 12 seconds late. So the window comes first.
       StrCpy $R1 0
       ${DoWhile} $R1 < 100
+        # Without its window, the installer goes on with the usual one of electron-builder.
         ${If} ${FileExists} "$PLUGINSDIR\shown"
+          StrCpy $catervasWindow "yes"
+          SetSilent silent
           ${ExitDo}
         ${EndIf}
         Sleep 100
         IntOp $R1 $R1 + 1
       ${Loop}
+      ${If} $catervasWindow != "yes"
+        FileOpen $R0 "$PLUGINSDIR\cancel" w
+        FileClose $R0
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 !macroend
@@ -72,10 +77,16 @@
     FileOpen $R0 "$PLUGINSDIR\done" w
     FileClose $R0
     # The window opens the app and says when it is gone, so that nothing of the installer stays on the disk.
+    # A window that ended by a fault opens nothing. Then the installer does it.
     StrCpy $R1 0
     ${DoWhile} $R1 < 300
       Sleep 100
       IntOp $R1 $R1 + 1
+      ${If} $R1 == 50
+      ${AndIfNot} ${FileExists} "$PLUGINSDIR\opened"
+        ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" ""
+        ${ExitDo}
+      ${EndIf}
       ${If} ${FileExists} "$PLUGINSDIR\closed"
         ${ExitDo}
       ${EndIf}

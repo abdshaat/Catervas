@@ -3,7 +3,7 @@ import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { sessionValueFor } from "../../packages/daemon/src/sockets.js";
 import { readHello } from "../src/connection.js";
-import { localPorts, outsideLink, Ports } from "../src/links.js";
+import { isSignIn, localPorts, outsideLink, Ports } from "../src/links.js";
 import { Obstacle } from "../src/runtime.js";
 import { permits, sessionValue } from "../src/session.js";
 import { shown, type Bar } from "../src/setup/words.js";
@@ -78,6 +78,11 @@ describe("links that leave the window", () => {
     expect(localPorts(new URL(`https://auth.catervas.com/start?return=${encodeURIComponent("http://127.0.0.1:40123/api/oauth/callback")}`))).toEqual([40123]);
     expect(localPorts(new URL("https://example.com/?redirect_uri=https://example.com/back"))).toEqual([]);
     expect(localPorts(new URL("http://localhost:80/"))).toEqual([]);
+  });
+
+  it("bring the app back to the front only after a sign-in", () => {
+    for (const page of ["https://claude.com/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1", "https://github.com/login/device", "https://github.com/apps/catervas/installations/new", "https://accounts.catervas.com/link?return=http%3A%2F%2F127.0.0.1%3A4777%2F"]) expect(isSignIn(new URL(page))).toBe(true);
+    for (const page of ["https://github.com/catervas/website/pull/1", "https://example.com/apps/x/installations/new", "http://localhost:21080/"]) expect(isSignIn(new URL(page))).toBe(false);
   });
 
   it("reach a port inside Linux also where Windows does not", async () => {
